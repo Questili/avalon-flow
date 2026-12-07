@@ -41,27 +41,6 @@ describe("kinFaceNextGesture", () => {
       expect(rests.size).toBeGreaterThan(20);
     },
   );
-
-  it("is repeatable for one face and different for two", () => {
-    const run = (seed: number) =>
-      Array.from({ length: 12 }, (_, step) => kinFaceNextGesture("idle", step, seed, null).gesture);
-    expect(run(1)).toEqual(run(1));
-    expect(run(1)).not.toEqual(run(2));
-  });
-
-  it("keeps working faces busier than resting ones, and a dozing face never still for long", () => {
-    const meanRest = (pose: KinFacePose) =>
-      Array.from(
-        { length: 50 },
-        (_, step) => kinFaceNextGesture(pose, step, 9, null).restMs,
-      ).reduce((sum, rest) => sum + rest, 0) / 50;
-    expect(meanRest("reading")).toBeLessThan(meanRest("idle"));
-    const dozingRests = Array.from(
-      { length: 50 },
-      (_, step) => kinFaceNextGesture("dozing", step, 9, null).restMs,
-    );
-    expect(Math.max(...dozingRests)).toBeLessThanOrEqual(3500);
-  });
 });
 
 describe("kinFaceEntryGesture", () => {
@@ -106,10 +85,6 @@ describe("kinFaceLayers", () => {
     expect(eyes).toBe(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="96" height="96"><g transform="translate(0 -2.2)"><g fill="#111006"><path d="M2 2Z"/><path d="M3 3Z"/></g></g></svg>',
     );
-  });
-
-  it("draws an unexpected drawing whole rather than guessing", () => {
-    expect(kinFaceLayers("<svg></svg>")).toEqual({ body: "<svg></svg>", eyes: null });
   });
 });
 

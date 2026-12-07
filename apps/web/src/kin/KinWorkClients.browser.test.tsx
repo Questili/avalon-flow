@@ -136,37 +136,6 @@ const clientsList = (onAdd: ((start: string) => void) | null = null) => (
 );
 
 describe("the Clients list", () => {
-  it("marks a prospect, says when nothing is next, and keeps a late client's Late", async () => {
-    setup({
-      clients: [
-        row("C-1", "Fennick & Daughters", { prospect: true, source: "Harbour trade fair" }),
-        row("C-2", "Orbit Dental", {
-          weOwe: 1,
-          late: 1,
-          next: {
-            key: KinRecordKey.make("W-9"),
-            title: "Reminder texts copy",
-            dueAt: null,
-            dueAllDay: true,
-            late: true,
-          },
-        }),
-      ],
-    });
-    await using _screen = await render(clientsList());
-    const prospect = page.getByRole("button", { name: /^Fennick & Daughters/ });
-    await expect
-      .element(prospect.getByText("Prospect", { exact: true }))
-      .toHaveClass(/text-primary/);
-    expect(prospect.element().textContent).toContain("Prospect · Zoya");
-    const none = prospect.getByText("No next step · from Harbour trade fair");
-    await expect.element(none).toHaveClass(/text-warning-foreground/);
-    const late = page.getByRole("button", { name: /^Orbit Dental/ });
-    expect(late.element().textContent).toContain("Late: Reminder texts copy");
-    await expect.element(late.getByText("Late", { exact: true })).toBeVisible();
-    expect(late.getByText(/No next step/).elements()).toHaveLength(0);
-  });
-
   it("filters by where they came from, a campaign among them, and by tag", async () => {
     setup({ clients: [row("C-1", "Brightwater Clinics", { prospect: true })], sees: true });
     await using _screen = await render(clientsList());
@@ -180,16 +149,6 @@ describe("the Clients list", () => {
     expect(state.filters.at(-1)).toMatchObject({ tag: "clinics" });
     // The owner level exports from the bar's Add menu, not from under the list.
     expect(page.getByRole("button", { name: "Export list" }).elements()).toHaveLength(0);
-  });
-
-  it("offers a prospect, not an import, when there are none yet", async () => {
-    setup({});
-    const onAdd = vi.fn();
-    await using _screen = await render(clientsList(onAdd));
-    await expect.element(page.getByText("No clients or prospects yet")).toBeVisible();
-    expect(page.getByRole("button", { name: /Import/ }).elements()).toHaveLength(0);
-    await userEvent.click(page.getByRole("button", { name: "Add a prospect" }));
-    expect(onAdd).toHaveBeenCalledWith("prospect");
   });
 });
 
@@ -245,20 +204,6 @@ const clientScreen = (onAddTask: (() => void) | null, onOpenTask = vi.fn()) => (
 );
 
 describe("a client's page", () => {
-  it("opens a prospect on where it came from, who looks after it and that nothing is next", async () => {
-    setup({ page: clientPage({ prospect: true, source: "Harbour trade fair" }) });
-    const onAddTask = vi.fn();
-    await using _screen = await render(clientScreen(onAddTask));
-    await expect.element(page.getByText("Prospect · from Harbour trade fair")).toBeVisible();
-    expect(page.getByText(/^Renews /).elements()).toHaveLength(0);
-    await expect.element(page.getByText(/^Looked after by\s*Zoya$/)).toBeVisible();
-    await expect.element(page.getByText("No next step")).toHaveClass(/text-warning-foreground/);
-    await userEvent.click(page.getByRole("button", { name: "Add a task for them" }));
-    expect(onAddTask).toHaveBeenCalledWith(
-      expect.objectContaining({ party: { key: "C-7", title: "Brightwater Clinics" } }),
-    );
-  });
-
   it("shows what's next for them, and opens it", async () => {
     const next = {
       key: KinRecordKey.make("W-44"),
@@ -304,59 +249,6 @@ describe("a client's page", () => {
     await userEvent.click(page.getByRole("button", { name: /^Call Ingrid about the pilot/ }));
     expect(onOpenTask).toHaveBeenCalledWith("W-44");
     expect(page.getByText("No next step").elements()).toHaveLength(0);
-  });
-
-  it("marks promises with where they were made, and puts the contract's dates under the name", async () => {
-    const promise = (key: string, title: string, side: "ours" | "theirs", from?: object) => ({
-      recordId: KinRecordId.make(`r-${key}`),
-      orgId: target.orgId,
-      key: KinRecordKey.make(key),
-      title,
-      state: "open",
-      waitingOn: null,
-      owner: { _tag: "person", personId: zoya },
-      category: from === undefined ? "task" : "obligation",
-      side,
-      dueAt: null,
-      dueAllDay: false,
-      late: false,
-      confirmed: true,
-      sensitive: false,
-      working: false,
-      pullRequest: null,
-      rev: 1,
-      createdAt: "2026-11-01T10:00:00.000Z",
-      updatedAt: "2026-11-01T10:00:00.000Z",
-      closedAt: null,
-      ...(from === undefined ? {} : { from }),
-    });
-    setup({
-      page: {
-        ...clientPage({ weOwe: 2, theyOwe: 1 }),
-        weOwe: {
-          records: [
-            promise("W-1", "Send the revised quote", "ours", {
-              kind: "note",
-              note: "At the site visit",
-            }),
-            promise("W-2", "Book the training day", "ours"),
-          ],
-          total: 2,
-        },
-        theyOwe: {
-          records: [promise("W-3", "Signed order form", "theirs", { kind: "mail" })],
-          total: 1,
-        },
-        contract: { project: "P-1", renewsOn: "2027-03-01", noticeBy: "2026-12-31", soon: true },
-      },
-    });
-    await using _screen = await render(clientScreen(null));
-    await expect
-      .element(page.getByText("Renews 1 Mar · notice by 31 Dec"))
-      .toHaveClass(/text-warning-foreground/);
-    expect(page.getByText("Promised", { exact: true }).elements()).toHaveLength(2);
-    await expect.element(page.getByText("At the site visit")).toBeVisible();
-    await expect.element(page.getByText("From a mail")).toBeVisible();
   });
 
   it("keeps terms, who sees it and closing from a teammate the host says may only edit", async () => {

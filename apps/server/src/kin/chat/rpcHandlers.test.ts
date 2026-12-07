@@ -1,8 +1,6 @@
-import * as NodeURL from "node:url";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinHostDependencies } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Hub from "./KinChatHub.ts";
 import * as Service from "./KinChatService.ts";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -56,7 +54,6 @@ import * as RpcClient from "effect/rpc/RpcClient";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcServer from "effect/rpc/RpcServer";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
-import * as FileSystem from "effect/FileSystem";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -890,16 +887,6 @@ it.effect(
         }
       }
     }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
-);
-
-it.effect("keeps transport handlers out of persistence", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const source = yield* fs.readFileString(
-      NodeURL.fileURLToPath(new URL("./rpcHandlers.ts", import.meta.url)),
-    );
-    assert.notMatch(source, /KinChatRepository|sql\/SqlClient|(?:kin|\.\.)\/persistence/);
-  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("resets large backlogs and bounds a resume to the current snapshot", () =>

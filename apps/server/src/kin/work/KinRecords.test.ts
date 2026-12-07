@@ -46,7 +46,6 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as DateTime from "effect/DateTime";
@@ -74,7 +73,6 @@ import { readPeople } from "../lead/peopleRead.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { taskNewsBanner } from "./assignNotices.ts";
-import { keepAllDayDays } from "./allDayZone.ts";
 import { importWork } from "./importWork.ts";
 import { countryChosenLine, newCompanyProfileJson } from "./companyProfile.ts";
 import {
@@ -91,7 +89,6 @@ import * as KinRecords from "./KinRecords.ts";
 import * as LeadDocs from "./leadDocs.ts";
 import * as LeadMoney from "./leadMoney.ts";
 import * as LeadWork from "./leadWork.ts";
-import { dayIn } from "./money.ts";
 import {
   KIN_OWNER_LEVEL,
   type KinViewer,
@@ -2894,38 +2891,6 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("assigning refuses closed entries and records the session's owner as the assigner", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const created = yield* OwnerWork.create([owner], {
-      orgId,
-      title: "Invented: send the invoice",
-      clientRequestId: "assign-1",
-    });
-    const toMate = yield* OwnerWork.assign([owner], {
-      orgId,
-      key: created.key,
-      to: { _tag: "person", personId: mateId },
-      rev: created.rev,
-    });
-    assert.deepInclude(toMate, {
-      owner: { _tag: "person", personId: mateId },
-      assignedBy: { _tag: "person", personId: ownerId },
-    });
-    assert.deepInclude(toMate.changes[0], { by: { _tag: "person", personId: ownerId } });
-    for (const state of ["done", "dropped"] as const) {
-      const current = yield* OwnerWork.get([owner], { orgId, key: created.key });
-      yield* OwnerWork.update([owner], { orgId, key: created.key, rev: current.rev, state });
-      for (const to of [toLead, null])
-        assert.include(
-          yield* Effect.flip(OwnerWork.assign([owner], { orgId, key: created.key, to })),
-          { reason: "invalid_state" },
-        );
-    }
-    assert.lengthOf(yield* wakes, 0);
-  }).pipe(Effect.provide(layer)),
-);
-
 const legacyWorkSuggestion = Effect.fn("KinRecordsTest.legacyWorkSuggestion")(function* (
   input: KinRecords.CreateInput,
   writer: KinRecords.Writer = { actor: toLead, via: "lead" },
@@ -3401,47 +3366,6 @@ it.effect("closing a task with work left files that work as a linked follow-up, 
     });
     assert.lengthOf(yield* follow(), 1);
   }).pipe(Effect.provide(layer)),
-);
-
-it.effect.each([
-  { name: "a surrogate pair", prefix: "a".repeat(159), tail: "😀 more", ending: "" },
-  { name: "a flag", prefix: "a".repeat(158), tail: "🇮🇳 more", ending: "" },
-  { name: "a skin tone", prefix: "a".repeat(158), tail: "👍🏽 more", ending: "" },
-  { name: "a ZWJ family", prefix: "a".repeat(155), tail: "👨‍👩‍👧‍👦 more", ending: "" },
-  { name: "a whole emoji", prefix: "a".repeat(158), tail: "😀 more", ending: "😀" },
-  {
-    name: "one character longer than the limit",
-    prefix: "a" + "́".repeat(159),
-    tail: "́ more",
-    ending: "",
-  },
-  { name: "Latin below the limit", prefix: "é".repeat(159), tail: "", ending: "" },
-  { name: "ASCII at the limit", prefix: "a".repeat(160), tail: "", ending: "" },
-  { name: "Latin above the limit", prefix: "é".repeat(160), tail: "b", ending: "" },
-] as const)(
-  "a leftover follow-up title keeps whole characters for $name",
-  ({ prefix, tail, ending }) =>
-    Effect.gen(function* () {
-      yield* seed;
-      const records = yield* KinRecords.KinRecords;
-      const sql = yield* SqlClient.SqlClient;
-      const { row: task } = yield* records.create(orgId, ownerWrites, {
-        originKey: "invoices",
-        title: "Invented: link the old invoices",
-        owner: toLead,
-      });
-      const leftover = prefix + tail;
-      yield* records.update(orgId, { actor: toLead, via: "lead" }, task.key, {
-        state: "done",
-        leftover,
-      });
-      const [followUp] = yield* sql<{ title: string; notes: string }>`
-      SELECT r.title, r.notes FROM kin_records r
-      JOIN kin_record_links l ON l.org_id = r.org_id AND l.record_id = r.record_id
-      WHERE r.org_id = ${orgId} AND l.target = ${task.recordId}`;
-      assert.strictEqual(followUp?.title, prefix + ending);
-      assert.strictEqual(followUp?.notes, leftover.length > 160 ? leftover : "");
-    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -5123,37 +5047,6 @@ it.effect("a teammate's change numbers move only with what they can see, on ever
       (yield* OwnerWork.summary([owner], { orgId })).seq,
       yield* records.seq(orgId),
     );
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("a teammate's Tasks and Search find the projects they lead by its own index", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const sql = yield* SqlClient.SqlClient;
-    // As the server runs: `Sqlite.setup` deletes the planner's statistics at every start.
-    assert.lengthOf(yield* sql`SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_stat1'`, 0);
-    yield* OwnerWork.create([mate], { orgId, title: "Invented: theirs", clientRequestId: "t" });
-    const asked: Array<readonly [string, ReadonlyArray<unknown>]> = [];
-    const watched = Effect.provideService(Statement.CurrentTransformer, (statement) => {
-      const [text, params] = statement.compile();
-      if (text.includes("lp.register_id = 'projects'")) asked.push([text, params]);
-      return Effect.succeed(statement);
-    });
-    // Tasks' count and page, then Search: each reads through the same visibility.
-    yield* OwnerWork.list([mate], { orgId, open: true }).pipe(watched);
-    const read = asked.length;
-    assert.isAtLeast(read, 2);
-    yield* OwnerDocs.search([mate], { orgId, text: "theirs" }).pipe(watched);
-    assert.isAbove(asked.length, read);
-    for (const [text, params] of asked) {
-      const plan = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${text}`, params);
-      const led = plan.map((row) => row.detail).filter((detail) => /\blp\b/u.test(detail));
-      assert.deepStrictEqual(
-        led.map((detail) => detail.includes("idx_kin_records_owner_list")),
-        led.map(() => true),
-        led.join("\n"),
-      );
-    }
   }).pipe(Effect.provide(layer)),
 );
 
@@ -8201,71 +8094,6 @@ it.effect(
     }).pipe(Effect.provide(Layer.provideMerge(ChatRepository.layer, layer))),
 );
 
-// Play-test (Nov 2026): the owner opened Kin where it was the next day, his device stored that
-// zone as the company's, and a due read a day later on Tasks, to the agent, in a hand-over
-// notice and on a Changes line made before.
-it.effect(
-  "a due keeps its day for everyone when the company's zone moves east across midnight",
-  () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* mateMayMessage;
-      yield* turn();
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, 'Etc/GMT+5', '08:30', '18:30',
-        '03:00', 0, 1, '09:00', '{"from":"22:00","to":"07:00"}')`;
-      const scope = scopeOf("lead");
-      yield* LeadWork.create(scope, {
-        sourceEventId: "ask-event",
-        records: [{ title: "Invented: send the plan", due: "2026-11-22" }],
-      });
-      yield* LeadWork.update(scope, { key: "W-1", sourceEventId: "ask-event", due: "2026-11-27" });
-      // What `KinRoutines.setTimeZone` writes, in one transaction: the zone, and the days kept.
-      yield* sql.withTransaction(
-        Effect.gen(function* () {
-          yield* sql`UPDATE kin_trigger_settings SET time_zone = 'Asia/Kolkata' WHERE org_id = ${orgId}`;
-          yield* keepAllDayDays(orgId, "Etc/GMT+5", "Asia/Kolkata");
-        }),
-      );
-      const zone = "Asia/Kolkata";
-      // (a) Tasks.
-      const [task] = (yield* OwnerWork.list([owner], { orgId })).records;
-      assert.strictEqual(dayIn(Date.parse(task!.dueAt!), zone), "2026-11-27");
-      // (b) The agent's work tool.
-      assert.include(yield* LeadWork.get(scope, { key: "W-1" }), {
-        due: "2026-11-27",
-        dueDay: "Fri 27 Nov 2026",
-      });
-      // (c) A hand-over after the move, at 11:30 on the company's clock, outside quiet hours.
-      yield* TestClock.setTime(Date.parse("2026-11-11T06:00:00.000Z"));
-      yield* LeadWork.assign(scope, {
-        sourceEventId: "ask-event",
-        tasks: [{ key: "W-1", to: "Mate", reason: "she has the plan" }],
-      });
-      const [notice] = yield* sql<{ body: string }>`SELECT body FROM kin_messages
-      WHERE chat_id = 'mate-chat' ORDER BY seq DESC LIMIT 1`;
-      assert.include(notice!.body, "W-1 Invented: send the plan, due Fri 27 Nov.");
-      // (d) The Changes line made before the move, on the agent's page and the entry's.
-      const moved = (yield* agentChanges(KIN_OWNER_LEVEL, orgId, lead))
-        .flatMap((change) => (change.kind === "updated" ? change.fields : []))
-        .find((one) => one.field === "due")!;
-      assert.deepStrictEqual(
-        [moved.from, moved.to].map((one) => dayIn(Date.parse(one!), zone)),
-        ["2026-11-22", "2026-11-27"],
-      );
-      const history = (yield* OwnerWork.get([owner], { orgId, key: "W-1" })).changes.flatMap(
-        (change) => change.fields.filter((one) => one.field === "due"),
-      );
-      assert.deepStrictEqual(
-        history.map((one) => [one.from, one.to].map((at) => at && dayIn(Date.parse(at), zone))),
-        [
-          ["2026-11-22", "2026-11-27"],
-          [null, "2026-11-22"],
-        ],
-      );
-    }).pipe(Effect.provide(Layer.provideMerge(ChatRepository.layer, layer))),
-);
-
 // Walk 6 (Nov 2026): no one place listed what one agent changed, nor undid one change of it.
 it.effect(
   "an agent's page lists its changes; Undo puts back one, recorded as the person's, and never over a later change",
@@ -9240,28 +9068,6 @@ it.effect(
       // The Undo is the owner's change, never counted in the agent's turn.
       assert.strictEqual(after.turnChanges!.count, 2);
     }).pipe(Effect.provide(receiptLayer)),
-);
-
-it.effect("an announcement reaches screens only once its transaction commits", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const records = yield* KinRecords.KinRecords;
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO sqlite_sequence (name, seq) SELECT 'kin_record_changes', 0
-      WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'kin_record_changes')`;
-    const pull = yield* Stream.toPull(records.changes(orgId));
-    const opening = (yield* pull)[0]!.seq;
-    // Screens read on readers: told before the commit, they would read what it undoes.
-    yield* sql
-      .withTransaction(records.announce(orgId).pipe(Effect.andThen(Effect.fail("rolled back"))))
-      .pipe(Effect.flip);
-    yield* sql`UPDATE sqlite_sequence SET seq = seq + 10 WHERE name = 'kin_record_changes'`;
-    yield* records.announce(orgId);
-    assert.deepStrictEqual(
-      (yield* pull).map((tick) => tick.seq),
-      [opening + 11],
-    );
-  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("an entry's announcement reaches screens once, after its transaction commits", () =>

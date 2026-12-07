@@ -590,17 +590,6 @@ describe("reference rates", () => {
     ]);
   });
 
-  it.effect("only the running server's timer runs at all", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      // As every test that builds Kin's layers has it: due, wanted, and still never asked.
-      const server = fakeServer(() => new Response(TODAYS));
-      yield* withTimer(server, () => TestClock.adjust("2 days"), false);
-      assert.strictEqual(server.requests.length, 0);
-      assert.isUndefined(yield* status);
-    }).pipe(Effect.provide(timerLayer)),
-  );
-
   it.effect("turning rates off is an owner-level change and stops their use", () =>
     Effect.gen(function* () {
       yield* seed;

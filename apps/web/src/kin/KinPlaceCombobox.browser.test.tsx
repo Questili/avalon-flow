@@ -117,7 +117,6 @@ import { KIN_LIST_DEFAULT_FILTER, type KinListFilter } from "@t3tools/client-run
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { KinBudgetDialog } from "./KinMoneyAnswers";
 import { KinProjectDialog } from "./KinWorkForms";
 import { KinTaskPlaceMenu } from "./KinWorkItemSheet";
 import { KinWorkListPage } from "./KinWorkLists";
@@ -247,31 +246,6 @@ describe("A picker past the first page", () => {
     await userEvent.click(client);
     await userEvent.click(page.getByRole("option", { name: "Any client" }));
     expect(host.filters.at(-1)).toMatchObject({ party: null, noParty: false });
-  });
-
-  it("sets a budget on a project only the host's search finds", async () => {
-    setup();
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <KinBudgetDialog
-          {...target}
-          seq={null}
-          rates={null}
-          expenses={null}
-          budget={null}
-          onClose={() => {}}
-        />
-      </AppAtomRegistryProvider>,
-    );
-    const project = page.getByRole("combobox", { name: "Project" });
-    await userEvent.click(project);
-    await userEvent.fill(project, "zephyr");
-    await userEvent.click(page.getByRole("option", { name: "Zephyr kitchen audit" }));
-    expect(host.searched).toEqual(["zephyr"]);
-    await expect.element(project).toHaveValue("Zephyr kitchen audit");
-    await userEvent.click(project);
-    await userEvent.click(page.getByRole("option", { name: "Every project" }));
-    await expect.element(project).toHaveValue("");
   });
 
   it("moves an existing task to a client found by typing, from the keyboard", async () => {

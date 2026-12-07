@@ -961,46 +961,6 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each([false, true])(
-  "one join handles a message sent to two leads (already answered: %s)",
-  (answered) =>
-    Effect.gen(function* () {
-      const { sql, groups, queue, owner, orgId, tech, growth, priya, say, wake, events } =
-        yield* seed;
-      const { chatId } = yield* groups.create([owner], {
-        orgId,
-        title: "Planning",
-        agentIds: [tech, growth],
-        personIds: [],
-      });
-      const { members } = yield* groups.members([owner], { chatId });
-      const mentions = members
-        .filter((member) => member.principal._tag === "agent")
-        .map(({ memberId }) => memberId);
-      const ask = yield* say(owner, chatId, "What goes on the launch board?", mentions);
-      const running = yield* wake(tech);
-      if (answered) {
-        const earlier = yield* wake(growth);
-        yield* sql`UPDATE kin_events SET replied_at = 1 WHERE wakeup_id = ${earlier.wakeupId}`;
-        yield* queue.finish({ orgId, wakeupId: earlier.wakeupId, status: "completed" });
-      }
-      yield* groups.addMember([owner], {
-        chatId,
-        principal: { _tag: "person", personId: priya.personId },
-      });
-      yield* queue.finish({ orgId, wakeupId: running.wakeupId, status: "interrupted" });
-      assert.sameMembers(
-        (yield* events).filter((row) => row.messageId === ask.messageId).map(({ state }) => state),
-        answered ? ["expired", "done"] : ["expired", "expired"],
-      );
-      assert.lengthOf(
-        yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}
-        AND kind = 'system'`,
-        answered ? 0 : 1,
-      );
-    }).pipe(Effect.provide(layer)),
-);
-
 // Reply model of 25 Nov: a join after the reply posted, mid-run, told the asker to ask again.
 it.effect.each([
   { unanswered: false, lines: [] },

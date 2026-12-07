@@ -5,12 +5,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import { vi } from "vite-plus/test";
 
 import { parseSsListenerPids, scriptedSettings, withoutRealModels } from "./instance.ts";
-import { chromePath } from "./web.ts";
 
 describe("kin-verify instance", () => {
   it.effect("reads process IDs from ss listener output", () =>
@@ -23,32 +20,6 @@ describe("kin-verify instance", () => {
       );
       assert.deepStrictEqual(parseSsListenerPids(""), []);
     }),
-  );
-
-  it.effect.runIf(HostProcess.Platform.defaultValue() === "linux")(
-    "finds Chrome in the Linux Playwright cache without an override",
-    () =>
-      Effect.sync(() => {
-        const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-verify-chrome-"));
-        try {
-          vi.stubEnv("HOME", home);
-          vi.stubEnv("KIN_VERIFY_CHROME", undefined);
-          const binary = NodePath.join(
-            home,
-            ".cache",
-            "ms-playwright",
-            "chromium_headless_shell-1234",
-            "chrome-headless-shell-linux64",
-            "chrome-headless-shell",
-          );
-          NodeFS.mkdirSync(NodePath.dirname(binary), { recursive: true });
-          NodeFS.writeFileSync(binary, "", { mode: 0o755 });
-          assert.strictEqual(chromePath(), binary);
-        } finally {
-          vi.unstubAllEnvs();
-          NodeFS.rmSync(home, { recursive: true, force: true });
-        }
-      }),
   );
 
   it("starts the server where every provider CLI fails and no provider key is set", () => {

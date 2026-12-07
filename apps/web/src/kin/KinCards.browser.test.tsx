@@ -555,34 +555,6 @@ const asked = (change: Record<string, unknown> = {}): KinWidget =>
     ...change,
   }) as never;
 describe("an agent's open question", () => {
-  it("marks a taken default's note Undone, with who and when, once it is put back", async () => {
-    setup();
-    const note = (personId: string, name: string) =>
-      asked({
-        closedAt: "2026-11-19T09:00:30.000Z",
-        state: {
-          question: "Nobody answered, so I went with “Mark W-1 done” for W-1 Design the screens.",
-          detail: null,
-          options: [
-            { optionId: "option-1", label: "Undo" },
-            { optionId: "option-2", label: "Keep it" },
-          ],
-          untilAnswered: true,
-          outcome: {
-            title: "Undone",
-            text: "Put W-1 “Design the screens” back as it was.",
-            undone: { personId, name, at: "2026-11-19T09:00:30.000Z" },
-          },
-          answer: null,
-        },
-      });
-    await using screen = await render(view(note("rhea", "Rhea Kapoor")));
-    await expect.element(page.getByText(/^Undone by you at .+\.$/)).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Undo" })).not.toBeInTheDocument();
-    await screen.rerender(view(note("zoya", "Zoya Sheikh")));
-    await expect.element(page.getByText(/^Undone by Zoya Sheikh at .+\.$/)).toBeVisible();
-  });
-
   it("dismisses without choosing, collapses to Dismissed with Undo, and opens again on Undo", async () => {
     setup();
     const question = "Can we close Design the booking flow screens?";

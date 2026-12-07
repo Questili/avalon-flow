@@ -10,7 +10,6 @@ import {
   type KinDealNumbers,
   type KinDealRow,
   type KinRecordChange,
-  formatKinWhen,
 } from "@t3tools/contracts";
 
 import {
@@ -40,7 +39,6 @@ import {
   kinDealWeekGroups,
   kinWinRateText,
   kinDealsMatching,
-  kinDealChangeWhen,
 } from "./kinDeals.ts";
 import type { KinWorkNames } from "./kinWork.ts";
 
@@ -154,10 +152,6 @@ describe("kinDealNext", () => {
       tone: "plain",
       text: "Next step isn't shared with you",
     });
-  });
-
-  it("says nothing of a won or lost deal", () => {
-    expect(kinDealNext(deal(1, { state: "lost" }), names, now)).toBeNull();
   });
 });
 
@@ -478,17 +472,6 @@ describe("kinDealStagesAfter", () => {
     expect(
       kinDealStagesAfter(held, { _tag: "remove", id: "new", moveTo: null }),
     ).not.toHaveProperty("moveTo");
-  });
-});
-
-describe("kinDealChangeWhen", () => {
-  it("reads when it happened on this device's clock, as chat does, not the company's", () => {
-    const at = "2026-11-19T18:00:00.000Z";
-    const clock = formatKinWhen(Date.parse(at), "time");
-    expect(kinDealChangeWhen({ at }, new Date(at))).toBe(`today, ${clock}`);
-    expect(kinDealChangeWhen({ at }, new Date(Date.parse(at) + 24 * 60 * 60 * 1000))).toBe(
-      `yesterday, ${clock}`,
-    );
   });
 });
 

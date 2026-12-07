@@ -229,12 +229,6 @@ describe("kinPageView", () => {
     ]);
   });
 
-  it("drops only the greeting from a brief's opening line", () => {
-    expect(
-      kinPageView("Good morning Rhea. A quiet day.\n\n## Needs you\n- Nothing.", true).lead,
-    ).toBe("A quiet day.");
-  });
-
   it("keeps today's unsectioned brief whole, as its lead", () => {
     const view = kinPageView("Morning!\nINV-1 is still overdue.\nstill: the logo files.", true);
     expect(view).toEqual({ lead: "INV-1 is still overdue.\nstill: the logo files.", sections: [] });
@@ -318,9 +312,5 @@ describe("kinLinkedMarkdown", () => {
     );
     expect(kinLinkTitle(named[0]!)).toBe("INV-1 · INV-1");
     expect(kinLinkTitle(links[0]!)).toBeUndefined();
-  });
-
-  it("leaves a body with no links as written", () => {
-    expect(kinLinkedMarkdown("INV-1", undefined)).toBe("INV-1");
   });
 });

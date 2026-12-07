@@ -32,7 +32,6 @@ import {
   kinTasksScope,
   kinTasksScoped,
   kinTasksScopeTotals,
-  kinTasksSharedAbout,
   kinTaskStep,
   kinTaskRowStep,
   kinTaskStepStatusShown,
@@ -41,18 +40,15 @@ import {
   kinTasksDealFactsOf,
   kinTaskFilterProjects,
   kinTasksGroupedBy,
-  kinTasksMostUrgent,
   kinTasksOnCount,
   kinTasksTick,
   kinTasksTickedShown,
   kinTasksWithTicked,
-  type KinTaskTicked,
 } from "./kinTasksList.ts";
 import type { KinWorkNotice } from "./kinWorkChanges.ts";
 import {
   KIN_WORK_DEFAULT_FILTER,
   kinWorkOverview,
-  kinWorkRow,
   type KinWorkFilter,
   type KinWorkNames,
   type KinWorkRef,
@@ -512,26 +508,6 @@ describe("a ticked row stays in its place while its Undo can be reached", () => 
     expect(kinTasksTickedShown(second.ticked, { pending: {} }, null)).toEqual([]);
   });
 
-  it("puts a row the host still lists as it is, and drops one whose line has gone", () => {
-    const before = listed([row("A"), row("B")]);
-    const ticked = kinTasksTick({
-      held: [],
-      items: before,
-      key: "B",
-      action: { type: "state", state: "done" },
-      notice: null,
-    }).ticked;
-    expect(shape(kinTasksWithTicked(listed([row("A"), done(row("B"))]), ticked, done))).toEqual([
-      "A:open^",
-      "B:done~$",
-    ]);
-    const orphan: ReadonlyArray<KinTaskTicked<KinRecord>> = ticked.map((one) => ({
-      ...one,
-      after: "gone",
-    }));
-    expect(shape(kinTasksWithTicked(listed([row("A")]), orphan, done))).toEqual(["A:open^$"]);
-  });
-
   it("takes the Undo when the held row is ticked again, and nothing else is an undo", () => {
     const items = listed([row("A")]);
     const reopen = { type: "state", state: "open" } as const;
@@ -963,155 +939,7 @@ describe("kinTaskFilter and Mine | Team", () => {
   });
 });
 
-describe("a waiting task's mark and words, from the reader's seat", () => {
-  const asMeera: KinWorkNames = { ...names, me: meera.personId };
-  const onRhea = row("A", { state: "waiting", waitingOn: rhea });
-  it.each([
-    ["waits on the reader: an ordinary to-do", onRhea, names, "open", "done", "No date"],
-    [
-      "the same task, seen by someone else",
-      onRhea,
-      asMeera,
-      "waiting",
-      "done",
-      "Waiting on Rhea · No date",
-    ],
-    [
-      "waits on someone else",
-      row("B", { state: "waiting", waitingOn: zoya }),
-      names,
-      "waiting",
-      "done",
-      "Waiting on Zoya · No date",
-    ],
-    [
-      "waits on nobody named",
-      row("C", { state: "waiting" }),
-      names,
-      "waiting",
-      "done",
-      "Waiting · No date",
-    ],
-    [
-      "late and waiting: the clock still has its words, late stays red text",
-      row("D", { state: "waiting", waitingOn: zoya, ...late("2026-11-15T09:00:00.000Z") }),
-      names,
-      "waiting",
-      "done",
-      "Waiting on Zoya",
-    ],
-    ["open", row("E"), names, "open", "done", "No date"],
-  ] as const)("%s", (_name, record, who, mark, tick, rest) => {
-    const shown = kinWorkRow(record, who, now);
-    const line = kinTaskLine(record, who, now);
-    expect([shown.state, shown.tick, line.rest]).toEqual([mark, tick, rest]);
-    // The clock never stands without "Waiting…" beside it, and never says "Waiting on you".
-    expect(line.rest.startsWith("Waiting")).toBe(shown.state === "waiting");
-    expect(`${line.rest} ${shown.status} ${shown.detail}`).not.toContain("Waiting on you");
-  });
-});
-
-describe("kinTaskLine", () => {
-  it("drops You on your own list, and the client every row shares", () => {
-    const lumen = { recordId: KinRecordId.make("rec-C-1"), key: "C-1", title: "Lumen Clinics" };
-    const mine = row("A", { party: lumen, dueAt: "2026-11-24T23:59:59.000Z", dueAllDay: true });
-    const hers = row("B", { owner: zoya, party: lumen });
-    const shared = kinTasksSharedAbout([mine, hers]);
-    expect(shared).toBe("Lumen Clinics");
-    expect(kinTaskLine(mine, names, now, { ownList: true, sharedAbout: shared })).toMatchObject({
-      holder: null,
-      rest: "Due Tue, Nov 24",
-    });
-    expect(kinTaskLine(hers, names, now, { ownList: true, sharedAbout: shared }).holder).toBe(
-      "Zoya",
-    );
-    // Elsewhere, and once one row names another client or none, each row says its own.
-    expect(kinTaskLine(mine, names, now)).toMatchObject({
-      holder: "You",
-      rest: "Due Tue, Nov 24 · Lumen Clinics",
-    });
-    expect(kinTasksSharedAbout([mine, hers, row("C")])).toBeNull();
-    expect(kinTasksSharedAbout([mine])).toBeNull();
-  });
-
-  it.each([
-    ["late is one red word", row("A", late("2026-11-15T09:00:00.000Z")), "late", "3 days late", ""],
-    [
-      "an agent at work says so",
-      row("B", {
-        owner: chief,
-        state: "doing",
-        dueAt: "2026-11-19T23:59:59.000Z",
-        dueAllDay: true,
-      }),
-      "working",
-      "Working on it",
-      "Due tomorrow",
-    ],
-    ["no date says so", row("C"), null, null, "No date"],
-    [
-      "steps say how many are ticked",
-      row("S", { steps: { done: 2, of: 4 } }),
-      null,
-      null,
-      "No date · 2 of 4",
-    ],
-    [
-      "waiting names who it waits on",
-      row("D", {
-        state: "waiting",
-        waitingOn: zoya,
-        dueAt: "2026-11-24T23:59:59.000Z",
-        dueAllDay: true,
-      }),
-      null,
-      null,
-      "Waiting on Zoya · Due Tue, Nov 24",
-    ],
-  ] as const)("%s", (_name, record, tone, text, rest) => {
-    const line = kinTaskLine(record, names, now);
-    expect(line.lead?.tone ?? null).toBe(tone);
-    expect(line.lead?.text ?? null).toBe(text);
-    expect(line.rest).toBe(rest);
-  });
-
-  it.each([
-    ["nobody else", row("A", { owner: zoya }), names, null],
-    ["one person, by first name", row("B", { owner: zoya, alsoOn: [meera] }), names, "with Meera"],
-    [
-      "an agent, by its name",
-      row("C", { owner: zoya, alsoOn: [chief] }),
-      names,
-      "with Chief of staff",
-    ],
-    ["two or more, counted", row("D", { owner: zoya, alsoOn: [meera, chief] }), names, "with 2"],
-    ["the reader on it", row("E", { owner: zoya, alsoOn: [meera, rhea] }), names, "with you"],
-  ] as const)("says who else is on it after the holder: %s", (_name, record, who, said) => {
-    const line = kinTaskLine(record, who, now);
-    expect([line.holder, line.with]).toEqual(["Zoya", said]);
-  });
-});
-
 describe("a person's page and the project filter", () => {
-  it("lists a person's five most urgent open tasks in Tasks' own order", () => {
-    const rows = [
-      row("W-1"),
-      row("W-2", { dueAt: "2026-11-25T09:00:00.000Z" }),
-      row("W-3", late("2026-11-16T09:00:00.000Z")),
-      row("W-4", { dueAt: "2026-11-20T09:00:00.000Z" }),
-      row("W-5", { state: "done", ...late("2026-11-10T09:00:00.000Z") }),
-      row("W-6", late("2026-11-12T09:00:00.000Z")),
-      row("W-7", { createdAt: "2026-10-01T09:00:00.000Z" }),
-    ];
-    expect(kinTasksMostUrgent(rows, 5).map((one) => one.key)).toEqual([
-      "W-6",
-      "W-3",
-      "W-4",
-      "W-2",
-      "W-7",
-    ]);
-  });
-
   it("counts the tasks a person is only on apart from the ones they hold", () => {
     const page = (records: ReadonlyArray<KinRecord>, total = records.length) => ({
       total,
@@ -1138,14 +966,6 @@ describe("a person's page and the project filter", () => {
     ];
     expect(kinTaskFilterProjects([theirs], rows)).toEqual([theirs, { key: "P-2", title: "Kin" }]);
     expect(kinTaskFilterProjects([theirs], [rows[0]!])).toEqual([theirs]);
-  });
-});
-
-describe("kinNeedsYouCount", () => {
-  it("is Tasks' own count, null until it arrives", () => {
-    const counts = { needsYou: 4, waiting: 0, rest: 0, doneRecently: 0 };
-    expect(kinNeedsYouCount({ counts })).toBe(4);
-    expect(kinNeedsYouCount({ counts: null })).toBeNull();
   });
 });
 

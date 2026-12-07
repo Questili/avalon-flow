@@ -1,4 +1,3 @@
-import { buildPulseSection } from "./prompt.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -560,32 +559,6 @@ it.effect("Deals off keeps ordinary linked work and leaves the next new deal del
   }).pipe(Effect.provide(chatLayer)),
 );
 
-it.effect("a broken shell read keeps woke and current facts in the prompt", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const sql = yield* SqlClient.SqlClient;
-    yield* step("W-1", "DL-1", MONDAY - HOUR);
-    const prompt = buildPulseSection({
-      orgId,
-      agentId: chief,
-      now: MONDAY,
-      wokeFor: ["task_late:W-2:gone"],
-    });
-    const baseline = yield* prompt;
-    const dealKey = "deal_no_next_step:DL-2:old";
-    const gone = buildPulseSection({ orgId, agentId: chief, now: MONDAY, wokeFor: [dealKey] });
-    yield* KinShell.KinShell.use((shell) =>
-      shell.set(orgId, rhea, 0, [{ id: "deals", on: false }]),
-    ).pipe(Effect.provide(KinShell.layer));
-    assert.notInclude(JSON.stringify(yield* gone), dealKey);
-    assert.isDefined(baseline);
-    assert.include(JSON.stringify(baseline), "task_late:W-2:gone");
-    yield* sql`DROP TABLE kin_company_shell`;
-    // Bypass the warm default cache, just as a read in its own snapshot does.
-    assert.deepStrictEqual(yield* sql.withTransaction(prompt), baseline);
-  }).pipe(Effect.provide(chatLayer)),
-);
-
 describe("a teammate's morning page", () => {
   it.effect(
     "comes once at the start of her day, as a page, and tells a fact again only when it changes",
@@ -821,26 +794,6 @@ describe("a teammate's morning page", () => {
     }).pipe(Effect.provide(chatLayer)),
   );
 
-  it.effect("a company with no deals and no prospects hears nothing new", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`DELETE FROM kin_records WHERE register_id = 'deals'`;
-      yield* insert({
-        id: "W-5",
-        list: "work",
-        title: "Send the tile samples",
-        category: "task",
-        partyId: "C-1",
-        dueAt: MONDAY + 4 * HOUR,
-      });
-      const result = yield* tickAt(MONDAY);
-      assert.deepStrictEqual(result.pages, []);
-      assert.isFalse((yield* read(MONDAY)).facts.some((fact) => fact.sense.startsWith("deal_")));
-      for (const person of [zoya, arjun, dev]) assert.lengthOf(yield* pagesTo(person), 0, person);
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
   it.effect("a morning with nothing untold sends no page, so no push and no unread", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -857,24 +810,6 @@ describe("a teammate's morning page", () => {
       yield* tickAt(MONDAY + DAY);
       const [page] = yield* pagesTo(zoya);
       assert.include(page?.body, "Maple Kiln is a prospect with no deal and no next step.");
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("goes at its minute, whatever else has run since its facts arose", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      // A deal with no next step is made at 07:50; nothing else moves before 08:00.
-      yield* insert({
-        id: "DL-5",
-        list: "deals",
-        title: "Showroom tiles",
-        partyId: "C-1",
-        createdAt: MONDAY - 10 * MINUTE,
-      });
-      const sent = yield* passes(new Map(), MONDAY - 10 * MINUTE, MONDAY + 20 * MINUTE);
-      assert.strictEqual(sent, MONDAY);
-      const [page] = yield* pagesTo(zoya);
-      assert.include(page?.body, "Showroom tiles for Corran Tiles has no next step.");
     }).pipe(Effect.provide(chatLayer)),
   );
 

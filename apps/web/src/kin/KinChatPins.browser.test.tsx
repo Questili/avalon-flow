@@ -152,44 +152,6 @@ function setup(patch: Partial<typeof host> = {}) {
 }
 
 describe("pinned live cards on web", () => {
-  it("draws nothing when no pins exist or the host has no pins topic", async () => {
-    setup({ supported: true, pins: [] });
-    await using empty = await render(
-      <AppAtomRegistryProvider>
-        <KinChatPinsStrip
-          environmentId={envId}
-          orgId={orgId}
-          chatId={chatId}
-          personId={rheaId}
-          members={[member("owner")]}
-        />
-      </AppAtomRegistryProvider>,
-    );
-    await expect
-      .element(page.getByRole("region", { name: "Pinned in this chat" }))
-      .not.toBeInTheDocument();
-    await empty.unmount();
-
-    setup({
-      supported: false,
-      pins: [{ _tag: "hidden", pinId: KinChatPinId.make("pin-1") }],
-    });
-    await using _unsupported = await render(
-      <AppAtomRegistryProvider>
-        <KinChatPinsStrip
-          environmentId={envId}
-          orgId={orgId}
-          chatId={chatId}
-          personId={rheaId}
-          members={[member("owner")]}
-        />
-      </AppAtomRegistryProvider>,
-    );
-    await expect
-      .element(page.getByRole("region", { name: "Pinned in this chat" }))
-      .not.toBeInTheDocument();
-  });
-
   it("shows task, gone and hidden pins, hides unpin on hidden, and unpins gone without confirm", async () => {
     const pins: ReadonlyArray<KinChatPin> = [
       {

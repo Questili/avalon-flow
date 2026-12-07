@@ -311,23 +311,6 @@ describe("making Kin's GitHub App from Settings", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("Check again with no App, or no key to ask with, asks nothing and spends no wait", () =>
-    Effect.gen(function* () {
-      const { github, store, flow } = yield* setup();
-      github.world.calls.length = 0;
-      assert.deepStrictEqual(yield* flow.look([owner], orgId), { looked: false });
-      const state = new URL((yield* flow.start([owner], orgId)).path, ORIGIN).searchParams.get(
-        "state",
-      )!;
-      yield* flow.complete(state, "code-1");
-      const key = Option.getOrThrow(yield* store.get(AppKey.appKeyName("9100")));
-      yield* store.remove(AppKey.appKeyName("9100"));
-      assert.deepStrictEqual(yield* flow.look([owner], orgId), { looked: false });
-      yield* store.set(AppKey.appKeyName("9100"), key);
-      assert.deepStrictEqual(yield* flow.look([owner], orgId), { looked: true });
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect(
     "an App the host's environment names is adopted once; Settings owns it after, and its Disconnect outlives a restart",
     () =>

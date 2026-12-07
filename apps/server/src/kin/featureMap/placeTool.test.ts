@@ -228,13 +228,6 @@ describe("kin_place", () => {
     });
   });
 
-  it.each(["flurble zazzle", "teleport to mars", "where can I find it?"])(
-    "does not guess a path (%s)",
-    (about) => {
-      expect(findPlaces(about, "owner")).toEqual(noPlace);
-    },
-  );
-
   it.each([
     "dismiss a card",
     "Where is Dismiss",

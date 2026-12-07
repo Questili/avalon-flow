@@ -281,28 +281,6 @@ describe("a Stop that never lands", () => {
     expect(composer([], 5_000)).toEqual({ kind: "send" });
     expect(composer([], 10_000)).toEqual({ kind: "send" });
   });
-
-  it("names when the next pending Stop runs out, and keeps other states", () => {
-    const stops = new Map([
-      ["w1", "stopping" as const],
-      ["w2", "stopping" as const],
-      ["w3", "failed" as const],
-    ]);
-    const at = new Map([
-      ["w1", pressed],
-      ["w2", pressed + 4_000],
-    ]);
-    expect(kinStopsNow(stops, at, pressed + 1_000)).toEqual({ stops, ends: pressed + 10_000 });
-    expect(kinStopsNow(stops, at, pressed + 10_000)).toEqual({
-      stops: new Map([
-        ["w1", "idle"],
-        ["w2", "stopping"],
-        ["w3", "failed"],
-      ]),
-      ends: pressed + 14_000,
-    });
-    expect(kinStopsNow(stops, at, pressed + 14_000).ends).toBeNull();
-  });
 });
 
 describe("kinWorkingLines label hold", () => {

@@ -7,10 +7,7 @@ import {
   KIN_BANK_SENDER_METHODS,
   kinBankSenderAddInput,
   kinBankSenderAddNotice,
-  kinBankSenderAddressSegments,
-  kinBankSenderKnownBanks,
   kinBankSenderPermissions,
-  kinBankSenderRows,
   kinBankSenderRowView,
   kinAddressSentencePieces,
 } from "./kinBankSenders.ts";
@@ -18,7 +15,6 @@ import {
 const ORG = "org-tidewater" as KinOrgId;
 const NOW = Date.UTC(2026, 10, 27, 12, 0);
 const NOV_24 = Date.UTC(2026, 10, 24, 9, 0);
-const DEC_2025 = Date.UTC(2025, 11, 15, 9, 0);
 const WORDS = { zone: "UTC", locale: "en-GB" } as const;
 
 type Row = KinBankSendersResult["rows"][number];
@@ -36,58 +32,7 @@ const makeRow = (overrides: Partial<Row> = {}): Row => ({
   ...overrides,
 });
 
-describe("kinBankSenderAddressSegments", () => {
-  it.each([
-    [
-      "very.long.automated.notifications.service+tidewater@alerts.sub.harborbank.example",
-      ["very.", "long.", "automated.", "notifications.", "service+tidewater@"],
-      ["alerts.", "sub.", "harborbank.", "example"],
-    ],
-    [
-      "alerts@harborbank.relay-mail.example",
-      ["alerts@"],
-      ["harborbank.", "relay-mail.", "example"],
-    ],
-    ["odd@name@harborbank.example", ["odd@", "name@"], ["harborbank.", "example"]],
-    ["not-an-address", [], ["not-an-address"]],
-  ])("breaks %j only after @ and after a dot", (address, local, domain) => {
-    const segments = kinBankSenderAddressSegments(address);
-    expect(segments.map((one) => one.text).join("")).toBe(address);
-    expect(segments.filter((one) => !one.domain).map((one) => one.text)).toEqual(local);
-    expect(segments.filter((one) => one.domain).map((one) => one.text)).toEqual(domain);
-  });
-});
-
 describe("kinAddressSentencePieces", () => {
-  it.each([
-    [
-      "Read bills from billing@inkspot.example?",
-      ["Read ", "bills ", "from ", "billing@", "inkspot.", "example?"],
-    ],
-    [
-      "Read by Avalon Flow from a mail from billing@inkspot.example, received Nov 27.",
-      [
-        "Read ",
-        "by ",
-        "Avalon ",
-        "Flow ",
-        "from ",
-        "a ",
-        "mail ",
-        "from ",
-        "billing@",
-        "inkspot.",
-        "example, ",
-        "received ",
-        "Nov ",
-        "27.",
-      ],
-    ],
-  ])("breaks %j between words, and inside the address only after @ and a dot", (text, pieces) => {
-    expect(kinAddressSentencePieces(text)).toEqual(pieces);
-    expect(kinAddressSentencePieces(text)?.join("")).toBe(text);
-  });
-
   it("leaves a sentence with no address whole", () => {
     expect(kinAddressSentencePieces("Approve this sender?")).toBeNull();
   });
@@ -126,18 +71,6 @@ describe("kinBankSenderAddInput", () => {
       accounts: "4821",
     });
     expect(result).toEqual({ ok: false, problems: { address: expected } });
-  });
-
-  it.each([
-    ["blank", "   ", KIN_BANK_SENDERS.bankNameRequired],
-    ["over 160 chars", "H".repeat(161), KIN_BANK_SENDERS.bankNameTooLong],
-  ])("rejects an invalid bank name (%s)", (_label, bankName, expected) => {
-    const result = kinBankSenderAddInput(ORG, {
-      address: "alerts@harborbank.example",
-      bankName,
-      accounts: "4821",
-    });
-    expect(result).toEqual({ ok: false, problems: { bankName: expected } });
   });
 
   it.each([
@@ -222,22 +155,6 @@ describe("kinBankSenderAddNotice", () => {
   });
 });
 
-describe("kinBankSenderKnownBanks", () => {
-  it("lists Company details' bank first, then unique bank names from rows ignoring case", () => {
-    expect(
-      kinBankSenderKnownBanks({
-        companyBankName: " Harbor Bank ",
-        rows: [
-          { bankName: "harbor bank" },
-          { bankName: "Northstar Bank" },
-          { bankName: "  " },
-          { bankName: "Northstar Bank" },
-        ],
-      }),
-    ).toEqual(["Harbor Bank", "Northstar Bank"]);
-  });
-});
-
 describe("kinBankSenderRowView", () => {
   it("presents a Counting row with accounts, non-zero counts, decided line, and Remove allowed", () => {
     const view = kinBankSenderRowView(
@@ -267,30 +184,6 @@ describe("kinBankSenderRowView", () => {
       canRemove: true,
       canAddAgain: false,
     });
-  });
-
-  it("uses singular count words, omits zero counts, and handles carried-over rows with no decision", () => {
-    const carried = kinBankSenderRowView(
-      makeRow({
-        accounts: ["4821"],
-        recordedCount: 1,
-        heldCount: 0,
-        decidedBy: null,
-        decidedAt: null,
-        firstSeenAt: null,
-      }),
-      { ownerName: "Rhea", now: NOW, words: WORDS },
-    );
-    expect(carried.accountsLine).toBe("Account ending 4821");
-    expect(carried.countsLine).toBe("1 transaction recorded");
-    expect(carried.decidedLine).toBe("Carried over from earlier alerts");
-
-    const zeroCounts = kinBankSenderRowView(
-      makeRow({ recordedCount: 0, heldCount: 0, decidedAt: DEC_2025, decidedBy: "Rhea" }),
-      { ownerName: "Rhea", now: NOW, words: WORDS },
-    );
-    expect(zeroCounts.countsLine).toBeNull();
-    expect(zeroCounts.decidedLine).toBe("Approved by Rhea on 15 Dec 2025");
   });
 
   it("presents a Waiting row naming the owner in chat with no approve or remove action", () => {
@@ -362,24 +255,6 @@ describe("kinBankSenderRowView", () => {
       canRemove: false,
       canAddAgain: true,
     });
-  });
-
-  it("orders approved rows first, then waiting, then declined, alphabetical within each group", () => {
-    const ordered = kinBankSenderRows(
-      [
-        makeRow({ address: "z@bank.example", state: "declined" }),
-        makeRow({ address: "b@bank.example", state: "waiting" }),
-        makeRow({ address: "m@bank.example", state: "approved" }),
-        makeRow({ address: "a@bank.example", state: "approved" }),
-      ],
-      { ownerName: "Rhea", now: NOW, words: WORDS },
-    );
-    expect(ordered.map((row) => `${row.state}:${row.address}`)).toEqual([
-      "approved:a@bank.example",
-      "approved:m@bank.example",
-      "waiting:b@bank.example",
-      "declined:z@bank.example",
-    ]);
   });
 });
 

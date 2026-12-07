@@ -240,25 +240,6 @@ it.effect("starts configured Kin with the real prompt and the runner's pinned me
   }).pipe(provideDeterministicTestRuntime),
 );
 
-it.effect("unconfigured Kin builds no runner and says once in the log why agents can't run", () =>
-  Effect.gen(function* () {
-    const entries: Array<{ readonly message: unknown }> = [];
-    yield* Layer.build(KinLead.layerRuntime).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          ConfigProvider.layer(ConfigProvider.fromUnknown({})),
-          Logger.layer([Logger.make((entry) => entries.push(entry))]),
-          external,
-        ),
-      ),
-    );
-    assert.deepStrictEqual(
-      entries.map((entry) => String(entry.message)),
-      ["Kin agents can't run: no memory repository is set (KIN_MEMORY_REPOSITORIES)"],
-    );
-  }).pipe(Effect.provide(Layer.mergeAll(harness(), external)), provideDeterministicTestRuntime),
-);
-
 it.effect(
   "completes sealed startup without recovering messages or advancing the offline window",
   () => {

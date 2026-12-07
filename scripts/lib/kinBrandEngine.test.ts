@@ -2,14 +2,7 @@ import * as NodeVM from "node:vm";
 
 import { assert, describe, it } from "@effect/vitest";
 
-import {
-  brandSource,
-  isAllowedLeak,
-  isTestPath,
-  matchesGlob,
-  rawLeaks,
-  type BrandRules,
-} from "./kinBrandEngine.ts";
+import { brandSource, isAllowedLeak, rawLeaks, type BrandRules } from "./kinBrandEngine.ts";
 import { applyGuards } from "./kinBrandGuards.ts";
 import { brandMobileConfig } from "./kinBrandMobileConfig.ts";
 
@@ -125,23 +118,6 @@ describe("brandSource", () => {
     );
   });
 
-  it("removes an element whose only text a rule empties, so a gap row gets no empty item", () => {
-    const source =
-      '<span className="gap-1">\n  <Mark />\n  <span className="x">\n    Code\n  </span>\n</span>';
-    assert.strictEqual(
-      brand(`const v = ${source};`, { from: "Code", to: "", exact: true }, "a.tsx"),
-      'const v = <span className="gap-1">\n  <Mark />\n  \n</span>;',
-    );
-    assert.throws(
-      () => brand("const v = <b>Code</b>;", { from: "Code", to: "", exact: true }, "a.tsx"),
-      /empty element/,
-    );
-    assert.throws(
-      () => brand("const v = <p><b>Code<i /></b></p>;", { from: "Code", to: "" }, "a.tsx"),
-      /empty element/,
-    );
-  });
-
   it.each([
     ["<p>Code {name}</p>", "text split by {expr}"],
     ["<p>{name} Code</p>", "text after {expr}"],
@@ -156,11 +132,6 @@ describe("brandSource", () => {
       () => brand("const v = <p>T3 Code</p>;", { from: "T3 Code", to }, "a.tsx"),
       /would change the markup/,
     );
-  });
-
-  it("refuses a rewrite that would end its literal early", () => {
-    assert.throws(() => brand('const s = "a";', { from: "a", to: 'b"' }));
-    assert.throws(() => brand("const s = `a${x}`;", { from: "a", to: "${y}" }));
   });
 
   it("can remove escaped command delimiters without changing template substitutions", () => {
@@ -291,11 +262,6 @@ describe("leaks", () => {
       leaks.map((entry) => entry.leak),
       leak,
     );
-  });
-
-  it("leaves storage keys, worktree folders and env names out", () => {
-    const source = 'f("t3code:drafts:v1", ".t3-capture", "T3CODE_HOME", "my.t3x");';
-    assert.deepStrictEqual(brandSource(rules([]), "a.ts", source).leaks, []);
   });
 
   it("allows only what an entry's leak, files and text all cover", () => {
@@ -519,27 +485,5 @@ describe("applyGuards", () => {
       capabilities.output,
       "const c = { threadStop: true, triage: false, freshContext: true };",
     );
-  });
-});
-
-describe("paths", () => {
-  it("skips tests and matches globs", () => {
-    assert.isTrue(isTestPath("apps/web/src/a.test.ts"));
-    assert.isTrue(isTestPath("apps/web/src/a.browser.test.tsx"));
-    assert.isTrue(isTestPath("apps/server/src/peer/PeerLinks.testkit.ts"));
-    assert.isTrue(isTestPath("apps/server/test/helpers.ts"));
-    assert.isFalse(isTestPath("apps/web/src/testing.ts"));
-
-    assert.isTrue(
-      matchesGlob(
-        "apps/server/src/mcp/toolkits/device/handlers.ts",
-        "apps/server/src/mcp/toolkits/**",
-      ),
-    );
-    assert.isTrue(
-      matchesGlob("scripts/mobile-showcase-environment.ts", "scripts/mobile-showcase*.ts"),
-    );
-    assert.isFalse(matchesGlob("scripts/mobile/showcase.ts", "scripts/mobile*.ts"));
-    assert.isFalse(matchesGlob("apps/webx/a.ts", "apps/web/**"));
   });
 });

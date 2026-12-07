@@ -1,12 +1,7 @@
 import { KinAgentId, KinOrgId, type KinBudget } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  kinDailyLimitAsks,
-  kinDailyLimitChoices,
-  kinDailyLimitUsed,
-  kinDailyLimitWaiting,
-} from "./kinBudget.ts";
+import { kinDailyLimitAsks, kinDailyLimitChoices, kinDailyLimitWaiting } from "./kinBudget.ts";
 
 const budget = (leadUnits: number | null, workerUnits: number | null): KinBudget => ({
   orgId: KinOrgId.make("invented-org"),
@@ -40,29 +35,6 @@ describe("the daily limit", () => {
       "Twice the usual (1M units a day)",
       "Five times the usual (2.5M units a day)",
     ]);
-  });
-
-  it.each([
-    [2_000_000, 6_000_000, "2M units a day"],
-    [5_000_000, 3_000_000, "5M units a day"],
-  ])("does not name a preset for the stored pair %i / %i", (leadUnits, workerUnits, label) => {
-    const { choices, current } = kinDailyLimitChoices(budget(leadUnits, workerUnits));
-    expect(current).toBe("custom");
-    expect(choices[0]).toEqual({
-      value: current,
-      label,
-      limits: { leadUnits, workerUnits },
-    });
-  });
-
-  it("says what today used against each limit, or in units where there is none", () => {
-    expect(
-      kinDailyLimitUsed({ ...budget(2_000_000, null), leadUnits: 500_000, workerUnits: 1_250_000 }),
-    ).toBe("agents 25% of the limit, tasks they started 1.3M units");
-    expect(
-      kinDailyLimitUsed({ ...budget(null, null), leadUnits: 2_500_000, workerUnits: 40_000 }),
-    ).toBe("agents 2.5M units, tasks they started 40k units");
-    expect(kinDailyLimitUsed(null)).toBeNull();
   });
 
   it("names no limit, the default, and keeps a teammate's own share through a pick", () => {

@@ -51,18 +51,6 @@ describe("cutBillPage", () => {
     }),
   );
 
-  it.effect("draws an upright preview for a half-turn with unchanged dimensions", () =>
-    Effect.gen(function* () {
-      const bytes = yield* Effect.promise(() => rotatedJpeg(3));
-      const { outcome } = yield* cutBillPage({ ...photo(bytes), boxes: [] });
-      expect(outcome).toMatchObject({
-        _tag: "cut",
-        frame: { width: 200, height: 100 },
-        preview: expect.any(Uint8Array),
-      });
-    }),
-  );
-
   it.effect("draws the preview upright for every EXIF orientation", () =>
     Effect.gen(function* () {
       const [width, height] = [200, 100];

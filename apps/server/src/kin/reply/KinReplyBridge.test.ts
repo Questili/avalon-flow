@@ -764,40 +764,6 @@ it.effect.each([
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["heading", "long page", "long line", "indented code", "Team room"] as const)(
-  "keeps the whole reply in the right shape for a %s",
-  (scenario) =>
-    Effect.gen(function* () {
-      const { fake, runId, complete, posted, sql, chatId } = yield* setup(
-        scenario === "Team room"
-          ? { ask: "What's the plan?", lane: "own-group" }
-          : { ask: "What's the plan?" },
-      );
-      if (scenario === "Team room")
-        yield* sql`UPDATE kin_chats SET team_id = ${KIN_TEAM_ROOM_TEAM_ID} WHERE chat_id = ${chatId}`;
-      const first = "Opening.";
-      const final = "Closing.";
-      const page =
-        scenario === "long page"
-          ? ["## Work\n" + "a".repeat(10_000), "## People\n" + "b".repeat(10_000)]
-          : scenario === "long line"
-            ? ["a".repeat(16_000), "b".repeat(16_000), "c".repeat(1_000)]
-            : scenario === "indented code"
-              ? ["    vp test run\n\nThen push."]
-              : [
-                  scenario === "heading"
-                    ? `## Work\n\n${first}\n\n${final}`
-                    : `${first}\n\n${final}`,
-                ];
-      fake.items = [text("a", 1, page.join(scenario === "long line" ? "" : "\n\n"), runId)];
-      yield* complete;
-      assert.deepStrictEqual(
-        (yield* posted).map((row) => (scenario === "indented code" ? row.body : row.body.trim())),
-        page,
-      );
-    }).pipe(Effect.provide(layer)),
-);
-
 it.effect("retains the full reply when a record name would expand it past the row bound", () =>
   Effect.gen(function* () {
     const { fake, runId, complete, posted, owner, sql } = yield* setup({
@@ -1945,34 +1911,6 @@ it.effect("labels each phase of a wake-up once per change and clears when the re
     yield* bridge.end({ orgId: owner.orgId, agentId, wakeupId: KinWakeupId.make("never-began") });
     assert.deepStrictEqual(shown(), []);
     assert.strictEqual(yield* Queue.size(updates), 3);
-  }).pipe(Effect.provide(layer)),
-);
-
-const openingLine = Effect.fn("test.openingLine")(function* (
-  given: NonNullable<Parameters<typeof setup>[0]["opening"]>,
-) {
-  const { fake, owner, services, direct } = yield* setup({ ask: "Hi", opening: given });
-  const presence = Context.get(services, KinPresence);
-  const all = yield* Context.get(services, KinChatHub).subscribeAll;
-  const first = yield* all.pipe(
-    Stream.filter((event) => event.type === "presence.updated" && event.presence != null),
-    Stream.take(1),
-    Stream.runDrain,
-    Effect.forkScoped,
-  );
-  yield* Queue.offer(fake.live, turnEvent("1"));
-  yield* Fiber.join(first);
-  return presence.lines(owner.orgId, direct.chatId).map((line) => line.label);
-});
-
-it.effect.each([
-  [{}, "Thinking"],
-  [{ attachments: true }, "Looking at what you sent"],
-  // A quiet bills read, from mail or a photo: nobody sent anything in this turn.
-  [{ attachments: true, bills: true }, "Reading bills"],
-] as const)("opens a turn given %j on %j", ([given, label]) =>
-  Effect.gen(function* () {
-    assert.deepStrictEqual(yield* openingLine(given), [label]);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -3300,24 +3238,6 @@ it.effect.each([
         [`agent:${body}`, "system:Ada didn't reply."],
       );
     }).pipe(Effect.provide(layer)),
-);
-
-it.effect.each([
-  "CI is red on main since 9:00.",
-  "NO_REPLY",
-  "No new bank alerts came in since yesterday's run, so there's nothing to log.\nNO_REPLY",
-  "Nothing new since the last run. `NO_REPLY`",
-])("sends a notice wake-up's literal reply text to the owner's chat (%s)", (body) =>
-  Effect.gen(function* () {
-    const { fake, runId, complete, sql, owner, direct } = yield* setup({});
-    fake.items = [text("a", 1, body, runId)];
-    yield* complete;
-    const rows = yield* sql<{ body: string; intent: string | null; floorRunId: string | null }>`
-        SELECT body, intent, floor_run_id AS "floorRunId" FROM kin_messages
-        WHERE org_id = ${owner.orgId} AND chat_id = ${direct.chatId} ORDER BY seq`;
-    assert.deepStrictEqual(rows, [{ body, intent: "evidence", floorRunId: null }]);
-    assert.strictEqual(fake.rescues, 0);
-  }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([

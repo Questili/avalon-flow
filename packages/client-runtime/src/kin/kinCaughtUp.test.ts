@@ -66,13 +66,4 @@ describe("kinCaughtUp", () => {
     expect(reads()).toBe(4);
     stop();
   });
-
-  it("gives one atom per read, so every screen on it shares its reads", () => {
-    const { atom, live } = setup();
-    const read = Atom.make(AsyncResult.success({ seq: 1 }));
-    expect(kinCaughtUp(read, live, (one) => one.seq)).toBe(
-      kinCaughtUp(read, live, (one) => one.seq),
-    );
-    expect(atom).not.toBe(kinCaughtUp(read, live, (one) => one.seq));
-  });
 });

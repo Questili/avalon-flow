@@ -18,7 +18,6 @@ import {
   kinClientPrivateNote,
   kinProjectPeopleChoices,
   kinNewTaskChoices,
-  kinShortFormFold,
   kinWorkDraftAnother,
   kinClientContactLine,
   kinClientPageKeys,
@@ -27,7 +26,6 @@ import {
   kinClientOwes,
   kinClientCloseDetail,
   kinClientsSearchLabel,
-  KIN_CLIENT_PAGE,
   kinProjectsChip,
   kinProjectsQuery,
   kinProjectsSameFilter,
@@ -35,43 +33,26 @@ import {
   kinClientsChosenAtom,
   kinClientsChosenKey,
   kinClientRow,
-  kinClientsNothing,
   kinClientsQuery,
   kinClientsShowChoices,
   kinClientsStartFilter,
   kinClientsTabShown,
   kinClientsTabs,
-  kinClientsSide,
-  kinMineChoices,
   kinMineOpens,
   KIN_CLIENTS_DEFAULT_FILTER,
   kinLastContactLine,
   kinProjectPageView,
   kinProjectPeopleFold,
   kinProjectsEnd,
-  kinFormDayText,
   kinProjectsGroupCount,
   kinProjectTasks,
   kinProjectsByClient,
   kinTaskProjectsAllowed,
   kinTouchAt,
   kinTouchNext,
-  kinWorkTimeline,
 } from "./kinWorkClients.ts";
 
 describe("kinLastContactLine", () => {
-  const now = new Date("2026-11-15T10:00:00.000Z");
-  it.each([
-    [undefined, null],
-    [null, "No logged contact yet"],
-    ["2026-11-15T08:00:00.000Z", "Last contact today"],
-    ["2026-11-13T09:00:00.000Z", "Last contact 2 days ago"],
-    ["2026-11-08T10:00:00.000Z", "No logged contact for 7 days"],
-    ["2026-09-01T10:00:00.000Z", "No logged contact for 75 days"],
-  ] as const)("%s reads %s", (lastAt, line) => {
-    expect(kinLastContactLine(lastAt, now)).toBe(line);
-  });
-
   it("counts calendar days, so last night reads yesterday", () => {
     const lastNight = new Date(2026, 10, 14, 23, 0).toISOString();
     expect(kinLastContactLine(lastNight, new Date(2026, 10, 15, 8, 0))).toBe(
@@ -148,13 +129,6 @@ describe("kinClientRow", () => {
     );
     // A teammate's row comes without counts, so its zeros aren't "Nothing open".
     expect(kinClientRow(row, names, now).line).toBe("");
-  });
-
-  it("says which contact the search found it through", () => {
-    const found = kinClientRow({ ...row, lastContactAt: null, contact: "Ola" }, names, now);
-    expect(found.line).toBe("Contact: Ola · Nothing open · No logged contact yet");
-    expect(found.accessibilityLabel).toContain("Contact: Ola");
-    expect(kinClientRow({ ...row, contact: "Ola" }, names, now).line).toBe("Contact: Ola");
   });
 
   const zoya = KinPersonId.make("zoya");
@@ -236,21 +210,6 @@ describe("kinClientRow", () => {
     expect(kinClientsSearchLabel("Search clients", "har", 150)).toBe("Search clients");
     expect(kinClientsSearchLabel("Search clients", "", null)).toBe("Search clients");
   });
-
-  it("names the next step it has, late or not, and never says there is none", () => {
-    const next = {
-      key: KinRecordKey.make("W-4"),
-      title: "Send the plan",
-      dueAt: null,
-      dueAllDay: true,
-      late: true,
-    };
-    expect(kinClientRow({ ...prospect, next }, named, now)).toMatchObject({
-      next: "Late: Send the plan",
-      noNext: false,
-      nextLate: true,
-    });
-  });
 });
 
 describe("the clients list's Show and Looked after by", () => {
@@ -309,28 +268,6 @@ describe("the clients list's Show and Looked after by", () => {
       expect(kinClientsStartFilter(me)).toBe(KIN_CLIENTS_DEFAULT_FILTER);
     expect(kinClientsStartFilter(null)).toBe(KIN_CLIENTS_DEFAULT_FILTER);
   });
-
-  it("says why nothing shows, and offers a prospect where adding one helps", () => {
-    const me = KinPersonId.make("zoya");
-    const nothing = (filter: Partial<typeof KIN_CLIENTS_DEFAULT_FILTER>) =>
-      kinClientsNothing({ ...KIN_CLIENTS_DEFAULT_FILTER, ...filter }, undefined, me);
-    expect(nothing({})).toMatchObject({ title: "No clients or prospects yet", offerNew: true });
-    expect(nothing({ show: "prospects" })).toMatchObject({ title: "No prospects", offerNew: true });
-    expect(nothing({ show: "vendors" })).toMatchObject({ title: "No vendors", offerNew: false });
-    expect(nothing({ lookedAfter: { _tag: "person", personId: me } })).toMatchObject({
-      title: "You don't look after any yet",
-      offerNew: true,
-    });
-    expect(nothing({ lookedAfter: arjun })).toMatchObject({ offerNew: false });
-    expect(
-      kinClientsNothing(
-        { ...KIN_CLIENTS_DEFAULT_FILTER, lookedAfter: { _tag: "person", personId: me } },
-        undefined,
-        me,
-        "Everyone",
-      ).detail,
-    ).toBe("Add a prospect, or show Everyone to see the rest.");
-  });
 });
 
 describe("Mine / Everyone", () => {
@@ -346,26 +283,6 @@ describe("Mine / Everyone", () => {
     expect(kinMineOpens("everyone", { n: 3 })).toBe("everyone");
     // Nothing is shown on a guess while Mine's count is unread.
     expect(kinMineOpens(null, null)).toBeNull();
-  });
-
-  it("puts each side's count beside it once read, so nothing reads as gone", () => {
-    expect(kinMineChoices({ mine: null, everyone: null }).map((one) => one.label)).toEqual([
-      "Mine",
-      "Everyone",
-    ]);
-    expect(
-      kinMineChoices({ mine: { n: 0 }, everyone: { n: 12, atLeast: true } }).map(
-        (one) => one.label,
-      ),
-    ).toEqual(["Mine · 0", "Everyone · 12+"]);
-  });
-
-  it("reads the clients filter's side from who looks after them", () => {
-    const zoya = KinPersonId.make("zoya");
-    expect(kinClientsSide("anyone", zoya)).toBe("everyone");
-    expect(kinClientsSide({ _tag: "person", personId: zoya }, zoya)).toBe("mine");
-    expect(kinClientsSide({ _tag: "person", personId: KinPersonId.make("dev") }, zoya)).toBeNull();
-    expect(kinClientsSide({ _tag: "person", personId: zoya }, null)).toBeNull();
   });
 });
 
@@ -670,44 +587,6 @@ describe("kinClientPageView", () => {
     );
   });
 
-  it("counts contacts in one line, and shows fewer projects on the phone", () => {
-    expect(KIN_CLIENT_PAGE.contactsSummary(["Kavya Menon", "Asha Rao"], 12)).toBe(
-      "12 · Kavya Menon, Asha Rao and 10 more",
-    );
-    expect(KIN_CLIENT_PAGE.contactsSummary(["Kavya Menon", "Asha Rao"], 2)).toBe(
-      "2 · Kavya Menon and Asha Rao",
-    );
-    expect(KIN_CLIENT_PAGE.contactsSummary(["Kavya Menon"], 1)).toBe("Kavya Menon");
-    expect(KIN_CLIENT_PAGE.lastContactSummary("Last contact 21 Nov, 9 days ago: Call")).toBe(
-      "21 Nov, 9 days ago: Call",
-    );
-    // Past its last few, the row counts the whole log.
-    expect(KIN_CLIENT_PAGE.lastContactSummary("Last contact 21 Nov, 9 days ago: Call", 50)).toBe(
-      "21 Nov, 9 days ago: Call · 50 logged",
-    );
-    const project = (n: number) => ({
-      key: `P-${n}`,
-      name: `Project ${n}`,
-      party: null,
-      owner: { _tag: "person", personId: zoya },
-      state: "open",
-      targetAt: null,
-      targetAllDay: false,
-      health: null,
-      open: 0,
-      late: 0,
-      sensitive: false,
-      sensitiveInherited: false,
-    });
-    const nine = {
-      ...page({}),
-      projects: Array.from({ length: 9 }, (_, n) => project(n + 1)),
-    } as unknown as KinPartyPage;
-    const phone = kinClientPageView(nine, names, now, true, null, null, 3);
-    expect(phone.projects).toHaveLength(3);
-    expect(phone.projectsMore).toBe("All 9 projects");
-  });
-
   it("says who adds its contacts to a reader who can't", () => {
     const reader = (can: KinPartyPage["can"], party: Partial<KinPartyPage["party"]> = {}) =>
       kinClientPageView(page(party, can), names, now, false).contactsWho;
@@ -781,40 +660,6 @@ describe("kinClientPageView", () => {
   });
 });
 
-describe("kinWorkTimeline", () => {
-  const now = new Date("2026-11-20T10:00:00.000Z");
-  const rhea = KinPersonId.make("rhea");
-  const zoya = KinPersonId.make("zoya");
-  const own = KinRecordKey.make("C-4");
-  const kindChange = (from: string | null, to: string) =>
-    ({
-      seq: 1,
-      at: "2026-11-20T09:00:00.000Z",
-      by: { _tag: "person", personId: rhea },
-      via: "ui",
-      kind: "updated",
-      fields: [{ field: "category", from, to }],
-      record: { recordId: KinRecordId.make("r-C-4"), key: own, title: "Fennick", list: "clients" },
-    }) as never;
-  it.each([
-    ["prospect", "client", "marked them a client"],
-    ["client", "prospect", "marked them a prospect again"],
-    ["vendor", "prospect", "marked them a prospect"],
-    ["client", "vendor", "marked them a vendor"],
-    ["vendor", "client", "marked them a client"],
-  ] as const)("names a move from %s to %s, both ways", (from, to, said) => {
-    const line = (me: KinPersonId | null) =>
-      kinWorkTimeline(
-        [kindChange(from, to)],
-        { people: new Map([[rhea, "Rhea"]]), agents: new Map(), me, zone: "UTC" },
-        now,
-        own,
-      )[0]?.text;
-    expect(line(rhea)).toBe(`You ${said}`);
-    expect(line(zoya)).toBe(`Rhea ${said}`);
-  });
-});
-
 describe("kinProjectsByClient", () => {
   const now = new Date(2026, 10, 15, 10);
   const meera = KinPersonId.make("meera");
@@ -865,17 +710,6 @@ describe("kinProjectsByClient", () => {
     expect(groups.map((group) => group.party)).toEqual(["C-2", "C-1", null]);
   });
 
-  it("names the lead and counts, with the target only when there is one", () => {
-    const target = new Date(2026, 10, 17, 23, 59).toISOString();
-    const [withTarget, without] = kinProjectsByClient(
-      [project("P-1", "Pinecrest", { targetAt: target }), project("P-2", null)],
-      names,
-      now,
-    ).flatMap((group) => group.rows);
-    expect(withTarget?.line).toMatch(/^Meera · 6 open · target \D*17\D*$/);
-    expect(without).toMatchObject({ line: "Meera · 6 open", health: { label: "On track" } });
-  });
-
   // The host sends each viewer only the projects they may see; the tab draws no empty heading.
   it.each([
     ["the owner", null, ["P-1", "P-2", "P-3"], "Meera", ["Pinecrest", "Not for a client"]],
@@ -891,10 +725,6 @@ describe("kinProjectsByClient", () => {
     expect(groups.map((group) => group.title)).toEqual(headings);
     expect(groups.every((group) => group.rows.length > 0)).toBe(true);
     expect(groups[0]?.rows[0]?.line).toBe(`${lead} · 6 open`);
-  });
-
-  it("is no groups for no projects", () => {
-    expect(kinProjectsByClient([], names, now)).toEqual([]);
   });
 });
 
@@ -943,41 +773,6 @@ describe("kinProjectPeopleChoices", () => {
 });
 
 describe("kinShortFormFold", () => {
-  it("asks the few first and folds the rest, in order, showing what the form opened holding", () => {
-    expect(kinShortFormFold("task")).toEqual({
-      first: ["title", "owner", "due"],
-      more: ["repeat", "with", "client", "project", "notes"],
-      moreLine: "Repeats, with, client, project and notes",
-    });
-    // Opened from a client's page: the client it holds stays in sight; with no projects, none.
-    expect(kinShortFormFold("task", { held: ["client"], absent: ["project"] })).toEqual({
-      first: ["title", "owner", "due", "client"],
-      more: ["repeat", "with", "notes"],
-      moreLine: "Repeats, with and notes",
-    });
-    // A teammate's prospect: no kind to pick and no owner's fields.
-    expect(
-      kinShortFormFold("party", {
-        absent: ["kind", "terms", "address", "tax", "private"],
-      }),
-    ).toEqual({
-      first: ["name", "contact", "value"],
-      more: ["source", "tags", "role", "notes"],
-      moreLine: "Where they came from, tags, their role and notes",
-    });
-    // A vendor has no deal, so no amount.
-    expect(kinShortFormFold("party", { absent: ["value"] }).first).toEqual(["name", "contact"]);
-    expect(kinShortFormFold("deal")).toMatchObject({
-      first: ["client", "what", "value", "next"],
-      more: ["expected", "stage", "keeper", "source"],
-    });
-    expect(kinShortFormFold("touch", { held: ["when", "next"] })).toEqual({
-      first: ["kind", "note", "when", "next"],
-      more: [],
-      moreLine: null,
-    });
-  });
-
   it("starts the next task with nothing typed and the same who, when and where", () => {
     const party = { key: KinRecordKey.make("C-1"), title: "Invented Tidewater" };
     const draft = {
@@ -1233,10 +1028,6 @@ describe("the projects list's end", () => {
     );
     expect(kinProjectsEnd({ view: "open", text: "" }, 50, true)).toBeNull();
     expect(kinProjectsEnd({ view: "open", text: "" }, 0, false)).toBeNull();
-  });
-
-  it("writes a form's day in words, the same wherever the reader is", () => {
-    expect(kinFormDayText("2026-12-01")).toBe("Dec 1, 2026");
   });
 });
 

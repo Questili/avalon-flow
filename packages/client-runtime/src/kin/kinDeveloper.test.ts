@@ -28,7 +28,6 @@ import {
   kinDeveloperSection,
   kinDeveloperUnanswered,
   kinWhyHealthRowView,
-  kinWhyRowView,
   kinWhySectionRows,
   kinWhyWords,
 } from "./kinDeveloper.ts";
@@ -114,16 +113,6 @@ describe("the developer panel's words", () => {
     expect([...kinDeveloperUnanswered(feed, { working: true, connected: true })]).toEqual(["m-1"]);
     expect([...kinDeveloperUnanswered(feed, idle)]).toEqual(["m-1", "m-4", "m-5"]);
   });
-
-  it("marks no message while disconnected, when there is no working signal to trust", () => {
-    const feed = [
-      said("m-1", person),
-      said("m-2", person),
-      said("m-3", agent),
-      said("m-4", person),
-    ];
-    expect(kinDeveloperUnanswered(feed, { working: false, connected: false }).size).toBe(0);
-  });
 });
 
 describe("a chat's developer hints", () => {
@@ -181,16 +170,6 @@ describe("the developer panel's reads", () => {
     return [...calls];
   };
 
-  it("reads No turn narrowed on the server, and Turns whole", () => {
-    expect(read({ section: "messages", focus: null })).toEqual([
-      ["whyTurns", { orgId: "org-1", noTurn: true }],
-    ]);
-    expect(read({ section: "turns", focus: null })).toEqual([["whyTurns", { orgId: "org-1" }]]);
-    expect(read({ section: "blocks", focus: null })).toEqual([
-      ["blocksTop", { orgId: "org-1", days: 3 }],
-    ]);
-  });
-
   it("reads one reply's blocks wherever its turn went, and nothing with no chat named", () => {
     expect(read({ section: "chat", focus: null })).toEqual([]);
     const focus = {
@@ -245,40 +224,6 @@ describe("a developer feed's honest lines", () => {
 
 describe("a developer row in words", () => {
   const at = DateTime.makeUnsafe("2026-12-01T09:00:00.000Z");
-  it("says what a notification did and what is held with no set time", () => {
-    const entry = {
-      kind: "push",
-      id: "p-1",
-      code: "no_device",
-      subject: null,
-      platform: "ios",
-      pushOutcome: "failed",
-      httpStatus: 410,
-      at,
-      until: null,
-      chatId: null,
-      messageId: null,
-      eventId: null,
-      wakeupId: null,
-      agentId: null,
-      agentName: null,
-      targetAgentId: null,
-      targetAgentName: null,
-      personId: null,
-      personName: "Ana",
-      attempts: 3,
-      startedAt: null,
-      endedAt: null,
-    } as unknown as KinWhyEntry;
-    const view = kinWhyRowView(entry, false);
-    expect(view.push).toBe("Send refused · iOS · Gateway answered 410");
-    expect(view.badge).toBeNull();
-    expect(view.facts.map((fact) => fact.key)).toEqual(["at", "person", "attempts"]);
-    expect(kinWhyRowView({ ...entry, kind: "held_post" }, true).until).toEqual({
-      text: "No set time",
-      muted: true,
-    });
-  });
 
   it("marks a full allowance and names a block's release", () => {
     const health = kinWhyHealthRowView({

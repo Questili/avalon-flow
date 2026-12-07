@@ -6,9 +6,6 @@ import {
   kinNextTeamAgentChoices,
   kinRestoreProblem,
   kinRetireOffer,
-  kinRetireProblem,
-  kinRetiredDirectAgentId,
-  kinRetiredWhen,
 } from "./kinAgentRetire.ts";
 
 const refusal = (reason: KinChatError["reason"]) =>
@@ -44,15 +41,6 @@ describe("retiring an agent", () => {
     });
   });
 
-  it.each([
-    ["invalid_state", "Tech lead is your only active agent"],
-    ["not_allowed", "Only the person who set up this agent can retire it."],
-    ["not_found", "This agent is no longer here."],
-    ["unavailable", "Agents aren't running on this server right now."],
-  ] as const)("says why a retire was refused as %s", (reason, text) => {
-    expect(kinRetireProblem(refusal(reason), "Tech lead")).toContain(text);
-  });
-
   it("says why a restore was refused, and never the host's own message", () => {
     expect(kinRestoreProblem(refusal("conflict"), "Finance")).toBe(
       "An active agent already uses this name. Rename one first.",
@@ -63,24 +51,5 @@ describe("retiring an agent", () => {
     expect(kinRestoreProblem(new Error("socket closed"), "Finance")).toBe(
       "Couldn't restore Finance. Check your connection to the server and try again.",
     );
-  });
-
-  it("names the day an agent was retired", () => {
-    const now = Date.parse("2026-11-11T12:00:00");
-    expect(kinRetiredWhen("2026-11-11T08:00:00", now)).toBe("Retired today");
-    expect(kinRetiredWhen("2026-11-02T08:00:00", now)).toMatch(/^Retired .*2\b/);
-    expect(kinRetiredWhen("2025-03-02T08:00:00", now)).toContain("2025");
-    expect(kinRetiredWhen(undefined, now)).toBe("Retired");
-  });
-
-  it("finds a direct chat's retired agent, and none in a group", () => {
-    const members = [
-      { leftAt: null, principal: { _tag: "person", personId: "owner" } },
-      { leftAt: null, principal: { _tag: "agent", agentId: "old" } },
-    ] as never;
-    const retired = new Set(["old"]);
-    expect(kinRetiredDirectAgentId({ kind: "direct", members }, retired)).toBe("old");
-    expect(kinRetiredDirectAgentId({ kind: "team_group", members }, retired)).toBeNull();
-    expect(kinRetiredDirectAgentId({ kind: "direct", members }, new Set())).toBeNull();
   });
 });

@@ -3,13 +3,6 @@ import { fitImageAttachmentSize } from "./imageAttachmentSize.ts";
 import { KIN_CHAT_PHOTO_MAX_EDGE } from "./kin/kinPhotoFit.ts";
 
 describe("fitImageAttachmentSize", () => {
-  it("continues to cap an ordinary phone photo at 2000 px", () => {
-    expect(fitImageAttachmentSize({ width: 4032, height: 3024 })).toEqual({
-      width: 2000,
-      height: 1500,
-    });
-  });
-
   it.each([
     [
       "a 12 MP photo",

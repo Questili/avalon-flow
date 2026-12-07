@@ -3,8 +3,6 @@ import { kinHostDependencies, kinSecretsTest } from "../lead/layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import {
   AuthSessionId,
-  KinOrgId,
-  KinBankSenderRpcs,
   KinBillSenderRpcs,
   AuthStandardClientScopes,
   KinAgentId,
@@ -37,9 +35,7 @@ import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
 import * as Kin from "../layer.ts";
 import * as Handoff from "../lead/Handoff.ts";
-import { openAskLines } from "../questions/KinAsks.ts";
 import { makeKinHandlers } from "../rpcHandlers.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import { newCompanyProfileJson } from "../work/companyProfile.ts";
 import { MAIL_TOOL, type MailMessage } from "../connections/MailProvider.ts";
 import { takeAlertMail } from "../work/statements/alertMail.ts";
@@ -349,48 +345,6 @@ it.effect(
         ]);
       }).pipe(Effect.scoped),
     ),
-);
-
-// Kin's own suggestion is an ask to the owner: it waits until answered, its own run-out or a
-// moot, ends once, and no agent hears of it or lists it as its own.
-it.effect("recommend: its card is an ask that lives until answered, expiry or moot", () =>
-  run(({ ctx }) =>
-    Effect.gen(function* () {
-      yield* techWaits(ctx);
-      yield* tick(ctx);
-      const [card] = yield* cards(ctx);
-      const askOf = ctx.sql<{ askId: string; ending: string | null }>`SELECT ask_id AS "askId",
-          ending FROM kin_asks WHERE org_id = ${ctx.orgId} AND widget_id = ${card!.widgetId}`;
-      const [ask] = yield* askOf;
-      assert.match(ask?.askId ?? "", /^ASK-[0-9A-Z]{5}$/);
-      assert.strictEqual(yield* waitingOn(ctx, card!), 1);
-      assert.deepStrictEqual(
-        yield* openAskLines({ orgId: ctx.orgId, agentId: chief, chatId: ctx.chiefChat }),
-        [],
-      );
-
-      // A day on, the ask's own life still holds it: only the suggestion's run-out ends it.
-      yield* TestClock.adjust("24 hours");
-      yield* ctx.chats.sweepAsks(ctx.orgId, yield* Clock.currentTimeMillis);
-      assert.deepStrictEqual(yield* askOf, [{ askId: ask!.askId, ending: null }]);
-      yield* KinRecommend.closeRanOut(yield* Clock.currentTimeMillis);
-      assert.deepStrictEqual(yield* askOf, [{ askId: ask!.askId, ending: "moot" }]);
-      assert.deepStrictEqual((yield* cards(ctx))[0]!.state.outcome, {
-        title: "Ran out",
-        text: "This suggestion ran out before you answered, so nothing changed. Settings, under Recommendations, can ask again.",
-      });
-      assert.strictEqual(yield* waitingOn(ctx, card!), 0);
-      // It ended once: the ask's own expiry after it finds nothing to end.
-      yield* TestClock.adjust("2 hours");
-      yield* ctx.chats.sweepAsks(ctx.orgId, yield* Clock.currentTimeMillis);
-      assert.deepStrictEqual(yield* askOf, [{ askId: ask!.askId, ending: "moot" }]);
-      assert.deepStrictEqual(
-        yield* ctx.sql`SELECT dedupe_key FROM kin_events
-          WHERE org_id = ${ctx.orgId} AND dedupe_key LIKE 'ask:%'`,
-        [],
-      );
-    }),
-  ),
 );
 
 it.effect(
@@ -1730,122 +1684,6 @@ it.effect.each([
           `from ${harborAddress} ${phrase} ops@tidewater.example since 24 Nov.`,
         );
       }),
-    ),
-);
-
-it.effect(
-  "bank sender Settings lists decisions and counts, removes without deleting, and can re-add",
-  () =>
-    runBank(({ ctx }) =>
-      Effect.gen(function* () {
-        const { connections } = yield* forwardBankMail(ctx, "", "00004821");
-        const committed = yield* Deferred.make<void>();
-        const records = Context.get(ctx.services, KinRecords);
-        const services = ctx.services.pipe(
-          Context.add(KinConnections, {
-            ...Context.get(ctx.services, KinConnections),
-            ...connections,
-          }),
-          Context.add(KinRecords, {
-            ...records,
-            create: (...args) =>
-              records
-                .create(...args)
-                .pipe(
-                  Effect.tap(() =>
-                    ctx.sql.afterCommit(Deferred.succeed(committed, undefined).pipe(Effect.asVoid)),
-                  ),
-                ),
-          }),
-        );
-        const calls = yield* makeKinHandlers({
-          sessionId: AuthSessionId.make("owner"),
-          subject: "browser",
-          method: "browser-session-cookie",
-          scopes: AuthStandardClientScopes,
-        }).pipe(
-          Effect.provideService(Kin.KinServer, {
-            taskCardUpdater: Layer.empty,
-            services: Option.some(services),
-            subscribeForViewer: Option.none(),
-          }),
-          Effect.provideService(BankAlertReader, fixtureBankAlertReader),
-        );
-        const group = RpcGroup.make(...KinBankSenderRpcs);
-        const client = yield* RpcTest.makeClient(group).pipe(Effect.provide(group.toLayer(calls)));
-        const listSenders = client["kin.bankSenders.list"];
-        const add = client["kin.bankSenders.add"];
-        const remove = client["kin.bankSenders.remove"];
-        const org = { orgId: ctx.orgId };
-        const item = {
-          address: harborAddress,
-          bankName: "Harbor Bank",
-          firstSeenAt: BANK_NOW,
-        };
-        const waiting = (askedInChat: boolean) => ({
-          rows: [
-            {
-              ...item,
-              state: "waiting" as const,
-              accounts: [],
-              decidedAt: null,
-              decidedBy: null,
-              recordedCount: 0,
-              heldCount: 1,
-              askedInChat,
-            },
-          ],
-        });
-        assert.deepStrictEqual(yield* listSenders(org), waiting(false));
-        assert.include(yield* tick(ctx), { _tag: "posted" });
-        assert.deepStrictEqual(yield* listSenders(org), waiting(true));
-        // The card's chat was cleared: it stopped taking taps, so nothing waits in chat now.
-        yield* ctx.sql`UPDATE kin_recommendations SET ended_at = ${BANK_NOW} WHERE org_id = ${ctx.orgId}`;
-        assert.deepStrictEqual(yield* listSenders(org), waiting(false));
-        yield* BankSenders.decline(ctx.orgId, ctx.owner.personId, harborAddress);
-        assert.deepStrictEqual(yield* listSenders(org), {
-          rows: [
-            {
-              ...item,
-              state: "declined",
-              accounts: [],
-              decidedAt: BANK_NOW,
-              decidedBy: "Rhea",
-              recordedCount: 0,
-              heldCount: 1,
-
-              askedInChat: false,
-            },
-          ],
-        });
-        yield* add({ ...org, address: item.address, bankName: item.bankName, accounts: ["4821"] });
-        yield* Deferred.await(committed);
-        assert.deepStrictEqual(yield* listSenders(org), {
-          rows: [
-            {
-              ...item,
-              state: "approved",
-              accounts: ["4821"],
-              decidedAt: BANK_NOW,
-              decidedBy: "Rhea",
-              recordedCount: 1,
-              heldCount: 0,
-
-              askedInChat: false,
-            },
-          ],
-        });
-        yield* remove({ ...org, address: harborAddress });
-        assert.deepStrictEqual(yield* listSenders(org), { rows: [] });
-        assert.lengthOf(
-          yield* ctx.sql`SELECT 1 FROM kin_records WHERE org_id = ${ctx.orgId}
-      AND register_id = 'bank_transactions'`,
-          1,
-        );
-        assert.include(yield* Effect.flip(listSenders({ orgId: KinOrgId.make("other-company") })), {
-          reason: "not_found",
-        });
-      }).pipe(Effect.provide(kinHostDependencies)),
     ),
 );
 

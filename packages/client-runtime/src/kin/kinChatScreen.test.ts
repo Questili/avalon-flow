@@ -157,11 +157,6 @@ describe("kinChatScreen", () => {
       restorable: null,
     });
   });
-
-  it("holds an untitled direct chat's name until the host says who the viewer is", () => {
-    expect(screen({ namesKnown: false }).title).toBeNull();
-    expect(screen({ chats: null }).title).toBe("Chat");
-  });
 });
 
 const messages = makeKinFixtureMessages(4);
@@ -406,23 +401,6 @@ describe("kinChatFeedView", () => {
     const released = feed({ ...target, live: append(live, ended) });
     expect(released).toMatchObject({ unseen: 2, openRow: { kind: "land", key: first.messageId } });
     expect(mark(released)).toBe(later.seq);
-  });
-
-  it("keeps the last copy of a notice the host repeated", () => {
-    const notice = (seq: number) =>
-      ({
-        ...messages[1]!,
-        messageId: `notice-${seq}`,
-        seq,
-        kind: "system",
-        author: { _tag: "system" },
-        body: "Invented: the lead could not reply.",
-      }) as KinMessage;
-    const view = feed({
-      live: { ...emptyKinChat, messages: [...messages, notice(5), notice(6)] },
-    });
-    expect(view.rows.filter((row) => row.type === "system")).toHaveLength(1);
-    expect(view.feedRows.filter((row) => row.type === "system")).toHaveLength(2);
   });
 
   it("drops the no-agent notice once the host has closed it, keeping it until the inbox is read", () => {

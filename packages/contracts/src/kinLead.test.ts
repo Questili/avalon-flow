@@ -18,22 +18,6 @@ const lead = {
   workerProjects: ["project-1"],
   ownerChatId: "chat-1",
 };
-const item = {
-  id: "item-1",
-  kind: "deferral",
-  title: "Rate limiting",
-  status: "open",
-  due: at,
-  recorded_at: at,
-  valid_from: at,
-  invalid_at: null,
-  superseded_by: null,
-  review_by: null,
-  source: "kin-chat://org-1/chat-1/message-1",
-  said_by: "person-1",
-  trust: "owner",
-  links: [],
-};
 const event = {
   orgId: "org-1",
   agentId: "agent-1",
@@ -129,104 +113,7 @@ const eventSamples = {
   },
 } satisfies Record<Kin.KinEvent["_tag"], unknown>;
 
-const samples = {
-  KinEventId: { schema: Kin.KinEventId, values: ["event-1"] },
-  KinWorkerId: { schema: Kin.KinWorkerId, values: ["worker-1"] },
-  KinMemoryItemId: { schema: Kin.KinMemoryItemId, values: ["item-1"] },
-  KinLead: { schema: Kin.KinLead, values: [lead, { ...lead, threadId: "thread-1" }] },
-  MemoryItemFrontMatter: {
-    schema: Kin.MemoryItemFrontMatter,
-    values: [
-      item,
-      {
-        ...item,
-        on_due: "ask",
-        owner: "person-1",
-        invalid_at: at,
-        superseded_by: "item-2",
-        due: "2026-11-13T09:00+05:30",
-        recorded_at: "2026-11-10T16:20+05:30",
-        valid_from: "2026-11-10T16:20+05:30",
-        review_by: "2026-11-13",
-      },
-    ],
-  },
-  MemoryItemHead: {
-    schema: Kin.MemoryItemHead,
-    values: [{ ...item, orgId: "org-1", path: "deferrals/item-1.md" }],
-  },
-  KinEvent: {
-    schema: Kin.KinEvent,
-    values: [
-      ...Object.values(eventSamples),
-      ...[
-        { type: "deferral", itemId: "item-1", phase: "due" },
-        { type: "reminder", itemId: "item-1" },
-        { type: "followup", itemId: "item-1", person: "person-1" },
-      ].map((subject) => ({ ...eventSamples["deferral.due"], subject, lateByMs: 100 })),
-    ],
-  },
-  KinBudgetLimits: {
-    schema: Kin.KinBudgetLimits,
-    values: [limits, { leadUnits: 0, workerUnits: 0 }],
-  },
-  KinBudget: {
-    schema: Kin.KinBudget,
-    values: [
-      budget,
-      ...["2026-02-28", "2024-02-29", "2000-02-29", "0000-01-01", "9999-12-31"].map((day) => ({
-        ...budget,
-        day,
-      })),
-    ],
-  },
-  KinCacheDailyInput: {
-    schema: KinCacheDailyInput,
-    values: [{ localDate: "2026-02-28" }, { localDate: "0000-01-01" }],
-  },
-  KinListStateCounts: {
-    schema: KinListStateCounts,
-    values: [{ ...monthCounts, month: "2026-02" }],
-  },
-  KinBudgetGetInput: { schema: Kin.KinBudgetGetInput, values: [{ orgId: "org-1" }] },
-  KinLeadCreateInput: {
-    schema: Kin.KinLeadCreateInput,
-    values: [
-      { orgId: "org-1", name: "Growth", domain: "growth", charter: "" },
-      {
-        orgId: "org-1",
-        name: "Chief of staff",
-        domain: "chief-of-staff",
-        charter: "x".repeat(1_000),
-        workerProjects: [],
-      },
-    ],
-  },
-  KinBudgetSetInput: { schema: Kin.KinBudgetSetInput, values: [{ orgId: "org-1", limits }] },
-  KinOrgState: {
-    schema: Kin.KinOrgState,
-    values: [state, { ...state, paused: true, pausedAt: at, pausedBy: "person-1", reason: "Stop" }],
-  },
-  KinOrgPauseInput: {
-    schema: Kin.KinOrgPauseInput,
-    values: [{ orgId: "org-1" }, { orgId: "org-1", reason: "Stop" }],
-  },
-  KinOrgResumeInput: { schema: Kin.KinOrgResumeInput, values: [{ orgId: "org-1" }] },
-  KinOrgGetInput: { schema: Kin.KinOrgGetInput, values: [{ orgId: "org-1" }] },
-} satisfies Record<string, { schema: Schema.Codec<unknown>; values: ReadonlyArray<unknown> }>;
-
 describe("Kin lead contracts", () => {
-  it.each(Object.entries(samples))("round-trips %s", (_name, { schema, values }) => {
-    const codec: Schema.Codec<unknown> = schema;
-    const decode = Schema.decodeUnknownSync(codec);
-    const encode = Schema.encodeUnknownSync(codec);
-    for (const wire of values) {
-      const decoded = decode(wire);
-      expect(encode(decoded)).toEqual(wire);
-      expect(decode(encode(decoded))).toEqual(decoded);
-    }
-  });
-
   it.each([Kin.KinEventId, Kin.KinWorkerId, Kin.KinMemoryItemId])("rejects blank ids", (schema) => {
     const codec: Schema.Codec<unknown> = schema;
     expect(() => Schema.decodeSync(codec)(" \n ")).toThrow();

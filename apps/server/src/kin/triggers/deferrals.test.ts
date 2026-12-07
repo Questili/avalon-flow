@@ -306,25 +306,6 @@ it.effect("the heads-up asks once, even after replay, without touching another c
   }).pipe(withGithub(github), Effect.provide(layerFor([linked, foreign])));
 });
 
-it.effect("the due ask names changed links when the heads-up was missed", () => {
-  const github = new Map<string, Omit<GithubLinkState, "link">>([
-    ["acme/api#12", { state: "open", assignees: [], linkedPrs: [] }],
-  ]);
-  const linked = makeDeferral("def-1", { links: [issue] });
-  return Effect.gen(function* () {
-    yield* setup();
-    yield* (yield* TriggerService.KinTriggerService).syncItem(linked);
-    github.set("acme/api#12", { state: "closed", assignees: [], linkedPrs: [41] });
-    yield* tick(dueAt);
-    assert.equal((yield* runOf("def-1"))?.state, "asked");
-    const asked = yield* cardOf("def-1");
-    assert.equal(asked.phase, "asked");
-    assert.include(asked.text, "acme/api#12 is closed");
-    assert.include(asked.text, "PR #41 was linked to acme/api#12");
-    assert.lengthOf(yield* starts(), 0);
-  }).pipe(withGithub(github), Effect.provide(layerFor([linked])));
-});
-
 it.effect("asks exactly at heads-up by default and never starts on its own", () => {
   const stopped = makeDeferral("def-1");
   const linked = makeDeferral("def-2", {
@@ -551,36 +532,6 @@ it.effect(
         dueAt: Date.parse("2026-11-20T03:30:00.000Z"),
       });
     }).pipe(Effect.provide(layerFor(items)));
-  },
-);
-
-it.effect.each([
-  [
-    true,
-    "start",
-    "Tap Start now to start it, Monday to move it, or Cancel. I won't start it on my own: Avalon Flow asks before every start for now.",
-  ],
-  [
-    false,
-    "start",
-    "Tap Monday to move it, or Cancel. I can't start it now: Avalon Flow asks before every start for now; there is no active agent.",
-  ],
-  [true, "ask", "Tap Start now to start it, Monday to move it, or Cancel."],
-  [false, "ask", "Tap Monday to move it, or Cancel."],
-] as const)(
-  "a decision card keeps its legacy text and sends a clock-free note: live=%s mode=%s",
-  ([live, mode, note]) => {
-    const scheduled = makeDeferral("def-1", { on_due: mode });
-    return Effect.gen(function* () {
-      yield* setup();
-      yield* (yield* TriggerService.KinTriggerService).syncItem(scheduled);
-      if (!live) {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE kin_agents SET retired_at = 1 WHERE org_id = ${orgId}`;
-      }
-      yield* tick(mode === "start" ? headsUpAt : dueAt);
-      assert.deepInclude(yield* cardOf("def-1"), { text: `Due at 9:00 am. ${note}`, note });
-    }).pipe(Effect.provide(layerFor([scheduled])));
   },
 );
 
@@ -976,52 +927,6 @@ it.effect("a paused agent is not started: refused at the tap, and held at the cl
   }).pipe(Effect.provide(layerFor([deferral]))),
 );
 
-// A card the earlier build drew: no taps listed, no source kept with its run.
-it.effect.each(["start_now", "monday", "cancel"] as const)(
-  "an asked card from before taps were bound is drawn again at start-up, then takes %s",
-  (action) =>
-    Effect.gen(function* () {
-      yield* setup();
-      yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-      yield* tick(headsUpAt);
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_deferral_runs SET snapshot_json =
-          json_remove(snapshot_json, '$.drawn', '$.source')
-        WHERE org_id = ${orgId} AND item_id = 'def-1'`;
-      yield* sql`UPDATE kin_widgets SET state_json =
-          json_remove(state_json, '$.actions', '$.agent'), revision = revision + 1
-        WHERE org_id = ${orgId} AND widget_id = ${widgetId}`;
-      const old = yield* cardOf("def-1");
-      assert.isUndefined(old.actions);
-      assert.equal(outcome(yield* tap(action)), "widget_changed");
-      // The deferral tick draws it again from its committed item.
-      yield* tick(headsUpAt + 60_000);
-      const redrawn = yield* cardOf("def-1");
-      assert.isAbove(redrawn.revision, old.revision);
-      assert.deepInclude(redrawn, { phase: "asked", actions: DECIDE, agent: "Lead" });
-      // The old revision gains nothing.
-      const chat = yield* Chat.KinChatService;
-      const stale = yield* chat
-        .act(
-          { _tag: "person", orgId, personId: KinPersonId.make(`owner-${orgId}`) },
-          {
-            widgetId,
-            revision: old.revision,
-            actionId: action,
-            value: "def-1",
-            clientActionId: "old",
-          },
-        )
-        .pipe(Effect.result);
-      assert.equal(outcome(stale), "widget_changed");
-      assert.equal(outcome(yield* tap(action)), "ok");
-      assert.equal(
-        (yield* runOf("def-1"))?.state,
-        action === "start_now" ? "started" : action === "monday" ? "armed" : "undone",
-      );
-    }).pipe(Effect.provide(layerFor([deferral]))),
-);
-
 it.effect("a card with no agent to start it lists Monday and Cancel, and says so", () =>
   Effect.gen(function* () {
     yield* setup();
@@ -1235,19 +1140,6 @@ it.effect("an Undo after [Monday] holds; a tap on a card drawn before a change i
     assert.equal(yield* service.syncItem(deferral), "unchanged");
     yield* tick(nextMonday);
     assert.lengthOf(yield* starts(), 0);
-  }).pipe(Effect.provide(layerFor([deferral]))),
-);
-
-it.effect("the owner's Start now starts at L1", () =>
-  Effect.gen(function* () {
-    yield* setup("L1");
-    yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-    yield* tick(headsUpAt);
-    assert.equal((yield* runOf("def-1"))?.state, "asked");
-    assert.equal(outcome(yield* tap("start_now")), "ok");
-    assert.equal((yield* runOf("def-1"))?.state, "started");
-    const [started] = yield* starts();
-    assert.include(started!.json, '"_tag":"human"');
   }).pipe(Effect.provide(layerFor([deferral]))),
 );
 

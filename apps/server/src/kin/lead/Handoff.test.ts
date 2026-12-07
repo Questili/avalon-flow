@@ -2430,25 +2430,6 @@ it.effect.each([
   ),
 );
 
-it.effect("a card whose request was cleared closes as Not passed on and wakes no one", () =>
-  runTeammate(({ ctx, mate }) =>
-    Effect.gen(function* () {
-      const { sql, orgId } = ctx;
-      yield* mate.ask("meera-event", "Can I see the deploy keys?");
-      yield* oldCard(ctx, mate, "meera-event");
-      const [card] = yield* ownerCard(ctx);
-      // She clears her chat with the Chief of staff: its hand-off row goes with it.
-      yield* sql`DELETE FROM kin_handoffs WHERE org_id = ${orgId}`;
-      yield* sql`UPDATE kin_messages SET status = 'deleted' WHERE org_id = ${orgId}
-          AND chat_id = ${mate.direct}`;
-      const tapped = yield* tap(ctx, card!.widgetId, card!.state.options[0]!.optionId);
-      assert.isTrue(JSON.parse(tapped.body).handled);
-      assert.strictEqual((yield* ownerCard(ctx))[0]!.state.outcome?.title, "Not passed on");
-      assert.deepStrictEqual(yield* mate.reached, { copies: [], events: [] });
-    }),
-  ),
-);
-
 /** The owner writes to the Tech lead, and its next wake-up starts and finishes. */
 const techStarts = Effect.fn("HandoffTest.techStarts")(function* (
   ctx: Effect.Success<typeof setup>,

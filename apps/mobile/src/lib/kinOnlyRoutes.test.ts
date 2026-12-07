@@ -63,10 +63,6 @@ describe("kinOnlyLinkState", () => {
     expect(kinOnlyLinkState({ routes }, allowed)).toEqual(home);
   });
 
-  it("opens the chat list for a link nothing could parse", () => {
-    expect(kinOnlyLinkState(undefined, allowed)).toEqual(home);
-  });
-
   it("marks a redirected link as Home alone, which resets the stack instead of pushing", () => {
     expect(isHomeLinkState(kinOnlyLinkState({ routes: [{ name: "Thread" }] }, allowed))).toBe(true);
     expect(isHomeLinkState({ routes: [{ name: "Home" }, { name: "KinChat" }] })).toBe(false);

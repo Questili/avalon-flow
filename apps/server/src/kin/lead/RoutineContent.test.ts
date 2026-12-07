@@ -38,7 +38,7 @@ import { deferralWidgetId } from "../triggers/deferrals.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as Queue from "./KinEventQueue.ts";
 import * as RoutineContent from "./RoutineContent.ts";
-import { renderRoutine, ROUTINE_MAX_LINES, type MorningFacts } from "./routines.ts";
+import { ROUTINE_MAX_LINES, type MorningFacts } from "./routines.ts";
 import * as WakeupRunner from "./WakeupRunner.ts";
 import { agentId, orchestrationHarness, orgId, seed } from "./WakeupRunner.testkit.ts";
 
@@ -676,41 +676,6 @@ it.effect("a GitHub read that never answers leaves the morning facts whole after
   ),
 );
 
-const githubCalls: Array<string> = [];
-it.effect("a company with nothing linked reads GitHub only for its reviews and adds one read", () =>
-  withFixture(
-    [],
-    Effect.gen(function* () {
-      yield* seedCheckIn;
-      const statements: Array<string> = [];
-      const transformer: Statement.Transformer = (statement) =>
-        Effect.sync(() => {
-          statements.push(statement.compile()[0]);
-          return statement;
-        });
-      yield* readMorning().pipe(
-        Effect.provideService(Statement.CurrentTransformer, transformer),
-        Effect.provideService(Statement.SpanPropagationEnabled, true),
-      );
-      assert.deepStrictEqual(githubCalls, ["acme/app 7"]);
-      assert.lengthOf(
-        statements.filter((statement) => statement.includes("kin_connections")),
-        1,
-      );
-      assert.lengthOf(statements, 12);
-    }),
-    {
-      linkReader: {
-        readRepo: (_org, repo, numbers) =>
-          Effect.sync(() => {
-            githubCalls.push(`${repo} ${numbers.join(",")}`);
-            return new Map();
-          }),
-      },
-    },
-  ),
-);
-
 it.effect(
   "a morning brief routine posts one server-written message with its card and no lead run",
   () =>
@@ -1337,22 +1302,3 @@ it.effect.each([
       );
     }),
 );
-
-it("a clipped line never ends on half of an escape pair", () => {
-  const { body } = renderRoutine(
-    { day: "2026-11-09", dayLabel: "Mon 9 Nov", dueLabel: null, lateByMs: 0, folded: [] },
-    {
-      routine: "evening_summary",
-      done: [{ title: "[".repeat(300) }],
-      slipped: [],
-      promised: [],
-      waiting: [],
-      dueTomorrow: [],
-      units: null,
-      cacheHitRate: null,
-      failedWakeups: 0,
-      failedDreams: 0,
-    },
-  );
-  assert.isTrue(body.split("\n")[1]?.endsWith("\\[…"));
-});

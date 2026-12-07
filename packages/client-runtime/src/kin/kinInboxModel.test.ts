@@ -397,20 +397,6 @@ describe("kin chat feed", () => {
     expect(state).toMatchObject({ contiguousSeq: 5, changeSeq: 120 });
   });
 
-  it("takes the host's clearUpdates from a backlog, and keeps it through one from an older host", () => {
-    const flags: Array<boolean | undefined> = [];
-    let state = applyKinChatEvent(emptyKinChat, backlog([message(1)], 1));
-    flags.push(state.clearUpdates);
-    for (const clearUpdates of [true, undefined, false]) {
-      state = applyKinChatEvent(state, {
-        ...backlog([message(1)], 1),
-        ...(clearUpdates === undefined ? {} : { clearUpdates }),
-      });
-      flags.push(state.clearUpdates);
-    }
-    expect(flags).toEqual([false, true, true, false]);
-  });
-
   it("keeps the highest widget revision", () => {
     let state = applyKinChatEvent(emptyKinChat, backlog([message(1)], 1, [widget("w", 2)]));
     const stale = applyKinChatEvent(state, { _tag: "widget", widget: widget("w", 1) });

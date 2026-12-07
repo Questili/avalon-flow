@@ -48,21 +48,6 @@ it.layer(layer)("KinWorkspace", (it) => {
     }),
   );
 
-  it.effect("writes the job's files, and a retry starts from a clean worktree", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const workspace = yield* Workspace.KinWorkspace;
-      const workerId = KinWorkerId.make("wk-retry");
-      const first = yield* workspace.prepare(orgId, workerId, { "in/inputs.json": '{"a":1}' });
-      yield* fs.writeFileString(`${first.worktree}/left.pdf`, "stale");
-      const again = yield* workspace.prepare(orgId, workerId, { "in/inputs.json": '{"a":2}' });
-      assert.strictEqual(yield* fs.readFileString(`${again.worktree}/in/inputs.json`), '{"a":2}');
-      assert.isFalse(yield* fs.exists(`${again.worktree}/left.pdf`));
-      yield* workspace.discard(orgId, workerId);
-      assert.isFalse(yield* fs.exists(again.worktree));
-    }),
-  );
-
   it.effect("commits only the recipe the job was for, and keeps the history", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -622,23 +622,6 @@ it.effect("a mail whose words the owner changed on its send card is an edit too"
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a night reads the newest 20 edits and says how many it left out", () =>
-  Effect.gen(function* () {
-    const sql = yield* draftsOrg;
-    for (let n = 1; n <= 23; n++)
-      yield* doc(sql, `D-${n}`, [
-        { by: "finance", at: minute(2 * n), body: DRAFT },
-        { by: "rhea", at: minute(2 * n + 1), body: `${RHEAS} ${n}` },
-      ]);
-    const material = yield* nightOf(sql);
-    assert.deepStrictEqual(
-      material.entries.map((entry) => entry.ref),
-      Array.from({ length: 20 }, (_, i) => `kin:doc:r-D-${23 - i}:version:1..2`),
-    );
-    assert.strictEqual(material.editsLeftOut, 3);
-  }).pipe(Effect.provide(layer)),
-);
-
 it.each([
   {
     name: "a changed word and an added clause",

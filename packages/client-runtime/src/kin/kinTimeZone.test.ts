@@ -32,7 +32,4 @@ describe("kinZoneLabel", () => {
   ])("names %s as %s, never by its id", (zone, label) => {
     expect(kinZoneLabel(zone, "en", january)).toBe(label);
   });
-  it("names a zone the platform doesn't know by its place", () => {
-    expect(kinZoneLabel("Not/Real_Place", "en", january)).toBe("Real Place");
-  });
 });

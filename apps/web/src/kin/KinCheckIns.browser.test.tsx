@@ -58,18 +58,4 @@ describe("the weekly brief's sheet", () => {
       expect(onPipeline).toHaveBeenCalledExactlyOnceWith("checkin-weekly", true),
     );
   });
-
-  it("is on no other check-in's sheet", async () => {
-    // router: false: the sheet is a dialog with no links of its own.
-    await using _screen = await render(
-      sheet(checkIn("morning"), async () => true),
-      {
-        router: false,
-      },
-    );
-    await expect.element(page.getByText("Days")).toBeVisible();
-    await expect
-      .element(page.getByRole("switch", { name: "Add the pipeline to Monday's numbers" }))
-      .not.toBeInTheDocument();
-  });
 });

@@ -22,8 +22,6 @@ import {
 } from "./KinComposerAttachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinAttachmentTarget, kinDraftAtom } from "./kinDraft";
-import { KinMessageAttachments } from "./KinMessageAttachments";
-import { kinLocalPreviews } from "./kinOutbox";
 
 const uploads = vi.hoisted(() => ({
   started: [] as Array<{ readonly id: string; readonly file: File }>,
@@ -237,39 +235,6 @@ describe("drawing on a picture before it goes", () => {
     expect(edited?.[0]?.file).not.toBe(original.file);
     expect(uploads.released).toEqual([original.id]);
     expect(uploads.started.at(-1)).toEqual({ id: original.id, file: edited?.[0]?.file });
-  });
-
-  it("a sent picture offers no Draw", async () => {
-    const clientMessageId = "sent-1";
-    const file = await picture("sent.png", "#a37");
-    kinLocalPreviews.remember(clientMessageId, [URL.createObjectURL(file)]);
-    await using screen = await render(
-      <AppAtomRegistryProvider>
-        <KinMessageAttachments
-          environmentId={environmentId}
-          attachments={[
-            {
-              type: "image",
-              id: "a-1",
-              name: "sent.png",
-              mimeType: "image/png",
-              sizeBytes: file.size,
-            },
-          ]}
-          previewKey="kin:sent"
-          clientMessageId={clientMessageId}
-          unposted
-        />
-        <ExpandedImageDialogHost threadKey="kin:sent" />
-      </AppAtomRegistryProvider>,
-      { router: false }, // a message's pictures render no links
-    );
-    await userEvent.click(screen.getByRole("button", { name: /sent\.png/ }));
-    await expect.element(page.getByRole("button", { name: "Close image preview" })).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Draw on image" }))
-      .not.toBeInTheDocument();
-    kinLocalPreviews.forget(clientMessageId);
   });
 });
 

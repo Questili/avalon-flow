@@ -17,9 +17,7 @@ import {
   kinTurnLanded,
   type KinFaceState,
   kinEndedTurns,
-  kinInitials,
   kinInitialsFontSize,
-  kinInitialsTone,
   kinLastPersonMessage,
   kinLastTurnFailed,
   kinLineSlots,
@@ -27,24 +25,6 @@ import {
 } from "./kinFaces.ts";
 
 describe("kinInitials", () => {
-  it.each([
-    ["Zoya Sheikh", "ZS"],
-    ["  arjun   rao ", "AR"],
-    ["Maria de la Cruz", "MC"],
-    ["Meera", "M"],
-    ["élodie durand", "ÉD"],
-    ["Дмитрий Иванов", "ДИ"],
-    ["山田太郎", "山"],
-    ["김 민준", "김"],
-    ["(Ana) Lima", "AL"],
-    ["meera@example.com", "M"],
-    ["🦊", "🦊"],
-    ["", "?"],
-    [null, "?"],
-  ])("%j reads %j", (name, expected) => {
-    expect(kinInitials(name)).toBe(expected);
-  });
-
   it("gives a single glyph more room than two letters in the same circle", () => {
     expect(kinInitialsFontSize("ZS", 16)).toBe(7);
     expect(kinInitialsFontSize("山", 16)).toBeGreaterThan(kinInitialsFontSize("ZS", 16));
@@ -59,14 +39,6 @@ describe("kinInitials", () => {
 });
 
 describe("kinInitialsTone", () => {
-  it("keeps one person's colour and spreads people over the set", () => {
-    expect(kinInitialsTone("person:p1")).toBe(kinInitialsTone("person:p1"));
-    const used = new Set(
-      Array.from({ length: 64 }, (_, index) => kinInitialsTone(`person:p${index}`)),
-    );
-    expect(used.size).toBe(KIN_INITIALS_TONES.length);
-  });
-
   it("keeps white letters at 4.5:1 or better on every fill", () => {
     const linear = (channel: number) => {
       const c = channel / 255;

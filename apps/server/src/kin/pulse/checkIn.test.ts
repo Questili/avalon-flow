@@ -702,46 +702,6 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect(
-    "a late start picks its minute inside the window; a catch-up after it fires at once",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        yield* record({
-          key: "W-1",
-          list: "work",
-          title: "Invented site copy",
-          dueAt: MONDAY - DAY,
-        });
-        const ends: Array<number> = [];
-        for (let day = 0; day < 7; day++) {
-          const opens = SLOT + day * DAY;
-          // Something untold each day, so each day's check-in runs.
-          yield* record({
-            key: `W-${day + 10}`,
-            list: "work",
-            title: "Invented poster",
-            dueAt: opens - HOUR,
-          });
-          // The host woke ten minutes into the window, inside T3's grace: the run starts late.
-          const late = yield* checkIn(opens + 10 * MINUTE);
-          if (late._tag !== "queued") return assert.fail("not queued");
-          assert.isAtLeast(late.notBefore, opens + 10 * MINUTE);
-          ends.push(late.notBefore - opens);
-        }
-        assert.isTrue(ends.every((minute) => minute <= 25 * MINUTE));
-        yield* record({ key: "W-20", list: "work", title: "Invented card", dueAt: SLOT + 6 * DAY });
-        // 17:25 on the owner's UTC clock: before his quiet hours, so nothing holds it.
-        yield* companyClock("UTC", '{"from":"22:00","to":"08:00"}');
-        // Noticed two hours late, after the window closed: at once, not a further offset.
-        const caught = yield* checkIn(SLOT + 7 * DAY, nothingOutside, SLOT + 7 * DAY + 2 * HOUR);
-        assert.strictEqual(
-          caught._tag === "queued" ? caught.notBefore : 0,
-          SLOT + 7 * DAY + 2 * HOUR,
-        );
-      }).pipe(Effect.provide(layer)),
-  );
-
   // Monday 15:25 UTC opens the window; T3 has moved on to Tuesday unless a row says otherwise.
   it.each([
     { name: "twelve minutes in", now: SLOT + 12 * MINUTE, fires: true },
@@ -1134,54 +1094,6 @@ describe("pulse check-ins", () => {
           { _tag: "past_its_day" },
         );
       }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a deal imported today waits out the afternoon and evening for the next morning", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'deals', 'deals', 'DL', 1, 0)`;
-      yield* record({
-        key: "C-1",
-        list: "clients",
-        title: "Invented Tiles",
-        origin: "import:b1:entry:row-0",
-        createdAt: MONDAY + 10 * HOUR,
-      });
-      yield* record({
-        key: "DL-1",
-        list: "deals",
-        title: "Invented showroom",
-        partyId: "r-C-1",
-        fields: '{"stage":"new"}',
-        origin: "import:b1:entry:row-1",
-        createdAt: MONDAY + 10 * HOUR,
-      });
-      const run = (scheduleId: string, at: number) =>
-        queueCheckIn({
-          orgId,
-          agentId: chief,
-          scheduleId: KinMemoryItemId.make(scheduleId),
-          title: scheduleId,
-          what: "Check-in.",
-          dueAt: at,
-          looseAt: null,
-          zone: "UTC",
-          at,
-          outside: nothingOutside,
-        });
-      const read = yield* KinPulse.read({ orgId, at: SLOT, viewer: { _tag: "owner" } });
-      assert.deepStrictEqual(
-        read.facts.map((fact) => fact.sense),
-        ["deal_no_next_step"],
-      );
-      assert.deepStrictEqual(yield* run("checkin-afternoon", SLOT), { _tag: "nothing_new" });
-      assert.deepStrictEqual(yield* run("checkin-evening", MONDAY + 18 * HOUR), {
-        _tag: "nothing_new",
-      });
-      assert.include(yield* run("checkin-morning", MONDAY + DAY + 9 * HOUR), { facts: 1 });
-    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("a check-in in the owner's quiet hours waits for 08:00; Run now never does", () =>

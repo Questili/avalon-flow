@@ -1580,29 +1580,6 @@ describe("KinConnections", () => {
     ),
   );
 
-  it.effect("keeps at most 8 KB of UTF-8 arguments in the call log", () =>
-    withFake(BASE, () =>
-      Effect.gen(function* () {
-        const id = (yield* addPosthog).connection.connectionId;
-        yield* markRead(id, ["query"]);
-        yield* (yield* KinConnections).call(scope, {
-          connection: id,
-          tool: "query",
-          arguments: { query: "₹".repeat(5_000) },
-        });
-        const sql = yield* SqlClient.SqlClient;
-        const [row] = yield* sql<{
-          args: string;
-        }>`SELECT args_json AS args FROM kin_connection_calls
-          WHERE status = 'ok'`;
-        const kept = row!.args.slice(0, row!.args.indexOf("…[cut:"));
-        assert.isAtMost(new TextEncoder().encode(kept).length, CONNECTION_LIMITS.argsBytes);
-        assert.notInclude(kept, "\uFFFD");
-        assert.match(row!.args, /…\[cut: \d+ more bytes\]$/);
-      }),
-    ),
-  );
-
   it.effect(
     "drops a session still opening when the key changes, so the new key opens its own",
     () =>

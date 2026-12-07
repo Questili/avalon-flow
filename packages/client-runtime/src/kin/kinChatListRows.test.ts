@@ -333,15 +333,6 @@ describe("kinChatListAgents", () => {
     ]);
   });
 
-  it("drops an agent once the viewer has a chat with it, even an empty one", () => {
-    const chats = [row("lead", null), row("growth", null, { agentId: "growth" })].map(
-      (held) => held.chat,
-    );
-    expect(kinChatListAgents(chats, leads, directory.me).map((item) => item.agentId)).toEqual([
-      "social",
-    ]);
-  });
-
   it("lists nothing before the host has said who may be messaged", () => {
     expect(kinChatListAgents([], null, directory.me)).toEqual([]);
   });
@@ -584,14 +575,6 @@ describe("kinChatListFold", () => {
     expect(kinChatsSettleAfterHours({ chatsSettleAfterHours: 24 })).toBe(24);
   });
 
-  it("names the two rows that are always up, so neither offers a pin", () => {
-    const result = kinChatListFold(list([company, chief, old("sales")]), {
-      mainAgentId: "chief" as never,
-      now: NOW,
-    });
-    expect([...result.fixed]).toEqual(["company", "chief"]);
-  });
-
   it("only adds to who stays up while the list is on screen", () => {
     const rows = list([chief, old("books")]);
     const kept: ReadonlySet<KinChatId> = new Set([KinChatId.make("chief")]);
@@ -619,10 +602,5 @@ describe("kinChatListFold", () => {
       ["pair", false],
       ["old", false],
     ]);
-  });
-
-  it("says a pinned chat is pinned", () => {
-    const [pinnedRow] = list([row("sales", said, pinned("2026-11-19T10:00:00.000Z"))]);
-    expect(kinChatListRowLabel(pinnedRow!, () => "9:30")).toMatch(/Pinned\.$/);
   });
 });

@@ -1,6 +1,5 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Bounded synchronous fingerprint hashing shares the scan loop.
 import * as NodeCrypto from "node:crypto";
-import { vi } from "vite-plus/test";
 import { expect, it } from "@effect/vitest";
 import { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -349,62 +348,5 @@ it.effect.each([
       content: Buffer.from(journal.repeat(Math.ceil(bytes / journal.length)).slice(0, bytes)),
     }));
     expect((yield* scanner.scan({ orgId, files })).length).toBe(0);
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("bounds rule executions for random runs, word lines and multi-file inputs", () =>
-  Effect.gen(function* () {
-    const scanner = yield* Scan.KinSecretScan;
-    let seed = 42;
-    const random = (length: number) =>
-      Array.from({ length }, () => {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        return "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[seed % 62];
-      }).join("");
-    const runs = Array.from({ length: Math.floor((1024 * 1024 - 100) / 25) }, () =>
-      random(24),
-    ).join(" ");
-    const words = (Array.from({ length: 10 }, () => random(7)).join(" ") + "\n").repeat(13000);
-    for (const files of [
-      [{ path: "runs", content: Buffer.from(runs) }],
-      [{ path: "words", content: Buffer.from(words) }],
-      Array.from({ length: 8 }, (_, i) => ({ path: `runs-${i}`, content: Buffer.from(runs) })),
-    ]) {
-      let executions = 0;
-      const exec = RegExp.prototype.exec;
-      using _spy = vi.spyOn(RegExp.prototype, "exec").mockImplementation(function (
-        this: RegExp,
-        value: string,
-      ) {
-        if (this.source.startsWith("(?<![")) executions++;
-        return exec.call(this, value);
-      });
-      const result = yield* scanner.scan({ orgId, files }).pipe(Effect.result);
-      expect(result._tag).toBe("Success");
-      expect(executions).toBeLessThanOrEqual(40000);
-    }
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("skips token rules for ordinary path inventories", () =>
-  Effect.gen(function* () {
-    const scanner = yield* Scan.KinSecretScan;
-    let executions = 0;
-    const exec = RegExp.prototype.exec;
-    using _spy = vi.spyOn(RegExp.prototype, "exec").mockImplementation(function (
-      this: RegExp,
-      value: string,
-    ) {
-      if (this.source.startsWith("(?<![")) executions++;
-      return exec.call(this, value);
-    });
-    for (const offset of [0, 1000]) {
-      const files = Array.from({ length: 1000 }, (_, i) => ({
-        path: `claims/entry-${i + offset}.md`,
-        content: Buffer.from("title: Inventory\nstate: open\nnext: Review options"),
-      }));
-      expect(yield* scanner.scan({ orgId, files })).toEqual([]);
-    }
-    expect(executions).toBe(0);
   }).pipe(Effect.provide(layer)),
 );

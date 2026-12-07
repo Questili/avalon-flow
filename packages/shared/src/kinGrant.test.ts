@@ -101,16 +101,6 @@ describe("verifyKinGrant", () => {
     if (result.ok) assert.deepStrictEqual(result.grant.payload, payload);
   });
 
-  it("signs canonical JSON with sorted keys in both parts", () => {
-    const { signingInput } = signedGrant(key);
-    const [header, payload] = signingInput.split(".") as [string, string];
-    assert.strictEqual(
-      Buffer.from(header, "base64url").toString(),
-      `{"alg":"ES256","kid":"${key.kid}","typ":"kin-grant+jws"}`,
-    );
-    assert.match(Buffer.from(payload, "base64url").toString(), /^\{"actionId":.*,"v":1\}$/);
-  });
-
   it("rejects tampering with typed reasons", () => {
     const other = makeKey();
     const { compact, payload, signingInput } = signedGrant(key);

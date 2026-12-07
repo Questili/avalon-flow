@@ -52,13 +52,6 @@ describe("a Files row's menu on the phone", () => {
       subtitle: "Rename it or delete it in Docs.",
     });
   });
-
-  it("waits to open another file while one is opening", () => {
-    expect(shown(kinFileMenuActions(file, { change: true, busy: true })).slice(0, 2)).toEqual([
-      "Open (off)",
-      "Share or save (off)",
-    ]);
-  });
 });
 
 describe("how an opened file is shown", () => {

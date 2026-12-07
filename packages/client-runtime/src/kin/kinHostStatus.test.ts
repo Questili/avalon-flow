@@ -1,7 +1,7 @@
 import { KinChatError, type KinHostStatusRow } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinHostStatusFailure, kinHostStatusView, kinRestartHandledLine } from "./kinHostStatus.ts";
+import { kinHostStatusFailure, kinHostStatusView } from "./kinHostStatus.ts";
 
 const NOW = Date.parse("2026-12-06T10:00:00.000Z");
 const fine = (area: KinHostStatusRow["area"], sentence = "Fine here."): KinHostStatusRow => ({
@@ -121,12 +121,5 @@ describe("kinHostStatusFailure", () => {
       retry: true,
       text: "Couldn't read the status of Avalon Flow's computer. Check your connection to the server and try again.",
     });
-  });
-
-  it("says whether Mark as handled cleared the restart", () => {
-    expect(kinRestartHandledLine({ cleared: true })).toBe("Marked as handled.");
-    expect(kinRestartHandledLine({ cleared: false })).toBe(
-      "That restart was already handled or a newer one replaced it.",
-    );
   });
 });

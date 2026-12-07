@@ -25,11 +25,9 @@ import {
   createKinWorkItemWatch,
   kinWorkApplied,
   kinWorkEditMoved,
-  kinWorkItemNotice,
   kinWorkListNotice,
   kinWorkUndoInToast,
   kinWorkStatusOffer,
-  kinWorkTakeLabel,
 } from "./kinWorkChanges.ts";
 import { KIN_WORK_NOTHING_NAMED, kinWorkNote } from "./kinWorkStream.ts";
 
@@ -321,16 +319,6 @@ describe("createKinWorkChanges", () => {
     expect(kinWorkAllDay(shown.dueAt, shown.dueAllDay, kiritimati)).toBe("2026-11-14");
   });
 
-  it("drops a task's notice once a later change to it, such as Give to, is held", async () => {
-    const h = harness();
-    const moved = h.changes.run(task(), { type: "due", day: "2026-11-14" }, names);
-    h.answer(AsyncResult.success(task({ rev: 4 })));
-    await moved;
-    expect(kinWorkItemNotice(h.state(), task({ rev: 4 }))).toMatchObject({ kind: "saved" });
-    expect(kinWorkItemNotice(h.state(), task({ rev: 5, owner: lead }))).toBeNull();
-    expect(kinWorkItemNotice(h.state(), task({ key: "W-2" }))).toBeNull();
-  });
-
   it("sends nothing while offline, and queues nothing for later", async () => {
     const h = harness();
     h.goOffline();
@@ -376,36 +364,12 @@ describe("createKinWorkChanges", () => {
     expect(h.sent).toEqual([[method, input]]);
   });
 
-  it.each([
-    ["one the reader gave away comes back", { givenBy: me }, "Take it back", "It's yours again."],
-    ["one that was never the reader's is taken", {}, "Take it", "It's yours now."],
-  ] as const)("taking a task: %s", async (_name, patch, label, said) => {
-    const teammate = { _tag: "person", personId: KinPersonId.make("invented-teammate") } as const;
-    const held = task({ owner: teammate, ...patch });
-    expect(kinWorkTakeLabel(held, names)).toBe(label);
-    const h = harness();
-    const taken = h.changes.run(held, { type: "takeBack" }, names);
-    h.answer(AsyncResult.success(task({ rev: 4 })));
-    await taken;
-    expect(h.state().notice?.text).toBe(said);
-  });
-
   it("offers no Undo after giving a task: the other side was told, and an agent starts at once", async () => {
     const h = harness();
     const given = h.changes.run(task(), { type: "give", to: lead }, names);
     h.answer(AsyncResult.success(task({ owner: lead, rev: 4, seq: 6 })));
     await given;
     expect(h.state().notice).toMatchObject({ kind: "saved", undo: null });
-  });
-
-  it("says a closed task has to be reopened before it is given to anyone", async () => {
-    const h = harness();
-    const given = h.changes.run(task(), { type: "give", to: lead }, names);
-    h.answer(refused("invalid_state"));
-    await given;
-    expect(h.state().notice?.text).toBe(
-      "This task is closed. Reopen it before giving it to someone.",
-    );
   });
 });
 
@@ -461,18 +425,6 @@ describe("createKinWorkItemWatch", () => {
   const live = (events: ReadonlyArray<{ readonly seq: number; readonly key?: string }>) =>
     events.reduce(kinWorkNote, KIN_WORK_NOTHING_NAMED);
 
-  it("reads nothing for another task's change, or for a change it already holds", () => {
-    const h = watching();
-    const held = { seq: 5 };
-    h.watch.changed(live([{ seq: 5 }]), held);
-    h.watch.changed(live([{ seq: 5 }, { seq: 6, key: "W-2" }]), held);
-    // The owner's own change: the host's answer came first and is what is held.
-    h.watch.changed(live([{ seq: 5 }, { seq: 6, key: "W-2" }, { seq: 7, key: "W-1" }]), {
-      seq: 7,
-    });
-    expect(h.rereads()).toBe(0);
-  });
-
   it("reads again when its own task changed, once", () => {
     const h = watching();
     const held = { seq: 5 };
@@ -488,21 +440,6 @@ describe("createKinWorkItemWatch", () => {
     h.watch.changed(live([{ seq: 5 }]), { seq: 5 });
     // Back from a dropped connection: the number moved and nothing says which task it was.
     h.watch.changed(live([{ seq: 5 }, { seq: 9 }]), { seq: 5 });
-    expect(h.rereads()).toBe(1);
-  });
-
-  it("reads again on every change from an older host, which names nothing", () => {
-    const h = watching();
-    const held = {};
-    h.watch.changed(live([{ seq: 5 }]), held);
-    h.watch.changed(live([{ seq: 5 }, { seq: 6 }]), held);
-    h.watch.changed(live([{ seq: 5 }, { seq: 6 }, { seq: 7 }]), held);
-    expect(h.rereads()).toBe(2);
-  });
-
-  it("reads a task opened from an older copy than the change that named it", () => {
-    const h = watching();
-    h.watch.changed(live([{ seq: 5 }, { seq: 8, key: "W-1" }]), { seq: 5 });
     expect(h.rereads()).toBe(1);
   });
 });

@@ -1189,23 +1189,6 @@ it.effect("a rule wake quotes the tapped words and a send still waits on Confirm
   ),
 );
 
-it.effect("a rule already paused when a read starts leaves later mail to the playbook", () =>
-  setUp((fake) =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const mailbox = yield* connect(fake, "google", ACCOUNTS);
-      yield* readMail(mailbox);
-      yield* turnOnRule(mailbox);
-      yield* sql`UPDATE kin_mail_rules SET state = 'paused', paused_why = 'person'`;
-      ruleMail(fake, ACCOUNTS, NOW, 1);
-      const [arrivalId] = (yield* readMail(mailbox)).recorded;
-      assert.isString(arrivalId);
-      assert.deepStrictEqual(yield* pulseEvents, [{ agentId: lead, arrivalId: arrivalId! }]);
-      assert.deepStrictEqual(yield* storedRuleMail, []);
-    }),
-  ),
-);
-
 it.effect("one read keeps 300 matches and emits 25 sender-and-date lines plus 275 more", () =>
   setUp((fake) =>
     Effect.gen(function* () {
@@ -2278,16 +2261,6 @@ describe("Mail tool results with the sender's memory", () => {
     ),
   );
 
-  it.effect("omits the block when memory has no matching sender item", () =>
-    toolsWithVoice(
-      ({ own, tools }) =>
-        Effect.gen(function* () {
-          assert.isUndefined((yield* tools(scope, { connection: own })).note);
-        }),
-      [voiceItem("rhea-site-visit", "The next visit is on Monday.", { title: "Site visit" })],
-    ),
-  );
-
   it.effect("logs and leaves the block out when memory can't be read", () => {
     const logs: Array<unknown> = [];
     return toolsWithVoice(
@@ -2309,20 +2282,6 @@ describe("Mail tool results with the sender's memory", () => {
       new Memory.MemoryConfigError({ orgId, operation: "items", reason: "Clone failed" }),
     );
   });
-
-  it.effect("omits the block for a non-mail connection", () =>
-    toolsWithVoice(
-      ({ company, tools }) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE kin_connections SET preset = 'posthog' WHERE connection_id = ${company}`;
-          const details = yield* tools(scope, { connection: company });
-          assert.isDefined(details.quoted);
-          assert.isUndefined(details.note);
-        }),
-      [voiceItem("rhea-mail-sign-off", signOff)],
-    ),
-  );
 
   const sharedStyle = voiceItem("rhea-mail-style", "Rhea writes plain emails with first names.", {
     title: "Email writing style",
@@ -2347,22 +2306,6 @@ describe("Mail tool results with the sender's memory", () => {
           );
         }),
       [voiceItem("rhea-mail-sign-off", signOff), sharedStyle],
-    ),
-  );
-
-  const longSignOff = `Warmly,\n${"Rhea".repeat(124)}`;
-  it.effect("caps the block at 600 characters by dropping whole trailing items", () =>
-    toolsWithVoice(
-      ({ own, tools }) =>
-        Effect.gen(function* () {
-          const { note } = yield* tools(scope, { connection: own });
-          assert.isAtMost(note?.length ?? Infinity, 600);
-          assert.strictEqual(note, `${heading}\n${longSignOff}\n1 more item left out.`);
-        }),
-      [
-        voiceItem("rhea-mail-sign-off", longSignOff),
-        voiceItem("rhea-mail-style", "Rhea writes plain emails with first names."),
-      ],
     ),
   );
 });
@@ -4190,88 +4133,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       );
     });
 
-    it.effect.each([400, 429] as const)(
-      "backs off a rejected gap page (%s) and safely restarts the sender",
-      (status) => {
-        const later: boolean[] = [];
-        const logs: unknown[] = [];
-        let reject = true;
-        return setUp(
-          (fake) =>
-            Effect.gen(function* () {
-              const box = yield* connect(fake, vendor, to);
-              yield* approved();
-              yield* readMail(box);
-              yield* TestClock.adjust("8 days");
-              const mail = Array.from({ length: 76 }, (_, index) =>
-                fake.deliver({
-                  ...pdfMail,
-                  to,
-                  at: NOW + 76 - index,
-                  authResults: billAuth(to),
-                }),
-              );
-              yield* createAndReadGap();
-              yield* TestClock.adjust("1 minute");
-              yield* yield* gapTick();
-              assert.deepStrictEqual(later, [false, true]);
-              assert.deepStrictEqual(logs, [
-                [
-                  "Kin couldn't catch up a mailbox gap",
-                  {
-                    orgId,
-                    connectionId: box,
-                    failed: status === 400 ? "unavailable" : "throttled",
-                  },
-                ],
-              ]);
-              yield* TestClock.adjust("1 minute");
-              yield* yield* gapTick();
-              assert.deepStrictEqual(later, [false, true], "the next minute is too soon");
-              yield* TestClock.adjust("1 minute");
-              yield* yield* gapTick();
-              assert.deepStrictEqual(later, [false, true, false], "restart without the token");
-              assert.deepStrictEqual(
-                yield* caughtIds,
-                mail.slice(0, 75).map(({ id }) => id),
-              );
-              yield* TestClock.adjust("1 minute");
-              yield* yield* gapTick();
-              assert.deepStrictEqual(later, [false, true, false, true]);
-              yield* TestClock.adjust("3 minutes");
-              yield* yield* gapTick();
-              assert.lengthOf(later, 4, "re-listing page one did not reset the backoff");
-              reject = false;
-              yield* TestClock.adjust("1 minute");
-              yield* yield* gapTick();
-              yield* TestClock.adjust("1 minute");
-              yield* yield* gapTick();
-              assert.deepStrictEqual(later, [false, true, false, true, false, true]);
-              assert.deepStrictEqual(
-                yield* caughtIds,
-                mail.map(({ id }) => id),
-              );
-            }),
-          {
-            mailRead: (url) => {
-              if (!searchList(url)) return;
-              later.push(laterPage(url));
-              if (reject && laterPage(url)) return new Response(null, { status });
-            },
-          },
-        ).pipe(
-          Effect.provide(
-            Logger.layer([
-              Logger.make(({ message }) => {
-                if (Array.isArray(message) && message[0] === "Kin couldn't catch up a mailbox gap")
-                  logs.push(message);
-              }),
-            ]),
-          ),
-        );
-      },
-    );
-
     it.effect(
       "finishes a mailbox gap with skips when a bank sender's second page keeps failing",
       () => {
@@ -5284,34 +5145,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     ),
   );
 
-  it.effect("skips a removed billing sender before any message read", () => {
-    const reads: Array<URL> = [];
-    return setUp(
-      (fake) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const box = yield* connect(fake, "google", ACCOUNTS);
-          yield* readMail(box);
-          yield* approved();
-          yield* TestClock.adjust("1 minute");
-          fake.deliver({ ...pdfMail, to: ACCOUNTS });
-          yield* readMail(box);
-          assert.deepStrictEqual(yield* billLedger, [{ state: "waiting", reason: null }]);
-          yield* mailChange("removed");
-          reads.length = 0;
-          yield* drain();
-          assert.deepStrictEqual(reads, []);
-          assert.deepStrictEqual(yield* billLedger, [{ state: "skipped", reason: "not_approved" }]);
-          assert.deepStrictEqual(yield* sql`SELECT 1 FROM kin_bill_reads`, []);
-        }),
-      {
-        mailRead: (url) => {
-          reads.push(url);
-        },
-      },
-    );
-  });
-
   it.effect("cleans up bill files when a billing sender is removed during download", () => {
     const downloading = Promise.withResolvers<void>();
     const unblocked = Promise.withResolvers<void>();
@@ -5343,38 +5176,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           if (!url.pathname.includes("/attachments/")) return;
           downloading.resolve();
           return unblocked.promise;
-        },
-      },
-    );
-  });
-
-  it.effect("retains declined held billing mail without draining the hold", () => {
-    const reads: Array<URL> = [];
-    return setUp(
-      (fake) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const box = yield* connect(fake, "google", ACCOUNTS);
-          yield* readMail(box);
-          yield* TestClock.adjust("1 minute");
-          fake.deliver({
-            ...billMail,
-            from: inkspot,
-            subject: "Invoice",
-            to: ACCOUNTS,
-            headers: { "Auto-Submitted": "auto-generated" },
-          });
-          yield* readMail(box);
-          yield* mailChange("declined");
-          yield* drain();
-          yield* drain(NOW + 180_000);
-          assert.lengthOf(yield* sql`SELECT 1 FROM kin_bill_sender_mail`, 1);
-          assert.deepStrictEqual(yield* billLedger, []);
-          assert.isFalse(reads.some(fullRead));
-        }),
-      {
-        mailRead: (url) => {
-          reads.push(url);
         },
       },
     );

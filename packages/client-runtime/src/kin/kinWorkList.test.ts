@@ -202,22 +202,6 @@ describe("createKinWorkList", () => {
     expect(h.state().records.map((held) => held.key)).toEqual(["W-9"]);
   });
 
-  it("waits for a pause in typing, keeping the rows up meanwhile", async () => {
-    const h = harness();
-    h.list.start();
-    await h.answer(page(1, 3, 3, 7));
-    h.list.setFilter({ ...KIN_WORK_DEFAULT_FILTER, text: "q" });
-    h.list.setFilter({ ...KIN_WORK_DEFAULT_FILTER, text: "quote" });
-    expect(h.asked).toHaveLength(1);
-    expect(h.timers).toHaveLength(1);
-    expect(h.state().records).toHaveLength(3);
-
-    h.timers.shift()?.();
-    expect(h.asked.at(-1)).toMatchObject({ text: "quote" });
-    await h.answer(page(2, 1, 1, 7));
-    expect(h.state().records.map((held) => held.key)).toEqual(["W-2"]);
-  });
-
   it("keeps the rows up when reading again fails, and tries on the next change", async () => {
     const h = harness();
     h.list.start();

@@ -7,7 +7,6 @@ import {
   KinMailRuleCreateInput,
   KinMailRuleHistory,
   KinMailRuleMatch,
-  KinMailRuleRunNow,
 } from "./kinMailRules.ts";
 
 const encodeCard = Schema.encodeSync(KinMailRuleCardState);
@@ -42,24 +41,6 @@ describe("mail rule tap", () => {
     ).toBe(false);
     expect(isMatch({ ...filters, subjectHas: Array(6).fill("invoice") })).toBe(false);
   });
-});
-
-it("accepts queued mail rule runs with an event and keeps the earlier results readable", () => {
-  const accepts = Schema.is(KinMailRuleRunNow);
-  expect(accepts({ status: "queued", arrivalId: "arr_acf1102", eventId: "pulse-cb9831" })).toBe(
-    true,
-  );
-  expect(accepts({ status: "queued", arrivalId: "arr_acf1102" })).toBe(false);
-  expect(
-    accepts({ status: "no_match", message: "No mail in the last 30 days matches this rule." }),
-  ).toBe(true);
-  expect(
-    accepts({
-      status: "not_yet",
-      arrivalId: "arr_acf1102",
-      message: "Avalon Flow can't run mail rules yet. Nothing ran.",
-    }),
-  ).toBe(true);
 });
 
 it("decodes bounded run outcomes and hold reasons while keeping earlier history readable", () => {

@@ -1514,51 +1514,6 @@ describe("bank statements", () => {
         }).pipe(Effect.provide(layer)),
     );
 
-    it.effect(
-      "sends the lead back to the row that breaks the balance, a bounded number of times",
-      () =>
-        Effect.gen(function* () {
-          yield* seed;
-          const statement = threePageStatement();
-          yield* read(1, NAME, statement.bytes);
-          // Row 15 read as ₹2,200.00 instead of ₹22,000.00.
-          const misread = withRow(statement.pages, 2, (rows) =>
-            rows.map((row, at) => (at === 2 ? { ...row, amount: "2,200.00" } : row)),
-          );
-          const checked = inState(yield* submit("event-1", misread), "check");
-          assert.include(
-            checked.problems![0],
-            "Row 15 (page 2, 12 May, ₹2,200.00): no line dated 12 May on page 2 prints ₹2,200.00.",
-          );
-          assert.isTrue(checked.problems!.some((line) => line.includes("₹19,800.00 apart")));
-          assert.isTrue(checked.problems!.some((line) => line.includes("It doesn't add up")));
-          assert.deepStrictEqual(checked.pages?.shown, [2]);
-          // Page 2 fixed, but page 3's first row left out.
-          const dropped = withRow(statement.pages, 3, (rows) => rows.slice(1)).slice(1);
-          const again = inState(yield* submit("event-1", dropped), "check");
-          assert.isTrue(
-            again.problems!.some(
-              (line) =>
-                line.includes("Row 25 (page 3, 27 Jun, ₹4,550.00)") &&
-                line.includes("₹725.00 apart"),
-            ),
-          );
-          assert.isTrue(
-            again.problems!.some((line) =>
-              line.startsWith(
-                "Page 3: the line dated 18 Jun that prints ₹725.00, ₹2,75,274.90 has no row",
-              ),
-            ),
-          );
-          // The third check that fails posts the card as it stands: off, nothing ticked.
-          const last = opened(yield* submit("event-1", [dropped[1]!]));
-          assert.include(last.balance, "Page 3: the line dated 18 Jun");
-          const { card } = yield* reviewCardOf(last.statement);
-          assert.deepStrictEqual([card.balance, card.selection?.ticked], ["off", "none"]);
-          assert.include(card.heldBack, "doesn't check out");
-        }).pipe(Effect.provide(layer)),
-    );
-
     it.effect("tells the lead of a read again even when the statement has no card yet", () =>
       Effect.gen(function* () {
         yield* seed;

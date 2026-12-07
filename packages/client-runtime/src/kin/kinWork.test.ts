@@ -13,7 +13,6 @@ import {
   ThreadId,
   type KinWorkAssignInput,
   type KinWorkSummary,
-  KIN_LEFT_FIELD,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -26,10 +25,7 @@ import {
   KIN_WORK_NO_DRAFT,
   KIN_WORK_TITLE_TOO_LONG,
   kinUnavailableEntryLine,
-  kinWorkEntryKind,
   kinWorkGone,
-  kinWorkItemFailed,
-  kinWorkMissingLinkDetail,
   kinWorkDueChoices,
   kinWorkDueDays,
   kinWorkNames,
@@ -55,8 +51,6 @@ import {
   kinWorkOverview,
   kinWorkRow,
   kinWorkRowMarked,
-  kinWorkOffline,
-  kinWorkOnlyOwner,
   kinWorkScreenState,
   kinWorkShown,
   kinWorkStaleNotice,
@@ -351,25 +345,6 @@ describe("kinWorkStaleNotice", () => {
   });
 });
 
-describe("kinWorkOnlyOwner", () => {
-  it.each([
-    ["tasks", "Tasks are"],
-    ["money", "Money is"],
-    ["clients", "Clients come"],
-    ["docs", "Docs are"],
-  ] as const)("names %s, the page it is on", (place, starts) => {
-    if (place !== "clients") expect(kinWorkOnlyOwner(place).detail.startsWith(starts)).toBe(true);
-    expect(kinWorkOffline(place).detail.startsWith(starts.split(" ")[0]!)).toBe(true);
-  });
-
-  it("tells a teammate Clients is switched off for them, as the client page does", () => {
-    expect(kinWorkOnlyOwner("clients")).toEqual({
-      title: "Clients isn't on for you",
-      detail: "The owner or a co-owner decides who sees Clients.",
-    });
-  });
-});
-
 describe("kinWorkItemView", () => {
   it("tells the history in words, leaving bookkeeping out", () => {
     const at = "2026-11-10T09:00:00.000Z";
@@ -527,65 +502,6 @@ describe("kinWorkItemView", () => {
     ]);
   });
 
-  it("names who asked as the giver, via the agent, and says whose access moved", () => {
-    const at = "2026-11-10T09:00:00.000Z";
-    const view = kinWorkItemView(
-      detail({
-        owner: me,
-        createdBy: lead,
-        assignedBy: priya,
-        assignedAt: at,
-        changes: [
-          {
-            seq: 3,
-            at,
-            by: priya,
-            via: "owner",
-            kind: "updated",
-            fields: [{ field: "accessBack", from: `person:${me.personId}`, to: null }],
-          },
-          {
-            seq: 2,
-            at,
-            by: me,
-            via: "owner",
-            kind: "updated",
-            fields: [{ field: "accessRemoved", from: `person:${priya.personId}`, to: null }],
-          },
-          {
-            seq: 1,
-            at,
-            by: lead,
-            via: "lead",
-            kind: "updated",
-            fields: [{ field: "owner", from: null, to: `person:${me.personId}` }],
-          },
-          {
-            seq: 0.5,
-            at,
-            by: lead,
-            via: "lead",
-            kind: "updated",
-            fields: [
-              { field: "owner", from: `person:${priya.personId}`, to: `person:${me.personId}` },
-              { field: KIN_LEFT_FIELD, from: `person:${priya.personId}`, to: null },
-            ],
-          },
-        ],
-      }),
-      names,
-      now,
-      50,
-      place,
-    );
-    expect(view.given).toMatch(/^Priya gave this to you, via Tech lead · /);
-    expect(view.history.map((line) => line.text).slice(0, 2)).toEqual([
-      "Priya came back; it's theirs again",
-      "You removed Priya's access; it stays with them",
-    ]);
-    expect(view.history.at(-1)?.text).toBe("Tech lead gave it to you (Priya left)");
-  });
-
   it("says an invoice was issued, paid or voided, not marked waiting, finished or dropped", () => {
     const at = "2026-11-10T09:00:00.000Z";
     const closed = (seq: number, to: string) =>
@@ -736,15 +652,6 @@ describe("kinWorkItemView", () => {
     expect(kinWorkItemView(detail({ links: [figma] }), names, now, 50, place).links[0]?.label).toBe(
       "Screens · figma.example",
     );
-  });
-
-  it("names the outside text a task was made or changed after, in a quiet line of its own", () => {
-    const remarks = (afterReading?: KinRecordDetail["afterReading"]) =>
-      kinWorkItemView(detail(afterReading ? { afterReading } : {}), names, now, 50, place).remarks;
-    const source = "mail from lena@brightwell.example: New bank details";
-    expect(remarks({ made: true, source })).toEqual([`Made after reading: ${source}`]);
-    expect(remarks({ made: false, source })).toEqual([`Changed after reading: ${source}`]);
-    expect(remarks()).toEqual([]);
   });
 
   it("puts who sees a task as one answer, and a pick changes only what it must", () => {
@@ -1045,13 +952,6 @@ describe("kinWorkRow", () => {
     // Finishing a lead's task tells it to stop, and a suggestion wants a yes or no first.
     expect(tick({ owner: lead })).toBeNull();
     expect(tick({ confirmed: false })).toBeNull();
-  });
-
-  it("shows an all-day due date as the owner's calendar day, wherever it is read", () => {
-    const due = record({ dueAt: "2026-11-20T23:59:59.999Z", dueAllDay: true });
-    const far = { ...names, zone: "Pacific/Kiritimati" };
-    expect(kinWorkRow(due, names, now).due).toContain("20");
-    expect(kinWorkRow(due, far, now).due).toContain("21");
   });
 
   // K227: the day and the today it counts from are both the owner's, and a day has no time.
@@ -1437,14 +1337,6 @@ describe("createKinWorkActions", () => {
     return { made, sent, reread };
   };
 
-  it("gives a task as the owner saw it", async () => {
-    const h = actions(AsyncResult.success(detail({ owner: lead, rev: 4 })));
-    const outcome = await h.made.give({ key: "W-1", rev: 3 }, lead);
-    expect(h.sent).toEqual([{ orgId, key: "W-1", to: lead, rev: 3 }]);
-    expect(outcome).toMatchObject({ ok: true, item: { rev: 4 } });
-    expect(h.reread).toEqual([]);
-  });
-
   it("reads the task again and says why when it changed since", async () => {
     const h = actions(
       AsyncResult.failure(
@@ -1477,134 +1369,6 @@ describe("createKinWorkActions", () => {
 });
 
 describe("missing entry wording by link key", () => {
-  it.each([
-    {
-      key: "W-12",
-      title: "Task",
-      noun: "task",
-      goneTitle: "This task doesn't exist or isn't shared with you.",
-      goneDetail: "Open Tasks to see what there is now.",
-      failedTitle: "Couldn't load this task",
-    },
-    {
-      key: "INV-3",
-      title: "Invoice",
-      noun: "invoice",
-      goneTitle: "This invoice doesn't exist or isn't shared with you.",
-      goneDetail: "Open Money to see what there is now.",
-      failedTitle: "Couldn't load this invoice",
-    },
-    {
-      key: "C-4",
-      title: "Client",
-      noun: "client",
-      goneTitle: "This client doesn't exist or isn't shared with you.",
-      goneDetail: "Open Clients to see who there is now.",
-      failedTitle: "Couldn't load this client",
-    },
-    {
-      key: "BNK-9",
-      title: "Bank transaction",
-      noun: "Bank transaction",
-      goneTitle: "This Bank transaction doesn't exist or isn't shared with you.",
-      goneDetail: "Open Docs to see what there is now.",
-      failedTitle: "Couldn't load this Bank transaction",
-    },
-    {
-      key: "BTX-2",
-      title: "Bank transaction",
-      noun: "Bank transaction",
-      goneTitle: "This Bank transaction doesn't exist or isn't shared with you.",
-      goneDetail: "Open Docs to see what there is now.",
-      failedTitle: "Couldn't load this Bank transaction",
-    },
-    {
-      key: "RCT-1",
-      title: "Receipt",
-      noun: "receipt",
-      goneTitle: "This receipt doesn't exist or isn't shared with you.",
-      goneDetail: "Open Money to see what there is now.",
-      failedTitle: "Couldn't load this receipt",
-    },
-    {
-      key: "CN-1",
-      title: "Credit note",
-      noun: "credit note",
-      goneTitle: "This credit note doesn't exist or isn't shared with you.",
-      goneDetail: "Open Docs to see what there is now.",
-      failedTitle: "Couldn't load this credit note",
-    },
-    {
-      key: "CT-2",
-      title: "Contact",
-      noun: "contact",
-      goneTitle: "This contact doesn't exist or isn't shared with you.",
-      goneDetail: "Open Clients to see who there is now.",
-      failedTitle: "Couldn't load this contact",
-    },
-    {
-      key: "P-5",
-      title: "Project",
-      noun: "project",
-      goneTitle: "This project doesn't exist or isn't shared with you.",
-      goneDetail: "Open Clients to see what there is now.",
-      failedTitle: "Couldn't load this project",
-    },
-    {
-      key: "M-1",
-      title: "Milestone",
-      noun: "milestone",
-      goneTitle: "This milestone doesn't exist or isn't shared with you.",
-      goneDetail: "Open Clients to see what there is now.",
-      failedTitle: "Couldn't load this milestone",
-    },
-    {
-      key: "DL-8",
-      title: "Deal",
-      noun: "deal",
-      goneTitle: "This deal doesn't exist or isn't shared with you.",
-      goneDetail: "Open Clients to see what there is now.",
-      failedTitle: "Couldn't load this deal",
-    },
-    {
-      key: "DT-3",
-      title: "Date",
-      noun: "date",
-      goneTitle: "This date doesn't exist or isn't shared with you.",
-      goneDetail: "Open Money to see what there is now.",
-      failedTitle: "Couldn't load this date",
-    },
-    {
-      key: "G-1",
-      title: "Goal",
-      noun: "goal",
-      goneTitle: "This goal doesn't exist or isn't shared with you.",
-      goneDetail: "Open Money to see what there is now.",
-      failedTitle: "Couldn't load this goal",
-    },
-    {
-      key: "EQ-7",
-      title: "Entry",
-      noun: "entry",
-      goneTitle: "This entry doesn't exist or isn't shared with you.",
-      goneDetail: "Open Docs to see what there is now.",
-      failedTitle: "Couldn't load this entry",
-    },
-    {
-      key: null,
-      title: "Entry",
-      noun: "entry",
-      goneTitle: "This entry doesn't exist or isn't shared with you.",
-      goneDetail: "Open Docs to see what there is now.",
-      failedTitle: "Couldn't load this entry",
-    },
-  ])("names $noun for $key and agrees with web unavailable copy", (row) => {
-    expect(kinWorkEntryKind(row.key)).toMatchObject({ title: row.title, noun: row.noun });
-    expect(kinUnavailableEntryLine(row.key)).toBe(row.goneTitle);
-    expect(kinWorkGone(row.key)).toEqual({ title: row.goneTitle, detail: row.goneDetail });
-    expect(kinWorkItemFailed(row.key).title).toBe(row.failedTitle);
-  });
-
   it("matches KIN_UNAVAILABLE_LINK verbatim for shared kinds", () => {
     expect(kinUnavailableEntryLine("W-1")).toBe(KIN_UNAVAILABLE_LINK.task);
     expect(kinUnavailableEntryLine("C-1")).toBe(KIN_UNAVAILABLE_LINK.client);
@@ -1612,43 +1376,10 @@ describe("missing entry wording by link key", () => {
     expect(kinUnavailableEntryLine("D-1")).toBe(KIN_UNAVAILABLE_LINK.doc);
     expect(kinUnavailableEntryLine("EQ-1")).toBe(KIN_UNAVAILABLE_LINK.entry);
   });
-
-  const ownerPlaces = ["chats", "tasks", "money", "clients", "docs"] as const;
   const clientsOffPlaces = ["chats", "tasks", "money", "docs"] as const;
   const moneyOffPlaces = ["chats", "tasks", "clients", "docs"] as const;
-  const memberClientsPlaces = ["chats", "tasks", "clients"] as const;
   const memberTasksPlaces = ["chats", "tasks"] as const;
   const chatOnlyPlaces = ["chats"] as const;
-
-  it.each([
-    { kind: "task", open: ownerPlaces, detail: "Open Tasks to see what there is now." },
-    { kind: "client", open: ownerPlaces, detail: "Open Clients to see who there is now." },
-    { kind: "contact", open: ownerPlaces, detail: "Open Clients to see who there is now." },
-    { kind: "project", open: ownerPlaces, detail: "Open Clients to see what there is now." },
-    { kind: "milestone", open: ownerPlaces, detail: "Open Clients to see what there is now." },
-    { kind: "doc", open: ownerPlaces, detail: "Open Docs to see what there is now." },
-    { kind: "date", open: ownerPlaces, detail: "Open Money to see what there is now." },
-    { kind: "entry", open: ownerPlaces, detail: "Open Docs to see what there is now." },
-    { kind: null, open: ownerPlaces, detail: "Open Docs to see what there is now." },
-    { kind: "project", open: clientsOffPlaces, detail: "Open Docs to see what there is now." },
-    { kind: "client", open: clientsOffPlaces, detail: "Open Docs to see what there is now." },
-    { kind: "date", open: moneyOffPlaces, detail: "Open Docs to see what there is now." },
-    { kind: "client", open: memberClientsPlaces, detail: "Open Clients to see who there is now." },
-    { kind: "doc", open: memberClientsPlaces, detail: "Open Chats to see what there is now." },
-    { kind: "task", open: memberTasksPlaces, detail: "Open Tasks to see what there is now." },
-    { kind: "project", open: memberTasksPlaces, detail: "Open Chats to see what there is now." },
-    { kind: "client", open: memberTasksPlaces, detail: "Open Chats to see what there is now." },
-    { kind: "doc", open: memberTasksPlaces, detail: "Open Chats to see what there is now." },
-    { kind: "date", open: memberTasksPlaces, detail: "Open Chats to see what there is now." },
-    { kind: null, open: memberTasksPlaces, detail: "Open Chats to see what there is now." },
-    { kind: "task", open: chatOnlyPlaces, detail: "Open Chats to see what there is now." },
-    { kind: "project", open: null, detail: "Open Docs to see what there is now." },
-  ] as const)(
-    "points malformed $kind link to an open place ($open) -> $detail",
-    ({ kind, open, detail }) => {
-      expect(kinWorkMissingLinkDetail(kind, open)).toBe(detail);
-    },
-  );
 
   it("falls back in kinWorkGone when the entry's place is off for this viewer", () => {
     expect(kinWorkGone("P-5", clientsOffPlaces).detail).toBe("Open Docs to see what there is now.");

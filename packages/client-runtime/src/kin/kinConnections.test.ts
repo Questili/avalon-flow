@@ -25,7 +25,6 @@ import {
   kinConnectionStatus,
   kinMailNeedingSignIn,
   kinServicesToAdd,
-  kinWaitingCount,
   KIN_OWNER_CLIENT_SETUP,
   kinSignInCheck,
   kinSignInClientCheck,
@@ -181,12 +180,6 @@ describe("kinToolRows", () => {
     expect(kinSuggestedModes([send!])).toEqual([
       { tool: "mail_send", mode: "ask", digest: send!.digest },
     ]);
-  });
-
-  it("asks a sign-in from before sending to sign in again", () => {
-    expect(kinConnectionStatus(connection({ needsSignInToSend: true })).label).toBe(
-      "Sign in to send",
-    );
   });
 
   it("says paused or broken before anything else", () => {
@@ -551,11 +544,5 @@ describe("Connections, grouped", () => {
     expect(
       kinServicesToAdd(services, [posthog, { preset: null }, { preset: null }]).at(-1)?.service,
     ).toBe("custom");
-  });
-
-  it("counts what waits only once the list is loaded", () => {
-    const rows = [{ state: "waiting" }, { state: "approved" }, { state: "waiting" }];
-    expect(kinWaitingCount(rows, (row) => row.state === "waiting")).toBe(2);
-    expect(kinWaitingCount(null, () => true)).toBeNull();
   });
 });

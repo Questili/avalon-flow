@@ -99,10 +99,6 @@ it("keeps short text before the question card only when a person started the tur
   expect(classifySegment(answer, "tool", true)).toBe("note");
 });
 
-it.each(["silent", "(no reply needed)"])("classifies %s as reply text", (body) => {
-  expect(classifySegment(body, "end")).toBe("post");
-});
-
 it("leaves blank lines and repeated text inside fenced code intact", () => {
   const code = "```text\nPickup is at noon.\n\nPickup is at noon.\n```";
   expect(

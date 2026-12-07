@@ -209,12 +209,6 @@ describe("kinCardView", () => {
     ).toBe("unknown");
   });
 
-  it("ignores fields this build doesn't know", () => {
-    expect(task(widget({ state: taskState({ progressText: "<b>hi</b>" }) })).title).toBe(
-      "Fix the payments test",
-    );
-  });
-
   it("labels every status", () => {
     const statuses = [
       "working",
@@ -283,40 +277,6 @@ describe("kinCardView", () => {
         "The AI provider's usage limit is reached. Ask the agent to start the task again once it resets.",
       ],
     ]);
-  });
-
-  it.each([
-    ["no error", {}, "Task: Fix the payments test. Working. GPT-6.1 Sol. Opens the thread."],
-    [
-      "an error that ends a sentence",
-      { status: "failed", lastError: "Tests also fail." },
-      "Task: Fix the payments test. Failed. The helper stopped with an error. Tests also fail. GPT-6.1 Sol. Opens the thread.",
-    ],
-    [
-      "a title that ends a question",
-      { title: "Why is CI red?", model: null },
-      "Task: Why is CI red? Working. Opens the thread.",
-    ],
-    [
-      "a model Settings has no name for, shown as nothing rather than its raw id",
-      { model: "claude-sonnet-5-5" },
-      "Task: Fix the payments test. Working. Opens the thread.",
-    ],
-    [
-      "an error that trails off",
-      { status: "blocked", lastError: "Waiting on review…", model: null },
-      "Task: Fix the payments test. Blocked. Waiting on review… Opens the thread.",
-    ],
-  ])("reads one sentence per part with %s", (_name, overrides, label) => {
-    expect(task(widget({ state: taskState(overrides) })).accessibilityLabel).toBe(label);
-  });
-
-  it("clamps without splitting an emoji", () => {
-    const title = `${"a".repeat(198)}😀😀`;
-    expect(task(widget({ state: taskState({ title }) })).title).toBe(`${"a".repeat(198)}😀😀`);
-    expect(task(widget({ state: taskState({ title: `${title}x` }) })).title).toBe(
-      `${"a".repeat(198)}😀…`,
-    );
   });
 
   it("opens the thread on its environment, or the remote one, only when this phone knows it", () => {

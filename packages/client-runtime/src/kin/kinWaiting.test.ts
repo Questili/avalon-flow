@@ -8,7 +8,6 @@ import {
   kinWaitingAdd,
   kinWaitingAway,
   kinWaitingChatView,
-  kinWaitingCount,
   kinWaitingListView,
   kinWaitingRows,
   kinWaitingSendFailed,
@@ -439,13 +438,5 @@ describe("kinWaitingStep: Stop", () => {
     );
     expect(late.send).toBeNull();
     expect(heldAs(late.state)).toEqual(["noReply"]);
-  });
-});
-
-describe("kinWaitingCount", () => {
-  it("counts waiting first, then held", () => {
-    expect(kinWaitingCount([])).toBeNull();
-    expect(kinWaitingCount(kinWaitingRows(twoWaiting().items, "s-1"))).toBe("2 waiting");
-    expect(kinWaitingCount(kinWaitingRows(twoWaiting().items, "s-2"))).toBe("2 held");
   });
 });

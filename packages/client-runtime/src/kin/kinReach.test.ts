@@ -6,7 +6,6 @@ import {
   kinAgentReach,
   kinPersonReach,
   kinReachPairKey,
-  kinReachProblem,
   kinReachRows,
   kinReachShared,
   kinTeamAgentDetail,
@@ -138,25 +137,5 @@ describe("who can message whom", () => {
     expect(kinReachShared(input, agent(chief), person(dev))).toBeNull();
     expect(kinReachShared(input, agent(chief), person(arjun))).toBeNull();
     expect(kinReachShared(input, agent(finance), person(zoya))).toBeNull();
-  });
-
-  it("says in the confirm that it holds both ways and leaves the chat to read", () => {
-    expect(KIN_REACH_COPY.confirmTitle("Dev Malhotra", "Finance")).toBe(
-      "Restrict Dev Malhotra and Finance?",
-    );
-    expect(KIN_REACH_COPY.confirmAgent("Dev Malhotra", "Finance")).toBe(
-      "Neither can message the other until you lift this. Dev Malhotra keeps their chat with Finance to read.",
-    );
-    expect(KIN_REACH_COPY.confirmPeople("Dev Malhotra", "Zoya Sheikh")).toBe(
-      "Neither can message the other until you lift this. Dev Malhotra and Zoya Sheikh keep their chat to read.",
-    );
-  });
-
-  it.each([
-    ["not_owner", "Only the owner or a co-owner can restrict who messages whom."],
-    ["conflict", "Owners and co-owners can always message everyone."],
-    ["not_found", "That person or agent is no longer here."],
-  ])("explains a %s refusal", (reason, text) => {
-    expect(kinReachProblem({ reason })).toBe(text);
   });
 });

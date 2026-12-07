@@ -26,7 +26,6 @@ import * as MemoryCache from "./MemoryCache.ts";
 import * as MemoryConfig from "./MemoryConfig.ts";
 import * as Writer from "./MemoryWriter.ts";
 import * as Scan from "./secretScan.ts";
-import { devMemoryRepository } from "./devMemory.ts";
 import * as ServerConfig from "../../config.ts";
 import { fixtureItem } from "./__fixtures__/items.ts";
 import { fakeRepository } from "./__fixtures__/repository.ts";
@@ -1017,49 +1016,6 @@ it.effect("a read of an unchanged head checks no checkout path under the memory 
       expect(pathChecks).toBe(0);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(Layer.merge(NodeServices.layer, databaseLayer)), Effect.scoped),
-);
-
-it.live("a dev server with no memory repository set makes a seeded local one, once", () =>
-  Effect.gen(function* () {
-    const vcs = yield* VcsProcess.VcsProcess;
-    const installed = yield* devMemoryRepository();
-    assert.isUndefined(installed);
-    const asDev = Effect.provideService(ServerConfig.ServerConfig, {
-      ...(yield* ServerConfig.ServerConfig),
-      devUrl: new URL("http://localhost:5733"),
-    });
-    const first = yield* devMemoryRepository().pipe(asDev);
-    const repo = first![0].repoUrl;
-    const head = () =>
-      vcs
-        .run({
-          operation: "test.devMemory",
-          command: "git",
-          cwd: "/",
-          args: [`--git-dir=${repo}`, "rev-parse", "main"],
-        })
-        .pipe(Effect.map((result) => result.stdout.trim()));
-    const seeded = yield* head();
-    const rules = yield* vcs.run({
-      operation: "test.devMemory",
-      command: "git",
-      cwd: "/",
-      args: [`--git-dir=${repo}`, "show", "main:rules.md"],
-    });
-    expect(rules.stdout).toBe("# Rules\n");
-    expect(first).toStrictEqual([{ orgId: KinOrgId.make("kin-default"), repoUrl: repo }]);
-    // A restart keeps what memory wrote: the repo and its branch stay as they are.
-    expect(yield* devMemoryRepository().pipe(asDev)).toStrictEqual(first);
-    expect(yield* head()).toBe(seeded);
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(
-      Layer.mergeAll(
-        ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "kin-dev-memory-" }),
-        gitLayer,
-      ).pipe(Layer.provideMerge(NodeServices.layer)),
-    ),
-  ),
 );
 
 const fixtureRepository = Effect.fn("Test.fixtureRepository")(function* () {

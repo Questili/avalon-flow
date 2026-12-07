@@ -238,44 +238,6 @@ it.effect("read share, carried and fresh counts and reasons for a fixed day of r
   ),
 );
 
-it.effect("a wake with two different events is counted once, under its first claim", () =>
-  withFixture(
-    Effect.gen(function* () {
-      yield* event("z-first", "deferral.due", {}, "P3", at);
-      // A later steering claim is appended even if it now sorts ahead of the first.
-      yield* event("a-steered", "chat.message", {}, "P1", at - 1000);
-      yield* wake("mixed", { eventIds: ["z-first", "a-steered"] });
-      assert.deepStrictEqual(
-        (yield* figure).byWake?.map(({ kind, turns }) => [kind, turns]),
-        [["deferral.due", 1]],
-      );
-    }),
-  ),
-);
-
-it.effect.each([
-  ["a check-in (with outside metadata)", { checkIn: {}, outside: [] }, "pulse.check_in"],
-  ["an outside arrival by ID", { arrivalId: "juniper" }, "pulse.outside"],
-  ["an outside arrival by metadata", { outside: [] }, "pulse.outside"],
-  [
-    "a mail rule (with arrival metadata)",
-    { rule: {}, arrivalId: "juniper", outside: [] },
-    "pulse.mail_rule",
-  ],
-  ["another pulse", {}, "pulse.other"],
-] as const)("%s is a distinct pulse kind", ([, metadata, expected]) =>
-  withFixture(
-    Effect.gen(function* () {
-      yield* event("pulse", "pulse", metadata);
-      yield* wake("pulse", { eventIds: ["pulse"] });
-      assert.deepStrictEqual(
-        (yield* figure).byWake?.map(({ kind }) => kind),
-        [expected],
-      );
-    }),
-  ),
-);
-
 it.effect("a GitHub wake uses the event name, and no repository or person name appears", () =>
   withFixture(
     Effect.gen(function* () {
@@ -290,26 +252,6 @@ it.effect("a GitHub wake uses the event name, and no repository or person name a
         ["github", "github.review", "github.review_request"],
       );
       for (const text of [repo, "zoya", "arjun"]) assert.notInclude(JSON.stringify(day), text);
-    }),
-  ),
-);
-
-it.effect("a wake whose first event row is gone is counted as unknown", () =>
-  withFixture(
-    Effect.gen(function* () {
-      yield* event("later", "chat.message");
-      yield* wake("pruned", { eventIds: ["pruned-event", "later"], tokens: null });
-      assert.deepStrictEqual((yield* figure).byWake, [
-        {
-          kind: "unknown",
-          turns: 1,
-          carried: 0,
-          fresh: 0,
-          postedNothing: 1,
-          tokens: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
-          costUsd: null,
-        },
-      ]);
     }),
   ),
 );

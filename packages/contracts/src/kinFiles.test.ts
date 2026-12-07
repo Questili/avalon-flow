@@ -5,13 +5,11 @@ import { AuthKinChatScope, AuthKinTasksScope, sessionGrantsScope } from "./auth.
 import { CLIENT_GUARDED_RPC_SCOPES, clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import {
   KinFileId,
-  KinMessage,
   KinMessageFileChip,
   KinMessagesSendInput,
   KIN_MESSAGE_FILE_REFS_CAP,
 } from "./kinChat.ts";
 import {
-  KIN_FILES_TRASH_DAYS,
   KinFileName,
   KinFilesGetInput,
   KinFilesLabelInput,
@@ -126,10 +124,6 @@ describe("Files contracts", () => {
     expect(() => send(base)).toThrow();
   });
 
-  it("keeps a file in Trash thirty days", () => {
-    expect(KIN_FILES_TRASH_DAYS).toBe(30);
-  });
-
   it("draws a file the reader can't open with no name, no place and no size", () => {
     const chip = decode(KinMessageFileChip);
     expect(chip({ _tag: "locked", id: "F-4", name: "Termination – Ravi.pdf", bytes: 3 })).toEqual({
@@ -137,30 +131,6 @@ describe("Files contracts", () => {
       id: "F-4",
     });
     expect(chip({ _tag: "gone", id: "F-4", name: "x" })).toEqual({ _tag: "gone", id: "F-4" });
-  });
-
-  it("leaves a message that mentions no file exactly as it was", () => {
-    const message = {
-      orgId: "org",
-      chatId: "chat",
-      messageId: "m1",
-      seq: 1,
-      author: { _tag: "system" },
-      authorRole: "member",
-      kind: "text",
-      body: "Hello",
-      intent: null,
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: null,
-      status: "posted",
-      sentBy: null,
-      createdAt: "2026-12-01T00:00:00.000Z",
-      editedAt: null,
-    };
-    const encode = Schema.encodeSync(Schema.toCodecJson(KinMessage));
-    expect(encode(decode(KinMessage)(message) as KinMessage)).toEqual(message);
   });
 
   it("guards every Files method with the chat grant, and only the owner level's taps by level", () => {

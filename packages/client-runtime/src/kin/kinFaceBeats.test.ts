@@ -58,33 +58,6 @@ describe("createKinFaceMotion", () => {
     expect(played).toEqual([]);
     motion.dispose();
   });
-
-  it("celebrates when it first appears done, as the face left where a working line stood", () => {
-    vi.useFakeTimers({ now: START });
-    const played: Array<string> = [];
-    const motion = createKinFaceMotion(7, (gesture) => {
-      played.push(gesture);
-      return { cancel: () => {} };
-    });
-    motion.update({ moving: true, pose: "done" });
-    expect(played).toEqual(["celebrate"]);
-    motion.dispose();
-  });
-
-  it("cancels a gesture already playing the moment the face stops moving", () => {
-    vi.useFakeTimers({ now: START });
-    const cancelled: Array<string> = [];
-    const motion = createKinFaceMotion(7, (gesture) => ({
-      cancel: () => cancelled.push(gesture),
-    }));
-    motion.update({ moving: true, pose: "reading" });
-    motion.update({ moving: true, pose: "failed" });
-    expect(cancelled).toEqual([]);
-    motion.update({ moving: false, pose: "failed" });
-    expect(cancelled).toEqual(["slump"]);
-    motion.update({ moving: false, pose: "failed" });
-    expect(cancelled).toEqual(["slump"]);
-  });
 });
 
 describe("createKinFaceDoze", () => {

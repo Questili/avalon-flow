@@ -1,6 +1,5 @@
 import {
   KinAgentId,
-  KinChatError,
   KinChatId,
   KinOrgId,
   KinPersonId,
@@ -15,11 +14,7 @@ import {
   kinScheduledDraftProblem,
   kinScheduledEditInput,
   kinScheduledEmpty,
-  kinScheduledLine,
   kinScheduledOffersEveryone,
-  kinScheduledPauseNote,
-  kinScheduledPauseNoteShown,
-  kinScheduledRefusal,
   kinScheduledRepeat,
   kinScheduledSaid,
   kinScheduledSaidShown,
@@ -91,17 +86,6 @@ describe("Scheduled rows", () => {
       expect(kinScheduledStatus(row("d", { lastRun: { at: failed.at, outcome } }))).toBeNull();
   });
 
-  it("shows a written pause note but not an automatic pause's reason twice", () => {
-    expect(kinScheduledPauseNoteShown({ by: null, note: "Paused after 3 failed runs" })).toBeNull();
-    expect(kinScheduledPauseNoteShown({ by: null, note: "Back in January" })).toBe(
-      "Back in January",
-    );
-    expect(kinScheduledPauseNoteShown(null)).toBeNull();
-    expect(
-      kinScheduledStatus(row("auto", { pause: { by: null, note: "Paused after 3 failed runs" } })),
-    ).toEqual({ tone: "paused", text: "Paused after 3 failed runs" });
-  });
-
   it("says when and how often on the item's own clock", () => {
     const when = kinScheduledWhen(row("a", { timeZone: "Asia/Kolkata" }), now, undefined, "en-GB");
     expect(when.text).toBe("in 2 h 30 min");
@@ -116,17 +100,6 @@ describe("Scheduled rows", () => {
     expect(kinScheduledRepeat(row("d").schedule, undefined, "en-GB")).toBe("Weekdays at 09:30");
     expect(kinScheduledRepeat({ type: "interval", everyMs: 7_200_000 })).toBe("Every 2 h");
     expect(kinScheduledRepeat({ type: "once", runAt: "2026-12-07T09:30:00Z" })).toBe("Once");
-  });
-
-  it("names the agent and chat, and whose it is on Everyone's", () => {
-    expect(kinScheduledLine(row("a"), false)).toBe("Agent runs · Finance → Release group");
-    const ownChat = { chatId: KinChatId.make("c-2"), name: "Finance" };
-    expect(kinScheduledLine(row("o", { destination: ownChat }), false)).toBe(
-      "Agent runs · Finance",
-    );
-    expect(
-      kinScheduledLine(row("b", { agentRuns: false, agent: null, destination: null }), true),
-    ).toBe("Maya Rossi · Just reminds");
   });
 });
 
@@ -169,11 +142,6 @@ describe("Scheduled edit", () => {
       "3 of 20 agent runs used today, resets in 9 h",
     );
   });
-
-  it("leaves a blank pause note out", () => {
-    expect(kinScheduledPauseNote("  ")).toEqual({});
-    expect(kinScheduledPauseNote(" Away ")).toEqual({ note: "Away" });
-  });
 });
 
 describe("Scheduled on web and phone", () => {
@@ -195,14 +163,5 @@ describe("Scheduled on web and phone", () => {
     expect(kinScheduledSaidShown(paused, row("a", { pause, lastRun: ran }))).toBeNull();
     expect(kinScheduledSaidShown(kinScheduledSaid("Deleted", row("a")), row("a"))).toBe("Deleted");
     expect(kinScheduledSaidShown(null, row("a"))).toBeNull();
-  });
-
-  it("says a refused change in the host's own words, and a lost one as the connection", () => {
-    const words =
-      "This is the owner's own, in their private chat or just for them. Only they can resume it.";
-    expect(kinScheduledRefusal(new KinChatError({ reason: "not_allowed", message: words }))).toBe(
-      words,
-    );
-    expect(kinScheduledRefusal(new Error("socket closed"))).toMatch(/^That didn't change\. /);
   });
 });

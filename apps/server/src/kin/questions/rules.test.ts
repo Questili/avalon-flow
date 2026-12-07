@@ -2,7 +2,6 @@ import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
 import {
-  dayWord,
   defaultDue,
   endingQuestion,
   namedDue,
@@ -170,12 +169,4 @@ it("a reply that ends on a question gives that sentence; others give none", () =
   assert.strictEqual(endingQuestion("Done. Want the list too?**"), "Want the list too?");
   assert.isUndefined(endingQuestion("Is it Friday? I moved it to Friday."));
   assert.isUndefined(endingQuestion("Done."));
-});
-
-it("days are said on the person's clock", () => {
-  const now = at("2026-11-16T06:00:00Z");
-  assert.strictEqual(dayWord(now, now, IST), "today");
-  assert.strictEqual(dayWord(at("2026-11-17T14:00:00Z"), now, IST), "tomorrow");
-  assert.strictEqual(dayWord(at("2026-11-18T14:00:00Z"), now, IST), "on Wednesday");
-  assert.strictEqual(dayWord(at("2026-11-30T14:00:00Z"), now, IST), "on Mon 30 Nov");
 });

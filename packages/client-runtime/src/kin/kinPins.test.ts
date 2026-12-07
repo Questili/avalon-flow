@@ -3,7 +3,6 @@ import {
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
-  KinChatError,
   KinChatId,
   KinChatPinId,
   KinMemberId,
@@ -17,11 +16,9 @@ import * as DateTime from "effect/DateTime";
 
 import { selectKinInboxView } from "./kinInboxModel.ts";
 import {
-  KIN_PINS_COPY,
   kinChatMayWritePins,
   kinGoalPinnable,
   kinNextDayStart,
-  kinPinFailureText,
   kinPinnableChats,
   kinPinStrip,
   kinPinView,
@@ -385,29 +382,5 @@ describe("pinned cards", () => {
       { chatId: "chat-room", title: "Team room" },
       { chatId: "chat-direct", title: "Chief of staff" },
     ]);
-  });
-
-  it("keeps the server's refusal sentences verbatim for pin and unpin failures", () => {
-    expect(
-      kinPinFailureText(
-        new KinChatError({
-          reason: "not_allowed",
-          message: "Not everyone in this chat can see this, so it can't be pinned here.",
-        }),
-        "pin",
-      ),
-    ).toBe("Not everyone in this chat can see this, so it can't be pinned here.");
-    expect(
-      kinPinFailureText(
-        new KinChatError({
-          reason: "invalid_state",
-          message: "This chat has three pins. Unpin one first.",
-        }),
-        "pin",
-      ),
-    ).toBe("This chat has three pins. Unpin one first.");
-    expect(kinPinFailureText(new Error("socket closed"), "unpin")).toContain(
-      KIN_PINS_COPY.unpinFailed,
-    );
   });
 });

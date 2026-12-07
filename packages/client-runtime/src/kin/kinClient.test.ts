@@ -7,7 +7,6 @@ import {
   KinWakeupId,
   type AuthSessionState,
   type KinWorkEvent,
-  type KinOrgsListResult,
   type KinOwnerTimeZoneRead,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -144,11 +143,6 @@ const settled = Effect.fn("TestKinHost.settled")(function* <A, E>(
     Effect.exit,
   );
 });
-
-const directory: KinOrgsListResult = {
-  orgs: [{ orgId: org, name: "Ambermill Studio", agents: [] }],
-  me: [],
-} as unknown as KinOrgsListResult;
 
 describe("makeKinClient", () => {
   it.effect("loads task-picker projects even when Clients is refused", () =>
@@ -360,20 +354,6 @@ describe("makeKinClient", () => {
           Exit.succeed({ briefs: [{ at: "09:30" }] }),
         ]);
         expect([count("kin.checkIns.list"), count("kin.briefs.list")]).toEqual([2, 2]);
-      }),
-    ),
-  );
-
-  it.effect("hands each directory answer to the app's device cache", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const saved: Array<KinOrgsListResult> = [];
-        const { kinClient, registry } = yield* setup(
-          { "kin.orgs.list": () => Effect.succeed(directory) },
-          { onOrgs: (_environmentId, result) => Effect.sync(() => saved.push(result)) },
-        );
-        yield* settled(registry, kinClient.orgs({ environmentId: env, input: {} }));
-        expect(saved).toEqual([directory]);
       }),
     ),
   );

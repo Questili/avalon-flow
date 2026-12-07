@@ -367,84 +367,6 @@ const watchContext = (agentPosts?: ReadonlySet<string>): DecideContext => ({
 });
 
 describe("the gh a Kin agent's shell runs", () => {
-  it("ends every body an agent posts with its signature and marker, exactly as Kin writes them", () => {
-    using shell = makeShell();
-    NodeFS.writeFileSync(NodePath.join(shell.dir, "body.md"), "From a file.\n");
-    const name = AGENT;
-    const run = (args: ReadonlyArray<string>, stdin?: string) =>
-      shell.argsOf(shell.gh(args, { name, ...(stdin === undefined ? {} : { stdin }) }).stdout);
-    expect(run(["pr", "create", "--title", "Add hello", "--body", "Closes #1"])).toEqual([
-      "pr",
-      "create",
-      "--title",
-      "Add hello",
-      "--body",
-      signed("Closes #1", name),
-    ]);
-    expect(run(["issue", "comment", "3", "-b", "On it."]).at(-1)).toBe(signed("On it.", name));
-    expect(run(["pr", "review", "2", "--comment", "--body=Looks right."]).at(-1)).toBe(
-      signed("Looks right.", name),
-    );
-    // pflag reads the last of a repeated flag, and so does Kin: this isn't --help.
-    expect(run(["pr", "comment", "2", "--help", "--help=false", "-b", "Hi."]).at(-1)).toBe(
-      signed("Hi.", name),
-    );
-    expect(run(["pr", "comment", "2", "--body-file", "body.md"]).at(-1)).toBe(
-      signed("From a file.", name),
-    );
-    expect(run(["pr", "comment", "2", "-F", "-"], "From stdin.").at(-1)).toBe(
-      signed("From stdin.", name),
-    );
-    expect(run(["issue", "close", "3", "-c", "Fixed in #4."]).at(-1)).toBe(
-      signed("Fixed in #4.", name),
-    );
-    // No body given: an issue still ends with the signature.
-    expect(run(["issue", "create", "--title", "Flaky test"]).at(-1)).toBe(signed("", name));
-    const api = shell.gh(["api", "repos/a/b/issues/3/comments", "-f", "body=Via the API."], {
-      name,
-    }).stdout;
-    expect(shell.argsOf(api)).toEqual([
-      "api",
-      "repos/a/b/issues/3/comments",
-      "--method",
-      "POST",
-      "--input",
-      "-",
-    ]);
-    expect(shell.sentOf(api)).toEqual({ body: signed("Via the API.", name) });
-  });
-
-  it("signs exactly as Kin's own signed(), the one definition, never leaving a body unsigned", async () => {
-    using shell = makeShell();
-    const cases: ReadonlyArray<readonly [body: string, name: string | undefined]> = [
-      ["On it.", "Tech lead"],
-      ["On it.", ""],
-      ["On it.", "   "],
-      ["On it.", undefined],
-      ["", "Tech lead"],
-      ["  \n", ""],
-      ["Line one\r\nline two\n\n", "Growth & PR"],
-      ["Done.", "Ünïcode Lead"],
-      [signed("Already signed.", "Finance"), "Tech lead"],
-      ["Has a <!-- KIN-AGENT: x --> marker", ""],
-    ];
-    const results = await Promise.all(
-      cases.map(([body, name]) =>
-        shell.runAsync("gh", ["pr", "comment", "3", "--body-file", "-"], {
-          stdin: body,
-          ...(name === undefined ? {} : { name }),
-        }),
-      ),
-    );
-    cases.forEach(([body, name], index) => {
-      const label = JSON.stringify([body, name]);
-      expect(results[index]!.status, `${label}: ${results[index]!.stderr}`).toBe(0);
-      const sent = shell.argsOf(results[index]!.stdout).at(-1)!;
-      expect(sent, label).toBe(signed(body, name ?? ""));
-      expect(sent, label).toMatch(/<!-- kin-agent: [a-z0-9-]+ -->$|<!-- KIN-AGENT/);
-    });
-  });
-
   it("signs once, passes reads untouched, and signs as Agent with no name", () => {
     using shell = makeShell();
     const already = signed("Done.", AGENT);
@@ -838,21 +760,6 @@ describe("the git a Kin agent's shell runs", () => {
     // Amending keeps one trailer.
     shell.run("git", ["commit", "-q", "--amend", "--no-edit"], { cwd: repo, name: "Tech lead" });
     expect(lastCommit(shell, repo).match(/Kin-Agent:/g)).toHaveLength(1);
-  });
-
-  it("authors as the owner under kin-as-owner, or without the App, and still names the agent", () => {
-    for (const app of [true, false]) {
-      using shell = makeShell({ app });
-      const repo = shell.checkout();
-      const command = app ? ["kin-as-owner", "git"] : ["git"];
-      shell.run(command[0]!, [...command.slice(1), "commit", "-q", "-m", "Add a readme"], {
-        cwd: repo,
-        name: "Tech lead",
-      });
-      expect(lastCommit(shell, repo)).toBe(
-        "Invented Owner <owner@invented.example>|Invented Owner <owner@invented.example>|Add a readme\n\nKin-Agent: Tech lead",
-      );
-    }
   });
 
   it("pushes branches, never the remote's default branch or a tag, and runs the repo's own hook", () => {

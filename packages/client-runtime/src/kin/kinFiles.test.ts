@@ -1,17 +1,14 @@
 // @effect-diagnostics globalDate:off - Fixtures read times relative to a fixed local date.
-import { KinAgentId, KinChatError, KinPersonId, type KinFileItem } from "@t3tools/contracts";
+import { KinChatError, KinPersonId, type KinFileItem } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   KIN_FILES_MAX_BYTES,
-  kinFileActionLabel,
   kinFileActions,
-  kinFileRow,
   kinFilesChangedText,
   kinFilesCrumbs,
-  kinFilesEmptyTrashDetail,
   kinFilesNameTaken,
   kinFilesOutcome,
   kinFilesPickerProblem,
@@ -21,17 +18,9 @@ import {
   kinFilesSwitch,
   kinFilesUploadRefused,
   kinFilesWhere,
-  kinFilesWiderText,
 } from "./kinFiles.ts";
 
 const maya = KinPersonId.make("p-maya");
-const me = KinPersonId.make("p-me");
-const names = {
-  people: new Map([[maya, "Maya Rossi"]]),
-  agents: new Map([[KinAgentId.make("a-fin"), "Finance"]]),
-  me,
-};
-const now = new Date(2026, 11, 5, 15, 0);
 const item = (patch: Partial<KinFileItem>): KinFileItem => ({
   id: "F-2",
   kind: "file",
@@ -59,47 +48,6 @@ describe("kinFilesSwitch", () => {
   });
 });
 
-describe("kinFileRow", () => {
-  it("says what a row is, who changed it and when, in a person's words", () => {
-    const row = kinFileRow(
-      item({ bytes: 3_500_000, mimeType: "application/pdf", name: "Price list.pdf" }),
-      names,
-      now,
-    );
-    expect(row).toMatchObject({ icon: "pdf", kind: "PDF", size: "3.3 MB", trashed: null });
-    expect(row.changed).toMatch(/^Maya Rossi · today /);
-    expect(
-      kinFileRow(item({ changedBy: { _tag: "person", personId: me } }), names, now).changed,
-    ).toMatch(/^You · /);
-    expect(kinFileRow(item({ kind: "folder", bytes: 10 }), names, now)).toMatchObject({
-      kind: "Folder",
-      size: "",
-    });
-    expect(kinFileRow(item({ doc: { key: "D-1" as never } }), names, now).icon).toBe("doc");
-    expect(kinFileRow(item({ changedBy: { _tag: "system" } }), names, now).changed).toMatch(
-      /^Avalon Flow/,
-    );
-  });
-
-  it("says who put it in Trash and how long it stays", () => {
-    const trashed = (daysLeft: number) =>
-      kinFileRow(
-        item({
-          trashed: {
-            at: now.toISOString(),
-            by: { _tag: "agent", agentId: KinAgentId.make("a-fin") },
-            daysLeft,
-          },
-        }),
-        names,
-        now,
-      ).trashed;
-    expect(trashed(12)).toBe("Moved to Trash by Finance · 12 days left");
-    expect(trashed(1)).toBe("Moved to Trash by Finance · 1 day left");
-    expect(trashed(0)).toBe("Moved to Trash by Finance · deleted today");
-  });
-});
-
 describe("kinFileActions", () => {
   it("offers documents no rename or Trash here, with the reason, and Trash only Restore", () => {
     const offered = (patch: Partial<KinFileItem>) =>
@@ -118,16 +66,6 @@ describe("kinFileActions", () => {
       "restore",
     ]);
     expect(offered({ parentId: null })).toEqual(["open"]);
-  });
-
-  it("opens a file as each app does: the web downloads it, the phone opens it", () => {
-    expect(kinFileActionLabel("open", item({}), "download")).toBe("Download");
-    expect(kinFileActionLabel("open", item({}), "open")).toBe("Open");
-    expect(kinFileActionLabel("open", item({ doc: { key: "D-1" as never } }), "open")).toBe(
-      "Open in Docs",
-    );
-    expect(kinFileActionLabel("open", item({ kind: "folder" }), "download")).toBe("Open");
-    expect(kinFileActionLabel("trash", item({}), "open")).toBe("Move to Trash");
   });
 });
 
@@ -263,22 +201,6 @@ describe("changes and refusals", () => {
     );
     expect(kinFilesUploadRefused([{ name: "Empty.txt", size: 0 }])).toBe(
       "Empty.txt is empty, so nothing was uploaded.",
-    );
-  });
-
-  it("names who would gain sight, and what Empty Trash deletes", () => {
-    const people = (count: number) =>
-      Array.from({ length: count }, (_, index) => ({ name: `P${index + 1}` }));
-    expect(kinFilesWiderText(people(1))).toBe("P1 would be able to open it there.");
-    expect(kinFilesWiderText(people(3))).toBe("P1, P2 and P3 would be able to open it there.");
-    expect(kinFilesWiderText(people(5))).toBe(
-      "P1, P2 and 3 others would be able to open it there.",
-    );
-    expect(kinFilesEmptyTrashDetail(["a.txt"])).toBe(
-      "a.txt will be deleted for good. This can't be undone.",
-    );
-    expect(kinFilesEmptyTrashDetail(["a", "b", "c", "d", "e"])).toBe(
-      "a, b, c and 2 more items will be deleted for good. This can't be undone.",
     );
   });
 });

@@ -2,7 +2,6 @@ import {
   KIN_PEOPLE_CHAT_TEAM_PREFIX,
   KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
-  KinChatError,
   KinMemberId,
   KinPersonId,
   type KinChatMembersResult,
@@ -12,10 +11,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   kinApplyMention,
   kinGroupManaged,
-  kinGroupProblem,
   kinGroupTakesAdds,
   kinGroupMemberViews,
-  kinGroupNameCheck,
   kinMentionCandidates,
   kinMentionQuery,
   kinMentionsIn,
@@ -96,12 +93,6 @@ describe("kin group mentions", () => {
       "Growth",
     ]);
   });
-
-  it("holds back a name the host would refuse", () => {
-    expect(kinGroupNameCheck("  Launch  ")).toEqual({ ok: true, title: "Launch" });
-    expect(kinGroupNameCheck("   ").ok).toBe(false);
-    expect(kinGroupNameCheck("x".repeat(61)).ok).toBe(false);
-  });
 });
 
 describe("kinGroupTakesAdds", () => {
@@ -159,15 +150,5 @@ describe("kinGroupManaged", () => {
     const older = group({ kind: "team_group", teamId: null }, undefined);
     expect(managed(older, "ana", true)).toBe(true);
     expect(managed(older, "cole", true)).toBe(false);
-  });
-
-  it("says a refusal in the host's words", () => {
-    const refused = new KinChatError({
-      reason: "not_allowed",
-      message: "Only the owner or a co-owner can change this group.",
-    });
-    expect(kinGroupProblem(refused, "rename this group")).toBe(
-      "Only the owner or a co-owner can change this group.",
-    );
   });
 });

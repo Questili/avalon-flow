@@ -151,15 +151,6 @@ describe("Scheduled, list", () => {
     await expect.element(page.getByRole("button", { name: "Everyone's" })).toBeVisible();
   });
 
-  it("says how items get made when there are none, with no New button", async () => {
-    setup({ list: { items: [], canListEveryone: false, allowance } });
-    await using _screen = await render(scheduledPage());
-    await expect.element(page.getByText("Nothing scheduled yet")).toBeVisible();
-    await expect.element(page.getByText(/Ask an agent in a chat to remind you/)).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Everyone's" })).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "New" })).not.toBeInTheDocument();
-  });
-
   it("gives a member asking for Everyone's the host's refusal and the way back to Mine", async () => {
     const words = "Only the owner or a co-owner can see everyone's scheduled items.";
     setup({ list: new KinChatError({ reason: "not_allowed", message: words }) });

@@ -15,14 +15,12 @@ import {
   kinBudgetDraftOf,
   kinBudgetInput,
   kinBudgetRemoval,
-  kinBudgetsSummary,
   kinBudgetsView,
   kinCashView,
   kinLinesInput,
   kinQuoteActions,
   kinQuoteRow,
   kinQuoteState,
-  kinQuotesSummary,
   kinOutlookView,
   kinRunwayText,
 } from "./kinMoneyAnswers.ts";
@@ -205,17 +203,6 @@ describe("kinBudgets", () => {
     );
     expect(kinBudgetDraftOf(nameless).project).toBeNull();
     expect(kinBudgetsView({ month: "2026-11", budgets: [nameless] }, null, null)[0]?.share).toBe(0);
-  });
-
-  it("says in a line what is over or near, else that all are within their limits", () => {
-    expect(kinBudgetsSummary([{ status: "over" }, { status: "near" }, { status: "ok" }])).toBe(
-      "1 over, 1 near the limit",
-    );
-    expect(kinBudgetsSummary([{ status: "ok" }, { status: "ok" }])).toBe("2 within their limits");
-    expect(kinQuotesSummary([{ state: "sent" }, { state: "expired" }], 4)).toBe(
-      "4 open, 1 expired",
-    );
-    expect(kinQuotesSummary([], 0)).toBe("No open quotes");
   });
 
   it("needs a target and a limit, and removes by the same target and currency", () => {

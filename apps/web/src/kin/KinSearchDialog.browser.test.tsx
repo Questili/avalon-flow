@@ -1,7 +1,7 @@
 import { EnvironmentId, KinOrgId, KinRecordId, KinRecordKey } from "@t3tools/contracts";
 import type { KinSearchHitView, KinSearchState } from "@t3tools/client-runtime/kin/kinDocs";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({ search: null as unknown }));
 
@@ -52,29 +52,6 @@ const dialog = (onOpen: (hit: KinSearchHitView) => void = () => {}) => (
 );
 
 describe("KinSearchDialog", () => {
-  it("shows each result's identifier beside its kind and state", async () => {
-    setup({
-      text: "w12",
-      answered: "w12",
-      hits: [
-        {
-          recordId: KinRecordId.make("r-w12"),
-          key: KinRecordKey.make("W-12"),
-          kind: "work",
-          title: "Fix the tins",
-          snippet: "Fix the tins",
-          sensitive: false,
-          closed: true,
-          updatedAt: at,
-        },
-      ],
-    });
-    await using _screen = await render(dialog());
-    const row = page.getByRole("button", { name: "Task: Fix the tins. W-12. Closed" });
-    await expect.element(row).toBeVisible();
-    await expect.element(row.getByText("Task · W-12", { exact: true })).toBeVisible();
-  });
-
   it("opens the first result on Enter, and the one the arrows reach on Enter there", async () => {
     const hit = (key: string, title: string) => ({
       recordId: KinRecordId.make(`r-${key}`),

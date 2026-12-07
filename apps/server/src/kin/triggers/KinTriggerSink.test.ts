@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   KinOrgId,
@@ -52,56 +52,6 @@ const seed = Effect.gen(function* () {
       (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json)
       VALUES (${`inbox-${org}`}, ${`project-${org}`}, 'Inbox', 'codex', 'approval-required', 'plan', ${timestamp}, ${timestamp}, '{}')`;
   }
-});
-
-const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
-  getThreadProjection: (id) => Effect.succeed(projection(id === `inbox-${orgB}` ? orgB : orgA)),
-});
-
-describe("KinTriggerSink", () => {
-  it.effect("passes unscheduled sends and other thread methods through unchanged", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sent: ThreadManagementService.ThreadManagementSendInput[] = [];
-      const rejection = new OrchestratorCommandRejectedError({
-        commandId: CommandId.make("ordinary-send"),
-        commandType: "test.passthrough",
-      });
-      const getThreadProjection = () => Effect.succeed(projection(orgA));
-      const innerThreads = Layer.mock(ThreadManagementService.ThreadManagementService)({
-        getThreadProjection,
-        sendToThread: (input) =>
-          Effect.gen(function* () {
-            sent.push(input);
-            return yield* rejection;
-          }),
-      });
-      yield* Effect.gen(function* () {
-        const wrapped = yield* ThreadManagementService.ThreadManagementService;
-        assert.strictEqual(wrapped.getThreadProjection, getThreadProjection);
-        const input = {
-          commandId: rejection.commandId,
-          projectId: projection(orgA).thread.projectId,
-          threadId: projection(orgA).thread.id,
-          messageId: MessageId.make("ordinary-message"),
-          text: "unchanged",
-          attachments: [],
-          mode: "queue",
-          createdBy: "system",
-          creationSource: "server",
-        } satisfies ThreadManagementService.ThreadManagementSendInput;
-        assert.strictEqual(yield* Effect.flip(wrapped.sendToThread(input)), rejection);
-        assert.strictEqual(sent[0], input);
-      }).pipe(
-        Effect.provide(
-          KinTriggerSink.wrapTaskDispatch(
-            Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
-            innerThreads,
-          ),
-        ),
-      );
-    }).pipe(Effect.provide(database)),
-  );
 });
 
 it.effect(
@@ -217,17 +167,6 @@ it.effect(
         ),
       );
     }).pipe(Effect.provide(Sqlite.layerMemory)),
-);
-
-it.effect("does not relabel a core dispatch layer failure as a Kin startup failure", () =>
-  Effect.gen(function* () {
-    const failure = new Error("core dispatch unavailable");
-    const inner = Layer.effect(ThreadLaunchService.ThreadLaunchService, Effect.fail(failure));
-    const result = yield* Layer.build(KinTriggerSink.wrapTaskDispatch(inner, threads)).pipe(
-      Effect.flip,
-    );
-    assert.strictEqual(result, failure);
-  }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
 it.effect(

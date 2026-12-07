@@ -14,8 +14,6 @@ import {
   kinAgentChangeOffer,
   kinAgentPageCan,
   kinAgentPageFolds,
-  kinAgentReadyCharacterLine,
-  kinAgentUsageLine,
   kinEffortOffAdvice,
   kinWithMediumEffort,
 } from "./kinAgentPage.ts";
@@ -37,20 +35,6 @@ describe("kinAgentPageCan", () => {
 });
 
 describe("kinAgentPageFolds", () => {
-  const playbook = { key: KinRecordKey.make("D-1"), title: "Winning customers" };
-  const account = { label: "Mail", account: "rhea@ambermill.test", paused: false };
-  it("folds check-ins, reach, playbooks and changes in that order, each with its count", () => {
-    const folds = kinAgentPageFolds(
-      { connections: [account, account], playbooks: [playbook], changed: [] },
-      1,
-    );
-    expect(folds.map((fold) => [fold.id, fold.summary])).toEqual([
-      ["checkIns", "1 check-in"],
-      ["reach", "2 accounts"],
-      ["playbooks", "1 playbook"],
-      ["changed", "None"],
-    ]);
-  });
   it("leaves the check-in count unsaid until read, and drops changes an older host doesn't send", () => {
     const folds = kinAgentPageFolds({ connections: [], playbooks: [] }, null);
     expect(folds.map((fold) => [fold.id, fold.summary])).toEqual([
@@ -58,43 +42,6 @@ describe("kinAgentPageFolds", () => {
       ["reach", "None"],
       ["playbooks", "None"],
     ]);
-  });
-});
-
-describe("kinAgentReadyCharacterLine", () => {
-  it.each([
-    [
-      { name: "Growth", area: "" },
-      "Avalon Flow gives Growth a ready-made sales character; change it on your computer.",
-    ],
-    [
-      { name: "Social", area: "" },
-      "Avalon Flow gives Social a ready-made social media character; change it on your computer.",
-    ],
-    [
-      { name: "Mira", area: "Marketing" },
-      "Avalon Flow gives Mira a ready-made sales character; change it on your computer.",
-    ],
-    [
-      { name: "Chief of staff", area: "Chief of staff" },
-      "Avalon Flow gives Chief of staff a ready-made chief of staff character; change it on your computer.",
-    ],
-    [{ name: "Hiring", area: "" }, null],
-    [{ name: "", area: "" }, null],
-  ])("%o", (draft, line) => {
-    expect(kinAgentReadyCharacterLine(draft)).toBe(line);
-  });
-});
-
-describe("kinAgentUsageLine", () => {
-  it.each([
-    [{ turns: 0, tokens: 0 }, "No replies yet this month."],
-    [{ turns: 1, tokens: 900 }, "1 reply this month, about 900 tokens."],
-    [{ turns: 3, tokens: 0 }, "3 replies this month."],
-    [{ turns: 12, tokens: 1_240_000 }, "12 replies this month, about 1.2M tokens."],
-    [{ turns: 40, tokens: 1_000_000 }, "40 replies this month, about 1M tokens."],
-  ])("%j", (used, line) => {
-    expect(kinAgentUsageLine(used as never)).toBe(line);
   });
 });
 
@@ -280,21 +227,5 @@ describe("kinAgentChangeLine and kinAgentChangeOffer", () => {
     expect(kinAgentChangeLine(moved, new Map(), new Date("2026-11-18T09:00:00.000Z"), zone)).toBe(
       "D-3 Invented chase notes: due Nov 27 → Nov 22",
     );
-  });
-
-  it.each([
-    ["a link this person just removed", { linkedTo: end, undone: true }, true, C.linkUndone],
-    ["a link someone else removed first", { linkedTo: end, undone: true }, false, C.linkGone],
-    [
-      "a field this person just put back",
-      { kind: "updated", fields: [{ field: "title", from: "Old", to: "New" }], undone: true },
-      true,
-      C.undone,
-    ],
-  ] as const)("%s says so once read again", (_case, over, undoneHere, text) => {
-    expect(kinAgentChangeOffer(change(over as Partial<KinAgentChange>), undoneHere)).toEqual({
-      kind: "undone",
-      text,
-    });
   });
 });

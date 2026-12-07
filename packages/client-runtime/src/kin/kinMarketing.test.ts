@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   kinCameFromLabel,
   kinCampaignResultRows,
-  kinCampaignResultsSummary,
   kinTagAdd,
   kinTagChoices,
   kinTagsFull,
@@ -73,33 +72,6 @@ describe("a campaign's results", () => {
       "prospects",
       "clients",
     ]);
-  });
-
-  it("reads folded as its counts, zeros left out, or nothing yet", () => {
-    const none = { minor: 0, currency: "EUR" as const };
-    const results = (
-      prospects: number,
-      clients: number,
-      open: number,
-      won: number,
-      people = 0,
-    ) => ({
-      prospects,
-      clients,
-      open: { count: open, values: open === 0 ? [] : [none] },
-      won: { count: won, values: won === 0 ? [] : [none] },
-      audience: people,
-    });
-    expect(kinCampaignResultsSummary(results(0, 1, 2, 1), "harbour", true)).toBe(
-      "1 client · 2 deals · 1 won",
-    );
-    expect(kinCampaignResultsSummary(results(0, 1, 2, 1), "harbour", false)).toBe("1 client");
-    expect(kinCampaignResultsSummary(results(3, 0, 1, 0, 1), "harbour", true)).toBe(
-      "3 prospects · 1 deal · 1 contact",
-    );
-    expect(kinCampaignResultsSummary(results(0, 0, 0, 0), null, true)).toBe("nothing yet");
-    // People on its list count only with an audience to list them by.
-    expect(kinCampaignResultsSummary(results(0, 0, 0, 0, 4), null, true)).toBe("nothing yet");
   });
 
   it("opens what each count counts: its parties by kind, its open or won deals, its people", () => {

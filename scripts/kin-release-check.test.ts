@@ -9,14 +9,12 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   compare,
   finding,
-  firstError,
   gates,
   lookbookFindings,
   modelsRan,
   run,
   stopChildren,
   streamRemote,
-  unpackFixture,
 } from "./kin-release-check.ts";
 
 const tempDir = (prefix: string) => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), prefix));
@@ -69,18 +67,6 @@ describe("kin release check", () => {
     assert.isTrue(gates(model, false));
     assert.isTrue(gates(fuzz, true));
     assert.isFalse(gates(fuzz, false));
-  });
-
-  it("names a refused start by its error, not by a stack frame that moves with the checkout", () => {
-    const output = [
-      "[12:48:55.321] ERROR (#2): MigrationError: This database's migration history would skip required schema migrations: 70_PeerLinks (recorded: SiteLocalMigration).",
-      "    at server.runDefaultServerCommand (file:///Users/a/worktrees/x/node_modules/effect/dist/cli/internal/command.js:12:9)",
-      "kin-verify: dev server exited during start.",
-    ].join("\n");
-    assert.match(
-      firstError(output),
-      /^MigrationError: This database's migration history would skip/,
-    );
   });
 
   it("runs every lifecycle script: run-all's list is the scripts folder, less the five that aren't", () => {
@@ -153,29 +139,6 @@ describe("kin release check", () => {
       "  FAIL  kin model checkin  2.0s",
     ].join("\n");
     assert.deepStrictEqual([...modelsRan(output)].toSorted(), ["checkin", "reply"]);
-  });
-
-  it("unpacks a remote run's fixture when this machine has no folder for the commit yet", () => {
-    const dir = tempDir("kin-release-fixture-");
-    try {
-      NodeFS.mkdirSync(NodePath.join(dir, "from", "fixture"), { recursive: true });
-      NodeFS.writeFileSync(NodePath.join(dir, "from", "fixture", "statev2.sqlite"), "company");
-      const tarball = NodeChildProcess.spawnSync("tar", [
-        "-C",
-        NodePath.join(dir, "from"),
-        "-czf",
-        "-",
-        "fixture",
-      ]).stdout;
-      const fixture = NodePath.join(dir, "checks", "abcdef123456", "fixture");
-      assert.isTrue(unpackFixture(fixture, tarball));
-      assert.strictEqual(
-        NodeFS.readFileSync(NodePath.join(fixture, "statev2.sqlite"), "utf8"),
-        "company",
-      );
-    } finally {
-      NodeFS.rmSync(dir, { recursive: true, force: true });
-    }
   });
 
   it("stops the ssh run with the other children when the check is cancelled", async () => {

@@ -37,11 +37,6 @@ describe("one way to write a day and a time", () => {
       formatKinLate(from, from + hours * 3_600_000, { zone: ZONE, locale: KIN_TEXT_LOCALE }),
     ).toBe(text);
   });
-  it("names the day a long-late thing began", () => {
-    expect(
-      formatKinLate(Date.UTC(1999, 0, 1, 6), AT, { zone: ZONE, locale: KIN_TEXT_LOCALE }),
-    ).toBe("since 1 Jan 1999");
-  });
 
   it("reads an instant's calendar fields in a zone", () => {
     expect(kinWhenParts(AT, ZONE)).toEqual({

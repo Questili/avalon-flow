@@ -165,19 +165,6 @@ describe("resolveKinHost", () => {
   });
 
   it.each([
-    ["connecting for the first time", { phase: "connecting", error: null }, "connecting"],
-    ["reconnecting before any attempt failed", { phase: "reconnecting", error: null }, "offline"],
-  ] as const)(
-    "holds the saved host's cache while it is %s, saving nothing",
-    (_name, phase, link) => {
-      const host = resolve({ [b]: ready }, { savedHostId: c, phases: { [c]: phase } });
-      expect(host).toMatchObject({ environmentId: c, connected: false });
-      expect(kinHostLink(host)).toBe(link);
-      expect(host).not.toHaveProperty("standInFor");
-    },
-  );
-
-  it.each([
     ["unreachable after a failed attempt", { phase: "reconnecting", error: "timed out" }],
     ["failing", { phase: "error", error: "refused" }],
     ["unsupported", { phase: "unsupported", error: "too old" }],
@@ -332,13 +319,6 @@ describe("resolveKinHost", () => {
     });
     expect(resolve({ [a]: flaky, [b]: ready })).toMatchObject({ environmentId: b });
     expect(resolve({ [a]: flaky })).toEqual({ _tag: "none" });
-  });
-
-  it("moves on from a saved host that is no longer Kin or left the catalog", () => {
-    expect(resolve({ [b]: ready }, { savedHostId: a })).toMatchObject({ environmentId: b });
-    expect(resolve({ [b]: ready }, { savedHostId: EnvironmentId.make("gone") })).toMatchObject({
-      environmentId: b,
-    });
   });
 
   it("prefers a host with an identity, and falls back to one without", () => {

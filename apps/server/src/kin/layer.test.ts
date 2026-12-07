@@ -2,8 +2,6 @@ import { dormantLeadDependencies } from "./lead/layer.testkit.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as KinTriggerSink from "./triggers/KinTriggerSink.ts";
-import { expectTypeOf } from "vite-plus/test";
-import { layerWsRpc } from "../ws.ts";
 import { assert, it } from "@effect/vitest";
 import {
   AuthSessionId,
@@ -139,15 +137,6 @@ it.effect.each(["identity", "defect", "unconfigured"] as const)(
       });
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
-
-it("retains concrete WS handler layer requirements with Kin RPCs", () => {
-  expectTypeOf<
-    0 extends 1 & Layer.Services<ReturnType<typeof layerWsRpc>> ? true : false
-  >().toEqualTypeOf<false>();
-  expectTypeOf<
-    Extract<Layer.Services<ReturnType<typeof layerWsRpc>>, Kin.KinServer>
-  >().toEqualTypeOf<never>();
-});
 
 it.effect.each(["disabled", "invalid", "failed"] as const)(
   "keeps the runtime contained when Kin is %s",

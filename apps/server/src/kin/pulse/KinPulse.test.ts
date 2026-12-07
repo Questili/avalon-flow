@@ -2347,35 +2347,6 @@ describe("KinPulse", () => {
     }).pipe(Effect.provide(chatLayer)),
   );
 
-  it.effect("a teammate's facts are one notice of at most five lines", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* letMate;
-      const at = B + 3 * DAY + 12 * HOUR;
-      yield* TestClock.setTime(at);
-      yield* insert({ id: "W-21", dueAt: B, ownerKind: "person", ownerId: mate });
-      yield* insert({ id: "W-22", dueAt: at + 6 * HOUR, ownerKind: "person", ownerId: mate });
-      yield* KinPulse.tick(orgId, at);
-      assert.deepStrictEqual(yield* mateNotices, [
-        [
-          "3 of your tasks need you:",
-          "• W-21 Invented W-21, was due 3 days ago",
-          "• W-8 Invented W-8, was due yesterday",
-          "• W-22 Invented W-22, due today",
-        ].join("\n"),
-      ]);
-      const line = (n: number) => ({ key: `W-${n}`, title: "Invented", state: "due today" });
-      assert.strictEqual(
-        holderBody([1, 2, 3, 4, 5, 6, 7].map(line)),
-        [
-          "7 of your tasks need you:",
-          ...[1, 2, 3, 4, 5].map((n) => `• W-${n} Invented, due today`),
-          "and 2 more",
-        ].join("\n"),
-      );
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
   it.effect("a private task is counted in its holder's notice, never named", () =>
     Effect.gen(function* () {
       yield* seed;

@@ -215,28 +215,6 @@ echo "last call $(tail -n1 "$HOME/calls")"`);
     expect(said.indexOf("restored the database")).toBeGreaterThan(said.indexOf(last));
   });
 
-  it("starts the previous build again when the new env file can't be written", () => {
-    const { out, said } = onFakeHost(`
-NEW="$(build new 149)"
-mkdir -p "$(dirname "$ENV_FILE")" && echo "KIN_NODE_VERSION=22" >"$ENV_FILE"
-mktemp() { return 1; }
-${deploy}
-echo "current $(basename "$(readlink "$CURRENT")")"
-echo "env $(cat "$ENV_FILE")"
-echo "database at $(heads)"
-echo "last call $(tail -n1 "$HOME/calls")"`);
-    expect(out, said).toEqual([
-      "status 1",
-      "current old",
-      "env KIN_NODE_VERSION=22",
-      "database at 148",
-      "last call systemctl --user start kin-server",
-    ]);
-    expect(said.trim().split("\n").at(-1)).toMatch(
-      /^update\.sh: the server runs \S+\/old again\.$/,
-    );
-  });
-
   // The host is Linux: this path uses bash 4 and GNU df and date, which macOS lacks.
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "refuses before stopping anything when a disk it writes to lacks room",

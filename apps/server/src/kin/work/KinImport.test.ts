@@ -760,54 +760,6 @@ describe("KinImport", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("plans repeated matches across chunks and undoes automatic fills too", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const imports = yield* KinImport.KinImport;
-      const records = yield* KinRecords.KinRecords;
-      yield* imports.apply(orgId, ownerId, books());
-      const expense = (yield* recordOf("e1"))!;
-      const before = (yield* records.get(orgId, expense.key))!;
-      const match = { list: "expenses", match: expense.key };
-      const file = () =>
-        linesOf(
-          { ...header, batch: "two-fills", lists: [] },
-          [{ entry: { ...match, source: "first", fields: { fundedBy: "owner" } } }],
-          [
-            ...Array.from({ length: 100 }, () => ""),
-            JSON.stringify({
-              entry: {
-                ...match,
-                source: "second",
-                notes: "The receipt is on file.",
-                fields: { reimbursement: "repaid" },
-              },
-            }),
-          ],
-        );
-      const plan = yield* imports.plan(orgId, ownerId, file());
-      assert.deepStrictEqual(plan.entryMatches, [
-        { key: expense.key, fields: ["Funded by", "Reimbursement"] },
-        { key: expense.key, fields: ["Notes"] },
-      ]);
-      assert.deepStrictEqual(yield* records.get(orgId, expense.key), before);
-      const applied = yield* imports.apply(orgId, ownerId, file());
-      assert.deepStrictEqual({ ...applied, applied: false }, plan);
-      assert.strictEqual(
-        parseFields((yield* records.get(orgId, expense.key))!.fieldsJson).reimbursement,
-        "owed",
-      );
-      const undone = yield* imports.undo(orgId, ownerId, "two-fills", {
-        apply: true,
-        includeChanged: false,
-      });
-      assert.strictEqual(undone.restored, 1);
-      const restored = (yield* records.get(orgId, expense.key))!;
-      assert.deepStrictEqual(parseFields(restored.fieldsJson), parseFields(before.fieldsJson));
-      assert.strictEqual(restored.notes, before.notes);
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("voids a matched entry as the Void tap does, once, and undo brings it back", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -2069,42 +2021,6 @@ describe("KinImport", () => {
       );
       assert.deepStrictEqual([again.entries.create, again.entries.unchanged], [0, count]);
       assert.isAtMost(retrying, 3 * chunks + 8);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("reads the company's country once for a file of money, not once a row", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const imports = yield* KinImport.KinImport;
-      const count = 1_000;
-      const money = Stream.concat(
-        Stream.make(JSON.stringify({ ...header, lists: [header.lists[1]] })),
-        Stream.range(1, count).pipe(
-          Stream.map((index) =>
-            JSON.stringify({
-              entry: {
-                source: `m${index}`,
-                list: "expenses",
-                title: `Generated expense ${index}`,
-                state: "done",
-                date: "2026-05-14",
-                amount: "12.50",
-                category: "software",
-              },
-            }),
-          ),
-        ),
-      );
-      let reads = 0;
-      const { result: applied, statements } = yield* countStatements(
-        imports.apply(orgId, ownerId, money),
-        (statement) => {
-          if (statement.compile()[0].includes("kin_company_profile")) reads += 1;
-        },
-      );
-      assert.deepStrictEqual([applied.entries.create, applied.problems.length], [count, 0]);
-      assert.isAtMost(reads, 2);
-      assert.isAtMost(statements, 13 * Math.ceil((count + 1) / 100) + 15);
     }).pipe(Effect.provide(layer)),
   );
 

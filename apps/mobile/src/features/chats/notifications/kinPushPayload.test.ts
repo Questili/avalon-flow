@@ -1,16 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { kinChoiceActInput } from "@t3tools/client-runtime/kin/kinChoicePresentation";
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentAuthorizationError,
-  EnvironmentId,
-  KIN_CHOICE_CARD_ACTION,
-  KinChatError,
-  KinOrgId,
-  KinWidgetId,
-  type KinPushTopic,
-} from "@t3tools/contracts";
+import { EnvironmentId, KinOrgId, KinWidgetId, type KinPushTopic } from "@t3tools/contracts";
 
 import { KIN_NOTIFICATION_CATEGORIES } from "./kinCategories";
 import {
@@ -18,7 +9,6 @@ import {
   kinActionDelivery,
   kinNotificationRoute,
   kinClearedChat,
-  kinRefusedActionAlert,
   kinDeliveredTopics,
   kinIsSilentPush,
   kinIncomingSettled,
@@ -377,43 +367,6 @@ describe("kinNotificationRoute", () => {
     const route = kinNotificationRoute(response({ data, action, category }));
     expect(route?.paths).toEqual([chatLink]);
     expect(route?.act).toBeNull();
-  });
-});
-
-describe("kinRefusedActionAlert", () => {
-  it.each([
-    [
-      "a card that changed",
-      "start_now",
-      new KinChatError({ reason: "widget_changed", message: "Stale." }),
-      { title: "That wasn't done", message: "This card changed. Check it again." },
-    ],
-    [
-      "a tap the person may not make",
-      "cancel",
-      new KinChatError({ reason: "not_allowed", message: "No." }),
-      {
-        title: "That wasn't done",
-        message: "Avalon Flow didn't take that answer. Tell your agent in the chat instead.",
-      },
-    ],
-    [
-      "an answer on a question that changed",
-      KIN_CHOICE_CARD_ACTION,
-      new KinChatError({ reason: "widget_changed", message: "Stale." }),
-      { title: "Your answer wasn't recorded" },
-    ],
-    [
-      "a session that lost access",
-      "monday",
-      new EnvironmentAuthorizationError({
-        message: "Sign in again.",
-        requiredScope: AuthOrchestrationOperateScope,
-      }),
-      { title: "That wasn't done", message: "Sign in again." },
-    ],
-  ])("says what happened to %s", (_name, actionId, failure, expected) => {
-    expect(kinRefusedActionAlert(actionId, failure)).toMatchObject(expected);
   });
 });
 

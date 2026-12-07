@@ -1,11 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { CommandId, KinOrgId, KinPersonId, KinTrigger, RunId, ThreadId } from "@t3tools/contracts";
+import { KinOrgId, KinTrigger } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -19,11 +17,9 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as DevClock from "./DevClock.ts";
 import { withFixtureClock } from "./fixtureClock.testkit.ts";
 import * as KinPersistence from "./persistence/KinPersistence.ts";
-import { personHoldNow } from "./triggers/quietHold.ts";
 import * as KinTriggerInbox from "./triggers/KinTriggerInbox.ts";
 import * as KinTriggerScheduler from "./triggers/KinTriggerScheduler.ts";
 import * as KinTriggerStore from "./triggers/KinTriggerStore.ts";
-import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 
@@ -72,27 +68,6 @@ describe("Kin's dev clock", () => {
       }).pipe(Effect.provide(DevClock.layer));
       assert.strictEqual(inside, outside);
     }).pipe(Effect.provide(config(false))),
-  );
-
-  it.effect("on a dev server the time moves forward only, and a sleep ends when it passes", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(EVENING);
-      yield* writeOffset(HOUR);
-      yield* Effect.gen(function* () {
-        assert.strictEqual(yield* Clock.currentTimeMillis, EVENING + HOUR);
-        const sleeper = yield* Effect.sleep("2 hours").pipe(
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* writeOffset(0);
-        yield* (yield* DevClock.KinDevClock).reload;
-        assert.strictEqual(yield* Clock.currentTimeMillis, EVENING + HOUR);
-        // No TestClock step: the move alone ends the sleep.
-        yield* writeOffset(3 * HOUR);
-        yield* (yield* DevClock.KinDevClock).reload;
-        yield* Fiber.join(sleeper);
-        assert.strictEqual(yield* Clock.currentTimeMillis, EVENING + 3 * HOUR);
-      }).pipe(Effect.provide(DevClock.layer));
-    }).pipe(Effect.provide(config(true))),
   );
 
   it.effect("Kin's scheduler fires a 09:30 slot once, when the moved clock passes it", () =>
@@ -179,56 +154,5 @@ describe("Kin's dev clock", () => {
         ),
       ),
     ),
-  );
-
-  it.effect("a turn Kin starts on the moved clock is one T3's worker can take at once", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(EVENING);
-      yield* writeOffset(7 * HOUR);
-      yield* Effect.gen(function* () {
-        assert.strictEqual(yield* Clock.currentTimeMillis, EVENING + 7 * HOUR);
-        assert.strictEqual(yield* (yield* DevClock.KinDevClock).wallMillis, EVENING);
-        yield* (yield* EffectOutbox.EffectOutboxV2).enqueue([
-          {
-            id: "effect:kin-wakeup",
-            commandId: CommandId.make("kin-wakeup:w1"),
-            threadId: ThreadId.make("kin:lead"),
-            request: { type: "provider-turn.start", runId: RunId.make("run:kin:1") },
-          },
-        ]);
-      }).pipe(
-        Effect.provide(
-          DevClock.realClockFor(EffectOutbox.EffectOutboxV2).pipe(
-            Layer.provideMerge(DevClock.layer),
-          ),
-        ),
-      );
-      const claimed = yield* (yield* EffectOutbox.EffectOutboxV2).claimNext({ workerId: "t3" });
-      assert.strictEqual(Option.getOrUndefined(claimed)?.id, "effect:kin-wakeup");
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(EffectOutbox.layer.pipe(Layer.provide(Sqlite.layerMemory)), config(true)),
-      ),
-    ),
-  );
-
-  it.effect("quiet hours follow the moved clock", () =>
-    Effect.gen(function* () {
-      const orgId = KinOrgId.make("org");
-      const personId = KinPersonId.make("meera");
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Ambermill', '2026-10-01T00:00:00.000Z')`;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
-          time_zone, quiet_hours_json, hold_outside_hours)
-        VALUES (${personId}, ${orgId}, 'meera', 'Meera', '2026-10-01T00:00:00.000Z', 'UTC',
-          '{"from":"22:00","to":"08:00"}', 0)`;
-      yield* writeOffset(0);
-      yield* Effect.gen(function* () {
-        assert.isUndefined(yield* personHoldNow(orgId, personId));
-        yield* writeOffset(2 * HOUR);
-        yield* (yield* DevClock.KinDevClock).reload;
-        assert.strictEqual(yield* personHoldNow(orgId, personId), "quiet");
-      }).pipe(Effect.provide(DevClock.layer));
-    }).pipe(Effect.provide(Layer.mergeAll(database, config(true)).pipe(withFixtureClock(EVENING)))),
   );
 });

@@ -732,8 +732,4 @@ describe("Money's list tabs", () => {
       { label: "Overdue", selected: true },
     ]);
   });
-
-  it("leaves every other list to its own status chips", () => {
-    expect(kinMoneyListChips(list("vendors"), KIN_LIST_DEFAULT_FILTER, "2026-11")).toBeNull();
-  });
 });

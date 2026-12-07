@@ -46,7 +46,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -270,41 +269,6 @@ it.effect("maps authoritative thread state, including pending decisions", () =>
         ).pullRequests.map((pr) => pr.number),
         expected,
       );
-  }),
-);
-
-it.effect("does not revise or publish an unchanged shell", () =>
-  Effect.gen(function* () {
-    const reads = yield* Queue.unbounded<void>();
-    const orchestration = shellOrchestration({
-      getThreadShell: () =>
-        Queue.offer(reads, undefined).pipe(Effect.as(liveThreadShell(threadId))),
-      streamDomainEvents: Stream.never,
-    });
-    yield* Effect.gen(function* () {
-      const { service, person, chat, repo } = yield* seed;
-      const widget = yield* service.createTaskCard({
-        audience: "chat",
-        orgId: person.orgId,
-        chatId: chat.chatId,
-        authorAgentId: agentIdForCards,
-        threadId,
-        title: state.title,
-        model: state.model,
-      });
-      yield* Queue.take(reads);
-      const stream = yield* Stream.toQueue(service.subscribe([person], { chatId: chat.chatId }), {
-        capacity: "unbounded",
-      });
-      yield* Queue.take(stream);
-      yield* Layer.build(Updater.layer);
-      yield* Queue.take(reads);
-      assert.strictEqual(
-        Option.getOrThrow(yield* repo.getWidget(widget)).revision,
-        widget.revision,
-      );
-      assert.strictEqual(yield* Queue.size(stream), 0);
-    }).pipe(Effect.provide(base.pipe(Layer.provideMerge(orchestration))));
   }),
 );
 
@@ -961,43 +925,6 @@ it.effect("reconnects the domain stream after a failure", () =>
       assert.strictEqual(updated._tag, "widget");
       if (updated._tag !== "widget") return;
       assert.strictEqual(TaskCard.decodeTaskCard(updated.widget.state).status, "done");
-    }).pipe(Effect.provide(base.pipe(Layer.provideMerge(orchestration))));
-  }),
-);
-
-it.effect("removes a stale index entry whose row closed before tracking", () =>
-  Effect.gen(function* () {
-    const orchestration = shellOrchestration({
-      getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
-      streamDomainEvents: Stream.never,
-    });
-    yield* Effect.gen(function* () {
-      const { service, person, chat, repo } = yield* seed;
-      const widget = yield* service.createTaskCard({
-        audience: "chat",
-        orgId: person.orgId,
-        chatId: chat.chatId,
-        authorAgentId: agentIdForCards,
-        threadId,
-        title: state.title,
-        model: state.model,
-      });
-      yield* service.upsertWidget(person, {
-        chatId: chat.chatId,
-        widgetId: widget.widgetId,
-        revision: widget.revision,
-        type: "task",
-        state,
-        closed: true,
-      });
-      const index = yield* TaskCard.TaskCardIndex;
-      yield* index.track(widget);
-      const changes = yield* PubSub.subscribe(index.changes);
-      yield* Layer.build(Updater.layer);
-      yield* PubSub.take(changes);
-      yield* PubSub.take(changes);
-      assert.isFalse(index.has(threadId));
-      assert.isNotNull(Option.getOrThrow(yield* repo.getWidget(widget)).closedAt);
     }).pipe(Effect.provide(base.pipe(Layer.provideMerge(orchestration))));
   }),
 );

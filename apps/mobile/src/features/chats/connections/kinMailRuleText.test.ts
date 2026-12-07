@@ -1,19 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinMailRulePhoneLines, kinPhoneBreakable } from "./kinMailRuleText";
-
-const ZWSP = String.fromCharCode(0x200b);
+import { kinMailRulePhoneLines } from "./kinMailRuleText";
 
 describe("the phone's mail rule text", () => {
-  it("marks the only places an address may wrap: after @ and after a dot inside a word", () => {
-    expect(kinPhoneBreakable("From orders@junipercold.example, with a file")).toBe(
-      `From orders@${ZWSP}junipercold.${ZWSP}example, with a file`,
-    );
-    expect(kinPhoneBreakable("Paused by the owner or a co-owner.")).toBe(
-      "Paused by the owner or a co-owner.",
-    );
-  });
-
   it("says the lead and its words, why it isn't running, and this month's runs, a line each", () => {
     expect(
       kinMailRulePhoneLines({

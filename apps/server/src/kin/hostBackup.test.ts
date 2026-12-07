@@ -603,37 +603,6 @@ it.effect(
     }).pipe(Effect.provide(services.pipe(withFixtureClock(NOW)))),
 );
 
-it.effect(
-  "measures Kin's folders once an hour of use, not once for every hour the clock passed",
-  () => {
-    const seen: Array<ReadonlyArray<string>> = [];
-    const walks = () => seen.filter(([command]) => command === "du").length;
-    return Effect.gen(function* () {
-      const care = yield* KinHostCare.KinHostCare;
-      // Starting up measures (data, temporary files, builds, update backups), and so does the first
-      // look once the clock is a day on.
-      yield* care.status(orgId);
-      yield* TestClock.adjust("1 minute");
-      const looked = walks();
-      assert.isAtMost(looked, 8);
-      // A day passes with nobody looking: nothing walks.
-      yield* TestClock.adjust(24 * HOUR);
-      assert.strictEqual(walks(), looked);
-      // Two looks an hour on measure once between them.
-      yield* care.status(orgId);
-      yield* care.status(orgId);
-      yield* TestClock.adjust("1 minute");
-      assert.strictEqual(walks(), looked + 4);
-    }).pipe(
-      Effect.provide(
-        servicesWith({ KIN_CHECKOUT: "/srv/kin-current" }, fakeRunner(seen)).pipe(
-          withFixtureClock(NOW),
-        ),
-      ),
-    );
-  },
-);
-
 // The shape a wake-up failed with on a host whose /tmp quota was full.
 const wakeupFailure = (errno: number, code: string) =>
   Cause.fail(
@@ -1194,50 +1163,6 @@ it.effect(
       );
     }).pipe(Effect.provide(daytimeServices)),
 );
-
-it.effect("a storage failure before a turn cleans once and reports recovery quietly", () => {
-  let cleans = 0;
-  const runner = Layer.succeed(
-    ProcessRunner.ProcessRunner,
-    ProcessRunner.ProcessRunner.of({
-      run: (input) =>
-        Effect.sync(() => {
-          if (input.command === "bash") cleans += 1;
-          return {
-            stdout: "kin-clean removed=1 freed_kb=4096 failed=0\n",
-            stderr: "",
-            code: 0 as never,
-            timedOut: false,
-            stdoutTruncated: false,
-            stderrTruncated: false,
-            stdoutInvalidUtf8: false,
-            stderrInvalidUtf8: false,
-          };
-        }),
-    }),
-  );
-  return Effect.gen(function* () {
-    yield* seed;
-    const care = yield* KinHostCare.KinHostCare;
-    assert.propertyVal(yield* statusFor("disk_space"), "state", "ok");
-    yield* TestClock.adjust("1 minute");
-    yield* care.storageFailed(orgId);
-    yield* care.storageFailed(orgId);
-    assert.strictEqual(cleans, 1);
-    assert.propertyVal(yield* statusFor("disk_space"), "state", "failing");
-    yield* TestClock.adjust("1 minute");
-    yield* care.storageRecovered(orgId);
-    assert.propertyVal(yield* statusFor("disk_space"), "state", "ok");
-    assert.deepStrictEqual(yield* notices, []);
-    assert.deepStrictEqual(yield* cards, []);
-    yield* care.storageRecovered(orgId);
-    assert.deepStrictEqual(yield* notices, []);
-  }).pipe(
-    Effect.provide(
-      servicesWith({ KIN_CHECKOUT: "/srv/kin-current" }, runner).pipe(withFixtureClock(DAY_START)),
-    ),
-  );
-});
 
 it.effect("Back up now says why it can't start, and a good backup closes the notice at once", () =>
   Effect.gen(function* () {

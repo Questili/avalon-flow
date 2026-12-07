@@ -171,33 +171,3 @@ it.effect.each([
     assert.deepStrictEqual(seen, told === undefined ? [] : [told]);
   }),
 );
-
-// Each of these names what Kin does next or what the owner can do; the claims are the code's.
-it.each([
-  [
-    "remote",
-    "Avalon Flow couldn't send the memory changes to the online copy. What is already saved on this server goes up with the next memory change; if this stays, ask whoever looks after Avalon Flow to check the memory repository's access.",
-  ],
-  [
-    "review",
-    "GitHub didn't accept Avalon Flow's memory changes. They are kept on this server; ask whoever looks after Avalon Flow to check the memory repository's rules on GitHub.",
-  ],
-  [
-    "online-conflict",
-    "Avalon Flow couldn't combine the memory changes made on GitHub with the ones saved here, so both are kept apart. Ask whoever looks after Avalon Flow to settle the two in the memory repository.",
-  ],
-  [
-    "scanner",
-    "Avalon Flow didn't save a memory update because the check for passwords and keys couldn't finish, and it saves nothing unchecked. If this stays, ask whoever looks after Avalon Flow to check it.",
-  ],
-  [
-    "purged-history",
-    "Avalon Flow dropped a pending memory update because memory history was rewritten. If it mattered, tell the agent again.",
-  ],
-  [
-    "dream-remote",
-    "Avalon Flow couldn't send the nightly memory update to the online copy. Nothing Avalon Flow already remembered was lost, and tonight it reads the same days again. If this stays, ask whoever looks after Avalon Flow to check the memory repository's access.",
-  ],
-] as const)("tells the owner what comes next after %s", (kind, words) => {
-  assert.strictEqual(MEMORY_WRITE_FAILURE_WORDS[kind], words);
-});

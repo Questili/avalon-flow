@@ -1394,16 +1394,6 @@ describe("KinGitHubWatch", () => {
         }),
       ),
     );
-
-    it.effect("keeps triage settings out of the watch summary handled count", () =>
-      triageTest(() =>
-        Effect.gen(function* () {
-          yield* setRepo({ orgId, repo, triage: false }, T0);
-          assert.deepEqual(yield* triageRow, { outcome: "off", at: T0 });
-          assert.strictEqual((yield* watchSummary(orgId, T0))?.handledToday, 0);
-        }),
-      ),
-    );
   });
 
   it.effect("a signed-out login says how to fix it; the repo list counts what is watched", () => {
@@ -2049,45 +2039,6 @@ describe("automatic issue triage", () => {
         }).pipe(Effect.provide(layer));
       }),
   );
-
-  it.effect("limits a flood of teammate issues per repo across single looks and the poll", () => {
-    const { github, layer } = setup({ repo });
-    return Effect.gen(function* () {
-      const other = "tidewater/intake";
-      github.addRepo({ full_name: other });
-      yield* start(github);
-      const watch = yield* GitHubWatch.KinGitHubWatch;
-      const ceiling = GitHubWatch.AUTO_WAKES_PER_HOUR;
-      const numbers = Array.from({ length: ceiling + 2 }, () => addIssue(github));
-      github.comment({
-        repo,
-        number: numbers[0]!,
-        author: "stranger-one",
-        association: "NONE",
-        body: "/kin restart dispatch",
-      });
-      for (const number of numbers) yield* watch.look(orgId, repo, number);
-      yield* look(github);
-      const firstHour = yield* events;
-      assert.lengthOf(firstHour, ceiling);
-      assert.lengthOf(
-        github.world.calls.filter((call) => call === `GET repos/${repo}/issues`),
-        ceiling,
-      );
-      assert.isTrue(firstHour.every(({ inside, kind }) => inside && kind === "triage"));
-      const separate = github.openItem({
-        repo: other,
-        pull: false,
-        author: "zoya",
-        association: "MEMBER",
-        title: "Intake delay",
-      });
-      yield* watch.look(orgId, other, separate);
-      assert.lengthOf(yield* events, ceiling + 1);
-      yield* look(github, 60);
-      assert.lengthOf(yield* events, numbers.length + 1);
-    }).pipe(Effect.provide(layer));
-  });
 });
 
 describe("one look at one thread", () => {

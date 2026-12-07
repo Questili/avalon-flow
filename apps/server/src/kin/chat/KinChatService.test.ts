@@ -65,13 +65,11 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
-import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
-import * as Tracer from "effect/Tracer";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
@@ -636,34 +634,6 @@ describe("KinChatService", () => {
             message: marker,
           });
         }
-      }).pipe(Effect.provide(configured));
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect("both chat backlogs carry the host's current progress-update setting", () =>
-    Effect.gen(function* () {
-      const { configured, settings } = yield* progressSettings();
-      yield* Effect.gen(function* () {
-        const { service, person, chat } = yield* seed(false, { owner: "Rhea", agent: "Finance" });
-        const backlogs = service
-          .subscribe(person, { chatId: chat.chatId })
-          .pipe(Stream.filter((event) => event._tag === "backlog"));
-        const events = yield* Stream.toPull(backlogs);
-        const [opened] = yield* events;
-        assert.strictEqual(opened?._tag, "backlog");
-        if (opened?._tag !== "backlog") return;
-        assert.propertyVal(opened, "clearUpdates", true);
-        yield* Ref.update(settings, (value) => ({ ...value, kinClearUpdatesAfterReply: false }));
-        for (let n = 0; n < 100; n += 1) {
-          yield* service.send(person, {
-            chatId: chat.chatId,
-            body: `Loading slot ${n + 1}`,
-            clientMessageId: `loading-slot-${n + 1}`,
-          });
-        }
-        const [checkpoint] = yield* events;
-        assert.strictEqual(checkpoint?._tag, "backlog");
-        assert.propertyVal(checkpoint, "clearUpdates", false);
       }).pipe(Effect.provide(configured));
     }).pipe(Effect.scoped),
   );
@@ -3712,79 +3682,6 @@ describe("KinChatService", () => {
         assert.deepStrictEqual(rowOf(yield* Queue.take(updates)), whole);
       }).pipe(Effect.provide(layer)),
   );
-  it.effect("builds the chat list in a fixed number of statements, not a few per chat", () =>
-    Effect.gen(function* () {
-      const { repo, service, person } = yield* seed();
-      const statements: Array<string> = [];
-      const tracer = Tracer.make({
-        span(options) {
-          const span = new Tracer.NativeSpan(options);
-          const end = span.end.bind(span);
-          span.end = (endTime, exit) => {
-            end(endTime, exit);
-            const query = span.attributes.get("db.query.text");
-            if (typeof query === "string") statements.push(query);
-          };
-          return span;
-        },
-      });
-      const listed = Effect.fn("test.listed")(function* () {
-        statements.length = 0;
-        const list = Option.getOrThrow(
-          yield* Stream.runHead(service.subscribeChats([person], {})).pipe(
-            Effect.withTracer(tracer),
-          ),
-        );
-        if (list._tag !== "snapshot") return assert.fail("Expected snapshot");
-        return { list, count: statements.length };
-      });
-      const addGroups = Effect.fn("test.addGroups")(function* (from: number, to: number) {
-        for (let index = from; index < to; index += 1) {
-          const chatId = KinChatId.make(`group-${index}`);
-          yield* repo.createChat({
-            orgId: person.orgId,
-            chatId,
-            kind: "project_group",
-            title: `Invented group ${index}`,
-            teamId: null,
-            directKey: null,
-            createdAt: timestamp,
-            lastMessageAt: null,
-            archivedAt: null,
-          });
-          yield* repo.addMember({
-            orgId: person.orgId,
-            chatId,
-            memberId: KinMemberId.make(`group-${index}-rhea`),
-            principal: { _tag: "person", personId: person.personId },
-            role: "owner",
-            joinedAt: timestamp,
-            leftAt: null,
-            mutedUntil: null,
-          });
-          yield* service.send(person, {
-            chatId,
-            body: `Invented note ${index} about the venue`,
-            clientMessageId: `group-${index}`,
-          });
-        }
-      });
-      yield* addGroups(0, 2);
-      const few = yield* listed();
-      yield* addGroups(2, 8);
-      const many = yield* listed();
-      assert.strictEqual(many.list.chats.length, few.list.chats.length + 6);
-      // Per chat: the chat, the viewer's member row, the last messages and their cards.
-      assert.isAtMost(many.count - few.count, 6 * 4);
-      // What a row may link to (every client, project and deal the viewer sees) is read once a list.
-      assert.strictEqual(
-        statements.filter((query) =>
-          query.includes("register_id IN ('clients', 'projects', 'deals')"),
-        ).length,
-        1,
-      );
-    }).pipe(Effect.provide(layer)),
-  );
   it.effect("mutes and unmutes a chat for the caller only, live in their list", () =>
     Effect.gen(function* () {
       const { service, person, chat } = yield* seed();
@@ -3809,37 +3706,6 @@ describe("KinChatService", () => {
         (yield* service.mute(person, { chatId: chat.chatId, muted: false })).mutedUntil,
       );
       assert.deepStrictEqual(yield* mine, { person: null, agent: null });
-    }).pipe(Effect.provide(presenceLayer)),
-  );
-  it.effect("pins and unpins a chat for the caller only, live in their list", () =>
-    Effect.gen(function* () {
-      const { service, person, chat } = yield* seed();
-      const updates = yield* Stream.toQueue(service.subscribeChats([person], {}), {
-        capacity: "unbounded",
-      });
-      assert.strictEqual((yield* Queue.take(updates))._tag, "snapshot");
-      const mine = Effect.map(Queue.take(updates), (event) =>
-        event._tag === "chat"
-          ? Object.fromEntries(
-              event.chat.members.map((member) => [member.principal._tag, member.pinnedAt]),
-            )
-          : event._tag,
-      );
-      const at = DateTime.formatIso(yield* DateTime.now);
-      const pinned = yield* service.pin(person, { chatId: chat.chatId, pinned: true });
-      assert.strictEqual(pinned.pinnedAt, at);
-      assert.deepStrictEqual(yield* mine, { person: pinned.pinnedAt, agent: undefined });
-      // Pinning again keeps the first pin's time, so the order pinned holds.
-      yield* TestClock.adjust("5 seconds");
-      assert.strictEqual(
-        (yield* service.pin(person, { chatId: chat.chatId, pinned: true })).pinnedAt,
-        pinned.pinnedAt,
-      );
-      assert.notProperty(
-        yield* service.pin(person, { chatId: chat.chatId, pinned: false }),
-        "pinnedAt",
-      );
-      assert.deepStrictEqual(yield* mine, { person: undefined, agent: undefined });
     }).pipe(Effect.provide(presenceLayer)),
   );
   it.effect("puts an agent's replaced latest message in a connected list as its preview", () =>

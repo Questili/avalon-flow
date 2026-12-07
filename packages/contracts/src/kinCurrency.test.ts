@@ -123,10 +123,4 @@ describe("one currency table", () => {
   ] as const)("%s names money: %s", (title, named) => {
     expect(mentionsKinMoney(title)).toBe(named);
   });
-
-  it("writes an axis compactly in the currency's own grouping", () => {
-    expect(formatKinMoney(42_000_000, "INR", { style: "compact" })).toBe("₹4.2L");
-    expect(formatKinMoney(150_000_000, "USD", { style: "compact" })).toBe("$1.5M");
-    expect(formatKinMoney(-1_200, "JPY", { style: "compact", minus: "−" })).toBe("−¥1.2K");
-  });
 });

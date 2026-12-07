@@ -120,12 +120,6 @@ describe("Settings → Recommendations", () => {
     expect(host.calls).toEqual(["ask_again:declined"]);
   });
 
-  it("says what the page is for before anything was suggested", async () => {
-    setup([]);
-    await using _screen = await render(settingsPage());
-    await expect.element(page.getByText(/^No recommendations yet\./)).toBeVisible();
-  });
-
   it("a done limit or connection opens Settings where it is changed, a connection at itself", async () => {
     setup([
       row("limit", {

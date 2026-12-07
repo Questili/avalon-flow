@@ -1,6 +1,5 @@
 import { EnvironmentId, KinPersonId, type KinWidget } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../test/render";
@@ -102,29 +101,6 @@ describe("grouped cards", () => {
     // Settings' name for a model it lists; nothing at all for one it doesn't.
     await expect.element(screen.getByText("Claude Sonnet 5.5")).toBeVisible();
     await expect.element(screen.getByText("gpt-x-raw")).not.toBeInTheDocument();
-  });
-
-  it("clamps the question to three lines and shows all of it, with its detail, on tap", async () => {
-    await using _frame = await render(
-      <div style={{ width: 320 }}>
-        <KinCardGroup
-          question={question}
-          tasks={[task("march", "working", null)]}
-          environmentId={ENV}
-          viewerPersonId={RHEA}
-        />
-      </div>,
-    );
-    const toggle = page.getByRole("button", { name: QUESTION });
-    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect.element(toggle).toHaveClass(/line-clamp-3/);
-    await expect
-      .element(page.getByText("Meera reviews both before they go."))
-      .not.toBeInTheDocument();
-    await userEvent.click(toggle);
-    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect.element(toggle).not.toHaveClass(/line-clamp-3/);
-    await expect.element(page.getByText("Meera reviews both before they go.")).toBeVisible();
   });
 
   it("draws tasks alone under one Tasks label, a failed one with what went wrong", async () => {

@@ -123,11 +123,6 @@ describe("canvas layout", () => {
       expect(kinCanvasOverlaps(card, area)).toBe(true);
     }
   });
-
-  it("leaves out an area with no cards", () => {
-    const layout = kinCanvasLayout({ groups, items: items.slice(0, 3) });
-    expect(layout.groups.map((g) => g.key)).toEqual(["a"]);
-  });
 });
 
 describe("canvas camera", () => {

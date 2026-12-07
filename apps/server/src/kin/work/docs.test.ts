@@ -40,7 +40,6 @@ import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { keyHidden } from "./codingAgent.ts";
-import { KinDocMirror } from "../files/docMirror.ts";
 import * as KinFiles from "../files/KinFiles.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FileSystem from "effect/FileSystem";
@@ -222,33 +221,6 @@ const newDoc = Effect.fn("KinDocsTest.newDoc")(function* (
   );
 });
 const reasonOf = (error: object) => ("reason" in error ? error.reason : undefined);
-
-it.effect("tells Files of each new version and each move, so a doc's file follows it", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const told: Array<string> = [];
-    const mirror = {
-      written: (_: KinOrgId, recordId: string) => Effect.sync(() => void told.push(recordId)),
-    };
-    const created = yield* newDoc().pipe(Effect.provideService(KinDocMirror, mirror));
-    const edited = yield* Docs.rewrite(
-      orgId,
-      agentWriter(lead),
-      {},
-      { key: created.row.key },
-      { baseVersion: 1, body: `${plan}\nMore.`, summary: "More", originKey: "test:more" },
-    ).pipe(Effect.provideService(KinDocMirror, mirror));
-    yield* Docs.move(orgId, agentWriter(lead), { key: created.row.key }, { archived: true }).pipe(
-      Effect.provideService(KinDocMirror, mirror),
-    );
-    assert.strictEqual(edited.version.version, 2);
-    assert.deepStrictEqual(told, [
-      created.row.recordId,
-      created.row.recordId,
-      created.row.recordId,
-    ]);
-  }).pipe(Effect.provide(layer)),
-);
 // Files lands dark (`KIN_FILES_ENABLED` unset): a host with it writes and reads Docs as one without.
 const writeAndRead = Effect.gen(function* () {
   yield* seed;

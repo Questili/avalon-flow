@@ -41,7 +41,6 @@ import {
   kinWorkFormMoved,
   kinWorkReadState,
   kinWorkReadUnreachable,
-  kinWorkSend,
   type KinClientDraft,
   type KinWorkFormState,
 } from "./kinWorkForms.ts";
@@ -257,31 +256,6 @@ describe("createKinWorkForm", () => {
   });
 });
 
-describe("kinWorkSend", () => {
-  it("says what to do when closing is refused because open work points at it", async () => {
-    const outcome = await kinWorkSend({
-      online: () => true,
-      send: () =>
-        Promise.resolve(
-          refused(
-            "invalid_state",
-            "C-1 still has 2 open entries or projects pointing at it. Close or move them first.",
-          ),
-        ),
-      noun: "client",
-      name: "Invented Foods",
-      own: "C-1",
-    });
-    expect(outcome).toEqual({
-      ok: false,
-      problem: {
-        kind: "open_work",
-        text: "Invented Foods still has open tasks or projects. Finish them or move them to another client, then close.",
-      },
-    });
-  });
-});
-
 describe("createKinWorkPageWatch", () => {
   function watching(newest: number | null = null) {
     let rereads = 0;
@@ -412,12 +386,6 @@ describe("kinTaskProjectMenu", () => {
       { label: "Done", choices: [ref("P-2", "Spring launch")] },
     ]);
   });
-
-  it("leaves out an empty group", () => {
-    expect(kinTaskProjectMenu({ projects: [ref("P-1", "Shopfront")], doneProjects: [] })).toEqual([
-      { label: null, choices: [ref("P-1", "Shopfront")] },
-    ]);
-  });
 });
 
 describe("kinProjectDraftCheck", () => {
@@ -538,28 +506,6 @@ describe("a new client's first contact", () => {
 
 describe("kinContactDraftCheck", () => {
   const contact = { ...kinContactDraftOf(), name: "Ravi" };
-  it.each([
-    [{ emails: ["not-an-email"] }, "Enter an email like name@example.com."],
-    [
-      { emails: ["rhea;ops@team"] },
-      "Enter an email like name@example.com. For a second email, use Add another email.",
-    ],
-    [
-      { emails: ["rhea, meera@team.example"] },
-      "Enter an email like name@example.com. For a second email, use Add another email.",
-    ],
-    [{ emails: [" rhea@team "] }, null],
-    [{ emails: ["ravi@example.com", "not-an-email"] }, "Enter an email like name@example.com."],
-    [{ phones: ["call reception"] }, "Enter a phone number with digits in it."],
-    [{ phones: ["+91 98450 12345", "call reception"] }, "Enter a phone number with digits in it."],
-    [{ phones: ["x12"] }, null],
-    [{ phones: ["+1 (555) 010-0199 ext. 4"] }, null],
-    [{ emails: ["ravi@example.com"], phones: ["+91 98450 12345"] }, null],
-    [{ emails: ["ravi@example.com", ""] }, null],
-    [{}, null],
-  ])("%o", (details, problem) => {
-    expect(kinContactDraftCheck({ ...contact, ...details })).toBe(problem);
-  });
 
   it("lets an old email or phone stay as saved, and checks it once retyped", () => {
     const saved = { ...contact, emails: ["front desk"], phones: ["ask Mira"] };

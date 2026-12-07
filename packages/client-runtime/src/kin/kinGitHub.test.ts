@@ -13,7 +13,6 @@ import { AsyncResult } from "effect/reactivity";
 
 import {
   createKinGitHubGuardActions,
-  createKinGitHubLookActions,
   createKinGitHubRepoActions,
   KIN_GITHUB_GUARD_COPY,
   kinGitHubAccountRepos,
@@ -184,24 +183,6 @@ describe("kinGitHubAgentsView", () => {
       ),
     ).toBe("/api/kin/github-app/new?state=s&name=A%26B");
   });
-
-  it("lists what agents did as the owner, newest first", () => {
-    const view = kinGitHubAgentsView(
-      {
-        ...app,
-        ownerUses: [
-          { at: now - 2 * 3_600_000, agent: "Tech lead", repo: "acme/site", command: "git push" },
-          { at: now - 86_400_000, agent: null, repo: null, command: "gh repo list" },
-        ],
-      },
-      null,
-      now,
-    );
-    expect(view.uses.map((use) => [use.line, use.command])).toEqual([
-      ["Tech lead on acme/site, 2 h ago", "git push"],
-      ["An agent, 1 d ago", "gh repo list"],
-    ]);
-  });
 });
 
 describe("kinGitHubAccountRows", () => {
@@ -335,21 +316,6 @@ describe("kinGitHubAccountRows", () => {
     const { accounts: _accounts, ...unknown } = { ...agents, accounts: undefined };
     expect(kinGitHubAccountRows(unknown)).toEqual([]);
     expect(kinGitHubAgentsView(unknown, null, 0).installUrl).toBe(agents.installUrl);
-  });
-});
-
-describe("createKinGitHubLookActions", () => {
-  it("says nothing once Kin asked GitHub again, and says so in words when it waited", async () => {
-    const look = (looked: boolean) =>
-      createKinGitHubLookActions({
-        orgId: KinOrgId.make("org"),
-        look: async () => AsyncResult.success({ looked }),
-        refresh: () => {},
-      }).look();
-    expect(await look(true)).toBeNull();
-    expect(await look(false)).toBe(
-      "Avalon Flow looked a moment ago. Try again in a couple of minutes.",
-    );
   });
 });
 

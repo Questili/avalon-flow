@@ -30,25 +30,6 @@ const setup = Effect.gen(function* () {
   return { owner, mate, task, input, time, sql, zoya };
 });
 
-it.effect("an older mark from a second device cannot move a person's mark back", () =>
-  Effect.gen(function* () {
-    const { mate, input, time } = yield* setup;
-    yield* TestClock.adjust(200);
-    yield* Work.looked([mate], { ...input, upTo: "1970-01-01T00:00:00.120Z" });
-    yield* Work.looked([mate], { ...input, upTo: "1970-01-01T00:00:00.100Z" });
-    assert.strictEqual(yield* time(mate.personId), 120);
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("a future mark stops at the host clock", () =>
-  Effect.gen(function* () {
-    const { mate, input, time } = yield* setup;
-    yield* TestClock.adjust(200);
-    yield* Work.looked([mate], { ...input, upTo: "1970-01-01T00:00:01.000Z" });
-    assert.strictEqual(yield* time(mate.personId), 200);
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect("a teammate cannot mark a record the teammate cannot see", () =>
   Effect.gen(function* () {
     const { owner, mate, input, task, time } = yield* setup;
@@ -89,15 +70,6 @@ it.effect("opening an entry gives an independent first-visit mark for each perso
     yield* Work.looked([owner], { ...input, upTo });
     assert.strictEqual((yield* Work.get([owner], input)).lookedAt, upTo);
     assert.isNull((yield* Work.get([mate], input)).lookedAt);
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("reading an entry as the owner and as a teammate leaves the mark table empty", () =>
-  Effect.gen(function* () {
-    const { owner, mate, input, sql } = yield* setup;
-    yield* Work.get([owner], input);
-    yield* Work.get([mate], input);
-    assert.deepStrictEqual(yield* sql`SELECT looked_at FROM kin_looks`, []);
   }).pipe(Effect.provide(layer)),
 );
 

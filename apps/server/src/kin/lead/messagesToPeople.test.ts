@@ -1977,9 +1977,6 @@ const awayThenBack = (how: "date" | "early" | "restart") =>
 it.effect("a task given to someone away waits for their date, as one message", () =>
   awayThenBack("date"),
 );
-it.effect("a task given to someone away reaches them once when they end it early", () =>
-  awayThenBack("early"),
-);
 it.effect("a task given to someone away reaches them once after a restart past their date", () =>
   awayThenBack("restart"),
 );

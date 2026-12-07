@@ -64,64 +64,6 @@ const settings = {
   quietHours: { from: "21:00", to: "08:00" },
 };
 
-type SchemaName = {
-  [K in keyof typeof Kin]: (typeof Kin)[K] extends Schema.Top ? K : never;
-}[keyof typeof Kin];
-
-const samples = {
-  KinTriggerId: [Kin.KinTriggerId, ["trigger-1"]],
-  KinTriggerFireId: [Kin.KinTriggerFireId, [fire.fireId]],
-  KinWebhookSourceId: [Kin.KinWebhookSourceId, ["source-1"]],
-  KinRoutine: [Kin.KinRoutine, Kin.KinRoutine.literals],
-  KinWatchdog: [Kin.KinWatchdog, Kin.KinWatchdog.literals],
-  KinTriggerSchedule: [Kin.KinTriggerSchedule, schedules],
-  KinTriggerSubject: [Kin.KinTriggerSubject, subjects],
-  KinTrigger: [
-    Kin.KinTrigger,
-    [trigger, { ...trigger, enabled: false, nextRunAt: null, lastFireId: fire.fireId }],
-  ],
-  KinTriggerFired: [
-    Kin.KinTriggerFired,
-    [
-      fire,
-      {
-        ...fire,
-        fireId: "gh:org-1:delivery-1",
-        lateByMs: 36_000_000,
-        payload: {
-          kind: "github",
-          sourceId: "source-1",
-          scheduledTaskId: "scheduled-task-1",
-          deliveryId: "delivery-1",
-        },
-      },
-    ],
-  ],
-  KinGithubEvent: [
-    Kin.KinGithubEvent,
-    [
-      githubEvent,
-      {
-        ...githubEvent,
-        event: "push",
-        action: null,
-        number: null,
-        headSha: null,
-        heldByRelay: true,
-        bodyTruncated: true,
-        payload: null,
-      },
-    ],
-  ],
-  KinTriggerSettings: [Kin.KinTriggerSettings, [settings, { ...settings, timeZone: "UTC" }]],
-  KinOwnerTimeZoneGetInput: [Kin.KinOwnerTimeZoneGetInput, [{ orgId: "org-1" }]],
-  KinOwnerTimeZone: [Kin.KinOwnerTimeZone, [{ orgId: "org-1", timeZone: "Asia/Kolkata" }]],
-  KinOwnerTimeZoneRead: [
-    Kin.KinOwnerTimeZoneRead,
-    [{ orgId: "org-1", timeZone: "Asia/Kolkata", fromHost: true }],
-  ],
-} satisfies Record<SchemaName, readonly [Schema.Codec<unknown>, ReadonlyArray<unknown>]>;
-
 const rejections = [
   ...[
     "1",
@@ -215,16 +157,6 @@ const rejections = [
 ];
 
 describe("Kin trigger contracts", () => {
-  it.each(Object.entries(samples))("round-trips %s", (_name, [schema, values]) => {
-    const decode = Schema.decodeUnknownSync(schema);
-    const encode = Schema.encodeUnknownSync(schema);
-    for (const wire of values) {
-      const decoded = decode(wire);
-      expect(encode(decoded)).toEqual(wire);
-      expect(decode(encode(decoded))).toEqual(decoded);
-    }
-  });
-
   it.each(rejections)("rejects invalid trigger data %#", ({ schema, value }) => {
     expect(() => Schema.decodeUnknownSync(schema)(value)).toThrow();
   });

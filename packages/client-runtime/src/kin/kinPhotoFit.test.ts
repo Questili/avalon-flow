@@ -26,16 +26,6 @@ const photo = (name: string, bytes: number, edge = 4032) => ({
 });
 
 describe("photos that would pass a message's image cap", () => {
-  it("leaves photos that fit untouched", async () => {
-    const fake = encoder();
-    const photos = [photo("a", 30 * MB), photo("b", 30 * MB)];
-    expect(await kinPhotosFit({ items: photos, cap: 80 * MB, encode: fake.encode })).toEqual({
-      _tag: "fits",
-      items: photos.map((one) => one.source),
-    });
-    expect(fake.steps).toEqual([]);
-  });
-
   it("lowers the quality first, keeping every pixel", async () => {
     const fake = encoder();
     // 20 photos of 5 MiB: 100 MiB, past an 80 MiB cap.

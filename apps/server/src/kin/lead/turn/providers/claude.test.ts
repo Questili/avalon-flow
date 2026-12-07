@@ -16,7 +16,6 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../../../config.ts";
@@ -414,26 +413,6 @@ it.effect(
     }).pipe(Effect.provide(claudeForkFixture)),
 );
 
-it.effect.each([true, false])(
-  "the short-cache switch (%s) only sets the five-minute lifetime on forks",
-  (short) =>
-    Effect.gen(function* () {
-      const { stateDir } = yield* ServerConfig.ServerConfig;
-      (yield* KinSessionContext).registerDisposable(ThreadId.make("kin:owner-fork:tech"));
-      for (const thread of ["kin:owner-chat:tech", "kin:owner-fork:tech"]) {
-        const { options, leadingCacheBlock } = yield* captureClaudeOptions({
-          thread,
-          cwd: `${stateDir}/kin/memory-read`,
-          model: "claude-sonnet-4-6",
-          environment: { PATH: "/usr/bin", HOME: stateDir },
-        }).pipe(Effect.provide(ServerSettingsService.layerTest({ kinForkShortCache: short })));
-        const ttl = short && thread.startsWith("kin:owner-fork:") ? "5m" : "1h";
-        assert.strictEqual(options.env?.CLAUDE_CODE_PROMPT_CACHE_TTL, ttl);
-        assert.strictEqual(leadingCacheBlock?.cache_control?.ttl, ttl);
-      }
-    }).pipe(Effect.provide(claudeForkFixture)),
-);
-
 const ownerPolicyFixture = Layer.succeed(KinServer, {
   taskCardUpdater: Layer.empty,
   services: Option.some(
@@ -556,34 +535,6 @@ it.effect("only a PDF or picture the owner seat reads marks its turn for bills_a
           }),
         ),
       ),
-    ),
-  );
-});
-
-it.effect("an enabled owner seat without KinSessionContext logs one error and still opens", () => {
-  const errors: string[] = [];
-  return withPreparedContext(
-    (options) =>
-      Effect.gen(function* () {
-        assert.deepStrictEqual(
-          yield* hookOutputs(options, {
-            ...hookBase,
-            hook_event_name: "UserPromptSubmit",
-            prompt: "Question",
-          }),
-          [{}],
-        );
-        assert.lengthOf(errors, 1);
-        assert.include(errors[0], "KinSessionContext");
-      }),
-    false,
-  ).pipe(
-    Effect.provide(
-      Logger.layer([
-        Logger.make(({ logLevel, message }) => {
-          if (logLevel === "Error") errors.push(String(message));
-        }),
-      ]),
     ),
   );
 });

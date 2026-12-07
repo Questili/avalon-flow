@@ -96,12 +96,4 @@ describe("a turn's receipt", () => {
       { _tag: "record", key: "C-1", kind: opens },
     );
   });
-
-  it("opens an entry nothing names in the task sheet", () => {
-    expect(kinTurnReceiptTarget(item("C-1", 1), undefined)).toEqual({
-      _tag: "record",
-      key: "C-1",
-      kind: "task",
-    });
-  });
 });

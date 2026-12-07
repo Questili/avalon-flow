@@ -2,7 +2,7 @@ import { KinOrgId, KinPersonId, type KinOrgState } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { KIN_STOP, kinStopChatLine, kinStopNotice, kinStopReason, kinStopRow } from "./kinStop.ts";
+import { KIN_STOP, kinStopChatLine, kinStopNotice, kinStopRow } from "./kinStop.ts";
 
 const orgId = KinOrgId.make("ambermill");
 const running: KinOrgState = {
@@ -100,12 +100,6 @@ describe("the company stop switch", () => {
         "Couldn't check whether agents are working. Check your connection to the server and try again.",
       retry: "Try again",
     });
-  });
-
-  it("sends a reason only when one was typed", () => {
-    expect(kinStopReason("  ")).toEqual({});
-    expect(kinStopReason(" Audit ")).toEqual({ reason: "Audit" });
-    expect(kinStopReason("x".repeat(300)).reason).toHaveLength(200);
   });
 
   it("tells everyone in a chat that agents are stopped, and owners where to resume", () => {

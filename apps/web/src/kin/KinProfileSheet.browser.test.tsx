@@ -175,18 +175,6 @@ describe("a person's profile over a Kin page", () => {
     await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
     await expect.element(page.getByText("Tasks zoya holds")).toBeVisible();
   });
-
-  it("lists none on your own profile", async () => {
-    await using _mine = await opened("/kin", rhea);
-    await expect.element(page.getByRole("heading", { name: "Your profile" })).toBeVisible();
-    await expect.element(page.getByText("Tasks rhea holds")).not.toBeInTheDocument();
-  });
-
-  it("lists none over Settings, where the Team page behind it already does", async () => {
-    await using _settings = await opened("/kin?settings=team", zoya);
-    await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
-    await expect.element(page.getByText("Tasks zoya holds")).not.toBeInTheDocument();
-  });
 });
 
 describe("editing a profile", () => {

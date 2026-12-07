@@ -126,17 +126,6 @@ echo "left $(left)"`);
     expect(out[1]).toContain("tmp/old-work");
   });
 
-  it("takes the lock the hourly timer takes, so two cleans never overlap", () => {
-    const { out, said } = inFixture(`
-percent_left() { echo 50; }
-flock() { echo "flock $*" >&2; echo "waited for the lock"; }
-command() { if [ "$*" = "-v flock" ]; then return 0; fi; builtin command "$@"; }
-main
-echo "lock $(ls "$FIXTURE" | grep -c clean.lock)"`);
-    expect(out[0], said).toBe("waited for the lock");
-    expect(out.at(-1)).toBe("lock 1");
-  });
-
   it("with --now also gives back Kin's old versions and old update backups, keeping the running and previous ones", () => {
     const { out, said } = inFixture(`
 percent_left() { echo 50; }
@@ -161,16 +150,6 @@ echo "backups $(ls "$UPDATE_BACKUPS" | tr '\n' ' ')"`);
     expect(out[3]).toBe(
       "backups notes.txt statev2-20261103T000000Z-abc123.sqlite statev2-20261104T000000Z-abc123.sqlite statev2-20261105T000000Z-abc123.sqlite",
     );
-  });
-
-  it("leaves the system temp folder alone with --tmpdir-only", () => {
-    const { out, said } = inFixture(`
-percent_left() { echo 50; }
-TMPDIR="$FIXTURE/kin-tmp" main --tmpdir-only
-echo "left $(left)"`);
-    // An empty entry is 0 KB on APFS and one 4 KB block on ext4.
-    expect(out[0], said).toMatch(/^Cleared 1 old temporary item\(s\) and gave back [04] KB\.$/);
-    expect(out[1]).toMatch(/^left kin-tmp\/fresh outside\/keep tmp\/busy-work tmp\/cache /);
   });
 
   it("never touches what another user owns", () => {

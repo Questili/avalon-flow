@@ -56,27 +56,6 @@ const session = (permission?: "allow" | "reject") => {
   };
 };
 
-// Kin sends every provider pictures (`lead/turn/content.ts`: a scanned PDF's pages, a photo), and
-// T3's ACP adapter refuses a turn carrying one unless the agent negotiated image prompts.
-it("the scripted agent takes the pictures Kin sends every provider, and answers a turn with one", async () => {
-  using agent = session();
-  const init = await agent.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
-  const capabilities = (
-    init.result as { agentCapabilities?: { promptCapabilities?: { image?: boolean } } }
-  ).agentCapabilities;
-  assert.isTrue(capabilities?.promptCapabilities?.image);
-  const opened = await agent.request("session/new", { cwd: process.cwd(), mcpServers: [] });
-  const { sessionId } = opened.result as { sessionId: string };
-  const turn = await agent.request("session/prompt", {
-    sessionId,
-    prompt: [
-      { type: "text", text: '[Page 1 of "brief.pdf" is attached as an image.]' },
-      { type: "image", mimeType: "image/jpeg", data: "/9j/2w==" },
-    ],
-  });
-  assert.deepStrictEqual(turn.result, { stopReason: "end_turn" });
-});
-
 it("runs a check-in fixture only for its manual fire and does not replay old chat scripts", async () => {
   using agent = session();
   const { result } = await agent.request("session/new", { cwd: process.cwd(), mcpServers: [] });

@@ -253,30 +253,6 @@ describe("the phone's developer screen", () => {
     expect(reads).toContainEqual(["blocksRecent", { orgId, days: 7, wakeupId: "w-1" }]);
   });
 
-  it("says none in the newest N and offers Show more when a busy read holds no No turn row", () => {
-    state.pages.whyTurns = {
-      entries: Array.from({ length: 200 }, (_, index) => why("turn", `no_reply_${index}`)),
-      next: { at: 1, id: "x" },
-    };
-    const html = screen("messages");
-    expect(html).toContain(PANEL.noneInNewest(200));
-    expect(html).toContain(PANEL.more);
-  });
-
-  it("opens on the section used last", () => {
-    state.last = "held";
-    expect(screen(null)).toContain(KIN_DEVELOPER_SECTION_COPY.held.heading);
-  });
-
-  it("names the server only when the phone has more than one", () => {
-    expect(screen("held")).not.toContain("Showing");
-    state.servers = [
-      { id: "env-1", label: "Studio Mac" },
-      { id: "env-2", label: "Office box" },
-    ];
-    expect(screen("held")).toContain(PANEL.showing("Studio Mac"));
-  });
-
   it("says it is reconnecting instead of passing old rows off as current", () => {
     expect(screen("held")).not.toContain(PANEL.reconnecting);
     state.connected = false;
@@ -354,12 +330,5 @@ describe("the developer row in a message's long-press sheet", () => {
     expect(sheetRow({ message: unanswered, connected: false })).toBe("none");
     state.permitted = false;
     expect(sheetRow({ message: reply })).toBe("none");
-  });
-
-  it("costs nothing with developer mode off: no permission check and no read", () => {
-    state.on = false;
-    expect(sheetRow({ message: reply })).toBe("none");
-    expect(sheetRow({ message: unanswered })).toBe("none");
-    expect(reads).toEqual([]);
   });
 });

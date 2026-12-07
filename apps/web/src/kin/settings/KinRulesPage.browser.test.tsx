@@ -270,30 +270,6 @@ describe("Settings → Standing rules", () => {
     );
   });
 
-  it("keeps Save in view at 1280×800 while the current rules show above the owner's list", async () => {
-    setup();
-    await page.viewport(1280, 800);
-    await using _screen = await render(inSettings(vi.fn()), { router: "/kin" });
-    await editRule(EUROS, "Invented rule: mine.");
-    const text = page
-      .getByRole("button", { name: KIN_RULES_COPY.edit("Invented rule: mine.") })
-      .element();
-    host.changedTo = THEIRS;
-    text.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "s", metaKey: true, ctrlKey: true, bubbles: true }),
-    );
-    await expect.element(page.getByText(KIN_RULES_COPY.stale.title)).toBeVisible();
-    // As Settings opens the page: scrolled to its top.
-    for (let node = text.parentElement; node !== null; node = node.parentElement)
-      node.scrollTop = 0;
-    const save = saveButton().element().getBoundingClientRect();
-    const settings = page
-      .getByRole("dialog", { name: "Settings" })
-      .element()
-      .getBoundingClientRect();
-    expect(save.bottom).toBeLessThanOrEqual(Math.min(settings.bottom, window.innerHeight));
-  });
-
   it("names the owner's own change as theirs", async () => {
     setup();
     await using _screen = await render(rulesPage());

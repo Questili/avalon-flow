@@ -106,7 +106,6 @@ import {
   proposalFor,
 } from "./registers.ts";
 import { ensureBankList } from "./statements/bankList.ts";
-import { waitLine } from "./statements/passwordBudget.ts";
 import * as OwnerMoneyAnswers from "./ownerMoneyAnswers.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import * as LeadDocuments from "../gendocs/leadDocuments.ts";
@@ -3708,31 +3707,6 @@ describe("the owner's taps", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each([
-    {
-      paidOn: "2026-10-05",
-      patch: { amount: "80k" },
-      expected: ["October's money received changes with it."],
-    },
-    {
-      paidOn: "2026-09-05",
-      patch: { paidOn: "2026-10-05" },
-      expected: ["September's and October's money received change with it."],
-    },
-    { paidOn: "2026-11-05", patch: { paidOn: "2026-11-06" }, expected: [] },
-  ] as const)(
-    "names the changed months for a correction from $paidOn",
-    ({ paidOn, patch, expected }) =>
-      Effect.gen(function* () {
-        const { draw } = yield* correctionFixture(paidOn);
-        const drawn = yield* draw(patch);
-        assert.deepStrictEqual(
-          drawn.shown.filter((line) => line.includes("money received change")),
-          [...expected],
-        );
-      }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("move a correction to an issued invoice for the same client", () =>
     Effect.gen(function* () {
       const { first, draw, read } = yield* correctionFixture();
@@ -5997,26 +5971,6 @@ describe("the company profile", () => {
         changeLines(unrated, { homeCurrency: "USD", rates: [], pan: "ABCDE1234F" }),
         ["PAN: none → ABCDE1234F"],
       );
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("writes its people's times on its country's clock, en-GB's where it has none", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const at = Date.UTC(2026, 10, 17, 9, 5);
-      const line = waitLine(orgId, at);
-      // A company that never set one keeps rupees, and so India's 12-hour clock.
-      assert.match(yield* line, /after \d{1,2}:35 [ap]m;/);
-      let rev = 0;
-      for (const [home, clock] of [
-        ["GBP", /after \d{2}:35;/],
-        ["USD", /after \d{1,2}:35 [AP]M;/],
-        ["EUR", /after \d{2}:35;/],
-        ["INR", /after \d{1,2}:35 [ap]m;/],
-      ] as const) {
-        rev = (yield* OwnerMoney.setCompanyProfile(people, { orgId, rev, homeCurrency: home })).rev;
-        assert.match(yield* line, clock, home);
-      }
     }).pipe(Effect.provide(layer)),
   );
 

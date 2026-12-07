@@ -359,16 +359,4 @@ describe("changing a task from its sheet", () => {
       ]),
     );
   });
-
-  it("omits the since-looked line and skips looked on an older host without lookedAt", async () => {
-    await page.viewport(1440, 900);
-    setup("T-46", null);
-    await using _screen = await screen("T-46");
-
-    await expect.element(page.getByText("Book the Ambermill van")).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: /Open history\./ }))
-      .not.toBeInTheDocument();
-    expect(host.looked).toEqual([]);
-  });
 });

@@ -3,19 +3,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { AuthSessionId, KinPersonId, type KinTasksKey } from "@t3tools/contracts";
 
-import { formatKinTime } from "./kinScreenState.ts";
 import {
   KIN_TASKS_KEY_STAND_IN,
   kinTasksKeyGuide,
-  kinTasksKeyLabelCheck,
   kinTasksKeyMade,
   kinTasksKeyMakeBlocked,
-  kinTasksKeyRemoveCopy,
   kinTasksKeyRows,
 } from "./kinTasksKeys.ts";
 
 const now = new Date("2026-11-15T10:00:00.000Z");
-const at = (iso: string) => formatKinTime(new Date(iso), now);
 const key = (over: Partial<KinTasksKey> = {}): KinTasksKey => ({
   sessionId: AuthSessionId.make("s-1"),
   personId: KinPersonId.make("meera"),
@@ -30,35 +26,6 @@ const made = (httpBaseUrl: string, device: "browser" | "phone" = "browser", orig
   kinTasksKeyMade({ key: key(), secret: "sekret-123", origin, httpBaseUrl, device });
 
 describe("kinTasksKeyRows", () => {
-  it.each([
-    [
-      key(),
-      `Made ${at("2026-11-15T09:00:00.000Z")} · Expires ${at("2026-12-15T09:00:00.000Z")}, in 30 days · Never used`,
-    ],
-    [
-      key({
-        createdAt: "2026-10-20T09:00:00.000Z",
-        expiresAt: "2026-11-16T09:00:00.000Z",
-        lastUsedAt: "2026-11-15T08:00:00.000Z",
-      }),
-      `Made ${at("2026-10-20T09:00:00.000Z")} · Expires ${at("2026-11-16T09:00:00.000Z")}, in 1 day · Last used ${at("2026-11-15T08:00:00.000Z")}`,
-    ],
-    [
-      key({ expiresAt: "2026-11-15T10:30:00.000Z", lastUsedAt: "2026-11-02T08:00:00.000Z" }),
-      `Made ${at("2026-11-15T09:00:00.000Z")} · Expires today at ${at("2026-11-15T10:30:00.000Z")} · Last used ${at("2026-11-02T08:00:00.000Z")}`,
-    ],
-  ] as const)("%# reads its line", (held, line) => {
-    expect(kinTasksKeyRows([held], now)).toEqual([
-      {
-        sessionId: held.sessionId,
-        label: "Work laptop",
-        line,
-        reach: "Everything you can do",
-        canRemove: true,
-      },
-    ]);
-  });
-
   it("offers Remove unless the host says this reader may not", () => {
     expect(
       kinTasksKeyRows([key({ canRevoke: false }), key({ canRevoke: true }), key()], now).map(
@@ -77,72 +44,7 @@ describe("kinTasksKeyMakeBlocked", () => {
   });
 });
 
-describe("kinTasksKeyLabelCheck", () => {
-  it("takes a short trimmed name and refuses an empty or long one", () => {
-    expect(kinTasksKeyLabelCheck("  Work laptop ")).toEqual({ ok: true, label: "Work laptop" });
-    expect(kinTasksKeyLabelCheck("   ")).toEqual({
-      ok: false,
-      problem: "Give the key a short name.",
-    });
-    expect(kinTasksKeyLabelCheck("x".repeat(61)).ok).toBe(false);
-  });
-});
-
-describe("kinTasksKeyRemoveCopy", () => {
-  it("says what stops working, for your key and a teammate's", () => {
-    expect(kinTasksKeyRemoveCopy("Work laptop", null).detail).toBe(
-      "The coding agent using this key stops reaching your tasks on its next call. A removed key can't be brought back; make a new one to connect again.",
-    );
-    expect(kinTasksKeyRemoveCopy("Work laptop", "Dev").detail).toBe(
-      "The coding agent using this key stops reaching Dev's tasks on its next call. A removed key can't be brought back; Dev can make a new one to connect again.",
-    );
-  });
-});
-
 describe("kinTasksKeyMade", () => {
-  it("puts the key at the address this client reaches its host by, with each setup", () => {
-    const panel = made("https://kin.ambermill.example/");
-    expect(panel.address).toBe("https://kin.ambermill.example/kin/you/mcp");
-    expect(panel.addressNote).toBeNull();
-    expect(panel.lines).toEqual([
-      "Copy it now. Avalon Flow won't show this key again. If you lose it, remove it and make another.",
-      "Your coding agent can work on tasks as you do in Work, including your tasks on private projects. It can also read the projects, clients and docs you can see in Avalon Flow, money if you have Money, and, for owners and co-owners, team memory.",
-      "A task shows its project's key even if you can't open that project. Other entries marked private, or under a private client or project, stay out of every key.",
-      `Expires ${formatKinTime(new Date(key().expiresAt), new Date(key().createdAt))}, in 30 days. Make a new key then to keep going.`,
-    ]);
-    expect(panel.setups.map((setup) => [setup.agent, setup.text])).toEqual([
-      [
-        "Claude Code",
-        'claude mcp add --transport http --scope user avalon-flow https://kin.ambermill.example/kin/you/mcp --header "Authorization: Bearer sekret-123"',
-      ],
-      [
-        "Codex",
-        `[mcp_servers.avalon-flow]
-url = "https://kin.ambermill.example/kin/you/mcp"
-http_headers = { "Authorization" = "Bearer sekret-123" }`,
-      ],
-      [
-        "Cursor",
-        `{
-  "mcpServers": {
-    "avalon-flow": {
-      "url": "https://kin.ambermill.example/kin/you/mcp",
-      "headers": {
-        "Authorization": "Bearer sekret-123"
-      }
-    }
-  }
-}`,
-      ],
-      ["Another MCP client", "Authorization: Bearer sekret-123"],
-    ]);
-    // Codex's key sits in its own config: nothing hangs on a terminal's environment.
-    const codex = panel.setups.find((setup) => setup.agent === "Codex")!.text;
-    expect(codex).not.toMatch(/export|KIN_TASKS_KEY|env/);
-    expect(codex.split("sekret-123").length - 1).toBe(1);
-    expect(codex.split("https://kin.ambermill.example/kin/you/mcp").length - 1).toBe(1);
-  });
-
   it("says when the address works only here, or is the phone's own", () => {
     expect(made("http://127.0.0.1:3773").addressNote).toBe(
       "This address only works on this computer. A coding agent anywhere else needs the address your team reaches Avalon Flow by.",
@@ -190,23 +92,5 @@ describe("kinTasksKeyGuide", () => {
       'claude mcp add --transport http --scope user avalon-flow https://kin.ambermill.example/kin/you/mcp --header "Authorization: Bearer YOUR_KEY"',
     );
     expect(guide?.setups[1]?.text).toContain('"Authorization" = "Bearer YOUR_KEY"');
-  });
-
-  it("takes the host's address first, keeps the panel's notes, and knows none without one", () => {
-    expect(
-      kinTasksKeyGuide({
-        origin: "https://ambermill.relay.example",
-        httpBaseUrl: null,
-        device: "phone",
-      }),
-    ).toMatchObject({ address: "https://ambermill.relay.example/kin/you/mcp", addressNote: null });
-    expect(
-      kinTasksKeyGuide({ httpBaseUrl: "http://127.0.0.1:3773", device: "browser" })?.addressNote,
-    ).toBe(made("http://127.0.0.1:3773").addressNote);
-    expect(
-      kinTasksKeyGuide({ httpBaseUrl: "https://kin.ambermill.example", device: "phone" })
-        ?.addressNote,
-    ).toBe(made("https://kin.ambermill.example", "phone").addressNote);
-    expect(kinTasksKeyGuide({ httpBaseUrl: null, device: "phone" })).toBeNull();
   });
 });

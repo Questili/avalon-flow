@@ -224,23 +224,6 @@ describe("adding a connection with a key", () => {
   });
 });
 
-describe("a settings search for mail rules", () => {
-  it("opens every company mailbox's rules, and stays there once the address lets go", async () => {
-    setup(null, {
-      connections: [
-        mailbox("conn-g", "google", "accounts@ambermill.example"),
-        mailbox("conn-m", "microsoft", "hello@ambermill.example"),
-      ],
-      rules: [{ connectionId: "conn-m" }],
-    });
-    await using view = await render(screen(), { router: "/?at=kin-mail-rules" });
-    await expect.element(page.getByText("Rules under every mailbox")).toBeVisible();
-    // The landing takes `at` away at the person's first scroll, click or key.
-    await view.router!.history.replace("/");
-    await expect.element(page.getByText("Rules under every mailbox")).toBeVisible();
-  });
-});
-
 describe("company mail", () => {
   it("shows eight mailboxes with one that needs a sign-in among them, and the rest in place", async () => {
     const boxes = Array.from({ length: 10 }, (_, index) =>

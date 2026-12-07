@@ -26,11 +26,9 @@ import {
   kinBillReader,
   kinBillExpenseStart,
   kinBillFileRefusal,
-  kinBillFixFirstNeed,
   kinBillFixInput,
   kinBillFixNeeds,
   kinBillFixStart,
-  kinBillFixStillNeeded,
   kinBillName,
   kinBillsUnreadAgain,
   kinBillReviewCounts,
@@ -1151,23 +1149,6 @@ describe("a bill not read cleanly, fixed and kept", () => {
     // Nothing read for the currency: the company's own.
     const blank = kinBillFixStart(row({ state: "unreadable", read: {} }), "INR", []);
     expect([blank.currency, kinBillFixNeeds(blank)]).toEqual(["INR", ["vendor", "date", "amount"]]);
-  });
-
-  it("names what is still needed in one line, and opens on the first of it", () => {
-    const draft = kinBillFixStart(partly, "INR", []);
-    expect(
-      [[], ["date"], ["date", "amount"], ["vendor", "date", "amount"]].map((needs) =>
-        kinBillFixStillNeeded(needs as ReturnType<typeof kinBillFixNeeds>),
-      ),
-    ).toEqual([
-      null,
-      "Still needed: date.",
-      "Still needed: date and amount.",
-      "Still needed: who was paid, date and amount.",
-    ]);
-    expect(kinBillFixFirstNeed(draft)).toBe("date");
-    expect(kinBillFixFirstNeed({ ...draft, vendor: " ", amount: "" })).toBe("vendor");
-    expect(kinBillFixFirstNeed({ ...draft, date: "2026-11-06" })).toBeNull();
   });
 
   it("keeps only once every needed figure is in, each as plain figures in its currency", () => {

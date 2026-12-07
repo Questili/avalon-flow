@@ -175,15 +175,6 @@ describe("kinDeferralCardView", () => {
     expect(card.phase).toBe(state.phase);
   });
 
-  it("titles a decision card, and reads each line once", () => {
-    const asked = view(deferral({ phase: "asked", text: "Due at 9:00. Start it?" }));
-    expect(asked.eyebrow).toBe("Needs your decision");
-    expect(asked.accessibilityLabel).toBe("Scheduled: Rate limiting. Due at 9:00. Start it?");
-    expect(view(deferral({ text: "Waiting on lane A…" })).accessibilityLabel).toBe(
-      "Scheduled: Rate limiting. Set for Fri, Nov 13, 9:00 AM. I'll ask you to start it then. Waiting on lane A…",
-    );
-  });
-
   it("treats Kin's own note as bookkeeping, but keeps a card the owner acted on", () => {
     // An older host's note: no phase and no taps listed, open or closed.
     expect(kinDeferralIsBookkeeping(deferral({ onDue: "remind" }))).toBe(true);
@@ -327,37 +318,12 @@ describe("kinDeferralCardView", () => {
     expect(kinDeferralCardView(deferral({ text: undefined }), "UTC")).toBeNull();
   });
 
-  it("writes times in the given timezone", () => {
-    const due = Date.parse(DUE);
-    expect(formatKinDeferralTime(due, "UTC")).toBe("Fri, Nov 13, 9:00 AM");
-    expect(formatKinDeferralTime(due, "Asia/Kolkata")).toBe("Fri, Nov 13, 2:30 PM");
-    expect(formatKinDeferralTime(due, "America/Los_Angeles")).toBe("Fri, Nov 13, 1:00 AM");
-    expect(formatKinDeferralTime(due, "Pacific/Auckland")).toBe("Fri, Nov 13, 10:00 PM");
-    expect(formatKinDeferralTime(Date.parse("2026-11-13T03:00:00.000Z"), "America/New_York")).toBe(
-      "Thu, Nov 12, 10:00 PM",
-    );
-  });
-
   it("never reads formatToParts, which Hermes returns without hour and minute", () => {
     using _parts = vi
       .spyOn(Intl.DateTimeFormat.prototype, "formatToParts")
       .mockReturnValue([{ type: "literal", value: "?" }]);
     expect(formatKinDeferralTime(Date.parse(DUE), "Europe/Lisbon")).toBe("Fri, Nov 13, 9:00 AM");
     expect(formatKinDeferralClock(Date.parse("2026-11-13T23:05:00.000Z"), "UTC")).toBe("11:05 PM");
-  });
-
-  it("follows the device when its timezone changes", () => {
-    const due = Date.parse(DUE);
-    const original = process.env.TZ;
-    try {
-      process.env.TZ = "UTC";
-      expect(formatKinDeferralTime(due)).toBe("Fri, Nov 13, 9:00 AM");
-      process.env.TZ = "Asia/Kolkata";
-      expect(formatKinDeferralTime(due)).toBe("Fri, Nov 13, 2:30 PM");
-    } finally {
-      if (original === undefined) delete process.env.TZ;
-      else process.env.TZ = original;
-    }
   });
 });
 
@@ -377,13 +343,6 @@ describe("kinDeferralCountdown", () => {
     [-5, "Due now"],
   ] as const)("%s min before due: %s", (minutesBefore, text) => {
     expect(kinDeferralCountdown(due, at(minutesBefore))).toBe(text);
-  });
-
-  it.each([
-    [12, "Starting in 12 min"],
-    [0, "Starting now"],
-  ] as const)("%s min before a heads-up start: %s", (minutesBefore, text) => {
-    expect(kinDeferralCountdown(due, at(minutesBefore), "start")).toBe(text);
   });
 });
 

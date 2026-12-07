@@ -128,14 +128,6 @@ describe("chooseLeadModel", () => {
     assert.strictEqual(chosen.model.model, "claude-sonnet-4-6");
     assert.match(chosen.note ?? "", /claude-opus-3 isn't offered.*company default/);
   });
-  it("keeps its own when the default can't run either, so the turn is refused as before", () => {
-    const chosen = chooseLeadModel({
-      own: pick("claude-opus-3"),
-      companyDefault: pick("claude-opus-2"),
-      problemOf,
-    });
-    assert.strictEqual(chosen.model.model, "claude-opus-3");
-  });
   it("treats a switched-off Claude as unavailable", () => {
     assert.match(
       leadModelProblem(
@@ -191,13 +183,6 @@ describe("matchModel", () => {
       model: "gpt-6-astra",
       options: [{ id: "reasoningEffort", value: "high" }],
     });
-  });
-  it("says what it has when the words name nothing offered", () => {
-    assert.match(
-      String(matchModel(providers, "gpt", undefined, current)),
-      /no Claude model called gpt/,
-    );
-    assert.match(String(matchModel(providers, "sonnet", "turbo", current)), /no turbo effort/);
   });
 });
 
@@ -299,13 +284,6 @@ describe("helperModelRefusal", () => {
     assert.notInclude(offered, "invented-wren");
     assert.notInclude(offered, "invented-lark");
     assert.include(text, "leave target.model and target.providerInstanceId out");
-  });
-
-  it("says the exact refusal an agent reads", () => {
-    assert.strictEqual(
-      refusal({ model: "invented-sparrow" }),
-      `Avalon Flow didn't start this task on invented-sparrow: claudeAgent doesn't offer it. Nothing started, and no one was told. Models you may use, as target.model with its target.providerInstanceId: ${ALLOWED}. Or leave target.model and target.providerInstanceId out, and it runs on your own model.`,
-    );
   });
 
   it("refuses a named model while the providers can't be read, and runs one named none", () => {

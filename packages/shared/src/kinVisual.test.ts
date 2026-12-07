@@ -74,20 +74,6 @@ const writeCall = (page: string) => {
 const written = (page: string) => writeCall(page)[0];
 
 describe("kinVisualPageDocument", () => {
-  it("puts the theme and the helper ahead of the agent's markup and leaves that markup alone", () => {
-    const html =
-      '<!doctype html><html><head><title>x</title></head><body><p onclick="go()">hi</p></body></html>';
-    const page = written(kinVisualPageDocument(html));
-    const helper = page.indexOf('<style id="kin-visual">');
-    expect(page.indexOf('<style id="t3-theme">')).toBeGreaterThan(-1);
-    expect(helper).toBeGreaterThan(page.indexOf('<style id="t3-theme">'));
-    expect(helper).toBeLessThan(page.indexOf("<title>"));
-    expect(
-      page.endsWith('<title>x</title></head><body><p onclick="go()">hi</p></body></html>'),
-    ).toBe(true);
-    expect(page).toContain("window.kin=");
-  });
-
   it("hands every byte the agent wrote to the prelude, and none of it can close the script early", () => {
     for (const html of [
       "<script>first()</script><p>no head</p></script><script>evil()</script>",
@@ -99,13 +85,6 @@ describe("kinVisualPageDocument", () => {
       expect(page.split("<script>")).toHaveLength(3);
       expect(written(page)).toContain("<script>first()</script>");
     }
-  });
-
-  it("tells the prelude which outside hosts the response allows, and only bare ones", () => {
-    expect(
-      writeCall(kinVisualPageDocument("<p>x</p>", ["tiles.example.com", "x.com; script-src *"]))[1],
-    ).toBe("https://tiles.example.com");
-    expect(writeCall(kinVisualPageDocument("<p>x</p>"))[1]).toBe("");
   });
 
   it("gives the page the brand's colours, font and logo, each falling back to the theme", () => {

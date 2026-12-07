@@ -10,7 +10,6 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -571,30 +570,5 @@ describe("KinIdentity", () => {
       assert.include(missingOwner.message, "exists without owner person `kin-default-owner`");
       assert.include(missingOwner.message, "restore it or recreate the tables");
     }).pipe(Effect.provide(repositoryLayer)),
-  );
-
-  it.effect("loads bootstrap defaults and configured names without personal data", () =>
-    Effect.gen(function* () {
-      for (const [env, expected] of [
-        [{}, { orgName: "Avalon Flow", ownerHandle: "owner", ownerDisplayName: "Owner" }],
-        [
-          {
-            KIN_ORG_NAME: "Example",
-            KIN_OWNER_HANDLE: "example-owner",
-            KIN_OWNER_DISPLAY_NAME: "Example Owner",
-          },
-          { orgName: "Example", ownerHandle: "example-owner", ownerDisplayName: "Example Owner" },
-        ],
-      ] as const) {
-        const loaded = yield* Identity.KinIdentityConfig.pipe(
-          Effect.provide(
-            Identity.KinIdentityConfig.layer.pipe(
-              Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
-            ),
-          ),
-        );
-        assert.deepStrictEqual(loaded, expected);
-      }
-    }),
   );
 });

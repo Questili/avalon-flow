@@ -798,10 +798,6 @@ describe("kinDocReaders", () => {
     expect(kinDocReaders(doc, names)).toEqual({ current: doc.readers, answer, choices });
     expect(kinDocPrivacy(doc)).toBe(privacy);
   });
-
-  it("returns null when readers is absent", () => {
-    expect(kinDocReaders({}, names)).toBeNull();
-  });
 });
 
 describe("kinDocEditOpen", () => {

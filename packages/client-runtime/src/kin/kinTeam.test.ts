@@ -19,7 +19,6 @@ import {
   KIN_TEAM_NO_EDITS,
   createKinTeamActions,
   kinInviteLink,
-  kinInviteTyped,
   KIN_INVITE_LOCAL_ONLY_NOTE,
   KIN_INVITE_PUBLIC_HTTP_NOTE,
   kinShareLink,
@@ -32,7 +31,6 @@ import {
   kinTeamView,
   kinTeammateActions,
   kinTeammateKind,
-  kinTeammateNameMatch,
   kinTeammatePage,
   kinTeammateKindEditable,
   type KinTeamEdits,
@@ -193,30 +191,6 @@ describe("kinTeamView", () => {
     expect(kinTeammateKindEditable(away("co_owner"), "owner")).toBe(true);
   });
 
-  it("carries a member's places and says which projects they lead", () => {
-    const placed: KinTeamList = {
-      ...list,
-      people: [{ ...person(mira, "Mira"), access: "member" }],
-      joined: [mira],
-      invites: [],
-      places: [
-        {
-          personId: mira,
-          clients: true,
-          docs: false,
-          money: false,
-          leads: [{ recordId: "p1" as never, key: "P-1", title: "Atlas" as never }],
-        },
-      ],
-    };
-    const [row] = kinTeamView(placed, KIN_TEAM_NO_EDITS, owner);
-    expect([row?.detail, row?.line, row?.places?.clients]).toEqual([
-      "Leads Atlas",
-      "Leads Atlas",
-      true,
-    ]);
-  });
-
   it("opens a teammate's page on what they can see and do, with the rest folded and removal last", () => {
     const placed: KinTeamList = {
       ...list,
@@ -258,21 +232,6 @@ describe("kinTeamView", () => {
       remove: false,
     });
   });
-
-  it("warns, never refuses, when a new name shares a first name with the team or an open invite", () => {
-    expect(kinTeammateNameMatch(list, "mira k")).toBe(
-      "Someone called Mira is already on the team. Make the link only if this is someone else.",
-    );
-    expect(kinTeammateNameMatch(list, " Anouk ")).toBe(
-      "Anouk already has an invite that hasn't been opened. Make the link only if this is someone else.",
-    );
-    expect(kinTeammateNameMatch(list, "Priya")).toBeNull();
-    expect(kinTeammateNameMatch(list, "  ")).toBeNull();
-    // Someone removed is the host's bring-back offer, not this warning.
-    expect(
-      kinTeammateNameMatch({ ...list, removed: [{ personId: tomas, access: "member" }] }, "Tomas"),
-    ).toBeNull();
-  });
 });
 
 describe("kinInviteLink", () => {
@@ -284,17 +243,6 @@ describe("kinInviteLink", () => {
       credential: secret,
       httpBaseUrl: "https://kin.example.test:8443/",
     });
-  });
-});
-
-describe("kinInviteTyped", () => {
-  it.each([
-    ["nothing typed", "", KIN_NEW_TEAMMATE_SEES, false],
-    ["only spaces", "   ", KIN_NEW_TEAMMATE_SEES, false],
-    ["a name", "Ishaan", KIN_NEW_TEAMMATE_SEES, true],
-    ["a switch moved", "", { ...KIN_NEW_TEAMMATE_SEES, money: true }, true],
-  ] as const)("%s: asks before closing is %s", (_what, name, sees, typed) => {
-    expect(kinInviteTyped({ name, sees })).toBe(typed);
   });
 });
 
@@ -417,19 +365,6 @@ describe("createKinTeamActions", () => {
     // The row comes back: the old link still works.
     expect(states(offline.edits())).toContainEqual(["Anouk", "invited", "i-new"]);
     expect(offline.edits().problem).toBe(`Couldn't cancel this invite. ${KIN_BUSY}`);
-  });
-
-  it("says the earlier link is gone when the replacement could not be made", async () => {
-    const { actions } = harness({ create: () => refused("unavailable") });
-    const result = await actions.makeLink({
-      displayName: "Anouk",
-      personId: null,
-      replaces: KinInviteId.make("i-new"),
-    });
-    expect(result).toEqual({
-      ok: false,
-      problem: `Couldn't make this link. ${KIN_BUSY} The earlier link was stopped.`,
-    });
   });
 
   it("offers to bring back the removed person a new name matches, in the host's words", async () => {

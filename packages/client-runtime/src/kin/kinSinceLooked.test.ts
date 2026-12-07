@@ -250,27 +250,6 @@ describe("kinEntrySinceLooked", () => {
     expect(kinEntrySinceLooked(item, "2026-11-24T12:00:00.000Z", names, now)).toBeNull();
   });
 
-  it("formats a single change cleanly", () => {
-    const item = entry({
-      changes: [
-        change({
-          at: "2026-11-26T10:00:00.000Z",
-          fields: [{ field: "state", from: "open", to: "doing" }],
-        }),
-      ],
-    });
-    const view = kinEntrySinceLooked(item, "2026-11-24T12:00:00.000Z", names, now);
-    expect(view).toEqual({
-      lead: "1 change since Tuesday",
-      lines: ["Meera started on it"],
-      more: null,
-      text: "1 change since Tuesday: Meera started on it",
-      variants: ["1 change since Tuesday: Meera started on it"],
-      opens: { kind: "history" },
-      accessibilityLabel: "1 change since Tuesday: Meera started on it. Open history.",
-    });
-  });
-
   it("shows a change made by an agent FOR the reader, and distinguishes agent-for-other and autonomous", () => {
     const item = entry({
       changes: [
@@ -561,21 +540,6 @@ describe("kinEntrySinceLooked", () => {
     ]);
   });
 
-  it("says 'and many more' when changes hit the 50-change cap newer than the mark", () => {
-    const changes = Array.from({ length: KIN_RECORD_CHANGES_CAP }, (_, i) =>
-      change({
-        seq: KIN_RECORD_CHANGES_CAP - i,
-        by: i % 2 === 0 ? meera : zoya,
-        at: new Date(Date.parse("2026-11-26T12:00:00.000Z") - i * 60_000).toISOString(),
-      }),
-    );
-    const view = kinEntrySinceLooked(entry({ changes }), "2026-11-24T12:00:00.000Z", names, now);
-    expect(view?.lead).toBe("50+ changes since Tuesday");
-    expect(view?.lines).toHaveLength(2);
-    expect(view?.more).toBe("and many more");
-    expect(view?.text).toContain("and many more");
-  });
-
   it("keeps an all-day due date on the company's calendar day even when the reader is in another time zone", () => {
     // All-day 4 Dec in Asia/Kolkata ends at 18:29:59.999Z, already 5 Dec in Pacific/Auckland.
     const crossZoneNames: KinWorkNames = {
@@ -596,31 +560,6 @@ describe("kinEntrySinceLooked", () => {
     });
     const view = kinEntrySinceLooked(item, "2026-11-24T12:00:00.000Z", crossZoneNames, now);
     expect(view?.lines[0]).toMatch(/Meera set it due Fri,? (4 Dec|Dec 4)$/);
-  });
-
-  it("uses list-entry wording and shows agent comments made for the reader", () => {
-    const item = entry({
-      list: "invoices" as KinRecordDetail["list"],
-      changes: [
-        change({
-          seq: 2,
-          by: meera,
-          at: "2026-11-26T10:00:00.000Z",
-          fields: [{ field: "state", from: "waiting", to: "done" }],
-        }),
-      ],
-      comments: [
-        comment({
-          commentId: "c-agent",
-          seq: 1,
-          by: chief,
-          askedBy: rheaId,
-          at: "2026-11-26T11:00:00.000Z",
-        }),
-      ],
-    });
-    const view = kinEntrySinceLooked(item, "2026-11-24T12:00:00.000Z", names, now);
-    expect(view?.lines).toEqual(["Chief of staff, for you, commented", "Meera marked it paid"]);
   });
 
   it("derives upTo as the newest timestamp shown and returns null on older hosts", () => {

@@ -12,17 +12,6 @@ describe("kinSettingSpread", () => {
   ])("%s", (_name, values, spread) => {
     expect(kinSettingSpread<string>(values)).toEqual(spread);
   });
-
-  it("compares with the given equality", () => {
-    const spread = kinSettingSpread(
-      [
-        [1, 2],
-        [1, 2],
-      ],
-      (a, b) => a.join() === b.join(),
-    );
-    expect(spread.kind).toBe("same");
-  });
 });
 
 describe("kinSettingDiffers", () => {

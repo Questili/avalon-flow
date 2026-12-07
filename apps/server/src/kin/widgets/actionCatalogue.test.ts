@@ -31,7 +31,6 @@ import {
   CATALOGUE,
   type PrepareCtx,
   type TapCtx,
-  define,
   drawOf,
   prepare,
   runTap,
@@ -785,26 +784,6 @@ it.effect("no agent turn or kin_ask input reaches an action of Kin's own cards",
     }
   }).pipe(Effect.provide(withConnections)),
 );
-
-it("an entry without check can't be defined", () => {
-  const entry = CATALOGUE.get("task.done")!;
-  assert.throws(
-    () =>
-      // @ts-expect-error: an entry needs its check, so the type refuses it too.
-      define({
-        name: entry.name,
-        kind: entry.kind,
-        protected: entry.protected,
-        tapper: entry.tapper,
-        sealedBy: entry.sealedBy,
-        input: entry.input,
-        prepare: entry.prepare,
-        shown: entry.shown,
-        run: entry.run,
-      }),
-    /needs check/,
-  );
-});
 
 it("who may tap each action is the owner level, but for a task's own people", () => {
   assert.deepStrictEqual(

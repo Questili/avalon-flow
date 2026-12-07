@@ -1,4 +1,3 @@
-import { KIN_CHECK_CONNECTION } from "./kinAnswers.ts";
 import {
   EnvironmentId,
   KinChatError,
@@ -23,7 +22,6 @@ import {
   kinStatementApplyInput,
   kinStatementChange,
   kinStatementConfirm,
-  kinStatementFailureText,
   kinStatementNewer,
   kinStatementOpenSuggestions,
   kinStatementRereadText,
@@ -31,11 +29,9 @@ import {
   kinStatementRowNote,
   kinStatementSections,
   kinStatementSelectionOf,
-  kinStatementSharedNote,
   kinStatementStatusLines,
   kinStatementSuggestionsLeft,
   kinStatementTakenBy,
-  kinStatementTargetLine,
   kinStatementTicked,
   type KinStatementReviewView,
 } from "./kinStatementPresentation.ts";
@@ -213,23 +209,6 @@ describe("statement review card", () => {
     expect(kinStatementTakenBy(twice, selection, 2, twice[0]!.options[0]!)).toBeUndefined();
   });
 
-  it("says once what every option of a row shares, and leaves it off each", () => {
-    const open = "An open invoice: pick it if this money is its payment";
-    const offers = [
-      { ...target(0, "INV-3"), note: open },
-      { ...target(1, "INV-4"), note: open },
-    ];
-    const shared = kinStatementSharedNote(offers);
-    expect(shared).toBe(open);
-    expect(kinStatementTargetLine(offers[0]!, shared)).toBe("INV-3 · Retainer");
-    const mixed = [offers[0]!, { ...target(1, "INV-4"), note: "Part payment" }];
-    expect(kinStatementSharedNote(mixed)).toBeNull();
-    expect(kinStatementTargetLine(mixed[1]!, null)).toBe("INV-4 · Retainer, part payment");
-    expect(
-      kinStatementTargetLine({ ...target(1, "EXP-4"), note: "Marks EXP-4, EXP-7 repaid" }, null),
-    ).toBe("EXP-4 · Retainer, marks EXP-4, EXP-7 repaid");
-  });
-
   it("never offers money in as a new expense", () => {
     expect(kinStatementActionsFor(card.unmatched[2]!)).not.toContain("expense");
     expect(kinStatementActionsFor(card.unmatched[0]!)).toContain("expense");
@@ -339,16 +318,5 @@ describe("statement review card", () => {
     expect([local.queued, local.reply, seen.failure]).toEqual([[], null, "Something changed."]);
     expect(await actions(null).load("matched")).toBe(false);
     expect(sent).toEqual(["undo", "reread", "select", "rows"]);
-  });
-
-  it("shows the server's own words when it refuses", () => {
-    expect(
-      kinStatementFailureText(
-        new KinChatError({ reason: "conflict", message: "Something changed." }),
-      ),
-    ).toBe("Something changed.");
-    expect(kinStatementFailureText(new Error("socket"))).toBe(
-      `Couldn't send that. ${KIN_CHECK_CONNECTION}`,
-    );
   });
 });

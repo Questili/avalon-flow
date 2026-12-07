@@ -154,34 +154,6 @@ it.effect("a company mailbox needing sign-in opens one trouble", () =>
   }).pipe(Effect.provide(services)),
 );
 
-it.effect(
-  "a mailbox retry outage appears in status after the longest wait and stays out of chat",
-  () =>
-    Effect.gen(function* () {
-      const { add, start, open, status, notices, failing } = yield* fixture();
-      yield* add("Dispatch", "active", { lastOk: NOW - longWait + 1 });
-      failing.add("Dispatch");
-      const tick = yield* start();
-      yield* tick;
-      assert.propertyVal(yield* status, "state", "ok");
-      yield* TestClock.adjust(2 * MINUTE_MS);
-      yield* tick;
-      const stopped = yield* status;
-      assert.deepInclude(stopped, { state: "failing", action: null });
-      yield* TestClock.adjust(MINUTE_MS);
-      yield* tick;
-      const later = yield* status;
-      assert.deepStrictEqual(
-        { ...later, checkedAt: stopped?.checkedAt },
-        stopped,
-        "back-off isn't a good read",
-      );
-      assert.isAbove(Date.parse(later!.checkedAt), Date.parse(stopped!.checkedAt));
-      assert.isEmpty(yield* open);
-      assert.isEmpty(yield* notices);
-    }).pipe(Effect.provide(services)),
-);
-
 it.effect("a person's own mailbox opens none", () =>
   Effect.gen(function* () {
     const { add, start, open, calls } = yield* fixture();

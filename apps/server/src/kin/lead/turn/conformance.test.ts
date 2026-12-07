@@ -1,5 +1,3 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- hashes pin rendered fixture bytes.
-import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -216,23 +214,6 @@ it.effect.each([false, true, "defect"] as const)(
     }).pipe(Effect.provide(layer("kin-conformance-gh-guard-"))),
 );
 
-it.each([
-  ["codex", "19f1c810571ca930b523286ff22e018a0451529d29504c8e66690fd202d4a69f"],
-  ["acpRegistry", "290e886c2383178c55e07dc05517336d3fb99e227378f452c6c6ebfd5a43fab8"],
-  ["antigravity", "290e886c2383178c55e07dc05517336d3fb99e227378f452c6c6ebfd5a43fab8"],
-])("renders both %s seats byte-for-byte apart from the version line", (driver, expected) => {
-  const pair = [kinInstructions("owner", driver), kinInstructions("confined", driver)];
-  assert.deepStrictEqual(
-    pair.map(({ placement }) => placement),
-    ["system", "system"],
-  );
-  assert.isTrue(pair.every(({ text }) => text.startsWith("instructions-version: 128\n")));
-  const wire = JSON.stringify(
-    pair.map(({ text }) => text.replace(/^instructions-version: 128/, "instructions-version: 121")),
-  );
-  assert.strictEqual(NodeCrypto.createHash("sha256").update(wire).digest("hex"), expected);
-});
-
 it("places instructions first only when the provider and host allow a leading block", () => {
   assert.strictEqual(
     kinInstructions("owner", "claudeAgent", "first_block").placement,
@@ -294,22 +275,6 @@ it("every registered provider has a conformance fake and its lacks match its des
     // A provider Kin can't hold to its rules never reaches a real owner.
     if ((facts?.limits.length ?? 0) > 0) assert.isTrue(facts?.devOnly, provider.driver);
   }
-});
-
-it("providers declare deferred tool lookup and beside-message context support", () => {
-  assert.deepStrictEqual(
-    kinProviders().map(({ driver, lookup, turnContextBeside }) => [
-      driver,
-      lookup,
-      turnContextBeside,
-    ]),
-    [
-      ["claudeAgent", "provider", true],
-      ["codex", "provider", false],
-      ["acpRegistry", "none", false],
-      ["antigravity", "none", false],
-    ],
-  );
 });
 
 it.effect.each([

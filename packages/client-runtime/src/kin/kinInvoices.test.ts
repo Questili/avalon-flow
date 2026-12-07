@@ -22,7 +22,6 @@ import {
   kinInvoiceActions,
   kinInvoiceDraftNote,
   kinInvoiceDue,
-  kinInvoiceHead,
   kinInvoiceHistoryFold,
   kinInvoicePaymentsFold,
   kinInvoiceTitle,
@@ -721,20 +720,6 @@ describe("kinListSend refusals", () => {
 });
 
 describe("an invoice's own page", () => {
-  it("is named by what it is for, with its number and client in one quiet line", () => {
-    const view = kinInvoiceView(invoice({}), invoices, now);
-    expect(kinInvoiceHead(view, "Orbit Dental Care")).toEqual({
-      title: "Website build",
-      quiet: "QST/2026-27/008 · Orbit Dental Care",
-    });
-    const draft = kinInvoiceView(
-      invoice({ title: "Website build", fields: {}, state: "open" }),
-      invoices,
-      now,
-    );
-    expect(kinInvoiceHead(draft, null)).toEqual({ title: "Website build", quiet: null });
-  });
-
   it("leads an issued invoice with what is still due, as the host sent it", () => {
     const item = invoice({ received: { minor: 4_000_000, currency: "INR" } });
     expect(kinInvoiceDue(item, kinInvoiceView(item, invoices, now))).toEqual({

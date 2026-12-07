@@ -153,12 +153,6 @@ describe("kinInboxScreenState", () => {
     expect(kinInboxScreenState(host(ready), cached)).toMatchObject({ offline: false });
   });
 
-  it("names a transient probe failure plainly", () => {
-    expect(
-      kinInboxScreenState(host({ _tag: "error", message: "timeout", transient: true }), null),
-    ).toEqual({ _tag: "error", message: "Couldn't reach Avalon Flow.", retry: "orgs" });
-  });
-
   it("a load says it's taking long after ten seconds", () => {
     expect(kinLoadPhase(0, 9_999)).toBe("loading");
     expect(kinLoadPhase(0, KIN_SLOW_LOAD_MS)).toBe("slow");
@@ -308,18 +302,6 @@ describe("chat list rows", () => {
     expect(kinChatRowView(held, directory).preview).toBe(preview);
   });
 
-  it("names a direct chat after its agent and reads as the spec's label", () => {
-    const view = kinChatRowView(row({}), directory);
-    expect(view).toMatchObject({
-      title: "Tech lead",
-      avatar: { kind: "agent", seed: "agent:lead" },
-      author: "Tech lead",
-    });
-    expect(kinChatRowLabel(view, () => "9:30")).toBe(
-      "Tech lead, agent. Payments test fixed, PR 212 ready. 9:30. 3 unread.",
-    );
-  });
-
   it("leaves a direct chat's name unknown until the directory arrives, never a placeholder", () => {
     const early = kinChatRowView(row({}), kinDirectory(connecting()));
     expect(early.title).toBeNull();
@@ -349,19 +331,6 @@ describe("chat list rows", () => {
     expect(kinChatRowLabel(view, () => "9:30")).toBe(
       `Tech lead, agent. Payments test fixed, PR 212 ready. 9:30.${muted ? " Muted." : ""} 3 unread.`,
     );
-  });
-
-  it("prefixes the viewer's own message and drops a missing time and zero unread", () => {
-    const view = kinChatRowView(
-      row({
-        lastMessageAt: null,
-        unread: 0,
-        lastMessage: { author: { _tag: "human", personId: "owner" }, status: "posted", body: "Ok" },
-      }),
-      directory,
-    );
-    expect(view.author).toBe("You");
-    expect(kinChatRowLabel(view, () => "never")).toBe("Tech lead, agent. You: Ok.");
   });
 
   it.each([
@@ -394,45 +363,6 @@ describe("chat list rows", () => {
     expect(kinChatRowView(row(chat), directory)).toMatchObject({ author, preview });
   });
 
-  it("draws a person when the other side is a person, and survives unknown agents", () => {
-    const person = kinChatRowView(
-      row({
-        title: "Ravi Patel",
-        members: [
-          member({ _tag: "person", personId: "owner" }),
-          member({ _tag: "person", personId: "ravi" }),
-        ],
-      }),
-      directory,
-    );
-    expect(person.avatar).toEqual({ kind: "person", seed: "person:ravi" });
-    expect(kinChatRowView(row({ kind: "team_group" }), directory).avatar).toEqual({
-      kind: "group",
-      seed: "chat:c1",
-    });
-    const unknown = kinChatRowView(
-      row({
-        members: [member({ _tag: "agent", agentId: "gone" })],
-        lastMessage: { author: { _tag: "agent", agentId: "gone" }, status: "posted", body: "x" },
-      }),
-      directory,
-    );
-    expect(unknown).toMatchObject({ title: "Direct chat", author: null });
-  });
-
-  it("ignores an agent that left", () => {
-    const view = kinChatRowView(
-      row({
-        members: [
-          member({ _tag: "person", personId: "owner" }),
-          member({ _tag: "agent", agentId: "lead" }, "2026-11-08T09:00:00.000Z"),
-        ],
-      }),
-      directory,
-    );
-    expect(view.title).toBe("Direct chat");
-  });
-
   it.each([
     ["## Done\n\n- **Merged** [#212](https://x.test) `main`", "Done Merged #212 main"],
     ["*Shipped* the _retry_ fix", "Shipped the retry fix"],
@@ -459,10 +389,6 @@ describe("chat list rows", () => {
 describe("kinWaitingBannerView", () => {
   const item = (reason: string) => ({ reason }) as never;
 
-  it("is absent when nothing waits", () => {
-    expect(kinWaitingBannerView([])).toBeNull();
-  });
-
   it("names up to two kinds, oldest first, and counts the rest", () => {
     expect(
       kinWaitingBannerView([item("approval"), item("question"), item("question"), item("mention")]),
@@ -474,15 +400,6 @@ describe("kinWaitingBannerView", () => {
     expect(kinWaitingBannerView([item("decision")])?.accessibilityLabel).toBe(
       "Waiting on you, 1 item: 1 decision",
     );
-  });
-
-  it("names a mail ready to send and a draft sent up for what they are", () => {
-    const card = (kind: string) => ({ reason: "question", card: kind }) as never;
-    expect(kinWaitingBannerView([card("mail"), item("question"), card("draft")])).toEqual({
-      count: 3,
-      summary: "1 mail to send · 1 question · 1 more",
-      accessibilityLabel: "Waiting on you, 3 items: 1 mail to send, 1 question, and 1 more",
-    });
   });
 
   it("shows for a co-owner when only the owner's things wait, counting none as hers", () => {

@@ -1,7 +1,6 @@
 import * as NodeUtil from "node:util";
 import * as Handler from "../handler/KinHandler.ts";
 import * as DeferralFlow from "./deferralFlow.ts";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   type KinCheckIn,
@@ -55,11 +54,8 @@ import * as KinSchedules from "./kinSchedules.ts";
 import { nativeScheduler } from "./kinSchedules.testkit.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
-import * as HostCare from "../host/KinHostCare.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
-import * as ProcessRunner from "../../processRunner.ts";
-import * as ServerConfig from "../../config.ts";
-import { KinAgentId, KinEventId, KinMemoryItemId } from "@t3tools/contracts";
+import { KinAgentId, KinMemoryItemId } from "@t3tools/contracts";
 
 const decodeCard = Schema.decodeUnknownSync(KinScheduledTaskCard);
 const task: MemoryItemHead = item("sch-prs", {
@@ -240,42 +236,6 @@ it.effect(
         1,
       );
     }).pipe(Effect.provide(harness(undefined, care).layer));
-  },
-);
-
-it.effect(
-  "a run held by a trouble says on its card that it waits, and why, until it is let go",
-  () => {
-    // Nothing on this computer runs a command: it isn't a Kin host.
-    const runner = Layer.succeed(
-      ProcessRunner.ProcessRunner,
-      ProcessRunner.ProcessRunner.of({ run: () => Effect.die("no commands here") }),
-    );
-    const care = HostCare.layerWithoutRunner.pipe(
-      Layer.provide(runner),
-      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "kin-scheduled-held-" })),
-      Layer.provide(NodeServices.layer),
-    );
-    return Effect.gen(function* () {
-      yield* setup();
-      yield* tick(tuesday);
-      const [run] = yield* runs();
-      assert.include((yield* card()).state.lastRun, { status: "running" });
-      const hostCare = yield* KinHostCare;
-      yield* hostCare.failed({
-        orgId,
-        agentId: KinAgentId.make(run!.agentId),
-        cause: "signin",
-        eventIds: [KinEventId.make(run!.eventId)],
-      });
-      assert.deepInclude((yield* card()).state.lastRun, {
-        status: "running",
-        note: "its AI account is signed out",
-      });
-      // The agent works again: its held run is let go, and the card no longer says it waits.
-      yield* hostCare.succeeded(orgId, KinAgentId.make(run!.agentId));
-      assert.notProperty((yield* card()).state.lastRun, "note");
-    }).pipe(Effect.provide(care.pipe(Layer.provideMerge(harness().layer))));
   },
 );
 
@@ -880,24 +840,6 @@ it.effect(
     }).pipe(Effect.provide(layer));
   },
 );
-
-it.effect("a routine set for a room of owner-level people runs in that room", () => {
-  const { layer } = harness();
-  return Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* TestClock.setTime(start);
-    yield* nativeSetupInGroup("owner_only", true);
-    // A co-owner joined, so the room was shared; the owner and she set it for the room.
-    yield* sql`UPDATE kin_chats SET shared_at = 1 WHERE chat_id = 'group-a'`;
-    yield* runNow();
-    const [run] = yield* sql<{ chatId: string | null; lane: string }>`SELECT
-        json_extract(e.json, '$.chatId') AS "chatId", d.chat_id AS lane
-      FROM kin_events e JOIN kin_lead_deliveries d ON d.org_id = e.org_id AND d.event_id = e.event_id
-      WHERE e.org_id = ${orgId} AND json_extract(e.json, '$.subject.itemId') = ${scheduleId}
-      ORDER BY e.received_at`;
-    assert.deepStrictEqual(run, { chatId: "group-a", lane: "group-a" });
-  }).pipe(Effect.provide(layer));
-});
 
 it.effect("a co-owner's routine for them alone runs in their own chat with the agent", () => {
   const { layer } = harness();

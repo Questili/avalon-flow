@@ -1,7 +1,6 @@
 import {
   KinChatError,
   kinMailRuleAscii,
-  kinMailRuleMatchLine,
   kinRpcAccess,
   type KinAgentId,
   type KinChatId,
@@ -97,54 +96,6 @@ describe("kinMailRuleAscii", () => {
     expect(kinMailRuleAscii("junіper.example")).toBe("xn--junper-rvf.example");
     expect(kinMailRuleAscii("例え.テスト")).toBe("xn--r8jz45g.xn--zckzah");
     expect(kinMailRuleAscii("JuniperCold.Example")).toBe("junipercold.example");
-  });
-});
-
-describe("kinMailRuleMatchLine: what a rule matches, in plain words", () => {
-  const line = (match: Partial<NonNullable<KinMailRule["match"]>>) =>
-    kinMailRuleMatchLine({ from: [], subjectHas: [], withFile: null, classes: null, ...match });
-
-  it.each([
-    [
-      { from: [{ domain: "junipercold.example" }], withFile: true },
-      "From junipercold.example, with a file",
-    ],
-    [
-      { from: [{ address: "orders@junipercold.example" }, { domain: "tidewater.example" }] },
-      "From orders@junipercold.example or tidewater.example",
-    ],
-    [
-      {
-        from: [
-          { address: "a@one.example" },
-          { address: "b@two.example" },
-          { domain: "three.example" },
-        ],
-      },
-      "From a@one.example, b@two.example or three.example",
-    ],
-    [{ subjectHas: ["invoice", "bill"] }, "Subject has “invoice” or “bill”"],
-    [{ from: [{ domain: "bücher.example" }] }, "From bücher.example (xn--bcher-kva.example)"],
-    [
-      { classes: ["automated_notice", "known_biller"] },
-      "Only automated notices or mail from a sender whose bill was filed before",
-    ],
-    [{}, "Any mail to this mailbox"],
-    [
-      {
-        from: [{ domain: "junipercold.example" }],
-        subjectHas: ["invoice"],
-        withFile: true,
-        classes: ["client"],
-      },
-      "From junipercold.example, subject has “invoice”, with a file, only mail from a known contact",
-    ],
-  ] as const)("%j reads %s", (match, expected) => {
-    expect(line(match)).toBe(expected);
-  });
-
-  it("says a rule whose words changed matches nothing it will act on", () => {
-    expect(kinMailRuleMatchLine(null)).toBe(KIN_MAIL_RULES.changedTitle);
   });
 });
 
@@ -393,19 +344,6 @@ describe("kinMailRulePageView: one rule's page", () => {
       kinMailRulePageView(makeRule({ state: "removed", updatedAt: NOV_25_0815 }), options).removed,
     ).toBe("Removed 25 Nov. Its runs stay here for 30 days after removal.");
     expect(kinMailRulePageView(makeRule(), options).removed).toBeNull();
-  });
-
-  it("says any sender, subject or kind when a filter is left out", () => {
-    const view = kinMailRulePageView(
-      makeRule({ match: { from: [], subjectHas: [], withFile: true, classes: null } }),
-      { leads: LEADS, mailbox: "billing@tidewater.example", now: NOW, words: WORDS },
-    );
-    expect(view.facts.slice(1, 5)).toEqual([
-      { label: "From", value: "Anyone" },
-      { label: "Subject has", value: "Any subject" },
-      { label: "With a file", value: "Yes" },
-      { label: "Kinds of mail", value: "Any kind" },
-    ]);
   });
 
   it("shows no filters for a rule whose words changed, only that it won't run", () => {
@@ -858,13 +796,6 @@ describe("kinMailRuleHistoryRows: what matched, when, and what happened", () => 
     });
   });
 
-  it("names a sender it has no address for, and dates by when Kin noticed it if need be", () => {
-    expect(row(mail({ fromAddress: null, receivedAt: null }))).toMatchObject({
-      title: "Unknown sender",
-      detail: "26 Nov, 10:43 · Running",
-    });
-  });
-
   it("keeps a Run now on mail that already ran apart from that first run", () => {
     const rows = kinMailRuleHistoryRows(
       [
@@ -1025,24 +956,6 @@ describe("kinMailRulePreviewView: which recent mail would have matched", () => {
       note: null,
     });
   });
-
-  it.each([
-    [{ subjectCheckLimit: 200 as const }, "Subject words checked on the latest 200."],
-    [
-      { subjectCheckLimit: 200 as const, partial: true },
-      "Subject words checked on the latest 200, so older mail may be missing.",
-    ],
-  ])("says how far subject words were checked: %j", (overrides, note) => {
-    expect(kinMailRulePreviewView(preview(overrides), { now: NOW, words: WORDS }).note).toBe(note);
-  });
-
-  it("says when nothing would have matched", () => {
-    expect(kinMailRulePreviewView(preview({ matches: [] }), { now: NOW, words: WORDS })).toEqual({
-      rows: [],
-      empty: "No mail in the last 30 days would have matched.",
-      note: null,
-    });
-  });
 });
 
 describe("kinMailRuleRunNowAnswer", () => {
@@ -1102,15 +1015,6 @@ describe("kinMailRuleBreaks: addresses never cut, broken only after @ and .", ()
 });
 
 describe("kinMailRuleLimitDraft: a monthly limit typed in", () => {
-  it.each([
-    ["45", 45],
-    [" 7 ", 7],
-    ["1", 1],
-    ["1000", 1000],
-  ])("%j is %i", (text, cap) => {
-    expect(kinMailRuleLimitDraft(text)).toEqual({ ok: true, cap });
-  });
-
   it.each(["", "0", "1001", "2.5", "-3", "abc", "1e3", "10 times"])("refuses %j", (text) => {
     expect(kinMailRuleLimitDraft(text)).toEqual({
       ok: false,

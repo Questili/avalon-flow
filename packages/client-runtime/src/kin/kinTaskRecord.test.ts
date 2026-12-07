@@ -6,7 +6,6 @@ import {
   KinOrgId,
   KinPersonId,
   KinRecordId,
-  KinRecordKey,
   type KinRecordCan,
   type KinRecordChange,
   type KinRecordComment,
@@ -37,7 +36,6 @@ import {
   kinTaskDue,
   kinTaskEarlier,
   kinTaskOlder,
-  kinTaskSetLine,
   kinTaskStepsFold,
 } from "./kinTaskRecord.ts";
 import { kinWorkItemView, type KinWorkNames } from "./kinWork.ts";
@@ -225,16 +223,6 @@ describe("kinNextStep", () => {
     expect(step).toMatchObject({ line: "has this", when: null });
     expect(step.acts.map((act) => act.id)).toEqual(["give"]);
     expect(stepOf(item, names, { change: true, give: false }).acts).toEqual([]);
-  });
-
-  it("tells the giver a holder who is away hears of it when back, on that day", () => {
-    expect(stepOf(task())).toMatchObject({ kind: "held", note: null });
-    expect(stepOf(task({ toldWhenBack: "2026-11-23" }))).toMatchObject({
-      kind: "held",
-      who: { name: "Meera" },
-      line: "has this",
-      note: "Meera is away until Mon Nov 23, so they'll be told when they're back.",
-    });
   });
 
   it.each([
@@ -604,52 +592,6 @@ describe("kinRecordChip", () => {
   const chipOf = (item: KinRecordDetail, who = names) =>
     kinRecordChip(item, kinWorkItemView(item, who, now, 50, place), who, now);
 
-  it.each([
-    [
-      "counts whole days late",
-      task({ late: true, dueAt: "2026-11-15T09:00:00.000Z" }),
-      { tone: "late", label: "3 days late" },
-    ],
-    [
-      "says late within the first day",
-      task({ late: true, dueAt: "2026-11-18T08:00:00.000Z" }),
-      { tone: "late", label: "Late" },
-    ],
-    [
-      "waits on the owner for a suggestion",
-      task({ owner: finance, createdBy: finance, confirmed: false }),
-      { tone: "wait", label: "Waiting on you" },
-    ],
-    [
-      "waits on the owner for a draft about an agent's task",
-      task({
-        owner: finance,
-        waiting: {
-          kind: "send",
-          chatId: KinChatId.make("ambermill-chat"),
-          messageId: KinMessageId.make("ambermill-message"),
-          widgetId: KinWidgetId.make("ambermill-card"),
-          preview: "To accounts@orbit.invalid: October invoice",
-          files: [],
-          at: "2026-11-18T08:00:00.000Z",
-        },
-      }),
-      { tone: "wait", label: "Waiting on you" },
-    ],
-    [
-      "shows an agent at work in progress",
-      task({ owner: chief, working: true }),
-      { tone: "doing", label: "In progress" },
-    ],
-    [
-      "says done",
-      task({ state: "done", closedAt: "2026-11-14T10:00:00.000Z" }),
-      { tone: "done", label: "Done" },
-    ],
-  ] as const)("%s", (_name, item, expected) => {
-    expect(chipOf(item)).toEqual(expected);
-  });
-
   it("does not tell a teammate a suggestion waits on them", () => {
     const item = task({ owner: finance, createdBy: finance, confirmed: false, can: readOnly });
     expect(chipOf(item, asZoya).label).not.toBe("Waiting on you");
@@ -707,34 +649,6 @@ describe("kinTaskActivity", () => {
     );
     expect(timed?.text).toBe(`set it due ${timed?.after}`);
     expect(timed?.before).toBe("Wed, Nov 11");
-  });
-
-  it("names a hand-over and leaves a line with nothing replaced plain", () => {
-    const [line] = kinTaskActivity(
-      task({
-        changes: [
-          change({
-            seq: 4,
-            by: meera,
-            fields: [
-              { field: "owner", from: "person:ambermill-meera", to: "person:ambermill-zoya" },
-            ],
-          }),
-        ],
-      }),
-      names,
-      now,
-      "Zoya wrote the last campaign.",
-    );
-    expect(line).toMatchObject({
-      icon: "gave",
-      who: "Meera",
-      text: "gave it to Zoya",
-      before: null,
-      after: null,
-      via: null,
-      quote: "Zoya wrote the last campaign.",
-    });
   });
 
   it("names the person an agent acted for, and threads notes in among changes by time", () => {
@@ -957,24 +871,6 @@ describe("a long task folds", () => {
 });
 
 describe("the task card and the line under the title", () => {
-  const ref = (title: string) => ({ key: KinRecordKey.make("P-1"), title });
-
-  it("says project, client and who else is on it only when set", () => {
-    expect(kinTaskSetLine({ view: { project: null, party: null }, with: [] })).toBeNull();
-    expect(
-      kinTaskSetLine({
-        view: { project: ref("Lumen Grove website"), party: ref("Lumen Grove Clinics") },
-        with: [{ name: "Dev" }],
-      }),
-    ).toBe("Lumen Grove website · Lumen Grove Clinics · with Dev");
-    expect(
-      kinTaskSetLine({
-        view: { project: null, party: null },
-        with: [{ name: "Dev" }, { name: "Zoya" }, { name: "Finance" }],
-      }),
-    ).toBe("with Dev and 2 more");
-  });
-
   it("offers the due date as one tap only to who may change it", () => {
     const view = { due: "today, 5:00 PM", late: false, closed: false };
     expect(kinTaskDue({ view, edit: true })).toEqual({

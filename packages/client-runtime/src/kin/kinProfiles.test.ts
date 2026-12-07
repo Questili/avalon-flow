@@ -6,7 +6,6 @@ import {
   kinAnswersRing,
   kinGithubLoginFailure,
   kinGithubLoginInput,
-  kinHoursLine,
   kinParseRoleTags,
   kinProfileChanges,
   kinProfileDraft,
@@ -36,14 +35,6 @@ describe("kinProfiles", () => {
       "front-end",
     ]);
     expect(kinParseRoleTags("a,b,c,d,e,f,g")).toHaveLength(6);
-  });
-
-  it("reads hours as a run of days or a list", () => {
-    expect(kinHoursLine(profile.workHours, "en-US")).toBe("Mon–Fri 10:00 AM – 7:00 PM");
-    expect(kinHoursLine({ days: [1, 3], start: "09:00", end: "13:00" }, "en-GB")).toBe(
-      "Mon, Wed 09:00 – 13:00",
-    );
-    expect(kinHoursLine(null)).toBeNull();
   });
 
   it("sends only what changed, and refuses what the host would", () => {

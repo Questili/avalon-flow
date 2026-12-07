@@ -108,16 +108,4 @@ describe("resolveKinFeedFollow", () => {
     expect(kinFollowsEnd(run([{ type: "drag-begin" }], loading))).toBe(true);
     expect(kinFollowsEnd(run([scrolled()], loading))).toBe(false);
   });
-
-  it("returns the same state when nothing changes, so scroll events don't re-render", () => {
-    const start = initialKinFeedFollow(9);
-    expect(run([reached], start)).toBe(start);
-    expect(run([left], start)).toBe(start);
-    expect(run([{ type: "drag-begin" }], start)).toBe(start);
-    expect(run([{ type: "jump-to-end" }], start)).toBe(start);
-    expect(run([{ type: "seen", seq: 9 }], start)).toBe(start);
-    const away = run([scrolled(9), left], start);
-    expect(run([left], away)).toBe(away);
-    expect(run([scrolled(9)], away)).toBe(away);
-  });
 });

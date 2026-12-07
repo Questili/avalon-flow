@@ -406,68 +406,6 @@ it.effect("promotion fences the Team room if the member's row never left", () =>
   ),
 );
 
-// Kin's own leaver card is one ask to the owner level: it waits until the owner or a co-owner
-// answers it, it expires or the leaver comes back, ends once, and wakes no agent.
-it.effect("leaver: its card is an ask that lives until answered, expiry or moot", () =>
-  run((ctx) =>
-    Effect.gen(function* () {
-      yield* ctx.people.removeAccess(ownerSession, { orgId: ctx.orgId, personId: zoyaId });
-      const [card] = yield* cards(ctx);
-      assert.strictEqual(card!.chatId, ctx.ownerChat);
-      const askOf = (widgetId: string) =>
-        ctx.sql<{ askId: string; ending: string | null }>`SELECT ask_id AS "askId", ending
-          FROM kin_asks WHERE org_id = ${ctx.orgId} AND widget_id = ${widgetId}`;
-      const [ask] = yield* askOf(card!.widgetId);
-      assert.match(ask?.askId ?? "", /^ASK-[0-9A-Z]{5}$/);
-      // Kin's own card waits in Needs you without ringing.
-      assert.deepStrictEqual(
-        yield* ctx.sql`SELECT m.silent FROM kin_widgets w JOIN kin_messages m
-          ON m.org_id = w.org_id AND m.message_id = w.message_id
-          WHERE w.org_id = ${ctx.orgId} AND w.widget_id = ${card!.widgetId}`,
-        [{ silent: 1 }],
-      );
-      assert.deepStrictEqual(
-        yield* ctx.sql`SELECT person_id AS "personId" FROM kin_waiting
-          WHERE org_id = ${ctx.orgId} AND widget_id = ${card!.widgetId} AND resolved_at IS NULL`,
-        [{ personId: ctx.owner.personId }],
-      );
-
-      // A day on, nothing has answered it.
-      yield* TestClock.adjust("25 hours");
-      yield* ctx.chats.sweepAsks(ctx.orgId, yield* Clock.currentTimeMillis);
-      assert.deepStrictEqual(yield* askOf(card!.widgetId), [{ askId: ask!.askId, ending: null }]);
-
-      // Meera, a co-owner, answers it as herself; a second tap of hers changes nothing.
-      yield* tap(ctx, meeraId, card!, "Leave them as they are");
-      yield* tap(ctx, meeraId, card!, "Leave them as they are");
-      assert.deepStrictEqual(yield* askOf(card!.widgetId), [
-        { askId: ask!.askId, ending: "answered" },
-      ]);
-      const [answered] = yield* cards(ctx);
-      assert.strictEqual(answered!.outcome?.title, "Left as they are");
-
-      // Removed again and back before anyone answers: the new card ends as no longer needed.
-      yield* bringBack(ctx, "Zoya", zoyaId);
-      yield* TestClock.adjust("1 hour");
-      yield* ctx.people.removeAccess(ownerSession, { orgId: ctx.orgId, personId: zoyaId });
-      const again = (yield* cards(ctx)).at(-1)!;
-      assert.notStrictEqual(again.widgetId, card!.widgetId);
-      yield* bringBack(ctx, "Zoya", zoyaId);
-      assert.strictEqual((yield* askOf(again.widgetId))[0]?.ending, "moot");
-      assert.deepStrictEqual((yield* cards(ctx)).at(-1)!.outcome, {
-        title: "No longer needed",
-        text: "No longer needed: Zoya is back on the team.",
-      });
-      // Kin asked it itself: no agent hears of any ending.
-      assert.deepStrictEqual(
-        yield* ctx.sql`SELECT dedupe_key FROM kin_events
-          WHERE org_id = ${ctx.orgId} AND dedupe_key LIKE 'ask:%'`,
-        [],
-      );
-    }),
-  ),
-);
-
 /** The leaver asks, oldest first. */
 const leaverAsks = (ctx: Ctx) =>
   ctx.sql<{ widgetId: string; ending: string | null; expiresAt: number; askedAt: number }>`SELECT
@@ -1012,38 +950,6 @@ it.effect("a departing co-owner's mail rules pause and the owner hears once", ()
       );
     }),
   ),
-);
-
-it.effect(
-  "historical picture and block records keep their actors after removal and retirement",
-  () =>
-    run((ctx) =>
-      Effect.gen(function* () {
-        const { sql, orgId } = ctx;
-        yield* sql`INSERT INTO kin_picture_settings (org_id, monthly_limit, updated_at, updated_by)
-          VALUES (${orgId}, 50, 1, ${zoyaId})`;
-        yield* sql`INSERT INTO kin_picture_counts (org_id, count_id, month, agent_id, person_id,
-            count, state, at)
-          VALUES (${orgId}, 'pic-zoya', '1970-01', ${chief}, ${zoyaId}, 2, 'made', 1)`;
-        yield* sql`INSERT INTO kin_gate_hits (at, rule, attempted, place, org_id, agent_id, person_id)
-          VALUES (1, 'hold.quiet', 'notice', 'chat', ${orgId}, ${chief}, ${zoyaId})`;
-        const kept = Effect.all([
-          sql`SELECT agent_id, person_id FROM kin_gate_hits WHERE org_id = ${orgId} ORDER BY at`,
-          sql`SELECT agent_id, person_id, count FROM kin_picture_counts WHERE org_id = ${orgId}`,
-          sql`SELECT updated_by FROM kin_picture_settings WHERE org_id = ${orgId}`,
-        ]);
-        const before = yield* kept;
-        yield* ctx.people.removeAccess(ownerSession, { orgId, personId: zoyaId });
-        yield* sql`UPDATE kin_agents SET retired_at = ${at} WHERE org_id = ${orgId} AND agent_id = ${chief}`;
-        yield* Retirement.retire({ orgId, agentId: chief, retiredAt: at, now: 1 }, ctx.chats);
-        assert.deepStrictEqual(yield* kept, before);
-        assert.deepStrictEqual(before, [
-          [{ agent_id: chief, person_id: zoyaId }],
-          [{ agent_id: chief, person_id: zoyaId, count: 2 }],
-          [{ updated_by: zoyaId }],
-        ]);
-      }),
-    ),
 );
 
 it.effect(

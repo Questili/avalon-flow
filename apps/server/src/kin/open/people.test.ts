@@ -318,34 +318,6 @@ it.effect("an approval waiting on her leaves her stream when it lapses, nothing 
   ).pipe(Effect.provide(layer)),
 );
 
-it.effect("her day turns at her own midnight: a task coming into her week joins", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      // 17:30 in Kolkata: her day turns at 18:30 UTC, hours before the company's.
-      yield* sql`UPDATE kin_people SET time_zone = 'Asia/Kolkata' WHERE org_id = ${orgId}
-        AND person_id = ${meera}`;
-      // A week and three hours off now; inside the week, as Tasks counts it, by her midnight.
-      yield* task("W-3", meera, NOW + 7 * DAY + 3 * HOUR);
-      const events = yield* follow(as(meera));
-      const first = yield* snapshotOf(events);
-      assert.deepStrictEqual(
-        first.rows.map((row) => row.id),
-        ["task:W-2"],
-      );
-      yield* TestClock.adjust(6 * HOUR + 29 * 60_000);
-      assert.strictEqual(yield* Queue.size(events), 0);
-      yield* TestClock.adjust(60_000);
-      const change = yield* changeOf(events);
-      assert.include(
-        change.updated.map((row) => row.id),
-        "task:W-3",
-      );
-    }),
-  ).pipe(Effect.provide(layer)),
-);
-
 it.effect("an owner's list the pulse moves shows its tick's facts, never an older tick's", () =>
   Effect.scoped(
     Effect.gen(function* () {

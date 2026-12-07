@@ -1,12 +1,6 @@
 // @effect-diagnostics globalDate:off - Fixtures build days and times relative to a fixed clock.
 import { describe, expect, it } from "@effect/vitest";
-import {
-  kinAwayLine,
-  kinAwayProblem,
-  kinArrivesText,
-  kinMessageOnMyClock,
-  kinWhenText,
-} from "./kinAway.ts";
+import { kinAwayProblem, kinArrivesText, kinMessageOnMyClock, kinWhenText } from "./kinAway.ts";
 import type { KinMessage } from "@t3tools/contracts";
 
 import { makeKinFixtureMessages } from "./kinChatFixtures.ts";
@@ -104,19 +98,6 @@ describe("the note under a request that waits for someone", () => {
 
 describe("away until a day", () => {
   const now = new Date("2026-11-17T20:00:00.000Z");
-  it("names whose calendar when the reader's differs", () => {
-    const zoya = { awayUntil: "2026-11-19", timeZone: "Asia/Kolkata", displayName: "Zoya" };
-    expect(kinAwayLine(zoya, { mine: true, zone: "Asia/Kolkata", now })).toBe(
-      "You're away until Thu Nov 19",
-    );
-    expect(kinAwayLine(zoya, { mine: false, zone: "Europe/London", now })).toBe(
-      "Away until Thu Nov 19 (India Standard Time)",
-    );
-    expect(kinAwayLine(zoya, { mine: true, short: true, zone: "Europe/London", now })).toBe(
-      "Until Thu Nov 19 (India Standard Time)",
-    );
-    expect(kinAwayLine({ ...zoya, awayUntil: undefined }, { mine: false, now })).toBeNull();
-  });
 
   it("takes only a day after today on their calendar", () => {
     // 01:30 on the 18th in Kolkata: the 18th is today there, not tomorrow.

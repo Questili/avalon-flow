@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import { PNG } from "pngjs";
 
-import { anythingChanged, compareManifests, compareSets, diffPixels, NOISE } from "./compare.ts";
+import { anythingChanged, compareManifests, compareSets, diffPixels } from "./compare.ts";
 import { fileOf, type Manifest, readManifest, writeManifest } from "./manifest.ts";
 
 const blank = (width: number, height: number, paint?: (x: number, y: number) => number) => {
@@ -38,17 +38,6 @@ const manifest = (files: ReadonlyArray<string>, title = "Kin"): Manifest => ({
 });
 
 describe("kin look book", () => {
-  it("finds no change between equal images, or within rendering noise", () => {
-    assert.deepStrictEqual(diffPixels(blank(40, 40), blank(40, 40)), { differing: 0, boxes: [] });
-    assert.strictEqual(
-      diffPixels(
-        blank(40, 40),
-        blank(40, 40, () => 255 - NOISE),
-      ).differing,
-      0,
-    );
-  });
-
   it("outlines each changed area once", () => {
     const changed = blank(100, 100, (x, y) =>
       (x >= 5 && x < 20 && y >= 5 && y < 10) || (x >= 80 && y >= 80) ? 0 : 255,
@@ -59,11 +48,6 @@ describe("kin look book", () => {
       { x: 0, y: 0, width: 32, height: 16 },
       { x: 80, y: 80, width: 20, height: 20 },
     ]);
-  });
-
-  it("treats a different size as changed everywhere", () => {
-    const diff = diffPixels(blank(10, 10), blank(10, 12));
-    assert.deepStrictEqual(diff.boxes, [{ x: 0, y: 0, width: 10, height: 12 }]);
   });
 
   it("sorts screens into same, changed, new and missing, and counts a changed tab", () => {

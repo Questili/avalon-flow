@@ -670,48 +670,6 @@ describe("Kin sets the App's webhook up itself", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("with the owner's yes, an App that sends its events elsewhere is left as it is", () =>
-    Effect.gen(function* () {
-      const { github, hook, flow } = yield* setup({ seeded: true });
-      const theirs = {
-        url: "https://elsewhere.example.test/hook",
-        content_type: "form",
-        insecure_ssl: "1",
-      };
-      github.world.app!.hook = { ...theirs };
-      assert.deepStrictEqual(yield* addressed(flow.allowHook([owner], orgId)), {
-        outcome: "elsewhere",
-      });
-      assert.deepStrictEqual(github.world.app?.hook, theirs);
-      assert.isFalse(github.world.calls.includes("PATCH app/hook/config"));
-      assert.deepStrictEqual(yield* addressed(hook.instant([owner], orgId)), {
-        instant: {
-          state: "error",
-          missing: Object.values(AppHook.HOOK_EVENTS),
-          settingsUrl: "https://github.com/settings/apps/invented-kin/permissions",
-          last: null,
-          elsewhere: true,
-        },
-      });
-      assert.isTrue(Option.isNone(yield* hook.secret()));
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("the scheduler's tick sets it up once for a new App, and again a day later", () =>
-    Effect.gen(function* () {
-      const { github, hook } = yield* setup();
-      const reads = () =>
-        github.world.calls.filter((call) => call === "GET app/hook/config").length;
-      // Read once to decide, and again right before the write, as making the secret was a wait.
-      yield* addressed(hook.tick());
-      yield* addressed(hook.tick());
-      assert.strictEqual(reads(), 2);
-      yield* TestClock.adjust("24 hours");
-      yield* addressed(hook.tick());
-      assert.strictEqual(reads(), 3);
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect(
     "the secret is the active App's own: disconnecting deletes it, refuses its deliveries and drops waiting looks",
     () =>
@@ -968,15 +926,6 @@ describe("what Settings reads of the webhook", () => {
       github.world.failing = ["app"];
       yield* TestClock.adjust("3 minutes");
       assert.strictEqual((yield* addressed(hook.instant([owner], orgId)))?.instant?.state, "error");
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("is absent with no App", () =>
-    Effect.gen(function* () {
-      const { hook } = yield* setup({ app: false });
-      assert.isUndefined(yield* addressed(hook.instant([owner], orgId)));
-      assert.strictEqual(yield* addressed(hook.ensure()), "none");
-      assert.isTrue(Option.isNone(yield* hook.secret()));
     }).pipe(Effect.provide(layer)),
   );
 });

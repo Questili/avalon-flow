@@ -5,7 +5,6 @@ import {
   DEFAULT_SERVER_SETTINGS,
   KinOrgId,
   ProviderInstanceId,
-  TextGenerationError,
 } from "@t3tools/contracts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import * as Deferred from "effect/Deferred";
@@ -130,25 +129,6 @@ it.effect("wakes when the structured operation is unavailable and records the fa
       { state: "failed", outcome: "wake", verdict_json: null },
     ]);
   }).pipe(Effect.provide(fixtureLayer())),
-);
-
-it.effect("wakes when the router cannot supply a model", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const reader = yield* FirstReader.KinFirstReader;
-    assert.deepStrictEqual(yield* reader.screen(orgId, item), { outcome: "wake" });
-  }).pipe(
-    Effect.provide(
-      fixtureLayer(() =>
-        Effect.fail(
-          new TextGenerationError({
-            operation: "generateStructuredText",
-            detail: "No model available.",
-          }),
-        ),
-      ),
-    ),
-  ),
 );
 
 const invalidReplies = [

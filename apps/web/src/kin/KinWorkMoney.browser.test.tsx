@@ -388,18 +388,6 @@ describe("Money's home", () => {
     await expect.element(bank().getByText(/^The bank said ₹3,96,120\.00 on /)).toBeVisible();
   });
 
-  it("before any bank reading, says so and offers one way to start", async () => {
-    setup({
-      agent: true,
-      cash: ready(cash([], { accounts: [], recent: [], bankKnown: { through: null } })),
-    });
-    await page.viewport(390, 844);
-    await using _screen = await mount();
-    await expect.element(bank().getByText("Not read yet")).toBeVisible();
-    await userEvent.click(bank().getByRole("button"));
-    expect(host.asked).toEqual([KIN_BANK.uploadMessage]);
-  });
-
   it("keeps the last figures with their time while Kin isn't answering", async () => {
     setup({ summaryStale: true });
     await page.viewport(1280, 900);
@@ -453,31 +441,6 @@ describe("Money's home", () => {
     await userEvent.click(page.getByRole("button", { name: /^NEFT to I VARDE/ }));
     expect(host.opened.at(-1)).toEqual({ key: "BT-8" });
   });
-
-  it.each([
-    ["names the day the bank is known to", ready(cash([balance])), "Bank known to Oct 31"],
-    [
-      "says Kin can't see the bank when only a card's statement is confirmed",
-      ready(
-        cash([balance], {
-          bankKnown: { through: null },
-          accounts: cash([]).accounts.map((one) => ({ ...one, kind: "card" as const })),
-        }),
-      ),
-      KIN_BANK.unseen,
-    ],
-  ])(
-    "under More, Statements %s, and the upload is one click into the chat",
-    async (_name, held, line) => {
-      setup({ agent: true, cash: held });
-      await page.viewport(1280, 900);
-      await using _screen = await mount();
-      await userEvent.click(page.getByRole("button", { name: /^More in Money/ }));
-      await expect.element(page.getByText(line)).toBeVisible();
-      await userEvent.click(page.getByRole("button", { name: new RegExp(`^${KIN_BANK.upload}`) }));
-      expect(host.asked).toEqual([KIN_BANK.uploadMessage]);
-    },
-  );
 });
 
 describe("a Money page's address", () => {

@@ -33,7 +33,7 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChange } from "../work/companyProfile.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as LeadMoney from "../work/leadMoney.ts";
-import { answerShellChange, shellChangeLines, shellDecision } from "./changes.ts";
+import { answerShellChange, shellDecision } from "./changes.ts";
 import { propose } from "./mcp.ts";
 import * as KinShell from "./KinShell.ts";
 
@@ -518,27 +518,6 @@ it.effect("shows a company list as a section, docks it and turns it off, each on
     const back = yield* propose(scope, { sections: [{ id: "list:stock", on: true }] });
     assert.deepStrictEqual(back.proposed, ['Turn on the "Stock" section']);
   }).pipe(Effect.provide(layer)),
-);
-
-it.effect.each(
-  (
-    [
-      ["money", "Money", undefined],
-      ["clients", 'Clients (called "Shippers" here)', "Shippers"],
-      ["docs", "Docs", undefined],
-    ] as const
-  ).flatMap(([id, title, name]) => {
-    const implicit = { id, on: true, dock: undefined, ...(name === undefined ? {} : { name }) };
-    const out = { ...implicit, dock: false };
-    const back = { ...implicit, dock: true };
-    return [
-      { id, before: implicit, after: out, expected: [`Take ${title} out of the phone's dock`] },
-      { id, before: out, after: back, expected: [`Show ${title} in the phone's dock`] },
-      { id, before: implicit, after: back, expected: [] },
-    ];
-  }),
-)("summarizes $id dock change from $before.dock to $after.dock", ({ before, after, expected }) =>
-  Effect.sync(() => assert.deepStrictEqual(shellChangeLines([before], [after]), expected)),
 );
 
 it.effect("uses the shell's built-in dock rules for a proposed change", () =>

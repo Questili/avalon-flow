@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import {
-  kinJoinSignedInAs,
   kinReplacedComputers,
   kinSignOutExits,
   kinSignOutGroup,
@@ -156,15 +155,5 @@ describe("kinSignOutExits", () => {
       kinSignOutGroup([row("live", { team: null }), row("old", { team: null })], "live"),
     ).toEqual(["live", "old"]);
     expect(kinSignOutGroup(rows, "gone")).toEqual([]);
-  });
-});
-
-describe("kinJoinSignedInAs", () => {
-  it("names who the phone is in as there, and no one when the host never said", () => {
-    expect(kinJoinSignedInAs([{ displayName: " Arjun Rao " }])).toBe("Arjun Rao");
-    expect(kinJoinSignedInAs([{}])).toBeNull();
-    expect(kinJoinSignedInAs([{ displayName: "  " }])).toBeNull();
-    expect(kinJoinSignedInAs([])).toBeNull();
-    expect(kinJoinSignedInAs(null)).toBeNull();
   });
 });

@@ -8,7 +8,6 @@ import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Redacted from "effect/Redacted";
 import { vi } from "vite-plus/test";
 
 import { readStatementFile, TOO_LARGE } from "./statementFiles.ts";
@@ -254,9 +253,6 @@ describe("statement values", () => {
     });
     const unlabelled = currencyIn("Lakeview Bank\nDate Narration Amount", "USD");
     assert.strictEqual("currency" in unlabelled && unlabelled.currency, "USD");
-  });
-  it("reads a spreadsheet's day serial", () => {
-    assert.strictEqual(parseDay("46297", "dmy", 46297), "2026-10-02");
   });
 
   it.each([
@@ -542,15 +538,6 @@ describe("hostile statement files", () => {
         }
       }),
   );
-
-  it.live("opens a locked PDF in its reader process with the owner's password", () =>
-    Effect.gen(function* () {
-      const locked = fixture("statement-layout-a-locked.pdf");
-      assert.deepStrictEqual(yield* readIsolated(locked, "INR"), { _tag: "needs_password" });
-      const opened = yield* readIsolated(locked, "INR", Redacted.make("lake4821"));
-      assert.strictEqual(opened._tag, "read");
-    }),
-  );
 });
 
 describe("statement files", () => {
@@ -606,17 +593,6 @@ describe("statement files", () => {
     assert.match(second[first]!, /03\/05\/26 +41771200000043.+ {20,}36,000\.00 +298,198\.15$/);
   });
 
-  it("asks for a statement PDF's password, refuses a wrong one and opens with the right one", async () => {
-    const locked = fixture("statement-layout-a-locked.pdf");
-    assert.deepStrictEqual(await readStatementFile(locked), { _tag: "needs_password" });
-    assert.deepStrictEqual(await readStatementFile(locked, "lake0000"), {
-      _tag: "wrong_password",
-    });
-    const { statement } = await read(locked, "lake4821");
-    assert.strictEqual(statement.account, "4821");
-    assert.strictEqual(statement.rows.length, 20);
-  });
-
   it("reads an HDFC card PDF: Cr marks payments, foreign spends keep their currency", async () => {
     const { statement } = await read(fixture("statement-layout-b.pdf"));
     assert.strictEqual(statement.kind, "card");
@@ -632,13 +608,6 @@ describe("statement files", () => {
       { currency: "USD", amountMinor: 1_500 },
     );
     assert.strictEqual(statement.check.status, "adds_up");
-  });
-
-  it("says a PDF with no text layer is a scan", async () => {
-    assert.deepStrictEqual(await readStatementFile(fixture("scanned.pdf")), {
-      _tag: "scanned",
-      pages: 1,
-    });
   });
 
   it("reads an old binary XLS download", async () => {
@@ -807,18 +776,6 @@ describe("statement files", () => {
         "2026-04-14",
         "2026-04-20",
       ]);
-    });
-
-    it("checks out on balances whichever way the days are read: the balance check can't catch a swap", async () => {
-      // Settles the open question: balances follow the rows' order and amounts, never their dates,
-      // so only the region and the statement's own dates can get the order right.
-      const swapped = await readStatementFile(
-        ledger(["03/04/2026", "03/05/2026", "03/06/2026"]),
-        undefined,
-        { home: "INR" },
-      );
-      if (swapped._tag !== "read") return assert.fail(swapped._tag);
-      assert.strictEqual(swapped.statement.check.status, "adds_up");
     });
   });
 

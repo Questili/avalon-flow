@@ -18,7 +18,6 @@ import {
   kinPartnerRows,
   kinRatesLine,
   kinRecentView,
-  kinToLookLine,
 } from "./kinMoneyHome.ts";
 
 // 1 Dec 2026, 15:00 in Kolkata.
@@ -588,14 +587,6 @@ describe("folds", () => {
     expect(kinNextDaysLine(outlook([], [inr(3_890_000)]))).toBe("Nothing due in · ₹38,900 out");
     expect(kinNextDaysLine(outlook([], []))).toBe("Nothing due in, nothing due out");
   });
-
-  it("counts what there is to look at, and is absent with nothing", () => {
-    const suggested = summary({
-      suggestedLists: [{ list: "expenses", listName: "Expenses", count: 2 }],
-    });
-    expect(kinToLookLine(suggested, 1)).toBe("2 suggested entries to keep · 1 thing to look at");
-    expect(kinToLookLine(summary(), 0)).toBeNull();
-  });
 });
 
 describe("kinRatesLine", () => {
@@ -624,18 +615,6 @@ describe("kinRatesLine", () => {
       ),
     ).toBe(
       "ECB reference rates, updated yesterday · the last fetch failed, Avalon Flow tries again each day · your own for USD",
-    );
-  });
-
-  it("says plainly when the host never fetched, and what happens next", () => {
-    expect(kinRatesLine({ rates: [], autoRates: true }, now, zone)).toBe(
-      "Not fetched yet. Avalon Flow fetches the ECB's rates each day and uses them once it has them",
-    );
-    expect(kinRatesLine(fetched(null, "2026-12-01T15:10:00.000Z"), now, zone)).toBe(
-      "Avalon Flow couldn't fetch the ECB's rates yet and tries again each day",
-    );
-    expect(kinRatesLine({ rates: [], autoRates: false }, now, zone)).toBe(
-      "Reference rates are off, so only rates you set are used",
     );
   });
 

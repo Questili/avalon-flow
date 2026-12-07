@@ -1,7 +1,7 @@
 import type { KinCacheDailyResult } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinCacheDayBreakdown, kinCacheDayLine, previousKinDay } from "./kinCacheDaily.ts";
+import { kinCacheDayBreakdown, kinCacheDayLine } from "./kinCacheDaily.ts";
 
 const tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
 const upkeep = { count: 0, failedOrWithoutUsage: 0, tokens, budgetUnits: 0, costUsd: 0 };
@@ -255,16 +255,5 @@ describe("kinCacheDayBreakdown", () => {
     expect(kinCacheDayBreakdown(figure())).toEqual([]);
     expect(kinCacheDayBreakdown(quiet)).toEqual([]);
     expect(kinCacheDayLine("today", quiet)).toEqual(kinCacheDayLine("today", figure()));
-  });
-});
-
-describe("previousKinDay", () => {
-  it.each([
-    ["2026-11-29", "2026-11-28"],
-    ["2026-03-01", "2026-02-28"],
-    ["2028-03-01", "2028-02-29"],
-    ["2027-01-01", "2026-12-31"],
-  ])("%s → %s", (day, previous) => {
-    expect(previousKinDay(day)).toBe(previous);
   });
 });

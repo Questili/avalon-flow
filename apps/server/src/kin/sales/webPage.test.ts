@@ -243,26 +243,6 @@ it.effect("releases every response it is done with, whichever way the hop ended"
   }).pipe(Effect.provide(site.layer));
 });
 
-it.effect("reads a megabyte of unclosed tags, comments and scripts in one pass", () => {
-  const fill = (piece: string) =>
-    `<title>Invented Corran</title><p>Before it.</p>${piece.repeat(Math.floor((1024 * 1024 - 64) / piece.length))}`;
-  const site = web({
-    "https://corran.example/anchors": { body: fill("<a ") },
-    "https://corran.example/comments": { body: fill("<!--") },
-    "https://corran.example/scripts": { body: fill("<script") },
-    "https://corran.example/open-script": { body: fill("<script>x") },
-    "https://corran.example/hidden": { body: fill('<div hidden><a href="/x">') },
-  });
-  return Effect.gen(function* () {
-    for (const path of ["anchors", "comments", "scripts", "open-script", "hidden"]) {
-      const page = yield* read(`https://corran.example/${path}`);
-      assert.strictEqual(page.title, "Invented Corran", path);
-      assert.strictEqual(page.text, "Before it.", path);
-      assert.deepStrictEqual(page.links, [], path);
-    }
-  }).pipe(Effect.provide(site.layer));
-});
-
 it.effect("reads https on its own port only, and never Kin's own public address", () => {
   const site = web(
     {

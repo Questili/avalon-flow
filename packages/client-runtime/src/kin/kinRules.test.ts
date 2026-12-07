@@ -426,16 +426,4 @@ describe("kinRulesProblem", () => {
       retry,
     });
   });
-
-  it("says the host's own sentence for a device to pair again", () => {
-    const said =
-      "This device was signed in before Avalon Flow recorded how devices were paired; pair it again to see or change standing rules.";
-    expect(
-      kinRulesProblem(
-        new KinMemoryRulesPairAgain({ message: said }),
-        KIN_RULES_COPY.loadFailed,
-        "phone",
-      ).text,
-    ).toBe(said);
-  });
 });

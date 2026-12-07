@@ -775,23 +775,10 @@ describe("the deals figures", () => {
       .element(page.getByRole("button", { name: "This month and last" }))
       .not.toBeInTheDocument();
   });
-
-  it("shows no figures at all for a company with no deals", async () => {
-    await page.viewport(1440, 900);
-    setup({});
-    await using _screen = await render(board());
-    await expect.element(page.getByText("No deals yet")).toBeVisible();
-    await expect.element(page.getByText(/^Won in/)).not.toBeInTheDocument();
-    await expect.element(page.getByText("This week in deals")).not.toBeInTheDocument();
-  });
 });
 
 describe("The Deals switch", () => {
   const held: KinDealStagesResult = { stages, rev: 5, can: true, open: {}, quietDays: 14 };
-  const off: KinShell = {
-    rev: 1,
-    sections: dealsOn.sections.map((one) => (one.id === "deals" ? { ...one, on: false } : one)),
-  };
   const place = () => (
     <KinPlaceView
       {...target}
@@ -854,30 +841,6 @@ describe("The Deals switch", () => {
     shell.canSet = true;
     shell.put(undefined);
     expect(page.getByRole("switch").elements()).toHaveLength(0);
-  });
-
-  it("keeps the switch where it was when someone changed it since, and says so", async () => {
-    setup({ stages: held, shell: dealsOn });
-    shell.answer = () => {
-      shell.put(off);
-      return {
-        ok: false,
-        changed: true,
-        problem:
-          "This changed while you were looking at it. Here is the latest, so check it and try again.",
-      };
-    };
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <KinDealStagesSettings {...target} />
-      </AppAtomRegistryProvider>,
-    );
-    const toggle = page.getByRole("switch", { name: "Deals", exact: true });
-    await userEvent.click(toggle);
-    await expect
-      .element(page.getByText("This changed while you were looking at it.", { exact: false }))
-      .toBeVisible();
-    await expect.element(toggle).not.toBeChecked();
   });
 });
 

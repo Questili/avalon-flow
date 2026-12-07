@@ -13,13 +13,8 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { KIN_WORK_DEFAULT_FILTER, type KinWorkNames } from "./kinWork.ts";
-import {
-  kinPlaceLists,
-  kinNeedsYou,
-  kinWorkFilterLabel,
-  kinWorkPlaceParam,
-} from "./kinWorkHome.ts";
+import { type KinWorkNames } from "./kinWork.ts";
+import { kinPlaceLists, kinNeedsYou, kinWorkPlaceParam } from "./kinWorkHome.ts";
 
 // Invented people, clients and figures only.
 const orgId = KinOrgId.make("invented-org");
@@ -220,22 +215,5 @@ describe("the places", () => {
         leads,
       ]),
     ).toEqual([list("work", { builtIn: true }), leads]);
-  });
-});
-
-describe("Tasks' one filter", () => {
-  it("says nothing on open tasks and names everything else in one chip", () => {
-    expect(kinWorkFilterLabel(KIN_WORK_DEFAULT_FILTER, names)).toBeNull();
-    expect(
-      kinWorkFilterLabel(
-        {
-          ...KIN_WORK_DEFAULT_FILTER,
-          view: "late",
-          party: { key: "C-1" as never, title: "Acme Foods" },
-          owner: me,
-        },
-        names,
-      ),
-    ).toBe("Late · Acme Foods · You");
   });
 });

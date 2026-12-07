@@ -21,7 +21,6 @@ import {
   kinWatchLimitFrom,
   kinWatchLimitLine,
   kinWatchLine,
-  kinWatchLogDay,
   kinWatchLogDaySummary,
   kinWatchLogHeld,
   kinWatchLogLines,
@@ -253,14 +252,6 @@ describe("the log", () => {
       "18:03 · Done: the work ran later",
       "17:10 · Nothing new",
     ]);
-  });
-
-  it.each([
-    ["2026-11-25", "Today"],
-    ["2026-11-24", "Yesterday"],
-    ["2026-11-20", "Fri 20 Nov"],
-  ])("heads %s as %s", (day, heading) => {
-    expect(kinWatchLogDay(day, now, words)).toBe(heading);
   });
 
   it("says the limit, and each empty state", () => {

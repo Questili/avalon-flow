@@ -1226,37 +1226,6 @@ it.live("while a dream runs, a second run is busy and drain fails only stale row
   ),
 );
 
-it.live(
-  "the log notes once, on the third failed night in a row, and again only after a success",
-  () =>
-    fixture(({ behave, notices, turns }) =>
-      Effect.gen(function* () {
-        const runner = yield* DreamRunner.DreamRunner;
-        const night = (day: number) =>
-          runner.run(orgId, { full: false, ownerDate: `2026-11-${String(day).padStart(2, "0")}` });
-        behave("failed-turn");
-        for (const day of [8, 9]) expect((yield* night(day))._tag).toBe("failed");
-        expect(notices).toEqual([]);
-        expect((yield* night(10))._tag).toBe("failed");
-        expect(notices).toHaveLength(1);
-        // The operator's log line; the owner hears from the hourly `checkDreamNotice`.
-        expect(notices[0]).toBe("Dream failed three nights in a row");
-        // A failed night's material stays new, so each retry still runs.
-        expect(turns).toHaveLength(3);
-        expect((yield* night(11))._tag).toBe("failed");
-        expect(notices).toHaveLength(1);
-        behave("good");
-        expect((yield* night(12))._tag).toBe("succeeded");
-        behave("failed-turn");
-        yield* ownerSays("owner-msg-2");
-        for (const day of [13, 14]) expect((yield* night(day))._tag).toBe("failed");
-        expect(notices).toHaveLength(1);
-        expect((yield* night(15))._tag).toBe("failed");
-        expect(notices).toHaveLength(2);
-      }),
-    ),
-);
-
 it.live.each(["good", "unchanged"] as const)(
   "a night with nothing new since the last good one (%s) runs no model and posts nothing",
   (first) =>

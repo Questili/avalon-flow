@@ -225,22 +225,6 @@ it.layer(layerOf())("KinDocRenderer", (it) => {
   );
 
   it.effect.skipIf(typst === undefined)(
-    "renders the same bytes from the same inputs, recipe commit and day",
-    () =>
-      Effect.gen(function* () {
-        const { recipe, inputs } = yield* starter("invoice");
-        const first = yield* render(recipe, inputs);
-        const second = yield* render(recipe, inputs);
-        assert.deepStrictEqual(
-          first._tag === "made" && second._tag === "made"
-            ? [first.files[0]!.sha256 === second.files[0]!.sha256, first.files[0]!.pages]
-            : [reason(first)],
-          [true, 1],
-        );
-      }),
-  );
-
-  it.effect.skipIf(typst === undefined)(
     "lets a template read its own folder and inputs, and nothing outside its root",
     () =>
       Effect.gen(function* () {

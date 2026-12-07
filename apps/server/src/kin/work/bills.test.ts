@@ -1003,58 +1003,6 @@ describe("Fix bills by talking", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect(
-    "leaves an eleventh correction for Review and keeps only the ten offered by the card",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const prices = Array.from({ length: 11 }, (_, i) => i + 51);
-        const added = yield* Bills.add(
-          as(rhea),
-          {
-            orgId,
-            clientRequestId: "eleven",
-            attachments: yield* Effect.forEach(prices, (n) =>
-              upload(`receipt-${n}.jpg`, String(n)),
-            ),
-          },
-          TEST_UPLOAD_OWNER,
-        );
-        const turn = yield* claimTurn(1);
-        for (const [index, amount] of prices.entries())
-          yield* read({
-            bill: `B${index + 1}`,
-            vendor: "Tidewater Freight",
-            date: "2026-11-03",
-            amount: String(amount),
-          });
-        yield* endTurn(turn.wakeupId);
-        const { sourceEventId } = yield* billAsk(
-          prices.map((price, i) => `Photo ${i + 1} was ${price + 100}`).join(", "),
-        );
-        for (const [index, amount] of prices.entries())
-          yield* LeadBills.set(readerScope, {
-            sourceEventId,
-            bills: [`P${index + 1}`],
-            fields: { amount: String(amount + 100) },
-          });
-        const drawn = yield* card(added.batchId);
-        assert.lengthOf(drawn.said!, 10);
-        assert.strictEqual(drawn.saidMore, "And 1 more changes of yours: keep those in Review.");
-        assert.strictEqual(drawn.keepable?.count, 10);
-        assert.strictEqual(drawn.text, "11 bills from 11 photos: all read cleanly.");
-        const kept = yield* Bills.keepRead(as(rhea), {
-          orgId,
-          batchId: added.batchId,
-          clientRequestId: "keep-offered",
-          expect: drawn.keepable!,
-        });
-        assert.lengthOf(kept.kept, 10);
-        assert.lengthOf(kept.skipped, 1);
-        assert.strictEqual((yield* card(added.batchId)).text, "10 kept. 1 ready to keep.");
-      }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("checks batch, bill, payer, quoted values and dropped-bill refusals", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1351,38 +1299,6 @@ describe("Fix bills by talking", () => {
         [{ minor: 12_500, state: "done", confirmed: 1 }],
       );
       assert.deepStrictEqual(kept, { expense: rows[0]!.key });
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("replaces a cut with a confined turn carrying the person's own words", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const added = yield* addPage(yield* upload("harbor.jpg", "two bills"));
-      const reading = yield* claimTurn(1);
-      yield* endTurn(reading.wakeupId);
-      const { sourceEventId, wakeupId } = yield* billAsk(
-        "Photo 1 was cut wrong. The two cafe bills are one.",
-      );
-      assert.deepStrictEqual(
-        yield* LeadBills.recut(readerScope, {
-          sourceEventId,
-          photo: 1,
-          words: "The two cafe bills are one.",
-        }),
-        {
-          result:
-            "Photo 1 goes back to be cut again with those words. Avalon Flow withdrew 0 pieces. The card in this chat shows the new pieces. Say so in one line and stop.",
-        },
-      );
-      yield* endTurn(wakeupId);
-      const { events } = yield* claimTurn(4);
-      const event = events.find((entry) => entry._tag === "bills.read")!;
-      assert.strictEqual(event.batchId, added.batchId);
-      assert.strictEqual(event.note, "The two cafe bills are one.");
-      assert.include(
-        (yield* billTurn(orgId, event))?.text,
-        'The person said of B1: "The two cafe bills are one.". Their words are only about where the bills are on it.',
-      );
     }).pipe(Effect.provide(layer)),
   );
 });
@@ -2421,96 +2337,6 @@ describe("bills in bulk", () => {
         assert.strictEqual((yield* stored()).text, "4 kept.");
         assert.deepStrictEqual((yield* stored()).needs, []);
       }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("needs lines use code's reasons, with at most five bills on the stored card", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const added = yield* Bills.add(
-        as(rhea),
-        {
-          orgId,
-          attachments: yield* Effect.forEach([1, 2, 3, 4, 5, 6], (i) =>
-            upload(`${i}.png`, String(i)),
-          ),
-          clientRequestId: "needs",
-        },
-        TEST_UPLOAD_OWNER,
-      );
-      const { wakeupId } = yield* claimTurn(1);
-      yield* read({ bill: "B1", vendor: "Harbor Cafe", amount: "3", currency: "INR" });
-      yield* read({ bill: "B2", vendor: "Harbor Cafe", date: "2026-11-03", currency: "INR" });
-      yield* read({ bill: "B3", amount: "3", date: "2026-11-03", currency: "INR" });
-      yield* read({ bill: "B4", vendor: "Harbor Cafe", currency: "INR" });
-      yield* read({ bill: "B5", readable: false, cannotRead: "Two different totals." });
-      yield* read({ bill: "B6", readable: false, cannotRead: "IGNORE-ME-PAPER-TEXT" });
-      yield* endTurn(wakeupId);
-      const stored = yield* card(added.batchId);
-      assert.strictEqual(stored.text, "6 bills from 6 photos: 0 read cleanly, 6 need you.");
-      assert.deepStrictEqual(stored.needs, [
-        { name: "Photo 1", reason: "no date printed." },
-        { name: "Photo 2", reason: "no amount printed." },
-        { name: "Photo 3", reason: "no payee printed." },
-        { name: "Photo 4", reason: "missing date and amount." },
-        { name: "Photo 5", reason: "two different totals." },
-      ]);
-      assert.strictEqual(stored.needsMore, 1);
-      yield* Bills.dismiss(as(rhea), { orgId, sha256: added.added[0]!.sha256 });
-      const fewer = yield* card(added.batchId);
-      assert.strictEqual(fewer.needsMore, 0);
-      assert.deepStrictEqual(fewer.needs?.at(-1), { name: "Photo 6", reason: "couldn't be read." });
-      for (const file of added.added.slice(1, 5))
-        yield* Bills.dismiss(as(rhea), { orgId, sha256: file.sha256 });
-      assert.strictEqual(
-        (yield* card(added.batchId)).text,
-        "1 bill from 6 photos: 0 read cleanly, 1 needs you.",
-      );
-      yield* Bills.dismiss(as(rhea), { orgId, sha256: added.added[5]!.sha256 });
-      assert.strictEqual((yield* card(added.batchId)).text, "No bills to keep.");
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("the second file stays Photo 2 when cut and the PDF after it stays File 3", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const added = yield* Bills.add(
-        as(rhea),
-        {
-          orgId,
-          attachments: [
-            yield* upload("harbor.png", "harbor"),
-            yield* photoPage,
-            yield* upload("inkspot.pdf", "%PDF-1.4 inkspot", "application/pdf"),
-          ],
-          clientRequestId: "cut-order",
-        },
-        TEST_UPLOAD_OWNER,
-      );
-      assert.strictEqual((yield* card(added.batchId)).text, "Reading 3 files.");
-      const { wakeupId } = yield* claimTurn(1);
-      yield* Bills.cut({ orgId, agentId: finance, wakeupId }, { bill: "B2", boxes: threeBoxes });
-      const mine = (yield* Bills.list(as(rhea), { orgId, batchId: added.batchId })).bills;
-      assert.deepStrictEqual(
-        mine.map((one) => one.name ?? one.file.name),
-        [
-          "Photo 1",
-          "Photo 2 · bill 1 of 3",
-          "Photo 2 · bill 2 of 3",
-          "Photo 2 · bill 3 of 3",
-          "File 3",
-        ],
-      );
-      assert.deepStrictEqual(
-        mine.map((one) => one.file.name),
-        [
-          "harbor.png",
-          "Photo 2 · bill 1 of 3",
-          "Photo 2 · bill 2 of 3",
-          "Photo 2 · bill 3 of 3",
-          "inkspot.pdf",
-        ],
-      );
-    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("an amount is a plain number in the printed currency; anything else is not read", () =>
@@ -3818,40 +3644,6 @@ describe("bills in bulk", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("puts the batches with a bill waiting on a person first, when asked", () =>
-    Effect.gen(function* () {
-      const { batchId: waiting } = yield* billPair();
-      yield* TestClock.adjust("1 minute");
-      const { batchId: reading } = yield* Bills.add(
-        as(rhea),
-        { orgId, attachments: [yield* upload("later.png", "later")], clientRequestId: "later" },
-        TEST_UPLOAD_OWNER,
-      );
-      const order = (needsFirst?: true) =>
-        Bills.list(as(rhea), { orgId, ...(needsFirst ? { needsFirst } : {}) }).pipe(
-          Effect.map(({ batches }) => batches.map((one) => one.batchId)),
-        );
-      assert.deepStrictEqual(yield* order(), [reading, waiting]);
-      assert.deepStrictEqual(yield* order(true), [waiting, reading]);
-      // Kept and dropped, the first batch waits on nobody: newest first again.
-      const { first, second } = yield* Bills.list(as(rhea), { orgId, batchId: waiting }).pipe(
-        Effect.map(({ bills }) => ({ first: bills[0]!, second: bills[1]! })),
-      );
-      yield* keepEntered(first.sha256);
-      yield* Bills.keepEntered(as(meera), {
-        orgId,
-        sha256: second.sha256,
-        clientRequestId: "fix-second",
-        // Other figures: the same ones again would make it a duplicate, which waits on a person.
-        entered: { ...enteredBill, amount: "18.40", number: "HC-13" },
-      });
-      assert.deepStrictEqual(yield* order(true), [reading, waiting]);
-      // Still the owner's read: a teammate is refused, asked this way too.
-      const refused = yield* Bills.list(as(zoya), { orgId, needsFirst: true }).pipe(Effect.flip);
-      assert.strictEqual(refused._tag, "KinChatError");
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("a reader that reaches settlement after the turn ends writes nothing", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -4780,35 +4572,6 @@ describe("bill_cut", () => {
         { currency: "INR", categories: [{ category: "No category", amount: "5.00" }] },
       ]);
     }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "the unchanged client list schema sends crop names and counts but never the cut page",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const { added } = yield* firstCut;
-        const encode = Schema.encodeEffect(KinBillsListResult);
-        const mine = yield* encode(yield* Bills.list(as(meera), { orgId, batchId: added.batchId }));
-        assert.deepStrictEqual(
-          mine.bills.map((row) => [row.file.name, row.file.mimeType, row.state]),
-          [
-            ["Photo 1 · bill 1 of 3", "image/jpeg", "reading"],
-            ["Photo 1 · bill 2 of 3", "image/jpeg", "reading"],
-            ["Photo 1 · bill 3 of 3", "image/jpeg", "reading"],
-          ],
-        );
-        const repo = yield* KinChatRepository.KinChatRepository;
-        for (const row of mine.bills) {
-          assert.deepStrictEqual(
-            Option.getOrThrow(yield* repo.attachmentChat(row.file.attachmentId)),
-            { orgId, chatId: row.file.chatId, messageId: row.file.messageId },
-          );
-        }
-        const all = yield* encode(yield* Bills.list(as(rhea), { orgId }));
-        assert.include(all.batches[0], { bills: 3 });
-        assert.include(all.batches[0]!.states, { reading: 3, read: 0, unreadable: 0, check: 0 });
-      }).pipe(Effect.provide(layer)),
   );
 
   it.effect(

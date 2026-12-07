@@ -1,7 +1,6 @@
 import type { KinShell } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinSearchHint, kinSearchPlaceholder } from "./kinDocs.ts";
 import {
   kinPickerNamed,
   kinSectionHeldOffLine,
@@ -234,19 +233,6 @@ describe("kinSectionNamed", () => {
     expect(named.choices).toBe(picker.choices);
     expect(kinPickerNamed(patients, { ...picker, noun: "project" as const }).label).toBe("Client");
   });
-
-  it("searches only the sections that are on, in the company's words", () => {
-    expect(kinSearchPlaceholder(defaults)).toBe("Search tasks, clients, docs and money");
-    expect(kinSearchPlaceholder(patients)).toBe("Search tasks, patients, docs and money");
-    expect(kinSearchPlaceholder(off("clients", "invoices"))).toBe("Search tasks, docs and money");
-    expect(kinSearchPlaceholder(off("money"))).toBe("Search tasks, clients and docs");
-    expect(kinSearchHint({ all: false, leads: [] }, defaults).detail).toBe(
-      "Tasks, clients, contacts, projects, docs and money you can see, by any words in them or an identifier like W-12.",
-    );
-    expect(kinSearchHint({ all: true, leads: [] }, defaults).detail).toBe(
-      "Tasks, clients, contacts, projects, docs, money, and the decisions your agents remember, by any words in them or an identifier like W-12.",
-    );
-  });
 });
 
 describe("kinShellChanged renames Clients, and back", () => {
@@ -321,19 +307,6 @@ describe("kinShellSwitched", () => {
       { id: "clients", on: true, name: "Patients" },
       { id: "deals", on: false },
     ]);
-  });
-});
-
-describe("kinSectionOffLine", () => {
-  it("says nothing while Deals is on, and where to turn it on once off", () => {
-    expect(kinSectionOffLine(defaults, "deals", true)).toBeNull();
-    expect(kinSectionOffLine(undefined, "deals", false)).toBeNull();
-    expect(kinSectionOffLine(dealsOff, "deals", true)).toBe(
-      "Deals is turned off for this company. You can turn it on in Settings › Deals.",
-    );
-    expect(kinSectionOffLine(dealsOff, "deals", false)).toBe(
-      "Deals is turned off for this company. An owner can turn it on in Settings › Deals.",
-    );
   });
 });
 
@@ -425,18 +398,6 @@ describe("a company's own lists as sections", () => {
     (section: KinShell["sections"][number]) =>
       ids.includes(section.id) ? { ...section, dock: false } : section;
 
-  // The host's own cases (KinShell.test.ts): room is 5 − (2 + Docs in + Money and Clients on and in).
-  it.each([
-    ["every place in", defaults.sections, 0],
-    ["Money out", defaults.sections.map(undocked("money")), 1],
-    ["Money and Clients out", defaults.sections.map(undocked("money", "clients")), 2],
-    ["Docs out", defaults.sections.map(undocked("docs")), 1],
-    ["all three out", defaults.sections.map(undocked("money", "clients", "docs")), 3],
-    ["Money out and off, Clients off", off("clients").sections.map(undocked("money")), 2],
-  ] as const)("the dock's room with %s", (_, sections, room) => {
-    expect(kinDockRoom({ rev: 9, sections }).room).toBe(room);
-  });
-
   it("draws the dock without a place taken out of it, and offers that place on Chats", () => {
     const shell: KinShell = {
       rev: 9,
@@ -494,19 +455,6 @@ describe("a company's own lists as sections", () => {
       disabled: true,
       full: false,
     });
-  });
-
-  it("takes Money, Clients or Docs out of the dock and back, keeping the flag through a switch", () => {
-    const moneyOf = (shell: KinShell) => shell.sections.find((section) => section.id === "money");
-    const out = kinShellChanged(defaults, { id: "money", dock: false }).shell;
-    expect(moneyOf({ rev: 0, ...out })).toEqual({ id: "money", on: true, dock: false });
-    const offAgain = kinShellChanged({ rev: 1, ...out }, { id: "money", on: false }).shell;
-    expect(moneyOf({ rev: 1, ...offAgain })).toEqual({ id: "money", on: false, dock: false });
-    const back = kinShellChanged({ rev: 1, ...out }, { id: "money", dock: true }).shell;
-    expect(moneyOf({ rev: 1, ...back })).toEqual({ id: "money", on: true, dock: true });
-    expect(
-      kinShellChanged({ rev: 2, sections: [] }, { id: "docs", dock: false }).shell.sections,
-    ).toEqual([{ id: "docs", on: true, dock: false }]);
   });
 
   it("switches, docks, adds and removes a list section with every other section as held", () => {

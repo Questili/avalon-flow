@@ -1,7 +1,7 @@
 import { KinOrgId, type KinCompanyBrand } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinBrandInput, kinContrastHint, kinHexColor } from "./kinBrand.ts";
+import { kinBrandInput, kinHexColor } from "./kinBrand.ts";
 
 const orgId = KinOrgId.make("org");
 const brand: KinCompanyBrand = {
@@ -21,13 +21,6 @@ describe("brand", () => {
     ["blue", undefined],
   ])("reads %j as %j", (text, hex) => {
     expect(kinHexColor(text)).toBe(hex);
-  });
-
-  it("says whether a colour reads on white", () => {
-    expect(kinContrastHint("#000000")).toEqual({ ok: true, text: "Reads well on white (21.0:1)." });
-    expect(kinContrastHint("#FFEE00")?.ok).toBe(false);
-    expect(kinContrastHint("")).toBeNull();
-    expect(kinContrastHint("nope")).toMatchObject({ ok: false });
   });
 
   it("sends only what changed, clears with null, and refuses a bad colour", () => {

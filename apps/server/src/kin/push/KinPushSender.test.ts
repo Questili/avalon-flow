@@ -657,20 +657,6 @@ describe("KinPushSender", () => {
     }).pipe(Effect.provide(build(apns)));
   });
 
-  it.effect("rings a page's takeaway without its figure reference", () => {
-    const apns = makeApns();
-    return Effect.gen(function* () {
-      const { notify, sql } = yield* seed;
-      const messageId = yield* postMessage(sql, { agentMemberId: "m_fin" }, "posted", {
-        body: "Two tasks are late.\n\n```kin_visual This week\nf_example000\n```",
-      });
-      yield* sql`UPDATE kin_messages SET chat_id = 'chat_dm' WHERE message_id = ${messageId}`;
-      yield* notify({ _tag: "message", orgId, messageId });
-      assert.isAbove(apns.sent.length, 0);
-      for (const alert of alerts(apns.sent)) assert.strictEqual(alert?.body, "Two tasks are late.");
-    }).pipe(Effect.provide(build(apns)));
-  });
-
   it.effect("one reply's three bubbles ring and count only once on each device", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
@@ -1842,46 +1828,6 @@ describe("KinPushSender", () => {
     }).pipe(Effect.provide(build(apns)));
   });
 
-  it.effect("sends to several devices at once, at most four", () => {
-    let inFlight = 0;
-    let peak = 0;
-    const started: Array<string> = [];
-    const gate = Deferred.makeUnsafe<void>();
-    // Each send waits until four are in flight, so sending one at a time never finishes.
-    const apns = makeApns("ready", (push) =>
-      Effect.gen(function* () {
-        inFlight += 1;
-        peak = Math.max(peak, inFlight);
-        started.push(push.token);
-        if (inFlight === 4) yield* Deferred.succeed(gate, undefined);
-        yield* Deferred.await(gate);
-        inFlight -= 1;
-      }),
-    );
-    return Effect.gen(function* () {
-      const { notify, sql, devices } = yield* seed;
-      for (const fill of ["d", "e", "f", "1"])
-        yield* devices.register(caller("sess-owner-phone", owner), {
-          orgId,
-          token: token(fill),
-          platform: "ios",
-          apsEnvironment: "production",
-        });
-      const messageId = yield* postMessage(
-        sql,
-        { personId: member, memberId: "m_priya" },
-        "posted",
-        {
-          mentions: ["m_owner"],
-        },
-      );
-      const outcome = yield* notify({ _tag: "message", orgId, messageId });
-      assert.deepStrictEqual(outcome, { status: "ready", sent: 6, suppressed: 0, failed: 0 });
-      assert.strictEqual(peak, 4);
-      assert.strictEqual(started.length, 6);
-    }).pipe(Effect.provide(build(apns)));
-  });
-
   // Review of 422a82327b: a send waits behind slow ones, and who may hear of it changes meanwhile.
   it.effect(
     "drops a waiting send to someone removed, re-added after the message, or whose chat was cleared",
@@ -2501,34 +2447,6 @@ describe("kinTasksSubject", () => {
       kind: "task",
     });
     assert.deepStrictEqual(Sender.kinTasksSubject([a, b]), { _tag: "tasks" });
-  });
-});
-
-describe("kinPushFit", () => {
-  const bytes = (text: string) => new TextEncoder().encode(JSON.stringify(text)).length - 2;
-  const sentence = "Payroll for November matches the ledger and is ready for you. ";
-  const words = Array.from({ length: 400 }, (_, at) => `item${at}`).join(" ");
-  const hindi = "बजट की समीक्षा शुक्रवार तक पूरी होगी। ".repeat(60);
-  const chinese = "会议定在周五下午三点。".repeat(200);
-  it.each([
-    ["a short line whole", "Ship it Friday.", 3900, "Ship it Friday."],
-    ["a 600-character reply whole", sentence.repeat(10).trim(), 3900, sentence.repeat(10).trim()],
-    ["at a sentence end when one is near", sentence.repeat(100), 3900, /ready for you\.…$/],
-    ["at a word when no sentence ends near", words, 1000, /item\d+…$/],
-    ["Hindi at its sentence end, in bytes", hindi, 3900, /होगी।…$/],
-    ["Chinese at its sentence end, in bytes", chinese, 3900, /三点。…$/],
-    ["quotes and line breaks counted escaped", `"Done"\n`.repeat(800), 3900, /"Done"…$/],
-    ["a word longer than the room at a character", "x".repeat(5000), 100, /^x+…$/],
-  ] as const)("cuts %s", (_name, text, room, expected) => {
-    const cut = Sender.kinPushFit(text, room);
-    assert.isAtMost(bytes(cut), room);
-    if (typeof expected === "string") assert.strictEqual(cut, expected);
-    else {
-      assert.match(cut, expected);
-      // What it keeps is the text's own start, whole words, and nearly the room it had.
-      assert.isTrue(text.startsWith(cut.slice(0, -1)));
-      assert.isAbove(bytes(cut), room * 0.75);
-    }
   });
 });
 

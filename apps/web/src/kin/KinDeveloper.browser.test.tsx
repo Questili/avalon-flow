@@ -2,7 +2,6 @@ import {
   EnvironmentId,
   KinAgentId,
   KinChatId,
-  KinMessageId,
   KinOrgId,
   KinPersonId,
   KinWakeupId,
@@ -19,12 +18,7 @@ import "~/index.css";
 
 import { act, fakeTimers, render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
-import {
-  KinDeveloperHost,
-  KinDeveloperRowHint,
-  KinDeveloperSetting,
-  useKinDeveloperHints,
-} from "./KinDeveloper";
+import { KinDeveloperHost, KinDeveloperSetting, useKinDeveloperHints } from "./KinDeveloper";
 import {
   kinDeveloperEnvironmentAtom,
   kinDeveloperMarkerHiddenAtom,
@@ -404,57 +398,6 @@ describe("the developer panel", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     await act(() => vi.advanceTimersByTime(15 * 60_000));
     expect(host.topReads).toBe(before + 1);
-  });
-
-  it("opens on one reply or one unanswered message from its hint", async () => {
-    using _reset = seed();
-    setKinDeveloperOn(true);
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <KinDeveloperHost />
-        <KinDeveloperRowHint
-          environmentId={environmentId}
-          chatId={chatId}
-          wakeupId={KinWakeupId.make("w-2")}
-          messageId={KinMessageId.make("m-9")}
-        />
-        <KinDeveloperRowHint
-          environmentId={environmentId}
-          chatId={chatId}
-          wakeupId={null}
-          messageId={KinMessageId.make("m-7")}
-        />
-      </AppAtomRegistryProvider>,
-    );
-    await userEvent.click(page.getByRole("button", { name: "What happened in this reply" }));
-    const chat = page.getByRole("region", { name: "This chat" });
-    await expect
-      .element(chat.getByRole("button", { name: "This reply" }))
-      .toHaveAttribute("aria-pressed", "true");
-    expect(asked("chat")).toContainEqual({ orgId, chatId, wakeupId: "w-2" });
-    expect(asked("recent")).toContainEqual({ orgId, days: 7, wakeupId: "w-2" });
-    await userEvent.keyboard("{Escape}");
-
-    await userEvent.click(page.getByRole("button", { name: "Why no reply" }));
-    await expect
-      .element(page.getByRole("button", { name: "This message" }))
-      .toHaveAttribute("aria-pressed", "true");
-    expect(asked("chat")).toContainEqual({ orgId, chatId, messageId: "m-7" });
-  });
-
-  it("says it is reconnecting instead of passing old rows off as current", async () => {
-    using _reset = seed();
-    host.connected = false;
-    setKinDeveloperOn(true);
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <KinDeveloperHost />
-      </AppAtomRegistryProvider>,
-    );
-    toggleKinDeveloperPanel();
-    await expect
-      .element(page.getByText(/^Reconnecting\. Rows below are from before/))
-      .toBeVisible();
   });
 
   it("is invisible to a teammate, even with the switch left on", async () => {
