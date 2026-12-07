@@ -13,13 +13,14 @@ export type WaitChoice = {
 export interface Entry {
   readonly seq: number;
   readonly time: string;
-  readonly command: Command | "start" | "stop";
+  readonly command: Command | "start" | "stop" | "open-notification";
   readonly args: Args;
   readonly expect: string | null;
   readonly before: Look | null;
   readonly after: Look | null;
   readonly temperament?: Temperament;
   readonly interruption?: string;
+  readonly interruptionSource?: "notification";
   readonly waitChoice?: WaitChoice;
   readonly waitAnnouncementMs?: number;
   readonly refused?: boolean;
@@ -41,6 +42,8 @@ export interface Target {
   readonly hitRect: Rect | null;
   readonly hitArea: number;
   readonly sampleStep: number;
+  readonly enabled?: boolean;
+  readonly below44?: boolean;
 }
 
 export interface Truth extends Entry {
@@ -55,6 +58,8 @@ export interface Truth extends Entry {
   readonly settledMs: number | null;
   readonly screenWaitMs: number;
   readonly settleCapped: boolean;
+  readonly sampleIntervalsMs?: readonly number[];
+  readonly hostNameAudit?: "passed";
   readonly consoleErrors: readonly string[];
   readonly failedRequests: readonly string[];
   readonly ruleHits: Readonly<Record<string, number>> | null;

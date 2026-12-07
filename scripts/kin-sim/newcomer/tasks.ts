@@ -199,8 +199,9 @@ export function summarize(
       row.waitChoice ? [{ seq: row.seq, ...row.waitChoice }] : [],
     ),
     swallowedClicks: actions.filter((row) => row.swallowedClick).length,
-    restarts: actions.filter((row) => row.command === "reload" || row.command === "open-app")
-      .length,
+    restarts: actions.filter((row) =>
+      ["reload", "open-app", "home-and-return"].includes(row.command),
+    ).length,
     best,
     actionsOverBest: best === null ? null : Math.max(0, actions.length - best),
     ratioToBest: best === null ? null : actions.length / best,

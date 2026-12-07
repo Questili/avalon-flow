@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- private Unix socket IPC and cross-invocation child ownership.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -9,12 +10,13 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import type { BootRequest } from "./daemon.ts";
 import { type SessionPaths, sessionPaths } from "./journal.ts";
-import type { Input, Look, Start } from "./protocol.ts";
+import type { Input, Look, Start, SurfaceName } from "./protocol.ts";
 
 export type Reply =
   | {
       readonly ok: true;
       readonly pid?: number;
+      readonly surface?: SurfaceName;
       readonly messages?: readonly string[];
       readonly look?: Look;
     }
@@ -25,14 +27,21 @@ export type Reply =
       readonly look?: Look;
     };
 
-export const socketRequest = (socketPath: string, input: Input | null): Promise<Reply> =>
+export const socketRequest = (
+  socketPath: string,
+  input: Input | null | { readonly notification: string },
+  bossKey?: string,
+): Promise<Reply> =>
   new Promise((resolve, reject) => {
     const body = JSON.stringify(input);
     const req = NodeHttp.request(
       {
         socketPath,
         method: "POST",
-        headers: { "Content-Length": Buffer.byteLength(body) },
+        headers: {
+          "Content-Length": Buffer.byteLength(body),
+          ...(bossKey ? { Authorization: `Bearer ${bossKey}` } : {}),
+        },
         agent: false,
         signal: AbortSignal.timeout(45_000),
       },
@@ -58,6 +67,8 @@ export const socketRequest = (socketPath: string, input: Input | null): Promise<
 
 const exclusiveFile = { flag: "wx", mode: 0o600 } as const;
 
+export const bossKeyPath = (paths: SessionPaths) => paths.truth + ".boss-key";
+
 export async function start(config: Start) {
   const paths = await sessionPaths(config.session);
   await NodeFSP.mkdir(paths.truthDir, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
@@ -72,7 +83,9 @@ export async function start(config: Start) {
     await NodeFSP.rmdir(socketDir);
     throw new Error("TMPDIR is too long for the first-time worker socket");
   }
-  // A single daemon owns one browser and outlives the CLI that started it.
+  const bossKey =
+    config.surface === "phone" ? NodeCrypto.randomBytes(32).toString("hex") : undefined;
+  // A single daemon owns one surface and outlives the CLI that started it.
   const child = NodeChildProcess.spawn(
     process.execPath,
     [NodeURL.fileURLToPath(import.meta.resolve("./daemon.ts"))],
@@ -81,17 +94,17 @@ export async function start(config: Start) {
       stdio: ["ignore", "ignore", "ignore", "ipc"],
     },
   );
-  const timeout = AbortSignal.timeout(90_000);
+  const timeout = AbortSignal.timeout(config.surface === "phone" ? 240_000 : 90_000);
   try {
     const ready = Promise.race([
       NodeEvents.EventEmitter.once(child, "message", { signal: timeout }).then(
         ([message]: unknown[]) => message as Reply,
       ),
       NodeEvents.EventEmitter.once(child, "exit", { signal: timeout }).then(() => {
-        throw new Error("First-time worker exited before opening the browser");
+        throw new Error("First-time worker exited before opening the app");
       }),
     ]);
-    child.send({ config, paths, socket } satisfies BootRequest);
+    child.send({ config, paths, socket, bossKey } satisfies BootRequest);
     const result = await ready;
     if (!result.ok) throw new Error(result.message);
     child.disconnect();
@@ -111,6 +124,14 @@ export async function ask(paths: SessionPaths, input: Input | null) {
   } catch {
     throw new Error("First-time worker is not answering for this session");
   }
+}
+
+export async function notify(paths: SessionPaths, notification: string) {
+  const key = (await NodeFSP.readFile(bossKeyPath(paths), "utf8").catch(() => "")).trim();
+  if (!key) throw new Error("Notifications require a running phone session");
+  const socket = (await NodeFSP.readFile(paths.socket, "utf8")).trim();
+  const result = await socketRequest(socket, { notification }, key);
+  if (!result.ok) throw new Error(result.message);
 }
 
 export async function signalRecordedProcess(

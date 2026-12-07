@@ -7,6 +7,7 @@ export function interruptions(rows: readonly Truth[]) {
     text: string;
     address: string | null;
     began: string;
+    source?: "notification";
     left: boolean;
     actions: number;
     resumedSeq?: number;
@@ -19,6 +20,7 @@ export function interruptions(rows: readonly Truth[]) {
         text: row.interruption,
         address: row.before?.address ?? null,
         began: row.time,
+        ...(row.interruptionSource ? { source: row.interruptionSource } : {}),
         left: false,
         actions: 0,
       });
@@ -36,8 +38,9 @@ export function interruptions(rows: readonly Truth[]) {
       }
     }
   }
-  return events.map(({ seq, text, address, actions, resumedSeq, elapsedMs }) => ({
+  return events.map(({ seq, text, address, actions, resumedSeq, elapsedMs, source }) => ({
     seq,
+    ...(source ? { source } : {}),
     text,
     address,
     actions,

@@ -34,6 +34,7 @@ type Observation = Pick<
   | "settledMs"
   | "screenWaitMs"
   | "settleCapped"
+  | "sampleIntervalsMs"
 >;
 
 const pixels = (frame: Frame) => frame.comparisonPng ?? frame.png;
@@ -51,7 +52,7 @@ async function observe(
   clock: typeof realClock,
   point: Point | null,
   target: Target | null,
-  command: Input["command"],
+  command: Entry["command"],
   announceWaits: number,
 ) {
   let frame = before;
@@ -68,10 +69,16 @@ async function observe(
     .finally(() => {
       doneAt = clock.now();
     });
-  const until = started + Math.max(10_000, announceWaits);
+  if (driver.sampleAfterDispatch) await action;
+  const until = Math.max(
+    started + Math.max(10_000, announceWaits),
+    deliberateWait ? clock.now() + (driver.captureTimeout ?? 1_000) : 0,
+  );
   const announceAt = started + announceWaits;
   let waitAnnouncementMs: number | undefined;
-  const clicking = command === "click" || command === "double-click" || command === "right-click";
+  const clicking = ["click", "tap", "double-click", "right-click"].includes(command);
+  const samples: number[] = [];
+  let lastSample: number | undefined;
   async function hasChanged(next: Frame) {
     if (before.address !== next.address) return true;
     if (clicking && target && point && isControl(target)) {
@@ -92,10 +99,14 @@ async function observe(
       break;
     }
     const timeout = Math.max(1, Math.ceil(deadline - clock.now()));
-    const next = await driver.look(timeout).catch(() => null);
+    const next = await driver
+      .look(Math.min(timeout, driver.captureTimeout ?? timeout))
+      .catch(() => null);
     if (next) {
       observed = true;
       const now = clock.now();
+      if (lastSample !== undefined) samples.push(Math.round(now - lastSample));
+      lastSample = now;
       if (firstChangeMs === null && (await hasChanged(next)))
         firstChangeMs = Math.round(now - started);
       if (equalSince === null || !pixels(frame).equals(pixels(next))) equalSince = now;
@@ -128,7 +139,7 @@ async function observe(
   await action;
   // A deliberate wait can outlast the settling window; always show the actual post-wait screen.
   if (deliberateWait || (settledMs === null && waitAnnouncementMs === undefined)) {
-    const final = await driver.look(1_000).catch(() => null);
+    const final = await driver.look(driver.captureTimeout ?? 1_000).catch(() => null);
     if (final) {
       observed = true;
       frame = final;
@@ -170,6 +181,7 @@ async function observe(
       deliberateWait ? Math.round(doneAt! - started) : 0,
     ),
     settleCapped: settledMs === null && waitAnnouncementMs === undefined,
+    ...(driver.sampleAfterDispatch ? { sampleIntervalsMs: samples } : {}),
   };
   return {
     frame: observed || waitAnnouncementMs !== undefined ? frame : undefined,
@@ -182,6 +194,11 @@ async function observe(
 }
 
 type Context = Pick<Entry, "interruption" | "waitChoice" | "refused">;
+type Notification = {
+  readonly command: "open-notification";
+  readonly link: string;
+  readonly args: [];
+};
 
 export function recorder(
   paths: SessionPaths,
@@ -208,11 +225,18 @@ export function recorder(
       paths.truthDir,
       `${NodePath.basename(paths.dir)}-${filename}`,
     );
-    const full = { ...driver.view, address: frame.address, title: frame.title };
-    await NodeFSP.writeFile(privatePicture, frame.png, { flag: "wx", mode: 0o600 });
+    const full = {
+      ...driver.view,
+      address: frame.address,
+      title: frame.title,
+      ...(driver.unit ? { unit: driver.unit } : {}),
+    };
+    await driver.auditPicture?.(frame.png);
     const { png, ...image } = rules.glance
       ? await glancePicture(frame.png, driver.view)
       : { png: frame.png };
+    if (png !== frame.png) await driver.auditPicture?.(png);
+    await NodeFSP.writeFile(privatePicture, frame.png, { flag: "wx", mode: 0o600 });
     await visible.write(picture, png);
     return {
       frame,
@@ -228,6 +252,7 @@ export function recorder(
   return async (
     input:
       | Input
+      | Notification
       | { readonly command: "start" | "stop"; readonly args: Args; readonly expect?: undefined },
     context: Context = {},
   ) => {
@@ -235,23 +260,34 @@ export function recorder(
     seq++;
     const command = input.command;
     const closer = command === "look-closer";
+    const notification = command === "open-notification" ? input : undefined;
+    if (notification && !driver.openNotification)
+      throw new Error("Notifications require a phone session");
+    const captureTimeout = driver.captureTimeout ?? 3_000;
     const point = commandPoint(input);
     if (point && !closer && !context.refused) pointer = point;
-    const acting = isAction(command) && !closer && !context.refused;
-    const baseline = acting ? await driver.look(3_000).catch(() => undefined) : undefined;
+    const acting = (notification !== undefined || isAction(command)) && !closer && !context.refused;
+    const baseline = acting ? await driver.look(captureTimeout).catch(() => undefined) : undefined;
     const before = baseline ? await save("before", baseline) : previous;
-    const target = pointer && acting ? await driver.targetAt(pointer).catch(() => null) : null;
+    const target = point && acting ? await driver.targetAt(point).catch(() => null) : null;
     let actionError: string | null = null;
     let observation: Observation = blankTruth;
     let waitAnnouncementMs: number | undefined;
     let afterFrame: Frame | undefined;
     if (acting) {
       if (baseline) {
-        const announce = command === "wait" ? 0 : rules.announceWaits;
+        const announce = command === "wait" || notification ? 0 : rules.announceWaits;
         const result = await observe(
           driver,
           baseline,
-          () => driver.act({ command, args: input.args }, point, announce || 10_000),
+          () =>
+            notification
+              ? driver.openNotification!(notification.link, 10_000)
+              : driver.act(
+                  { command: command as Input["command"], args: input.args },
+                  point,
+                  driver.sampleAfterDispatch ? 10_000 : announce || 10_000,
+                ),
           command === "wait",
           clock,
           point,
@@ -264,7 +300,7 @@ export function recorder(
         actionError = "Screen unavailable before action; no input dispatched";
       }
     } else if (!context.refused && command !== "stop") {
-      afterFrame = await driver.look(3_000).catch(() => undefined);
+      afterFrame = await driver.look(captureTimeout).catch(() => undefined);
       if (!afterFrame) actionError = "Screen unavailable";
     }
     const after = afterFrame ? await save("after", afterFrame) : previous;
@@ -274,6 +310,7 @@ export function recorder(
       if (cropped) {
         const { png, ...image } = cropped;
         const picture = NodePath.join(paths.dir, `${String(seq).padStart(5, "0")}-closer.png`);
+        await driver.auditPicture?.(png);
         await visible.write(picture, png);
         workerAfter = { ...after.worker, ...image, picture };
       } else actionError = "Could not crop the picture at those coordinates";
@@ -284,7 +321,13 @@ export function recorder(
       time,
       command,
       args: input.args,
-      expect: input.expect ?? null,
+      expect: "expect" in input ? (input.expect ?? null) : null,
+      ...(notification
+        ? {
+            interruption: "A notification opened another screen",
+            interruptionSource: "notification" as const,
+          }
+        : {}),
       before: before?.worker ?? null,
       after: workerAfter,
       ...context,
@@ -298,6 +341,7 @@ export function recorder(
       ...observation,
       pointer,
       target,
+      ...(after && driver.auditPicture ? { hostNameAudit: "passed" as const } : {}),
       actionError,
       ...(await driver.diagnostics()),
     });
