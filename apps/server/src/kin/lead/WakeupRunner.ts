@@ -952,7 +952,8 @@ const make = Effect.gen(function* () {
   const leadThreadIds = Effect.fn("WakeupRunner.leadThreadIds")(function* (orgId: KinOrgId) {
     const rows = yield* sql<{
       threadId: string;
-    }>`SELECT thread_id AS "threadId" FROM kin_agent_threads WHERE org_id = ${orgId} AND ended_at IS NULL
+    }>`SELECT thread_id AS "threadId" FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL
+      UNION SELECT thread_id FROM kin_agent_threads WHERE org_id = ${orgId} AND ended_at IS NULL
       UNION SELECT thread_id FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running'
         AND thread_id IS NOT NULL ORDER BY 1`;
     return new Set(rows.map((row) => row.threadId));
@@ -1922,10 +1923,7 @@ const make = Effect.gen(function* () {
           interrupted &&
           (yield* memory.staged(row.orgId, row.wakeupId).pipe(Effect.orElseSucceed(() => false)))
             ? yield* memory.commitWakeup(row.orgId, row.wakeupId, "completed").pipe(
-                Effect.tap(
-                  ({ commit }) =>
-                    sql`UPDATE kin_wakeups SET memory_commit = ${commit} WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId}`,
-                ),
+                Effect.tap((saved) => recordMemory(row, saved)),
                 Effect.as(true),
                 Effect.catchCause((cause) =>
                   Effect.logError("Kin couldn't land a stopped wake-up's memory", {
@@ -3592,10 +3590,7 @@ const make = Effect.gen(function* () {
                 yield* writer.value.discard(row.orgId, row.wakeupId);
               else if (receipts.length > 0 && Option.isSome(writer)) {
                 yield* writer.value.commitWakeup(row.orgId, row.wakeupId, "failed").pipe(
-                  Effect.tap(
-                    ({ commit }) =>
-                      sql`UPDATE kin_wakeups SET memory_commit = ${commit} WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId}`,
-                  ),
+                  Effect.tap((saved) => recordMemory(row, saved)),
                   Effect.catchCause((cause) =>
                     Effect.logError(
                       "Kin recovery commit failed; requeueing unfinished wake-up",

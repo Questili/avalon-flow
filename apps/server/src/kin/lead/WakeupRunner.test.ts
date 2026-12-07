@@ -1,3 +1,6 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- one source guard reads the runner file.
+import * as NodeFS from "node:fs";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as UsageService from "../../usage/UsageService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as ServerConfig from "../../config.ts";
@@ -158,7 +161,7 @@ import * as DateTime from "effect/DateTime";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
-import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
+import { provideDeterministicTestRuntime as provideRuntime } from "../../orchestration-v2/testkit/DeterministicRuntime.ts";
 import {
   harness as makeHarness,
   harnessWith as makeHarnessWith,
@@ -182,6 +185,9 @@ import {
   ProviderAdapterSteerRunError,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import { ProviderDriverKind, ProviderThreadId } from "@t3tools/contracts";
+
+const provideDeterministicTestRuntime: typeof provideRuntime = (effect, options) =>
+  provideRuntime(effect.pipe(withWorkLimitsForTest(true)), options);
 
 const sqlite = makeMigratedSqliteLayer();
 const database = KinPersistence.layer.pipe(Layer.provideMerge(sqlite));
@@ -1752,6 +1758,62 @@ describe("WakeupRunner", () => {
     ),
   );
 
+  it.effect("tells the turn's chat which memory note a stopped turn could not save", () => {
+    let staged = true;
+    return Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        yield* seed;
+        yield* seedDirectChats;
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        yield* queue.enqueue(yield* ownerSays("stopped-note", "direct"));
+        yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE org_id = ${orgId} AND chat_id = 'direct'`;
+        const fiber = yield* run();
+        yield* Deferred.await(entered);
+        yield* Fiber.interrupt(fiber);
+        assert.deepStrictEqual(
+          yield* sql`SELECT status, memory_commit FROM kin_wakeups WHERE org_id = ${orgId}`,
+          [{ status: "interrupted", memory_commit: "landed" }],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT chat_id, body FROM kin_messages WHERE message_id LIKE 'kin-memory-conflict:%'`,
+          [
+            {
+              chat_id: "direct",
+              body: "Avalon Flow couldn’t save “Delivery window” because memory changed while this turn was running.",
+            },
+          ],
+        );
+      }).pipe(
+        Effect.provide(
+          harnessWith(
+            {
+              writer: Layer.mock(Writer.MemoryWriter)({
+                appendJournal: () => Effect.void,
+                staged: () => Effect.sync(() => staged),
+                commitWakeup: () =>
+                  Effect.sync(() => {
+                    staged = false;
+                    return { commit: "landed", conflicts: ["Delivery window"] };
+                  }),
+                discard: () => Effect.void,
+              }),
+              prepare: () =>
+                Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+            },
+            chatLayers,
+          ),
+        ),
+      );
+    }).pipe(provideDeterministicTestRuntime);
+  });
+
+  it("writes a turn's memory commit only through recordMemory", () => {
+    const source = NodeFS.readFileSync(new URL("./WakeupRunner.ts", import.meta.url), "utf8");
+    assert.lengthOf(source.match(/memory_commit\s*=/g) ?? [], 1);
+  });
+
   it.effect(
     "delivers an owner's private reminder in their direct chat when it queued into a group",
     () =>
@@ -2216,7 +2278,11 @@ describe("WakeupRunner", () => {
         yield* budget.set(people, { orgId, limits: { leadUnits: null, workerUnits: null } });
         yield* Fiber.join(yield* run());
         assert.deepStrictEqual(yield* again, [{ state: "done" }]);
-      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+      }).pipe(
+        withWorkLimitsForTest(true),
+        Effect.provide(harness()),
+        provideDeterministicTestRuntime,
+      ),
   );
   it.effect("completes Pi wake-ups with disjoint snapshot counters and no turn ledger", () =>
     Effect.gen(function* () {
@@ -10628,6 +10694,8 @@ describe("WakeupRunner", () => {
       }).pipe(provideDeterministicTestRuntime),
   );
 
+  // One turn at a time keeps main's rule: the agent's last thread. With more, each direct chat's
+  // own threads count, so a cleared lead pointer no longer hides an unfinished provider turn.
   it.effect.each(["direct", "team_group"] as const)(
     "defers claims in a %s chat while an interrupted run's provider turn is unfinished",
     (kind) =>
@@ -10691,7 +10759,11 @@ describe("WakeupRunner", () => {
         });
         yield* Fiber.join(yield* run());
         assert.lengthOf(yield* sql`SELECT 1 FROM kin_wakeups`, 2);
-      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+      }).pipe(
+        Effect.provide(harness()),
+        Effect.provideService(KinEventQueue.KinTurnOverlap, kind === "direct" ? 2 : 1),
+        provideDeterministicTestRuntime,
+      ),
   );
 
   it.effect(

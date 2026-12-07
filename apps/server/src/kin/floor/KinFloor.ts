@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { SqlError } from "effect/sql/SqlError";
 import * as SqlClient from "effect/sql/SqlClient";
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { toPersistenceSqlError, type PersistenceSqlError } from "../../persistence/Errors.ts";
 import type { AgentIdentity } from "../chat/KinIdentity.ts";
 import {
@@ -310,6 +311,7 @@ const make = Effect.gen(function* () {
     chatId: KinChatId,
     earlier: number,
   ) {
+    if (!(yield* agentWorkLimits)) return;
     const now = yield* Clock.currentTimeMillis;
     const recent = yield* sql<{ message_id: string }>`SELECT message_id FROM kin_floor_notices
       WHERE org_id = ${identity.orgId} AND chat_id = ${chatId} AND agent_id = ${identity.agentId}
@@ -382,7 +384,9 @@ const make = Effect.gen(function* () {
       ORDER BY opened_at DESC, rowid DESC LIMIT 1`;
       const run = runs[0] === undefined ? undefined : yield* decodeRun(runs[0]);
       if (run === undefined) return yield* notGranted;
-      const closed = run.agent_turns === FLOOR_MAX_AGENT_TURNS || run.state === "closed";
+      const limited = yield* agentWorkLimits;
+      const closed =
+        (limited && run.agent_turns === FLOOR_MAX_AGENT_TURNS) || run.state === "closed";
       if (closed && !continuation)
         return yield* new KinChatError({ reason: "floor_closed", message: "The floor is closed." });
       // A grant lasts the wake-up run: its later posts in this floor run are the same agent turn.
@@ -432,7 +436,7 @@ const make = Effect.gen(function* () {
       yield* sql`UPDATE kin_floor_runs SET agent_turns = agent_turns + 1, last_speaker = ${identity.agentId},
       spoken = json_insert(spoken, '$[#]', ${identity.agentId}),
       mention_queue = (SELECT COALESCE(json_group_array(value), '[]') FROM json_each(mention_queue) WHERE value != ${identity.agentId} ORDER BY key),
-      state = CASE WHEN agent_turns + 1 >= ${FLOOR_MAX_AGENT_TURNS} THEN 'closed' ELSE 'open' END
+      state = CASE WHEN ${limited} AND agent_turns + 1 >= ${FLOOR_MAX_AGENT_TURNS} THEN 'closed' ELSE 'open' END
       WHERE org_id = ${identity.orgId} AND run_id = ${run.run_id}`;
       return { runId: run.run_id };
     },

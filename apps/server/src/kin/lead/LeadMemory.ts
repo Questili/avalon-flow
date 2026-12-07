@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { capText, cutText } from "../text.ts";
 import { SHARED_WRITES_PER_DAY, SHARED_BYTES_PER_DAY } from "../why/sharedMemoryCaps.ts";
@@ -1346,15 +1347,17 @@ const make = Effect.gen(function* () {
     return yield* sql.withTransaction(
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
-        const [used] = yield* sql<{ writes: number; bytes: number }>`
-          SELECT COUNT(*) AS writes, COALESCE(SUM(bytes), 0) AS bytes FROM kin_memory_shared_writes
-          WHERE org_id = ${ctx.orgId} AND person_id = ${person} AND written_at > ${now - DAY_MS}
-            AND NOT (wakeup_id = ${ctx.wakeupId} AND item_id = ${itemId})`;
-        if (
-          (used?.writes ?? 0) >= SHARED_WRITES_PER_DAY ||
-          (used?.bytes ?? 0) + bytes > SHARED_BYTES_PER_DAY
-        )
-          return yield* invalid(TEAM_CAP_REFUSAL);
+        if (yield* agentWorkLimits) {
+          const [used] = yield* sql<{ writes: number; bytes: number }>`
+            SELECT COUNT(*) AS writes, COALESCE(SUM(bytes), 0) AS bytes FROM kin_memory_shared_writes
+            WHERE org_id = ${ctx.orgId} AND person_id = ${person} AND written_at > ${now - DAY_MS}
+              AND NOT (wakeup_id = ${ctx.wakeupId} AND item_id = ${itemId})`;
+          if (
+            (used?.writes ?? 0) >= SHARED_WRITES_PER_DAY ||
+            (used?.bytes ?? 0) + bytes > SHARED_BYTES_PER_DAY
+          )
+            return yield* invalid(TEAM_CAP_REFUSAL);
+        }
         const inserted = yield* sql`INSERT INTO kin_memory_shared_writes
             (org_id, wakeup_id, item_id, person_id, bytes, written_at)
           VALUES (${ctx.orgId}, ${ctx.wakeupId}, ${itemId}, ${person}, ${bytes}, ${now})

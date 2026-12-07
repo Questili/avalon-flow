@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { type KinGitHubAgents, type KinGitHubInstant, KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -165,17 +166,19 @@ export const make = Effect.gen(function* () {
     return Option.map(yield* held(active.id), (bytes) => Redacted.make(Hex.encode(bytes)));
   });
 
-  const offer = (look: Look, now: number) =>
+  const offer = (look: Look, now: number, limited: boolean) =>
     Effect.suspend(() => {
       const entry = pending.get(look.key);
       if (entry !== undefined && (!entry.running || entry.again)) return Effect.void;
       if (entry === undefined && pending.size >= LOOKS_PENDING) return Effect.void;
-      if (Math.floor(now / HOUR_MS) !== hour) {
-        hour = Math.floor(now / HOUR_MS);
-        spent = 0;
+      if (limited) {
+        if (Math.floor(now / HOUR_MS) !== hour) {
+          hour = Math.floor(now / HOUR_MS);
+          spent = 0;
+        }
+        if (spent >= LOOKS_PER_HOUR) return Effect.void;
+        spent += 1;
       }
-      if (spent >= LOOKS_PER_HOUR) return Effect.void;
-      spent += 1;
       if (entry !== undefined) {
         entry.again = true;
         return Effect.void;
@@ -186,6 +189,7 @@ export const make = Effect.gen(function* () {
 
   const deliver = Effect.fn("KinGitHubHook.deliver")(
     function* (repo: string, numbers: ReadonlyArray<number>) {
+      const limited = yield* agentWorkLimits;
       // Full before any lookup, so a flood costs nothing more.
       if (pending.size >= LOOKS_PENDING) return;
       const active = yield* named();
@@ -209,6 +213,7 @@ export const make = Effect.gen(function* () {
               number,
             },
             now,
+            limited,
           );
       }
     },

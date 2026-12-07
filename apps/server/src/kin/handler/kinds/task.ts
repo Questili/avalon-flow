@@ -1,3 +1,4 @@
+import { agentWorkLimits } from "../../agentWorkLimits.ts";
 import { heldUntil } from "../../scheduled/runs.ts";
 import { notice } from "../../scheduled/notice.ts";
 import {
@@ -92,7 +93,11 @@ export const makeTask = Effect.gen(function* () {
     at: number,
   ) {
     yield* clearTap(orgId, itemId, at);
-    return { outcome: "skipped", reason: "the task now has a native schedule." } as const;
+    return {
+      outcome: "skipped",
+      reason: "the task now has a native schedule.",
+      countsAsFailure: true,
+    } as const;
   });
   const giveUp = Effect.fn("KinHandler.giveUpTask")(function* (
     fire: KinTriggerFired,
@@ -138,7 +143,10 @@ export const makeTask = Effect.gen(function* () {
           })
         : undefined;
     const stale =
-      !manual && now - dueAt > staleness.task.skipAfterMs && (yield* heldUntil(sql, fire)) === null;
+      !manual &&
+      (yield* agentWorkLimits) &&
+      now - dueAt > staleness.task.skipAfterMs &&
+      (yield* heldUntil(sql, fire)) === null;
     const item = yield* memory.readItemQuietly(orgId, itemId, "triggers").pipe(
       Effect.map((found) => found.head),
       Effect.catchTags({
@@ -173,7 +181,11 @@ export const makeTask = Effect.gen(function* () {
           (!manual && row.paused === 1) ||
           (manual && row.runNowAt !== dueAt)
         )
-          return { outcome: "skipped", reason: "the task is no longer armed." } as const;
+          return {
+            outcome: "skipped",
+            reason: "the task is no longer armed.",
+            countsAsFailure: true,
+          } as const;
         const card = Option.isSome(widget)
           ? yield* decodeCard(widget.value.state).pipe(Effect.option)
           : Option.none<KinScheduledTaskCard>();
@@ -191,7 +203,11 @@ export const makeTask = Effect.gen(function* () {
                   null,
                 );
         if (base === undefined)
-          return { outcome: "skipped", reason: "the task is no longer armed." } as const;
+          return {
+            outcome: "skipped",
+            reason: "the task is no longer armed.",
+            countsAsFailure: true,
+          } as const;
         const at = iso(dueAt);
         const settleCard = (lastRun: KinScheduledTaskCard["lastRun"]) =>
           Option.isSome(widget)
@@ -219,7 +235,7 @@ export const makeTask = Effect.gen(function* () {
               `Skipped "${item.title}": ${why}`,
               now,
             ).pipe(Effect.provideService(Repository.KinChatRepository, repo));
-          return { outcome: "skipped", reason: why } as const;
+          return { outcome: "skipped", reason: why, countsAsFailure: true } as const;
         });
         if (admission !== undefined || lead === undefined)
           return yield* skip(admission ?? "there is no agent to run it.");

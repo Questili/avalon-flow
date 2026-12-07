@@ -78,6 +78,7 @@ export const issueCommentText = (
   agentName: string,
   repo: string,
   people: ReadonlySet<string> | undefined,
+  limited: boolean,
 ): CommentText => {
   let body = input;
   for (;;) {
@@ -87,7 +88,7 @@ export const issueCommentText = (
   }
   body = body.trimEnd();
   if (body.trim() === "") return { refusal: COMMENT_RULE.empty };
-  if (Array.from(body).length > MAX_COMMENT) return { refusal: COMMENT_RULE.length };
+  if (limited && Array.from(body).length > MAX_COMMENT) return { refusal: COMMENT_RULE.length };
   let safe = body;
   const defused = new Set<string>();
   if (people !== undefined) {
@@ -138,7 +139,7 @@ export const issueCommentText = (
     }
   }
   const posted = signed(safe, agentName);
-  if (Array.from(posted).length > MAX_COMMENT) return { refusal: COMMENT_RULE.length };
+  if (limited && Array.from(posted).length > MAX_COMMENT) return { refusal: COMMENT_RULE.length };
   if (people !== undefined) {
     // After parsing, a backtick inside a text node is literal, not protection from a mention.
     for (const node of markdownNodes(markdown.parse(posted))) {

@@ -10,6 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  KIN_GROUP_PEOPLE_NOTE,
   kinApplyMention,
   kinGroupManaged,
   kinGroupProblem,
@@ -169,5 +170,12 @@ describe("kinGroupManaged", () => {
     expect(kinGroupProblem(refused, "rename this group")).toBe(
       "Only the owner or a co-owner can change this group.",
     );
+  });
+});
+
+describe("KIN_GROUP_PEOPLE_NOTE", () => {
+  it("reads true for a co-owner as well as the owner", () => {
+    expect(KIN_GROUP_PEOPLE_NOTE).not.toMatch(/only you/i);
+    expect(KIN_GROUP_PEOPLE_NOTE).toMatch(/the owner or a co-owner can have one start work/);
   });
 });
