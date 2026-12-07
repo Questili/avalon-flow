@@ -327,6 +327,25 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
  * what `SHARED_TOOLS` allows. The gate runs it before every call; services whose writes outlive
  * the call run it again inside them.
  */
+export const SECRET_REQUEST_REFUSAL =
+  "A private value is asked only in the owner's own chat with you, where no one else reads it. Ask them there; don't ask for it here.";
+
+/**
+ * T3's private card answers through the owner's own session, so it is asked only in a chat where
+ * the agent's owner is the one person: never in a group or a task's chat.
+ */
+const ownerAlone = Effect.fn("KinSharedTools.ownerAlone")(function* (turn: Turn) {
+  const chat = yield* turnChat(turn);
+  if (chat === undefined) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const people = yield* sql<{ personId: string; owner: number }>`SELECT m.person_id AS "personId",
+      m.person_id = a.owner_person_id AS owner
+    FROM kin_chat_members m JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = ${turn.agentId}
+    WHERE m.org_id = ${turn.orgId} AND m.chat_id = ${chat.chatId}
+      AND m.principal_kind = 'person' AND m.left_at IS NULL`;
+  return people.length === 1 && people[0]!.owner === 1;
+});
+
 export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
   function* (turn: Turn, name: string, args: unknown, confined = false) {
     if (yield* aborted(turn)) return SHARED_REFUSAL;
@@ -339,6 +358,7 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     if (review !== undefined) return review ? undefined : refusal;
     const bills = yield* billToolAllowed(turn, name, args);
     if (bills !== undefined) return bills ? undefined : refusal;
+    if (name === "request_secret" && !(yield* ownerAlone(turn))) return SECRET_REQUEST_REFUSAL;
     if ((yield* effectiveAudience(turn)) === "owner_only") return undefined;
     return (yield* sharedToolAllowed(turn, name, args)) ? undefined : refusal;
   },
