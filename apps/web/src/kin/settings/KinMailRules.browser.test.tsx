@@ -69,8 +69,10 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
   host.reread = () => registry.refresh(rules);
   const agents = A.make(() => R.success({ leads: [{ agentId: "agt_finance", name: "Finance" }] }));
   const history = A.make(() => R.success({ entries: [] }));
-  const fake = <C extends object>(real: C, extra: object) => ({ ...real, ...extra });
-  const permitted = (command: object) => fake(command, { permissionAtom: () => allowed });
+  // Spread through a type parameter, so each fake keeps the real command's type.
+  const fake = <C extends object>(real: C, extra: object): C => ({ ...real, ...extra });
+  const permitted = <C extends object>(command: C) =>
+    fake(command, { permissionAtom: () => allowed });
   const client = real.kinClient;
   return {
     ...real,

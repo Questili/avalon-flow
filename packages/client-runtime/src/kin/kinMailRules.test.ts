@@ -1409,12 +1409,12 @@ describe("kinMailRuleCardView: a lead's proposal card in chat", () => {
 
   it("names no cap on a card proposed while the host switched limits off, and the cap otherwise", () => {
     const off = view(cardWidget(cardState({ limitsOn: false })));
-    expect(off.facts).toEqual([
+    expect(off?.facts).toEqual([
       { label: "Mailbox", value: "Accounts" },
       { label: "Lead", value: "Finance" },
     ]);
     for (const on of [{}, { limitsOn: true }])
-      expect(view(cardWidget(cardState(on))).facts.at(-1)).toEqual({
+      expect(view(cardWidget(cardState(on)))?.facts.at(-1)).toEqual({
         label: "Monthly limit",
         value: "Runs at most 30 times a month",
       });
