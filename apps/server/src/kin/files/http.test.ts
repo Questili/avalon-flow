@@ -1,11 +1,17 @@
+// @effect-diagnostics nodeBuiltinImport:off -- append to a fixture's tracked restore copy.
+import * as NodeFS from "node:fs";
+import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe } from "@effect/vitest";
 import { AuthKinChatScope, AuthKinTasksScope, AuthSessionId, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { HttpServerResponse } from "effect/http";
 
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { filesTest, itemOf, meera, orgId, owner, rhea, setup } from "./files.testkit.ts";
-import { fileForRequester, fileHeaders, TOO_LARGE, tooLarge } from "./http.ts";
+import { downloadFile, fileForRequester, fileHeaders, TOO_LARGE, tooLarge } from "./http.ts";
 
 const test = filesTest();
 
@@ -62,6 +68,48 @@ describe("Files bytes", () => {
       assert.strictEqual(headers["cache-control"], "private, no-store");
     }));
 
+  test("serves the authorized restore copy as bounded passive bytes, even for HTML and SVG", () =>
+    Effect.gen(function* () {
+      const { files, roleOf, upload } = yield* setup;
+      const company = yield* roleOf("company");
+      for (const [name, body] of [
+        ["Example.html", "<p>Invented example</p>"],
+        ["Sample.svg", '<svg xmlns="http://www.w3.org/2000/svg"><title>Sample</title></svg>'],
+      ] as const) {
+        const item = yield* upload(owner, company, name, body);
+        const file = yield* fileForRequester(
+          files,
+          session([AuthKinChatScope]),
+          as(meera),
+          orgId,
+          item.id,
+        );
+        if (file?._tag !== "bytes")
+          return yield* Effect.die("The test reader must be able to open the file.");
+        const receive = downloadFile(file).pipe(
+          Effect.map(HttpServerResponse.toWeb),
+          Effect.provide(Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer)),
+        );
+        const response = yield* receive;
+        assert.strictEqual(response.headers.get("content-type"), "application/octet-stream");
+        assert.strictEqual(response.headers.get("x-content-type-options"), "nosniff");
+        assert.strictEqual(
+          response.headers.get("content-security-policy"),
+          "sandbox; default-src 'none'",
+        );
+        assert.strictEqual(
+          response.headers.get("content-disposition")?.split(";")[0],
+          "attachment",
+        );
+        assert.strictEqual(response.headers.get("content-length"), String(body.length));
+        assert.strictEqual(yield* Effect.promise(() => response.text()), body);
+
+        yield* Effect.promise(() => NodeFS.promises.appendFile(file.path, "\nextra"));
+        const changed = yield* receive;
+        assert.strictEqual(changed.status, 404);
+        assert.strictEqual(yield* Effect.promise(() => changed.text()), "");
+      }
+    }));
   test("R4. a file too large to keep a copy of tells its reader so in plain text, never its bytes", () =>
     Effect.sync(() => {
       const response = tooLarge();
