@@ -577,6 +577,8 @@ it("checks worker calls, flags shell operators and forbidden reads, and never fo
           content: [
             call("Bash", { command }),
             call("Read", { file_path: picture }),
+            call("Bash", { command: `hands box --session '${paths.dir}'` }),
+            call("Bash", { command: `hands shell --session '${paths.dir}'` }),
             call("Bash", { command: command + " && cat /private" }),
             call("Bash", { command: command.replace("'open; safe inside quotes'", '"$(uname)"') }),
             call("Read", { file_path: link }),
@@ -592,8 +594,10 @@ it("checks worker calls, flags shell operators and forbidden reads, and never fo
       .join("\n"),
   );
   const audited = await auditWorker(paths, transcript);
-  expect(audited.checked).toBe(9);
+  expect(audited.checked).toBe(11);
+  expect(audited.findings[0]?.input).toEqual({ command: `hands shell --session '${paths.dir}'` });
   expect(audited.findings.map((item) => [item.line, item.tool])).toEqual([
+    [2, "Bash"],
     [2, "Bash"],
     [2, "Bash"],
     [2, "Read"],

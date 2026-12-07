@@ -57,6 +57,15 @@ it("builds a least-privilege Linux bwrap command by absolute path and refuses wi
       ["-v"],
     ),
   ).toThrow(/refusing to fall back/);
+  // bwrap cannot narrow the network to one port, so an app port must not share the host network.
+  expect(() =>
+    buildLinuxSandboxCommand(
+      { sessionDir: "/tmp/run-1/worker", socketPath: "/tmp/bh-1/hands", allowedAppPort: 8080 },
+      "/usr/bin/node",
+      ["-v"],
+      "/usr/bin/bwrap",
+    ),
+  ).toThrow(/refusing to share the host network/);
 });
 
 // Runs on Linux hosts with bwrap; skipped on macOS (macOS uses sandbox-exec tests below).
@@ -80,32 +89,59 @@ it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
       NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
       "../../../package.json",
     );
+    const localServer = NodeNet.createServer((socket) => socket.end("host-only"));
+    localServer.listen(0, "127.0.0.1");
+    await NodeEvents.EventEmitter.once(localServer, "listening");
+    const localPort = (localServer.address() as NodeNet.AddressInfo).port;
     const probe = `
       const fs = require("node:fs");
+      const net = require("node:net");
       const tryRead = (p) => { try { return { ok: true, n: fs.readFileSync(p).length }; } catch (e) { return { ok: false, code: e.code }; } };
       const tryWrite = (p) => { try { fs.writeFileSync(p, "x"); return { ok: true }; } catch (e) { return { ok: false, code: e.code }; } };
-      process.stdout.write(JSON.stringify({
+      const tryConnect = (opts) => new Promise((resolve) => {
+        const s = net.connect(opts);
+        s.setTimeout(1500, () => { s.destroy(); resolve({ ok: false, code: "TIMEOUT" }); });
+        s.on("connect", () => { s.destroy(); resolve({ ok: true }); });
+        s.on("error", (e) => resolve({ ok: false, code: e.code }));
+      });
+      (async () => process.stdout.write(JSON.stringify({
         sessionRead: tryRead(${JSON.stringify(await NodeFSP.realpath(sessionFile))}),
         repoRead: tryRead(${JSON.stringify(repoFile)}),
         truthRead: tryRead(${JSON.stringify(await NodeFSP.realpath(truthFile))}),
         writeSession: tryWrite(${JSON.stringify(NodePath.join(await NodeFSP.realpath(paths.dir), "x"))}),
-      }));
+        env: Object.keys(process.env).sort(),
+        pids: fs.readdirSync("/proc").filter((p) => /^[0-9]+$/.test(p)),
+        localNet: await tryConnect({ host: "127.0.0.1", port: ${localPort} }),
+        externalNet: await tryConnect({ host: "1.1.1.1", port: 80 }),
+      })))();
     `;
-    const result = await runInWorkerBox(
-      {
-        sessionDir: await NodeFSP.realpath(paths.dir),
-        socketPath: await NodeFSP.realpath(socketPath),
-      },
-      NodeFS.realpathSync(process.execPath),
-      ["-e", probe],
-      { timeoutMs: 10_000 },
-    );
-    expect(result.code).toBe(0);
-    const parsed = JSON.parse(result.stdout) as Record<string, { ok: boolean }>;
-    expect(parsed.sessionRead?.ok).toBe(true);
-    expect(parsed.repoRead?.ok).toBe(false);
-    expect(parsed.truthRead?.ok).toBe(false);
-    expect(parsed.writeSession?.ok).toBe(false);
+    try {
+      const result = await runInWorkerBox(
+        {
+          sessionDir: await NodeFSP.realpath(paths.dir),
+          socketPath: await NodeFSP.realpath(socketPath),
+        },
+        NodeFS.realpathSync(process.execPath),
+        ["-e", probe],
+        { timeoutMs: 10_000 },
+      );
+      expect(result.code).toBe(0);
+      const parsed = JSON.parse(result.stdout) as Record<string, { ok: boolean }> & {
+        env: string[];
+        pids: string[];
+      };
+      expect(parsed.sessionRead?.ok).toBe(true);
+      expect(parsed.repoRead?.ok).toBe(false);
+      expect(parsed.truthRead?.ok).toBe(false);
+      expect(parsed.writeSession?.ok).toBe(false);
+      expect(parsed.env.filter((key) => key !== "PWD")).toEqual(["HOME", "NEWCOMER_BOX", "TMPDIR"]);
+      expect(parsed.pids).not.toContain(String(process.pid));
+      expect(parsed.pids.length).toBeLessThanOrEqual(2);
+      expect(parsed.localNet?.ok).toBe(false);
+      expect(parsed.externalNet?.ok).toBe(false);
+    } finally {
+      localServer.close();
+    }
   },
 );
 
@@ -265,7 +301,7 @@ it.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
   },
 );
 
-it.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
+it.skipIf(!["darwin", "linux"].includes(HostProcess.Platform.defaultValue()))(
   "runs the allow-listed hands shell inside the OS sandbox and rejects disallowed commands",
   async () => {
     const parent = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "newcomer-shell-box-"));

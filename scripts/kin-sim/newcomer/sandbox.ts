@@ -102,6 +102,10 @@ export function buildLinuxSandboxCommand(
       "Linux worker sandbox requires bubblewrap (bwrap) by absolute path; refusing to fall back to unisolated unshare.",
     );
   }
+  if (config.allowedAppPort !== undefined)
+    throw new Error(
+      "Linux worker sandbox cannot limit the network to one port; refusing to share the host network.",
+    );
   const resolvedBwrap = assertSafePath("bwrap", bwrapPath);
   const sessionDir = assertSafePath("sessionDir", config.sessionDir);
   const socketPath = assertSafePath("socketPath", config.socketPath);
@@ -114,7 +118,7 @@ export function buildLinuxSandboxCommand(
     "--unshare-ipc",
     "--unshare-uts",
     "--unshare-cgroup",
-    ...(config.allowedAppPort === undefined ? ["--unshare-net"] : []),
+    "--unshare-net",
     "--die-with-parent",
     "--new-session",
     "--clearenv",

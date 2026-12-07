@@ -42,7 +42,8 @@ function handsAllowed(dir: string, command: string) {
   if (launcher !== "hands") return false;
   const sessionAt = args.indexOf("--session");
   if (sessionAt < 0 || args.splice(sessionAt, 2)[1] !== dir) return false;
-  if (args.length === 1 && args[0] === "shell") return true;
+  // Only the boxed prompt is a worker tool; `hands shell` runs the same prompt unboxed.
+  if (args.length === 1 && args[0] === "box") return true;
   workerInput(args);
   return true;
 }
