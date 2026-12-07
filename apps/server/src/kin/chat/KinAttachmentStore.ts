@@ -17,6 +17,7 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import { pageImageId } from "../lead/turn/content.ts";
 import { PDF_PAGE_IMAGES } from "../lead/turn/pdfPageImages.ts";
 import { billPhotoPreviewPath } from "../work/billPhotoForModel.ts";
+import { attachmentTilePath } from "./attachmentTile.ts";
 import { isKinAttachmentId, KIN_ATTACHMENT_ID_PREFIX } from "./attachmentIds.ts";
 
 // Kin's files sit beside threads' in the attachments directory, under their own id prefix.
@@ -165,6 +166,7 @@ export const layer = Layer.effect(
               .filter((path) => path !== null);
             return [
               ...originals,
+              ...originals.map(attachmentTilePath),
               ...(["bill", "chat"] as const).flatMap(
                 (kind) => billPhotoPreviewPath(attachmentsDir, attachmentId, kind) ?? [],
               ),

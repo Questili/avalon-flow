@@ -1,4 +1,8 @@
-import type { AuthSessionId } from "@t3tools/contracts";
+import {
+  KIN_ATTACHMENT_TILE_EDGE,
+  KIN_ATTACHMENT_TILE_QUERY,
+  type AuthSessionId,
+} from "@t3tools/contracts";
 import {
   KIN_VISUAL_LIBRARIES,
   KIN_VISUAL_LIBRARY_ROUTE,
@@ -11,26 +15,35 @@ import {
 } from "@t3tools/shared/kinVisual";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import type { PlatformError } from "effect/PlatformError";
+import { type HttpPlatform, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as AssetAccess from "../../assets/AssetAccess.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
+import type { statMediaFile } from "../../assets/MediaFile.ts";
 import { parseAttachmentFileExtension } from "../../attachmentStore.ts";
 import { base64UrlEncode } from "../../auth/utils.ts";
 import { requestUrl } from "../../requestUrl.ts";
 import { kinVisualLibraryPath } from "../visualLibraries.ts";
 import * as AttachmentAccess from "./attachmentAccess.ts";
+import { attachmentTile } from "./attachmentTile.ts";
 import { isKinAttachmentId } from "./attachmentIds.ts";
 import { KIN_MAIL_FILE_OWNER } from "./KinAttachmentStore.ts";
 
 type VisualSource = AttachmentAccess.KinVisualSources & { readonly reader: AuthSessionId };
+type MediaFileStatError = Effect.Error<ReturnType<typeof statMediaFile>>;
 type AttachmentClaim = Extract<AssetAccess.AssetClaims, { kind: "attachment" }>;
 
 export type AttachmentPolicyResponse = (
   url: URL,
   request: HttpServerRequest.HttpServerRequest,
-) => ReturnType<typeof kinVisualResponse>;
+) => Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  PlatformError | MediaFileStatError,
+  FileSystem.FileSystem | HttpPlatform.HttpPlatform | AssetSigner.AssetSigner
+>;
 
 export const issueReader = (attachmentId: string, reader: AuthSessionId | undefined) =>
   isKinAttachmentId(attachmentId) ? (reader ?? false) : undefined;
@@ -50,12 +63,52 @@ export const present = Effect.fnUntraced(function* (
   if (reader === undefined) return undefined;
   if (claim.attachmentId.toLowerCase().startsWith(`${KIN_MAIL_FILE_OWNER}-`))
     return { noStore: true, download: true };
+  if (
+    !claim.download &&
+    parseAttachmentFileExtension(claim.attachmentId) === null &&
+    /\.(?:jpe?g|png)$/i.test(path)
+  ) {
+    const policyResponse: AttachmentPolicyResponse = (url, request) =>
+      imageResponse(path, claim, url, request);
+    return { noStore: true, policyResponse };
+  }
   // Every inline chat HTML file is sealed, even when the URL asks for an MCP render.
   if (claim.download || !/\.html?$/i.test(path)) return { noStore: true };
   const sources = { ...(yield* AttachmentAccess.kinVisualSources(claim.attachmentId)), reader };
   const policyResponse: AttachmentPolicyResponse = (url, request) =>
     kinVisualResponse(path, sources, url, request);
   return { noStore: true, policyResponse };
+});
+
+const imageResponse = Effect.fn("KinAttachment.imageResponse")(function* (
+  path: string,
+  claim: AttachmentClaim,
+  url: URL,
+  request: HttpServerRequest.HttpServerRequest,
+): Effect.fn.Return<
+  HttpServerResponse.HttpServerResponse,
+  PlatformError | MediaFileStatError,
+  FileSystem.FileSystem | HttpPlatform.HttpPlatform
+> {
+  const tile =
+    url.searchParams.get(KIN_ATTACHMENT_TILE_QUERY) === String(KIN_ATTACHMENT_TILE_EDGE)
+      ? yield* attachmentTile(path)
+      : null;
+  // The HTTP entry point imports this policy to resolve signed assets.
+  const { assetFileResponse } = yield* Effect.promise(() => import("../../http.ts"));
+  return yield* assetFileResponse(
+    tile === null
+      ? {
+          path,
+          noStore: true,
+          ...(claim.fileName === undefined ? {} : { fileName: claim.fileName }),
+          ...(claim.mimeType === undefined ? {} : { mimeType: claim.mimeType }),
+        }
+      : { path: tile, noStore: true, mimeType: "image/webp" },
+    request.headers.range,
+    request.headers["if-range"],
+    request.method === "HEAD" ? "HEAD" : "GET",
+  );
 });
 
 const readKinVisualPage = Effect.fn("AssetAccess.readKinVisualPage")(function* (

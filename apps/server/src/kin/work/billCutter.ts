@@ -50,7 +50,8 @@ export const cutBillPage = Effect.fn("KinBills.cutBillPage")(function* (
     stdin: bytes,
     timeoutMs,
     deadlineWinsUntilClose: true,
-    maxStdout: BILL_CUTTER_OUTPUT_BYTES,
+    maxStdout:
+      page.kind === "photo" && page.preview === "tile" ? 128 * 1024 : BILL_CUTTER_OUTPUT_BYTES,
     maxStderr: 0,
   });
   if (run._tag === "timedOut") return failed("time", run.signal);

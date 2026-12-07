@@ -1,7 +1,11 @@
 import type { KinAttachment } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
-import { createKinLocalPreviews, kinLocalImageUrls } from "./kinAttachments.ts";
+import {
+  createKinLocalPreviews,
+  kinAttachmentTileUrl,
+  kinLocalImageUrls,
+} from "./kinAttachments.ts";
 
 const attachment = (type: "image" | "file", id: string): KinAttachment => ({
   type,
@@ -44,4 +48,9 @@ it("frees each copy once, when its message no longer needs it", () => {
   unsubscribe();
   previews.remember("other", ["blob:c"]);
   expect(changed).toHaveBeenCalledTimes(3);
+});
+
+it("adds a tile request without replacing the signed path or its query", () => {
+  const signed = "https://host.example/api/assets/payload.signature/My%20photo.png?connection=test";
+  expect(kinAttachmentTileUrl(signed)).toBe(signed + "&kinTile=256");
 });
