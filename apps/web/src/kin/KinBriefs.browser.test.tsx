@@ -108,7 +108,7 @@ describe("Settings → Briefs", () => {
   it("the owner's morning brief keeps coming: it has no switch", async () => {
     setup([{ kind: "morning", at: "09:30", days: [0, 1, 2, 3, 4, 5, 6], around: true, on: true }]);
     await using _screen = await render(setting());
-    await expect.element(page.getByText("Morning brief")).toBeVisible();
+    await expect.element(page.getByText("Morning check-in")).toBeVisible();
     await expect.element(page.getByText("Around 9:30 AM · Every day")).toBeVisible();
     expect(page.getByRole("switch").elements()).toHaveLength(0);
   });
