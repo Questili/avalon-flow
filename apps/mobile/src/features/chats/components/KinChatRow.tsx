@@ -10,7 +10,8 @@ import { cn } from "../../../lib/cn";
 import { KIN_RETIRED_LABEL } from "@t3tools/client-runtime/kin/kinAgentRetire";
 import { KIN_CHATS_PIN, type KinChatListRow } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { useGT } from "gt-react-native";
-import { KinAvatar } from "./KinAvatar";
+import { KIN_AVATAR_SIZE, KinAvatar } from "./KinAvatar";
+import { KinTaskChatMark } from "./KinWorkStateSymbol";
 import { kinTaskDiscussWords } from "./kinTaskDiscussWords";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
 
@@ -47,7 +48,11 @@ export function KinChatRow(props: {
       : `${kinTaskDiscussWords(gt).taskChat}, ${props.accessibilityLabel}`;
   const content = (
     <>
-      <KinAvatar avatar={view.avatar} />
+      {task === null ? (
+        <KinAvatar avatar={view.avatar} />
+      ) : (
+        <KinTaskChatMark state={task.state} late={task.late} size={KIN_AVATAR_SIZE.regular} />
+      )}
       <View className="min-w-0 flex-1 gap-0.5">
         <View className="flex-row items-baseline gap-2">
           {view.title === null ? (
@@ -83,14 +88,6 @@ export function KinChatRow(props: {
           )}
         </View>
         <View className="flex-row items-center gap-2">
-          {task === null ? null : (
-            <SymbolView
-              name={task.state === "done" ? "checkmark.circle.fill" : "checkmark.circle"}
-              size={13}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
-          )}
           {row.retired ? (
             // A retired agent's chat is kept to read; its last line would look like a live one.
             <Text

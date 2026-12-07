@@ -1,6 +1,15 @@
 import { kinChatTaskView } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import type { KinPinZones } from "@t3tools/client-runtime/kin/kinPins";
-import type { KinChatTaskRef } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  KinOrgId,
+  type EnvironmentId,
+  type KinChatId,
+  type KinChatTaskRef,
+  type KinPersonId,
+} from "@t3tools/contracts";
+import { StackActions, useNavigation } from "@react-navigation/native";
+import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
@@ -8,6 +17,9 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { cn } from "../../../lib/cn";
+import { kinClient } from "../state/kinClient";
+import { kinChatStreamTask } from "../state/kinChatTaskApart";
+import { useKinPinZones } from "../state/useKinPins";
 import { kinTaskDiscussWords } from "./kinTaskDiscussWords";
 
 // As the pinned strip: from here the strip keeps to one line, so it never crowds the messages.
@@ -74,5 +86,46 @@ export function KinChatTaskPin(props: {
         type="monochrome"
       />
     </Pressable>
+  );
+}
+
+/**
+ * The pinned task, reading the chat's stream itself (the inbox's copy until the stream says): its
+ * changes redraw this strip alone, never the messages under it.
+ */
+export function KinChatTaskPinLive(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: string;
+  readonly chatId: KinChatId;
+  readonly personId: KinPersonId | null;
+}) {
+  const { environmentId, chatId } = props;
+  const navigation = useNavigation();
+  const streamed = useAtomValue(kinClient.chat({ environmentId, input: { chatId } }));
+  const inbox = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
+  const listed = AsyncResult.isSuccess(inbox)
+    ? inbox.value.value.chats.find((chat) => chat.chatId === chatId)?.task
+    : undefined;
+  const task = kinChatStreamTask(streamed) ?? listed ?? null;
+  const zones = useKinPinZones(
+    { environmentId, orgId: KinOrgId.make(props.orgId) },
+    props.personId,
+    task !== null,
+  );
+  if (task === null) return null;
+  return (
+    <KinChatTaskPin
+      task={task}
+      zones={zones}
+      onOpen={() =>
+        navigation.dispatch(
+          StackActions.push("KinWorkItem", {
+            environmentId: String(environmentId),
+            orgId: props.orgId,
+            task: task.key,
+          }),
+        )
+      }
+    />
   );
 }

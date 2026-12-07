@@ -13,11 +13,34 @@ const STATE: Record<KinRecordState, { readonly name: AppSymbolName; readonly tin
 };
 
 /** Where a task stands, at a glance. The words beside it say the same, so it is decoration. */
-export function KinWorkStateSymbol(props: { readonly state: KinRecordState }) {
-  const { name, tint } = STATE[props.state];
+export function KinWorkStateSymbol(props: {
+  readonly state: KinRecordState;
+  readonly size?: number;
+  /** A late task's mark turns red, as its due date does. */
+  readonly late?: boolean;
+}) {
+  const { name } = STATE[props.state];
+  const tint = props.late === true ? "accent-danger-foreground" : STATE[props.state].tint;
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <SymbolView name={name} size={20} tintColorClassName={tint} type="monochrome" />
+      <SymbolView name={name} size={props.size ?? 20} tintColorClassName={tint} type="monochrome" />
+    </View>
+  );
+}
+
+/** A task chat's face where other chats show who they are with: its task's state, in the avatar's box. */
+export function KinTaskChatMark(props: {
+  readonly state: KinRecordState;
+  readonly late?: boolean;
+  readonly size: number;
+}) {
+  return (
+    <View className="items-center justify-center" style={{ width: props.size, height: props.size }}>
+      <KinWorkStateSymbol
+        state={props.state}
+        size={Math.round(props.size * 0.7)}
+        {...(props.late === undefined ? {} : { late: props.late })}
+      />
     </View>
   );
 }
