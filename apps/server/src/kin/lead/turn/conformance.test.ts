@@ -28,7 +28,7 @@ import { kinSecretVariables } from "../../claudeConfinement.testkit.ts";
 import { KinServer, type Services as KinServices } from "../../KinServer.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
-import { fullSessionRefusal, recordRefusal } from "../AgentSession.ts";
+import { delegatedFromLead, fullSessionRefusal, recordRefusal } from "../AgentSession.ts";
 import { SESSION_REFUSAL } from "../Audience.ts";
 import { approvedWakeup, ownerOnlyWakeup } from "../Audience.testkit.ts";
 import { APPLICATION_NOTES, instructionVersion, renderInstructions } from "../instructions.ts";
@@ -66,6 +66,7 @@ const kin = (
   webRead?: (thread: ThreadId, host: string | undefined) => Effect.Effect<string | undefined>,
   record?: KinAgentSessionPolicy["Service"]["recordRefusal"],
   catalog?: string,
+  delegated?: KinAgentSessionPolicy["Service"]["delegated"],
 ) =>
   Layer.succeed(KinServer, {
     taskCardUpdater: Layer.empty,
@@ -78,9 +79,9 @@ const kin = (
           refusal: (thread) => policy?.(thread) ?? Effect.sync(() => refusal(thread)),
           webSearch: webRead ?? ((thread) => Effect.sync(() => refusal(thread))),
           delegated: (thread) =>
-            Effect.sync(() => {
+            Effect.suspend(() => {
               onPlan?.();
-              return thread === "task-from-lead";
+              return delegated?.(thread) ?? Effect.succeed(thread === "task-from-lead");
             }),
           toolDirectories: [PINNED],
           agentName: () => Effect.succeed(AGENT),
@@ -104,6 +105,7 @@ const open = <Session extends Observed>(
     readonly webRead?: Parameters<typeof kin>[3];
     readonly record?: Parameters<typeof kin>[4];
     readonly catalog?: string;
+    readonly delegated?: Parameters<typeof kin>[6];
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -125,6 +127,7 @@ const open = <Session extends Observed>(
           options.webRead,
           options.record,
           options.catalog,
+          options.delegated,
         ),
         ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: options.enabled ?? true })),
       ),
@@ -679,6 +682,47 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
           refused: SESSION_REFUSAL.outside,
         });
       }).pipe(Effect.provide(layer(`kin-conformance-delegated-${driver}-`))),
+  );
+
+  it.effect(
+    "an agent thread Kin ended, opened again anywhere: Kin's own checks keep it company work, a shell step and a read refused",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const orgId = KinOrgId.make("org-rotated");
+        const agentId = KinAgentId.make("tech");
+        yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "wake-rotated" });
+        yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, ended_at)
+          VALUES (${orgId}, 'kin:tech:rotated', ${agentId}, '', '2026-12-08T09:00:00.000Z')`;
+        const checked =
+          <A>(check: (thread: ThreadId) => Effect.Effect<A, never, SqlClient.SqlClient>) =>
+          (thread: ThreadId) =>
+            check(thread).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        for (const cwd of [() => "/work/project", undefined]) {
+          const old = yield* open(fake, "kin:tech:rotated", {
+            ...(cwd === undefined ? {} : { cwd }),
+            policy: checked(fullSessionRefusal),
+            delegated: checked(delegatedFromLead),
+          });
+          assert.isTrue(old.changed);
+          assert.deepStrictEqual(yield* asked(old.askShell), { refused: SESSION_REFUSAL.none });
+          assert.deepStrictEqual(yield* asked(old.askRead), { refused: SESSION_REFUSAL.none });
+        }
+        // A person's own thread in the same folder stays as T3 made it.
+        const own = yield* open(fake, "rhea-coding-thread", {
+          cwd: () => "/work/project",
+          policy: checked(fullSessionRefusal),
+          delegated: checked(delegatedFromLead),
+        });
+        assert.isFalse(own.changed);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layer(`kin-conformance-ended-${driver}-`),
+            KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+          ),
+        ),
+      ),
   );
 
   it.effect(

@@ -37,6 +37,7 @@ export const KIN_BLOCK_RULE_IDS = [
   "tool.triage",
   "tool.no_turn",
   "tool.worker",
+  "tool.thread_reach",
   "cap.daily_task",
   "role",
   "hold.quiet",

@@ -94,10 +94,19 @@ export const toolAttempt = (name: string) =>
 
 type Turn = { orgId: KinOrgId; agentId: KinAgentId; wakeupId: string };
 
+/** An agent's thread Kin stopped using; its row stays, so it never reads as a person's own. */
+const endedAgentThread = Effect.fnUntraced(function* (threadId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM kin_agent_threads
+    WHERE thread_id = ${threadId} AND ended_at IS NOT NULL LIMIT 1`;
+  return rows.length > 0;
+});
+
 /**
  * Where a thread's task links lead, and the Kin turn its built-in tools follow: its own running
  * wake-up (`lead`), a plain T3 tree (`ordinary`), a task under a lead's thread at any depth (`kin`,
- * the wake-up of the run that asked for its first link), or links that never reach a root.
+ * the wake-up of the run that asked for its first link), a tree under an agent thread Kin ended
+ * (`former`, confined with no turn), or links that never reach a root.
  */
 const governingTurn = Effect.fnUntraced(function* (threadId: ThreadId) {
   const sql = yield* SqlClient.SqlClient;
@@ -115,7 +124,9 @@ const governingTurn = Effect.fnUntraced(function* (threadId: ThreadId) {
       FROM orchestration_v2_projection_subagents s
       WHERE s.child_thread_id = ${current} AND s.origin = 'app_owned' ORDER BY s.subagent_id LIMIT 1`;
     if (link === undefined)
-      return { lineage: "ordinary", delegated: false, turn: undefined } as const;
+      return (yield* endedAgentThread(current))
+        ? ({ lineage: "former", delegated: true, turn: undefined } as const)
+        : ({ lineage: "ordinary", delegated: false, turn: undefined } as const);
     if (link.lead === 1) {
       const [turn] =
         link.runId === null
@@ -219,7 +230,7 @@ export const delegatedTurn = Effect.fn("KinAgentSession.delegatedTurn")(
   ),
 );
 
-/** Whether a thread is a task delegated, at any depth, from a Kin lead's thread. */
+/** Whether a thread is a task delegated, at any depth, from a Kin lead's thread, or an agent thread Kin ended. */
 export const delegatedFromLead = Effect.fn("KinAgentSession.delegatedFromLead")(function* (
   threadId: ThreadId,
 ) {

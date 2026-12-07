@@ -155,6 +155,13 @@ export const KIN_BLOCK_RULES: Readonly<Record<KinBlockRuleId, KinBlockRule>> &
     stops: "Tools a delegated task wasn't given.",
     shown: "That tool isn't part of this work.",
   },
+  "tool.thread_reach": {
+    name: "Thread outside the work",
+    stops:
+      "An agent or its task sending to, reading or listing a thread that isn't its own or a task it started, such as a person's own coding thread.",
+    shown:
+      "That thread isn't part of this work, so nothing was sent or read. Use your own thread and the tasks you started; for anything else, ask the person in chat.",
+  },
   "cap.daily_task": {
     name: "Daily task limit",
     stops: "New delegated tasks once today's limit is reached.",

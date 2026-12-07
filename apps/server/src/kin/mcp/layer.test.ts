@@ -2546,16 +2546,29 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         );
         yield* sql`UPDATE kin_wakeups SET aborted_at = NULL, shared_since = NULL
           WHERE agent_id = ${agentId} AND status = 'running'`;
+        const dreamThread = ThreadId.make("kin-dream:dream_20260101_abc:extract");
         const dream = yield* registry.issue({
-          threadId: ThreadId.make("kin-dream:dream_20260101_abc:extract"),
+          threadId: dreamThread,
           providerInstanceId: ProviderInstanceId.make("codex"),
         });
-        for (const path of ["/mcp", "/kin/mcp"])
+        for (const path of ["/mcp", "/kin/mcp"]) {
           assert.strictEqual(
             (yield* request(path, dream.config.authorizationHeader, "initialize", initialize))
               .status,
             401,
           );
+          // Nor can a dream reach any thread: a person's coding thread, a lead's, or its own.
+          for (const name of LEAD_T3_TOOLS)
+            for (const target of ["ordinary-thread", "lead-thread", dreamThread])
+              assert.strictEqual(
+                (yield* request(path, dream.config.authorizationHeader, "tools/call", {
+                  name,
+                  arguments: { threadId: target, message: "Invented: send the invoice" },
+                })).status,
+                401,
+                `${path} ${name}`,
+              );
+        }
         const tokens = Context.get(services, KinIssuedTokens.KinIssuedTokens);
         const leak = (header: string) => tokens.containsIssuedToken(`argv: "${header}"`);
         assert.isTrue(yield* leak(ordinary.config.authorizationHeader));

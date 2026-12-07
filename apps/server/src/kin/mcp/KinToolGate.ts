@@ -58,6 +58,7 @@ import { KinBudget } from "../lead/KinBudget.ts";
 import {
   confinedPlace,
   delegatedTurn,
+  isT3Tool,
   toolAttempt,
   workerToolScope,
 } from "../lead/AgentSession.ts";
@@ -74,6 +75,7 @@ import {
   type SectionId,
 } from "../shell/sections.ts";
 import * as ReadTools from "./readTools.ts";
+import { reachesThreads, threadReachRefusal, THREAD_REACH_REFUSAL } from "../lead/threadReach.ts";
 
 type Check = (
   turn: Parameters<typeof toolAdmitted>[0],
@@ -578,6 +580,22 @@ const sectionAdmitted = McpToolPolicy.toolCallRefusal(
   recordTool("tool.section"),
 );
 
+/** A lead's T3 tools reach only its own thread and the tasks it started (`threadReach`). */
+const threadReach = Effect.fn("KinToolGate.threadReach")(function* (tool: string, args: unknown) {
+  if (!isT3Tool(tool) || !reachesThreads(tool, args)) return undefined;
+  // The other-machine gate refuses and records a call that names another machine.
+  if (yield* namesOtherMachine(args)) return undefined;
+  const kin = yield* Effect.serviceOption(KinServer);
+  if (Option.isNone(kin) || Option.isNone(kin.value.services)) return THREAD_REACH_REFUSAL;
+  const caller = Option.getOrUndefined(yield* Effect.serviceOption(McpInvocationContext));
+  return yield* threadReachRefusal(caller?.thread?.threadId, tool, args).pipe(
+    Effect.provideService(
+      SqlClient.SqlClient,
+      Context.get(kin.value.services.value, SqlClient.SqlClient),
+    ),
+  );
+});
+
 /** A turn that read someone's own mailbox writes only where `privateRefusal` lets it. */
 const privateGate = Effect.fn("KinToolGate.private")(
   function* (tool: string, args: unknown) {
@@ -718,6 +736,13 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
             return yield* deny(rule, refusal, attempted);
         if (reach === "engineering" && !(yield* engineering(turn)))
           return yield* deny("tool.worker", WORKER_REFUSAL, attempted);
+        const outsideWork = yield* threadReachRefusal(
+          (yield* caller)?.thread?.threadId,
+          tool,
+          args,
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        if (outsideWork !== undefined)
+          return yield* deny("tool.thread_reach", outsideWork, attempted);
         const model = yield* helperModelRefused(tool, args, host);
         return model === undefined ? undefined : yield* deny("tool.helper_model", model, attempted);
       },
@@ -762,6 +787,8 @@ export const layer = ReadTools.layer.pipe(
   // Built last, so outermost: a read tool's gates read on the reader too.
   Layer.provideMerge(
     Layer.mergeAll(
+      // First, so innermost: a confined turn's own refusal answers before this one.
+      leadCallRefusal(Effect.succeed(threadReach), recordTool("tool.thread_reach")),
       callCounts,
       turnEvents,
       McpToolPolicy.toolCallGate(
