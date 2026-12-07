@@ -25,7 +25,11 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("./useKinOwnerLevel", () => ({ useKinOwnerLevel: () => state.ownerLevel }));
-vi.mock("./KinAvatar", () => ({ KinAvatar: () => null }));
+vi.mock("./KinAvatar", () => ({
+  KinAvatar: (props: { readonly avatar: { readonly kind: string } }) => (
+    <span data-kin-avatar={props.avatar.kind} />
+  ),
+}));
 vi.mock("./KinPinSwitch", () => ({ KinPinSwitch: () => null }));
 vi.mock("./useKinClearPreview", () => ({
   useKinClearPreview: () => ({ kept: undefined, ask: () => undefined }),
@@ -170,6 +174,8 @@ describe("a group's controls", () => {
     await expect
       .element(page.getByRole("button", { name: "Delete group" }))
       .not.toBeInTheDocument();
+    // Its face is its task's state, as in the chat list and the chat's header, not a group's blob.
+    expect(document.querySelector('[data-kin-avatar="group"]')).toBeNull();
   });
 
   it("shows the owner the same, and a teammate none", async () => {

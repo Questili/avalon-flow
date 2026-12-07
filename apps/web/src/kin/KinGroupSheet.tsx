@@ -54,6 +54,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { KinPinSwitch } from "./KinPinSwitch";
+import { KinTaskChatFace } from "./KinWorkStateIcon";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { announceKinClearKept, useKinClearPreview } from "./useKinClearPreview";
 import { kinGroupFormAtom } from "./kinGroupForm";
@@ -188,7 +189,11 @@ export function KinGroupSheet(props: {
       <SheetPopup side="right">
         <SheetHeader>
           <div className="flex items-center gap-3 pe-8">
-            <KinAvatar avatar={{ kind: "group", seed: `chat:${chatId}` }} />
+            {group.chat.task === undefined ? (
+              <KinAvatar avatar={{ kind: "group", seed: `chat:${chatId}` }} />
+            ) : (
+              <KinTaskChatFace state={group.chat.task.state} />
+            )}
             <div className="flex min-w-0 flex-col">
               <SheetTitle>{title}</SheetTitle>
               <SheetDescription>{kinGroupCountLabel(members.length)}</SheetDescription>
