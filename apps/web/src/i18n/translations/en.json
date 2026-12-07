@@ -8741,6 +8741,11 @@
   "f61766fb193b1c87": "Failed to undo unpin",
   "94a54b6af4ff09a7": "Failed to undo settle",
   "d87195520fdeccd9": "Delete thread \"this thread\"?",
+  "460b1dfdbad016eb": "You left this team",
+  "5291116150ebdb1c": ["Your access to ", ["company"], " has ended"],
+  "4a9b1e892207d76d": "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+  "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
+  "de0b308528c96ecf": "Pair with a token instead",
   "e56184b482c4f5d6": "Paste your team's join link into Host and leave the pairing code blank.",
   "b3b87fb870e58948": "Unpin",
   "107ff5d9c23c6c12": "Pin",
@@ -22268,11 +22273,5 @@
   "824e89445defc8f5": "Failing",
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
-  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
-  "460b1dfdbad016eb": "You left this team",
-  "050f49dac20f6987": "Your access to Avalon Flow has ended",
-  "5291116150ebdb1c": ["Your access to ", ["company"], " has ended"],
-  "4a9b1e892207d76d": "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
-  "a99a18b3c434a921": "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
-  "de0b308528c96ecf": "Pair with a token instead"
+  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]]
 }

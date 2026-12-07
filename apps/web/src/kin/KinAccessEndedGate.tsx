@@ -60,12 +60,9 @@ function KinAccessEndedPage(props: {
   readonly children?: ReactNode;
 }) {
   const gt = useGT();
-  const { company, left } = props;
-  const title = left
-    ? gt`You left this team`
-    : company === undefined
-      ? gt`Your access to Avalon Flow has ended`
-      : gt`Your access to ${{ company }} has ended`;
+  const { left } = props;
+  const company = props.company ?? "Avalon Flow";
+  const title = left ? gt`You left this team` : gt`Your access to ${{ company }} has ended`;
   const description = left
     ? gt`This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.`
     : gt`Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.`;

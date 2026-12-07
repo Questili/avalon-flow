@@ -8887,6 +8887,11 @@
   "f61766fb193b1c87": "No se pudo deshacer el desfijado",
   "94a54b6af4ff09a7": "No se pudo deshacer la resolución",
   "d87195520fdeccd9": "¿Eliminar el hilo \"este hilo\"?",
+  "460b1dfdbad016eb": "Has salido de este equipo",
+  "5291116150ebdb1c": ["Tu acceso a ", ["company"], " ha terminado"],
+  "4a9b1e892207d76d": "Este navegador ya no tiene una sesión abierta en el Avalon Flow de tu equipo. Para volver, pide un enlace de invitación a quien lo administra. Al abrirlo, recuperarás tus chats y tareas.",
+  "a99a18b3c434a921": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este navegador. Pídele un enlace de invitación nuevo. Al abrirlo, recuperarás tus chats y tareas.",
+  "de0b308528c96ecf": "Vincular con un token",
   "e56184b482c4f5d6": "Pega el enlace de invitación de tu equipo en Host y deja en blanco el código de emparejamiento.",
   "b3b87fb870e58948": "Desfijar",
   "107ff5d9c23c6c12": "Fijar",
@@ -22558,11 +22563,5 @@
   "824e89445defc8f5": "Failing",
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
-  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
-  "460b1dfdbad016eb": "Has salido de este equipo",
-  "050f49dac20f6987": "Tu acceso a Avalon Flow ha terminado",
-  "5291116150ebdb1c": ["Tu acceso a ", ["company"], " ha terminado"],
-  "4a9b1e892207d76d": "Este navegador ya no tiene una sesión abierta en el Avalon Flow de tu equipo. Para volver, pide un enlace de invitación a quien lo administra. Al abrirlo, recuperarás tus chats y tareas.",
-  "a99a18b3c434a921": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este navegador. Pídele un enlace de invitación nuevo. Al abrirlo, recuperarás tus chats y tareas.",
-  "de0b308528c96ecf": "Vincular con un token"
+  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]]
 }
