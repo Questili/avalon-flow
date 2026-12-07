@@ -40,13 +40,14 @@ import { KinIdentity, type AgentIdentity, type PersonIdentity } from "../chat/Ki
 import { environment } from "../chat/TaskCard.testkit.ts";
 import * as Kin from "../layer.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
+import { KinStop } from "../lead/KinStop.ts";
 import * as OfflineCatchUp from "../host/offlineCatchUp.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
 import type { Services } from "../KinServer.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as KinPeople from "../people/KinPeople.ts";
-import { migrateTaskCommentsToChats } from "../persistence/migrations/K267_TaskDiscussChats.ts";
+import { migrateTaskCommentsToChats } from "../persistence/migrations/K268_TaskDiscussChats.ts";
 import { KinApnsTransport, type KinApnsPush } from "../push/Apns.ts";
 import { KinFcmTransport } from "../push/Fcm.ts";
 import * as DesktopNotices from "../push/KinDesktopNotices.ts";
@@ -58,7 +59,7 @@ import * as TasksKeyChat from "../tasksKey/chat.ts";
 import * as TasksKeyTasks from "../tasksKey/tasks.ts";
 import * as OwnerClients from "./ownerClients.ts";
 import * as OwnerWork from "./ownerWork.ts";
-import { KinRecords } from "./KinRecords.ts";
+import { KinRecords, type Tick } from "./KinRecords.ts";
 import { discuss, resolveTaskChatForAgent } from "./taskDiscuss.ts";
 import { makeWorkStream } from "./workStream.ts";
 
@@ -416,14 +417,10 @@ it.effect(
           WHERE org_id = ${ctx.orgId} AND tag = 'chat.message'`;
         assert.lengthOf(wakesAfterPlain, 0);
 
-        // Explicitly @naming Chief of staff wakes Chief of staff.
-        const chiefMember = (yield* ctx.repo.listMembers({ orgId: ctx.orgId, chatId })).find(
-          (m) => m.leftAt === null && m.principal._tag === "agent" && m.principal.agentId === chief,
-        )!;
+        // Explicitly @naming Chief of staff wakes Chief of staff via server-parsed mentions.
         yield* ctx.chats.send(ctx.rhea, {
           chatId,
           body: "@Chief of staff pull last quarter's vendor rate.",
-          mentions: [chiefMember.memberId],
           clientMessageId: "mention-1",
         });
         yield* TestClock.adjust("50 millis");
@@ -608,7 +605,7 @@ it.effect(
 );
 
 it.effect(
-  "8. migration K267_TaskDiscussChats moves standing work comments + files idempotently, skips uncommented tasks and pnote_* project notes, and keeps tables",
+  "8. migration K268_TaskDiscussChats moves standing work comments + files idempotently, skips uncommented tasks and pnote_* project notes, and keeps tables",
   () =>
     run((ctx) =>
       Effect.gen(function* () {
@@ -831,16 +828,9 @@ it.effect(
           );
 
           sent.length = 0;
-          const arjunMember = (yield* ctx.repo.listMembers(opened3.chat)).find(
-            (m) =>
-              m.leftAt === null &&
-              m.principal._tag === "person" &&
-              m.principal.personId === arjunId,
-          )!;
           const mention3 = yield* ctx.chats.send(ctx.zoya, {
             chatId: opened3.chat.chatId,
             body: "@Arjun can you check this?",
-            mentions: [arjunMember.memberId],
             clientMessageId: "push-3p-mention",
           });
           yield* notify({ _tag: "message", orgId: ctx.orgId, messageId: mention3.messageId });
@@ -1937,12 +1927,12 @@ it.effect(
         const rheaStream = yield* makeWorkStream([ctx.rhea], { orgId: ctx.orgId });
         const meeraStream = yield* makeWorkStream([ctx.meera], { orgId: ctx.orgId });
         const zoyaStream = yield* makeWorkStream([ctx.zoya], { orgId: ctx.orgId });
-        yield* rheaStream.start();
-        yield* meeraStream.start();
-        yield* zoyaStream.start();
+        const seq0 = yield* ctx.records.seq(ctx.orgId);
+        yield* rheaStream.start(seq0);
+        yield* meeraStream.start(seq0);
+        yield* zoyaStream.start(seq0);
 
-        const tickQueue =
-          yield* Queue.unbounded<Stream.Stream.Success<ReturnType<typeof ctx.records.changes>>>();
+        const tickQueue = yield* Queue.unbounded<Tick>();
         yield* ctx.records.changes(ctx.orgId).pipe(
           Stream.drop(1),
           Stream.runForEach((tick) => Queue.offer(tickQueue, tick)),
@@ -2122,6 +2112,178 @@ it.effect(
         const readRows = yield* ctx.sql`SELECT 1 FROM kin_read_state
           WHERE org_id = ${ctx.orgId} AND chat_id = ${migChat!.chatId}`;
         assert.lengthOf(readRows, 0, "no-op K267 re-run must not fabricate kin_read_state rows");
+      }),
+    ),
+);
+
+it.effect(
+  "R2-9 (groups merge): someone who cannot see a task cannot be named (@Name) into its task chat",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: mention sight gate",
+          owner: { _tag: "person", personId: arjunId },
+          alsoOn: [{ _tag: "person", personId: zoyaId }],
+          clientRequestId: "r2-9",
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        assert.strictEqual(opened.chat.defaultAnswerer, false);
+        const chatId = opened.chat.chatId;
+
+        // Add a member-owned agent belonging to Arjun while Arjun still sees the task.
+        const arjunBot = KinAgentId.make("arjun-bot-r29");
+        yield* ctx.sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES (${arjunBot}, ${ctx.orgId}, 'ArjunBot', 'lead', ${arjunId}, ${ISO})`;
+        yield* ctx.sql`INSERT INTO kin_chat_members (
+            member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at
+          ) VALUES ('m_arjun_bot_r29', ${ctx.orgId}, ${chatId}, 'agent', ${arjunBot}, 'member', ${ISO})`;
+
+        // Hide the task from Arjun directly in SQL (leaving stale member rows intact).
+        yield* ctx.sql`UPDATE kin_records SET owner_id = ${zoyaId}, fields_json = '{}', sensitive = 1
+          WHERE org_id = ${ctx.orgId} AND record_id = ${task.recordId}`;
+
+        // Naming @Arjun or @ArjunBot must NOT match either stale member.
+        const blocked = yield* ctx.chats.send(ctx.rhea, {
+          chatId,
+          body: "@Arjun @ArjunBot please look at this",
+          clientMessageId: "r2-9-blocked",
+        });
+        assert.deepStrictEqual(
+          blocked.mentions,
+          [],
+          "someone who cannot see the task must not be named into its chat",
+        );
+
+        // Naming @Zoya (who still sees the task as holder) DOES match Zoya.
+        const allowed = yield* ctx.chats.send(ctx.rhea, {
+          chatId,
+          body: "@Zoya please look at this",
+          clientMessageId: "r2-9-allowed",
+        });
+        const zoyaMember = (yield* ctx.repo.listMembers({ orgId: ctx.orgId, chatId })).find(
+          (m) =>
+            m.leftAt === null && m.principal._tag === "person" && m.principal.personId === zoyaId,
+        )!;
+        assert.deepStrictEqual(allowed.mentions, [zoyaMember.memberId]);
+      }),
+    ),
+);
+
+it.effect(
+  "R2-10 (groups merge): someone who cannot see a task cannot be joined to its chat (with or without showEarlier)",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const priv = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: join sight gate",
+          owner: { _tag: "person", personId: arjunId },
+          clientRequestId: "r2-10",
+        });
+        yield* OwnerWork.update([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: priv.key,
+          rev: priv.rev,
+          sensitive: true,
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: priv.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const chatId = opened.chat.chatId;
+
+        for (const showEarlier of [undefined, false, true] as const) {
+          const err = yield* Effect.flip(
+            ctx.groups.addMember([ctx.rhea], {
+              chatId,
+              principal: { _tag: "person", personId: zoyaId },
+              ...(showEarlier === undefined ? {} : { showEarlier }),
+            }),
+          );
+          assert.strictEqual(err._tag, "KinChatError");
+          if (err._tag === "KinChatError") assert.strictEqual(err.reason, "not_allowed");
+        }
+        const members = yield* ctx.repo.listMembers({ orgId: ctx.orgId, chatId });
+        assert.isFalse(
+          members.some(
+            (m) =>
+              m.leftAt === null && m.principal._tag === "person" && m.principal.personId === zoyaId,
+          ),
+          "Zoya must not be joined to a task chat she cannot see",
+        );
+      }),
+    ),
+);
+
+it.effect(
+  "R2-11 (groups merge): someone who cannot see a task is not sent private notices or allowed stopAll on its chat",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const stop = yield* KinStop;
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: secret rollout budget",
+          owner: { _tag: "person", personId: arjunId },
+          alsoOn: [{ _tag: "person", personId: zoyaId }],
+          clientRequestId: "r2-11",
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const chatId = opened.chat.chatId;
+        yield* ctx.groups.addMember([ctx.rhea], {
+          chatId,
+          principal: { _tag: "agent", agentId: chief },
+        });
+        // Grant both Arjun and Zoya reach to Chief so both could receive private notices in general.
+        yield* ctx.sql`INSERT INTO kin_lead_access (org_id, person_id, agent_id, granted_at, granted_by)
+          VALUES (${ctx.orgId}, ${arjunId}, ${chief}, ${ISO}, ${ctx.rhea.personId}),
+                 (${ctx.orgId}, ${zoyaId}, ${chief}, ${ISO}, ${ctx.rhea.personId})
+          ON CONFLICT DO NOTHING`;
+
+        // Both Arjun and Zoya ask @Chief of staff (queuing wake-ups in the task chat).
+        const arjunAsk = yield* ctx.chats.send(ctx.arjun, {
+          chatId,
+          body: "@Chief of staff summarize the rollout budget",
+          clientMessageId: "r2-11-arjun-ask",
+        });
+        const zoyaAsk = yield* ctx.chats.send(ctx.zoya, {
+          chatId,
+          body: "@Chief of staff summarize the timeline",
+          clientMessageId: "r2-11-zoya-ask",
+        });
+
+        // Hide the task from Arjun directly in SQL (leaving his stale member row intact).
+        yield* ctx.sql`UPDATE kin_records SET owner_id = ${zoyaId}, fields_json = '{}', sensitive = 1
+          WHERE org_id = ${ctx.orgId} AND record_id = ${task.recordId}`;
+
+        // Arjun cannot call stopAll on a task chat he can no longer see.
+        const stopDenied = yield* Effect.flip(stop.stopAll([ctx.arjun], { chatId }));
+        assert.strictEqual(stopDenied._tag, "KinChatError");
+        if (stopDenied._tag === "KinChatError") assert.strictEqual(stopDenied.reason, "not_found");
+
+        // Rhea calls stopAll -> cancels both queued events and attempts private notices.
+        const stopped = yield* stop.stopAll([ctx.rhea], { chatId });
+        assert.strictEqual(stopped.cancelled, 2);
+
+        // Arjun MUST NOT receive the private notice (no task title or excerpt leaked).
+        const arjunNotices = yield* ctx.sql<{ body: string }>`SELECT body FROM kin_messages
+          WHERE org_id = ${ctx.orgId} AND message_id = ${`kin-stop-unanswered:${arjunAsk.messageId}`}`;
+        assert.lengthOf(
+          arjunNotices,
+          0,
+          "someone who cannot see the task must not receive private notices from its chat",
+        );
+
+        // Zoya (who still sees the task as holder) DOES receive her private notice.
+        const zoyaNotices = yield* ctx.sql<{ body: string }>`SELECT body FROM kin_messages
+          WHERE org_id = ${ctx.orgId} AND message_id = ${`kin-stop-unanswered:${zoyaAsk.messageId}`}`;
+        assert.lengthOf(
+          zoyaNotices,
+          1,
+          "a teammate who still sees the task should still receive her Stop-all private notice",
+        );
       }),
     ),
 );

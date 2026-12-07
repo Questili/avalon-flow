@@ -324,6 +324,22 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
     "kin.chat.unpin": (input) => pins((service, people) => service.unpin(people, input)),
     "kin.chat.members": (input) => group((groups, people) => groups.members(people, input)),
     "kin.chat.working": (input) => group((groups, people) => groups.working(people, input)),
+    "kin.chat.stopAll": (input) =>
+      services.pipe(
+        Effect.flatMap(({ identity, stop }) =>
+          identity.resolve(session).pipe(Effect.flatMap((people) => stop.stopAll(people, input))),
+        ),
+        Effect.tapError(logInfra),
+        Effect.mapError(mapError),
+        Effect.catchDefect(defect),
+      ),
+    "kin.chat.typing": (input) =>
+      viewer.pipe(
+        Effect.flatMap(({ chat, people }) => chat.typing(people, input).pipe(Effect.as({}))),
+        Effect.tapError(logInfra),
+        Effect.mapError(mapError),
+        Effect.catchDefect(defect),
+      ),
     "kin.groups.create": (input) => group((groups, people) => groups.create(people, input)),
     "kin.chats.withPerson": (input) => group((groups, people) => groups.withPerson(people, input)),
     "kin.groups.addMember": (input) => group((groups, people) => groups.addMember(people, input)),

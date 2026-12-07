@@ -223,9 +223,19 @@ const agentColumns = `agent_id AS "agentId", org_id AS "orgId", display_name AS 
 const ChatRow = Schema.Struct({
   ...KinChat.fields,
   taskRecordId: Schema.NullOr(Schema.String),
+  defaultAnswerer: Schema.optionalKey(Schema.NullOr(Schema.Number)).pipe(
+    Schema.decodeTo(
+      Schema.optionalKey(Schema.Boolean),
+      SchemaTransformation.transformOptional<boolean, number | null>({
+        decode: (opt) =>
+          Option.flatMap(opt, (value) => (value === 0 ? Option.some(false) : Option.none())),
+        encode: (opt) => Option.map(opt, (value) => (value ? 1 : 0)),
+      }),
+    ),
+  ),
 });
 type ChatRow = typeof ChatRow.Type;
-const chatColumns = `org_id AS "orgId", chat_id AS "chatId", kind AS "kind", title AS "title", team_id AS "teamId", last_seq AS "lastSeq", last_message_at AS "lastMessageAt", created_at AS "createdAt", archived_at AS "archivedAt", lead_agent_id AS "leadAgentId", task_record_id AS "taskRecordId"`;
+const chatColumns = `org_id AS "orgId", chat_id AS "chatId", kind AS "kind", title AS "title", team_id AS "teamId", last_seq AS "lastSeq", last_message_at AS "lastMessageAt", created_at AS "createdAt", archived_at AS "archivedAt", lead_agent_id AS "leadAgentId", task_record_id AS "taskRecordId", CASE WHEN default_answerer = 0 THEN 0 ELSE NULL END AS "defaultAnswerer"`;
 const PreviewCandidate = Schema.Struct({
   chatId: KinChatId,
   messageId: KinMessageId,
@@ -794,7 +804,10 @@ export class KinChatRepository extends Context.Service<
       input: KinAgent & { readonly createdAt: IsoDateTime },
     ) => Effect.Effect<void, RepositoryError>;
     readonly addMember: (
-      input: KinChatMember & { readonly preserveHistory?: true },
+      input: KinChatMember & {
+        readonly preserveHistory?: true;
+        readonly showEarlier?: boolean | undefined;
+      },
     ) => Effect.Effect<KinChatMember, RepositoryError>;
     /** Sets an active member's mute; `null` unmutes. None when the member isn't active. */
     readonly setMute: (
@@ -829,6 +842,7 @@ export class KinChatRepository extends Context.Service<
       input: ChatScope & {
         readonly title?: KinChat["title"];
         readonly leadAgentId?: KinAgentId | null;
+        readonly defaultAnswerer?: boolean;
         readonly archivedAt?: IsoDateTime;
       },
     ) => Effect.Effect<KinChat, RepositoryError>;
@@ -2489,8 +2503,8 @@ const make = Effect.gen(function* () {
         return yield* sql.withTransaction(
           Effect.gen(function* () {
             yield* requireRecord(orgOne(input));
-            yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, direct_key, last_seq, last_message_at, created_at, archived_at, lead_agent_id, task_record_id)
- VALUES (${input.chatId}, ${input.orgId}, ${input.kind}, ${input.title}, ${input.teamId}, ${input.directKey}, 0, ${input.lastMessageAt}, ${input.createdAt}, ${input.archivedAt}, ${input.leadAgentId ?? null}, ${input.taskRecordId ?? null})
+            yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, direct_key, last_seq, last_message_at, created_at, archived_at, lead_agent_id, default_answerer, task_record_id)
+ VALUES (${input.chatId}, ${input.orgId}, ${input.kind}, ${input.title}, ${input.teamId}, ${input.directKey}, 0, ${input.lastMessageAt}, ${input.createdAt}, ${input.archivedAt}, ${input.leadAgentId ?? null}, ${input.defaultAnswerer === false ? 0 : 1}, ${input.taskRecordId ?? null})
  ON CONFLICT DO NOTHING`;
             const found = yield* requireRecord(
               SqlSchema.findOneOption({
@@ -2520,6 +2534,7 @@ const make = Effect.gen(function* () {
         yield* sql`UPDATE kin_chats SET
             title = ${input.title === undefined ? sql`title` : input.title},
             lead_agent_id = ${input.leadAgentId === undefined ? sql`lead_agent_id` : input.leadAgentId},
+            default_answerer = ${input.defaultAnswerer === undefined ? sql`default_answerer` : input.defaultAnswerer ? 1 : 0},
             archived_at = ${input.archivedAt === undefined ? sql`archived_at` : input.archivedAt}
           WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         return yield* requireRecord(chatOne(input));

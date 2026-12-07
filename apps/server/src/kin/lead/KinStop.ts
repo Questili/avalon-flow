@@ -4,13 +4,15 @@ import {
   KinChatError,
   KinChatId,
   KinMessageId,
-  type KinPersonId,
+  KinPersonId,
   KinOrgState,
   ThreadId,
   type KinMessage,
   type KinOrgId,
   type KinOrgPauseInput,
   type KinOrgResumeInput,
+  type KinChatStopAllInput,
+  type KinChatStopAllResult,
   type KinLeadInterruptInput,
   type KinLeadInterruptResult,
   type KinWakeupId,
@@ -40,6 +42,7 @@ import * as Hub from "../chat/KinChatHub.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { isAdoptedRunMessage, wakeupMessageId, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
+import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import type * as Routines from "../triggers/routines.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
@@ -48,6 +51,7 @@ import { checkLeadNoticeNow } from "../hostBackup.ts";
 import { laneFor, stopStarter } from "../reply/replyLane.ts";
 import * as Queue from "./KinEventQueue.ts";
 import { isOrgOwner, isOrgPaused, STOP_REASON } from "./orgState.ts";
+import { unansweredNotice } from "./queueForMessage.ts";
 import { iso } from "../dayText.ts";
 
 /** A claim that races a pause returns its events for this long, so a paused org does not spin. */
@@ -150,6 +154,11 @@ export class KinStop extends Context.Service<
       people: ReadonlyArray<PersonIdentity>,
       input: KinLeadInterruptInput,
     ) => Effect.Effect<KinLeadInterruptResult, StopError>;
+    /** Stop every running wake-up and cancel queued events for a chat (or one message). */
+    readonly stopAll: (
+      people: ReadonlyArray<PersonIdentity>,
+      input: KinChatStopAllInput,
+    ) => Effect.Effect<KinChatStopAllResult, StopError>;
   }
 >()("t3/kin/lead/KinStop") {}
 
@@ -608,6 +617,130 @@ const make = Effect.gen(function* () {
           )
           .pipe(Effect.catchCause((cause) => Effect.logWarning("Kin stop line failed", { cause })));
       return { interrupted: outcome !== false };
+    }, Effect.mapError(mapError)),
+    stopAll: Effect.fn("KinStop.stopAll")(function* (people, input) {
+      const [found] = yield* sql<{ orgId: KinOrgId }>`SELECT org_id AS "orgId" FROM kin_chats
+        WHERE chat_id = ${input.chatId} AND archived_at IS NULL ORDER BY chat_id LIMIT 1`;
+      if (found === undefined) return yield* notFound;
+      const person = yield* member(people, found.orgId);
+      const [inChat] = yield* sql`SELECT 1 FROM kin_chat_members
+        WHERE org_id = ${found.orgId} AND chat_id = ${input.chatId}
+          AND principal_kind = 'person' AND person_id = ${person.personId} AND left_at IS NULL
+        ORDER BY member_id LIMIT 1`;
+      if (inChat === undefined) return yield* notFound;
+      if (
+        !(yield* actorCanSeeChat(person, { chatId: input.chatId, teamId: null }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        return yield* notFound;
+      const ownsOrg = yield* isOrgOwner(found.orgId, person.personId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      const messageFilter = input.messageId ?? null;
+      const { cancelled, agents, running } = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const expired = yield* sql<{
+            agentId: KinAgentId;
+            messageId: string | null;
+            personId: string | null;
+          }>`UPDATE kin_events
+            SET state = 'expired'
+            WHERE org_id = ${found.orgId} AND state = 'queued'
+              AND json_extract(json, '$.chatId') = ${input.chatId}
+              AND (${messageFilter} IS NULL OR json_extract(json, '$.messageId') = ${messageFilter})
+              AND (${ownsOrg ? 1 : 0} = 1 OR json_extract(json, '$.provenance.personId') = ${person.personId})
+            RETURNING agent_id AS "agentId",
+              json_extract(json, '$.messageId') AS "messageId",
+              CASE WHEN json_extract(json, '$.provenance._tag') = 'human'
+                THEN json_extract(json, '$.provenance.personId') ELSE NULL END AS "personId"`;
+          const droppedForOthers = new Map<string, KinPersonId>();
+          for (const row of expired) {
+            if (
+              row.messageId !== null &&
+              row.personId !== null &&
+              row.personId !== person.personId &&
+              !droppedForOthers.has(row.messageId)
+            ) {
+              droppedForOthers.set(row.messageId, KinPersonId.make(row.personId));
+            }
+          }
+          if (droppedForOthers.size > 0) {
+            const [stopperRow] = yield* sql<{ name: string }>`SELECT display_name AS name
+              FROM kin_people WHERE org_id = ${found.orgId} AND person_id = ${person.personId}`;
+            const noticeServices = Effect.provideContext(
+              Context.make(SqlClient.SqlClient, sql).pipe(
+                Context.add(Chat.KinChatRepository, chat),
+                Context.add(Hub.KinChatHub, hub),
+              ),
+            );
+            for (const [droppedMessageId, authorPersonId] of droppedForOthers) {
+              const messageId = KinMessageId.make(droppedMessageId);
+              yield* unansweredNotice(
+                { orgId: found.orgId, chatId: input.chatId, messageId, personId: authorPersonId },
+                KinMessageId.make(`kin-stop-unanswered:${messageId}`),
+                { kind: "stopped", stoppedBy: stopperRow?.name },
+              ).pipe(noticeServices);
+            }
+          }
+          const wakeups = yield* sql<{
+            wakeupId: KinWakeupId;
+          }>`SELECT DISTINCT w.wakeup_id AS "wakeupId"
+            FROM kin_wakeups w
+            JOIN kin_events e ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
+            WHERE w.org_id = ${found.orgId} AND w.status = 'running' AND e.state = 'claimed'
+              AND json_extract(e.json, '$.chatId') = ${input.chatId}
+              AND (${messageFilter} IS NULL OR json_extract(e.json, '$.messageId') = ${messageFilter})
+            ORDER BY w.started_at, w.wakeup_id`;
+          return {
+            cancelled: expired.length,
+            agents: [...new Set(expired.map((row) => row.agentId))],
+            running: wakeups.map((row) => row.wakeupId),
+          };
+        }),
+      );
+      if (Option.isSome(presence)) {
+        for (const agentId of agents) {
+          yield* syncQueued(presence.value, found.orgId, agentId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+        }
+      }
+      let interrupted = 0;
+      for (const wakeupId of running) {
+        if (!ownsOrg) {
+          const starter = yield* stopStarter(found.orgId, wakeupId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+          if (starter?.personId !== person.personId) continue;
+        }
+        if (attached?.interrupt === undefined) return yield* unavailable;
+        const lane = yield* heldLane(found.orgId, wakeupId);
+        const outcome = yield* attached
+          .interrupt(found.orgId, wakeupId, person.personId)
+          .pipe(Effect.mapError(() => unavailable));
+        if (outcome === "held" && lane !== undefined) {
+          yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const body = yield* stoppedBody(sql, found.orgId, person.personId, lane.leadName);
+                if (body !== undefined)
+                  yield* tellStopped(
+                    found.orgId,
+                    wakeupId,
+                    lane.chatId,
+                    body,
+                    iso(yield* Clock.currentTimeMillis),
+                  );
+              }),
+            )
+            .pipe(
+              Effect.catchCause((cause) => Effect.logWarning("Kin stop line failed", { cause })),
+            );
+        }
+        if (outcome !== false) interrupted += 1;
+      }
+      return { interrupted, cancelled };
     }, Effect.mapError(mapError)),
     settleStopped,
     attach: Effect.fn("KinStop.attach")(function* (next) {

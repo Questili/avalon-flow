@@ -500,6 +500,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.chat.pin": "stays in the app: 1 (pinning a live card)",
   "kin.chat.unpin": "stays in the app: 1 (unpinning a live card)",
   "kin.chat.working": "not a person action (screens only: live 'agent is working' line)",
+  "kin.chat.stopAll": "stays in the app: 5 (running agent turns)",
+  "kin.chat.typing": "not a person action (screens only: live typing indicator)",
   "kin.chat.subscribe": "not a person action (screens only: live chat stream)",
   "kin.chat.history": ["read_chat", "get_agent_reply", "list_needs_you"],
   "kin.messages.retry":

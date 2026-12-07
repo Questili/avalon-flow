@@ -73,6 +73,14 @@ export type ActionName = keyof typeof ASK_ACTIONS;
 
 export const isCompanyAskPlan = (plan: CardPlan) => Object.hasOwn(MONEY_ACTIONS, plan.kind);
 
+/** Plans that move or record company money: always asked privately of an owner-level decider. */
+export const isMoneyAskPlan = (plan: CardPlan) =>
+  isCompanyAskPlan(plan) || plan.kind === "undo_repaid";
+
+/** Plans that send or cancel outbound mail: always asked privately of the decider. */
+export const isMailAskPlan = (plan: CardPlan) =>
+  plan.kind === "mail_send" || plan.kind === "mail_cancel";
+
 const stalePlan = Symbol("staleCardPlan");
 const staleFact = Symbol("staleCardFact");
 /** A stale outcome; `retell` is the Pulse fact to tell again, re-armed even where the tap rolls back. */
