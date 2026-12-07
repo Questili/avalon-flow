@@ -34,6 +34,7 @@ import { Dialog, DialogPanel, DialogPopup } from "../components/ui/dialog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useKinAskViewer } from "./KinAskBlocks";
 import { KinCard } from "./KinCards";
+import { KinPendingLabel } from "./KinPendingLabel";
 import { KinReadProblem } from "./KinReadProblem";
 import { randomUUID } from "../lib/utils";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -137,7 +138,7 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
                 aria-busy={pending === main.id}
                 onClick={() => void tap(main)}
               >
-                {main.label}
+                <KinPendingLabel pending={pending === main.id}>{main.label}</KinPendingLabel>
               </Button>
             )}
             <Button
@@ -288,7 +289,9 @@ function KinWaitingQuestion(props: KinWaitingAskProps) {
               aria-label={option.isDefault ? `${option.label}, the default` : option.label}
               onClick={() => void press(option.optionId)}
             >
-              {option.label}
+              <KinPendingLabel pending={pending === option.optionId}>
+                {option.label}
+              </KinPendingLabel>
             </Button>
           ))}
           <Button
@@ -298,7 +301,9 @@ function KinWaitingQuestion(props: KinWaitingAskProps) {
             aria-label={KIN_CHOICE_DISMISS_COPY.dismissName}
             onClick={() => void press(KIN_CHOICE_DISMISS_ACTION)}
           >
-            {KIN_CHOICE_DISMISS_COPY.dismiss}
+            <KinPendingLabel pending={pending === KIN_CHOICE_DISMISS_ACTION}>
+              {KIN_CHOICE_DISMISS_COPY.dismiss}
+            </KinPendingLabel>
           </Button>
         </div>
       ) : null}
