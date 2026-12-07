@@ -113,3 +113,38 @@ export function headerOverflowItems(overflow: {
     ...overflow.forced.map((action, index) => row(action, `overflow:last:${index}`)),
   ];
 }
+
+/**
+ * The right side of an iOS bar, in UIKit's order (from the edge inwards): the overflow, the
+ * primary buttons, then what fits. A bar with no primary keeps all its buttons and UIKit's own
+ * overflow, so T3's coding screens are unchanged.
+ */
+export function iosHeaderEntries(input: {
+  readonly actions: ReadonlyArray<AppBarAction>;
+  readonly menus: ReadonlyArray<AppBarMenu>;
+  readonly room: number;
+  readonly moreTitle: string;
+}): ReadonlyArray<HeaderEntry<AppBarAction, AppBarMenu>> {
+  const action = (item: AppBarAction) => ({ kind: "action" as const, item });
+  const menu = (item: AppBarMenu) => ({ kind: "menu" as const, item });
+  if (![...input.menus, ...input.actions].some((item) => item.primary === true)) {
+    return [...input.actions.map(action), ...input.menus.map(menu)];
+  }
+  const fit = fitHeader({ ...input, platform: "ios" });
+  const overflow: AppBarMenu[] =
+    fit.overflow === null
+      ? []
+      : [
+          {
+            ...(fit.overflow.more ?? { title: input.moreTitle, icon: "ellipsis" }),
+            items: headerOverflowItems(fit.overflow),
+          },
+        ];
+  return [
+    ...overflow.map(menu),
+    ...fit.primaryActions.map(action).reverse(),
+    ...fit.primaryMenus.map(menu).reverse(),
+    ...fit.shown.filter((entry) => entry.kind === "action"),
+    ...fit.shown.filter((entry) => entry.kind === "menu"),
+  ];
+}

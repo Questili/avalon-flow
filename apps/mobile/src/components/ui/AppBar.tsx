@@ -21,7 +21,7 @@ import {
 } from "../../features/layout/native-mail-search-toolbar";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import type { AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
-import { fitHeader, headerButtonRoom, headerOverflowItems } from "./headerFit";
+import { headerButtonRoom, iosHeaderEntries } from "./headerFit";
 import type { AppSymbolName } from "./AppSymbol";
 import { useNativeMailSearchToolbar } from "../../native/use-native-mail-search-toolbar";
 import { useControlTheme } from "./useControlTheme";
@@ -121,10 +121,10 @@ export function AppBar(props: AppBarProps) {
     props.onClose === undefined &&
     (props.actions?.length ?? 0) + trailingMenus.length > 1;
   const screen = useWindowDimensions();
-  const fit = fitHeader({
+  const fitted = iosHeaderEntries({
     actions: props.actions ?? [],
     menus: trailingMenus,
-    platform: "ios",
+    moreTitle: gt`More actions`,
     room: headerButtonRoom({
       width: screen.width,
       fontScale: screen.fontScale,
@@ -133,31 +133,6 @@ export function AppBar(props: AppBarProps) {
       inset: 32,
     }),
   });
-  const overflowMenu: ReadonlyArray<AppBarMenu> =
-    fit.overflow === null
-      ? []
-      : [
-          {
-            ...(fit.overflow.more ?? { title: gt`More actions`, icon: "ellipsis" }),
-            items: headerOverflowItems(fit.overflow),
-          },
-        ];
-  // UIKit lays the right side out from the edge inwards: the overflow sits at the edge, then
-  // the primary buttons, then the rest as before. A bar with no primary keeps all its buttons and
-  // UIKit's own overflow.
-  const fits = [...trailingMenus, ...(props.actions ?? [])].some((item) => item.primary === true);
-  const fitted = fits
-    ? [
-        ...overflowMenu.map((item) => ({ kind: "menu" as const, item })),
-        ...fit.primaryActions.map((item) => ({ kind: "action" as const, item })).reverse(),
-        ...fit.primaryMenus.map((item) => ({ kind: "menu" as const, item })).reverse(),
-        ...fit.shown.filter((entry) => entry.kind === "action"),
-        ...fit.shown.filter((entry) => entry.kind === "menu"),
-      ]
-    : [
-        ...(props.actions ?? []).map((item) => ({ kind: "action" as const, item })),
-        ...trailingMenus.map((item) => ({ kind: "menu" as const, item })),
-      ];
   const visibleMenus: ReadonlyArray<AppBarMenu> = groupTrailing
     ? [
         {

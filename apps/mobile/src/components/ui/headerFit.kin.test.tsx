@@ -57,7 +57,13 @@ vi.mock("./useToolbarLayout", () => ({
 vi.mock("./useControlTheme", () => ({ useControlTheme: () => ({ colors: {} }) }));
 
 import { AndroidScreenHeader } from "./AndroidScreenHeader.android";
-import { fitHeader, HEADER_BUTTON, headerButtonRoom, headerTitleRoom } from "./headerFit";
+import {
+  fitHeader,
+  HEADER_BUTTON,
+  headerButtonRoom,
+  headerTitleRoom,
+  iosHeaderEntries,
+} from "./headerFit";
 
 const noop = () => {};
 const act = (label: string, icon: string, more: Partial<AppBarAction> = {}): AppBarAction => ({
@@ -264,13 +270,14 @@ describe.each(SIZES)("iOS at 393 pt, $name", ({ fontScale }) => {
   it.each(Object.entries(TABS))("%s keeps add and Settings and at most four buttons", (_, bar) => {
     const room = headerButtonRoom({ width: 393, fontScale, leading: 0, trailing: 0, inset: 32 });
     // iOS draws search under the title, so the bar's buttons are its actions and menus.
-    const fit = fitHeader({ actions: bar.actions, menus: bar.menus, room, platform: "ios" });
-    const shown = [
-      ...fit.shown,
-      ...fit.primaryMenus.map((item) => ({ kind: "menu" as const, item })),
-      ...fit.primaryActions.map((item) => ({ kind: "action" as const, item })),
-    ].map((entry) => (entry.kind === "menu" ? entry.item.title : entry.item.accessibilityLabel));
+    const entries = iosHeaderEntries({ ...bar, room, moreTitle: "More actions" });
+    const shown = entries.map((entry) =>
+      entry.kind === "menu" ? entry.item.title : entry.item.accessibilityLabel,
+    );
     for (const label of bar.mustShow) expect(shown).toContain(label);
-    expect(shown.length + (fit.overflow === null ? 0 : 1)).toBeLessThanOrEqual(4);
+    expect(shown.filter((label) => label === "More actions").length).toBeLessThanOrEqual(1);
+    expect(entries.length).toBeLessThanOrEqual(4);
+    // UIKit draws the first entry at the edge, so Settings sits just inside the overflow.
+    expect(shown.slice(0, 2)).toContain("Settings");
   });
 });
