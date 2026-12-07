@@ -41,8 +41,11 @@ describe("Kin phone chrome", () => {
     const folded = sources.flatMap(({ name, text }) =>
       [...text.matchAll(/icon: "plus"/g)]
         .map((match) => enclosingObject(text, match.index))
+        // A bar action (labelled) or an add menu (with items); a plain menu row is neither.
         .filter(
-          (object) => object.includes("accessibilityLabel") && !object.includes("primary: true"),
+          (object) =>
+            (object.includes("accessibilityLabel") || object.includes("items:")) &&
+            !object.includes("primary: true"),
         )
         .map((object) => `${name}: ${object.replace(/\s+/g, " ").slice(0, 80)}`),
     );
@@ -63,7 +66,7 @@ describe("Kin phone chrome", () => {
   });
 
   it("clears Android's gesture bar under every page's last row", () => {
-    // A chat clears it with its composer; these sheets pad their own foot.
+    // A chat clears it with its composer; these sheets add Android's inset to their foot.
     const own = new Set([
       "components/KinScrollView.tsx",
       "KinChatScreen.tsx",
@@ -86,6 +89,13 @@ describe("Kin phone chrome", () => {
       .filter(({ text }) => !text.includes("useKinBottomInset()"))
       .map(({ name }) => name);
     expect(lists).toEqual([]);
+    // A sheet draws to the screen's foot on Android too: its scroll adds the bar's inset.
+    const sheets = sources
+      .filter(({ text }) => /<(Fit)?Sheet\b/.test(text))
+      .filter(({ text }) => /<(ScrollView|ScreenScrollView|LegendList)\b/.test(text))
+      .filter(({ text }) => !/use(Unadjusted|Kin)BottomInset\(\)/.test(text))
+      .map(({ name }) => name);
+    expect(sheets).toEqual([]);
   });
 
   it("gives a task's tick a touch area at least 44 by 48", () => {

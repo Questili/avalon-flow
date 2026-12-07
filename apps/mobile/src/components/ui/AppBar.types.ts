@@ -17,7 +17,7 @@ export interface AppBarAction {
   readonly iconScale?: number;
   /** Android: always in the overflow menu, never a toolbar button. */
   readonly overflowOnly?: boolean;
-  /** Android: always a toolbar button, never folded into overflow, as a list's one way to add. */
+  /** Always a bar button, never folded into the overflow: a list's add, and Settings. */
   readonly primary?: boolean;
   /** iOS: false shares one glass capsule with neighbouring items. Defaults to true. */
   readonly separateBackground?: boolean;
@@ -49,6 +49,8 @@ export interface AppBarMenu {
   readonly icon: AppSymbolName;
   readonly status?: string;
   readonly separateBackground?: boolean;
+  /** Always a bar button, as an add menu; an `ellipsis` menu is the bar's one overflow. */
+  readonly primary?: boolean;
   readonly items: ReadonlyArray<AppBarMenuItem>;
 }
 

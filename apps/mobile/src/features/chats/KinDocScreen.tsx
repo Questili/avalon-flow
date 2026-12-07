@@ -729,7 +729,7 @@ function KinDocBody(
               }}
             />
             {
-              <View className="flex-row flex-wrap gap-2">
+              <View className="flex-row flex-wrap gap-x-2 gap-y-5.5">
                 <Chip
                   size="small"
                   icon="doc.text"

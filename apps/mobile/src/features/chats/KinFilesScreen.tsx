@@ -443,6 +443,7 @@ function KinFilesPage(
                 {
                   title: m(KIN_FILES.add),
                   icon: "plus",
+                  primary: true,
                   items: [
                     {
                       id: "file",

@@ -5,7 +5,7 @@ import { AppActivityIndicator } from "./AppActivityIndicator";
 import type { HeaderBarButtonMailSearchToolbarItem, SearchBarCommands } from "react-native-screens";
 import { NavigationContext, NavigationRouteContext } from "@react-navigation/native";
 import { use, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { createNativeHeaderMenu } from "./nativeHeaderMenu.ios";
 import { ScreenHeaderButton } from "./ScreenHeaderButton";
 import { NativeStackScreenOptions, useScreenOptionsWriter } from "../../native/StackHeader";
@@ -21,6 +21,7 @@ import {
 } from "../../features/layout/native-mail-search-toolbar";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import type { AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
+import { fitHeader, headerButtonRoom, headerOverflowItems } from "./headerFit";
 import type { AppSymbolName } from "./AppSymbol";
 import { useNativeMailSearchToolbar } from "../../native/use-native-mail-search-toolbar";
 import { useControlTheme } from "./useControlTheme";
@@ -119,7 +120,44 @@ export function AppBar(props: AppBarProps) {
     isDuoDevice(deviceType) &&
     props.onClose === undefined &&
     (props.actions?.length ?? 0) + trailingMenus.length > 1;
-  const actions = groupTrailing ? [] : (props.actions ?? []);
+  const screen = useWindowDimensions();
+  const fit = fitHeader({
+    actions: props.actions ?? [],
+    menus: trailingMenus,
+    platform: "ios",
+    room: headerButtonRoom({
+      width: screen.width,
+      fontScale: screen.fontScale,
+      leading: props.onClose || props.onBack || props.onBackToList || sidebarToggle ? 1 : 0,
+      trailing: props.confirm || closeInspector ? 1 : 0,
+      inset: 32,
+    }),
+  });
+  const overflowMenu: ReadonlyArray<AppBarMenu> =
+    fit.overflow === null
+      ? []
+      : [
+          {
+            ...(fit.overflow.more ?? { title: gt`More actions`, icon: "ellipsis" }),
+            items: headerOverflowItems(fit.overflow),
+          },
+        ];
+  // UIKit lays the right side out from the edge inwards: the overflow sits at the edge, then
+  // the primary buttons, then the rest as before. A bar with no primary keeps all its buttons and
+  // UIKit's own overflow.
+  const fits = [...trailingMenus, ...(props.actions ?? [])].some((item) => item.primary === true);
+  const fitted = fits
+    ? [
+        ...overflowMenu.map((item) => ({ kind: "menu" as const, item })),
+        ...fit.primaryActions.map((item) => ({ kind: "action" as const, item })).reverse(),
+        ...fit.primaryMenus.map((item) => ({ kind: "menu" as const, item })).reverse(),
+        ...fit.shown.filter((entry) => entry.kind === "action"),
+        ...fit.shown.filter((entry) => entry.kind === "menu"),
+      ]
+    : [
+        ...(props.actions ?? []).map((item) => ({ kind: "action" as const, item })),
+        ...trailingMenus.map((item) => ({ kind: "menu" as const, item })),
+      ];
   const visibleMenus: ReadonlyArray<AppBarMenu> = groupTrailing
     ? [
         {
@@ -145,7 +183,10 @@ export function AppBar(props: AppBarProps) {
           ],
         },
       ]
-    : trailingMenus;
+    : [];
+  const entries = groupTrailing
+    ? visibleMenus.map((item) => ({ kind: "menu" as const, item }))
+    : fitted;
   // Where the mail toolbar isn't used, the Duo keeps search at the bottom of the pane like its
   // workspace lists; elsewhere inline search is a button in the bar.
   const duoBottomSearch =
@@ -258,14 +299,12 @@ export function AppBar(props: AppBarProps) {
           ) : null}
         </Toolbar>
       ) : null}
-      {actions.length ||
-      visibleMenus.length ||
-      props.trailing ||
-      props.confirm ||
-      closeInspector ? (
+      {entries.length || props.trailing || props.confirm || closeInspector ? (
         <Toolbar placement="right">
-          {actions.map(({ loading, ...action }) =>
-            loading ? (
+          {entries.map((entry) => {
+            if (entry.kind === "menu") return createNativeHeaderMenu(entry.item);
+            const { loading, ...action } = entry.item;
+            return loading ? (
               <Toolbar.Custom key={action.accessibilityLabel}>
                 <View
                   accessibilityLabel={action.accessibilityLabel}
@@ -281,9 +320,8 @@ export function AppBar(props: AppBarProps) {
                 icon={iosIcon(action.icon)}
                 separateBackground={action.separateBackground ?? true}
               />
-            ),
-          )}
-          {visibleMenus.map(createNativeHeaderMenu)}
+            );
+          })}
           {props.trailing}
           {props.confirm?.loading ? (
             <Toolbar.Custom>

@@ -18,6 +18,7 @@ import { KIN_ASK_PHONE_COPY } from "../widgets/KinAskBlocks";
 import { KinWidgetView } from "../widgets/KinWidgetView";
 import { KinLoadFailed } from "./KinLoadFailed";
 import { useKinTextGrows } from "./kinTextGrows";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 /**
  * An ask's whole card in a sheet, read by id from the host when the sheet opens and never kept
@@ -34,6 +35,7 @@ export function KinAskSheet(props: {
   /** After a tap on the card, such as reading Waiting on you again. */
   readonly onTapped?: () => void;
 }) {
+  const bottomInset = useUnadjustedBottomInset();
   const read = kinClient.askCard({
     environmentId: props.environmentId,
     input:
@@ -71,7 +73,8 @@ export function KinAskSheet(props: {
         <ScreenScrollView
           contentInsetAdjustmentBehavior={barOverlap === null ? "automatic" : "never"}
           keyboardShouldPersistTaps="handled"
-          contentContainerClassName="px-4 pt-2 pb-10"
+          contentContainerClassName="px-4 pt-2"
+          contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
           {...(question === null ? {} : { stickyHeaderIndices: [0] })}
         >
           {question === null ? null : (

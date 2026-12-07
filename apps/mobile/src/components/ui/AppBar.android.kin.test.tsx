@@ -5,7 +5,11 @@ import { expect, it, vi } from "vite-plus/test";
 import type { AppBarMenu } from "./AppBar.types";
 import type { AndroidHeaderAction } from "./AndroidScreenHeader.android";
 
-const header: { actions: ReadonlyArray<AndroidHeaderAction> } = { actions: [] };
+const header: {
+  search?: AndroidHeaderAction;
+  actions: ReadonlyArray<AndroidHeaderAction>;
+  menus: ReadonlyArray<AppBarMenu>;
+} = { actions: [], menus: [] };
 const buttons: Array<{ readonly label: string; readonly icon: unknown }> = [];
 
 vi.mock("react-native", () => ({
@@ -17,10 +21,15 @@ vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
 vi.mock("./AndroidScreenHeader.android", () => ({
   AndroidHeaderIconButton: () => null,
   AndroidScreenHeader: (props: {
+    readonly search?: AndroidHeaderAction;
     readonly actions?: ReadonlyArray<AndroidHeaderAction>;
+    readonly menus?: ReadonlyArray<AppBarMenu>;
     readonly trailing?: ReactNode;
   }) => {
+    if (props.search === undefined) delete header.search;
+    else header.search = props.search;
     header.actions = props.actions ?? [];
+    header.menus = props.menus ?? [];
     return <div>{props.trailing}</div>;
   },
 }));
@@ -53,37 +62,31 @@ vi.mock("../../features/settings/appearance/AppearancePreferencesProvider", () =
 }));
 
 import { AppBar } from "./AppBar.android";
-import { splitAndroidHeaderActions } from "./headerMenu.android";
 
 const noop = () => {};
 
-/** The ⋮ buttons a phone's header draws: its own overflow, plus each screen menu drawn as one. */
-function overflowButtons(menus: ReadonlyArray<AppBarMenu>) {
-  buttons.length = 0;
-  renderToStaticMarkup(
-    <AppBar
-      title="Brief"
-      onBack={noop}
-      refresh={{ accessibilityLabel: "Refresh", onPress: noop }}
-      menus={menus}
-    />,
-  );
-  const { overflowActions } = splitAndroidHeaderActions(header.actions, false);
-  return (overflowActions.length > 0 ? 1 : 0) + buttons.filter((b) => b.icon === "ellipsis").length;
-}
-
-it("draws one ⋮ on a page with its own More menu, such as a doc or a client", () => {
+it("hands the header its search, menus and Refresh to fit into one overflow", () => {
   const more: AppBarMenu = {
     title: "More",
     icon: "ellipsis",
     items: [{ id: "copy", title: "Copy text", onPress: noop }],
   };
-  const contents: AppBarMenu = { title: "Contents", icon: "text.alignleft", items: [] };
-  expect(overflowButtons([contents, more])).toBe(1);
-  expect(buttons.every((button) => button.label.trim() !== "")).toBe(true);
-});
-
-it("keeps Refresh under the header's own ⋮ where the page has no More menu", () => {
-  expect(overflowButtons([{ title: "Add", icon: "plus", items: [] }])).toBe(1);
-  expect(header.actions.map((action) => action.accessibilityLabel)).toEqual(["Refresh"]);
+  buttons.length = 0;
+  renderToStaticMarkup(
+    <AppBar
+      title="Clients"
+      search={{ value: "", onChangeText: noop, placeholder: "Search" }}
+      refresh={{ accessibilityLabel: "Refresh", onPress: noop }}
+      actions={[{ accessibilityLabel: "New client", icon: "plus", onPress: noop, primary: true }]}
+      menus={[more]}
+    />,
+  );
+  expect(header.search?.icon).toBe("magnifyingglass");
+  expect(header.menus).toEqual([more]);
+  expect(header.actions.map((a) => [a.accessibilityLabel, a.overflowOnly === true])).toEqual([
+    ["New client", false],
+    ["Refresh", true],
+  ]);
+  // Menus are no longer drawn beside the header's own buttons, where a second ⋮ came from.
+  expect(buttons.filter((b) => b.icon === "ellipsis")).toEqual([]);
 });

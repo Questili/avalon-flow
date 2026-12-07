@@ -258,7 +258,9 @@ function AreaFrame(props: {
         ])}
         {...(addItems.length === 0
           ? {}
-          : { menus: [{ title: KIN_WORK_HOME.add, icon: "plus", items: addItems }] })}
+          : {
+              menus: [{ title: KIN_WORK_HOME.add, icon: "plus", primary: true, items: addItems }],
+            })}
       />
       <ScreenContent surface="screen">
         <KinScrollView

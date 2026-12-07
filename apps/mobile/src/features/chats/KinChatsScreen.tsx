@@ -374,6 +374,7 @@ function KinChatsBar(props: {
         {
           title: "New",
           icon: "plus",
+          primary: true,
           items: [
             {
               id: "person",

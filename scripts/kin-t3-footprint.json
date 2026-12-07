@@ -63,7 +63,8 @@
     "evals/mcp-tool-use/margin.ts",
     "evals/mcp-tool-use/margin.test.ts",
     "evals/mcp-tool-use/rubric.ts",
-    "apps/desktop/src/kin/**"
+    "apps/desktop/src/kin/**",
+    "apps/mobile/src/components/ui/headerFit.ts"
   ],
   "neutralReminders": {
     "neutralCodeExempt": [
@@ -292,6 +293,7 @@
     "apps/mobile/src/features/connection/pairing.ts",
     "apps/mobile/src/features/connection/useConnectionController.ts",
     "apps/mobile/src/features/development/ComponentCatalogScreen.tsx",
+    "apps/mobile/src/features/issues/IssueRouteScreen.tsx",
     "apps/mobile/src/features/keyboard/HardwareKeyboardCommandProvider.tsx",
     "apps/mobile/src/features/layout/createWorkspaceStackNavigator.ios.tsx",
     "apps/mobile/src/features/layout/workspace/AndroidWorkspaceNavigation.android.tsx",
@@ -299,6 +301,7 @@
     "apps/mobile/src/features/layout/workspace/WorkspaceBrandTitle.tsx",
     "apps/mobile/src/features/layout/workspace/WorkspaceRootScreen.tsx",
     "apps/mobile/src/features/observability/observe.ts",
+    "apps/mobile/src/features/settings/CloudVoiceSection.tsx",
     "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx",
     "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
     "apps/mobile/src/features/settings/appearance/useScaledTextRole.ts",
@@ -307,6 +310,7 @@
     "apps/mobile/src/features/settings/settings-environment-filter.tsx",
     "apps/mobile/src/features/settings/settings-search.ts",
     "apps/mobile/src/features/shortcuts/appShortcutsRuntime.ts",
+    "apps/mobile/src/features/threads/SecretRequestCard.tsx",
     "apps/mobile/src/features/threads/ThreadComposer.tsx",
     "apps/mobile/src/features/threads/ThreadFeed.tsx",
     "apps/mobile/src/features/threads/floating-working-control.tsx",
