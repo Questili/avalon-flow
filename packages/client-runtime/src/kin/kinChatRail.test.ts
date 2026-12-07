@@ -5,17 +5,29 @@ import { kinRailItems } from "./kinChatRail.ts";
 import type { KinChatRow } from "./kinChatScreen.ts";
 
 // Invented Ambermill words only.
+const agent = { _tag: "agent" } as KinMessage["author"];
+const teammate = { _tag: "human" } as KinMessage["author"];
 const row = (key: string, own: boolean, body: string, extra: Partial<KinMessage> = {}) =>
   ({
     type: "message",
     key,
     own,
-    message: { body, status: "posted", ...extra } as KinMessage,
+    message: {
+      messageId: key,
+      body,
+      kind: "text",
+      status: "posted",
+      author: own ? teammate : agent,
+      replyTo: null,
+      ...extra,
+    } as KinMessage,
   }) as KinChatRow;
 const other = (key: string) => ({ type: "day", key }) as unknown as KinChatRow;
+const previews = (rows: ReadonlyArray<KinChatRow>) =>
+  kinRailItems(rows).map((item) => [item.userText, item.assistantText]);
 
 describe("kinRailItems", () => {
-  it("marks each of the reader's messages with the reply that followed it", () => {
+  it("marks each of the reader's messages with the agent's reply that followed it", () => {
     const items = kinRailItems([
       other("day-1"),
       row("m1", true, "Is INV-1 paid yet?"),
@@ -34,6 +46,36 @@ describe("kinRailItems", () => {
       },
       { id: "m4", rowIndex: 4, userText: "Draft it.", assistantText: null },
       { id: "m5", rowIndex: 5, userText: "And copy Meera.", assistantText: "Done." },
+    ]);
+  });
+
+  it("never previews a teammate's comment or a progress update as the reply", () => {
+    expect(
+      previews([
+        row("m1", true, "Chase Orbit Dental."),
+        row("m2", false, "I spoke to them yesterday.", { author: teammate }),
+        row("m3", false, "Looking up the invoice…", { progress: true }),
+        row("m4", false, "Sent the reminder for INV-4."),
+        row("m5", true, "Thanks."),
+        row("m6", false, "Nice one.", { author: teammate }),
+      ]),
+    ).toEqual([
+      ["Chase Orbit Dental.", "Sent the reminder for INV-4."],
+      ["Thanks.", null],
+    ]);
+  });
+
+  it("puts a reply on the message it names, not on a later one it follows", () => {
+    expect(
+      previews([
+        row("m1", true, "What is Harbourline owed?"),
+        row("m2", true, "And who chases it?"),
+        row("m3", false, "Meera chases it.", { replyTo: "m2" as KinMessage["replyTo"] }),
+        row("m4", false, "Harbourline owes ₹42,000.", { replyTo: "m1" as KinMessage["replyTo"] }),
+      ]),
+    ).toEqual([
+      ["What is Harbourline owed?", "Harbourline owes ₹42,000."],
+      ["And who chases it?", "Meera chases it."],
     ]);
   });
 

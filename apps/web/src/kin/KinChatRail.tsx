@@ -1,7 +1,9 @@
-import { kinRailItems } from "@t3tools/client-runtime/kin/kinChatRail";
+import { KIN_RAIL_MIN_ITEMS, kinRailItems } from "@t3tools/client-runtime/kin/kinChatRail";
 import type { KinChatRow } from "@t3tools/client-runtime/kin/kinChatScreen";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useRef, useState, type RefObject } from "react";
+
+import { useStableCallback } from "../hooks/useStableCallback";
 
 import {
   isTimelineMinimapTurnVisible,
@@ -19,9 +21,9 @@ import { observeResize } from "../lib/observeResize";
 const COLUMN = 768;
 
 /**
- * T3's message rail on a Kin chat: one mark per message of the reader's, a hover card with its
- * start and the reply, and a click that brings it into view. `onScroll` keeps the lit marks and
- * the current one in step with the list.
+ * T3's message rail on a Kin chat: a mark per message of the reader's, with its reply on hover.
+ * It shows from `KIN_RAIL_MIN_ITEMS` marks and only where the pane leaves a gutter to point at:
+ * a narrow pane has no rail rather than one no one can reach.
  */
 export function useKinChatRail(
   rows: ReadonlyArray<KinChatRow>,
@@ -36,11 +38,21 @@ export function useKinChatRail(
   const [atEnd, setAtEnd] = useState(true);
   const frame = useRef<number | null>(null);
 
-  const refresh = () => {
+  // Always this render's rows: a frame scheduled before paging must not read old row indices.
+  const refresh = useStableCallback(() => {
     const state = listRef.current?.getState?.();
+    if (state === undefined || state.data !== rows || items.length === 0) return;
     const viewport = listRef.current?.getScrollableNode() ?? undefined;
-    if (state === undefined || items.length === 0) return;
-    const visible = resolveTimelineMinimapVisibleRange(state);
+    // Cached row positions leave out pending scroll adjustments; read the first row's real top.
+    const firstIndex = state.startBuffered;
+    const firstRow: HTMLElement | undefined =
+      firstIndex == null ? undefined : state.elementAtIndex(firstIndex);
+    const firstTop = firstIndex == null ? undefined : state.positionAtIndex(firstIndex);
+    const scroll =
+      firstRow && viewport && firstTop !== undefined
+        ? firstTop + viewport.getBoundingClientRect().top - firstRow.getBoundingClientRect().top
+        : state.scroll;
+    const visible = resolveTimelineMinimapVisibleRange({ ...state, scroll });
     const lit = new Map<HTMLSpanElement, boolean>();
     for (const [index, item] of items.entries()) {
       const strip = strips.get(item.id);
@@ -60,7 +72,7 @@ export function useKinChatRail(
     const inset = TIMELINE_MINIMAP_TARGET_OFFSET + 1;
     const range = resolveTimelineMinimapVisibleRange({
       ...state,
-      scroll: state.scroll + inset,
+      scroll: scroll + inset,
       scrollLength: state.scrollLength - inset,
     });
     const next = resolveTimelineMinimapCurrentIndex({
@@ -73,14 +85,15 @@ export function useKinChatRail(
       viewport !== undefined &&
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1;
     setAtEnd((was) => (was === end ? was : end));
-  };
-  const onScroll = () => {
+  });
+  const onScroll = useStableCallback(() => {
     if (frame.current !== null) return;
+    // LegendList recycles row containers before React commits their positions.
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
       refresh();
     });
-  };
+  });
 
   const measure = (node: HTMLDivElement | null) => {
     if (!node) return;
@@ -95,31 +108,38 @@ export function useKinChatRail(
     return () => {
       stopSize?.();
       stopResize();
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
     };
   };
 
+  const hitStrip = resolveTimelineMinimapHitStrip(gutter);
+  const shown = items.length >= KIN_RAIL_MIN_ITEMS && hitStrip.width > 0;
+  // The measuring layer stays so a pane that widens brings the rail back.
   const rail = (
     <div ref={measure} className="pointer-events-none absolute inset-0">
-      <TimelineMinimap
-        items={items}
-        hasPersistentGutter={resolveTimelineMinimapHasPersistentGutter(gutter)}
-        hitStrip={resolveTimelineMinimapHitStrip(gutter)}
-        currentIndex={current}
-        atEnd={atEnd}
-        stripMap={strips}
-        onWheel={(event) => {
-          const node = listRef.current?.getScrollableNode();
-          if (node) forwardWheelToTimeline(event, node);
-        }}
-        onSelect={(item) => {
-          onNavigate();
-          void listRef.current?.scrollToIndex({
-            index: item.rowIndex,
-            animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-            viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-          });
-        }}
-      />
+      {!shown ? null : (
+        <TimelineMinimap
+          items={items}
+          hasPersistentGutter={resolveTimelineMinimapHasPersistentGutter(gutter)}
+          hitStrip={hitStrip}
+          currentIndex={current}
+          atEnd={atEnd}
+          stripMap={strips}
+          onWheel={(event) => {
+            const node = listRef.current?.getScrollableNode();
+            if (node) forwardWheelToTimeline(event, node);
+          }}
+          onSelect={(item) => {
+            onNavigate();
+            void listRef.current?.scrollToIndex({
+              index: item.rowIndex,
+              animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+              viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+            });
+          }}
+        />
+      )}
     </div>
   );
   return { rail, onScroll };
