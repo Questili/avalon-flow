@@ -366,6 +366,17 @@ function SendEditor(props: {
 }) {
   const gt = useGT();
   const { send, draft, busy, controls } = props;
+  const addresses = gt`Separate addresses with commas.`;
+  const to = gt({ context: "email recipient field" })`To`;
+  const subject = gt({ context: "email subject field" })`Subject`;
+  // Who it goes from, in the reader's language; the address itself is never changed.
+  const from = send.from.map((one) =>
+    one.label === "From"
+      ? { ...one, label: gt({ context: "email sender field" })`From` }
+      : one.label === "Account"
+        ? { ...one, label: gt({ context: "the mail account it is sent through" })`Account` }
+        : one,
+  );
   const line = (name: "to" | "cc" | "subject", label: string, address: boolean) => (
     <View className="gap-1 rounded-xl bg-subtle px-3 py-2">
       <Text textRole="caption" className="text-foreground-muted">
@@ -373,7 +384,7 @@ function SendEditor(props: {
       </Text>
       <TextInput
         accessibilityLabel={label}
-        accessibilityHint={address ? KIN_SEND_EDIT_COPY.addresses : undefined}
+        accessibilityHint={address ? addresses : undefined}
         value={draft[name]}
         editable={!busy}
         autoCapitalize={address ? "none" : "sentences"}
@@ -389,19 +400,19 @@ function SendEditor(props: {
       <Text textRole="footnote" className="text-foreground-muted">
         {send.heading}
       </Text>
-      {send.from.length === 0 ? null : <SendLines lines={send.from} />}
-      {line("to", KIN_SEND_EDIT_COPY.to, true)}
-      {line("cc", KIN_SEND_EDIT_COPY.cc, true)}
+      {from.length === 0 ? null : <SendLines lines={from} />}
+      {line("to", to, true)}
+      {line("cc", gt({ context: "email copy-to field" })`Cc`, true)}
       <Text textRole="caption" className="text-foreground-muted">
-        {KIN_SEND_EDIT_COPY.addresses}
+        {addresses}
       </Text>
-      {line("subject", KIN_SEND_EDIT_COPY.subject, false)}
+      {line("subject", subject, false)}
       <View className="gap-1 rounded-xl bg-subtle px-3 py-2">
         <Text textRole="caption" className="text-foreground-muted">
-          {KIN_SEND_EDIT_COPY.body}
+          {gt({ context: "email body field" })`Message`}
         </Text>
         <TextInput
-          accessibilityLabel={KIN_SEND_EDIT_COPY.bodyName}
+          accessibilityLabel={gt`Mail message`}
           value={draft.body}
           editable={!busy}
           multiline
@@ -414,7 +425,7 @@ function SendEditor(props: {
         <View className="gap-0.5">
           <SendMessage body={null} quoted={send.quoted} />
           <Text textRole="caption" className="text-foreground-muted">
-            {KIN_SEND_EDIT_COPY.quoted}
+            {gt`The quoted message goes below yours as it is.`}
           </Text>
         </View>
       )}
@@ -422,11 +433,11 @@ function SendEditor(props: {
         <View className="gap-0.5">
           {send.attachments.map((file) => (
             <Text key={file.name} textRole="footnote" className="font-t3-medium text-foreground">
-              Attached: {file.name}
+              {gt`Attached: ${{ name: file.name }}`}
             </Text>
           ))}
           <Text textRole="caption" className="text-foreground-muted">
-            {KIN_SEND_EDIT_COPY.attachments}
+            {gt`Attached files go as they are.`}
           </Text>
         </View>
       )}
@@ -444,11 +455,9 @@ function SendEditor(props: {
       <View className="rounded-xl border border-border px-3 py-2">
         <SendLines
           lines={[
-            ...send.from,
-            { label: gt({ context: "email recipient field" })`To`, value: draft.to.trim() },
-            ...(draft.subject.trim() === ""
-              ? []
-              : [{ label: gt({ context: "email subject field" })`Subject`, value: draft.subject }]),
+            ...from,
+            { label: to, value: draft.to.trim() },
+            ...(draft.subject.trim() === "" ? [] : [{ label: subject, value: draft.subject }]),
           ]}
         />
       </View>

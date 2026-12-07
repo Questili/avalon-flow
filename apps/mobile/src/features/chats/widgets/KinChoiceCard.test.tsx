@@ -22,6 +22,8 @@ const harness = vi.hoisted(() => ({
   posted: [] as Array<KinWidgetsActInput>,
   /** How each tap is answered, in order: a refusal in the host's words, or none for done. */
   refusals: [] as Array<string>,
+  /** While set, every tap waits for it: a send held on its way. */
+  hold: null as Promise<void> | null,
 }));
 
 vi.mock("react-native", () => {
@@ -124,6 +126,7 @@ vi.mock("../../../state/use-atom-command", async () => {
   return {
     useAtomCommand: () => async (args: { readonly input: KinWidgetsActInput }) => {
       harness.posted.push(args.input);
+      if (harness.hold !== null) await harness.hold;
       const refused = harness.refusals.shift();
       if (refused === undefined) return AsyncResult.success({});
       const { Cause } = await import("effect");
@@ -267,7 +270,6 @@ import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePrese
 import { KinFeedReveal } from "../components/kinFeedReveal";
 import { KinMessageBubble } from "../components/KinMessageBubble";
 import { KinWidgetView } from "./KinWidgetView";
-import { KinAskButtons } from "./KinAskBlocks";
 
 const ENV = "env-1" as EnvironmentId;
 const PAYMENT_LINE =
@@ -449,23 +451,6 @@ it("a fill ask's amount field opens the number pad and submits the typed value",
   ]);
 });
 
-it("a typed answer on its way shows one spinner, on the box's Send, not on Something else too", () => {
-  using screen = setup();
-  screen.render(
-    <KinAskButtons
-      buttons={[
-        { id: "go", label: "Done, go ahead", main: true, mayTap: true, line: null } as never,
-        { id: "else", label: "Something else", main: false, mayTap: true, line: null } as never,
-      ]}
-      pending="else"
-      disabled={false}
-      opens={{ buttonId: "else" }}
-      onTap={() => {}}
-    />,
-  );
-  expect(screen.button("Something else").dataset.loading).toBe("no");
-});
-
 const somethingElse = {
   v: 1,
   show: [],
@@ -516,6 +501,89 @@ it("a Something else ask shows only its buttons; the box opens under them and sh
   expect(harness.posted).toMatchObject([
     { actionId: "submit", value: { button: "else", words: "Hold until Friday" } },
   ]);
+});
+
+it("a typed answer on its way spins only the box's Send, not Something else too", async () => {
+  using screen = setup();
+  const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const box = () => screen.container.querySelector<HTMLInputElement>("input");
+  screen.render(
+    card(oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } }), "rhea"),
+  );
+  act(() => screen.button("Something else").click());
+  act(() => {
+    typed.call(box()!, "Hold until Friday");
+    box()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  let release: () => void = () => {};
+  harness.hold = new Promise((resolve) => (release = resolve));
+  try {
+    await act(async () => screen.button("Send").click());
+    const spinning = screen
+      .buttons()
+      .filter((button) => button.dataset.loading === "yes")
+      .map((button) => button.textContent);
+    expect(spinning).toEqual(["Send"]);
+  } finally {
+    harness.hold = null;
+    await act(async () => release());
+  }
+  expect(harness.posted).toMatchObject([
+    { actionId: "submit", value: { button: "else", words: "Hold until Friday" } },
+  ]);
+});
+
+it("an edited mail shows who it goes from, to and its subject beside Send, while it sends", async () => {
+  using screen = setup();
+  const typed = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const mail = oneAsk(undefined, {
+    question: "Send the invoice to Orbit Dental?",
+    options: [
+      { optionId: "send", label: "Send", kind: "yes" },
+      { optionId: "hold", label: "Not now" },
+    ],
+    send: {
+      service: "Gmail",
+      action: "email",
+      account: "rhea@ambermill.example",
+      from: "rhea@ambermill.example",
+      to: ["anita@orbitdental.example"],
+      cc: [],
+      subject: "Invoice",
+      body: "Attached.",
+      attachments: [],
+      outcome: null,
+    },
+  });
+  screen.render(card(mail, "rhea", true));
+  act(() => screen.button("Edit").click());
+  const field = (name: string) =>
+    screen.container.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
+  act(() => {
+    typed.call(field("To"), "billing@orbitdental.example");
+    field("To").dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  let release: () => void = () => {};
+  harness.hold = new Promise((resolve) => (release = resolve));
+  try {
+    await act(async () => screen.button("Send edited mail").click());
+    const line = (said: string) =>
+      [...screen.container.querySelectorAll("span")].find(
+        (one) => one.textContent?.replaceAll("\u200b", "") === said,
+      );
+    const to = line("To billing@orbitdental.example");
+    expect(to).toBeDefined();
+    expect(line("Subject Invoice")).toBeDefined();
+    expect(line("From rhea@ambermill.example")).toBeDefined();
+    // The mail on its way goes to the address typed, and who and what sit right above the
+    // buttons, so they stay beside Send while it sends.
+    expect(JSON.stringify(harness.posted)).toContain("billing@orbitdental.example");
+    expect(before(to!, screen.button("Send edited mail"))).toBe(true);
+    expect(before(screen.button("Send edited mail"), screen.button("Discard edits"))).toBe(true);
+  } finally {
+    harness.hold = null;
+    await act(async () => release());
+  }
 });
 
 it("Dismiss closes the card's own stack of buttons, after its last one", () => {
