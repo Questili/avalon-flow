@@ -19,6 +19,8 @@ import { TextInput, View, type KeyboardTypeOptions } from "react-native";
 import { ComposerAttachmentStrip } from "../../../components/ComposerAttachmentStrip";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { cn } from "../../../lib/cn";
+import { useKinTextGrows } from "../components/kinTextGrows";
 import { Button } from "../../../components/ui/Button";
 import { prepareTurnAttachments } from "../../../lib/attachmentUpload";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
@@ -161,32 +163,44 @@ function KinAskFacts(props: {
     readonly was: string | null;
   }>;
 }) {
+  const grows = useKinTextGrows();
   return (
     <View className="gap-1 rounded-xl border border-border px-3 py-2">
-      {props.rows.map((row) => (
-        <View
-          key={row.label}
-          accessible
-          accessibilityLabel={
-            row.was === null
-              ? `${row.label}: ${row.value}`
-              : `${row.label}: ${row.value}, was ${row.was}`
-          }
-          className="flex-row items-baseline gap-3"
-        >
-          <Text textRole="footnote" className="min-w-0 flex-1 text-foreground-muted">
-            {row.label}
-          </Text>
-          <Text textRole="footnote" className="shrink text-right text-foreground" style={TABULAR}>
-            {row.was === null ? null : (
-              <Text textRole="footnote" className="text-foreground-muted line-through">
-                {row.was}{" "}
-              </Text>
-            )}
-            {row.value}
-          </Text>
-        </View>
-      ))}
+      {props.rows.map((row) => {
+        // A change takes two values, so its label gets a line of its own rather than a sliver.
+        const stacked = grows || row.was !== null;
+        return (
+          <View
+            key={row.label}
+            accessible
+            accessibilityLabel={
+              row.was === null
+                ? `${row.label}: ${row.value}`
+                : `${row.label}: ${row.value}, was ${row.was}`
+            }
+            className={stacked ? "gap-0.5" : "flex-row items-baseline gap-3"}
+          >
+            <Text
+              textRole="footnote"
+              className={cn("min-w-0 text-foreground-muted", !stacked && "flex-1")}
+            >
+              {row.label}
+            </Text>
+            <Text
+              textRole="footnote"
+              className={cn("text-foreground", stacked ? "text-left" : "shrink text-right")}
+              style={TABULAR}
+            >
+              {row.was === null ? null : (
+                <Text textRole="footnote" className="text-foreground-muted line-through">
+                  {row.was}{" "}
+                </Text>
+              )}
+              {row.value}
+            </Text>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -425,7 +439,8 @@ export function KinAskButtons(props: {
             tone={button.main ? "primary" : "outline"}
             size="compact"
             fullWidth
-            loading={props.pending === button.id}
+            // Words go with the box's own Send, which shows that one write; this button only opens it.
+            loading={props.pending === button.id && opens?.buttonId !== button.id}
             disabled={props.disabled || props.pending !== null || !button.mayTap}
             onPress={() => props.onTap(button)}
           />

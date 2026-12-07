@@ -438,9 +438,16 @@ function SendEditor(props: {
           {props.problem}
         </Text>
       )}
-      {props.review && props.problem !== null && send.from.length > 0 ? (
-        <SendLines lines={send.from} />
-      ) : null}
+      {/* Who it goes from and to, again beside Send: the fields above are out of view by now. */}
+      <View className="rounded-xl border border-border px-3 py-2">
+        <SendLines
+          lines={[
+            ...send.from,
+            { label: "To", value: draft.to.trim() },
+            ...(draft.subject.trim() === "" ? [] : [{ label: "Subject", value: draft.subject }]),
+          ]}
+        />
+      </View>
       {controls.notice === null ? null : (
         <Text
           accessibilityLiveRegion="polite"

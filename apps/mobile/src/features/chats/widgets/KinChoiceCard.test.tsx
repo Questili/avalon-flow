@@ -27,11 +27,19 @@ const harness = vi.hoisted(() => ({
 vi.mock("react-native", () => {
   const box =
     (tag: "div" | "span") =>
-    ({ children, accessibilityRole, accessibilityLabel, accessibilityHint, ref }: Props) => {
+    ({
+      children,
+      accessibilityRole,
+      accessibilityLabel,
+      accessibilityHint,
+      ref,
+      className,
+    }: Props) => {
       const Tag = tag;
       return (
         <Tag
           ref={ref as Ref<HTMLDivElement>}
+          data-class={className as string | undefined}
           role={accessibilityRole as string | undefined}
           aria-label={accessibilityLabel as string | undefined}
           aria-description={accessibilityHint as string | undefined}
@@ -148,6 +156,7 @@ vi.mock("../../../components/ui/Button", () => ({
       aria-label={(props.accessibilityLabel ?? props.label) as string}
       aria-description={props.accessibilityHint as string | undefined}
       data-tone={props.tone as string}
+      data-loading={props.loading === true ? "yes" : "no"}
       disabled={props.disabled === true}
       onClick={props.onPress as () => void}
     >
@@ -258,6 +267,7 @@ import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePrese
 import { KinFeedReveal } from "../components/kinFeedReveal";
 import { KinMessageBubble } from "../components/KinMessageBubble";
 import { KinWidgetView } from "./KinWidgetView";
+import { KinAskButtons } from "./KinAskBlocks";
 
 const ENV = "env-1" as EnvironmentId;
 const PAYMENT_LINE =
@@ -386,6 +396,15 @@ it("a protected ask draws its facts line above one primary button", async () => 
   ]);
 });
 
+it("a fact that changed gives its label a line of its own, not a sliver beside two values", () => {
+  using screen = setup();
+  screen.render(card(oneAsk(paymentBlocks)));
+  const row = (label: string) =>
+    screen.container.querySelector(`[aria-label^="${label}:"]`)?.getAttribute("data-class") ?? "";
+  expect(row("Received")).not.toContain("flex-row");
+  expect(row("Invoice")).toContain("flex-row");
+});
+
 it("a fill ask's amount field opens the number pad and submits the typed value", async () => {
   using screen = setup();
   const fill = {
@@ -428,6 +447,23 @@ it("a fill ask's amount field opens the number pad and submits the typed value",
       value: { button: "save", values: { amount: "1,16,820", terms: "30 days" } },
     },
   ]);
+});
+
+it("a typed answer on its way shows one spinner, on the box's Send, not on Something else too", () => {
+  using screen = setup();
+  screen.render(
+    <KinAskButtons
+      buttons={[
+        { id: "go", label: "Done, go ahead", main: true, mayTap: true, line: null } as never,
+        { id: "else", label: "Something else", main: false, mayTap: true, line: null } as never,
+      ]}
+      pending="else"
+      disabled={false}
+      opens={{ buttonId: "else" }}
+      onTap={() => {}}
+    />,
+  );
+  expect(screen.button("Something else").dataset.loading).toBe("no");
 });
 
 const somethingElse = {
