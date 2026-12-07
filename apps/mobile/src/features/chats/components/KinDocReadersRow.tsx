@@ -18,6 +18,7 @@ import { Sheet } from "../../../components/ui/Sheet";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
 import type { KinWorkTarget } from "../state/useKinWork";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 /** Who can read a teammate's doc, with a sheet list for the choices the host allows this viewer. */
 export function KinDocReadersRow(
@@ -31,6 +32,7 @@ export function KinDocReadersRow(
     readonly onSettled: () => void;
   },
 ) {
+  const bottomInset = useUnadjustedBottomInset();
   const { environmentId, orgId, doc } = props;
   const canChange = useAtomValue(kinClient.docReaders.permissionAtom(environmentId));
   const setReaders = useAtomCommand(kinClient.docReaders, { reportFailure: false });
@@ -98,7 +100,8 @@ export function KinDocReadersRow(
         >
           <ScrollView
             contentInsetAdjustmentBehavior="automatic"
-            contentContainerClassName="gap-4 px-4 pt-2 pb-10"
+            contentContainerClassName="gap-4 px-4 pt-2"
+            contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
           >
             <ListSection>
               {readers.choices.map((choice, index) => (

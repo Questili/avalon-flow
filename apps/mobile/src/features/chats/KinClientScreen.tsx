@@ -524,7 +524,7 @@ function KinClientBody(
       menus={[
         ...(addItems.length === 0
           ? []
-          : [{ title: "Add", icon: "plus" as const, items: addItems }]),
+          : [{ title: "Add", icon: "plus" as const, primary: true, items: addItems }]),
         ...(moreItems.length === 0
           ? []
           : [{ title: "More", icon: "ellipsis" as const, items: moreItems }]),
@@ -1059,7 +1059,7 @@ function KinContactRows(props: {
       {contact.phones.map((one, at) => reach("phone", one, at, "make calls"))}
       {contact.tags.length === 0 ? null : (
         <View
-          className="flex-row flex-wrap gap-2 px-4 py-2"
+          className="flex-row flex-wrap gap-x-2 gap-y-5.5 px-4 py-2"
           accessibilityLabel={KIN_MARKETING.tags}
         >
           {contact.tags.map((tag) => (

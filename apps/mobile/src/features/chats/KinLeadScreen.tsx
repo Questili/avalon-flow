@@ -58,7 +58,7 @@ import { Menu } from "../../components/ui/Menu";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinAvatar } from "./components/KinAvatar";
@@ -98,7 +98,7 @@ export function KinLeadScreen({ route }: StaticScreenProps<KinLeadParams>) {
       <View collapsable={false} className="flex-1 bg-screen">
         <AppBar title="Agent details" onClose={() => navigation.goBack()} />
         <ScreenContent surface="screen">
-          <ScreenScrollView
+          <KinScrollView
             className="flex-1"
             contentInsetAdjustmentBehavior="automatic"
             contentContainerStyle={{ padding: 16 }}
@@ -108,7 +108,7 @@ export function KinLeadScreen({ route }: StaticScreenProps<KinLeadParams>) {
               title="This link doesn't name an agent"
               detail="Open an agent from its chat."
             />
-          </ScreenScrollView>
+          </KinScrollView>
         </ScreenContent>
       </View>
     );
@@ -166,7 +166,7 @@ function KinLeadBody(props: {
         }
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -300,7 +300,7 @@ function KinLeadBody(props: {
               detail="Only the person who set up an agent can see its details."
             />
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

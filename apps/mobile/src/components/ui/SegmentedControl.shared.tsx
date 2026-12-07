@@ -74,6 +74,8 @@ export function SegmentedControl<Value extends string | number>(
               onPress={() => props.onSelect(option.value)}
               className="flex-1 items-center justify-center rounded-full px-2 py-1 active:opacity-70"
               style={{ minHeight: minHeight - 6 }}
+              // The track draws shorter than a 44pt touch target; the slop makes up the rest.
+              hitSlop={{ top: (50 - minHeight) / 2, bottom: (50 - minHeight) / 2 }}
             >
               <AppText
                 textRole="footnote"

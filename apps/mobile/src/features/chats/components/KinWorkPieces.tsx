@@ -50,7 +50,8 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./KinScrollView";
+import { kinTabActions, useKinTab } from "./KinTab";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { environmentCatalog } from "../../../connection/catalog";
 import { cn } from "../../../lib/cn";
@@ -105,7 +106,7 @@ export function useKinAskBeforeDiscard(typed: boolean) {
  * the sheet, which ends at the screen's bottom, so its offset on screen is added.
  */
 export function kinLiftAboveKeyboard(
-  scroll: ComponentRef<typeof ScreenScrollView> | null,
+  scroll: ComponentRef<typeof KinScrollView> | null,
   node: ComponentRef<typeof View>,
   below: number,
   sheet: boolean,
@@ -162,12 +163,13 @@ export function KinWorkFrame(
     /** Pull to refresh, for a page whose facts change on their own. */
     readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
     /** Optional handle to scroll this frame's scroll view to a section. */
-    readonly scrollRef?: React.RefObject<ComponentRef<typeof ScreenScrollView> | null>;
+    readonly scrollRef?: React.RefObject<ComponentRef<typeof KinScrollView> | null>;
     readonly children: React.ReactNode;
   },
 ) {
   const { form, showTop, footer, scrollRef, pull, children, ...bar } = props;
   const navigation = useNavigation();
+  const tab = useKinTab();
   const guarded = props.guardBack === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a guarded step turns its screen's swipe and Back off (AppBar); options merge, so leaving the step must turn them on again
   useEffect(() => {
@@ -175,7 +177,7 @@ export function KinWorkFrame(
     return () => navigation.setOptions({ gestureEnabled: true });
   }, [guarded, navigation]);
   const [footerHeight, setFooterHeight] = useState(0);
-  const scroll = useRef<ComponentRef<typeof ScreenScrollView>>(null);
+  const scroll = useRef<ComponentRef<typeof KinScrollView>>(null);
   const footerSpace = useRef(0);
   const sheet = props.onClose !== undefined;
   const [aboveKeyboard] = useState(
@@ -190,9 +192,13 @@ export function KinWorkFrame(
   }, [showTop]);
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar {...bar} />
+      <AppBar
+        {...bar}
+        {...(tab === null ? {} : { actions: kinTabActions(tab, bar.actions ?? []) })}
+      />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
+          underFooter={footer !== undefined}
           ref={(node) => {
             scroll.current = node;
             if (scrollRef !== undefined) scrollRef.current = node;
@@ -220,7 +226,7 @@ export function KinWorkFrame(
           }}
         >
           <KinWorkAboveKeyboard value={aboveKeyboard}>{children}</KinWorkAboveKeyboard>
-        </ScreenScrollView>
+        </KinScrollView>
         {footer === undefined ? null : (
           <KeyboardStickyView
             style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
