@@ -64,6 +64,7 @@ import { countryFirstForPerson, isCountryFirst } from "./work/companyProfile.ts"
 import { REFUSAL_WORDS } from "./refusalWords.ts";
 
 import * as KinBlocks from "./blocks/KinBlocks.ts";
+import { RUNNER_HELD_RPCS } from "./operations/registry.ts";
 const group = RpcGroup.make(...KinRpcs);
 const kinTags = KinRpcs.map((rpc) => rpc._tag);
 const isKinTag = (tag: string | undefined): tag is (typeof kinTags)[number] =>
@@ -248,7 +249,9 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     const check =
       gated && !NEVER_GATED.has(tag)
         ? Effect.fail(tooOld)
-        : admits(session, services, kinRpcAccess(tag), tag);
+        : RUNNER_HELD_RPCS.has(tag)
+          ? Effect.void
+          : admits(session, services, kinRpcAccess(tag), tag);
     const reads = KIN_READ_RPCS.has(tag);
     const decoder = payloadDecoder(rpc);
     // Dark, a send's file mentions are a field this host doesn't have: gone before the decode,

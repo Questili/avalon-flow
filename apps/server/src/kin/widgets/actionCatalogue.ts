@@ -105,6 +105,7 @@ import {
   undoRepaidLine,
 } from "../work/statements/repaidCard.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
+import * as Operations from "../operations/Operations.ts";
 import {
   ASK_ACTIONS,
   type ActionName,
@@ -509,12 +510,28 @@ const taskEntry = (name: "task.done" | "task.drop", kind: "done" | "drop") =>
       const state = plan.kind === "done" ? "done" : "dropped";
       const row = yield* recordRow(ctx.tap.orgId, { recordId: plan.recordId });
       if (row === undefined) return nothingDone(`${plan.key} is gone`);
-      yield* ctx.records.update(
-        ctx.tap.orgId,
-        { ...tapWriter(ctx), ...(ctx.owner ? {} : { teammate: true }) },
-        row.key,
-        { state },
-        plan.rev,
+      const ops = yield* Operations.resolve();
+      yield* ops.run(
+        "work.update",
+        {
+          orgId: ctx.tap.orgId,
+          actor: { kind: "person", personId: ctx.tap.personId },
+          via: `card:${ctx.tap.widget.widgetId}`,
+          chatId: ctx.tap.widget.chatId,
+          tappedBy: ctx.tap.personId,
+        },
+        {
+          target: row.key,
+          args: { key: row.key, state },
+          execute: () =>
+            ctx.records.update(
+              ctx.tap.orgId,
+              { ...tapWriter(ctx), ...(ctx.owner ? {} : { teammate: true }) },
+              row.key,
+              { state },
+              plan.rev,
+            ),
+        },
       );
       return plan.kind === "done"
         ? { title: "Done", text: `Marked ${row.key} ${quoteLine(row.title)} done.` }

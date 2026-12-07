@@ -48,6 +48,7 @@ import * as MoneyStream from "./moneyStream.ts";
 import * as Statements from "./ownerStatements.ts";
 import * as Bills from "./bills.ts";
 import * as Work from "./ownerWork.ts";
+import * as Operations from "../operations/Operations.ts";
 import * as Comments from "./workComments.ts";
 import * as WorkStream from "./workStream.ts";
 
@@ -167,7 +168,28 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
         return yield* call((people) => Work.handOver(people, input));
       }),
       "kin.work.update": Effect.fn("KinWork.rpc.update")(function* (input) {
-        return yield* call((people) => Work.update(people, input));
+        return yield* call((people) =>
+          Effect.gen(function* () {
+            const caller = people.find((person) => person.orgId === input.orgId);
+            if (caller === undefined) return yield* Work.update(people, input);
+            const ops = yield* Operations.resolve();
+            const outcome = yield* ops.run(
+              "work.update",
+              {
+                orgId: input.orgId,
+                actor: { kind: "person", personId: caller.personId },
+                via: "rpc",
+                rpcTag: "kin.work.update",
+              },
+              {
+                target: input.key,
+                args: input,
+                execute: () => Work.update(people, input),
+              },
+            );
+            return outcome.value;
+          }),
+        );
       }),
       "kin.work.tickStep": Effect.fn("KinWork.rpc.tickStep")(function* (input) {
         return yield* call((people) => Work.tickStep(people, input));
