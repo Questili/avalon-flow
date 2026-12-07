@@ -220,7 +220,7 @@ const definition = (json: string | null): KinConnectionToolDefinition | null => 
 };
 
 export const toolView = (row: ToolRow): KinConnectionTool => {
-  const marks = toolMarksView(row.marksJson, row.ownerMarksJson);
+  const marks = toolMarksView(row.marksJson, row.ownerMarksJson, row.pinDigest);
   return {
     connectionId: row.connectionId,
     name: row.name,

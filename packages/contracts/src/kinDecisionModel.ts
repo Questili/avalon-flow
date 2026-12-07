@@ -49,5 +49,7 @@ export const KinConnectionToolMarks = Schema.Struct({
   irreversibleDelete: KinDecisionVerdict,
   unsure: Schema.Boolean,
   ownerSet: Schema.Boolean,
+  source: Schema.optional(Schema.Literals(["code", "smallModel", "fallback"])),
+  lapsedFromAllowed: Schema.optional(Schema.Boolean),
 });
 export type KinConnectionToolMarks = typeof KinConnectionToolMarks.Type;

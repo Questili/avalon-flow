@@ -376,7 +376,7 @@ describe("Spaces Backbone Step 1 proofs", () => {
           assert.strictEqual(byName.get("grant_admin")!.marks?.changesAccess, "yes");
           assert.strictEqual(byName.get("purge_archive")!.mode, "read");
           assert.strictEqual(byName.get("purge_archive")!.marks?.irreversibleDelete, "yes");
-          assert.strictEqual(byName.get("ambiguous_tool")!.mode, "read");
+          assert.strictEqual(byName.get("ambiguous_tool")!.mode, "ask");
           assert.strictEqual(byName.get("ambiguous_tool")!.marks?.unsure, true);
 
           // 2. Open connected tools run without tap and record their exact marks.
@@ -581,7 +581,7 @@ describe("Spaces Backbone Step 1 proofs", () => {
             service: "posthog",
             key: Redacted.make(KEY),
           });
-          assert.strictEqual(added.tools[0]!.mode, "read");
+          assert.strictEqual(added.tools[0]!.mode, "ask");
           assert.strictEqual(added.tools[0]!.marks?.unsure, true);
           yield* connections
             .call(leadScope, {

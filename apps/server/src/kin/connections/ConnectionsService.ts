@@ -4,7 +4,11 @@ import * as Operations from "../operations/Operations.ts";
 import { requiresTap, type OperationMark } from "../operations/registry.ts";
 import {
   KinDecisionModel,
+  activeOwnerMarks,
   classifyConnectionTools,
+  clearLapsedFlag,
+  decodeOwnerMarks,
+  decodeStoredMarks,
   encodeOwnerMarks,
   encodeStoredMarks,
   isUnjudgedTool,
@@ -1772,7 +1776,12 @@ const make = Effect.gen(function* () {
         const prev = prevByName.get(change.tool.name);
         if (
           prev !== undefined &&
-          needsModelJudgment(prev.marksJson, prev.ownerMarksJson, alwaysAsk(row, prev.name))
+          needsModelJudgment(
+            prev.marksJson,
+            prev.ownerMarksJson,
+            alwaysAsk(row, prev.name),
+            prev.pinDigest,
+          )
         ) {
           return [{ tool: change.tool, digest: pinDigest(change.tool.definition) }];
         }
@@ -1802,9 +1811,7 @@ const make = Effect.gen(function* () {
             const marks = marksByName.get(tool.name);
             const mode =
               marks === undefined
-                ? alwaysAsk(row, tool.name)
-                  ? "ask"
-                  : "read"
+                ? "ask"
                 : suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
             yield* sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name,
                 definition_json, pin_digest, mode, suggested_mode, open_world, first_seen_at,
@@ -1815,38 +1822,111 @@ const make = Effect.gen(function* () {
               ON CONFLICT (org_id, connection_id, tool_name) DO NOTHING`;
           } else if (change._tag === "changed") {
             const prev = stored.find((candidate) => candidate.name === tool.name);
+            const prevOwner =
+              prev?.ownerMarksJson == null ? Option.none() : decodeOwnerMarks(prev.ownerMarksJson);
+            const keepStrictOwner =
+              Option.isSome(prevOwner) &&
+              (prevOwner.value.mode === "off" || prevOwner.value.mode === "ask");
+            const lapsedAllowed = Option.isSome(prevOwner) && prevOwner.value.mode === "read";
             const rawMarks = marksByName.get(tool.name);
-            const marks =
+            const baseMarks =
               rawMarks === undefined
                 ? undefined
                 : mergeChangedMarks(prev?.marksJson ?? null, rawMarks);
             const suggested =
-              marks === undefined
-                ? alwaysAsk(row, tool.name)
-                  ? "ask"
-                  : "read"
-                : suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
-            const nextMode = prev === undefined ? suggested : strictestMode(prev.mode, suggested);
+              baseMarks === undefined
+                ? "ask"
+                : suggestedModeFromMarks(baseMarks, alwaysAsk(row, tool.name));
+            const prevParsed =
+              prev?.marksJson == null ? Option.none() : decodeStoredMarks(prev.marksJson);
+            const prevWasOnlyUnjudgedOrUnsure =
+              Option.isSome(prevParsed) &&
+              prevParsed.value.sendsMoney !== "yes" &&
+              prevParsed.value.sendsMail !== "yes" &&
+              (prevParsed.value.source === "fallback" ||
+                prevParsed.value.sendsMoney === "unsure" ||
+                prevParsed.value.sendsMail === "unsure");
+            const nextMode = keepStrictOwner
+              ? prev!.mode
+              : lapsedAllowed
+                ? suggested
+                : prev === undefined
+                  ? suggested
+                  : prev.mode === "off"
+                    ? "off"
+                    : strictestMode(prevWasOnlyUnjudgedOrUnsure ? "read" : prev.mode, suggested);
+            const finalMarks =
+              baseMarks === undefined
+                ? undefined
+                : lapsedAllowed && nextMode === "ask"
+                  ? { ...baseMarks, lapsedFromAllowed: true }
+                  : baseMarks;
             yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
                 pin_digest = ${digest},
-                marks_json = ${marks === undefined ? sql`marks_json` : encodeStoredMarks(marks)},
+                marks_json = ${finalMarks === undefined ? sql`marks_json` : encodeStoredMarks(finalMarks)},
+                owner_marks_json = ${lapsedAllowed ? null : sql`owner_marks_json`},
                 suggested_mode = ${suggested},
-                mode = CASE WHEN owner_marks_json IS NOT NULL THEN mode ELSE ${nextMode} END,
+                mode = ${nextMode},
                 open_world = ${open}, removed_at = NULL, changed_at = ${now},
                 accepted_digest = ${digest}, accepted_json = ${json}, accepted_at = ${now}
               WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
                 AND tool_name = ${tool.name}`;
+            if (lapsedAllowed) {
+              yield* ops
+                .run(
+                  "connections.toolLapsed",
+                  {
+                    orgId,
+                    actor: { kind: "system" },
+                    via: "relist",
+                  },
+                  {
+                    target: row.connectionId,
+                    args: {
+                      tool: tool.name,
+                      reason: "changed",
+                      previousMode: "read",
+                      nextMode,
+                      digest,
+                    },
+                    execute: () => Effect.void,
+                  },
+                )
+                .pipe(Effect.ignore);
+            }
           } else {
             const prev = stored.find((candidate) => candidate.name === tool.name);
             const rawMarks = marksByName.get(tool.name);
             if (rawMarks !== undefined && rawMarks.source !== "fallback") {
-              const marks = mergeChangedMarks(prev?.marksJson ?? null, rawMarks);
-              const suggested = suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
-              const nextMode = prev === undefined ? suggested : strictestMode(prev.mode, suggested);
+              const prevParsed =
+                prev?.marksJson == null ? Option.none() : decodeStoredMarks(prev.marksJson);
+              const merged = mergeChangedMarks(prev?.marksJson ?? null, rawMarks);
+              const suggested = suggestedModeFromMarks(merged, alwaysAsk(row, tool.name));
+              const wasFallback =
+                Option.isNone(prevParsed) || prevParsed.value.source === "fallback";
+              const prevHadLapse =
+                Option.isSome(prevParsed) && prevParsed.value.lapsedFromAllowed === true;
+              const finalMarks =
+                prevHadLapse && suggested === "ask"
+                  ? { ...merged, lapsedFromAllowed: true }
+                  : merged;
+              const activeOwner =
+                prev === undefined
+                  ? Option.none()
+                  : activeOwnerMarks(prev.ownerMarksJson, prev.pinDigest);
+              const nextMode = Option.isSome(activeOwner)
+                ? prev!.mode
+                : prev === undefined
+                  ? suggested
+                  : prev.mode === "off"
+                    ? "off"
+                    : wasFallback
+                      ? suggested
+                      : strictestMode(prev.mode, suggested);
               yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
-                  marks_json = ${encodeStoredMarks(marks)},
+                  marks_json = ${encodeStoredMarks(finalMarks)},
                   suggested_mode = ${suggested},
-                  mode = CASE WHEN owner_marks_json IS NOT NULL THEN mode ELSE ${nextMode} END,
+                  mode = ${nextMode},
                   open_world = ${open}, removed_at = NULL
                 WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
                   AND tool_name = ${tool.name}`;
@@ -2008,9 +2088,17 @@ const make = Effect.gen(function* () {
         if (unseen.length > 0) return unseen;
         const now = yield* Clock.currentTimeMillis;
         const applyModes = Effect.gen(function* () {
-          for (const entry of input.modes)
+          for (const entry of input.modes) {
+            const toolRow = tools.get(entry.tool)!;
+            const cleanedMarks = clearLapsedFlag(toolRow.marksJson);
             yield* sql`UPDATE kin_connection_tools SET mode = ${entry.mode},
-                owner_marks_json = ${encodeOwnerMarks({ mode: entry.mode, setAt: now })},
+                marks_json = ${cleanedMarks},
+                owner_marks_json = ${encodeOwnerMarks({
+                  mode: entry.mode,
+                  setAt: now,
+                  digest: toolRow.pinDigest,
+                  setBy: callerPerson.personId,
+                })},
                 accepted_digest = CASE WHEN accepted_digest IS NULL AND ${entry.mode} <> 'off'
                   THEN pin_digest ELSE accepted_digest END,
                 accepted_json = CASE WHEN accepted_digest IS NULL AND ${entry.mode} <> 'off'
@@ -2019,6 +2107,7 @@ const make = Effect.gen(function* () {
                   THEN ${now} ELSE accepted_at END
               WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
                 AND tool_name = ${entry.tool}`;
+          }
           yield* restate(input.orgId, input.connectionId, now);
           yield* touched(input.orgId);
         });
@@ -3653,7 +3742,12 @@ const make = Effect.gen(function* () {
             : " [asks them to confirm each call]";
         const held =
           tool.mode === "ask" ||
-          isUnjudgedTool(tool.marksJson, tool.ownerMarksJson, alwaysAsk(row, tool.name));
+          isUnjudgedTool(
+            tool.marksJson,
+            tool.ownerMarksJson,
+            alwaysAsk(row, tool.name),
+            tool.pinDigest,
+          );
         return `${tool.name}${typeof title === "string" ? ` (${title})` : ""}${held ? asks : ""}: ${firstLine(typeof description === "string" ? description : null)}`;
       });
       yield* mark;
@@ -3920,6 +4014,7 @@ const make = Effect.gen(function* () {
       tool.marksJson,
       tool.ownerMarksJson,
       isBuiltinMailSend,
+      tool.pinDigest,
     );
     const opName = isBuiltinMailSend ? "mail.send" : "connection.call";
     const operation = isBuiltinMailSend ? "mail.send" : `mcp:${row.connectionId}/${tool.name}`;

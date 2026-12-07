@@ -69,6 +69,22 @@ export const OPERATION_REGISTRY = {
     mark: "changesAccess",
     transactional: true,
   },
+  "connections.toolLapsed": {
+    name: "connections.toolLapsed",
+    rpcTag: undefined,
+    holdsRpcDoor: false,
+    access: "system",
+    mark: "changesAccess",
+    transactional: true,
+  },
+  "connections.carryToolChoice": {
+    name: "connections.carryToolChoice",
+    rpcTag: undefined,
+    holdsRpcDoor: false,
+    access: "system",
+    mark: "changesAccess",
+    transactional: true,
+  },
   "schedule.fire": {
     name: "schedule.fire",
     rpcTag: undefined,

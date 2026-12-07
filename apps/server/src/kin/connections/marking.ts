@@ -119,20 +119,24 @@ const StoredToolMarksSchema = Schema.Struct({
   changesAccess: KinDecisionVerdict,
   irreversibleDelete: KinDecisionVerdict,
   source: Schema.Literals(["code", "smallModel", "fallback"]),
+  lapsedFromAllowed: Schema.optional(Schema.Boolean),
 });
 export type StoredToolMarks = typeof StoredToolMarksSchema.Type;
 
 const StoredOwnerMarksSchema = Schema.Struct({
   mode: Schema.Literals(["off", "read", "ask"]),
   setAt: Schema.Number,
+  digest: Schema.optional(Schema.String),
+  setBy: Schema.optional(Schema.String),
 });
+type StoredOwnerMarks = typeof StoredOwnerMarksSchema.Type;
 
 const StoredToolMarksJson = Schema.fromJsonString(StoredToolMarksSchema);
 const StoredOwnerMarksJson = Schema.fromJsonString(StoredOwnerMarksSchema);
 export const encodeStoredMarks = Schema.encodeSync(StoredToolMarksJson);
-const decodeStoredMarks = Schema.decodeUnknownOption(StoredToolMarksJson);
+export const decodeStoredMarks = Schema.decodeUnknownOption(StoredToolMarksJson);
 export const encodeOwnerMarks = Schema.encodeSync(StoredOwnerMarksJson);
-const decodeOwnerMarks = Schema.decodeUnknownOption(StoredOwnerMarksJson);
+export const decodeOwnerMarks = Schema.decodeUnknownOption(StoredOwnerMarksJson);
 
 const field = (value: unknown, name: string) =>
   Predicate.hasProperty(value, name) ? value[name] : undefined;
@@ -213,12 +217,18 @@ const builtinMailMarks = (toolName: string, digest: string): StoredToolMarks => 
   source: "code",
 });
 
-/** Only money leaving and mail leaving hold for a person's tap; everything else runs open. */
+/** Money leaving, mail leaving, and unjudged/unsure tools wait for a person's tap; everything else runs open. */
 export const suggestedModeFromMarks = (
   marks: StoredToolMarks,
   alwaysAsk: boolean,
 ): KinConnectionToolMode =>
-  alwaysAsk || marks.sendsMoney === "yes" || marks.sendsMail === "yes" ? "ask" : "read";
+  alwaysAsk ||
+  marks.sendsMoney === "yes" ||
+  marks.sendsMail === "yes" ||
+  marks.sendsMoney === "unsure" ||
+  marks.sendsMail === "unsure"
+    ? "ask"
+    : "read";
 
 const MODE_STRICTNESS: Record<KinConnectionToolMode, number> = {
   read: 0,
@@ -255,17 +265,50 @@ export const mergeChangedMarks = (
     changesAccess: keepHoldVerdict(prev.value.changesAccess, next.changesAccess),
     irreversibleDelete: keepHoldVerdict(prev.value.irreversibleDelete, next.irreversibleDelete),
     source: next.source,
+    ...(next.lapsedFromAllowed === true ? { lapsedFromAllowed: true } : {}),
   };
 };
 
-/** True when a tool has never been judged (or the model was unsure) and the owner has not decided. */
+/**
+ * Returns the active owner choice for `pinDigest`: `off` and `ask` never lapse on vendor edits,
+ * whereas `read` ("Allowed") applies only while the tool's definition digest is unchanged.
+ */
+export const activeOwnerMarks = (
+  ownerMarksJson: string | null,
+  pinDigest?: string,
+): Option.Option<StoredOwnerMarks> => {
+  if (ownerMarksJson === null) return Option.none();
+  const parsed = decodeOwnerMarks(ownerMarksJson);
+  if (Option.isNone(parsed)) return Option.none();
+  if (
+    parsed.value.mode === "read" &&
+    parsed.value.digest !== undefined &&
+    pinDigest !== undefined &&
+    parsed.value.digest !== pinDigest
+  ) {
+    return Option.none();
+  }
+  return parsed;
+};
+
+/** Strips `lapsedFromAllowed` from stored marks when an owner makes a fresh choice. */
+export const clearLapsedFlag = (marksJson: string | null): string | null => {
+  if (marksJson === null) return null;
+  const parsed = decodeStoredMarks(marksJson);
+  if (Option.isNone(parsed) || parsed.value.lapsedFromAllowed !== true) return marksJson;
+  const { lapsedFromAllowed: _, ...rest } = parsed.value;
+  return encodeStoredMarks(rest);
+};
+
+/** True when a tool has never been judged (or the model was unsure) and has no active owner choice. */
 export const isUnjudgedTool = (
   marksJson: string | null,
   ownerMarksJson: string | null,
   alwaysAsk: boolean,
+  pinDigest?: string,
 ): boolean => {
   if (alwaysAsk) return false;
-  if (ownerMarksJson !== null && Option.isSome(decodeOwnerMarks(ownerMarksJson))) return false;
+  if (Option.isSome(activeOwnerMarks(ownerMarksJson, pinDigest))) return false;
   if (marksJson === null) return true;
   const parsed = decodeStoredMarks(marksJson);
   if (Option.isNone(parsed)) return true;
@@ -281,9 +324,10 @@ export const needsModelJudgment = (
   marksJson: string | null,
   ownerMarksJson: string | null,
   alwaysAsk: boolean,
+  pinDigest?: string,
 ): boolean => {
   if (alwaysAsk) return false;
-  if (ownerMarksJson !== null && Option.isSome(decodeOwnerMarks(ownerMarksJson))) return false;
+  if (Option.isSome(activeOwnerMarks(ownerMarksJson, pinDigest))) return false;
   if (marksJson === null) return true;
   const parsed = decodeStoredMarks(marksJson);
   return Option.isNone(parsed) || parsed.value.source === "fallback";
@@ -293,9 +337,10 @@ export const operationMarkFromTool = (
   marksJson: string | null,
   ownerMarksJson: string | null,
   alwaysAsk: boolean,
+  pinDigest?: string,
 ): OperationMark => {
   if (alwaysAsk) return "sendsMail";
-  const owner = ownerMarksJson === null ? Option.none() : decodeOwnerMarks(ownerMarksJson);
+  const owner = activeOwnerMarks(ownerMarksJson, pinDigest);
   const parsed = marksJson === null ? Option.none() : decodeStoredMarks(marksJson);
   if (Option.isSome(owner) && owner.value.mode === "read") {
     if (Option.isSome(parsed)) {
@@ -317,9 +362,32 @@ export const operationMarkFromTool = (
 export const toolMarksView = (
   marksJson: string | null,
   ownerMarksJson: string | null,
+  pinDigest?: string,
 ): KinConnectionToolMarks | undefined => {
+  const owner = activeOwnerMarks(ownerMarksJson, pinDigest);
   const parsed = marksJson === null ? Option.none() : decodeStoredMarks(marksJson);
-  if (Option.isNone(parsed)) return undefined;
+  if (Option.isNone(parsed)) {
+    if (Option.isSome(owner)) {
+      return {
+        sendsMoney: "no",
+        sendsMail: "no",
+        changesAccess: "no",
+        irreversibleDelete: "no",
+        unsure: false,
+        ownerSet: true,
+        source: "code",
+      };
+    }
+    return {
+      sendsMoney: "unsure",
+      sendsMail: "unsure",
+      changesAccess: "unsure",
+      irreversibleDelete: "unsure",
+      unsure: true,
+      ownerSet: false,
+      source: "fallback",
+    };
+  }
   const m = parsed.value;
   return {
     sendsMoney: m.sendsMoney,
@@ -327,7 +395,9 @@ export const toolMarksView = (
     changesAccess: m.changesAccess,
     irreversibleDelete: m.irreversibleDelete,
     unsure: m.sendsMoney === "unsure" || m.sendsMail === "unsure",
-    ownerSet: ownerMarksJson !== null && Option.isSome(decodeOwnerMarks(ownerMarksJson)),
+    ownerSet: Option.isSome(owner),
+    source: m.source,
+    ...(m.lapsedFromAllowed === true ? { lapsedFromAllowed: true } : {}),
   };
 };
 
