@@ -3134,18 +3134,21 @@
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
   "c406c37af4f11a8f": "Länken avvisas eftersom den börjar med http://. Öppna Avalon Flow på en adress som börjar med https:// och skapa länken där.",
   "f5edee50acc1ce4e": "Dismiss all questions",
-  "30c6b6a7f8ac18a3": [
+  "f18ddd96e0f3daf2": "Dismiss the questions waiting on you?",
+  "23d8ce34738b3d70": [
     [
       "count",
       "plural",
       {
-        "one": ["Dismiss ", ["count"], " question?"],
-        "other": ["Dismiss ", ["count"], " questions?"]
+        "one": ["You have ", ["count"], " open question now."],
+        "other": ["You have ", ["count"], " open questions now."]
       }
     ]
   ],
-  "1f6c47ac1e2b33cc": "Agents will see you dismissed them. A question that would send money or mail stays for you to answer.",
+  "881e84904961863c": "This dismisses what is waiting on you when you confirm, including anything that arrived since. Agents will see you dismissed them. Some cards need their own answer and stay, such as ones that would send money or mail, or that someone else is also waiting on.",
   "df8e67af7288544d": "Dismiss",
+  "846dcd696f8c7b71": "You can't dismiss these questions.",
+  "50dd8ce8a4323cdc": "This device isn't allowed to dismiss questions.",
   "25352995af0ea8ed": "Couldn't dismiss the questions.",
   "3bea64ffa7992840": [
     [
@@ -3158,16 +3161,13 @@
       }
     ]
   ],
-  "84eef72503a46912": [
+  "8de7bbc486660f9c": [
     [
       "skipped",
       "plural",
       {
-        "one": [["skipped"], " stayed because it would send money or mail; answer it on its card."],
-        "other": [
-          ["skipped"],
-          " stayed because they would send money or mail; answer them on their cards."
-        ]
+        "one": [["skipped"], " stayed for its own answer."],
+        "other": [["skipped"], " stayed for their own answers."]
       }
     ]
   ],

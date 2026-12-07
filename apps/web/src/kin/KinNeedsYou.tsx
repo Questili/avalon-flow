@@ -10,12 +10,14 @@ import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinOpenNeeds } from "@t3tools/client-runtime/kin/kinOpenList";
 import { kinDirectory, kinMeIn } from "@t3tools/client-runtime/kin/kinScreenState";
-import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   KIN_DISMISS_ALL,
   KIN_WORK_HOME,
   kinDismissAllDone,
+  kinDismissAllProblem,
   kinNeedsPane,
   kinNeedsYou,
   type KinNeedsYouOpen,
@@ -26,7 +28,8 @@ import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 import { BanknoteIcon, CircleAlertIcon, CircleCheckIcon, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { useRef, useState } from "react";
 
 import {
   AlertDialog,
@@ -59,7 +62,7 @@ import {
 } from "./useKinAttention";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useNowMinuteMs } from "./useKinClock";
-import { useKinInbox } from "./useKinHost";
+import { useKinHostAt, useKinInbox } from "./useKinHost";
 import { kinListsOf, useKinLists, useKinMoneySummary } from "./useKinMoney";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
 
@@ -289,16 +292,18 @@ function KinNeedsBlock(
       {expanded ? KIN_WORK_HOME.seeFewer : KIN_WORK_HOME.seeAll(total)}
     </Button>
   );
-  const dismissAll = useKinDismissAll(props);
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  const dismissAll = useKinDismissAll(props, doneRef);
   // One question has its own Dismiss on its card; two or more can go at once.
+  const offerDismiss = dismissAll.allowed && props.questions >= 2;
   const action =
-    props.questions < 2 && seeAll === null ? undefined : (
+    !offerDismiss && seeAll === null ? undefined : (
       <div className="flex items-center gap-1">
-        {props.questions < 2 ? null : (
-          <Button size="xs" variant="ghost" onClick={() => dismissAll.ask(props.questions)}>
+        {offerDismiss ? (
+          <Button size="xs" variant="ghost" disabled={dismissAll.offline} onClick={dismissAll.ask}>
             {dismissAll.m(KIN_DISMISS_ALL.action)}
           </Button>
-        )}
+        ) : null}
         {seeAll}
       </div>
     );
@@ -348,12 +353,26 @@ function KinNeedsBlock(
         />
       )}
       <KinAttentionHandled rows={props.handled} asides={props.asides} handler={handler} />
-      {dismissAll.done === null ? null : (
-        <p role="status" className="px-2 text-xs text-muted-foreground">
-          {dismissAll.done}
-        </p>
-      )}
-      <KinDismissAllDialog {...dismissAll} />
+      {/* Kept mounted: it announces the result and takes focus once the dialog closes on it. */}
+      <p
+        ref={doneRef}
+        role="status"
+        tabIndex={-1}
+        className="px-2 text-xs text-muted-foreground outline-none empty:hidden"
+      >
+        {dismissAll.done}
+      </p>
+      <KinDismissAllDialog
+        m={dismissAll.m}
+        asking={dismissAll.asking}
+        busy={dismissAll.busy}
+        offline={dismissAll.offline}
+        problem={dismissAll.problem}
+        finalFocus={dismissAll.finalFocus}
+        close={dismissAll.close}
+        confirm={dismissAll.confirm}
+        questions={props.questions}
+      />
       {handler.problem === null ? null : (
         <p role="alert" className="px-2 text-xs text-destructive-foreground">
           {handler.problem}
@@ -363,26 +382,41 @@ function KinNeedsBlock(
   );
 }
 
-/** Dismiss all questions: asked first with the count, then what went and what stayed. */
-function useKinDismissAll(target: KinWorkTarget) {
+/**
+ * Dismiss all questions: asked first, then the host's own counts. The host takes what waits on
+ * this person at the press, so the count shown is only what is open now.
+ */
+function useKinDismissAll(
+  target: KinWorkTarget,
+  /** Where focus goes once it worked: its rows, and the button, may be gone. */
+  doneRef: React.RefObject<HTMLParagraphElement | null>,
+) {
   const m = useMessages();
   const dismiss = useAtomCommand(kinClient.asksDismissAll, { reportFailure: false });
-  const [asking, setAsking] = useState<number | null>(null);
+  const allowed = useAtomValue(kinClient.asksDismissAll.permissionAtom(target.environmentId));
+  const offline = kinHostLink(useKinHostAt(target.environmentId)) === "offline";
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ text: string; retry: boolean } | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const succeeded = useRef(false);
   return {
     m,
+    allowed,
+    offline,
     asking,
     busy,
     problem,
     done,
-    ask: (count: number) => {
+    finalFocus: () => (succeeded.current ? doneRef.current : true),
+    ask: () => {
+      succeeded.current = false;
       setProblem(null);
-      setAsking(count);
+      setDone(null);
+      setAsking(true);
     },
     close: () => {
-      if (!busy) setAsking(null);
+      if (!busy) setAsking(false);
     },
     confirm: async () => {
       setBusy(true);
@@ -393,46 +427,57 @@ function useKinDismissAll(target: KinWorkTarget) {
       });
       setBusy(false);
       if (result._tag === "Success") {
-        setAsking(null);
+        succeeded.current = true;
         setDone(kinDismissAllDone(result.value, m));
-      } else
-        setProblem(kinFailureText(squashAtomCommandFailure(result), m(KIN_DISMISS_ALL.failed)));
+        setAsking(false);
+      } else setProblem(kinDismissAllProblem(squashAtomCommandFailure(result), m));
     },
   };
 }
 
-function KinDismissAllDialog(props: ReturnType<typeof useKinDismissAll>) {
+function KinDismissAllDialog(
+  props: Pick<
+    ReturnType<typeof useKinDismissAll>,
+    "m" | "asking" | "busy" | "offline" | "problem" | "finalFocus" | "close" | "confirm"
+  > & { readonly questions: number },
+) {
   const { m } = props;
+  // A refusal can't change by pressing again; only Cancel is left then.
+  const canPress = props.problem === null || props.problem.retry;
   return (
     <AlertDialog
-      open={props.asking !== null}
+      open={props.asking}
       onOpenChange={(open) => {
         if (!open) props.close();
       }}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup finalFocus={props.finalFocus}>
         <AlertDialogHeader>
-          <AlertDialogTitle>{m(KIN_DISMISS_ALL.confirm(props.asking ?? 0))}</AlertDialogTitle>
-          <AlertDialogDescription>{m(KIN_DISMISS_ALL.detail)}</AlertDialogDescription>
+          <AlertDialogTitle>{m(KIN_DISMISS_ALL.title)}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {m(KIN_DISMISS_ALL.open(props.questions))} {m(KIN_DISMISS_ALL.detail)}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         {props.problem === null ? null : (
           <p role="alert" className="px-6 text-sm text-destructive-foreground">
-            {props.problem}
+            {props.problem.text}
           </p>
         )}
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" disabled={props.busy} />}>
             {m(KIN_DISMISS_ALL.cancel)}
           </AlertDialogClose>
-          <Button
-            variant="destructive"
-            disabled={props.busy}
-            aria-busy={props.busy}
-            onClick={() => void props.confirm()}
-          >
-            {props.busy ? <Spinner aria-hidden role="presentation" /> : null}
-            {m(KIN_DISMISS_ALL.dismiss)}
-          </Button>
+          {canPress ? (
+            <Button
+              variant="destructive"
+              disabled={props.busy || props.offline}
+              aria-busy={props.busy}
+              onClick={() => void props.confirm()}
+            >
+              {props.busy ? <Spinner aria-hidden role="presentation" /> : null}
+              {m(props.problem === null ? KIN_DISMISS_ALL.dismiss : KIN_READ_COPY.retry)}
+            </Button>
+          ) : null}
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

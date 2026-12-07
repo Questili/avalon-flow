@@ -52,16 +52,32 @@ const fixture = vi.hoisted(() => {
     ],
     askReads: [] as Array<string>,
     dismissCalls: [] as Array<unknown>,
-    dismissFails: false,
+    /** How the host answers Dismiss all: its counts, a failure, or held until released. */
+    dismissAnswer: "ok" as "ok" | "socket" | "device" | "hold",
+    release: () => {},
+    dismissAllowed: true,
+    /** The inbox as the host streams it; Dismiss all clears the questions on Rhea. */
+    listeners: new Set<() => void>(),
+    setWaiting(next: Array<unknown>) {
+      this.waiting = next as typeof this.waiting;
+      for (const listener of this.listeners) listener();
+    },
   };
 });
 vi.mock(import("./kinClient"), async (importOriginal) => {
   const actual = await importOriginal();
   const { Atom, AsyncResult } = await import("effect/reactivity");
+  const yes = Atom.make(true);
+  const no = Atom.make(false);
   return {
     ...actual,
     kinClient: {
       ...actual.kinClient,
+      // Told apart from every other command by useAtomCommand's stub below.
+      asksDismissAll: {
+        stub: "dismissAll",
+        permissionAtom: () => (fixture.dismissAllowed ? yes : no),
+      },
       askCard: (target: { readonly input: { readonly askId: string } }) =>
         Atom.make(() => {
           fixture.askReads.push(target.input.askId);
@@ -70,29 +86,59 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     },
   } as never;
 });
-vi.mock(import("./useKinHost"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinInbox: () =>
-    ({
-      host: fixture.host,
-      state: {
-        _tag: "ready",
-        environmentId: "env-ambermill",
-        inbox: { value: { chats: [], waiting: fixture.waiting } },
-      },
-      retry: () => {},
-    }) as never,
-}));
+vi.mock(import("./useKinHost"), async (importOriginal) => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    fixture.listeners.add(listener);
+    return () => fixture.listeners.delete(listener);
+  };
+  return {
+    ...(await importOriginal()),
+    useKinHostAt: () => fixture.host as never,
+    useKinInbox: () => {
+      const waiting = useSyncExternalStore(subscribe, () => fixture.waiting);
+      return {
+        host: fixture.host,
+        state: {
+          _tag: "ready",
+          environmentId: "env-ambermill",
+          inbox: { value: { chats: [], waiting } },
+        },
+        retry: () => {},
+      } as never;
+    },
+  };
+});
 vi.mock(import("../state/use-atom-command"), async () => {
   const { AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
+  const { EnvironmentAuthorizationError } = await import("@t3tools/contracts");
+  const dismissAll = async (input: unknown) => {
+    fixture.dismissCalls.push(input);
+    if (fixture.dismissAnswer === "socket")
+      return AsyncResult.failure(Cause.fail(new Error("socket closed")));
+    if (fixture.dismissAnswer === "device")
+      return AsyncResult.failure(
+        Cause.fail(
+          new EnvironmentAuthorizationError({ message: "no scope", requiredScope: "kin:chat" }),
+        ),
+      );
+    if (fixture.dismissAnswer === "hold")
+      await new Promise<void>((resolve) => {
+        fixture.release = resolve;
+      });
+    // The host clears what waits on Rhea alone and keeps the owner-level bill for its card.
+    const before = fixture.waiting.length;
+    fixture.setWaiting(fixture.waiting.filter((item) => "askId" in item));
+    return AsyncResult.success({ dismissed: before - fixture.waiting.length, skipped: 1 });
+  };
   return {
-    useAtomCommand: (() => async (input: unknown) => {
-      fixture.dismissCalls.push(input);
-      return fixture.dismissFails
-        ? AsyncResult.failure(Cause.fail(new Error("socket closed")))
-        : AsyncResult.success({ dismissed: 2, skipped: 1 });
-    }) as never,
+    useAtomCommand: ((command: { readonly stub?: string }) =>
+      command.stub === "dismissAll"
+        ? dismissAll
+        : async () => {
+            throw new Error("unexpected command");
+          }) as never,
   };
 });
 vi.mock(import("./useKinMoney"), async (importOriginal) => ({
@@ -139,6 +185,15 @@ const needsYou = () => (
   />
 );
 
+const questions = fixture.waiting;
+/** Each Dismiss all test starts from the same inbox and a host that answers. */
+const fresh = (answer: typeof fixture.dismissAnswer = "ok") => {
+  fixture.setWaiting(questions);
+  fixture.dismissCalls.length = 0;
+  fixture.dismissAnswer = answer;
+  fixture.dismissAllowed = true;
+};
+
 describe("Needs you on the web", () => {
   it("opens an ask whose chat isn't one of the viewer's in place, by its id", async () => {
     fixture.askReads.length = 0;
@@ -160,39 +215,56 @@ describe("Needs you on the web", () => {
     );
   });
 
-  it("dismisses the questions waiting on you once asked, and says what stayed", async () => {
-    fixture.dismissCalls.length = 0;
-    fixture.dismissFails = false;
+  it("asks first, says the count is only what is open now, then the host's own counts", async () => {
+    fresh();
     await using _screen = await render(needsYou());
-    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
-    const dialog = page.getByRole("alertdialog", { name: "Dismiss 3 questions?" });
+    const trigger = page.getByRole("button", { name: "Dismiss all questions" });
+    await userEvent.click(trigger);
+    const dialog = page.getByRole("alertdialog", { name: "Dismiss the questions waiting on you?" });
     await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByText(/You have 3 open questions now\./)).toBeVisible();
+    await expect.element(dialog.getByText(/including anything that arrived since/)).toBeVisible();
     await expect.element(dialog.getByText(/Agents will see you dismissed them\./)).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     await expect.element(dialog).not.toBeInTheDocument();
     expect(fixture.dismissCalls).toEqual([]);
 
-    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
+    await userEvent.click(trigger);
     await userEvent.click(page.getByRole("button", { name: "Dismiss", exact: true }));
+    const said = page.getByRole("status").filter({ hasText: "Dismissed 2 questions." });
     await expect
-      .element(
-        page.getByText(
-          "Dismissed 2 questions. 1 stayed because it would send money or mail; answer it on its card.",
-        ),
-      )
-      .toBeVisible();
+      .element(said)
+      .toHaveTextContent("Dismissed 2 questions. 1 stayed for its own answer.");
     expect(fixture.dismissCalls).toEqual([
       { environmentId: "env-ambermill", input: { orgId: "org-ambermill" } },
     ]);
+    // What it dismissed leaves the pane; the one that stayed is still there to answer.
+    await expect.element(page.getByText("Approve this post?")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Record the Nimbus Hosting bill?")).toBeVisible();
+    // The trigger went with the rows; focus lands on what happened, not the page.
+    await expect.element(trigger).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(document.activeElement).toBe(said.element()));
   });
 
-  it("keeps the question open with the reason when Dismiss all doesn't go through", async () => {
-    fixture.dismissCalls.length = 0;
-    fixture.dismissFails = true;
+  it("shows it is working while the host takes it, with nothing to press twice", async () => {
+    fresh("hold");
+    await using _screen = await render(needsYou());
+    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
+    const press = page.getByRole("button", { name: "Dismiss", exact: true });
+    await userEvent.click(press);
+    await expect.element(press).toBeDisabled();
+    await expect.element(press).toHaveAttribute("aria-busy", "true");
+    await expect.element(page.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    fixture.release();
+    await expect.element(page.getByText(/^Dismissed 2 questions\./)).toBeVisible();
+  });
+
+  it("keeps the dialog with Try again when the host didn't answer", async () => {
+    fresh("socket");
     await using _screen = await render(needsYou());
     await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
     await userEvent.click(page.getByRole("button", { name: "Dismiss", exact: true }));
-    const dialog = page.getByRole("alertdialog", { name: "Dismiss 3 questions?" });
+    const dialog = page.getByRole("alertdialog");
     await expect
       .element(
         dialog.getByText(
@@ -200,6 +272,35 @@ describe("Needs you on the web", () => {
         ),
       )
       .toBeVisible();
-    await expect.element(dialog).toBeVisible();
+    fixture.dismissAnswer = "ok";
+    await userEvent.click(dialog.getByRole("button", { name: "Try again" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(fixture.dismissCalls).toHaveLength(2);
+  });
+
+  it("says a device that may not dismiss can't, with only Cancel left", async () => {
+    fresh("device");
+    await using _screen = await render(needsYou());
+    await userEvent.click(page.getByRole("button", { name: "Dismiss all questions" }));
+    await userEvent.click(page.getByRole("button", { name: "Dismiss", exact: true }));
+    const dialog = page.getByRole("alertdialog");
+    await expect
+      .element(dialog.getByText("This device isn't allowed to dismiss questions."))
+      .toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    await expect
+      .element(dialog.getByRole("button", { name: "Dismiss", exact: true }))
+      .not.toBeInTheDocument();
+    await expect.element(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  it("offers no Dismiss all to a session that may not use it", async () => {
+    fresh();
+    fixture.dismissAllowed = false;
+    await using _screen = await render(needsYou());
+    await expect.element(page.getByText("Approve this post?")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Dismiss all questions" }))
+      .not.toBeInTheDocument();
   });
 });

@@ -11,6 +11,7 @@ import type {
 } from "@t3tools/contracts";
 import { mFallback, msg, part, plural, type M } from "gt-i18n";
 
+import { KIN_READ_COPY, kinFailure } from "./kinAnswers.ts";
 import { kinTotalsText } from "./kinLists.ts";
 import { kinInMoney, kinMoneyAgent, kinMoneyView, type KinListOpen } from "./kinMoney.ts";
 import { kinSubscriptionsList } from "./kinSubscriptions.ts";
@@ -74,17 +75,21 @@ export const kinNeedsPane = (ownerLevel: boolean) =>
  */
 export const KIN_DISMISS_ALL = {
   action: msg("Dismiss all questions"),
-  confirm: (count: number) =>
-    msg`${plural({ count }, { one: part`Dismiss ${{ count }} question?`, other: part`Dismiss ${{ count }} questions?` })}`,
+  title: msg("Dismiss the questions waiting on you?"),
+  /** How many show now; the host decides at the press, so this is never a promise. */
+  open: (count: number) =>
+    msg`${plural({ count }, { one: part`You have ${{ count }} open question now.`, other: part`You have ${{ count }} open questions now.` })}`,
   detail: msg(
-    "Agents will see you dismissed them. A question that would send money or mail stays for you to answer.",
+    "This dismisses what is waiting on you when you confirm, including anything that arrived since. Agents will see you dismissed them. Some cards need their own answer and stay, such as ones that would send money or mail, or that someone else is also waiting on.",
   ),
   dismiss: msg({ context: "button: dismiss every question waiting on you" })`Dismiss`,
   cancel: msg("Cancel"),
+  refused: msg("You can't dismiss these questions."),
+  device: msg("This device isn't allowed to dismiss questions."),
   failed: msg("Couldn't dismiss the questions."),
 };
 
-/** What the person reads after Dismiss all: how many went, and how many stayed and why. */
+/** What the person reads after Dismiss all: the host's own counts, no reasons guessed. */
 export function kinDismissAllDone(
   done: { readonly dismissed: number; readonly skipped: number },
   resolve: M = mFallback,
@@ -95,9 +100,26 @@ export function kinDismissAllDone(
   );
   if (skipped === 0) return went;
   const stayed = resolve(
-    msg`${plural({ skipped }, { one: part`${{ skipped }} stayed because it would send money or mail; answer it on its card.`, other: part`${{ skipped }} stayed because they would send money or mail; answer them on their cards.` })}`,
+    msg`${plural({ skipped }, { one: part`${{ skipped }} stayed for its own answer.`, other: part`${{ skipped }} stayed for their own answers.` })}`,
   );
   return `${went} ${stayed}`;
+}
+
+/** Why Dismiss all didn't happen, and whether pressing it again can help. */
+export function kinDismissAllProblem(
+  cause: unknown,
+  resolve: M = mFallback,
+): { readonly text: string; readonly retry: boolean } {
+  const failure = kinFailure(cause, "", {
+    refused: resolve(KIN_DISMISS_ALL.refused),
+    device: resolve(KIN_DISMISS_ALL.device),
+  });
+  if (failure.kind === "refused") return { text: failure.text, retry: false };
+  const what = resolve(KIN_DISMISS_ALL.failed);
+  if (failure.kind === "offline")
+    return { text: resolve(KIN_READ_COPY.unanswered(what)), retry: true };
+  if (failure.kind === "busy") return { text: resolve(KIN_READ_COPY.busy(what)), retry: true };
+  return { text: what, retry: false };
 }
 
 /** Rows the pane shows before "See all", so the first tasks stay on the first screen. */
