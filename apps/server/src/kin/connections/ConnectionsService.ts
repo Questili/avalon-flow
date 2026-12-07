@@ -4360,9 +4360,23 @@ const make = Effect.gen(function* () {
           ),
         );
     }
-    const called: Prepared =
+    // A person's own mailbox: whether they may send from it is settled before anything a mail
+    // bills is looked up, and only the owner level has its recipient filled from a client's contacts.
+    const notTheirs =
+      row.personId == null
+        ? null
+        : yield* confirmRefusal(turn.orgId, row, row.personId, undefined).pipe(provideSql);
+    if (notTheirs !== null) return yield* refuse(turn, entry, fail("not_allowed", notTheirs));
+    const fillRecipient =
+      row.personId == null ||
+      (yield* ownerLevel(turn.orgId, KinPersonId.make(row.personId)).pipe(provideSql));
+    const {
+      prepared: called,
+      picked,
+    }: { readonly prepared: Prepared; readonly picked: string | null } =
       provider !== undefined
         ? yield* prepareMail({
+            fillRecipient,
             provider,
             http,
             token: tokenOf(turn.orgId, row, false),
@@ -4381,7 +4395,7 @@ const make = Effect.gen(function* () {
               ),
             ),
           )
-        : { _tag: "call", args };
+        : { prepared: { _tag: "call", args }, picked: null };
     if (
       row.personId != null &&
       (yield* confirmRefusal(turn.orgId, row, row.personId, called).pipe(provideSql)) !== null
@@ -4742,7 +4756,9 @@ const make = Effect.gen(function* () {
         const older = new Set(replaced).size;
         const where = posted === "elsewhere" ? ` ${CARD_IN_OWNER_CHAT}` : "";
         const note0 = `${asked} ${buttonsOn(sendOptions, card.send)}${where}`;
-        const note = older === 0 ? note0 : `${note0} ${REPLACED(older)}`;
+        const note = [note0, older === 0 ? null : REPLACED(older), picked]
+          .filter((part) => part !== null)
+          .join(" ");
         const names = [...new Set(savedOver.map((one) => one.name))].join(" and ");
         const result =
           savedOver.length === 0

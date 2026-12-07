@@ -1,4 +1,5 @@
 import { handlers as workHandlers } from "../work/mcp/handlers.ts";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import { PERSONAL_RUN_REFUSAL } from "../scheduled/personalTools.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
@@ -288,8 +289,12 @@ it.effect(
         for (let index = 0; index < 19; index++)
           assert.isTrue((yield* remind(sourceEventId, `Remind me about note ${index}`)).ok);
         assert.isTrue((yield* remind(sourceEventId, "Remind me about note 18")).ok);
-        const reminderOverCap = yield* remind(sourceEventId, "One too many");
-        const routineOverCap = yield* personal(sourceEventId, direct, { what: "Another routine" });
+        const reminderOverCap = yield* remind(sourceEventId, "One too many").pipe(
+          withWorkLimitsForTest(true),
+        );
+        const routineOverCap = yield* personal(sourceEventId, direct, {
+          what: "Another routine",
+        }).pipe(withWorkLimitsForTest(true));
         for (const stopped of [reminderOverCap, routineOverCap]) {
           assert.isFalse(stopped.ok);
           assert.include(
@@ -297,6 +302,8 @@ it.effect(
             "You already have 20 scheduled items. Delete one in Scheduled",
           );
         }
+        // With work limits off (the default), the 20-item cap does not block another reminder.
+        assert.isTrue((yield* remind(sourceEventId, "One beyond default cap")).ok);
 
         const [scheduled] = yield* sql<{ id: string }>`SELECT schedule_id AS id FROM kin_schedules
           WHERE org_id = ${orgId} AND source_event = ${sourceEventId} ORDER BY schedule_id`;
@@ -397,7 +404,7 @@ it.effect(
           yield* sql`SELECT count(*) AS count FROM kin_schedules WHERE org_id = ${orgId}`,
           [{ count: 1 }],
         );
-        assert.lengthOf(state.staged, 20);
+        assert.lengthOf(state.staged, 21);
         yield* sql`DELETE FROM kin_schedules WHERE org_id = ${orgId} AND source_event = ${sourceEventId}`;
 
         // The group can still get a reminder on the owner's own word.

@@ -1,4 +1,5 @@
 import { CodingAgentCall } from "./keyCall.ts";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 // Loaded first: the chat and trigger modules import each other.
 import * as ChatService from "../chat/KinChatService.ts";
 import { assert, it } from "@effect/vitest";
@@ -4710,7 +4711,7 @@ it.effect(
       // Closing it tells nobody: only the lead's owner withdraws work.
       yield* OwnerWork.update([mate], { orgId, key: given.key, rev: given.rev, state: "done" });
       assert.lengthOf(yield* assignedEvents, 2);
-      // A day of turns used up under a limit: giving it again is refused and changes nothing.
+      // A day of turns used up under a limit: with work limits on, giving it again is refused.
       yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json)
         VALUES (${orgId}, '{"leadUnits":1000,"workerUnits":1000}')`;
       for (let n = 0; n < 50; n++)
@@ -4721,17 +4722,41 @@ it.effect(
       const closed = yield* OwnerWork.get([mate], { orgId, key: given.key });
       assert.include(
         yield* Effect.flip(
-          OwnerWork.update([mate], { orgId, key: given.key, rev: closed.rev, state: "open" }),
+          OwnerWork.update([mate], {
+            orgId,
+            key: given.key,
+            rev: closed.rev,
+            state: "open",
+          }).pipe(withWorkLimitsForTest(true)),
         ),
         { reason: "not_allowed" },
       );
       assert.include(yield* OwnerWork.get([mate], { orgId, key: given.key }), { state: "done" });
       assert.lengthOf(yield* assignedEvents, 2);
-      // With no limit the cap is lifted, and the same change goes through.
+      // With work limits off (the default), the same change goes through even with limits stored.
+      const reopened = yield* OwnerWork.update([mate], {
+        orgId,
+        key: given.key,
+        rev: closed.rev,
+        state: "open",
+      });
+      assert.lengthOf(yield* assignedEvents, 3);
+      // With work limits on and no stored limit, the cap is lifted too.
+      const closedAgain = yield* OwnerWork.update([mate], {
+        orgId,
+        key: given.key,
+        rev: reopened.rev,
+        state: "done",
+      });
       yield* sql`UPDATE kin_budget_limits SET limits_json = '{"leadUnits":null,"workerUnits":null}'
         WHERE org_id = ${orgId}`;
-      yield* OwnerWork.update([mate], { orgId, key: given.key, rev: closed.rev, state: "open" });
-      assert.lengthOf(yield* assignedEvents, 3);
+      yield* OwnerWork.update([mate], {
+        orgId,
+        key: given.key,
+        rev: closedAgain.rev,
+        state: "open",
+      }).pipe(withWorkLimitsForTest(true));
+      assert.lengthOf(yield* assignedEvents, 4);
     }).pipe(Effect.provide(layer)),
 );
 

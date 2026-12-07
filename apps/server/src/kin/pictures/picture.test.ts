@@ -28,6 +28,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
@@ -1151,7 +1152,7 @@ describe("kin_picture", () => {
         fake.control.mode = "ok";
         yield* sql`INSERT INTO kin_picture_counts (org_id, count_id, month, agent_id, count, state, at)
           VALUES (${orgId}, 'earlier', '2026-11', ${lead}, 1, 'made', 0)`;
-        assert.include(yield* refusal(), {
+        assert.include(yield* refusal().pipe(withWorkLimitsForTest(true)), {
           reason: "limit",
           message:
             "This month's 1 generated pictures are used. An owner or co-owner can raise the limit in Settings → Connections → Pictures; it resets on Dec 1.",
@@ -1166,12 +1167,15 @@ describe("kin_picture", () => {
           yield* sql`SELECT count_id FROM kin_picture_counts WHERE org_id = ${orgId} ORDER BY count_id`,
           [{ count_id: "earlier" }],
         );
+        // With work limits off (the default), the monthly cap does not block generation.
+        const unlimited = yield* makePicture(scope, ask);
+        assert.lengthOf(unlimited.files, 1);
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect(
-    "trims a batch to what both the limit and the reply's room allow, before the service is asked",
-    () =>
+  it.effect.each([true, false])(
+    "trims a batch to what both the limit and the reply's room allow, before the service is asked (limits = %s)",
+    (limited) =>
       Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient.SqlClient;
@@ -1202,18 +1206,18 @@ describe("kin_picture", () => {
           fake.calls.map((call) => call.count),
           [2],
         );
-        // Room for three, one picture left: one is made, and the limit says why.
+        // Room for three, one picture left: with limits on, one is made; with limits off, reply room still trims to three.
         yield* sql`DELETE FROM kin_picture_counts WHERE count_id = 'earlier-2'`;
         yield* sql`INSERT INTO kin_picture_counts (org_id, count_id, month, agent_id, count, state, at)
           VALUES (${orgId}, 'earlier-3', ${month}, ${lead}, 3, 'made', 0)`;
         yield* turn(50);
         reply.room = 3;
-        assert.lengthOf((yield* makePicture(scope, ask)).files, 1);
+        assert.lengthOf((yield* makePicture(scope, ask)).files, limited ? 1 : 3);
         assert.deepStrictEqual(
           fake.calls.map((call) => call.count),
-          [2, 1],
+          limited ? [2, 1] : [2, 3],
         );
-      }).pipe(Effect.provide(layer)),
+      }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
   );
 
   it.effect("takes html or prompt, never both, and count only with a prompt", () =>
