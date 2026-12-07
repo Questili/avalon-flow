@@ -36,6 +36,9 @@ import { provideDeterministicTestRuntime } from "../../orchestration-v2/testkit/
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import { KinReplyBridge } from "../reply/KinReplyBridge.ts";
+import { KinIdentity } from "../chat/KinIdentity.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import * as Retirement from "./Retirement.ts";
 import * as Routines from "../triggers/routines.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import * as KinStop from "./KinStop.ts";
@@ -651,6 +654,136 @@ describe("KinStop", () => {
         ],
       );
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  );
+
+  it.effect.each(["stop", "pause", "retirement"] as const)(
+    "%s reaches the right running wake-ups of the same agent",
+    (action) =>
+      Effect.gen(function* () {
+        const entered = yield* Queue.unbounded<ThreadId>();
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          const identity = yield* KinIdentity;
+          const runner = yield* WakeupRunner.WakeupRunner;
+          const stop = yield* KinStop.KinStop;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const startedAt = yield* Clock.currentTimeMillis;
+          const createdAt = DateTime.formatIso(DateTime.makeUnsafe(startedAt));
+
+          yield* stop.attach(yield* KinStop.makeFanOut(Option.none()));
+          // The product still admits one wake-up. Seed two on different threads and direct chats.
+          yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+          const [first, second] = yield* Effect.forEach(["one", "two"], (key) =>
+            Effect.gen(function* () {
+              const threadId = ThreadId.make(`private-${key}`);
+              const wakeupId = KinWakeupId.make(`wake-${key}`);
+              const chatId = KinChatId.make(`chat-${key}`);
+              const personId = KinPersonId.make(`person-${key}`);
+              const eventId = `event-${key}`;
+              const messageId = `message-${key}`;
+              yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+                VALUES (${personId}, ${orgId}, ${personId}, ${personId}, ${createdAt})`;
+              yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+                VALUES (${chatId}, ${orgId}, 'direct', ${`${personId}:${agentId}`}, 1, ${createdAt})`;
+              yield* sql`INSERT INTO kin_chat_members
+                (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+                VALUES (${personId}, ${orgId}, ${chatId}, 'person', ${personId}, 'member', ${createdAt})`;
+              yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+                author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+                VALUES (${messageId}, ${orgId}, ${chatId}, 1, 'human', ${personId}, ${personId}, 'member',
+                  'text', 'Invented ask.', '[]', 'posted', ${createdAt})`;
+              yield* identity.registerAgentThread({ orgId, agentId, chatId, threadId });
+              yield* launchThread(threadId);
+              assert.strictEqual(yield* Queue.take(entered), threadId);
+              const runId = (yield* threads.getThreadProjection(threadId)).runs[0]!.id;
+              yield* sql`INSERT INTO kin_wakeups (org_id, agent_id, wakeup_id, model, started_at,
+                status, event_ids, thread_id, run_id, reply_chat_id)
+                VALUES (${orgId}, ${agentId}, ${wakeupId}, 'fixture', ${startedAt}, 'running',
+                  json_array(${eventId}), ${threadId}, ${runId}, ${chatId})`;
+              yield* sql`INSERT INTO kin_events (org_id, agent_id, event_id, tag, priority, json,
+                state, wakeup_id, received_at, queued_at)
+                VALUES (${orgId}, ${agentId}, ${eventId}, 'chat.message', 'P2',
+                  json_object('chatId', ${chatId}, 'messageId', ${messageId}), 'claimed',
+                  ${wakeupId}, ${startedAt}, ${startedAt})`;
+              return { threadId, wakeupId, personId };
+            }),
+          );
+          assert.isDefined(first);
+          assert.isDefined(second);
+          if (action === "stop") {
+            const member = (personId: KinPersonId) => [
+              { _tag: "person" as const, orgId, personId },
+            ];
+            const request = { orgId, wakeupId: second!.wakeupId };
+            const refused = yield* stop
+              .interrupt(member(first!.personId), request)
+              .pipe(Effect.flip);
+            assert.propertyVal(refused, "reason", "not_allowed");
+            assert.deepStrictEqual(yield* stop.interrupt(member(second!.personId), request), {
+              interrupted: true,
+            });
+            yield* worker.drain();
+            assert.strictEqual(yield* lastRunStatus(second!.threadId), "interrupted");
+            assert.strictEqual(yield* lastRunStatus(first!.threadId), "running");
+            assert.deepStrictEqual(
+              yield* stop.interrupt(owner, { orgId, wakeupId: first!.wakeupId }),
+              { interrupted: true },
+            );
+          } else if (action === "pause") {
+            yield* stop.pause(owner, { orgId });
+          } else {
+            yield* sql`UPDATE kin_agents SET retired_at = ${createdAt}
+              WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+            const repo = yield* KinChatRepository;
+            const retired = yield* Retirement.retire(
+              { orgId, agentId, retiredAt: createdAt, now: startedAt },
+              {
+                dismissArrival: () => Effect.void,
+                closeReplaced: () => Effect.void,
+                notice: (input) =>
+                  repo
+                    .insertMessage({
+                      ...input,
+                      audience: "chat",
+                      author: { _tag: "system" },
+                      kind: "text",
+                      intent: null,
+                      mentions: [],
+                      replyTo: null,
+                      widgetId: null,
+                      floorRunId: null,
+                      status: "posted",
+                      sentBy: null,
+                      clientMessageId: null,
+                      createdAt,
+                      editedAt: null,
+                    })
+                    .pipe(Effect.map((message) => ({ message, waiting: null }))),
+              },
+            );
+            assert.sameMembers(retired.turns, [first!.wakeupId, second!.wakeupId]);
+            yield* stop.abortTurns(orgId, retired.turns);
+            yield* runner.runOnce(orgId, agentId);
+            assert.lengthOf(
+              yield* sql`SELECT wakeup_id FROM kin_wakeups WHERE aborted_at IS NOT NULL`,
+              2,
+            );
+          }
+          yield* worker.drain();
+          for (const slot of [first!, second!]) {
+            assert.strictEqual(yield* lastRunStatus(slot.threadId), "interrupted");
+          }
+        }).pipe(
+          Effect.provide(
+            harness({
+              untilInterrupted: true,
+              onTurn: ({ threadId }) => Queue.offer(entered, threadId).pipe(Effect.asVoid),
+            }),
+          ),
+        );
+      }).pipe(provideDeterministicTestRuntime),
   );
 
   it.effect("stops two leads' running wake-ups at once and starts none until resume", () =>
