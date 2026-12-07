@@ -357,7 +357,8 @@ export type KinChatServiceShape = {
   ) => Stream.Stream<KinChatStreamEvent, ServiceError>;
   readonly subscribeChats: (
     identities: ReadonlyArray<PersonIdentity>,
-    input: KinChatsSubscribeInput,
+    input: Omit<KinChatsSubscribeInput, "resumeFrom">,
+    wire?: Pick<KinChatsSubscribeInput, "resumeFrom">,
   ) => Stream.Stream<KinChatListEvent, ServiceError>;
   readonly mute: (
     identity: PersonCaller,
@@ -3954,7 +3955,7 @@ const make = Effect.gen(function* () {
           );
         }),
       ),
-    subscribeChats: (identities, input) =>
+    subscribeChats: (identities, input, wire) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const viewers =
@@ -3970,7 +3971,8 @@ const make = Effect.gen(function* () {
               ),
           );
           const others = input.acceptWaitsFor === true;
-          const resumable = input.resumeFrom !== undefined;
+          // Server-side readers use the full summaries; the RPC always passes its checkpoint input.
+          const resumable = wire !== undefined;
           const peopleChanges = (viewer: PersonIdentity) =>
             Option.isNone(refreshes)
               ? Stream.never
@@ -4091,15 +4093,15 @@ const make = Effect.gen(function* () {
                   }),
                 ),
                 Stream.flattenIterable,
-                Stream.map((item) => ({ _tag: "waiting" as const, item })),
+                Stream.map((item) => ({ _tag: "waiting" as const, item, cursor: null })),
               );
             }),
             { concurrency: "unbounded" },
           );
-          const first = { ...initial, chats: initial.chats.map(rowFor) };
+          const first = { ...initial, chats: initial.chats.map(rowFor), cursor: null };
           const summaries = new Map(first.chats.map((chat) => [keyOf(chat), JSON.stringify(chat)]));
           const sent =
-            input.acceptGroupRows === true
+            wire !== undefined
               ? compactInboxSnapshot(first, (chat, messageId) => {
                   // Waiting on a message the compact list omitted must send its full row.
                   const key = keyOf(chat);
@@ -4107,18 +4109,18 @@ const make = Effect.gen(function* () {
                   summaries.delete(key);
                 })
               : first;
-          const resumed = resumable
-            ? resumeInbox(
-                input.resumeFrom ?? null,
-                grants,
-                revisions,
-                input.acceptPreview === true,
-                others,
-                input.acceptGroupRows === true,
-                first,
-                sent,
-              )
-            : undefined;
+          const resumed =
+            wire !== undefined
+              ? resumeInbox(
+                  wire.resumeFrom,
+                  grants,
+                  revisions,
+                  input.acceptPreview === true,
+                  others,
+                  first,
+                  sent,
+                )
+              : undefined;
           const live = Stream.mergeAll(streams, { concurrency: "unbounded" }).pipe(
             Stream.mapEffect(({ viewer, event }) =>
               Effect.gen(function* (): Effect.fn.Return<
@@ -4139,7 +4141,7 @@ const make = Effect.gen(function* () {
                   return yield* notFound;
                 if (event.type === "waiting.updated")
                   return yield* requireRecord(repo.getWaiting(event.item)).pipe(
-                    Effect.map((item) => ({ _tag: "waiting" as const, item })),
+                    Effect.map((item) => ({ _tag: "waiting" as const, item, cursor: null })),
                   );
                 // The viewer was taken out, or the group ended: the row leaves their list.
                 if (event.type === "member.removed") {
@@ -4147,6 +4149,7 @@ const make = Effect.gen(function* () {
                   return {
                     _tag: "chat" as const,
                     chat: { ...chat, members: [event.member], lastMessage: null, unread: 0 },
+                    cursor: null,
                   };
                 }
                 const chatId =
@@ -4158,7 +4161,7 @@ const make = Effect.gen(function* () {
                         ? event.widget.chatId
                         : event.chatId;
                 return yield* summary(viewer, chatId).pipe(
-                  Effect.map((chat) => ({ _tag: "chat" as const, chat })),
+                  Effect.map((chat) => ({ _tag: "chat" as const, chat, cursor: null })),
                 );
               }).pipe(
                 Effect.asSome,
@@ -4179,7 +4182,7 @@ const make = Effect.gen(function* () {
             const value = JSON.stringify(row);
             if (summaries.get(keyOf(row)) === value) return [];
             summaries.set(keyOf(row), value);
-            return [{ _tag: "chat", chat: row }];
+            return [{ _tag: "chat", chat: row, cursor: null }];
           };
           return Stream.concat(
             Stream.succeed(resumed?.initial ?? sent),

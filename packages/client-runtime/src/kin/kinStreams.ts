@@ -328,7 +328,7 @@ export const onKinDirectChatsChange =
       }),
     );
 
-export function kinInboxStream(input: KinChatsSubscribeInput) {
+export function kinInboxStream(input: Omit<KinChatsSubscribeInput, "resumeFrom">) {
   return Stream.unwrap(
     Effect.gen(function* () {
       const environmentId = yield* currentEnvironmentId;
@@ -356,7 +356,6 @@ export function kinInboxStream(input: KinChatsSubscribeInput) {
                   ...input,
                   acceptPreview: true,
                   acceptWaitsFor: true,
-                  acceptGroupRows: true,
                   resumeFrom: cursor,
                 };
                 leftDuringOpen = new Set();
@@ -390,7 +389,7 @@ export function kinInboxStream(input: KinChatsSubscribeInput) {
                   chat.lastMessage?.progress === true &&
                   state.chats.some((held) => held.chatId === chat.chatId),
               );
-              cursor = heldPreview ? null : (event.cursor ?? null);
+              cursor = heldPreview ? null : event.cursor;
             }
             leftDuringOpen = undefined;
           } else if (event._tag === "left") {
@@ -401,7 +400,7 @@ export function kinInboxStream(input: KinChatsSubscribeInput) {
             const differs =
               event._tag === "chat" &&
               (next === state || event.chat.lastMessage?.progress === true);
-            cursor = differs ? null : (event.cursor ?? null);
+            cursor = differs ? null : event.cursor;
           }
           if (next === state && live) return [];
           const savedAt = nowIso();

@@ -1007,7 +1007,7 @@ export const KinChatListEvent = Schema.Union([
     chats: Schema.Array(KinChatSummary),
     waiting: Schema.Array(KinWaitingItem),
     groups: Schema.optional(Schema.Array(KinInboxGroup)),
-    cursor: Schema.optional(Schema.NullOr(KinInboxCursor)),
+    cursor: Schema.NullOr(KinInboxCursor),
   }),
   Schema.TaggedStruct("resumed", {
     chats: Schema.Array(KinChatSummary),
@@ -1018,11 +1018,11 @@ export const KinChatListEvent = Schema.Union([
   }),
   Schema.TaggedStruct("chat", {
     chat: KinChatSummary,
-    cursor: Schema.optional(Schema.NullOr(KinInboxCursor)),
+    cursor: Schema.NullOr(KinInboxCursor),
   }),
   Schema.TaggedStruct("waiting", {
     item: KinWaitingItem,
-    cursor: Schema.optional(Schema.NullOr(KinInboxCursor)),
+    cursor: Schema.NullOr(KinInboxCursor),
   }),
 ]);
 export type KinChatListEvent = typeof KinChatListEvent.Type;
@@ -1120,12 +1120,10 @@ export const KinChatsSubscribeInput = Schema.Struct({
   orgId: Schema.optional(KinOrgId),
   /** The client reads `lastPreview`; older servers ignore it and send whole messages. */
   acceptPreview: Schema.optional(Schema.Boolean),
-  /** The client reads compact group rows alongside full chat rows. */
-  acceptGroupRows: Schema.optional(Schema.Boolean),
   /** The client shows `waitsFor` rows read-only; others get none of them. */
   acceptWaitsFor: Schema.optional(Schema.Boolean),
   /** Null asks for a checkpoint. Only send a cursor from the inbox this stream still holds. */
-  resumeFrom: Schema.optional(Schema.NullOr(KinInboxCursor)),
+  resumeFrom: Schema.NullOr(KinInboxCursor),
 });
 export type KinChatsSubscribeInput = typeof KinChatsSubscribeInput.Type;
 export const KinChatsCreateDirectInput = Schema.Struct({ orgId: KinOrgId, agentId: KinAgentId });

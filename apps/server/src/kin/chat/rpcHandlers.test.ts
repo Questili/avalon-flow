@@ -625,7 +625,9 @@ it.effect("serves real WS sends, subscriptions and afterSeq resume with org isol
     );
     assert.include(resumed, { _tag: "backlog", lastSeq: 2 });
     if (resumed._tag === "backlog") assert.deepStrictEqual(resumed.messages, [next]);
-    const list = Option.getOrThrow(yield* Stream.runHead(client["kin.chats.subscribe"]({})));
+    const list = Option.getOrThrow(
+      yield* Stream.runHead(client["kin.chats.subscribe"]({ resumeFrom: null })),
+    );
     assert.strictEqual(list._tag, "snapshot");
     if (list._tag === "snapshot") assert.strictEqual(list.chats[0]?.lastSeq, 2);
     const foreignOrg = KinOrgId.make("foreign");
@@ -711,7 +713,10 @@ it.effect("serves real WS sends, subscriptions and afterSeq resume with org isol
       { agentId: KinAgentId.make("lead"), displayName: "Lead", retired: false },
     ]);
     const denials = [
-      ["kin.chats.subscribe", Stream.runHead(client["kin.chats.subscribe"]({ orgId: foreignOrg }))],
+      [
+        "kin.chats.subscribe",
+        Stream.runHead(client["kin.chats.subscribe"]({ orgId: foreignOrg, resumeFrom: null })),
+      ],
       [
         "kin.chats.createDirect",
         client["kin.chats.createDirect"]({ orgId: foreignOrg, agentId: KinAgentId.make("lead") }),
@@ -1086,7 +1091,7 @@ it.effect("resumes an idle inbox after hundreds of unrelated live events", () =>
     const row = { ...direct, members: [member], lastMessage: null, unread: 0 };
     const full = { _tag: "snapshot", chats: [row], waiting: [], cursor: null } as const;
     const open = (cursor: string | null, viewer: string) =>
-      resume(cursor, [["fixture-org", viewer, false, ""]], new Map(), true, true, true, full, full);
+      resume(cursor, [["fixture-org", viewer, false, ""]], new Map(), true, true, full, full);
 
     const idle = open(null, "idle").initial;
     assert.isString(idle.cursor);
@@ -1144,11 +1149,6 @@ it.effect("resumes the inbox over a new socket and resets it after a membership 
       ["One newer line"],
     );
     assert.deepStrictEqual(changed.waiting, []);
-    const legacy = yield* firstEvent({});
-    assert.strictEqual(legacy._tag, "snapshot");
-    assert.notProperty(legacy, "cursor");
-    if (legacy._tag === "snapshot") assert.lengthOf(legacy.chats, 1);
-
     yield* repo.leaveChat({ ...member, leftAt: direct.createdAt });
     const lost = yield* firstEvent({ resumeFrom: changed.cursor });
     if (lost._tag !== "snapshot") return assert.fail("Expected a full inbox after revocation");
@@ -1174,7 +1174,7 @@ it.effect("sends a group preview at inbox open and reads the original when the c
     yield* client["kin.messages.send"]({ chatId: chat.chatId, body, clientMessageId: "test-line" });
 
     const open = Option.getOrThrow(
-      yield* Stream.runHead(client["kin.chats.subscribe"]({ acceptGroupRows: true })),
+      yield* Stream.runHead(client["kin.chats.subscribe"]({ resumeFrom: null })),
     );
     if (open._tag !== "snapshot") return assert.fail("Expected the first inbox view");
     assert.notInclude(
@@ -1196,16 +1196,10 @@ it.effect("sends a group preview at inbox open and reads the original when the c
       limit: 5,
     });
     assert.include(history.messages[0], { body, clientMessageId: "test-line" });
-
-    const legacy = Option.getOrThrow(yield* Stream.runHead(client["kin.chats.subscribe"]({})));
-    if (legacy._tag !== "snapshot") return assert.fail("Expected the legacy inbox snapshot");
-    assert.isUndefined(legacy.groups);
-    assert.isUndefined(legacy.cursor);
-    assert.equal(legacy.chats.find((row) => row.chatId === chat.chatId)?.lastMessage?.body, body);
   }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
 );
 
-const compactInboxRequest = { acceptGroupRows: true, acceptPreview: true } as const;
+const compactInboxRequest = { acceptPreview: true } as const;
 
 it.effect(
   "resumes compact inbox rows when what they show changes, not when only markdown changes",
@@ -1338,7 +1332,7 @@ it.effect(
       });
       const open = (service: typeof chat, viewer: typeof person, resumeFrom: string | null) =>
         service
-          .subscribeChats([viewer], { ...compactInboxRequest, resumeFrom })
+          .subscribeChats([viewer], compactInboxRequest, { resumeFrom })
           .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
       const first = yield* open(chat, otherReader, null);
       if (first._tag !== "snapshot" || typeof first.cursor !== "string")
@@ -1399,7 +1393,7 @@ it.effect("a compact inbox never reveals sealed group history or a removed reade
     });
     const open = (viewer: typeof person, resumeFrom: string | null = null) =>
       chat
-        .subscribeChats([viewer], { ...compactInboxRequest, resumeFrom })
+        .subscribeChats([viewer], compactInboxRequest, { resumeFrom })
         .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
     yield* chat.send(person, { ...group, body: "Sealed words", clientMessageId: "sealed" });
     const owner = yield* open(person);

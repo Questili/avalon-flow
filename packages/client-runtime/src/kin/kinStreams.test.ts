@@ -578,7 +578,6 @@ describe("Kin streams", () => {
       );
       expect(yield* Deferred.await(subscribed)).toMatchObject({
         resumeFrom: "held",
-        acceptGroupRows: true,
       });
       yield* Deferred.succeed(release, undefined);
       const chats = (yield* Queue.take(output)).value.chats;
@@ -663,6 +662,7 @@ describe("Kin streams", () => {
               _tag: "snapshot",
               chats: [summary("c1")],
               waiting: [],
+              cursor: null,
             } as unknown as KinChatListEvent).pipe(Stream.concat(Stream.never)),
           }),
         ),
@@ -779,6 +779,7 @@ describe("Kin streams", () => {
         _tag: "snapshot",
         chats: [summary("c1"), summary("c2")],
         waiting: [],
+        cursor: null,
       } as unknown as KinChatListEvent);
       expect((yield* Queue.take(inboxViews)).value.chats.map((c) => c.chatId)).toEqual([
         "c1",
@@ -986,7 +987,13 @@ describe("Kin streams", () => {
       const ids = (inbox: KinInboxState) => inbox.waiting.map((item) => item.waitingId);
       // A cache an older build saved with the owner's row in it shows her own row only.
       const rows = new Map([
-        [inboxRowKey, encodeCachedInbox({ inbox: { chats, waiting: [own, owners] }, savedAt: at })],
+        [
+          inboxRowKey,
+          encodeCachedInbox({
+            inbox: { chats, waiting: [own, owners], cursor: null },
+            savedAt: at,
+          }),
+        ],
       ]);
       const inbox = yield* Queue.unbounded<KinChatListEvent>();
       const views = yield* Queue.unbounded<KinSynced<KinInboxState>>();
@@ -1002,7 +1009,7 @@ describe("Kin streams", () => {
       const cached = yield* Queue.take(views);
       expect([cached.live, ids(cached.value)]).toEqual([false, ["w-own"]]);
       expect(cached.value.chats[0]?.activeWakeups).toBeUndefined();
-      yield* Queue.offer(inbox, { _tag: "snapshot", chats, waiting: [own, owners] });
+      yield* Queue.offer(inbox, { _tag: "snapshot", chats, waiting: [own, owners], cursor: null });
       const live = (yield* Queue.take(views)).value;
       expect(ids(live)).toEqual(["w-own", "w-rhea"]);
       expect(live.chats[0]?.activeWakeups).toEqual([turn]);

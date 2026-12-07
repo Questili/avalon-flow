@@ -66,20 +66,21 @@ export function makeInboxResume() {
     revisions: ReadonlyMap<string, number>,
     previews: boolean,
     others: boolean,
-    groupRows: boolean,
     full: Snapshot,
     sent: Snapshot,
   ) => {
     const scope = JSON.stringify([
       previews,
       others,
-      groupRows,
       grants.map((grant) => JSON.stringify(grant)).sort(),
       [...revisions].sort(),
     ]);
     const old = resumeFrom === null ? undefined : recent.get(resumeFrom);
     if (full.chats.length + full.waiting.length > MAX_ROWS)
-      return { initial: { ...sent, cursor: null }, live: (event: Live) => event };
+      return {
+        initial: { ...sent, cursor: null },
+        live: (event: Live) => ({ ...event, cursor: null }),
+      };
     const compact = new Map(
       (sent.groups ?? []).flatMap((group) =>
         group.rows.map(
