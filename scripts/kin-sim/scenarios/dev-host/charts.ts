@@ -63,6 +63,12 @@ export const charts = {
       rules: [hosts([]), hang(allow)],
       steps: [openCharts, type(role("textbox", "Website to add"), sample), tap(button("Add"))],
       expect: css('button[type="submit"]:disabled'),
+      webProof: {
+        witness: [
+          { target: css('button[type="submit"]:disabled') },
+          { target: css(`input[aria-label="Website to add"][value="${sample}"]`) },
+        ],
+      },
     },
   ),
   removePending: chart(

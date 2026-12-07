@@ -69,7 +69,7 @@ export function targetOf(root: Root, target: string, action: Step["do"] = "wait"
       "radio",
       "combobox",
     ] as const;
-    const name = new RegExp(`^${RegExp.escape(target)}(?:$|\\s|:)`);
+    const name = new RegExp(`^${RegExp.escape(target)}(?:$|\\s|:|,)`);
     return roles.reduce(
       (loc, role) => loc.or(root.getByRole(role, { name })),
       root.locator('button, [role="menuitem"], [role="option"], summary').filter({ hasText: name }),
@@ -146,7 +146,19 @@ export async function checkAnchor(page: Page, anchor: WebAnchor, viewport = true
   if (!viewport) return;
   if (anchor.scroll) await first.scrollIntoViewIfNeeded();
   for (const candidate of await matching.all()) {
-    if (await inViewport(candidate)) return;
+    try {
+      if (await inViewport(candidate)) return;
+    } catch (error) {
+      if (
+        sample &&
+        error instanceof Error &&
+        (/Element is not attached to the DOM/.test(error.message) ||
+          error.message.startsWith("locator.evaluate:")) &&
+        (await matching.count()) === 0
+      )
+        continue;
+      throw error;
+    }
   }
   throw new WitnessMismatch({
     message: `Witness outside the viewport or covered: ${anchor.target}`,
@@ -254,7 +266,22 @@ export async function webAction(page: Page, sim: SimHandle, step: WebAction, pro
   if (step.do === "wait") await locator.waitFor({ timeout: step.ms ?? webTimeout });
   if (step.do === "tap") {
     await locator.waitFor();
-    const exact = await candidates.all();
+    let pool = candidates;
+    if (!target.includes(" › ")) {
+      const dialogs = page
+        .locator('[role="dialog"], [role="alertdialog"]')
+        .filter({ visible: true });
+      if ((await dialogs.count()) > 0) {
+        const scoped = targetOf(dialogs.last(), target, step.do).filter({ visible: true });
+        if ((await scoped.count()) === 0)
+          await scoped
+            .first()
+            .waitFor({ timeout: 2_000 })
+            .catch(() => undefined);
+        if ((await scoped.count()) > 0) pool = scoped;
+      }
+    }
+    const exact = await pool.all();
     const name = (
       await Promise.all(
         exact.map(
@@ -262,7 +289,7 @@ export async function webAction(page: Page, sim: SimHandle, step: WebAction, pro
         ),
       )
     ).findIndex((label) => label === target);
-    await (exact[name] ?? locator).click();
+    await (exact[name] ?? pool.first()).click();
   }
   if (step.do === "type") {
     if (step.value === undefined) throw new Error("Type needs a value");

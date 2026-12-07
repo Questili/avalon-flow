@@ -18,5 +18,8 @@ export default scene(
     phone: phoneInvoice + " → More → Make its PDF → Preview → File it",
     steps: [tap("More"), tap("Make its PDF"), tap("Preview"), tap("File it")],
     covers: ["web.invoice-actions-result.pending-3"],
+    webProof: {
+      witness: [{ target: "button:File it", disabled: true, scroll: true }],
+    },
   },
 );

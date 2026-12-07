@@ -8,5 +8,5 @@ export default settings({
   covers: ["web.connection-page.loading-signinneeded-waiting-null"],
   setup: companyMailState("needs_sign_in", true),
   steps: [openCompanyMail],
-  text: "Sign in again",
+  text: "Sign-in stopped working",
 });
