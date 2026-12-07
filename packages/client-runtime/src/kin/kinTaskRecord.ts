@@ -295,6 +295,7 @@ export const KIN_TASK_NOTE_COPY = {
   notAdded: "Your note wasn't added.",
   notRemoved: "The note wasn't removed.",
   olderFailed: "Earlier notes didn't load.",
+  soloDiscuss: "Add a teammate to discuss this task in a group chat.",
 } as const;
 
 /** "Add a link" on a task: a web page with an optional name. */

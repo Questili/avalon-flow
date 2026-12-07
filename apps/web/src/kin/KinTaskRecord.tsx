@@ -131,7 +131,7 @@ function useKinTaskNotePost(target: TaskTarget) {
     if (AsyncResult.isFailure(opened) || opened.value._tag !== "chat") {
       const failure = AsyncResult.isFailure(opened)
         ? kinFailure(squashAtomCommandFailure(opened), KIN_TASK_NOTE_COPY.notAdded)
-        : { text: "Add a teammate to discuss this task in a group chat.", retry: false };
+        : { text: KIN_TASK_NOTE_COPY.soloDiscuss, retry: false };
       updateNotes(target, (notes) => ({
         ...notes,
         sending: notes.sending.map((one) =>

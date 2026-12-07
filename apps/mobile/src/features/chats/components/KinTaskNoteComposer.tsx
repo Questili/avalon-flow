@@ -174,7 +174,7 @@ export function KinTaskNoteComposer(props: {
       setProblem(
         AsyncResult.isFailure(opened)
           ? kinFailureText(squashAtomCommandFailure(opened), KIN_TASK_NOTE_COPY.notAdded)
-          : "Add a teammate to discuss this task in a group chat.",
+          : KIN_TASK_NOTE_COPY.soloDiscuss,
       );
       return;
     }

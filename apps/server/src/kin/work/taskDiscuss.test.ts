@@ -46,7 +46,6 @@ import * as DesktopNotices from "../push/KinDesktopNotices.ts";
 import * as Devices from "../push/KinPushDevices.ts";
 import { layerTrusting } from "../push/KinPushPresence.testkit.ts";
 import * as KinPushSender from "../push/KinPushSender.ts";
-import { KinSealed } from "../replay/sealed.ts";
 import * as KinWhy from "../why/KinWhy.ts";
 import * as TasksKeyChat from "../tasksKey/chat.ts";
 import * as TasksKeyTasks from "../tasksKey/tasks.ts";
@@ -237,7 +236,7 @@ it.effect(
           clientRequestId: "solo-1",
         });
         const soloResult = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: solo.key });
-        assert.strictEqual(soloResult._tag, "solo");
+        if (soloResult._tag !== "solo") return assert.fail("expected solo result");
         assert.strictEqual(soloResult.agentChatId, ctx.ownerAgentChat.chatId);
         assert.strictEqual(soloResult.agentId, chief);
         assert.strictEqual(soloResult.task.key, solo.key);
@@ -251,7 +250,7 @@ it.effect(
           key: solo.key,
           withPersonId: zoyaId,
         });
-        assert.strictEqual(picked._tag, "chat");
+        if (picked._tag !== "chat") return assert.fail("expected chat result");
         assert.isTrue(picked.created);
         const members = (yield* ctx.repo.listMembers(picked.chat))
           .filter((m) => m.leftAt === null && m.principal._tag === "person")
@@ -260,7 +259,7 @@ it.effect(
         assert.deepStrictEqual(members, [ctx.rhea.personId, zoyaId].toSorted());
         const refreshedSolo = yield* OwnerWork.get([ctx.rhea], { orgId: ctx.orgId, key: solo.key });
         assert.isTrue(
-          refreshedSolo.alsoOn.some((p) => p._tag === "person" && p.personId === zoyaId),
+          (refreshedSolo.alsoOn ?? []).some((p) => p._tag === "person" && p.personId === zoyaId),
         );
       }),
     ),
@@ -294,7 +293,7 @@ it.effect(
         });
 
         const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
-        assert.strictEqual(opened._tag, "chat");
+        if (opened._tag !== "chat") return assert.fail("expected chat result");
         const chatId = opened.chat.chatId;
 
         // Post an earlier message BEFORE Arjun joins.
@@ -384,12 +383,11 @@ it.effect(
           clientRequestId: "vendor-1",
         });
         const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
-        assert.strictEqual(opened._tag, "chat");
+        if (opened._tag !== "chat") return assert.fail("expected chat result");
         const chatId = opened.chat.chatId;
 
         // Admitting Chief of staff to the task chat NEVER sets leadAgentId.
         yield* ctx.groups.addMember([ctx.rhea], {
-          orgId: ctx.orgId,
           chatId,
           principal: { _tag: "agent", agentId: chief },
         });
@@ -449,7 +447,7 @@ it.effect(
           state: "dropped",
         });
         const taskEvent = yield* Queue.take(events);
-        assert.strictEqual(taskEvent._tag, "task");
+        if (taskEvent._tag !== "task") return assert.fail("expected task stream event");
         assert.strictEqual(taskEvent.task.state, "dropped");
 
         // Dropped task chat stays readable, but sending is refused.
@@ -466,7 +464,10 @@ it.effect(
             clientMessageId: "dropped-send",
           }),
         );
-        assert.strictEqual(refusedSend.reason, "invalid_state");
+        assert.strictEqual(
+          refusedSend._tag === "KinChatError" ? refusedSend.reason : undefined,
+          "invalid_state",
+        );
       }),
     ),
 );
@@ -483,7 +484,7 @@ it.effect(
           clientRequestId: "menu-1",
         });
         const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
-        assert.strictEqual(opened._tag, "chat");
+        if (opened._tag !== "chat") return assert.fail("expected chat result");
         const chatId = opened.chat.chatId;
 
         // Before any message: task is in waiting (Rhea asked Zoya), NOT needsYou.
@@ -728,12 +729,11 @@ it.effect(
             }),
           ),
           Layer.provide(KinWhy.layer),
-          Layer.provide(Layer.succeed(KinSealed, false)),
         );
         yield* Effect.gen(function* () {
           const sender = yield* KinPushSender.KinPushSender;
           const devices = yield* Devices.KinPushDevices;
-          const decodePushData = Schema.decodeUnknownSync(KinPushData);
+          const decodePushData = Schema.decodeUnknownEffect(KinPushData);
           const rheaToken = "a".repeat(64) as KinPushToken;
           const arjunToken = "b".repeat(64) as KinPushToken;
           yield* ctx.sql`INSERT INTO auth_sessions (session_id, subject, method, scopes, issued_at, expires_at)
@@ -780,7 +780,7 @@ it.effect(
             clientRequestId: "push-2p",
           });
           const opened2 = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: twoPerson.key });
-          assert.strictEqual(opened2._tag, "chat");
+          if (opened2._tag !== "chat") return assert.fail("expected chat result");
           const msg2 = yield* ctx.chats.send(ctx.zoya, {
             chatId: opened2.chat.chatId,
             body: "Ready for your eyes.",
@@ -791,7 +791,8 @@ it.effect(
           assert.isDefined(rheaPush);
           const payload2 = rheaPush!.payload as { aps?: { alert?: unknown }; body?: unknown };
           assert.isDefined(payload2.aps?.alert);
-          assert.deepStrictEqual(decodePushData(payload2.body).landing, {
+          const data2 = yield* decodePushData(payload2.body);
+          assert.deepStrictEqual(data2.landing, {
             _tag: "chat",
             chatId: opened2.chat.chatId,
             messageId: msg2.messageId,
@@ -807,7 +808,7 @@ it.effect(
             clientRequestId: "push-3p",
           });
           const opened3 = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: threePerson.key });
-          assert.strictEqual(opened3._tag, "chat");
+          if (opened3._tag !== "chat") return assert.fail("expected chat result");
           const plain3 = yield* ctx.chats.send(ctx.zoya, {
             chatId: opened3.chat.chatId,
             body: "General update for the group.",
@@ -837,7 +838,8 @@ it.effect(
           assert.isDefined(arjunRing);
           const payload3 = arjunRing!.payload as { aps?: { alert?: unknown }; body?: unknown };
           assert.isDefined(payload3.aps?.alert);
-          assert.deepStrictEqual(decodePushData(payload3.body).landing, {
+          const data3 = yield* decodePushData(payload3.body);
+          assert.deepStrictEqual(data3.landing, {
             _tag: "chat",
             chatId: opened3.chat.chatId,
             messageId: mention3.messageId,
