@@ -3,9 +3,12 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { assert } from "@effect/vitest";
-import { KinOrgId, KinPersonId } from "@t3tools/contracts";
+import { KinChatError, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import { KinFiles } from "./KinFiles.ts";
+import { read } from "./agentReads.ts";
+import { seedFilesTurn } from "./agentTurn.testkit.ts";
 import { pdf } from "../work/statements/statementPdf.testkit.ts";
 import type { FilesActor } from "./visibility.ts";
 import { filesTest, meera, orgId, owner, ravi, rhea, setup, system } from "./files.testkit.ts";
@@ -99,6 +102,20 @@ test("agent list, search and read honor each role and every folder gate", () =>
         }
       }
     }
+    const ownerClient = yield* files.readForAgent(
+      orgId,
+      agent(rhea),
+      { id: entries[3]!.file.id },
+      0,
+    );
+    assert.isUndefined(ownerClient.sensitive);
+    const ownerMoney = yield* files.readForAgent(
+      orgId,
+      agent(rhea),
+      { id: entries[7]!.file.id },
+      0,
+    );
+    assert.isTrue(ownerMoney.sensitive);
     const byPath = yield* files.readForAgent(
       orgId,
       agent(meera),
@@ -121,7 +138,7 @@ test("reads bounded text and PDF pages, never bytes of a restricted or trashed f
   Effect.gen(function* () {
     const { files, stateDir, roleOf, upload } = yield* setup;
     const folderId = yield* roleOf("company");
-    const body = "a".repeat(15_999) + "🪁" + "continued";
+    const body = "a".repeat(15_999) + "🪁continued";
     const long = yield* upload(owner, folderId, "Long.txt", body);
     const first = yield* files.readForAgent(orgId, agent(meera), { id: long.id }, 0);
     assert.strictEqual(first.text.length, 15_999);
@@ -155,4 +172,20 @@ test("reads bounded text and PDF pages, never bytes of a restricted or trashed f
     assert.isTrue((yield* read(agent(ravi))).sensitive);
     yield* files.trash(orgId, owner, [id]);
     assert.strictEqual((yield* Effect.flip(read(agent(rhea)))).reason, "not_found");
+  }));
+
+test("an owner's ask in a teammate-readable chat uses both people's file reach", () =>
+  Effect.gen(function* () {
+    const { files, roleOf, upload } = yield* setup;
+    const turn = yield* seedFilesTurn(true);
+    const shared = yield* upload(owner, yield* roleOf("company"), "Brief.txt", "For the team");
+    const privateFile = yield* upload(owner, yield* roleOf("money"), "Totals.txt", "For owners");
+    const readInTurn = (id: string) =>
+      read(turn.scope, { id }).pipe(
+        Effect.provideService(KinFiles, files),
+        Effect.provide(turn.identity),
+      );
+    assert.strictEqual((yield* readInTurn(shared.id)).text, "For the team");
+    const error = yield* Effect.flip(readInTurn(privateFile.id));
+    assert.strictEqual(error instanceof KinChatError && error.reason, "not_found");
   }));

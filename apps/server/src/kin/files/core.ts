@@ -2005,7 +2005,9 @@ export function build(
       name: row.name,
       revision: row.sha256,
       ...body,
-      ...(reach.owners || reach.gates.length > 0 ? { sensitive: true as const } : {}),
+      ...(reach.owners || reach.gates.some((gate) => gate.includes("@"))
+        ? { sensitive: true as const }
+        : {}),
       ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
     };
   });
