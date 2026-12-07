@@ -20,12 +20,18 @@ import { notRegisteredFact, readProfile, recordingCurrency } from "../work/compa
 import { KinRecords } from "../work/KinRecords.ts";
 import { isMoney, parseFields } from "../work/lists.ts";
 import { formatMoney, parseAmount } from "../work/money.ts";
-import { isSuggestion, suggestedStateLabel, UNISSUED_INVOICE } from "../work/recordRows.ts";
+import {
+  isSuggestion,
+  suggestedStateLabel,
+  UNISSUED_INVOICE,
+  workFailure,
+} from "../work/recordRows.ts";
 import { regionOf } from "../work/region.ts";
 import { isInvoiceDraft, listDef, stateLabel } from "../work/registers.ts";
 import { admitted, askedBy, type Lead, leadTool, sourceOf, writerFor } from "../work/leadWork.ts";
 import { issueEntry } from "./amounts.ts";
 import { entryInputs } from "./entryInputs.ts";
+import { invoiceExample } from "./invoiceExample.ts";
 import { givenForKey, makeDocument, remakeForEntry, type Requester } from "./make.ts";
 import * as Numbers from "./numbering.ts";
 import { invoiceFromQuote } from "./quotes.ts";
@@ -53,6 +59,10 @@ export const DocumentInput = Schema.Struct({
   }),
   entry: Schema.optional(KinRecordKey).annotate({
     description: "The entry it is for, such as INV-12.",
+  }),
+  example: Schema.optional(KinRecordKey).annotate({
+    description:
+      "The earlier issued invoice the owner chose as an example. Pass its key with entry (the new draft invoice for the same client) and only the inputs the owner wants to change. Uses the earlier lines, terms and layout; never issues the draft.",
   }),
   from: Schema.optional(KinRecordKey).annotate({
     description:
@@ -286,19 +296,62 @@ export const make = leadTool("KinDocuments.make", (lead, input: DocumentInput) =
     yield* admitted(lead, "kin_document", input);
     if (yield* isOrgPaused(lead.orgId)) return yield* denied(REFUSAL_WORDS.paused);
     const requester = yield* requesterOf(lead, input.sourceEventId);
+    if (
+      input.example !== undefined &&
+      (input.from !== undefined || input.doc !== undefined || input.file !== undefined)
+    )
+      return yield* invalid(
+        "Use example with an invoice draft, not with from, doc or file. Nothing was made.",
+      );
+    const exampleKey = input.example;
+    const example =
+      exampleKey === undefined
+        ? undefined
+        : yield* invoiceExample(lead.orgId, exampleKey, input.entry);
+    if (
+      example !== undefined &&
+      input.inputs?.lines === undefined &&
+      (!Array.isArray(example.given.lines) || example.given.lines.length === 0)
+    )
+      return yield* invalid(
+        "The example has no saved line items. Provide the lines to use with its layout. Nothing was made.",
+      );
     const quoted = input.from === undefined ? undefined : yield* fromQuote(lead, input, requester);
     const entry = quoted?.entry ?? input.entry;
-    const given = quoted?.given ?? input.inputs ?? {};
+    const given = quoted?.given ?? { ...example?.given, ...input.inputs };
+    const recipe = example?.recipe ?? input.recipe!;
+    const admit = stillAdmitted(lead, "kin_document", input);
+    const admitCurrentExample =
+      exampleKey === undefined
+        ? admit
+        : admit.pipe(
+            Effect.andThen(
+              invoiceExample(lead.orgId, exampleKey, input.entry).pipe(
+                Effect.provideService(KinRecords, yield* KinRecords),
+                Effect.flatMap((fresh) =>
+                  stableStringify(fresh) === stableStringify(example)
+                    ? Effect.void
+                    : Effect.fail(
+                        invalid(
+                          "The example changed while Avalon Flow was rendering. Nothing was made; ask again.",
+                        ),
+                      ),
+                ),
+                workFailure,
+              ),
+            ),
+          );
     const made = yield* makeDocument({
       orgId: lead.orgId,
-      recipe: input.recipe!,
+      recipe,
+      ...(example === undefined ? {} : { recipeCommit: example.commit }),
       entry,
       given,
       doc: input.doc,
       title: input.title,
       requester,
-      jobKey: `agent:${lead.wakeupId}:${input.sourceEventId}:${input.recipe}:${entry ?? ""}:${input.title}:${stableStringify(givenForKey(given, input.doc))}${input.doc === undefined ? "" : `:${input.doc}`}`,
-      admit: stillAdmitted(lead, "kin_document", input),
+      jobKey: `agent:${lead.wakeupId}:${input.sourceEventId}:${recipe}${example === undefined ? "" : `:${example.commit}`}:${entry ?? ""}:${input.title}:${stableStringify(givenForKey(given, input.doc))}${input.doc === undefined ? "" : `:${input.doc}`}`,
+      admit: admitCurrentExample,
     });
     for (const written of made.written) yield* shown(lead, written, true);
     const record = yield* onRecord(lead.orgId, entry);

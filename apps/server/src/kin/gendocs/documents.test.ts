@@ -1061,6 +1061,67 @@ describe("recipe documents", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("starts from the earlier issued invoice's lines, terms and recipe revision", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const start = invoice({
+        inputs: {
+          billTo: "45 Invented Road",
+          lines: [
+            { description: "October maintenance", quantity: "1", rate: "1000.01", taxRate: "0" },
+          ],
+          gstRate: "0",
+          notes: "Pay within ten days.",
+        },
+      });
+      yield* LeadDocuments.make(scope, start);
+      yield* OwnerMoney.issue(people, { orgId, key: KinRecordKey.make("INV-1") });
+      const oldRender = rendered.at(-1)!.request;
+      const ws = yield* Workspace.KinWorkspace;
+      const root = yield* ws.root(orgId);
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(
+        `${root}/recipes/invoice/template.typ`,
+        STARTER_FILES["recipes/invoice/template.typ"]! + "\n// A different invoice layout\n",
+      );
+      yield* git(root, "add", "--", "recipes/invoice/template.typ");
+      yield* git(root, "commit", "-m", "Change the current layout");
+      assert.notStrictEqual(
+        (yield* ws.recipes(orgId)).find((recipe) => recipe.name === "invoice")?.commit,
+        oldRender.commit,
+      );
+
+      const records = yield* KinRecords.KinRecords;
+      const issued = (yield* records.get(orgId, "INV-1"))!;
+      const { row } = yield* records.create(orgId, OwnerWork.ownerWriter(people[0]!), {
+        list: "invoices",
+        originKey: "owner:next-example",
+        title: "November maintenance",
+        owner: { _tag: "person", personId: ownerId },
+        state: "open",
+        amount: { minor: 100001, currency: "INR" },
+        partyId: issued.partyId,
+      });
+      const request = {
+        ...invoice({ entry: row.key, inputs: { billTo: "46 Invented Road" } }),
+        example: KinRecordKey.make("INV-1"),
+      };
+      yield* LeadDocuments.make(scope, request);
+      const draft = rendered.at(-1)!.request;
+      assert.deepStrictEqual(draft.inputs.lines, oldRender.inputs.lines);
+      assert.strictEqual(draft.inputs.notes, oldRender.inputs.notes);
+      assert.strictEqual(draft.inputs.billTo, "46 Invented Road");
+      assert.strictEqual(draft.commit, oldRender.commit);
+      assert.isNull(draft.inputs.number);
+
+      yield* OwnerMoney.issue(people, { orgId, key: row.key });
+      assert.strictEqual(rendered.at(-1)!.request.commit, oldRender.commit);
+      assert.deepStrictEqual(rendered.at(-1)!.request.inputs.lines, oldRender.inputs.lines);
+      const refused = yield* Effect.flip(LeadDocuments.make(scope, request));
+      assert.include(refused.message, "The new invoice must still be a draft.");
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("are made again in place when the entry is issued, carrying its number", () =>
     Effect.gen(function* () {
       yield* seed;
