@@ -125,6 +125,7 @@ it.live("serves and removes a cached tile under the original attachment's access
     const signed = Effect.fn("test.signAttachment")(function* (
       id: string,
       reader: AuthSessionId = member,
+      download = false,
     ) {
       const payload = base64UrlEncode(
         encodeAssetClaims({
@@ -132,6 +133,7 @@ it.live("serves and removes a cached tile under the original attachment's access
           kind: "attachment",
           attachmentId: id,
           reader,
+          ...(download ? { download } : {}),
           expiresAt: Date.UTC(2100, 0, 1),
         }),
       );
@@ -157,8 +159,15 @@ it.live("serves and removes a cached tile under the original attachment's access
     expect(new Uint8Array(yield* (yield* client.get(url)).arrayBuffer)).toEqual(
       Uint8Array.from(png),
     );
-    expect((yield* client.get((yield* signed(picture, stranger)) + query)).status).toBe(404);
+    const downloadResponse = yield* client.get((yield* signed(picture, member, true)) + query);
+    expect(downloadResponse.headers["content-disposition"]).toMatch(/^attachment/);
+    expect(new Uint8Array(yield* downloadResponse.arrayBuffer)).toEqual(Uint8Array.from(png));
+
+    const strangerUrl = yield* signed(picture, stranger);
+    expect((yield* client.get(strangerUrl)).status).toBe(404);
+    expect((yield* client.get(strangerUrl + query)).status).toBe(404);
     mayRead = false;
+    expect((yield* client.get(url)).status).toBe(404);
     expect((yield* client.get(url + query)).status).toBe(404);
     mayRead = true;
 
