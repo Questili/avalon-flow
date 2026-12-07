@@ -21075,5 +21075,11 @@
   "824e89445defc8f5": "Failing",
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
-  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]]
+  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
+  "460b1dfdbad016eb": "你已退出此团队",
+  "050f49dac20f6987": "你对 Avalon Flow 的访问权限已终止",
+  "5291116150ebdb1c": ["你对", ["company"], "的访问权限已终止"],
+  "4a9b1e892207d76d": "此浏览器已退出团队的 Avalon Flow。若要重新加入，请联系管理员索要新的邀请链接。打开链接后，你可以重新访问聊天和任务。",
+  "a99a18b3c434a921": "团队的 Avalon Flow 管理员已撤销你的访问权限，或已将此浏览器登出。请向管理员索要新的邀请链接。打开链接后，你可以重新访问聊天和任务。",
+  "de0b308528c96ecf": "改用令牌配对"
 }

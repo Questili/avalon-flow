@@ -6,7 +6,6 @@ import { queryPersistenceKey } from "../state/runtime.ts";
 import {
   KIN_CHAT_WS_METHODS,
   KinChatError,
-  type KinAccessEnded,
   type EnvironmentId,
   type KinOrgId,
   type KinChatHistoryInput,
@@ -339,10 +338,7 @@ export const onKinDirectChatsChange =
       }),
     );
 
-export function kinInboxStream(
-  input: KinChatsSubscribeInput,
-  accessEnds: Stream.Stream<KinAccessEnded> = Stream.empty,
-) {
+export function kinInboxStream(input: KinChatsSubscribeInput) {
   return Stream.unwrap(
     Effect.gen(function* () {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
@@ -379,10 +375,7 @@ export function kinInboxStream(
           Stream.map((chatId) => ({ _tag: "left", chatId }) as const),
         ),
       );
-      const updates = Stream.merge(
-        events,
-        kinAccessEndSignals(supervisor.state, input.orgId, accessEnds),
-      ).pipe(
+      const updates = Stream.merge(events, kinAccessEndSignals(supervisor.state)).pipe(
         Stream.takeUntil((event) => event._tag === "ended"),
         Stream.tap((event) => (event._tag === "ended" ? saver.discardAnd(evict) : Effect.void)),
         Stream.map((event): ReadonlyArray<KinSynced<KinInboxState>> => {

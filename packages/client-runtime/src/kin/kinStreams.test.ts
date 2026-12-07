@@ -13,8 +13,6 @@ import {
   EnvironmentId,
   KIN_CHAT_WS_METHODS,
   KinChatError,
-  KinOrgId,
-  type KinAccessEnded,
   KinAgentId,
   KinMemberId,
   KinPersonId,
@@ -37,7 +35,6 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -871,41 +868,6 @@ describe("Kin streams", () => {
     }),
   );
 
-  it.effect("clears the open inbox and its cache when company access ends", () =>
-    Effect.gen(function* () {
-      const orgId = KinOrgId.make("org");
-      const rows = new Map([
-        [
-          inboxRowKey,
-          encodeCachedInbox({ inbox: { chats: [summary("c1")], waiting: [] }, savedAt: at }),
-        ],
-      ]);
-      const access = yield* Queue.unbounded<KinAccessEnded>();
-      const views = yield* Queue.unbounded<KinSynced<KinInboxState>>();
-      const provide = yield* provider(
-        yield* SubscriptionRef.make<Option.Option<RpcSession>>(
-          Option.some(fakeSession({ chat: () => Stream.never, inbox: Stream.never })),
-        ),
-        rows,
-      );
-      const viewing = yield* kinInboxStream({}, Stream.fromQueue(access)).pipe(
-        Stream.runForEach((view) => Queue.offer(views, view)),
-        provide,
-        Effect.forkChild,
-      );
-      expect((yield* Queue.take(views)).value.chats).toHaveLength(1);
-      yield* Queue.offer(access, { _tag: "access_ended", orgId });
-      expect(Exit.isSuccess(yield* Fiber.await(viewing))).toBe(true);
-      expect(yield* Queue.take(views)).toEqual({
-        access: "ended",
-        value: { chats: [], waiting: [] },
-        live: false,
-        savedAt: null,
-      });
-      expect(rows.has(inboxRowKey)).toBe(false);
-    }),
-  );
-
   it.effect("a rejected session clears the inbox cache and stops an in-flight retry", () =>
     Effect.gen(function* () {
       const rows = new Map([
@@ -942,6 +904,8 @@ describe("Kin streams", () => {
         lastFailure: new ConnectionBlockedError({
           reason: "authentication",
           detail: "The host rejected this session.",
+          hop: "server",
+          sessionCredentialRejected: true,
         }),
       });
       yield* TestClock.adjust(30_000);

@@ -22626,5 +22626,11 @@
   "824e89445defc8f5": "Failing",
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
-  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]]
+  "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
+  "460b1dfdbad016eb": "Du hast dieses Team verlassen",
+  "050f49dac20f6987": "Dein Zugriff auf Avalon Flow ist beendet",
+  "5291116150ebdb1c": ["Dein Zugriff auf ", ["company"], " ist beendet"],
+  "4a9b1e892207d76d": "Dieser Browser ist von Avalon Flow für dein Team abgemeldet. Bitte die Person, die es verwaltet, um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
+  "a99a18b3c434a921": "Die Person, die Avalon Flow für dein Team verwaltet, hat deinen Zugriff entfernt oder diesen Browser abgemeldet. Bitte sie um einen neuen Einladungslink. Damit erhältst du wieder Zugriff auf deine Chats und Aufgaben.",
+  "de0b308528c96ecf": "Stattdessen mit einem Token koppeln"
 }

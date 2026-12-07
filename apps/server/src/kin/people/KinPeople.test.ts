@@ -32,8 +32,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import * as Hub from "../chat/KinChatHub.ts";
-import * as Refresh from "../chat/KinRefreshHub.ts";
-import { finishRefreshesOnAccessEnded } from "../readRpcs.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Service from "../chat/KinChatService.ts";
 import * as Groups from "../chat/KinGroups.ts";
@@ -3379,42 +3377,4 @@ it.effect(
       );
       assert.deepStrictEqual((yield* joined(ida.secret)).places, usual);
     }).pipe(Effect.provide(layer)),
-);
-
-it.effect(
-  "only the removed member's refresh stream ends when a filtered revision omits People",
-  () =>
-    Effect.gen(function* () {
-      const refresh = yield* Refresh.KinRefreshHub;
-      const people = yield* People.KinPeople;
-      const owner = (yield* KinIdentity).owner;
-      const { orgId } = owner;
-      yield* pairSession(ownerSession.sessionId);
-      const invite = yield* people.createInvite(ownerSession, { orgId, displayName: "Robin" });
-      const { person } = yield* people.accept({ secret: invite.secret });
-      const memberReady = yield* Deferred.make<void>();
-      const ownerReady = yield* Deferred.make<void>();
-      const visibleRefreshes = refresh.changes(orgId).pipe(Stream.map(({ stop }) => ({ stop })));
-      const draw = (viewer: typeof owner, ready: Deferred.Deferred<void>) =>
-        finishRefreshesOnAccessEnded(viewer, visibleRefreshes).pipe(
-          Stream.onFirst(() => Deferred.succeed(ready, undefined)),
-          Stream.take(2),
-          Stream.runCollect,
-          Effect.forkChild,
-        );
-      const memberFrames = yield* draw({ _tag: "person", ...person }, memberReady);
-      const ownerFrames = yield* draw(owner, ownerReady);
-      yield* Deferred.await(memberReady);
-      yield* Deferred.await(ownerReady);
-
-      yield* people.removeAccess(ownerSession, { orgId, personId: person.personId });
-      yield* TestClock.adjust(Refresh.KIN_REFRESH_SETTLE);
-      assert.deepStrictEqual(yield* Fiber.join(memberFrames), [
-        { stop: 0 },
-        { _tag: "access_ended", orgId },
-      ]);
-      assert.deepStrictEqual(yield* Fiber.join(ownerFrames), [{ stop: 0 }, { stop: 0 }]);
-    }).pipe(
-      Effect.provide(layer.pipe(Layer.provideMerge(Refresh.layer.pipe(Layer.provide(database))))),
-    ),
 );

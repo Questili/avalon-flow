@@ -532,6 +532,8 @@
     "packages/client-runtime/package.json",
     "packages/client-runtime/src/authorization/remote.test.ts",
     "packages/client-runtime/src/authorization/remote.ts",
+    "packages/client-runtime/src/connection/errors.ts",
+    "packages/client-runtime/src/connection/model.ts",
     "packages/client-runtime/src/connection/onboarding.ts",
     "packages/client-runtime/src/connection/registry.test.ts",
     "packages/client-runtime/src/connection/registry.ts",

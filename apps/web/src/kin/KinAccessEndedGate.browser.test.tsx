@@ -27,22 +27,27 @@ vi.mock("./useKinHost", () => ({
     environmentId === "invented-host" ? { orgs: [{ name: "North Star Studio" }] } : null,
 }));
 
-it("replaces an open teammate view when company access ends", async () => {
-  const inbox = fixture.inbox as Atom.Writable<
-    AsyncResult.AsyncResult<{ readonly access?: "ended" }>
-  >;
-  appAtomRegistry.set(inbox, AsyncResult.success({}));
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <KinLiveAccessEndedGate view={<main>Invented project detail</main>} />
-    </AppAtomRegistryProvider>,
-  );
-  await expect.element(screen.getByText("Invented project detail")).toBeVisible();
+it.each([
+  ["en", "Your access to North Star Studio has ended", /ask them for a new join link/i],
+  ["de", "Dein Zugriff auf North Star Studio ist beendet", /einen neuen Einladungslink/i],
+] as const)(
+  "replaces an open teammate view when company access ends (%s)",
+  async (locale, heading, detail) => {
+    const inbox = fixture.inbox as Atom.Writable<
+      AsyncResult.AsyncResult<{ readonly access?: "ended" }>
+    >;
+    appAtomRegistry.set(inbox, AsyncResult.success({}));
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <KinLiveAccessEndedGate view={<main>Invented project detail</main>} />
+      </AppAtomRegistryProvider>,
+      { locale },
+    );
+    await expect.element(screen.getByText("Invented project detail")).toBeVisible();
 
-  await act(() => appAtomRegistry.set(inbox, AsyncResult.success({ access: "ended" })));
-  await expect
-    .element(screen.getByRole("heading", { name: "Your access to North Star Studio has ended" }))
-    .toBeVisible();
-  await expect.element(screen.getByText(/ask them for a new join link/i)).toBeVisible();
-  await expect.element(screen.getByText("Invented project detail")).not.toBeInTheDocument();
-});
+    await act(() => appAtomRegistry.set(inbox, AsyncResult.success({ access: "ended" })));
+    await expect.element(screen.getByRole("heading", { name: heading })).toBeVisible();
+    await expect.element(screen.getByText(detail)).toBeVisible();
+    await expect.element(screen.getByText("Invented project detail")).not.toBeInTheDocument();
+  },
+);
