@@ -156,26 +156,30 @@ export const KinDocCard = memo(function KinDocCard(props: {
           {said}
         </Text>
       )}
-      <View className="flex-row flex-wrap gap-x-2 gap-y-5.5 pt-1">
-        <Chip size="small" label="Open" onPress={open} />
-        {draft === null ? null : (
-          <Chip
-            size="small"
-            label={copying ? KIN_DOCS.copying : KIN_DOCS.copyText}
-            disabled={copying}
-            onPress={() => void copyDraft(draft)}
-          />
-        )}
-        {draft?.sendTo == null ? null : (
-          <Chip
-            size="small"
-            label={sending ? KIN_DOCS.sending : draft.sendTo}
-            disabled={sending}
-            onPress={() => void send()}
-          />
-        )}
-        {changes === null ? null : <Chip size="small" label={KIN_DOCS.changes} onPress={changes} />}
-      </View>
+      {/* The card itself opens the doc; its chips are the other things to do with it. */}
+      {draft === null && changes === null ? null : (
+        <View className="flex-row flex-wrap gap-x-2 gap-y-5.5 pt-1">
+          {draft === null ? null : (
+            <Chip
+              size="small"
+              label={copying ? KIN_DOCS.copying : KIN_DOCS.copyText}
+              disabled={copying}
+              onPress={() => void copyDraft(draft)}
+            />
+          )}
+          {draft?.sendTo == null ? null : (
+            <Chip
+              size="small"
+              label={sending ? KIN_DOCS.sending : draft.sendTo}
+              disabled={sending}
+              onPress={() => void send()}
+            />
+          )}
+          {changes === null ? null : (
+            <Chip size="small" label={KIN_DOCS.changes} onPress={changes} />
+          )}
+        </View>
+      )}
     </Pressable>
   );
 });

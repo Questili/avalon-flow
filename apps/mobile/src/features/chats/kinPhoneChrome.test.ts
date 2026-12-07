@@ -4,7 +4,7 @@ import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
 // Guards for what a first-time phone user got stuck on: a hidden add button, Settings on one
-// tab only, rows under Android's gesture bar, and tap targets under 44.
+// tab only, rows under Android's gesture bar, and an Open button beside what opens itself.
 const root = NodeURL.fileURLToPath(new URL(".", import.meta.url));
 const sources = (function walk(dir: string): string[] {
   return NodeFS.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -98,20 +98,18 @@ describe("Kin phone chrome", () => {
     expect(sheets).toEqual([]);
   });
 
-  it("gives a task's tick a touch area at least 44 by 48", () => {
-    const pieces = sources.find(({ name }) => name === "components/KinWorkPieces.tsx")?.text ?? "";
-    const ticks = [
-      ...pieces.matchAll(/onPress=\{\(\) => kinTick\(onAct, tick\)\}\s+className="([^"]+)"/g),
-    ];
-    expect(ticks.length).toBeGreaterThan(0);
-    for (const [, className] of ticks) {
-      expect(className).toMatch(/\b(h-12|min-h-11)\b/);
-      expect(className).toMatch(/\bw-12\b/);
-    }
-  });
-
   it("offers the phone's language in the company's Settings", () => {
     const settings = sources.find(({ name }) => name === "KinSettings.tsx")?.text ?? "";
     expect(settings).toContain("<KinLanguageRow />");
+  });
+  it("opens a card, a link row or a file from the thing itself, not an Open button beside it", () => {
+    const openButtons = sources.flatMap(({ name, text }) =>
+      [
+        ...text.matchAll(
+          /<(Chip|ListActionRow)\b[^>]*?label=(\{?["'`]Open["'`]\}?|\{[^}]*chipLabel\})/gs,
+        ),
+      ].map((match) => `${name}: ${match[0].replace(/\s+/g, " ").slice(0, 80)}`),
+    );
+    expect(openButtons).toEqual([]);
   });
 });

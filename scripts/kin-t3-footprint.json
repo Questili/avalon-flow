@@ -328,6 +328,7 @@
     "apps/mobile/src/i18n/translations/ru.json",
     "apps/mobile/src/i18n/translations/sv.json",
     "apps/mobile/src/i18n/translations/zh.json",
+    "apps/mobile/src/lib/androidControlSizing.ts",
     "apps/mobile/src/lib/appLinking.ts",
     "apps/mobile/src/lib/attachmentUpload.ts",
     "apps/mobile/src/lib/authClientMetadata.ts",

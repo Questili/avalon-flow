@@ -158,14 +158,14 @@ const STALL_MS = 120_000;
 // Room left for the heading and for entry keys Kin replaces with longer names when it stores.
 const MORNING_HEADROOM = 200;
 /** The morning page Kin posts when the turn wrote none: its one quiet line, under Needs you. */
-export const QUIET_PAGE = "## Needs you\n\nNothing new needs you this morning.";
+export const QUIET_PAGE = "## Needs you\n\nNothing new needs you.";
 const NEEDS_YOU_HEADING = "## Needs you\n";
 const LINE_MAX = 200;
 /** The quiet line, unless cards from earlier turns still wait: then it counts them. */
 const quietPage = (before: number) =>
   before === 0
     ? QUIET_PAGE
-    : `${NEEDS_YOU_HEADING}\nNothing new this morning; ${before === 1 ? "1 card" : `${before} cards`} from before still ${before === 1 ? "waits" : "wait"} on you.`;
+    : `${NEEDS_YOU_HEADING}\nNothing new; ${before === 1 ? "1 card" : `${before} cards`} from before still ${before === 1 ? "waits" : "wait"} on you.`;
 /** The page's Needs you: one item per card the turn left waiting on them, within `room`. */
 const needsYouSection = (lines: ReadonlyArray<string>, before: number, room: number) => {
   if (lines.length === 0) return quietPage(before);

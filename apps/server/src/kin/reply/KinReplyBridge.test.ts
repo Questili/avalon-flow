@@ -1282,7 +1282,7 @@ it.effect.each<{
     scheduleId: "checkin-morning",
     askedBefore: "Which country is the company in?",
     written: [],
-    stored: ["## Needs you\n\nNothing new this morning; 1 card from before still waits on you."],
+    stored: ["## Needs you\n\nNothing new; 1 card from before still waits on you."],
   },
   {
     name: "a page posted with a tool, then a different reply",
@@ -5454,3 +5454,7 @@ it.effect("an unknown refusal shows Retry and logs the rejecting error once", ()
     );
   }).pipe(Effect.provide(layer)),
 );
+
+it("the quiet line names no time of day, since the brief's greeting follows the reader's clock", () => {
+  assert.notMatch(ReplyBridge.QUIET_PAGE, /morning|evening|afternoon|tonight/i);
+});

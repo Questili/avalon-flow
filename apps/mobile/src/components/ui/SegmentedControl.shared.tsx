@@ -40,9 +40,12 @@ export function SegmentedControl<Value extends string | number>(
     themeId,
   );
   const minHeight = props.size === "compact" ? 32 : Platform.OS === "android" ? 40 : 36;
+  // The track draws shorter than a touch target. The rest is the control's own room above and
+  // below it: on Android a sibling drawn later takes any touch outside the control's bounds.
+  const room = Math.max(0, ((Platform.OS === "android" ? 48 : 44) - minHeight) / 2);
 
   return (
-    <View collapsable={false} className={props.className}>
+    <View collapsable={false} className={props.className} style={{ paddingVertical: room }}>
       <View
         onLayout={(event) => setLayout(event.nativeEvent.layout)}
         className="flex-row rounded-full p-[3px]"
@@ -74,11 +77,14 @@ export function SegmentedControl<Value extends string | number>(
               onPress={() => props.onSelect(option.value)}
               className="flex-1 items-center justify-center rounded-full px-2 py-1 active:opacity-70"
               style={{ minHeight: minHeight - 6 }}
-              // The track draws shorter than a 44pt touch target; the slop makes up the rest.
-              hitSlop={{ top: (50 - minHeight) / 2, bottom: (50 - minHeight) / 2 }}
+              hitSlop={{ top: room + 3, bottom: room + 3 }}
             >
               <AppText
                 textRole="footnote"
+                // One line: a word never breaks; the text stops growing where the label fits.
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.5}
                 className={selected ? "font-t3-bold" : "font-t3-medium"}
                 style={{
                   color: selected ? selectedTextColor : mutedColor,

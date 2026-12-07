@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
+import { androidTabBarSizing } from "../../../lib/androidControlSizing";
 import { useToolbarLayout } from "../../../components/ui/useToolbarLayout";
 import { rootNavigationRef } from "../../../lib/rootNavigation";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
@@ -229,6 +230,7 @@ export function AndroidTabBar<Tab extends string>(props: {
   const keyboardVisible = useSoftKeyboardShowing();
   const { themeAppearance, themeVariables: colors } = useAppearancePreferences();
   const { scale } = useAndroidControlSizing();
+  const bar = androidTabBarSizing(scale, useWindowDimensions().fontScale);
   const { containerColor, indicatorColor, selectedColor, unselectedColor } =
     androidWorkspaceNavigationColors(colors, false, false);
   if (keyboardVisible) return null;
@@ -244,7 +246,7 @@ export function AndroidTabBar<Tab extends string>(props: {
         newThreadTitle=""
         titles={props.titles ?? {}}
         dark={themeAppearance === "dark"}
-        textScale={scale}
+        textScale={bar.textScale}
         newEnabled={false}
         safeAreaTop={toolbar.paddingTop}
         safeAreaBottom={insets.bottom}
@@ -262,7 +264,7 @@ export function AndroidTabBar<Tab extends string>(props: {
         }}
         onNewThread={() => undefined}
         onOverlayChange={() => undefined}
-        style={{ height: 80 * Math.max(1, scale) }}
+        style={{ height: bar.height }}
       />
     </View>
   );

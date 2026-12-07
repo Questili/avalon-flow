@@ -568,6 +568,41 @@ describe("kinOwedRows", () => {
     ]);
   });
 
+  it("names the one invoice owed and opens it from the row, not a list of one", () => {
+    const one = summary({
+      owed: {
+        total: [inr(4_720_000)],
+        overdue: [inr(4_720_000)],
+        invoices: 1,
+        overdueInvoices: 1,
+        byClient: [
+          {
+            party: { recordId: "r1", key: "CLI-2", title: "Orbit Dental Care" } as never,
+            owed: [inr(4_720_000)],
+            overdue: [inr(4_720_000)],
+            invoices: 1,
+            oldestOverdueDays: 12,
+          },
+        ],
+        only: { recordId: "r2", key: "INV-7", title: "Clinic website" } as never,
+      },
+    });
+    expect(kinOwedRows(one, lists, true)[0]).toMatchObject({
+      line: "Clinic website · Orbit Dental Care",
+      late: "₹47,200 overdue",
+      entry: "INV-7",
+    });
+    const named = {
+      ...one.owed,
+      only: { ...one.owed.only!, title: "Retainer, Orbit Dental Care" },
+    };
+    expect(kinOwedRows(summary({ owed: named }), lists, true)[0]?.line).toBe(
+      "Retainer, Orbit Dental Care",
+    );
+    // An older host doesn't name it: the row opens the list as before.
+    expect(kinOwedRows(summary(), lists, true)[0]?.entry).toBeNull();
+  });
+
   it("is empty with nothing owed either way, and leaves clients out while invoices are off", () => {
     const { toPay: _, ...noBills } = summary({
       owed: { total: [], overdue: [], invoices: 0, overdueInvoices: 0, byClient: [] },

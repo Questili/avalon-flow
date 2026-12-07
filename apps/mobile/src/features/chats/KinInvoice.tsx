@@ -604,9 +604,11 @@ export function KinDocFileRows(props: {
   return (
     <View className="gap-2">
       <ListSection>
-        <ListRowLayout icon="doc.text" label={file.name} description={kinDocFileLine(file)} />
-        <ListActionRow
-          label="Open"
+        {/* The file's own row opens it. */}
+        <ListRow
+          icon="doc.text"
+          label={file.name}
+          description={kinDocFileLine(file)}
           onPress={() =>
             setPreview({
               kind: file.mimeType === "application/pdf" ? "pdf" : "document",
