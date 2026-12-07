@@ -467,13 +467,14 @@ const make = Effect.gen(function* () {
           SET state = 'expired'
           WHERE org_id = ${input.orgId} AND state = 'queued' AND queued_at < ${now - PAUSE_EXPIRY_MS}
             AND COALESCE(json_extract(json, '$.provenance._tag'), 'system') = 'system'
-            AND tag NOT IN ('chat.message', 'widget.action', 'action.resolved', 'bills.read')
+            AND tag NOT IN ('chat.message', 'widget.action', 'action.resolved', 'bills.read', 'task.finished')
+            AND NOT COALESCE(tag = 'github' AND json_extract(json, '$.askedBy') IS NOT NULL, 0)
             AND NOT COALESCE(tag = 'deferral.due' AND (
               (json_extract(json, '$.subject.type') = 'ask' AND json_extract(json, '$.subject.ending') <> 'due')
               OR (json_extract(json, '$.subject.type') = 'question' AND (
                 json_extract(json, '$.subject.answered') = 1 OR json_extract(json, '$.subject.undone') = 1
               ))
-              OR json_extract(json, '$.subject.type') = 'country'
+              OR json_extract(json, '$.subject.type') IN ('country', 'reminder', 'followup')
               OR json_extract(json, '$.subject.runId') LIKE '%:manual'
             ), 0)
             AND NOT COALESCE(tag = 'pulse' AND (

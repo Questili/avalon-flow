@@ -1158,14 +1158,15 @@ const make = Effect.gen(function* () {
               AND ${sql.literal(DID_VISIBLE_WORK)}
             ORDER BY w.wakeup_id LIMIT 1`;
           const skipped = input.status === "completed" && input.ending === "skipped";
-          const closed =
-            yield* sql`UPDATE kin_wakeups SET status = ${input.status}, ended_at = ${now},
+          const [closed] = yield* sql<{
+            ending: string | null;
+          }>`UPDATE kin_wakeups SET status = ${input.status}, ended_at = ${now},
               why_code = ${input.why ?? null}${
                 skipped ? sql`, ending = 'skipped', settled_at = ${now}` : sql``
               }
           WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND status = 'running'
-          RETURNING wakeup_id`;
-          if (closed.length === 0) return none;
+          RETURNING ending`;
+          if (closed === undefined) return none;
           // A review someone asked for is told how it ended, in this same step.
           const settle = (ended: ReadonlyArray<{ readonly event_id: string }>) =>
             settled(
@@ -1185,13 +1186,15 @@ const make = Effect.gen(function* () {
               RETURNING event_id, state`;
             yield* settle(recovered.filter((event) => event.state === "done"));
           }
-          // Stopped by a person: what it was asked is over, never retried or told as failed.
+          // A reaction answers only the original batch. Unanswered steers wait for a fresh turn.
           if (input.status === "completed" || input.status === "interrupted") {
-            yield* settle(
-              yield* sql<{ event_id: string }>`UPDATE kin_events SET state = 'done'
-            WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND state = 'claimed'
-            RETURNING event_id`,
-            );
+            const waiting = sql`${input.status === "completed" && closed.ending === "reacted"} AND replied_at IS NULL`;
+            const ended = yield* sql<{ event_id: string; state: string }>`UPDATE kin_events
+              SET state = CASE WHEN ${waiting} THEN 'queued' ELSE 'done' END,
+                wakeup_id = CASE WHEN ${waiting} THEN NULL ELSE wakeup_id END
+              WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND state = 'claimed'
+              RETURNING event_id, state`;
+            yield* settle(ended.filter((row) => row.state === "done"));
             return none;
           }
           if (visible !== undefined) {

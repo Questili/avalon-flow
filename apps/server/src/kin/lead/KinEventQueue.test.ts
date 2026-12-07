@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { endOfDay } from "../work/recordRows.ts";
 import * as KinWhy from "../why/KinWhy.ts";
@@ -208,6 +209,41 @@ const claimAt = Effect.fn("test.claimAt")(function* (wakeupId: string) {
 });
 
 describe("KinEventQueue", () => {
+  it.effect("claims the next event after upgrading old resume rows", () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const queue = yield* KinEventQueue.KinEventQueue;
+      for (const state of ["queued", "claimed", "done"]) {
+        const id = `resume-${state}`;
+        const legacy = {
+          ...(yield* event(id)),
+          _tag: "resume",
+          pausedAt: "2026-11-08T00:00:00.000Z",
+          expired: { count: 0, events: [] },
+        };
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state)
+          VALUES (${id}, 'a', 'lead-a', 'resume', 'P0', ${JSON.stringify(legacy)}, 0, 0, ${state})`;
+      }
+      yield* queue.enqueue(yield* event("next", "chat.message"));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 265`;
+      yield* runKinMigrations();
+      const claim = yield* Effect.scoped(queue.claim(input("after-upgrade"))).pipe(
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(
+        (yield* Fiber.join(claim)).map((one) => one.eventId),
+        ["next"],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT state FROM kin_events WHERE tag = 'resume' ORDER BY event_id`,
+        [{ state: "expired" }, { state: "done" }, { state: "expired" }],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("coalesces a quiet window and leaves later arrivals for a new batch", () =>
     Effect.gen(function* () {
       yield* seed();

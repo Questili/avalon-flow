@@ -6,4 +6,5 @@ export default Effect.gen(function* () {
   const columns = yield* sql<{ name: string }>`PRAGMA table_info(kin_reactions)`;
   if (!columns.some(({ name }) => name === "source_wakeup_id"))
     yield* sql`ALTER TABLE kin_reactions ADD COLUMN source_wakeup_id TEXT`;
+  yield* sql`UPDATE kin_events SET state = 'expired' WHERE tag = 'resume' AND state IN ('queued', 'claimed')`;
 });

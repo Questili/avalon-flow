@@ -3467,7 +3467,23 @@ describe("Kin migrations", () => {
       yield* migrateThrough(264);
       const columns = sql<{ name: string }>`PRAGMA table_info(kin_reactions)`;
       assert.isFalse((yield* columns).some(({ name }) => name === "source_wakeup_id"));
+      yield* sql`INSERT INTO kin_orgs VALUES ('org', 'Fixture company', ${timestamp})`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('owner', 'org', 'owner', 'Owner', ${timestamp})`;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('lead', 'org', 'Lead', 'lead', 'owner', ${timestamp})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+        VALUES ('chat', 'org', 'direct', 0, ${timestamp})`;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('lead', 'org', 'Lead', 0, '{}', '[]', 'chat')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+        received_at, queued_at, state)
+        VALUES ('resume-wake', 'org', 'lead', 'resume', 'P0', '{"_tag":"resume"}', 0, 0, 'queued')`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(265));
+      assert.deepStrictEqual(
+        yield* sql`SELECT state FROM kin_events WHERE event_id = 'resume-wake'`,
+        [{ state: "expired" }],
+      );
       yield* sql`INSERT INTO kin_reactions
         (org_id, chat_id, message_id, member_id, emoji, created_at, source_wakeup_id)
         VALUES ('org', 'chat', 'message', 'agent-member', '👍', 0, 'wake')`;

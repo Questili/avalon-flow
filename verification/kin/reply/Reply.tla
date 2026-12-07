@@ -533,17 +533,20 @@ RunCompletes ==
   /\ UNCHANGED <<notes, thought, nudged, lost, floor, restarts, shown, twice, diagnostic, lasting,
                  marks>>
 
-(* A reaction from this wake-up to a visible message in its lane is the whole answer.
-   Completion marks the claimed messages replied and clears the working line without a rescue. *)
+(* A reaction answers the original batch. The model abstracts it as a nonempty subset of
+   the claim; any other messages are human steers, queued again without spending a try. *)
 ReactionCompletes ==
   /\ ReplyStep
   /\ wake = "running" /\ ended = "completed" /\ ~joined /\ ~aborted /\ ~noticed /\ ~sent
   /\ Claimed # {} /\ \A m \in Claimed : ~held[m] /\ ~covered[m] /\ ~shown[m]
-  /\ Ev(Ended)
-  /\ answered' = [m \in Msgs |-> answered[m] \/ m \in Claimed]
-  /\ replies' = [m \in Msgs |-> IF m \in Claimed THEN replies[m] + 1 ELSE replies[m]]
-  /\ fails' = [m \in Msgs |-> IF m \in Claimed /\ Broken = "reaction-extra-reply"
-                                               THEN fails[m] + 1 ELSE fails[m]]
+  /\ \E batch \in (SUBSET Claimed) \ {{}} :
+     LET steered == Claimed \ batch IN
+     /\ \A m \in steered : ~TrigMsg(m)
+     /\ Ev([m \in Msgs |-> IF m \in steered THEN "queued" ELSE Ended[m]])
+     /\ answered' = [m \in Msgs |-> answered[m] \/ m \in batch]
+     /\ replies' = [m \in Msgs |-> IF m \in batch THEN replies[m] + 1 ELSE replies[m]]
+     /\ fails' = [m \in Msgs |-> IF m \in batch /\ Broken = "reaction-extra-reply"
+                                                 THEN fails[m] + 1 ELSE fails[m]]
   /\ wake' = "idle" /\ presence' = "off"
   /\ TurnOver
   /\ UNCHANGED <<notes, thought, nudged, lost, floor, restarts, shown, asked,

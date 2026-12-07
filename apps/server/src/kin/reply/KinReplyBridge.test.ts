@@ -3342,6 +3342,89 @@ it.effect.each(["source", "another message"] as const)(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a reaction-only ending leaves a question steered mid-turn for the next claim", () =>
+  Effect.gen(function* () {
+    const {
+      identity,
+      services,
+      chats,
+      owner,
+      wakeupId,
+      chatId,
+      message,
+      complete,
+      fake,
+      runId,
+      bridge,
+      sql,
+      posted,
+    } = yield* setup({ ask: "Did the shipment arrive?" });
+    const lead = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+    );
+    yield* Context.get(services, KinLevelGate).react(lead, {
+      chatId,
+      messageId: message!.messageId,
+      emoji: "👍",
+    });
+
+    const later = yield* chats.send(owner, {
+      chatId,
+      body: "Which dock did it arrive at?",
+      clientMessageId: "later-question",
+    });
+    assert.strictEqual(later.author._tag, "human");
+    const queue = Context.get(services, KinEventQueue.KinEventQueue);
+    const eventId = KinEventId.make("later-question");
+    yield* queue.enqueue({
+      _tag: "chat.message",
+      orgId: owner.orgId,
+      agentId,
+      eventId,
+      dedupeKey: eventId,
+      receivedAt: DateTime.makeUnsafe(later.createdAt),
+      provenance: later.author,
+      chatId,
+      messageId: later.messageId,
+    });
+    const events = yield* queue.steer({ orgId: owner.orgId, agentId, wakeupId });
+    assert.deepStrictEqual(
+      events.map((one) => one.eventId),
+      [eventId],
+    );
+    yield* bridge.steered(owner.orgId, wakeupId, { n: 1, eventIds: [eventId] });
+    fake.items = [steered("later", 1, wakeupId, runId)];
+
+    yield* complete;
+    yield* queue.finish({ orgId: owner.orgId, wakeupId, status: "completed" });
+    assert.strictEqual(yield* endingOf(sql, wakeupId), "reacted");
+    assert.strictEqual(fake.rescues, 0);
+    assert.deepStrictEqual(yield* posted, []);
+    assert.deepStrictEqual(
+      yield* sql`SELECT state, replied_at IS NOT NULL AS replied
+        FROM kin_events WHERE org_id = ${owner.orgId} ORDER BY event_id`,
+      [
+        { state: "done", replied: 1 },
+        { state: "queued", replied: 0 },
+      ],
+    );
+
+    const next = yield* Effect.scoped(
+      queue.claim({
+        orgId: owner.orgId,
+        agentId,
+        wakeupId: KinWakeupId.make("follow-up-turn"),
+        model: "test-model",
+      }),
+    ).pipe(Effect.forkChild);
+    yield* TestClock.adjust("20 seconds");
+    assert.deepStrictEqual(
+      (yield* Fiber.join(next)).map((one) => one.eventId),
+      [eventId],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   { id: (_wakeupId: string) => "pulse-nudge:person:2026-11-16", body: "Did the client pay?" },
   { id: (wakeupId: string) => `kin-relay:${wakeupId}:abc`, body: "Asha says the deck is Friday." },

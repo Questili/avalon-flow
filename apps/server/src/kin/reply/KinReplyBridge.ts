@@ -2281,7 +2281,7 @@ const make = Effect.gen(function* () {
         !(yield* showed(wake)) &&
         (yield* reacted(wake))
       ) {
-        yield* markReplied(wake, Infinity);
+        yield* markReplied(wake, Math.min(Infinity, ...wake.steers.keys()));
         if (deferDelivery) yield* wake.lock.withPermits(1)(settleDelivery);
         yield* settled(false);
         return "reacted" as const;
