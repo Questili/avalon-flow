@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import { assert } from "@effect/vitest";
 import { KinChatError, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import { KinFiles } from "./KinFiles.ts";
 import { read } from "./agentReads.ts";
@@ -14,6 +15,7 @@ import type { FilesActor } from "./visibility.ts";
 import { filesTest, meera, orgId, owner, ravi, rhea, setup, system } from "./files.testkit.ts";
 
 const test = filesTest();
+const isKinChatError = Schema.is(KinChatError);
 const folders = [
   "company",
   "unfiled",
@@ -187,5 +189,5 @@ test("an owner's ask in a teammate-readable chat uses both people's file reach",
       );
     assert.strictEqual((yield* readInTurn(shared.id)).text, "For the team");
     const error = yield* Effect.flip(readInTurn(privateFile.id));
-    assert.strictEqual(error instanceof KinChatError && error.reason, "not_found");
+    assert.strictEqual(isKinChatError(error) && error.reason, "not_found");
   }));
