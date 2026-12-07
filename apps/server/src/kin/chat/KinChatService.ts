@@ -140,9 +140,11 @@ import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshH
 import { replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
 import { previewRow } from "./chatRowPreview.ts";
+import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { filesSwitch } from "../files/switch.ts";
 import { chips as fileChips } from "../files/visibility.ts";
-import { withLinks } from "./messageLinks.ts";
+import { linkAccessStamp, withLinks } from "./messageLinks.ts";
+import { makeInboxResume } from "./inboxResume.ts";
 import * as Hub from "./KinChatHub.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
@@ -348,7 +350,8 @@ export type KinChatServiceShape = {
   ) => Stream.Stream<KinChatStreamEvent, ServiceError>;
   readonly subscribeChats: (
     identities: ReadonlyArray<PersonIdentity>,
-    input: KinChatsSubscribeInput,
+    input: Omit<KinChatsSubscribeInput, "resumeFrom">,
+    wire?: Pick<KinChatsSubscribeInput, "resumeFrom">,
   ) => Stream.Stream<KinChatListEvent, ServiceError>;
   readonly mute: (
     identity: PersonCaller,
@@ -922,6 +925,7 @@ const make = Effect.gen(function* () {
   const refreshWork = yield* KinWorkRefresh;
   // Absent outside the server's layer: a chat list then hears no change of role while open.
   const refreshes = yield* Effect.serviceOption(KinRefreshHub);
+  const resumeInbox = makeInboxResume();
   let onChoice: ChoiceAnswerHandler | undefined;
   let onMailRuleTap: MailRuleTapHandler | undefined;
   let onRefused: ChoiceRefusedHandler | undefined;
@@ -2816,11 +2820,12 @@ const make = Effect.gen(function* () {
     (effect) => transaction(effect).pipe(NodeSqliteClient.readOnly),
   );
   const snapshot = Effect.fn("KinChatService.snapshot")(
-    function* (identities: ReadonlyArray<PersonIdentity>, others: boolean) {
+    function* (identities: ReadonlyArray<PersonIdentity>, others: boolean, resumable: boolean) {
       const chats: Array<KinChatSummary> = [];
       const waiting: Array<KinWaitingItem> = [];
       // Those of `identities` that see others' rows, read in the same transaction as the rows.
       const seeing = new Set<PersonIdentity>();
+      const grants = [];
       for (const identity of identities) {
         const unread = yield* repo.unreadCounts(identity);
         const members = (yield* repo.listMembersByPerson(identity)).filter(
@@ -2850,13 +2855,20 @@ const make = Effect.gen(function* () {
         chats.push(...(yield* linkRows(identity, yield* unlinkedRows(identity, entries))));
         const sees = others && (yield* repo.seesOwnersWaiting(identity));
         if (sees) seeing.add(identity);
+        if (resumable) {
+          const links = yield* linkAccessStamp(identity.orgId, identity.personId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(toPersistenceSqlError("KinChatService.inboxGrants")),
+          );
+          grants.push([identity.orgId, identity.personId, sees, links] as const);
+        }
         waiting.push(
           ...(yield* waitingFor(identity, { others: sees }).pipe(
             Effect.provideService(Repository.KinChatRepository, repo),
           )),
         );
       }
-      return { list: { _tag: "snapshot" as const, chats, waiting }, seeing };
+      return { list: { _tag: "snapshot" as const, chats, waiting }, seeing, grants };
     },
     (effect) => transaction(effect).pipe(NodeSqliteClient.readOnly),
   );
@@ -3924,7 +3936,7 @@ const make = Effect.gen(function* () {
           );
         }),
       ),
-    subscribeChats: (identities, input) =>
+    subscribeChats: (identities, input, wire) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const viewers =
@@ -3940,27 +3952,40 @@ const make = Effect.gen(function* () {
               ),
           );
           const others = input.acceptWaitsFor === true;
+          // Server-side readers use the full summaries; the RPC always passes its checkpoint input.
+          const resumable = wire !== undefined;
+          const peopleChanges = (viewer: PersonIdentity) =>
+            Option.isNone(refreshes)
+              ? Stream.never
+              : refreshes.value.changes(viewer.orgId).pipe(
+                  Stream.map((now) => now.people),
+                  Stream.changes,
+                );
+          const revisions = new Map<KinOrgId, number>();
           // Registered before the snapshot is read, so what settles meanwhile still reaches it.
           const feeds = others
             ? yield* Effect.forEach(viewers, (viewer) =>
                 Effect.gen(function* () {
                   const feed = yield* hub.subscribeWaiting(viewer.orgId);
                   // A change of role, removal or the owner moves `people` (`KinPeople`).
-                  const revisions: Stream.Stream<number> = Option.isNone(refreshes)
-                    ? Stream.never
-                    : refreshes.value.changes(viewer.orgId).pipe(
-                        Stream.map((now) => now.people),
-                        Stream.changes,
-                      );
-                  const since = yield* Stream.runHead(revisions);
-                  const moved = revisions.pipe(
+                  const changes = peopleChanges(viewer);
+                  const since = Option.isNone(refreshes)
+                    ? Option.none()
+                    : yield* Stream.runHead(changes);
+                  if (Option.isSome(since)) revisions.set(viewer.orgId, since.value);
+                  const moved = changes.pipe(
                     Stream.filter((people) => Option.isNone(since) || people !== since.value),
                   );
                   return { viewer, feed, moved };
                 }),
               )
             : [];
-          const { list: initial, seeing } = yield* snapshot(viewers, others);
+          if (resumable && !others && Option.isSome(refreshes))
+            for (const viewer of viewers) {
+              const since = yield* Stream.runHead(peopleChanges(viewer));
+              if (Option.isSome(since)) revisions.set(viewer.orgId, since.value);
+            }
+          const { list: initial, seeing, grants } = yield* snapshot(viewers, others, resumable);
           // With `acceptPreview`: the open waiting items' messages, and the rows sent short.
           const open = new Map<string, string>();
           const short = new Map<string, KinMessageId>();
@@ -4049,16 +4074,40 @@ const make = Effect.gen(function* () {
                   }),
                 ),
                 Stream.flattenIterable,
-                Stream.map((item) => ({ _tag: "waiting" as const, item })),
+                Stream.map((item) => ({ _tag: "waiting" as const, item, cursor: null })),
               );
             }),
             { concurrency: "unbounded" },
           );
-          const first = { ...initial, chats: initial.chats.map(rowFor) };
+          const first = { ...initial, chats: initial.chats.map(rowFor), cursor: null };
           const summaries = new Map(first.chats.map((chat) => [keyOf(chat), JSON.stringify(chat)]));
+          const sent =
+            wire !== undefined
+              ? compactInboxSnapshot(first, (chat, messageId) => {
+                  // Waiting on a message the compact list omitted must send its full row.
+                  const key = keyOf(chat);
+                  short.set(key, messageId);
+                  summaries.delete(key);
+                })
+              : first;
+          const resumed =
+            wire !== undefined
+              ? resumeInbox(
+                  wire.resumeFrom,
+                  grants,
+                  revisions,
+                  input.acceptPreview === true,
+                  others,
+                  first,
+                  sent,
+                )
+              : undefined;
           const live = Stream.mergeAll(streams, { concurrency: "unbounded" }).pipe(
             Stream.mapEffect(({ viewer, event }) =>
-              Effect.gen(function* (): Effect.fn.Return<KinChatListEvent, ServiceError> {
+              Effect.gen(function* (): Effect.fn.Return<
+                Extract<KinChatListEvent, { _tag: "chat" | "waiting" }>,
+                ServiceError
+              > {
                 // Reactions, draft deltas and a message read anew don't change a chat's row; one
                 // taken back leaves the unread count, one put right may be its preview (`changed`
                 // sends a row only when it differs).
@@ -4073,7 +4122,7 @@ const make = Effect.gen(function* () {
                   return yield* notFound;
                 if (event.type === "waiting.updated")
                   return yield* requireRecord(repo.getWaiting(event.item)).pipe(
-                    Effect.map((item) => ({ _tag: "waiting" as const, item })),
+                    Effect.map((item) => ({ _tag: "waiting" as const, item, cursor: null })),
                   );
                 // The viewer was taken out, or the group ended: the row leaves their list.
                 if (event.type === "member.removed") {
@@ -4081,6 +4130,7 @@ const make = Effect.gen(function* () {
                   return {
                     _tag: "chat" as const,
                     chat: { ...chat, members: [event.member], lastMessage: null, unread: 0 },
+                    cursor: null,
                   };
                 }
                 const chatId =
@@ -4092,7 +4142,7 @@ const make = Effect.gen(function* () {
                         ? event.widget.chatId
                         : event.chatId;
                 return yield* summary(viewer, chatId).pipe(
-                  Effect.map((chat) => ({ _tag: "chat" as const, chat })),
+                  Effect.map((chat) => ({ _tag: "chat" as const, chat, cursor: null })),
                 );
               }).pipe(
                 Effect.asSome,
@@ -4106,21 +4156,22 @@ const make = Effect.gen(function* () {
             Stream.filter(Option.isSome),
             Stream.map((event) => event.value),
           );
-          const changed = (chat: KinChatSummary): ReadonlyArray<KinChatListEvent> => {
+          const changed = (
+            chat: KinChatSummary,
+          ): ReadonlyArray<Extract<KinChatListEvent, { _tag: "chat" }>> => {
             const row = rowFor(chat);
             const value = JSON.stringify(row);
             if (summaries.get(keyOf(row)) === value) return [];
             summaries.set(keyOf(row), value);
-            return [{ _tag: "chat", chat: row }];
+            return [{ _tag: "chat", chat: row, cursor: null }];
           };
           return Stream.concat(
-            Stream.succeed(first),
+            Stream.succeed(resumed?.initial ?? sent),
             Stream.merge(live, othersLive).pipe(
               Stream.mapEffect(
                 // Once per list event: a span each would outnumber the reads they wrap.
                 Effect.fnUntraced(function* (event) {
                   if (event._tag === "chat") return changed(event.chat);
-                  if (event._tag !== "waiting") return [event];
                   const { item } = event;
                   if (!heardWaiting(item)) return [];
                   const viewer = viewers.find((identity) => identity.orgId === item.orgId);
@@ -4140,6 +4191,7 @@ const make = Effect.gen(function* () {
                 }),
               ),
               Stream.flattenIterable,
+              Stream.map((event) => resumed?.live(event) ?? event),
             ),
           );
         }),

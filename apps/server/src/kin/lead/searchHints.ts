@@ -22,6 +22,7 @@ export const KIN_SEARCH_HINTS: Readonly<Record<string, string>> = {
   doc_move: "refile client project kind owner delete",
   doc_read: "open page outline sections text",
   doc_restore: "undo page change earlier version",
+  files_save: "write PDF text version client project",
   doc_rewrite: "replace whole body page",
   kin_place: "where how settings menu screen find setting",
   kin_cancel: "drop reminder stop schedule delete",

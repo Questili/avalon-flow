@@ -3282,7 +3282,11 @@ describe("KinChatService", () => {
           chatId: markerChat.chatId,
         });
         yield* hub.publish({ type: "chat.created", orgId: other.orgId, chat: markerChat });
-        assert.deepStrictEqual(yield* Queue.take(updates), { _tag: "waiting", item: cancelled });
+        assert.deepStrictEqual(yield* Queue.take(updates), {
+          _tag: "waiting",
+          item: cancelled,
+          cursor: null,
+        });
         assert.strictEqual(published.length, 2);
         assert.strictEqual((yield* Queue.take(updates))._tag, "chat");
         assert.deepStrictEqual(yield* Queue.take(chatEvents), {

@@ -1,5 +1,10 @@
 // @effect-diagnostics globalDate:off - Fixtures build ISO times relative to a fixed clock.
-import { EnvironmentAuthorizationError, EnvironmentId, KinChatError } from "@t3tools/contracts";
+import {
+  EnvironmentAuthorizationError,
+  EnvironmentId,
+  KinChatError,
+  kinPreviewText,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { mFallback } from "gt-i18n";
@@ -22,7 +27,6 @@ import {
   kinLoadPhase,
   kinOwnedLeadAgentId,
   KIN_SLOW_LOAD_MS,
-  kinPreviewText,
   kinTableWiderThan,
   kinReconnectStep,
   kinWaitingBannerView,

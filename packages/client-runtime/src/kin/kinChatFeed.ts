@@ -16,6 +16,7 @@ import {
   type KinWidget,
   kinIsBrief,
   kinThreadLinksAsWords,
+  kinPlainTables,
   kinWhenFormat,
   scanKinDocFences,
 } from "@t3tools/contracts";
@@ -38,7 +39,7 @@ import {
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinAskTurnKey, kinPostedReplyWakeup, kinReplyKey, type KinHeldDraft } from "./kinLive.ts";
 import { kinReplyButtons, type KinReplyButton } from "./kinReplyButtons.ts";
-import { kinPlainTables, kinSentences } from "./kinScreenState.ts";
+import { kinSentences } from "./kinScreenState.ts";
 import type { KinSynced } from "./kinStreams.ts";
 
 export const KIN_HISTORY_PAGE_SIZE = 50;

@@ -5671,3 +5671,13 @@ it("the instructions send a triggered turn's words only through kin_send", () =>
     /Your plain text is posted to the chat on the "Your reply goes to" line;/,
   );
 });
+
+it.each(["system", "first_block"] as const)(
+  "gives the real teammate access path and names in the %s provider instructions",
+  (placement) => {
+    const full = kinInstructions("owner", "claudeAgent", placement).text;
+    expect(full).toContain("Settings → Team → the teammate → What they can do → Access");
+    expect(full).toContain("Use display names for people, including in greetings");
+    expect(full).toContain("Use a recorded assignment date, never their join date");
+  },
+);
