@@ -3463,14 +3463,14 @@ describe("Kin migrations", () => {
   );
 
   it.effect(
-    "K266 backfills running reply chats and prevents simultaneous claims for a thread or chat",
+    "K268 backfills running reply chats and prevents simultaneous claims for a thread or chat",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const orgId = KinOrgId.make("fixture");
         const agentId = KinAgentId.make("lead");
         yield* runMigrations();
-        yield* migrateThrough(265);
+        yield* migrateThrough(267);
         yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "active" });
         yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "interrupted" });
         yield* ownerOnlyWakeup({ orgId, agentId: KinAgentId.make("other"), wakeupId: "other" });
@@ -3480,7 +3480,7 @@ describe("Kin migrations", () => {
         WHERE wakeup_id = 'active'`;
         yield* sql`UPDATE kin_wakeups SET status = 'interrupted', thread_id = 'busy-thread'
         WHERE wakeup_id = 'interrupted'`;
-        assert.deepStrictEqual(yield* migrateThrough(266), [[266, "RunningWakeupScopes"]]);
+        assert.deepStrictEqual(yield* migrateThrough(268), [[268, "RunningWakeupScopes"]]);
         assert.deepStrictEqual(
           yield* sql`SELECT wakeup_id, status, reply_chat_id FROM kin_wakeups ORDER BY wakeup_id`,
           [
@@ -3548,6 +3548,21 @@ describe("Kin migrations", () => {
       assert.deepStrictEqual(yield* sql`SELECT source_wakeup_id FROM kin_reactions`, [
         { source_wakeup_id: "wake" },
       ]);
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+  );
+
+  it.effect("K266 adds where a person's chat opens things, once, as the fresh schema has it", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* migrateThrough(265);
+      const columns = sql<{ name: string }>`PRAGMA table_info(kin_people)`;
+      assert.isFalse((yield* columns).some(({ name }) => name === "chat_opens_in"));
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(266));
+      const schema = yield* kinSchema;
+      assert.isTrue((yield* columns).some(({ name }) => name === "chat_opens_in"));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 266`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(266));
+      assert.deepStrictEqual(yield* kinSchema, schema);
     }).pipe(Effect.provide(Sqlite.layerMemory)),
   );
 

@@ -44,7 +44,7 @@ import { confirm as confirmDialog } from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -130,7 +130,7 @@ export function KinMemoryScreen({ route }: StaticScreenProps<KinMemoryParams>) {
       <View collapsable={false} className="flex-1 bg-screen">
         <AppBar title={KIN_MEMORY_TITLE} onBack={() => navigation.goBack()} />
         <ScreenContent surface="screen">
-          <ScreenScrollView
+          <KinScrollView
             className="flex-1"
             contentInsetAdjustmentBehavior="automatic"
             contentContainerStyle={{ padding: 16 }}
@@ -140,7 +140,7 @@ export function KinMemoryScreen({ route }: StaticScreenProps<KinMemoryParams>) {
               title="This link doesn't open anything"
               detail="Open Memory from your Avalon Flow chats."
             />
-          </ScreenScrollView>
+          </KinScrollView>
         </ScreenContent>
       </View>
     );
@@ -160,6 +160,7 @@ function KinMemoryBody({
   orgId,
   find,
 }: KinMemoryTarget & { readonly find?: string }) {
+  const bottomInset = useKinBottomInset();
   const navigation = useNavigation();
   const gate = useKinGate(
     kinClient.memorySetVisibility.permissionStateAtom(environmentId),
@@ -277,7 +278,7 @@ function KinMemoryBody({
       />
       <ScreenContent surface="screen">
         {message !== null || list === null || view === null ? (
-          <ScreenScrollView
+          <KinScrollView
             className="flex-1"
             contentInsetAdjustmentBehavior="automatic"
             keyboardDismissMode="on-drag"
@@ -296,7 +297,7 @@ function KinMemoryBody({
                 onRestored={() => appAtomRegistry.refresh(listAtom)}
               />
             ) : null}
-          </ScreenScrollView>
+          </KinScrollView>
         ) : (
           <LegendList
             renderScrollComponent={NativeScrollView}
@@ -305,7 +306,7 @@ function KinMemoryBody({
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             // The search field floats over the foot of the list.
-            contentContainerStyle={{ paddingBottom: view.searchable ? 96 : 32 }}
+            contentContainerStyle={{ paddingBottom: (view.searchable ? 96 : 32) + bottomInset }}
             data={view.rows}
             keyExtractor={(row) => row.key}
             getItemType={(row) => row.type}

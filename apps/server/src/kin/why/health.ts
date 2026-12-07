@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { DAY_MS, MINUTE_MS, WEEK_MS } from "../durations.ts";
 import type { KinBudget } from "../lead/KinBudget.ts";
 import type { KinPictures } from "../pictures/KinPictures.ts";
@@ -52,6 +53,8 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
   );
   const month = DateTime.formatIsoDate(local).slice(0, 7);
   const entries: Array<KinWhyHealthEntry> = [];
+  // Every allowance here holds work only while the host applies limits; otherwise show the count alone.
+  const limitsOn = yield* agentWorkLimits;
   const add = Effect.fn("KinWhy.healthEntry")(function* (
     kind: Kind,
     id: string,
@@ -72,9 +75,9 @@ export const readHealth = Effect.fn("KinWhy.readHealth")(function* (
       yield* decode({
         kind,
         id,
-        code,
+        code: !limitsOn && code === "no_allowance_limit" ? "allowance" : code,
         used: options.used ?? null,
-        limit: options.limit ?? null,
+        limit: limitsOn ? (options.limit ?? null) : null,
         at: time(options.at ?? null),
         resetsAt: time(options.resetsAt ?? null),
         personId: options.personId ?? null,

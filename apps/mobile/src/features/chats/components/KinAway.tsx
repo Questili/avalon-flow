@@ -39,6 +39,7 @@ import { kinClient } from "../state/kinClient";
 import { useKinWorkDirectory } from "../state/useKinWork";
 import { KinDayField } from "./KinDayField";
 import { KinPeoplePicker } from "./KinPeoplePicker";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 /**
  * Away until a day, beside working hours: who is away reads it, whoever may edit the profile sets
@@ -129,6 +130,7 @@ function KinAwaySheet(props: {
   readonly onSave: (day: string) => Promise<void>;
   readonly onClose: () => void;
 }) {
+  const bottomInset = useUnadjustedBottomInset();
   const { profile } = props;
   const [day, setDay] = useState(
     () => profile.awayUntil ?? kinAwayDefault(new Date(), profile.timeZone),
@@ -146,7 +148,8 @@ function KinAwaySheet(props: {
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
-        contentContainerClassName="gap-4 px-4 pt-2 pb-10"
+        contentContainerClassName="gap-4 px-4 pt-2"
+        contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
       >
         <Text textRole="footnote" className="text-foreground-muted">
           {props.mine ? KIN_AWAY.mineHint : KIN_AWAY.theirHint(profile.displayName)}
@@ -276,6 +279,7 @@ export function KinHandOverSheet(props: {
   }) => void;
   readonly onClose: () => void;
 }) {
+  const bottomInset = useUnadjustedBottomInset();
   const gt = useGT();
   const { environmentId, orgId, from } = props;
   const handOver = useAtomCommand(kinClient.workHandOver, { reportFailure: false });
@@ -326,7 +330,8 @@ export function KinHandOverSheet(props: {
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
-        contentContainerClassName="gap-4 px-4 pt-2 pb-10"
+        contentContainerClassName="gap-4 px-4 pt-2"
+        contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
       >
         {problem === null ? null : <ErrorBanner message={problem} />}
         {counted === null && problem === null ? (

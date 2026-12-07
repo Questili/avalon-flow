@@ -5,6 +5,7 @@ import {
   type KinBudgetLimits,
 } from "@t3tools/contracts";
 import { kinCount } from "./kinCount.ts";
+import { kinLimitsOn } from "./kinLimitsOff.ts";
 
 // What a host that doesn't send its own usual limit means by it; choices scale both.
 const FALLBACK_USUAL = { leadUnits: 5_000_000, workerUnits: 6_000_000 };
@@ -82,12 +83,13 @@ export function kinDailyLimitChoices(budget: KinBudget | null): {
   return { choices: [custom, ...choices], current: custom.value };
 }
 
-/** Work held for the limit, one line per agent: "Finance: 2 messages, 1 task". */
+/** Work held for the limit, one line per agent: "Finance: 2 messages, 1 task". None while limits are off. */
 export function kinDailyLimitWaiting(budget: KinBudget | null): ReadonlyArray<{
   readonly agentId: string;
   readonly name: string;
   readonly line: string;
 }> {
+  if (!kinLimitsOn(budget)) return [];
   return (budget?.waiting?.agents ?? []).flatMap((agent) => {
     const parts = [
       agent.requests === 0 ? null : kinCount(agent.requests, "message", "messages"),
@@ -105,11 +107,15 @@ const share = (used: number, limit: number | null) =>
     ? `${formatKinBudgetUnits(used)} units`
     : `${Math.round((used / Math.max(limit, 1)) * 100)}% of the limit`;
 
-/** Today's spend against each limit: "agents 40% of the limit, tasks they started 1.2M units". */
+/**
+ * Today's spend against each limit: "agents 40% of the limit, tasks they started 1.2M units".
+ * While limits are off, units alone: a limit that holds nothing is no measure.
+ */
 export function kinDailyLimitUsed(budget: KinBudget | null): string | null {
   if (budget === null) return null;
-  return `agents ${share(budget.leadUnits, budget.limits.leadUnits)}, tasks they started ${share(
+  const on = kinLimitsOn(budget);
+  return `agents ${share(budget.leadUnits, on ? budget.limits.leadUnits : null)}, tasks they started ${share(
     budget.workerUnits,
-    budget.limits.workerUnits,
+    on ? budget.limits.workerUnits : null,
   )}`;
 }

@@ -22,7 +22,10 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
       "apps/mobile/src/features/chats/widgets/kinVisualMessage.test.ts",
     );
   if (files.some((file) => KIN_MIGRATIONS.test(file)))
-    tests.push("apps/server/src/kin/people/leaver.test.ts");
+    tests.push(
+      "apps/server/src/kin/people/leaver.test.ts",
+      "apps/server/src/kin/replay/import.test.ts",
+    );
   // The wire list also uses shared schemas and the T3 tools that Kin exposes.
   if (
     files.some(
@@ -63,6 +66,26 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
   // It checks REVIEWED_RUNNER against the runner's files, so any of them moves it.
   if (files.some((file) => /^evals\/mcp-tool-use\/[^/]+\.(ts|txt)$/.test(file) && !test.test(file)))
     tests.push("evals/mcp-tool-use/changed/surface.test.ts");
+  if (files.includes("apps/server/src/kin/lead/instructions.ts"))
+    tests.push(
+      "apps/server/src/kin/lead/LeadPrompt.test.ts",
+      "apps/server/src/kin/lead/LeadPrompt.budget.test.ts",
+    );
+  if (files.includes("apps/server/src/kin/agentWorkLimits.ts"))
+    tests.push(
+      "apps/server/src/kin/triggers/scheduledTasks.test.ts",
+      "apps/server/src/kin/work/KinRecords.test.ts",
+      "apps/server/src/kin/connections/MailEndToEnd.test.ts",
+      "apps/server/src/kin/host/sessionUpkeep.test.ts",
+      "apps/server/src/kin/reply/KinReplyBridge.test.ts",
+      "apps/server/src/kin/tasksKey/mcp.test.ts",
+      "apps/server/src/kin/pictures/picture.test.ts",
+      "apps/server/src/kin/lead/sharedChatTools.test.ts",
+    );
+  if (files.some((file) => /^\.agents\/skills\/verify-kin\/scripts\/[^/]+\.sh$/.test(file)))
+    tests.push("scripts/kin-release-check.test.ts");
+  if (files.includes("packages/client-runtime/src/kin/kinOutbox.ts"))
+    tests.push("apps/mobile/src/state/use-composer-drafts.kin.test.ts");
   if (files.includes("scripts/kin-model.ts")) tests.push("scripts/check-changed.kin.test.ts");
   if (
     files.some(

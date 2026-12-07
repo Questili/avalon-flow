@@ -140,7 +140,8 @@ import {
   type KinWorkTarget,
 } from "./state/useKinWork";
 import { KinLoadFailed } from "./components/KinLoadFailed";
-import { kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
+import { kinTabActions, kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
+import { useKinBottomInset } from "./components/KinScrollView";
 import { useKinAttention } from "./state/useKinAttention";
 import { useKinSectionOn, useKinShell } from "./state/useKinShell";
 import { useKinIsOwnerLevel } from "./state/kinChatOnly";
@@ -463,6 +464,7 @@ function KinListEntries(
 ) {
   const navigation = useNavigation();
   const tab = useKinTab();
+  const bottomInset = useKinBottomInset();
   const { def, environmentId, orgId } = props;
   const context = useKinListContext(props, props.directory);
   const watches = kinListWatches(def);
@@ -558,6 +560,7 @@ function KinListEntries(
         ? {
             accessibilityLabel: KIN_MONEY_FORMS.invoice.title,
             icon: "plus" as const,
+            primary: true,
             onPress: () =>
               navigation.navigate("KinInvoiceNew", {
                 ...target,
@@ -570,6 +573,7 @@ function KinListEntries(
           ? {
               accessibilityLabel: KIN_MONEY_FORMS.expense.title,
               icon: "plus" as const,
+              primary: true,
               onPress: () => navigation.navigate("KinExpenseNew", target),
             }
           : null;
@@ -616,7 +620,7 @@ function KinListEntries(
             month,
           }),
         ]}
-        {...(actions.length === 0 ? {} : { actions })}
+        {...(actions.length === 0 && tab === null ? {} : { actions: kinTabActions(tab, actions) })}
       />
       <ScreenContent surface="screen">
         <LegendList<KinListItem>
@@ -628,7 +632,7 @@ function KinListEntries(
           keyboardShouldPersistTaps="handled"
           // The search field, or the dock on a tab, floats over the foot of the list.
           contentContainerStyle={{
-            paddingBottom: tab === null ? 96 : kinTabFoot(tab.bottomClearance),
+            paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}
           data={items}
           keyExtractor={(item) => item.id}

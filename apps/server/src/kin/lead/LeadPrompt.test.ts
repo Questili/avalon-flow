@@ -5631,7 +5631,7 @@ const reviewTrigger = {
   text: "Totals are off by a paisa.",
 } as const;
 it.each([
-  ["a trigger", lineWith(instructions, "kin_send for triggers")],
+  ["the one-reply rule", lineWith(instructions, "One reply:")],
   [
     "Kin's own PR review",
     postedResult(
@@ -5657,8 +5657,10 @@ it("the instructions tell no agent to write a marker word", () => {
 });
 
 it("the instructions send a triggered turn's words only through kin_send", () => {
-  expect(instructions).toContain("kin_send for triggers; kin_skip only if no answer is owed");
-  expect(instructions).toContain("Text after send doesn't post.");
+  expect(instructions).toMatch(/kin_send for triggers/);
+  expect(instructions).toMatch(/kin_skip only if no answer is owed/);
+  expect(instructions).toMatch(/Text after send doesn't post/);
+  expect(instructions).toMatch(/Scheduled run:.*skip/);
   expect(instructions).not.toMatch(
     /Your plain text is posted to the chat on the "Your reply goes to" line;/,
   );
@@ -5669,7 +5671,6 @@ it.each(["system", "first_block"] as const)(
   (placement) => {
     const full = kinInstructions("owner", "claudeAgent", placement).text;
     expect(full).toContain("Settings → Team → teammate → What they can do → Access");
-    expect(full).toContain("Use display names");
-    expect(full).toContain("recorded assignment dates, not join dates");
+    expect(full).toMatch(/Use display names.*recorded assignment dates, not join dates/);
   },
 );

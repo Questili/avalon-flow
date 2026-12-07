@@ -15,6 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { episodeNotice } from "../hostBackup.ts";
 import { unitsOf, USUAL_LIMITS, type Usage } from "../lead/KinBudget.ts";
 import { runsFrom } from "../lead/wakeupRuns.ts";
@@ -56,9 +57,14 @@ const runningSpendNotice = (input: {
   readonly correctedFrom: string | undefined;
   readonly step: (typeof STEPS)[number];
   readonly limitSet: boolean;
+  readonly limitsOn: boolean;
 }) => {
   const share = input.step.id === "quarter" ? "a quarter of" : "all of";
-  const day = input.limitSet ? "today's limit" : "a usual day's limit";
+  const day = !input.limitsOn
+    ? "a usual day's units"
+    : input.limitSet
+      ? "today's limit"
+      : "a usual day's limit";
   const whose = input.task ? "tasks your agents start" : "your agents";
   const what = input.task
     ? `A task ${input.agent} started`
@@ -67,7 +73,7 @@ const runningSpendNotice = (input: {
     input.correctedFrom === undefined
       ? ""
       : `An earlier notice put it at ${input.correctedFrom} units; that count was too high. `;
-  return `${input.task ? `A task ${input.agent} started` : input.agent} has used ${share} ${day} in one go\n\n${what} has been running ${lasted(input.ranMs)} and has used at least ${input.units} units so far, ${input.step.words} ${day} for ${whose}${input.limitSet ? "" : " (you have set no daily limit)"}. ${correction}It is still running; Avalon Flow hasn't stopped or slowed it. To watch it or stop it, open ${input.task ? `its card in ${input.agent}'s chat` : `${input.agent}'s chat`}.`;
+  return `${input.task ? `A task ${input.agent} started` : input.agent} has used ${share} ${day} in one go\n\n${what} has been running ${lasted(input.ranMs)} and has used at least ${input.units} units so far, ${input.step.words} ${day} for ${whose}${input.limitsOn && !input.limitSet ? " (you have set no daily limit)" : ""}. ${correction}It is still running; Avalon Flow hasn't stopped or slowed it. To watch it or stop it, open ${input.task ? `its card in ${input.agent}'s chat` : `${input.agent}'s chat`}.`;
 };
 
 /**
@@ -83,7 +89,9 @@ const checkOrg = Effect.fn("KinRunningSpend.checkOrg")(function* (
   const now = yield* Clock.currentTimeMillis;
   const [stored] = yield* sql<{ limits: string }>`SELECT limits_json AS limits
     FROM kin_budget_limits WHERE org_id = ${orgId} ORDER BY org_id`;
-  const limits = Option.getOrUndefined(decodeLimits(stored?.limits ?? ""));
+  // While the host switches limits off a stored limit holds nothing, so the usual day is the yardstick.
+  const limitsOn = yield* agentWorkLimits;
+  const limits = limitsOn ? Option.getOrUndefined(decodeLimits(stored?.limits ?? "")) : undefined;
   const wakeups = yield* sql<{
     key: string;
     threadId: ThreadId;
@@ -176,6 +184,7 @@ const checkOrg = Effect.fn("KinRunningSpend.checkOrg")(function* (
           correctedFrom,
           step,
           limitSet: limit !== null,
+          limitsOn,
         }),
       });
     }

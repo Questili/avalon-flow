@@ -127,6 +127,7 @@ vi.mock("../../components/ui/ListSection", () => ({ ListSection: box }));
 vi.mock("../../components/ui/Menu", () => ({ Menu: () => null }));
 vi.mock("../../components/ui/ScreenContent", () => ({ ScreenContent: box }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: box }));
+vi.mock("./components/KinScrollView", () => ({ KinScrollView: box }));
 vi.mock("../settings/components/SettingsRow", () => ({ SettingsRow: () => null }));
 vi.mock("./components/KinAvatar", () => ({ KinAvatar: () => null }));
 vi.mock("./components/KinScreenState", () => ({ KinLoading: () => null }));

@@ -40,11 +40,6 @@ import {
 } from "./kinInboxModel.ts";
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinAskTurnKey, kinPostedReplyWakeup, kinReplyKey, type KinHeldDraft } from "./kinLive.ts";
-import {
-  kinReplyFooterButtons,
-  type KinLinkedInWords,
-  type KinReplyButton,
-} from "./kinReplyButtons.ts";
 import { kinSentences } from "./kinScreenState.ts";
 import type { KinSynced } from "./kinStreams.ts";
 
@@ -247,7 +242,6 @@ export type KinFeedRow =
       readonly type: "footer";
       readonly key: string;
       readonly message: KinMessage;
-      readonly buttons?: ReadonlyArray<KinReplyButton>;
     }
   /** A reply still streaming. Its key is its durable message's, so the bubble stays in place. */
   | {
@@ -750,13 +744,7 @@ function cardFooterAnchors(rows: ReadonlyArray<KinFeedRow>) {
 }
 
 // Do this after folding: neither a collapsed discussion nor an intervening row lends out footers.
-function placeReplyFooters(
-  rows: ReadonlyArray<KinFeedRow>,
-  buttonsInMenu: boolean,
-  linkedInWords: KinLinkedInWords | undefined,
-) {
-  const replyButtons = (message: KinMessage, words?: ReadonlyArray<KinMessage>) =>
-    buttonsInMenu ? [] : kinReplyFooterButtons(message, words, linkedInWords);
+function placeReplyFooters(rows: ReadonlyArray<KinFeedRow>) {
   const anchors = cardFooterAnchors(rows);
   const footers = new Map<number, ReplyFooterRow[]>();
   const out: KinFeedRow[] = [];
@@ -775,22 +763,12 @@ function placeReplyFooters(
       const anchor = anchors.get(index);
       if (group !== undefined) {
         for (const row of group) out.push(deferredFooter(row).body);
-        const buttons = replyButtons(
-          last.message,
-          group.map((row) => row.message),
-        );
-        if (buttons.length > 0 || (last.message.turnChanges?.count ?? 0) > 0) {
-          const footer: ReplyFooterRow = {
-            ...deferredFooter(last).footer,
-            buttons,
-          };
+        if ((last.message.turnChanges?.count ?? 0) > 0) {
+          const footer = deferredFooter(last).footer;
           if (anchor === undefined) out.push(footer);
           else addFooter(anchor, footer);
         }
-      } else if (
-        anchor !== undefined &&
-        ((first.message.turnChanges?.count ?? 0) > 0 || replyButtons(first.message).length > 0)
-      ) {
+      } else if (anchor !== undefined && (first.message.turnChanges?.count ?? 0) > 0) {
         const held = deferredFooter(first);
         out.push(held.body);
         addFooter(anchor, held.footer);
@@ -835,10 +813,6 @@ export function buildKinFeedRows(
   openRuns = false,
   /** The host's `clearUpdates`: a turn's progress updates go once its reply is posted. */
   clearUpdates = false,
-  /** A reply's buttons live in its message menu, so a footer row holds only its receipt. */
-  buttonsInMenu = false,
-  /** What a reply's words link as drawn; a target linked there needs no button. */
-  linkedInWords?: KinLinkedInWords,
 ): ReadonlyArray<KinFeedRow> {
   const replied = clearUpdates ? repliedTurns(messages) : null;
   const visible = messages
@@ -1047,8 +1021,6 @@ export function buildKinFeedRows(
   }
   return placeReplyFooters(
     superseded.size === 0 ? rows : rows.filter((_, index) => !superseded.has(index)),
-    buttonsInMenu,
-    linkedInWords,
   );
 }
 
