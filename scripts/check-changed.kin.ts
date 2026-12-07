@@ -81,6 +81,11 @@ export const kinChangedChecks = Effect.fn("checkChanged.kinChecks")(function* (
       ]
     : [];
 
+  const boundedWork =
+    kinBranch.length === 0
+      ? []
+      : [command("kin bounded work", ["exec", "node", "scripts/kin-bounded-work.ts", ref])];
+
   const reminders =
     kinBranch.length === 0
       ? []
@@ -119,7 +124,7 @@ export const kinChangedChecks = Effect.fn("checkChanged.kinChecks")(function* (
       `  kin model ${reconfirm.join(", ")}: covered code changed, the model didn't; re-confirm it against the change (verification/kin/<name>/README.md)`,
     );
   return {
-    steps: [...reminders, ...kinBranch, ...kinModels],
+    steps: [...reminders, ...kinBranch, ...boundedWork, ...kinModels],
     notes,
     cacheable: skipped.length === 0,
   };
