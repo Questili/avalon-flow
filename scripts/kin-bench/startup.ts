@@ -86,6 +86,8 @@ const TAP: Record<string, { text: string; opened: string }> = {
   },
 };
 const tap = flag("tap");
+// With --e2e: wait this long after the list shows before tapping (0: tap as soon as it can).
+const tapAfterMs = Number(arg("tap-after", "0"));
 const TASK_TITLE = /^[A-Z][a-z]+ the .+ \(\d+\)$/;
 
 // With --e2e: tap the row the moment the list shows it; done when what it opens shows these texts.
@@ -233,7 +235,7 @@ const INIT = String.raw`
   const texts = __TEXTS__;
   const openedTexts = __OPENED__;
   const openedWhere = () => location.search.includes("task=") || (/^\/kin\/[^/]+\/[^/]+\/[^/]+$/.test(location.pathname) && !location.pathname.endsWith("/tasks"));
-  const marks = (window.__bench = { visibleAt: null, openedAt: null, tappedAt: null, longTasks: [], fcp: null });
+  const marks = (window.__bench = { visibleAt: null, openedAt: null, tappedAt: null, frameAt: null, longTasks: [], fcp: null });
   addEventListener("pointerdown", () => { if (marks.tappedAt === null) marks.tappedAt = performance.now(); }, true);
   try {
     new PerformanceObserver((list) => {
@@ -262,6 +264,10 @@ const INIT = String.raw`
     if (marks.visibleAt === null && texts.every(visible)) {
       // The frame that shows it: the next animation frame after the DOM holds it.
       requestAnimationFrame(() => { if (marks.visibleAt === null) marks.visibleAt = performance.now(); if (!openedTexts) observer.disconnect(); });
+    }
+    // Something of the destination on screen: where it opens, under the title of what was tapped.
+    if (openedTexts && marks.frameAt === null && marks.tappedAt !== null && openedWhere() && visible(openedTexts[0])) {
+      requestAnimationFrame(() => { if (marks.frameAt === null) marks.frameAt = performance.now(); });
     }
     if (openedTexts && marks.openedAt === null && openedWhere() && openedTexts.every(visible)) {
       requestAnimationFrame(() => { if (marks.openedAt === null) marks.openedAt = performance.now(); observer.disconnect(); });
@@ -510,7 +516,20 @@ async function measureE2e(
     ),
   );
   await page.goto(url, { waitUntil: "commit", timeout: 300_000 });
+  if (tapAfterMs > 0) {
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { __bench: { visibleAt: number | null } }).__bench.visibleAt !== null,
+      undefined,
+      { timeout: 300_000, polling: 100 },
+    );
+    await page.waitForTimeout(tapAfterMs);
+  }
   await page.getByText(target.text, { exact: true }).first().click({ timeout: 300_000 });
+  if (shot !== undefined && tapAfterMs > 0) {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: shot.replace(/\.png$/, "-400ms-after-tap.png") });
+  }
   await page
     .waitForFunction(
       () =>
@@ -532,7 +551,9 @@ async function measureE2e(
     });
   const marks = (await page.evaluate(() => {
     const bench = (
-      window as unknown as { __bench: { visibleAt: number; openedAt: number; tappedAt: number } }
+      window as unknown as {
+        __bench: { visibleAt: number; openedAt: number; tappedAt: number; frameAt: number | null };
+      }
     ).__bench;
     const scripts = (performance.getEntriesByType("resource") as Array<PerformanceResourceTiming>)
       .filter((entry) => entry.responseEnd <= bench.openedAt && /\.m?js(\?|$)/.test(entry.name))
@@ -547,12 +568,14 @@ async function measureE2e(
       visibleAt: bench.visibleAt,
       openedAt: bench.openedAt,
       tappedAt: bench.tappedAt,
+      frameAt: bench.frameAt ?? bench.openedAt,
       scripts,
     };
   })) as {
     visibleAt: number;
     tappedAt: number;
     openedAt: number;
+    frameAt: number;
     scripts: { encoded: number; transfer: number };
   };
   if (shot !== undefined) await page.screenshot({ path: shot });
@@ -563,6 +586,7 @@ async function measureE2e(
     mode,
     e2eVisibleMs: marks.visibleAt,
     e2eTappedMs: marks.tappedAt,
+    e2eFrameMs: marks.frameAt,
     e2eOpenedMs: marks.openedAt,
     e2eScriptEncodedB: marks.scripts.encoded,
     e2eScriptTransferB: marks.scripts.transfer,
@@ -897,6 +921,7 @@ async function main() {
     const e2eKeys = [
       "e2eVisibleMs",
       "e2eTappedMs",
+      "e2eFrameMs",
       "e2eOpenedMs",
       "e2eScriptEncodedB",
       "e2eScriptTransferB",
