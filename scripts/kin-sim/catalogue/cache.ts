@@ -7,7 +7,13 @@ import * as NodeURL from "node:url";
 import { renderOutput } from "./generate.ts";
 
 const rootDir = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
-export const CATALOGUE_CACHE_DIR = NodePath.join(rootDir, ".t3", "kin-sim-cache", "catalogue");
+export const CATALOGUE_CACHE_DIR = NodePath.join(
+  rootDir,
+  "node_modules",
+  ".cache",
+  "kin-sim",
+  "catalogue",
+);
 
 const INPUT_GLOBS = [
   "scripts/kin-sim/catalogue/**/*.ts",

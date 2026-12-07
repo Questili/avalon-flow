@@ -191,7 +191,7 @@ for (const [s, cause] of [
 ] as const)
   row(
     `pending:${s}`,
-    s === "failed" ? 1028 : s === "with-attachments" ? 968 : 998,
+    s === "failed" ? 951 : s === "with-attachments" ? 884 : 869,
     cause,
     "KinMessageRows.tsx",
   );

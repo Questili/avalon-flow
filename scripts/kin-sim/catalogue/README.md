@@ -1,6 +1,6 @@
 # Simulator catalogue
 
-The active inventory (`web-kin.json`, `phone-kin.json`, `web-t3.json`, `aliases.json`) is derived from source on demand and cached by input content hash under `.t3/kin-sim-cache/catalogue/` (gitignored). Nothing generated is committed.
+The active inventory (`web-kin.json`, `phone-kin.json`, `web-t3.json`, `aliases.json`) is derived from source on demand and cached by input content hash under `node_modules/.cache/kin-sim/catalogue/` (gitignored). Nothing generated is committed.
 
 ```sh
 node scripts/kin-sim/catalogue/generate.ts          # force-rebuild the local cache
