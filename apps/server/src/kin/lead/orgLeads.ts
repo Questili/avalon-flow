@@ -50,11 +50,14 @@ export const liveLead = Effect.fn("KinOrgLeads.liveLead")(function* (
     FROM kin_leads l
     JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
       AND a.role = 'lead' AND a.retired_at IS NULL
+    LEFT JOIN kin_chats c ON c.org_id = l.org_id AND c.chat_id = ${chatId}
     LEFT JOIN kin_chat_members m ON m.org_id = l.org_id AND m.chat_id = ${chatId}
       AND m.principal_kind = 'agent' AND m.agent_id = l.agent_id AND m.left_at IS NULL
     WHERE l.org_id = ${orgId}
     ORDER BY CASE WHEN l.agent_id = ${agentId} THEN 0 ELSE 1 END,
-      CASE WHEN m.member_id IS NULL THEN 1 ELSE 0 END, m.joined_at,
+      CASE WHEN m.member_id IS NULL THEN 1 ELSE 0 END,
+      CASE WHEN m.member_id IS NOT NULL AND a.agent_id = c.lead_agent_id THEN 0 ELSE 1 END,
+      m.joined_at, m.rowid,
       CASE WHEN l.domain = ${options.prefer} THEN 0 ELSE 1 END, a.created_at, l.agent_id
     LIMIT 1`;
   return row === undefined

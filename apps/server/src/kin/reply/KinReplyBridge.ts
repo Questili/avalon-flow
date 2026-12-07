@@ -30,7 +30,7 @@ import {
   type KinMessage,
   type KinTroubleCause,
   type KinOrgId,
-  type KinPersonId,
+  KinPersonId,
   type KinPresenceState,
   type KinWakeupId,
   type OrchestrationV2DomainEvent,
@@ -63,10 +63,12 @@ import type { OrchestratorV2Error } from "../../orchestration-v2/Orchestrator.ts
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { failedReplyRequest, systemNoticeId } from "../chat/systemNotice.ts";
 import { ownerPrivateChat } from "../chat/ownerPrivateChat.ts";
 import {
+  KinChatRepository,
   isContinuation,
   isPrivateWriteRefused,
   storedClientId,
@@ -97,7 +99,7 @@ import {
   sendRescuePrompt,
 } from "./turnVoice.ts";
 import { AUDIENCE_MOVED, aborted, ownerOnlyChat } from "../lead/Audience.ts";
-import { stoppedByJoinNotice } from "../lead/ChatSharing.ts";
+import { stoppedByJoinNotice, tellStopped } from "../lead/ChatSharing.ts";
 import {
   didVisibleWork,
   endLostToJoin,
@@ -594,6 +596,8 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const gate = yield* KinLevelGate;
   const chat = yield* KinChatService;
+  const repo = yield* KinChatRepository;
+  const hub = yield* KinChatHub;
   const care = yield* Effect.serviceOption(KinHostCare);
   const troubleOpen = (orgId: KinOrgId, cause: KinTroubleCause) =>
     Option.isSome(care) ? care.value.troubleOpen(orgId, cause) : Effect.succeed(false);
@@ -1134,16 +1138,47 @@ const make = Effect.gen(function* () {
       yield* sql.withTransaction(
         Effect.gen(function* () {
           if (yield* aborted(wake).pipe(Effect.provideService(SqlClient.SqlClient, sql))) return;
+          const [source] = yield* sql<{ kind: string }>`
+            SELECT kind FROM kin_chats
+            WHERE org_id = ${wake.orgId} AND chat_id = ${wake.lane.chatId}`;
+          const askers =
+            source === undefined || source.kind === "direct"
+              ? []
+              : yield* sql<{ personId: string }>`
+                  SELECT DISTINCT m.author_person_id AS "personId"
+                  FROM kin_events e JOIN kin_messages m ON m.org_id = e.org_id
+                    AND m.message_id = json_extract(e.json, '$.messageId')
+                  WHERE e.org_id = ${wake.orgId} AND e.wakeup_id = ${wake.wakeupId}
+                    AND e.state = 'claimed' AND e.replied_at IS NULL
+                    AND json_extract(e.json, '$.chatId') = ${wake.lane.chatId}
+                    AND m.author_kind = 'human' AND m.author_person_id IS NOT NULL
+                  ORDER BY m.author_person_id`;
           yield* endLostToJoin({ ...wake, chatId: wake.lane.chatId }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           );
-          yield* chat.notice({
-            messageId: KinMessageId.make(`kin-audience-moved:${wake.wakeupId}`),
+          if (source === undefined || source.kind === "direct") {
+            yield* chat.notice({
+              messageId: KinMessageId.make(`kin-audience-moved:${wake.wakeupId}`),
+              orgId: wake.orgId,
+              chatId: wake.lane.chatId,
+              audience: "chat",
+              body: stoppedByJoinNotice(partway),
+            });
+            return;
+          }
+          yield* tellStopped({
             orgId: wake.orgId,
             chatId: wake.lane.chatId,
-            audience: "chat",
-            body: stoppedByJoinNotice(partway),
-          });
+            lines: askers.map((row) => ({
+              personId: KinPersonId.make(row.personId),
+              messageId: KinMessageId.make(`kin-audience-moved:${wake.wakeupId}:${row.personId}`),
+              partway,
+            })),
+          }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(KinChatRepository, repo),
+            Effect.provideService(KinChatHub, hub),
+          );
         }),
       );
     }
