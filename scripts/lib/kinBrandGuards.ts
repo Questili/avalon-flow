@@ -30,10 +30,64 @@ export type Guard = {
 
 export const GUARDS: ReadonlyArray<Guard> = [
   {
+    file: "apps/mobile/src/components/RenderErrorBoundary.tsx",
+    reason:
+      "The native crash reporter requires an Expo project ID, which a local Avalon Flow build can omit.",
+    pattern: 'import { Observe } from "expo-observe";',
+    replace: 'import { Observe } from "../features/observability/observe";',
+  },
+  {
     file: "packages/shared/src/providerAuthReturnUrl.ts",
     reason: "Provider sign-in must return to either hosted client, not arbitrary preview origins.",
     pattern: 'url.origin === "https://app.t3.codes"',
     replace: '["https://app.t3.codes", "https://app.avalonflow.app"].includes(url.origin)',
+  },
+  {
+    file: "apps/mobile/src/features/observability/observe.ts",
+    reason: "Keep fatal JavaScript errors locally after the normal error handler is installed.",
+    pattern: 'import Constants from "expo-constants";',
+    replace:
+      'import Constants from "expo-constants";\nimport { installLocalCrashCapture, rememberPhoneCrash } from "./localCrashDetails";',
+  },
+  {
+    file: "apps/mobile/src/features/observability/observe.ts",
+    reason: "Wrap, rather than replace, the installed error handler.",
+    pattern: "let latestConfiguration = 0;",
+    replace: "installLocalCrashCapture();\nlet latestConfiguration = 0;",
+  },
+  {
+    file: "apps/mobile/src/features/observability/observe.ts",
+    reason: "Keep unhandled rejections locally as well as fatal exceptions.",
+    pattern: "(_id, rejection) => Observe.reportError(rejection)",
+    replace:
+      "(_id, rejection) => { rememberPhoneCrash(rejection); Observe.reportError(rejection); }",
+  },
+  {
+    file: "apps/mobile/src/components/RenderErrorBoundary.tsx",
+    reason: "Caught render failures do not reach the global error handler.",
+    pattern: 'import { T, useGT } from "gt-react-native";',
+    replace:
+      'import { T, useGT } from "gt-react-native";\nimport { rememberPhoneCrash } from "../features/observability/localCrashDetails";',
+  },
+  {
+    file: "apps/mobile/src/components/RenderErrorBoundary.tsx",
+    reason: "Retain the most recent caught render failure locally, too.",
+    pattern: "Observe.reportError(error);",
+    replace: "rememberPhoneCrash(error);\nObserve.reportError(error);",
+  },
+  {
+    file: "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx",
+    reason:
+      "The Avalon Flow phone includes About even when upstream's Diagnostics route is hidden.",
+    pattern: 'import { SettingsScreen } from "./components/SettingsScreen";',
+    replace:
+      'import { SettingsScreen } from "./components/SettingsScreen";\nimport { LastCrashDetailsAction } from "../observability/LastCrashDetailsAction";',
+  },
+  {
+    file: "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx",
+    reason: "Make the retained crash available on About without showing an empty action.",
+    pattern: "<AppSettingsSection />",
+    replace: "<AppSettingsSection /><LastCrashDetailsAction />",
   },
   {
     file: "apps/web/src/components/HostedEmptyState.tsx",

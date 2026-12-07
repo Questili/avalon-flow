@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -11,7 +12,7 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { kinBrand } from "./kin-brand.ts";
 import { brandSource, matchesAny, parseBrandRules } from "./lib/kinBrandEngine.ts";
 import { applyGuards, GUARDS, type Guard } from "./lib/kinBrandGuards.ts";
-import { decodeBrandVersion } from "./lib/kinBrandVersion.ts";
+import { decodeBrandVersion, versionGuards } from "./lib/kinBrandVersion.ts";
 
 // Real git and a real filesystem, so these run on the wall clock.
 const TestLayer = Layer.mergeAll(NodeServices.layer, TestConsole.layer);
@@ -102,6 +103,38 @@ const failure = <A, E extends { readonly message: string }, R>(effect: Effect.Ef
   );
 
 describe("kin-brand", () => {
+  it.live("requires an Expo project only for a phone release check", () =>
+    Effect.gen(function* () {
+      const { root, repo } = yield* makeRepo({});
+      const target = root + "/out";
+      const check = {
+        target: Option.some(target),
+        rules: Option.none(),
+        check: true,
+        updateDriftBaseline: true,
+        repoRoot: repo,
+        skipTypecheck: true,
+        guards: [],
+      };
+      yield* kinBrand(check);
+      const phoneCheck = { ...check, mobile: true };
+      const missing = yield* Effect.result(kinBrand(phoneCheck));
+      assert.strictEqual(missing._tag, "Failure");
+      if (missing._tag === "Failure")
+        assert.match(String(missing.failure), /Set KIN_EAS_PROJECT_ID/);
+      yield* kinBrand(phoneCheck).pipe(
+        Effect.provide(
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { KIN_EAS_PROJECT_ID: "fixture" } })),
+        ),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.merge(TestLayer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+      ),
+    ),
+  );
+
   it.live("brands the copy and leaves the checkout alone", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -443,6 +476,89 @@ describe("kin-brand", () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect(
+    "brands visible recovery, theme, provider, and phone messages without renaming the MCP id",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const checkout = yield* path.fromFileUrl(new URL("..", import.meta.url));
+        const read = (file: string) => fs.readFileString(path.join(checkout, file));
+        const rules = yield* parseBrandRules(yield* read("branding/rules.yaml"));
+        const { version } = yield* decodeBrandVersion(yield* read("branding/version.json"));
+        const guards = [...GUARDS, ...versionGuards(version)];
+        for (const [file, expected, scoped] of [
+          ["apps/web/src/lib/bootError.ts", "Avalon Flow failed to start", true],
+          [
+            "apps/web/src/components/settings/ThemePreviewCircles.tsx",
+            'label: "Avalon Flow"',
+            true,
+          ],
+          ["packages/shared/src/themePalettes.ts", 'label: "Rose"', true],
+          [
+            "apps/web/src/components/settings/ThemeImportDialog.tsx",
+            "Drop an Avalon Flow or VS Code theme file (.json)",
+            true,
+          ],
+          [
+            "packages/client-runtime/src/connection/diagnosis.ts",
+            "Wait a moment. Avalon Flow retries on its own.",
+            true,
+          ],
+          [
+            "apps/server/src/provider/CodexAuthCallbackPage.ts",
+            "<strong>Avalon</strong> Flow",
+            true,
+          ],
+          ["apps/mobile/src/features/diagnostics/crash-log-model.ts", "`Avalon Flow", false],
+          [
+            "apps/mobile/modules/t3-native-controls/android/src/main/java/expo/modules/t3nativecontrols/T3NativeControlsModule.kt",
+            "/Avalon Flow",
+            false,
+          ],
+          [
+            "apps/mobile/modules/t3-composer-editor/android/src/main/java/expo/modules/t3composereditor/T3ComposerEditorModule.kt",
+            'ClipData.newPlainText("Avalon Flow"',
+            false,
+          ],
+          [
+            "apps/mobile/modules/t3-native-controls/ios/T3NativeImageViewer.swift",
+            "Allow Avalon Flow to add photos",
+            false,
+          ],
+          ["apps/desktop/src/app/DesktopStartupRecovery.ts", "`Avalon Flow", false],
+        ] as const) {
+          const source = yield* read(file);
+          const branded = applyGuards(file, brandSource(rules, file, source).output, guards);
+          assert.deepStrictEqual(branded.problems, [], file);
+          assert.include(branded.output, expected, file);
+          if (scoped) {
+            assert.isTrue(
+              ["web", "host"].some((scope) => matchesAny(file, rules.scopes?.[scope]?.files ?? [])),
+              file,
+            );
+            assert.include(
+              brandSource(
+                { ...rules, text: rules.text.filter((rule) => !rule.fullBrandOnly) },
+                file,
+                source,
+              ).output,
+              expected,
+              file,
+            );
+          }
+        }
+
+        const mcp = "apps/server/src/mcp/McpHttpServer.ts";
+        const { output, problems } = applyGuards(
+          mcp,
+          brandSource(rules, mcp, yield* read(mcp)).output,
+        );
+        assert.deepStrictEqual(problems, []);
+        assert.include(output, 'name: "T3 Code"');
+      }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect("the full brand used by desktop makes its bundled server's statistics opt-in", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -486,6 +602,7 @@ describe("kin-brand", () => {
           "apps/server/src/cloud/servicePreflight.ts",
           "apps/server/src/kin/work/exportBundle.ts",
           "apps/server/src/persistence/DatabaseMaintenance.ts",
+          "apps/server/src/provider/CodexAuthCallbackPage.ts",
           "apps/server/src/serverOwnership.ts",
           "apps/server/src/startupAccess.ts",
           "apps/server/src/telemetry/AnalyticsService.ts",
