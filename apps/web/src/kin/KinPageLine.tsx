@@ -1,3 +1,4 @@
+import { T } from "gt-react";
 import type { ComponentProps } from "react";
 
 import { cn } from "../lib/utils";
@@ -35,5 +36,14 @@ export function KinPageLine(props: Omit<ComponentProps<"p">, "className" | "role
       )}
       {...props}
     />
+  );
+}
+
+/** What a part that loads on first open shows until its code arrives. */
+export function KinLoadingLine() {
+  return (
+    <KinPageLine>
+      <T>Loading…</T>
+    </KinPageLine>
   );
 }
