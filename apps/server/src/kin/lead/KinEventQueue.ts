@@ -1125,9 +1125,12 @@ const make = Effect.gen(function* () {
                         orgId: input.orgId,
                         agentId: input.agentId,
                       });
+                    // The bound holds in this one statement too, across processes (K269).
                     const started = yield* sql`
                 INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, reply_chat_id, model, started_at, status, event_ids)
-                VALUES (${input.orgId}, ${input.wakeupId}, ${input.agentId}, ${scope.chatId}, ${input.model}, ${now}, 'running', '[]')
+                SELECT ${input.orgId}, ${input.wakeupId}, ${input.agentId}, ${scope.chatId}, ${input.model}, ${now}, 'running', '[]'
+                WHERE (SELECT COUNT(*) FROM kin_wakeups WHERE org_id = ${input.orgId}
+                  AND agent_id = ${input.agentId} AND status = 'running') < ${maxActive}
                 ON CONFLICT DO NOTHING RETURNING wakeup_id`;
                     // Another process started a turn between the count and here.
                     if (started.length === 0) return yield* new TurnWaits({});

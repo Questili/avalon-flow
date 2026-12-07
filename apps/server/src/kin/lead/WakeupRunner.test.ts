@@ -11205,7 +11205,7 @@ describe("WakeupRunner", () => {
           const sameLead = other === "the same lead";
           const otherOrgId = sameLead ? orgId : "other-org";
           const otherAgentId = sameLead ? agentId : "other-lead";
-          if (sameLead) yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+          if (sameLead) yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
           else {
             yield* sql`INSERT INTO kin_orgs VALUES ('other-org', 'Other', '2026-11-08T00:00:00.000Z')`;
             yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
