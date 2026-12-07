@@ -1,7 +1,7 @@
 import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_RETRY, kinFailure, type KinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, KinOrgId, KinVisualCardState } from "@t3tools/contracts";
 import {
@@ -37,9 +37,11 @@ import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../../state/assets";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useHtmlRenderTheme } from "../../threads/HtmlRenderWebView";
+import { KinInlineConfirm } from "../components/KinInlineConfirm";
 import { KinWorkPrivateMark } from "../components/KinWorkPieces";
 import { kinClient } from "../state/kinClient";
 import { fromVisualPage } from "./kinVisualMessage";
+import { kinAllowTap } from "./kinRefusal";
 
 // A link request counts only this soon after the reader touched the visual.
 const TOUCH_WINDOW_MS = 1500;
@@ -340,7 +342,9 @@ export const KinVisual = memo(function KinVisual(props: {
   const [blocked, setBlocked] = useState<string | null>(null);
   const [declined, setDeclined] = useState(false);
   const [allowing, setAllowing] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<KinFailure | null>(null);
+  // The host whose warning shows in the card, above its Allow, before anything is allowed.
+  const [asking, setAsking] = useState<string | null>(null);
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
   const height = htmlRenderFrameHeight(
@@ -369,32 +373,25 @@ export const KinVisual = memo(function KinVisual(props: {
     setAttempt((value) => value + 1);
   };
   const allowHost = (host: string) => {
-    const unicode = kinVisualHostUnicode(host);
-    return Dialog.confirm({
-      title: KIN_CARD_COPY.allowHostTitle,
-      message: `${host}${unicode === null ? "" : `\n(shown as “${unicode}”)`}\n\n${KIN_CARD_COPY.allowHostDetail}`,
-      confirmText: KIN_CARD_COPY.visualAllowAll,
-      onConfirm: () => {
-        setAllowing(host);
-        setProblem(null);
-        void allow({
-          environmentId: props.environmentId,
-          input: { orgId: props.orgId, host },
-        }).then((result) => {
-          setAllowing(null);
-          if (!AsyncResult.isSuccess(result)) {
-            setProblem(
-              kinFailureText(squashAtomCommandFailure(result), KIN_VISUAL_HOSTS.allowFailed),
-            );
-            return;
-          }
-          setBlocked(null);
-          // The same address now answers with the wider policy.
-          setAttempt((value) => value + 1);
-        });
-      },
+    setAsking(null);
+    setAllowing(host);
+    setProblem(null);
+    void allow({
+      environmentId: props.environmentId,
+      input: { orgId: props.orgId, host },
+    }).then((result) => {
+      setAllowing(null);
+      if (!AsyncResult.isSuccess(result)) {
+        setProblem(kinFailure(squashAtomCommandFailure(result), KIN_VISUAL_HOSTS.allowFailed));
+        return;
+      }
+      setBlocked(null);
+      // The same address now answers with the wider policy.
+      setAttempt((value) => value + 1);
     });
   };
+  const askingUnicode = asking === null ? null : kinVisualHostUnicode(asking);
+  const allowTap = kinAllowTap(problem);
   return (
     <View className="gap-2 rounded-[20px] border border-border bg-card-alt p-4">
       <View className="flex-row items-center gap-3">
@@ -449,9 +446,18 @@ export const KinVisual = memo(function KinVisual(props: {
           </View>
         )}
       </View>
-      {canAllow && blocked !== null ? (
-        <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
-          <Text textRole="caption" className="min-w-0 shrink text-foreground-muted">
+      {canAllow && blocked !== null && asking !== null ? (
+        <KinInlineConfirm
+          title={KIN_CARD_COPY.allowHostTitle}
+          message={`${asking}${askingUnicode === null ? "" : `\n(shown as “${askingUnicode}”)`}\n\n${KIN_CARD_COPY.allowHostDetail}`}
+          confirmText={KIN_CARD_COPY.visualAllowAll}
+          cancelText="Not now"
+          onConfirm={() => allowHost(asking)}
+          onCancel={() => setAsking(null)}
+        />
+      ) : canAllow && blocked !== null ? (
+        <View className="gap-1">
+          <Text textRole="caption" className="text-foreground-muted">
             {KIN_CARD_COPY.asksToLoadFrom}{" "}
             <Text
               textRole="caption"
@@ -465,35 +471,40 @@ export const KinVisual = memo(function KinVisual(props: {
               : ` (shown as “${kinVisualHostUnicode(blocked)}”)`}
             .
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={12}
-            disabled={allowing !== null}
-            onPress={() => allowHost(blocked)}
-          >
-            <Text textRole="caption" className="font-t3-medium text-primary">
-              {allowing === blocked ? "Allowing…" : "Allow"}
+          {problem === null ? null : (
+            <Text accessibilityRole="alert" textRole="footnote" className="text-danger-foreground">
+              {problem.text}
             </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={12}
-            disabled={allowing !== null}
-            onPress={() => {
-              setBlocked(null);
-              setDeclined(true);
-            }}
-          >
-            <Text textRole="caption" className="text-foreground-muted">
-              Not now
-            </Text>
-          </Pressable>
+          )}
+          <View className="flex-row flex-wrap items-center gap-x-4">
+            {allowTap === null ? null : (
+              <Pressable
+                accessibilityRole="button"
+                disabled={allowing !== null}
+                onPress={() => (allowTap === "allow" ? setAsking(blocked) : allowHost(blocked))}
+                className="min-h-11 justify-center active:opacity-70"
+              >
+                <Text textRole="footnote" className="font-t3-medium text-primary">
+                  {allowing === blocked ? "Allowing…" : allowTap === "allow" ? "Allow" : KIN_RETRY}
+                </Text>
+              </Pressable>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              disabled={allowing !== null}
+              onPress={() => {
+                setBlocked(null);
+                setDeclined(true);
+                setProblem(null);
+              }}
+              className="min-h-11 justify-center active:opacity-70"
+            >
+              <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
+                Not now
+              </Text>
+            </Pressable>
+          </View>
         </View>
-      ) : null}
-      {problem ? (
-        <Text accessibilityRole="alert" textRole="caption" className="text-danger-foreground">
-          {problem}
-        </Text>
       ) : null}
       {expanded && uri !== null ? (
         <KinVisualFullScreen uri={uri} title={title} onClose={() => setExpanded(false)} />

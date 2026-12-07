@@ -12,6 +12,7 @@ export function KinInlineConfirm(props: {
   readonly title: string;
   readonly message: string;
   readonly confirmText: string;
+  readonly cancelText?: string;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }) {
@@ -28,7 +29,12 @@ export function KinInlineConfirm(props: {
       </Text>
       <View className="gap-2 pt-1">
         <Button label={props.confirmText} tone="danger" fullWidth onPress={props.onConfirm} />
-        <Button label="Cancel" tone="secondary" fullWidth onPress={props.onCancel} />
+        <Button
+          label={props.cancelText ?? "Cancel"}
+          tone="secondary"
+          fullWidth
+          onPress={props.onCancel}
+        />
       </View>
     </View>
   );
