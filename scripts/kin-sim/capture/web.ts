@@ -355,6 +355,51 @@ function webContext(
   };
 }
 
+const controlLoadingLine = /^(?:loading|connecting)(?:\.\.\.|…)?$/i;
+const controlErrorPattern = /didn['’]t answer|isn['’]t answering|couldn['’]t load|could not load/i;
+
+export async function assertControlScreenReady(
+  page: Page,
+  anchors: ReadonlyArray<WebAnchor>,
+  timeoutMs = 4_000,
+) {
+  const started = Date.now();
+  while (true) {
+    const status = await page.evaluate(() => {
+      const visible = (el: Element) => {
+        const style = getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")
+          return false;
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      };
+      const busy = [
+        ...document.querySelectorAll(
+          '[aria-busy="true"], [role="progressbar"], [data-loading="true"]',
+        ),
+      ].some(visible);
+      const text = document.body?.innerText ?? "";
+      return { busy, text };
+    });
+    const lines = status.text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const loadingText = lines.some((line) => controlLoadingLine.test(line));
+    if (!status.busy && !loadingText) {
+      const anchorExpectsError = anchors.some((anchor) => controlErrorPattern.test(anchor.target));
+      if (!anchorExpectsError) {
+        const errorLine = lines.find((line) => controlErrorPattern.test(line));
+        if (errorLine)
+          throw new Error(`Control screen showed an error line: ${errorLine.slice(0, 200)}`);
+      }
+      return;
+    }
+    if (Date.now() - started >= timeoutMs) throw new Error("Control screen did not finish loading");
+    await page.waitForTimeout(100);
+  }
+}
+
 export async function runWebBaseControl(
   host: Host,
   signedIn: SignedIn,
@@ -398,6 +443,7 @@ export async function runWebBaseControl(
         .waitFor({ state: "attached", timeout: 5000 });
       if (await page.locator("#boot-error").isVisible()) throw new Error("Base app did not boot");
       await page.bringToFront();
+      await assertControlScreenReady(page, plan.anchors);
       try {
         await rejectBaseWitness(page, plan.anchors);
       } catch (error) {
@@ -593,6 +639,7 @@ export async function runWebReplayControl(
         }
         page.setDefaultTimeout(5_000);
         await page.bringToFront();
+        await assertControlScreenReady(page, anchors);
         const present = await rulesOffWitnessPresent(page, anchors, recordResample);
         stillAtControl();
         const receipt: WebWitnessReceipt = {
@@ -683,6 +730,7 @@ export async function runWebReplayControl(
       page.setDefaultTimeout(5_000);
       await page.setViewportSize({ width: pose.width, height: pose.height });
       await page.bringToFront();
+      await assertControlScreenReady(page, anchors);
       if (!(await rulesOffWitnessPresent(page, anchors, recordResample))) {
         const receipt = {
           kind,

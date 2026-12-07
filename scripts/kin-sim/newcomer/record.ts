@@ -198,6 +198,7 @@ async function observe(
         stateChanged,
         comparisonChanged,
         rawChanged,
+        transientChanged: firstChangeMs !== null,
       })
     : null;
   const swallowedClick =

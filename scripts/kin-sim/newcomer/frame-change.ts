@@ -58,6 +58,7 @@ export function classifyActionOutcome(input: {
   readonly stateChanged: boolean;
   readonly comparisonChanged: boolean;
   readonly rawChanged: boolean;
+  readonly transientChanged?: boolean | undefined;
 }): ActionOutcome {
   if (
     input.beforeAddress !== input.afterAddress ||
@@ -66,7 +67,8 @@ export function classifyActionOutcome(input: {
     (input.beforeStructure !== undefined &&
       input.afterStructure !== undefined &&
       input.beforeStructure !== input.afterStructure) ||
-    input.comparisonChanged
+    input.comparisonChanged ||
+    input.transientChanged
   )
     return "responded";
   if (input.rawChanged) return "decoration-only";

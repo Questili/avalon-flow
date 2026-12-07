@@ -191,6 +191,58 @@ it("keeps phone accessibility names, ids and state out of replies and the worker
   expect(truth?.sampleIntervalsMs?.every((interval) => interval === 100)).toBe(true);
 });
 
+it("scores a transient response that vanished before the final frame as responded, not nothing", async () => {
+  const paths = await fixture();
+  const view = { width: 40, height: 20 };
+  const idlePng = PNG.sync.write(new PNG(view));
+  const flash = new PNG(view);
+  flash.data.fill(255);
+  const flashPng = PNG.sync.write(flash);
+  let now = 0;
+  let calls = 0;
+  const capture = recorder(
+    paths,
+    {
+      view,
+      look: async () => {
+        calls++;
+        // Call 1 = before; call 2 = transient response; calls 3+ = settled back to idlePng.
+        return {
+          png: calls === 2 ? flashPng : idlePng,
+          address: "http://127.0.0.1:10600",
+          title: "Avalon Flow",
+        };
+      },
+      targetAt: async () => ({
+        tag: "button",
+        role: "button",
+        name: "Copy",
+        testId: null,
+        state: null,
+        box: { x: 0, y: 0, width: 40, height: 20 },
+      }),
+      act: async () => {},
+      diagnostics: async () => ({
+        consoleErrors: [],
+        failedRequests: [],
+        ruleHits: null,
+      }),
+    },
+    {
+      now: () => now,
+      pause: async (ms) => {
+        now += ms;
+      },
+    },
+  );
+  await capture({ command: "click", args: [10, 10], expect: "Shows a brief confirmation" });
+  const [truth] = await readLines<Truth>(paths.truth);
+  expect(truth?.firstChangeMs).not.toBeNull();
+  expect(truth?.outcome).toBe("responded");
+  expect(truth?.changed).toBe(true);
+  expect(truth?.swallowedClick).toBe(false);
+});
+
 const to = (address: string): Look => ({
   picture: "/shot.png",
   title: "",

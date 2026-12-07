@@ -6,6 +6,7 @@ import type { SimHandle, SimScenario } from "../types.ts";
 import { checkAnchor, webAction } from "./web-actions.ts";
 import { checkDeviceOffline, focusOfflineReload, networkErrorPageRefusal } from "./web-offline.ts";
 import {
+  assertControlScreenReady,
   captureRuleHits,
   isWitnessScroll,
   measureNavigation,
@@ -336,6 +337,22 @@ describe("web proof", () => {
         </main>`);
       await webAction(page, sim, { do: "tap", target: "Chief of staff" });
       expect(await page.locator("a").getAttribute("data-opened")).toBe("yes");
+
+      // Control checks must fail inconclusive while the screen is still loading or showing an error line.
+      await page.setContent(`<main aria-busy="true"><p>Loading…</p></main>`);
+      await expect(
+        assertControlScreenReady(page, [{ target: "text:Some witness" }], 250),
+      ).rejects.toThrow("Control screen did not finish loading");
+
+      await page.setContent(`<main><p>Avalon Flow didn't answer. Try again.</p></main>`);
+      await expect(
+        assertControlScreenReady(page, [{ target: "text:Some witness" }], 250),
+      ).rejects.toThrow("Control screen showed an error line");
+
+      await page.setContent(`<main><p>Chief of staff</p></main>`);
+      await expect(
+        assertControlScreenReady(page, [{ target: "text:Some witness" }], 250),
+      ).resolves.toBeUndefined();
 
       // A closed page / broken control error must NEVER be mistaken for WitnessMismatch (false proof).
       const brokenPage = await browser.newPage();
