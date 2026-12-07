@@ -315,6 +315,13 @@ describe("kinLinkedMarkdown", () => {
     expect(kinLinkedMarkdown("See\n    INV-1 here.", links, "plain")).toBe(
       "See\n    [INV-1](kin-link:3) here.",
     );
+    // Straight after a heading or a rule it is code too; the heading's own words still link.
+    expect(kinLinkedMarkdown("## Finance\n    Ref: INV-1", links, "plain")).toBe(
+      "## [Finance](kin-link:0)\n    Ref: INV-1",
+    );
+    expect(kinLinkedMarkdown("Paid.\n\n---\n    Ref: INV-1", links, "plain")).toBe(
+      "Paid.\n\n---\n    Ref: INV-1",
+    );
   });
 
   it("writes a key as the name its link carries, shortened, and a key without one as written", () => {

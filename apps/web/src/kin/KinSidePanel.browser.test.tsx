@@ -21,7 +21,8 @@ vi.mock(import("../components/files/AttachmentFilePreview"), () => ({
 }));
 
 import "~/index.css";
-import { render } from "../../test/render";
+import type { AnyRouter } from "@tanstack/react-router";
+import { act, render } from "../../test/render";
 import { KinChatWithPanel, KinSidePanel, openKinSide, useKinChatOpen } from "./KinSidePanel";
 
 // Invented Ambermill files only.
@@ -113,13 +114,16 @@ describe("a person who keeps what a chat opens in the main view", () => {
       </KinChatWithPanel>
     </div>
   );
+  const FINANCE = "/kin/env-a/lumen-main/chat-finance";
+  const openedChat = () => render(chat(), { router: FINANCE });
+  const at = (screen: { readonly router: AnyRouter | undefined }) => screen.router!.state.location;
 
   it.each([1440, 390])(
     "at %i wide, opens a task in the chat's place and Back returns to the same scroll and draft",
     async (width) => {
       where.opensIn = "main";
       await page.viewport(width, 900);
-      await using _screen = await render(chat());
+      await using screen = await openedChat();
       const feed = page.getByTestId("feed").element() as HTMLElement;
       const box = page.getByRole("textbox", { name: "Message Finance" });
       await userEvent.fill(box, "Draft about the onboarding copy");
@@ -144,14 +148,67 @@ describe("a person who keeps what a chat opens in the main view", () => {
       const back = page.getByRole("button", { name: "Back to the chat" });
       await expect.element(back).toHaveFocus();
 
+      expect(at(screen).searchStr).toBe("?opened=record%3AW-3");
+
       await back.click();
       await expect.element(page.getByText("Task W-3")).not.toBeInTheDocument();
       expect(feed.closest("[inert]")).toBeNull();
+      // It was the step Back undoes, so Back here leaves no step that reopens it.
+      expect(at(screen).searchStr).toBe("");
+      expect(screen.router!.history.canGoBack()).toBe(false);
       expect(feed.scrollTop).toBe(scrolled);
       await expect.element(box).toHaveValue("Draft about the onboarding copy");
       await expect.element(box).toHaveFocus();
     },
   );
+
+  it("closes with the browser's Back, keeping scroll and draft, and Forward opens it again", async () => {
+    where.opensIn = "main";
+    await page.viewport(390, 800);
+    await using screen = await openedChat();
+    const feed = page.getByTestId("feed").element() as HTMLElement;
+    const box = page.getByRole("textbox", { name: "Message Finance" });
+    await userEvent.fill(box, "Draft about the onboarding copy");
+    await page.getByRole("link", { name: "W-3" }).click();
+    await expect.element(page.getByText("Task W-3")).toBeVisible();
+    // Where the person left it: clicking the link scrolled the feed to it.
+    const scrolled = feed.scrollTop;
+    expect(scrolled).toBeGreaterThan(0);
+    await act(() => screen.router!.history.back());
+    await expect.element(page.getByText("Task W-3")).not.toBeInTheDocument();
+    expect(at(screen).pathname).toBe(FINANCE);
+    expect(feed.closest("[inert]")).toBeNull();
+    expect(feed.scrollTop).toBe(scrolled);
+    await expect.element(box).toHaveValue("Draft about the onboarding copy");
+    await expect.element(box).toHaveFocus();
+
+    await act(() => screen.router!.history.forward());
+    await expect.element(page.getByText("Task W-3")).toBeVisible();
+    expect(feed.closest("[inert]")).not.toBeNull();
+    await expect.element(page.getByRole("button", { name: "Back to the chat" })).toBeVisible();
+  });
+
+  it("at 1440 wide, closes when the person picks another chat; the side panel stays beside it", async () => {
+    await page.viewport(1440, 900);
+    where.opensIn = "main";
+    {
+      await using screen = await openedChat();
+      await page.getByRole("link", { name: "W-3" }).click();
+      await expect.element(page.getByText("Task W-3")).toBeVisible();
+      // The sidebar's link to another chat, as it navigates.
+      await act(() => screen.router!.history.push("/kin/env-a/lumen-main/chat-van-crew"));
+      await expect.element(page.getByText("Task W-3")).not.toBeInTheDocument();
+      expect(document.querySelector("[data-kin-main-view]")).toBeNull();
+      expect(page.getByTestId("feed").element().closest("[inert]")).toBeNull();
+    }
+    where.opensIn = "side";
+    await using screen = await openedChat();
+    await page.getByRole("link", { name: "W-3" }).click();
+    await act(() => screen.router!.history.push("/kin/env-a/lumen-main/chat-van-crew"));
+    await expect.element(page.getByText("Task W-3")).toBeVisible();
+    expect(page.getByTestId("feed").element().closest("[inert]")).toBeNull();
+    await page.getByRole("button", { name: "Close Patient onboarding copy" }).click();
+  });
 
   it("keeps the side panel beside the chat by default", async () => {
     where.opensIn = "side";

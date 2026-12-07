@@ -162,6 +162,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip"
 import { Spinner } from "../components/ui/spinner";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { cn } from "../lib/utils";
+import { useKinChatCovered } from "./kinChatCovered";
 import { useKinPageVisible } from "./KinSinceLookedLine";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useKinReplyRetry } from "@t3tools/client-runtime/kin/react/kinReplyRetryHooks";
@@ -772,6 +773,14 @@ function KinChatFeed(props: {
   dayStart.setHours(0, 0, 0, 0);
   const viewerMemberId = kinViewerMemberId(props.members, props.viewer.personId);
   const [heldLine, setHeldLine] = useState<KinNewLineHold | null>(null);
+  const covered = useKinChatCovered();
+  const [wasCovered, setWasCovered] = useState(covered);
+  if (covered !== wasCovered) {
+    setWasCovered(covered);
+    // Back from the main view, what came while it covered the chat is new, as on opening it.
+    const latest = kinLatestReadableSeq(live.messages, live.presence);
+    if (!covered && heldLine !== null && latest > heldLine.upTo) setHeldLine(null);
+  }
   const newLine = kinNextNewLineHold(
     heldLine,
     props.chatId,
@@ -904,7 +913,8 @@ function KinChatFeed(props: {
   };
 
   const { connected, unread } = props;
-  const focused = useKinPageVisible();
+  // Under the main view the chat is mounted but unseen, so nothing in it is read.
+  const focused = useKinPageVisible() && !covered;
   const markRead = (seq: number) =>
     runKinCommand(appAtomRegistry, kinClient.markRead, {
       environmentId: props.environmentId,

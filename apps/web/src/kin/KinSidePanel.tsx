@@ -5,10 +5,10 @@ import {
   type EnvironmentId,
   type KinMessageLinkTarget,
 } from "@t3tools/contracts";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
-import { useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 
 import { AttachmentFilePreview } from "../components/files/AttachmentFilePreview";
 import { RightPanelTabs } from "../components/RightPanelTabs";
@@ -21,6 +21,7 @@ import type { RightPanelSurface } from "../rightPanelStore";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { KinDocPage } from "./KinDocPage";
 import { KinOpenHereProvider, openKinDoc, type KinPreviewFile } from "./KinFilePreview";
+import { KinChatCovered } from "./kinChatCovered";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { focusAfterPageLine } from "./KinPageLine";
 import { KIN_PLACE_PATH, kinRecordPlace } from "./kinPlaces";
@@ -30,6 +31,7 @@ import {
   kinSideActive,
   kinSideClose,
   kinSideIdOf,
+  kinSideItemId,
   kinSideOpen,
   kinSideScope,
   kinSideShown,
@@ -45,6 +47,13 @@ import {
   useKinWorkDirectory,
   type KinWorkTarget,
 } from "./useKinWork";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** The main view was opened over this chat, so closing it is one step back. */
+    kinMainViewPushed?: boolean;
+  }
+}
 
 let state: KinSideState = KIN_SIDE_EMPTY;
 const listeners = new Set<() => void>();
@@ -62,14 +71,54 @@ type Here = { readonly environmentId: EnvironmentId; readonly orgId: string };
 /** Opens the item beside this host's and company's chat as the front tab. */
 export const openKinSide = (here: Here, item: KinSideItem) =>
   set(kinSideOpen(state, kinSideScope(here.environmentId, here.orgId), item));
-const closeKinSide = (ids: ReadonlySet<string>) => {
-  const next = kinSideClose(state, ids);
-  const pressed = document.activeElement;
-  set(next);
-  // Closing the last tab takes the panel, and the focus inside it, away: the composer gets it.
-  if (next.items.length === 0 && pressed instanceof HTMLElement)
-    requestAnimationFrame(() => focusAfterPageLine(pressed));
-};
+
+// What the main view shows rides on the chat's address, as Settings does over a page: Back
+// closes it, Forward brings it back, and another chat's address has none.
+const OPENED = "opened";
+const openedIn = (searchStr: string) => new URLSearchParams(searchStr).get(OPENED);
+
+/**
+ * Opening and closing what a chat opened. For a person who keeps it in the main view, the front
+ * tab is also on the chat's address; the first one opened is a step Back undoes.
+ */
+function useKinSide(here: Here) {
+  const main = useKinChatOpensIn(here) === "main";
+  const router = useRouter();
+  const opened = useLocation({ select: (location) => openedIn(location.searchStr) });
+  const address = (id: string | null) => {
+    const { pathname, search, hash, state: was } = router.history.location;
+    if (id === null && was.kinMainViewPushed === true) return router.history.back();
+    const params = new URLSearchParams(search);
+    const had = params.has(OPENED);
+    if (id === null) params.delete(OPENED);
+    else params.set(OPENED, id);
+    const rest = params.toString();
+    const href = `${pathname}${rest === "" ? "" : `?${rest}`}${hash}`;
+    if (id !== null && !had) router.history.push(href, { ...was, kinMainViewPushed: true });
+    else router.history.replace(href, was);
+  };
+  return {
+    opened: main ? opened : null,
+    open: (item: KinSideItem) => {
+      openKinSide(here, item);
+      if (main) address(kinSideItemId(item));
+    },
+    activate: (id: string) => {
+      set({ ...state, active: id });
+      if (main) address(id);
+    },
+    close: (ids: ReadonlySet<string>) => {
+      const next = kinSideClose(state, ids);
+      const pressed = document.activeElement;
+      set(next);
+      if (main && opened !== null && ids.has(opened)) return address(next.active);
+      // Closing the last tab takes the panel, and the focus inside it, away: the composer gets it.
+      if (next.items.length === 0 && pressed instanceof HTMLElement)
+        requestAnimationFrame(() => focusAfterPageLine(pressed));
+    },
+    leave: () => address(null),
+  };
+}
 
 /** Whether a window is wide enough to keep a record beside the chat. */
 const useKinSideRoom = () => useMediaQuery("lg");
@@ -80,17 +129,29 @@ const useKinSideShown = (here: Here) =>
     kinSideScope(here.environmentId, here.orgId),
   );
 
+/** The item the main view shows over this chat, if the address names one still open. */
+const useKinMainItem = (here: Here) => {
+  const { opened } = useKinSide(here);
+  return useKinSideShown(here).items.find((one) => kinSideItemId(one) === opened) ?? null;
+};
+
 /**
  * A chat and what it opened. In the main view that covers the chat, which stays mounted and laid
  * out underneath (inert), so Back finds its scroll position and draft as the person left them.
  */
 export function KinChatWithPanel(props: Here & { readonly children: ReactNode }) {
-  const shown = useKinSideShown(props);
-  const covered = useKinChatOpensIn(props) === "main" && kinSideActive(shown) !== null;
+  const covered = useKinMainItem(props) !== null;
+  const wasCovered = useRef(covered);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focus is the DOM's: the main view took it, and however it closed (Back, a tab, another chat) the composer gets it back
+  useEffect(() => {
+    if (wasCovered.current && !covered)
+      requestAnimationFrame(() => focusAfterPageLine(document.body));
+    wasCovered.current = covered;
+  }, [covered]);
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
       <div className="contents" inert={covered}>
-        {props.children}
+        <KinChatCovered value={covered}>{props.children}</KinChatCovered>
       </div>
       <KinSidePanel environmentId={props.environmentId} orgId={props.orgId} />
     </div>
@@ -106,6 +167,7 @@ export function KinChatWithPanel(props: Here & { readonly children: ReactNode })
 export function useKinChatOpen(here: Here) {
   const wide = useKinSideRoom();
   const room = useKinChatOpensIn(here) === "main" || wide;
+  const side = useKinSide(here);
   const router = useRouter();
   return (
     to: Pick<Extract<KinMessageLinkTarget, { readonly _tag: "record" }>, "kind" | "key">,
@@ -119,7 +181,7 @@ export function useKinChatOpen(here: Here) {
     const beside = place.to === KIN_PLACE_PATH.tasks || place.to === KIN_PLACE_PATH.money;
     if (room && beside) {
       event.preventDefault();
-      openKinSide(here, { kind: "record", key, title });
+      side.open({ kind: "record", key, title });
       return;
     }
     if (to.kind !== "doc") return;
@@ -128,9 +190,9 @@ export function useKinChatOpen(here: Here) {
       here,
       key,
       room
-        ? () => openKinSide(here, { kind: "doc", key, title, where: { doc: key } })
+        ? () => side.open({ kind: "doc", key, title, where: { doc: key } })
         : () => void router.navigate({ to: place.to, params, search: place.search }),
-      room ? (file) => openKinSide(here, fileTab(file)) : undefined,
+      room ? (file) => side.open(fileTab(file)) : undefined,
     );
   };
 }
@@ -170,12 +232,14 @@ export function KinSidePanel(props: {
   const shown = useKinSideShown(props);
   const room = useKinSideRoom();
   const main = useKinChatOpensIn(props) === "main";
+  const side = useKinSide(props);
+  const mainItem = useKinMainItem(props);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const active = kinSideActive(shown);
+  const active = main ? mainItem : kinSideActive(shown);
   if (active === null || (!room && !main)) return null;
   const surfaces = shown.items.map(kinSideSurface);
   const ids = (list: readonly RightPanelSurface[]) => new Set(list.map(kinSideIdOf));
-  const closeAll = () => closeKinSide(new Set(surfaces.map(kinSideIdOf)));
+  const closeAll = () => side.close(new Set(surfaces.map(kinSideIdOf)));
   const tabs = (
     <RightPanelTabs
       mode={main ? "embedded" : "inline"}
@@ -191,15 +255,15 @@ export function KinSidePanel(props: {
       previewSessions={NO_RECORD}
       desktopByTabId={NO_RECORD}
       terminalLabelsById={NO_LABELS}
-      onActivate={(surface) => set({ ...state, active: kinSideIdOf(surface) })}
-      onCloseSurface={(surface) => closeKinSide(ids([surface]))}
-      onCloseSelectedSurfaces={(list) => closeKinSide(ids(list))}
+      onActivate={(surface) => side.activate(kinSideIdOf(surface))}
+      onCloseSurface={(surface) => side.close(ids([surface]))}
+      onCloseSelectedSurfaces={(list) => side.close(ids(list))}
       onCloseOtherSurfaces={(surface) =>
-        closeKinSide(ids(surfaces.filter((one) => one.id !== surface.id)))
+        side.close(ids(surfaces.filter((one) => one.id !== surface.id)))
       }
       onCloseSurfacesToRight={(surface) => {
         const at = surfaces.findIndex((one) => one.id === surface.id);
-        closeKinSide(ids(surfaces.slice(at + 1)));
+        side.close(ids(surfaces.slice(at + 1)));
       }}
       onCloseAllSurfaces={closeAll}
       onCopyFilePath={none}
@@ -241,7 +305,7 @@ export function KinSidePanel(props: {
           // The chat this covers went inert, so focus follows the person here.
           autoFocus
           className="[-webkit-app-region:no-drag]"
-          onClick={closeAll}
+          onClick={side.leave}
         >
           <ArrowLeftIcon />
           {back}
@@ -255,6 +319,7 @@ export function KinSidePanel(props: {
 /** A tab's body: a made file in T3's previewer, or the panes the Tasks, Money and Docs places show. */
 function KinSideBody(props: KinWorkTarget & { readonly item: KinSideItem }) {
   const { item } = props;
+  const side = useKinSide(props);
   if (item.kind !== "file") return <KinSideWork {...props} item={item} />;
   return (
     <AttachmentFilePreview
@@ -262,7 +327,7 @@ function KinSideBody(props: KinWorkTarget & { readonly item: KinSideItem }) {
       mimeType={item.file.mimeType}
       sizeBytes={item.file.sizeBytes}
       asset={{ environmentId: item.file.environmentId, attachmentId: item.file.attachmentId }}
-      onClose={() => closeKinSide(new Set([kinSideIdOf(kinSideSurface(item))]))}
+      onClose={() => side.close(new Set([kinSideItemId(item)]))}
     />
   );
 }
@@ -280,22 +345,23 @@ function KinSideWork(
   const choices = useKinWorkChoices(target, ready);
   const changes = useKinWorkChanges(target);
   const params = { environmentId: props.environmentId, orgId: props.orgId };
+  const side = useKinSide(target);
   const docTab = (key: KinRecordKey) =>
-    openKinSide(target, { kind: "doc", key, title: key, where: { doc: key } });
+    side.open({ kind: "doc", key, title: key, where: { doc: key } });
   // What a tab opens stays in the panel: a made file or a doc as a tab of its own.
   const inPanel = {
-    file: (file: KinPreviewFile) => openKinSide(target, fileTab(file)),
+    file: (file: KinPreviewFile) => side.open(fileTab(file)),
     doc: docTab,
   };
   const go = {
-    key: (key: KinRecordKey) => openKinSide(target, { kind: "record", key, title: key }),
+    key: (key: KinRecordKey) => side.open({ kind: "record", key, title: key }),
     party: (key: KinRecordKey) =>
       void navigate({ ...kinRecordPlace({ kind: "client", key }), params }),
     project: (key: KinRecordKey) =>
       void navigate({ ...kinRecordPlace({ kind: "project", key }), params }),
     doc: (key: KinRecordKey) => void openKinDoc(target, key, () => docTab(key), inPanel.file),
   };
-  const close = () => closeKinSide(new Set([kinSideIdOf(kinSideSurface(item))]));
+  const close = () => side.close(new Set([kinSideItemId(item)]));
   if (item.kind === "record")
     return (
       <KinOpenHereProvider value={inPanel}>
@@ -327,7 +393,7 @@ function KinSideWork(
           where === null
             ? close()
             : // History, changes and another doc stay in this tab, where the chat left them.
-              openKinSide(target, {
+              side.open({
                 ...item,
                 key: where.doc,
                 title: where.doc === item.key ? item.title : where.doc,
