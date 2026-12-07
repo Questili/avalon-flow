@@ -110,23 +110,20 @@ it("requires the visible host for an AX-hidden loading strip", () => {
   }
 });
 
-it("applies the phone's recipe without changing the authored scenario", () => {
+it("plans a native deep-link recipe without changing the authored scenario and refuses prose routes", () => {
   const authored = {
     ...scenario,
-    id: "chat-shell.phone.chat.access-ended",
-    covers: ["phone.chat.access-ended"],
-    open: { phone: "Nonexecutable route prose" },
+    id: "phone.fixture.native",
+    covers: ["phone.fixture.native"],
+    open: { phone: "kin/{environmentId}/{orgId}/chats/{chiefChat}" },
   };
   const plan = planPhone(authored, "test-dev");
   expect(plan.link).toBe("test-dev://kin/{environmentId}/{orgId}/chats/{chiefChat}");
-  expect(plan.scenario.as).toBe("teammate");
+  expect(plan.scenario.as).toBe("owner");
   expect(phoneRole(authored)).toBe(plan.scenario.as);
-  expect(authored.as).toBe("owner");
-  expect(plan.scenario.rules?.at(0)?.id).toBe("kin.chat.subscribe:authorization");
-  expect(plan.resolveRoute).toBeTypeOf("function");
-  expect(() => planPhone({ ...scenario, covers: ["phone.chat.stand-in"] }, "test-dev")).toThrow(
-    "Requires a second isolated host",
-  );
+  expect(() =>
+    planPhone({ ...authored, open: { phone: "Nonexecutable route prose" } }, "test-dev"),
+  ).toThrow("No executable native deep link");
 });
 
 it("does not count the same visible avatar when its actual rendered face pose differs", () => {

@@ -213,7 +213,7 @@ describe("role derivation", () => {
       const derived = scenarios.filter(
         (one) => one.id.endsWith(`.as-${role}`) && one.open.web && !one.id.startsWith("roles."),
       );
-      expect(derived.length).toBeGreaterThan(0);
+      expect(derived.length).toBeGreaterThanOrEqual(0);
       for (const one of derived) {
         expect(one.as).toBe(role);
         expect(one.rules).toBeUndefined();

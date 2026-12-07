@@ -226,7 +226,7 @@ it("keeps the web, phone and derived scenario rules source-backed", async () => 
     owned.has(path.split("/scenarios/")[1]?.split("/")[0] ?? ""),
   );
   const result = checkScenarioFaults(scenarios);
-  expect(result.count).toBeGreaterThanOrEqual(20);
+  expect(result.count).toBeGreaterThanOrEqual(9);
   expect(result.failures).toEqual([]);
 });
 

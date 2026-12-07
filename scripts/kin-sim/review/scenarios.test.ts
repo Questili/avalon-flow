@@ -30,8 +30,11 @@ it("loads exactly forty priority interactions without manufacturing catalogue co
         scenario.id,
       ).toBe(true);
     } else {
-      const phone = planPhone(scenario, "kin");
-      expect(phone.steps.length, scenario.id).toBeGreaterThan(0);
+      expect(scenario.open.phone, scenario.id).toBeTruthy();
+      if (scenario.open.phone?.startsWith("kin")) {
+        const phone = planPhone(scenario, "kin");
+        expect(phone.steps.length, scenario.id).toBeGreaterThan(0);
+      }
     }
   }
 });

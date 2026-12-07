@@ -6,7 +6,7 @@ import { PNG } from "pngjs";
 import { expect, it } from "vite-plus/test";
 import { coverage, provenDesktopClaims, provenPhoneClaims, provenWebClaims } from "./coverage.ts";
 import { brandedIPhone } from "../phone/build.ts";
-import { readCatalogue, type LoadedEntry } from "../catalogue/index.ts";
+import type { LoadedEntry } from "../catalogue/index.ts";
 import { brandState } from "../brand/state.ts";
 import { capturePath, writeJson } from "../capture/manifest.ts";
 import { desktopSizes } from "../capture/desktop-display.ts";
@@ -181,20 +181,50 @@ it.each(["web", "desktop"] as const)(
 );
 
 it("counts native phone recipes, not prose directions without a native route", async () => {
-  const inventory = new Map(readCatalogue().map((entry) => [entry.id, entry]));
-  const ids = [
-    "phone.agent-face.landing",
-    "phone.chat.card.host-trouble.busy",
-    "phone.agent-face.failed",
-  ];
-  const { rows } = await coverage(ids.map((id) => inventory.get(id)!));
+  const mk = (id: string) => ({
+    id,
+    surface: "phone" as const,
+    screen: "Fixture",
+    reach: "Fixture",
+    state: "ready",
+    roles: ["owner" as const],
+    source: "fixture",
+    cause: "fixture",
+  });
+  const ids = ["phone.fixture.none", "phone.fixture.prose", "phone.fixture.native"];
+  const { rows } = await coverage(ids.map(mk), {
+    scenarios: [
+      {
+        path: "prose.ts",
+        scenario: {
+          id: "fixture.prose",
+          title: "Prose",
+          covers: [ids[1]!],
+          as: "owner",
+          open: { phone: "Open Chats" },
+          settle: { text: "Chats" },
+        },
+      },
+      {
+        path: "native.ts",
+        scenario: {
+          id: "fixture.native",
+          title: "Native",
+          covers: [ids[2]!],
+          as: "owner",
+          open: { phone: "kin" },
+          settle: { text: "Chats" },
+        },
+      },
+    ],
+  });
   expect(
     rows
       .filter(({ role }) => role === "owner")
       .map(({ entry, authored, executable }) => [entry.id, authored, executable]),
   ).toEqual([
     [ids[0], false, false],
-    [ids[1], true, false],
+    [ids[1], false, false],
     [ids[2], true, true],
   ]);
 });
