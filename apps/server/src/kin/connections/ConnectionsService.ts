@@ -1759,11 +1759,13 @@ const make = Effect.gen(function* () {
                 AND t.owner_marks_json IS NOT NULL
               ORDER BY c.removed_at DESC, t.accepted_at DESC
               LIMIT 1`;
-            if (
-              prevOwnerRow !== undefined &&
-              (prevOwnerRow.pinDigest === digest || prevOwnerRow.mode === "off")
-            ) {
-              carried = prevOwnerRow;
+            // Off and Ask carry whatever changed (they only hold); Allowed only for the same tool.
+            const choice =
+              prevOwnerRow === undefined
+                ? Option.none()
+                : activeOwnerMarks(prevOwnerRow.ownerMarksJson, digest);
+            if (prevOwnerRow !== undefined && Option.isSome(choice)) {
+              carried = { ...prevOwnerRow, mode: choice.value.mode };
             }
           }
           const marks = marksByName.get(tool.name)!;
@@ -2153,7 +2155,7 @@ const make = Effect.gen(function* () {
     "KinConnections.setToolModes",
   )(function* (people: People, input: KinConnectionSetToolModesInput) {
     yield* owner(people, input.orgId);
-    const callerPerson = people.find((person) => person.orgId === identity.owner.orgId)!;
+    const callerPerson = people.find((person) => person.orgId === input.orgId)!;
     const refused = yield* sql.withTransaction(
       Effect.gen(function* () {
         const row = yield* live(input.orgId, input.connectionId);
