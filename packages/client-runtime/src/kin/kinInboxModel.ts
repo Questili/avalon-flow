@@ -26,6 +26,7 @@ import {
   settleKinDrafts,
 } from "./kinLive.ts";
 import { applyKinReaction, mergeKinReactions } from "./kinReactions.ts";
+import { KIN_TYPING_TTL_MS } from "./kinSeenBy.ts";
 
 export const KIN_CACHED_MESSAGE_LIMIT = 50;
 export const KIN_WAITING_TITLE = "Waiting on you";
@@ -487,6 +488,7 @@ export function applyKinChatEvent(
       const seen = mergeReads(state.seen ?? NO_SEEN, event.reads);
       const clearUpdates = event.clearUpdates ?? state.clearUpdates;
       if (
+        state.typing === undefined &&
         readSeq === state.readSeq &&
         seen === (state.seen ?? NO_SEEN) &&
         clearUpdates === state.clearUpdates &&
@@ -514,11 +516,14 @@ export function applyKinChatEvent(
         reactions,
         clearUpdates,
         ...live,
+        // A stream that comes back starts with nobody typing; a typer's next mark says so again.
+        typing: undefined,
       };
     }
     case "reset":
       return {
         ...state,
+        typing: undefined,
         messages: [],
         widgets: [],
         contiguousSeq: event.lastSeq,
@@ -584,11 +589,13 @@ export function applyKinChatEvent(
         if (!(event.memberId in current)) return state;
         return { ...state, typing: omitKey(current, event.memberId) };
       }
-      const nowMs = Date.parse(now);
-      return {
-        ...state,
-        typing: { ...current, [event.memberId]: (Number.isNaN(nowMs) ? 0 : nowMs) + 6_000 },
-      };
+      const nowMs = Number.isNaN(Date.parse(now)) ? 0 : Date.parse(now);
+      // Lapsed marks go as the next one comes, so the record never outgrows who is typing now.
+      const typing: Record<string, number> = {};
+      for (const [memberId, expiresAt] of Object.entries(current))
+        if (expiresAt > nowMs) typing[memberId] = expiresAt;
+      typing[event.memberId] = nowMs + KIN_TYPING_TTL_MS;
+      return { ...state, typing };
     }
     case "draft": {
       const drafts = applyKinDraft(state.drafts, state.messages, event, now);

@@ -303,6 +303,15 @@ describe("kinLinkedMarkdown", () => {
     expect(kinLinkOf("kin-link:0", links)?.text).toBe("Finance");
   });
 
+  it("takes a mention's @ into its link, so @Name reads as one thing", () => {
+    expect(kinLinkedMarkdown("**@Finance** and mail@Finance", links, "plain")).toBe(
+      "**[@Finance](kin-link:0)** and mail@Finance",
+    );
+    expect(kinLinkedMarkdown("@Finance, then", links, "plain")).toBe(
+      "[@Finance](kin-link:0), then",
+    );
+  });
+
   it("leaves a name in an indented code block as code, never as raw link text", () => {
     const body = "Chase it Monday.\n\n    Ref: INV-1\n    Orbit Dental\n\nThen tell Finance.";
     expect(kinLinkedMarkdown(body, links)).toBe(

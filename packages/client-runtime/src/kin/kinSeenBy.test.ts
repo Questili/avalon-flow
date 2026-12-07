@@ -4,6 +4,7 @@ import {
   KIN_TYPING_SEND_EVERY_MS,
   KIN_TYPING_TTL_MS,
   kinLatestOwnMessage,
+  kinSeenByMembers,
   kinSeenByNames,
   kinSeenByText,
   kinSeenByView,
@@ -61,6 +62,33 @@ describe("kinSeenBy", () => {
     expect(kinLatestOwnMessage(messages, "me")).toEqual({ messageId: "msg-2", seq: 2 });
     expect(kinLatestOwnMessage([message(1, "me", "deleted")], "me")).toBeNull();
     expect(kinLatestOwnMessage(messages, null)).toBeNull();
+  });
+});
+
+describe("kinSeenByMembers", () => {
+  it("tells apart two people with one name by handle, and keeps everyone else as named", () => {
+    const member = (memberId: string, principal: object, displayName: string, leftAt = null) => ({
+      memberId,
+      principal,
+      displayName,
+      leftAt,
+    });
+    const members = [
+      member("m-sam1", { _tag: "person", personId: "p-sam1" }, "Sam"),
+      member("m-sam2", { _tag: "person", personId: "p-sam2" }, "Sam"),
+      member("m-ana", { _tag: "person", personId: "p-ana" }, "Ana"),
+      member("m-fin", { _tag: "agent", agentId: "a-fin" }, "Sam"),
+    ] as unknown as Parameters<typeof kinSeenByMembers>[0];
+    const handles = new Map([
+      ["p-sam1", "samlee"],
+      ["p-ana", "ana-k"],
+    ]);
+    expect(kinSeenByMembers(members, handles).map((one) => one.displayName)).toEqual([
+      "Sam @samlee",
+      "Sam",
+      "Ana",
+      "Sam",
+    ]);
   });
 });
 

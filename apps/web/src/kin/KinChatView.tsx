@@ -194,6 +194,7 @@ import {
   type KinMentionTarget,
 } from "@t3tools/client-runtime/kin/kinGroups";
 import { kinChatQuiet, type KinChatPeers } from "@t3tools/client-runtime/kin/kinChatQuiet";
+import { kinMentionNames, type KinMentionName } from "@t3tools/client-runtime/kin/kinMentions";
 import { kinLatestOwnMessage, kinSeenByMembers } from "@t3tools/client-runtime/kin/kinSeenBy";
 import { KinSeenByLine, KinTypingLine, useKinTypingSender } from "./KinGroupLive";
 import { deliverKinOutbox, kinLocalPreviews, kinOutbox, startKinOutbox } from "./kinOutbox";
@@ -302,6 +303,7 @@ export function KinChatView(props: {
   const chatResult = useAtomValue(quiet.feed);
   const inbox = useAtomValue(inboxAtom);
   const canInterrupt = useAtomValue(kinClient.leadInterrupt.permissionAtom(props.environmentId));
+  const canStopAll = useAtomValue(kinClient.chatStopAll.permissionAtom(props.environmentId));
   const ownerLevel = useKinOwnerLevel(props.environmentId);
   const state: KinChatScreenState =
     chatId === null ? { _tag: "gone", reason: "not_found" } : kinChatScreenState(host, chatResult);
@@ -406,13 +408,20 @@ export function KinChatView(props: {
   const away = pairProfile === undefined ? null : kinAwayLine(pairProfile, { mine: false });
   const profileList =
     profiles === null ? null : (Option.getOrNull(AsyncResult.value(profiles))?.profiles ?? null);
+  const handles = new Map(profileList?.map((profile) => [profile.personId, profile.handle]));
   const mentionable = isGroup
     ? kinMentionTargets(group?.members ?? null, {
         viewerPersonId: viewer.personId,
         retiredAgents: viewer.retiredAgents ?? NO_RETIRED_AGENTS,
-        handles: new Map(profileList?.map((profile) => [profile.personId, profile.handle])),
+        handles,
       })
     : NO_TARGETS;
+  const mentionNames = isGroup
+    ? kinMentionNames(group?.members ?? null, {
+        retiredAgents: viewer.retiredAgents ?? NO_RETIRED_AGENTS,
+        handles,
+      })
+    : NO_MENTION_NAMES;
   // A chat between people goes on while agents are stopped.
   const stopLine = useKinStopLine(
     environmentId === null || summary === undefined || pairWith !== null
@@ -527,17 +536,25 @@ export function KinChatView(props: {
             isGroup ? { ...viewer, memberNames: kinMemberNames(group?.members ?? null) } : viewer
           }
           mentionable={mentionable}
+          mentionNames={mentionNames}
+          handles={handles}
           peers={quiet.peers}
           groupMembers={isGroup ? (group?.members ?? null) : null}
           onlyWhenNamed={group?.chat.defaultAnswerer === false && screen.mentionable.length > 0}
           stopAll={
-            summary === undefined || chatId === null
+            summary === undefined || chatId === null || !canStopAll
               ? null
               : () =>
                   runKinCommand(appAtomRegistry, kinClient.chatStopAll, {
                     environmentId: state.environmentId,
                     input: { chatId },
-                  }).then((result) => result._tag === "Success")
+                  }).then((result) =>
+                    result._tag !== "Success"
+                      ? "unanswered"
+                      : result.value.interrupted + result.value.cancelled > 0
+                        ? "stopped"
+                        : "nothing",
+                  )
           }
           unread={kinUnreadToMark(summary)}
           presence={presence}
@@ -720,6 +737,7 @@ const offlineTime = kinWhenFormat("time");
 
 const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
 const NO_TARGETS: ReadonlyArray<KinMentionTarget> = [];
+const NO_MENTION_NAMES: ReadonlyArray<KinMentionName> = [];
 
 function KinChatFeed(props: {
   readonly orgId: string;
@@ -749,6 +767,10 @@ function KinChatFeed(props: {
   readonly members: ReadonlyArray<KinChatMember>;
   /** Who a message in this group can name, which the composer offers on `@`. */
   readonly mentionable: ReadonlyArray<KinMentionTarget>;
+  /** Every name the host reads `@` against here, to show who a message named. */
+  readonly mentionNames: ReadonlyArray<KinMentionName>;
+  /** People's handles by person id, to tell apart two people with one name. */
+  readonly handles: ReadonlyMap<string, string>;
   /** Who is typing and who has read, apart from the feed so they never redraw it. */
   readonly peers: Atom.Atom<KinChatPeers | null>;
   /** A group's members with their names; null outside a group. */
@@ -756,7 +778,7 @@ function KinChatFeed(props: {
   /** The group's agents answer only when named. */
   readonly onlyWhenNamed: boolean;
   /** Stops every agent answering here that this person may stop; null where it can't be asked. */
-  readonly stopAll: (() => Promise<boolean>) | null;
+  readonly stopAll: (() => Promise<"stopped" | "nothing" | "unanswered">) | null;
   readonly direct: boolean;
   /** A direct chat's agent, which messages can wait on; null until the chat is known. */
   readonly waitingChat: KinWaitingChat;
@@ -957,8 +979,12 @@ function KinChatFeed(props: {
           });
           // One call stops them together, and the agents still waiting to answer. A host
           // without it is asked for each running one instead.
-          void stopAll().then((ok) => {
-            if (ok) return;
+          void stopAll().then((outcome) => {
+            if (outcome === "stopped") return;
+            if (outcome === "nothing") {
+              for (const wakeupId of wakeupIds) setStopState(wakeupId, "finished");
+              return;
+            }
             for (const wakeupId of wakeupIds) {
               void latestStop(wakeupId, stopLead!(wakeupId, true)).then((stopped) => {
                 if (!stopped) setStopState(wakeupId, "failed");
@@ -966,22 +992,9 @@ function KinChatFeed(props: {
             }
           });
         };
-  const seenMembers = kinSeenByMembers(props.groupMembers);
+  const seenMembers = kinSeenByMembers(props.groupMembers, props.handles);
   const ownLatest =
     props.groupMembers === null ? null : kinLatestOwnMessage(live.messages, props.viewer.personId);
-  const namedOf = (message: KinMessage) => {
-    if (message.mentions.length === 0 || props.groupMembers === null) return undefined;
-    const names: Array<string> = [];
-    for (const target of props.mentionable) {
-      if (target.names > 1) continue;
-      const member = props.groupMembers.find((held) => held.memberId === target.key);
-      if (member !== undefined && message.mentions.includes(member.memberId))
-        names.push(target.insert);
-    }
-    for (const member of props.groupMembers)
-      if (message.mentions.includes(member.memberId)) names.push(member.displayName);
-    return names;
-  };
 
   const { earlierPage, latestSeq, showIntro, hiddenEarlier } = feed;
   const loading = paging.request !== null;
@@ -1219,7 +1232,6 @@ function KinChatFeed(props: {
     group?: Extract<KinChatRow, { readonly type: "cards" }>,
   ) => {
     const { message } = item;
-    const named = namedOf(message);
     const shown = display.get(item.key);
     const widget = message.widgetId === null ? undefined : widgets.get(message.widgetId);
     const chips = kinReactionChips(
@@ -1260,7 +1272,7 @@ function KinChatFeed(props: {
         developer={
           hints === null ? null : { chatId: props.chatId, hint: kinDeveloperHint(message, hints) }
         }
-        {...(named === undefined ? {} : { named })}
+        mentionNames={props.mentionNames}
         seenBy={
           ownLatest?.messageId === message.messageId && props.connected ? (
             <KinSeenByLine
@@ -1731,6 +1743,7 @@ function KinPresenceLine(props: {
   readonly showName: boolean;
   readonly stop: KinStopState;
 }) {
+  const gt = useGT();
   const { presence, line } = props.row;
   const timerStart = kinPresenceTimerStart(presence);
   const { stop } = props;
@@ -1763,7 +1776,11 @@ function KinPresenceLine(props: {
       )}
       {stop === "idle" ? null : (
         <span role={stop === "failed" ? "alert" : "status"} className="shrink-0">
-          {stop === "failed" ? "Couldn't stop" : KIN_WORKING_COPY.stopping}
+          {stop === "failed"
+            ? "Couldn't stop"
+            : stop === "finished"
+              ? gt`Nothing was running`
+              : KIN_WORKING_COPY.stopping}
         </span>
       )}
     </div>
@@ -2003,7 +2020,10 @@ function KinComposer(props: {
         event.preventDefault();
         const count = mention.matches.length;
         const step = event.key === "ArrowDown" ? 1 : count - 1;
-        setMoved({ key: mentionKey, index: (activeMention + step) % count });
+        const index = (activeMention + step) % count;
+        setMoved({ key: mentionKey, index });
+        // A long list scrolls in its own box; the chosen name stays in sight.
+        document.getElementById(`${mentionListId}-${index}`)?.scrollIntoView({ block: "nearest" });
         return;
       }
       if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
@@ -2020,6 +2040,19 @@ function KinComposer(props: {
       if (canSend) void send(KIN_WAITING_DEFAULT === "now" ? "wait" : "now");
       return;
     }
+    // The coding thread's Stop shortcut, where people set one: one agent, or all at once.
+    if (
+      action.kind === "stop" &&
+      props.stop !== null &&
+      !action.stopping &&
+      resolveShortcutCommand(event, keybindings, waitShortcut) === "thread.stop"
+    ) {
+      event.preventDefault();
+      const wakeupIds = action.targets.map((target) => target.wakeupId);
+      if (wakeupIds.length > 1 && props.stop.onStopAll !== null) props.stop.onStopAll(wakeupIds);
+      else for (const wakeupId of wakeupIds) props.stop.onStop(wakeupId);
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
     if (canSend) void send();
@@ -2033,7 +2066,7 @@ function KinComposer(props: {
           id={mentionListId}
           role="listbox"
           aria-label={gt`People and agents you can name`}
-          className="flex flex-wrap gap-1.5 px-1"
+          className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto px-1 py-0.5"
         >
           {mention.matches.map((target, index) => (
             <Button

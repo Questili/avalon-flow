@@ -57,6 +57,15 @@ vi.mock("../state/use-atom-command", async () => {
       (command: { readonly label: string }) =>
       async (value: { readonly input: { readonly title?: string } }) => {
         if (command.label === "kin:group:set-lead") {
+          if (state.rename === "refused")
+            return AsyncResult.failure(
+              Cause.fail(
+                new KinChatError({
+                  reason: "not_allowed",
+                  message: "Only the owner or a co-owner can change who answers.",
+                }),
+              ),
+            );
           state.leads.push((value.input as { readonly agentId?: string | null }).agentId ?? null);
           return AsyncResult.success({});
         }
@@ -121,7 +130,11 @@ const group = (
     ],
   }) as unknown as KinChatMembersResult;
 
-const sheet = (of: KinChatMembersResult, personId: string) => (
+const sheet = (
+  of: KinChatMembersResult,
+  personId: string,
+  retiredAgents: ReadonlySet<string> = new Set(),
+) => (
   <AppAtomRegistryProvider>
     <KinGroupSheet
       open
@@ -131,7 +144,7 @@ const sheet = (of: KinChatMembersResult, personId: string) => (
       orgId={orgId}
       personId={personId}
       muted={false}
-      retiredAgents={new Set()}
+      retiredAgents={retiredAgents}
     />
   </AppAtomRegistryProvider>
 );
@@ -254,6 +267,31 @@ describe("who answers when nobody is named", () => {
       .toBeVisible();
     await page.getByRole("radio", { name: "Growth" }).click();
     expect(state.leads).toEqual([null, "growth"]);
+  });
+
+  it("says a refused change right under the choice, where the person is looking", async () => {
+    setup(true, "refused");
+    await using _screen = await render(sheet(group({ canManage: true }), "ana"), {
+      router: "/kin",
+    });
+    const choice = page.getByRole("radio", { name: "Only when named" });
+    await choice.click();
+    const refusal = page.getByText("Only the owner or a co-owner can change who answers.");
+    await expect.element(refusal).toBeVisible();
+    const after = choice.element().compareDocumentPosition(refusal.element());
+    expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says nothing about answering when the group's only agents are retired", async () => {
+    setup(false);
+    await using _screen = await render(
+      sheet(group({ canManage: false, onlyWhenNamed: true }), "tess", new Set(["tech", "growth"])),
+      { router: "/kin" },
+    );
+    await expect.element(page.getByText("Tess Lin")).toBeVisible();
+    await expect
+      .element(page.getByText("Agents here answer only when a message names them with @."))
+      .not.toBeInTheDocument();
   });
 
   it("tells a teammate who can't change it that agents answer only when named", async () => {

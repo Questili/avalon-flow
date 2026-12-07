@@ -119,16 +119,23 @@ export function KinGroupSheet(props: {
   const title = group.chat.title ?? "Group";
   const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A refusal shows by what was changed: who answers under its choice, anything else on top.
   const [problem, setProblem] = useState<string | null>(null);
+  const [problemAt, setProblemAt] = useState<"top" | "answers">("top");
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const muteId = useId();
   const nameId = useId();
 
   /** Runs one change, then reads the group again; a refusal shows in the sheet. */
-  const change = async <A, E>(doing: string, run: () => Promise<AsyncResult.AsyncResult<A, E>>) => {
+  const change = async <A, E>(
+    doing: string,
+    run: () => Promise<AsyncResult.AsyncResult<A, E>>,
+    at: "top" | "answers" = "top",
+  ) => {
     if (busy) return false;
     setBusy(true);
     setProblem(null);
+    setProblemAt(at);
     const result = await run();
     setBusy(false);
     if (AsyncResult.isSuccess(result)) {
@@ -146,6 +153,7 @@ export function KinGroupSheet(props: {
 
   const saveName = async () => {
     const checked = kinGroupNameCheck(name ?? title);
+    setProblemAt("top");
     if (!checked.ok) return setProblem(checked.problem);
     if (checked.title === title) return setName(null);
     const done = await change("rename this group", () =>
@@ -199,7 +207,7 @@ export function KinGroupSheet(props: {
           </div>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6">
-          {problem === null ? null : (
+          {problem === null || problemAt !== "top" ? null : (
             <Alert variant="error">
               <AlertDescription>{problem}</AlertDescription>
             </Alert>
@@ -233,7 +241,7 @@ export function KinGroupSheet(props: {
             </ul>
             {leads.length === 0 ? (
               <p className="text-xs text-muted-foreground">{KIN_GROUP_FORM.noAgent}</p>
-            ) : onlyWhenNamed && !choosesAnswerer ? (
+            ) : onlyWhenNamed && !choosesAnswerer && answerers.length > 0 ? (
               <p className="text-xs text-muted-foreground">
                 {gt`Agents here answer only when a message names them with @.`}
               </p>
@@ -265,16 +273,20 @@ export function KinGroupSheet(props: {
                 disabled={busy}
                 onValueChange={(value) => {
                   if (value === ONLY_WHEN_NAMED) {
-                    void change("change who answers", () =>
-                      setLead({ environmentId, input: { chatId, agentId: null } }),
+                    void change(
+                      "change who answers",
+                      () => setLead({ environmentId, input: { chatId, agentId: null } }),
+                      "answers",
                     );
                     return;
                   }
                   const lead = leads.find((held) => held.memberId === value);
                   if (lead === undefined || lead.principal._tag !== "agent") return;
                   const { agentId } = lead.principal;
-                  void change("change who answers", () =>
-                    setLead({ environmentId, input: { chatId, agentId } }),
+                  void change(
+                    "change who answers",
+                    () => setLead({ environmentId, input: { chatId, agentId } }),
+                    "answers",
                   );
                 }}
               >
@@ -297,6 +309,11 @@ export function KinGroupSheet(props: {
                   ? gt`A message that names no agent gets no answer. Name one with @ to ask it.`
                   : gt`${{ name: answering.name }} answers a message that names no agent. Name another with @ to ask it instead.`}
               </p>
+              {problem === null || problemAt !== "answers" ? null : (
+                <Alert variant="error">
+                  <AlertDescription>{problem}</AlertDescription>
+                </Alert>
+              )}
             </Section>
           ) : null}
           {canMute ? (

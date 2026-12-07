@@ -32,7 +32,8 @@ import {
   KIN_REACTION_NAMES,
   type KinReactionChip,
 } from "@t3tools/client-runtime/kin/kinReactions";
-import { kinAuthorAvatar, kinMentionMarkdown } from "@t3tools/client-runtime/kin/kinGroups";
+import { kinAuthorAvatar } from "@t3tools/client-runtime/kin/kinGroups";
+import { kinMentionMarkdown, type KinMentionName } from "@t3tools/client-runtime/kin/kinMentions";
 import {
   kinAgentAvatar,
   kinSentences,
@@ -213,8 +214,8 @@ export function KinMessageRow(props: {
     readonly question: KinWidget | undefined;
     readonly tasks: ReadonlyArray<KinWidget | undefined>;
   };
-  /** The names and handles of everyone the host read this message as naming, set in bold. */
-  readonly named?: ReadonlyArray<string>;
+  /** Every name the host reads `@` against here; who it named (`mentions`) shows in bold. */
+  readonly mentionNames?: ReadonlyArray<KinMentionName>;
   /** Under the viewer's own latest message in a group: who has read it. */
   readonly seenBy?: ReactNode;
 }) {
@@ -360,9 +361,9 @@ export function KinMessageRow(props: {
             {hasBody ? (
               <KinLinkedMarkdown
                 markdown={
-                  props.named === undefined
+                  props.mentionNames === undefined
                     ? message.body
-                    : kinMentionMarkdown(message.body, props.named)
+                    : kinMentionMarkdown(message.body, props.mentionNames, message.mentions)
                 }
                 links={message.links}
                 environmentId={props.environmentId}

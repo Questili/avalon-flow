@@ -10,12 +10,23 @@ const host = vi.hoisted(() => ({
   stopped: [] as Array<unknown>,
   sends: [] as Array<Record<string, unknown>>,
   ownerLevel: true,
+  // What Stop all finds to stop, and whether this person may ask it at all.
+  stopAllFound: 2,
+  stopAllAllowed: null as unknown,
   // Renders of the feed (its rail hook runs once each) and of message rows.
   feedRenders: 0,
   rowRenders: 0,
   set: null as null | ((chatId: string, patch: Record<string, unknown>) => void),
 }));
 
+vi.mock(import("../state/server"), async (importOriginal) => {
+  const actual = await importOriginal();
+  const { Atom } = await import("effect/reactivity");
+  const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
+  // Someone who set the coding thread's Stop shortcut.
+  const keybindings = compileResolvedKeybindingsConfig([{ key: "ctrl+.", command: "thread.stop" }]);
+  return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) as never };
+});
 vi.mock(import("./useKinHost"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinHostAt: (() => ({
@@ -102,10 +113,10 @@ vi.mock(import("./kinPictures"), async (importOriginal) => {
   });
   const profiles = AsyncResult.success({
     profiles: [
-      profile("p-meera", "Meera", "meera"),
+      profile("p-meera", "Meera", "meera-i"),
       profile("p-sam1", "Sam", "samlee"),
       profile("p-sam2", "Sam", "sampatel"),
-      profile("p-ana", "Ana", "ana"),
+      profile("p-ana", "Ana", "ana-k"),
       profile("p-ravi", "Ravi", "ravi"),
     ],
   });
@@ -119,6 +130,8 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const { makeKinFixtureMessages } = await import("@t3tools/client-runtime/kin/kinChatFixtures");
   const [posted] = makeKinFixtureMessages(1);
   const allowed = Atom.make(true);
+  const stopAllAllowed = Atom.make(true);
+  host.stopAllAllowed = stopAllAllowed;
   const at = "2026-12-08T09:00:00.000Z";
   const synced = (value: unknown) => AsyncResult.success({ value, live: true, savedAt: null });
   const person = (personId: string, memberId: string) => ({
@@ -182,6 +195,20 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
         }),
       ],
       ["chat-named", state("chat-named")],
+      [
+        "chat-handles",
+        state("chat-handles", {
+          messages: [
+            said(
+              "chat-handles",
+              1,
+              person("p-ana", "m-ana"),
+              "@ana-k here: @meera-i, see [the quote](https://x.example/@Finance) and mail@Finance.example, @Finance",
+              ["m-ana", "m-meera", "m-finance"] as never,
+            ),
+          ],
+        }),
+      ],
     ].map(([chatId, value]) => [chatId as string, Atom.make(synced(value))]),
   );
   host.set = (chatId, patch) => {
@@ -259,7 +286,16 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
         members.get(input.chatId),
       markRead: command("test:markRead", () => {}),
       chatTyping: command("test:typing", (input) => host.typing.push(input.typing as boolean)),
-      chatStopAll: command("test:stopAll", (input) => host.stopAll.push(input.chatId)),
+      chatStopAll: {
+        label: "test:stopAll",
+        permissionAtom: () => stopAllAllowed,
+        run: commandRun(
+          async (_registry: unknown, { input }: { readonly input: Record<string, unknown> }) => {
+            host.stopAll.push(input.chatId);
+            return AsyncResult.success({ interrupted: host.stopAllFound, cancelled: 0 });
+          },
+        ),
+      },
       leadInterrupt: command("test:interrupt", (input) => host.stopped.push(input.wakeupId)),
       leadInterruptAgain: command("test:interrupt", (input) => host.stopped.push(input.wakeupId)),
       send: {
@@ -297,6 +333,8 @@ function setup(ownerLevel = true) {
   host.stopped = [];
   host.sends = [];
   host.ownerLevel = ownerLevel;
+  host.stopAllFound = 2;
+  appAtomRegistry.set(host.stopAllAllowed as never, true as never);
   host.feedRenders = 0;
   host.rowRenders = 0;
 }
@@ -317,7 +355,7 @@ describe("typing in a group", () => {
     await using _screen = await screen("chat-crew");
     await expect.element(page.getByText("Invented: the banner quote is 120.")).toBeVisible();
     host.set!("chat-crew", { typing: { "m-sam1": soon(6_000), "m-ana": soon(6_000) } });
-    await expect.element(page.getByText("Sam and Ana are typing")).toBeVisible();
+    await expect.element(page.getByText("Sam @samlee and Ana are typing")).toBeVisible();
     host.set!("chat-crew", {
       typing: { "m-sam1": soon(6_000), "m-ana": soon(6_000), "m-sam2": soon(6_000) },
     });
@@ -371,7 +409,7 @@ describe("Seen by", () => {
     const count = page.getByRole("button", { name: "Seen by 3" });
     await expect.element(count).toBeVisible();
     await userEvent.click(count);
-    await expect.element(page.getByText("Sam, Sam, Ana")).toBeVisible();
+    await expect.element(page.getByText("Sam @samlee, Sam @sampatel, Ana")).toBeVisible();
   });
 });
 
@@ -402,6 +440,19 @@ describe("naming with @", () => {
     await expect.element(bubble.getByText("@samlee")).toHaveProperty("tagName", "STRONG");
   });
 
+  it("shows as named exactly whom the host named: handles too, never inside a link or an address", async () => {
+    setup();
+    await using _screen = await screen("chat-handles");
+    const bubble = page.getByRole("article").filter({ hasText: "the quote" });
+    await expect.element(bubble.getByText("@ana-k")).toHaveProperty("tagName", "STRONG");
+    await expect.element(bubble.getByText("@meera-i")).toHaveProperty("tagName", "STRONG");
+    await expect
+      .element(bubble.getByRole("link", { name: "the quote" }))
+      .toHaveAttribute("href", "https://x.example/@Finance");
+    const strong = [...bubble.element().querySelectorAll("strong")].map((one) => one.textContent);
+    expect(strong).toEqual(["@ana-k", "@meera-i", "@Finance"]);
+  });
+
   it("says once in the empty box that agents here answer only when named", async () => {
     setup();
     await using _screen = await screen("chat-named");
@@ -420,6 +471,37 @@ describe("Stop all", () => {
     await expect.element(page.getByRole("button", { name: "Stopping…" })).toBeVisible();
     expect(host.stopAll).toEqual(["chat-busy"]);
     expect(host.stopped).toEqual([]);
+  });
+
+  it("stops them all from the Stop shortcut too, where someone set one", async () => {
+    setup();
+    await using _screen = await screen("chat-busy");
+    await userEvent.click(page.getByRole("textbox"));
+    await userEvent.keyboard("{Control>}.{/Control}");
+    await expect.element(page.getByRole("button", { name: "Stopping…" })).toBeVisible();
+    expect(host.stopAll).toEqual(["chat-busy"]);
+  });
+
+  it("says plainly when the host found nothing running", async () => {
+    setup();
+    host.stopAllFound = 0;
+    await using _screen = await screen("chat-busy");
+    await userEvent.click(page.getByRole("button", { name: "Stop", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Stop all" }));
+    await expect.element(page.getByText("Nothing was running").first()).toBeVisible();
+    expect(host.stopAll).toEqual(["chat-busy"]);
+    expect(host.stopped).toEqual([]);
+  });
+
+  it("asks for each run instead where this person may not stop all at once", async () => {
+    setup();
+    appAtomRegistry.set(host.stopAllAllowed as never, false as never);
+    await using _screen = await screen("chat-busy");
+    await userEvent.click(page.getByRole("button", { name: "Stop", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Stop all" }));
+    await expect.element(page.getByRole("button", { name: "Stopping…" })).toBeVisible();
+    expect(host.stopAll).toEqual([]);
+    expect(host.stopped).toEqual(["w-agent-finance", "w-agent-growth"]);
   });
 
   it("is not offered to a teammate who started neither run", async () => {

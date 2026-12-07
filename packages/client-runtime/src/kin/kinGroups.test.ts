@@ -18,7 +18,6 @@ import {
   kinGroupMemberViews,
   kinGroupNameCheck,
   kinMentionCandidates,
-  kinMentionMarkdown,
   kinMentionQuery,
   kinMentionSharedText,
   kinMentionTargets,
@@ -141,24 +140,25 @@ describe("kinMentionTargets", () => {
     expect(typed("@sampatel")).toBeNull();
   });
 
+  it("puts a shared name first in a long list, and finds a unique person by handle", () => {
+    const crowd = [
+      ...Array.from({ length: 28 }, (_, index) => person(`p${index}`, `Person ${index}`)),
+      person("sam1", "Sam"),
+      person("sam2", "Sam"),
+    ] as unknown as KinChatMembersResult["members"];
+    const crowdHandles = new Map([...handles, ["p3", "pthree"]]);
+    const targets = kinMentionTargets(crowd, { viewerPersonId: null, handles: crowdHandles });
+    expect(targets).toHaveLength(31);
+    expect(targets[0]).toMatchObject({ name: "Sam", names: 2 });
+    const typed = (text: string) =>
+      kinMentionQuery(text, text.length, targets)?.matches.map((match) => match.insert) ?? null;
+    expect(typed("@pthr")).toEqual(["Person 3"]);
+    expect(typed("@pthree")).toBeNull();
+  });
+
   it("offers a shared name only once when handles aren't known", () => {
     const targets = kinMentionTargets(members, { viewerPersonId: "me" });
     expect(targets.map((target) => target.insert)).toEqual(["Sam", "Finance"]);
-  });
-});
-
-describe("kinMentionMarkdown", () => {
-  it("sets each name the host read in bold, outside code", () => {
-    expect(kinMentionMarkdown("@Sam and @Finance, can you check?", ["Sam", "Finance"])).toBe(
-      "**@Sam** and **@Finance**, can you check?",
-    );
-    expect(kinMentionMarkdown("ask @sampatel", ["Sam", "sampatel"])).toBe("ask **@sampatel**");
-    expect(kinMentionMarkdown("`@Sam` and ```\n@Sam\n``` @Sam", ["Sam"])).toBe(
-      "`@Sam` and ```\n@Sam\n``` **@Sam**",
-    );
-    // Not a name: mid-word, a longer word, or nobody named.
-    expect(kinMentionMarkdown("me@Sam @Samuel", ["Sam"])).toBe("me@Sam @Samuel");
-    expect(kinMentionMarkdown("@Sam", [])).toBe("@Sam");
   });
 });
 

@@ -5,6 +5,7 @@ import type {
   KinChatId,
   KinChatMember,
   KinChatSummary,
+  KinChatStreamEvent,
   KinMessage,
   KinReaction,
   KinReactionEmoji,
@@ -537,6 +538,19 @@ describe("kin chat feed", () => {
     expect(state.typing).toEqual({ sam: Date.parse("2026-12-08T10:00:06.000Z") });
     // Neither is kept in the saved copy.
     expect(trimKinChatForCache(state)).toMatchObject({ typing: undefined, seen: undefined });
+  });
+
+  it("forgets who was typing when the stream comes back, and drops lapsed marks", () => {
+    const typingAt = (state: KinChatState, memberId: string, at: string) =>
+      applyKinChatEvent(state, { _tag: "typing", memberId: memberId as never, typing: true }, at);
+    let state = typingAt(emptyKinChat, "sam", "2026-12-08T10:00:00.000Z");
+    state = typingAt(state, "ana", "2026-12-08T10:00:07.000Z");
+    // Sam's mark lapsed at 10:00:06 with no further event; it goes as Ana's comes.
+    expect(state.typing).toEqual({ ana: Date.parse("2026-12-08T10:00:13.000Z") });
+    expect(applyKinChatEvent(state, backlog([], 0)).typing).toBeUndefined();
+    expect(
+      applyKinChatEvent(state, { _tag: "reset", lastSeq: 0 } as KinChatStreamEvent).typing,
+    ).toBeUndefined();
   });
 
   it("holds live reactions and shows one chip per emoji, with the viewer's own toggling off", () => {

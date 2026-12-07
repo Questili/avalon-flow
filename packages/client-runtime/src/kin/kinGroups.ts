@@ -198,7 +198,11 @@ const startsMention = (text: string, at: number) => at === 0 || /[\s([{"']/.test
  * Names hold spaces, so the query runs from the `@` to the cursor and must begin a name.
  */
 export function kinMentionQuery<
-  C extends { readonly name: string; readonly insert?: string } = KinMentionCandidate,
+  C extends {
+    readonly name: string;
+    readonly insert?: string;
+    readonly also?: string | null;
+  } = KinMentionCandidate,
 >(
   text: string,
   cursor: number,
@@ -217,9 +221,11 @@ export function kinMentionQuery<
   const matches = candidates.filter((candidate) => {
     const name = candidate.name.toLowerCase();
     const insert = (candidate.insert ?? candidate.name).toLowerCase();
+    const also = candidate.also?.toLowerCase() ?? null;
     // Typed in full, there is nothing left to offer.
-    if (name === wanted || insert === wanted) return false;
-    if (name.startsWith(wanted) || insert.startsWith(wanted)) return true;
+    if (name === wanted || insert === wanted || also === wanted) return false;
+    if (name.startsWith(wanted) || insert.startsWith(wanted) || also?.startsWith(wanted))
+      return true;
     return !wanted.includes(" ") && name.split(/\s+/).some((word) => word.startsWith(wanted));
   });
   return matches.length === 0 ? null : { start, matches };
@@ -239,6 +245,8 @@ export interface KinMentionTarget {
   readonly handle: string | null;
   /** How many members this names: more than one for a shared name. */
   readonly names: number;
+  /** A unique person's handle: typing it finds them too, and their name goes in. */
+  readonly also: string | null;
   readonly avatar: KinAvatarView;
 }
 
@@ -276,6 +284,10 @@ export function kinMentionTargets(
         insert: first.displayName,
         handle: null,
         names: 1,
+        also:
+          first.principal._tag === "person"
+            ? (options.handles?.get(first.principal.personId)?.trim() ?? null) || null
+            : null,
         avatar: avatarOf(first.principal, first.displayName),
       });
       continue;
@@ -286,6 +298,7 @@ export function kinMentionTargets(
       insert: first.displayName,
       handle: null,
       names: sharing.length,
+      also: null,
       // Several members: a group's face, never one of theirs.
       avatar: { kind: "group", seed: `mention:${key}` },
     });
@@ -299,52 +312,18 @@ export function kinMentionTargets(
         insert: handle,
         handle,
         names: 1,
+        also: null,
         avatar: avatarOf(member.principal, member.displayName),
       });
     }
   }
-  return targets;
+  // A shared name leads: it is the one entry a person can't reach by typing a handle.
+  return [...targets].sort((a, b) => Number(b.names > 1) - Number(a.names > 1));
 }
 
 /** Under a suggestion whose name is shared: "Names both" or "Names all 3". */
 export function kinMentionSharedText(names: number, resolve: M = mFallback): string {
   return names === 2 ? resolve(msg("Names both")) : resolve(msg`Names all ${{ count: names }}`);
-}
-
-const WORD = /[\p{L}\p{N}_]/u;
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * A message's markdown with each `@Name` the host read as naming someone set in bold, so a
- * reader sees who was named. Code is left as written; `names` are the named members' names and
- * handles.
- */
-export function kinMentionMarkdown(body: string, names: ReadonlyArray<string>): string {
-  const wanted = names.map((name) => name.trim()).filter((name) => name.length > 0);
-  if (wanted.length === 0 || !body.includes("@")) return body;
-  const pattern = new RegExp(
-    `@(${[...wanted]
-      .sort((a, b) => b.length - a.length)
-      .map(escapeRegExp)
-      .join("|")})`,
-    "giu",
-  );
-  // Fenced blocks and inline code keep their text; every other stretch is searched.
-  return body
-    .split(/(```[\s\S]*?```|`[^`\n]*`)/)
-    .map((piece, index) =>
-      index % 2 === 1
-        ? piece
-        : piece.replace(pattern, (match: string, _name: string, at: number) => {
-            const before = at === 0 ? "" : piece[at - 1]!;
-            const after = piece[at + match.length] ?? "";
-            if ((before !== "" && WORD.test(before)) || (after !== "" && WORD.test(after)))
-              return match;
-            if (before === "*" || after === "*") return match;
-            return `**${match}**`;
-          }),
-    )
-    .join("");
 }
 
 /** The text with the `@…` at `start` replaced by the lead's name, and where the cursor lands. */

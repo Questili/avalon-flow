@@ -25,21 +25,33 @@ export type KinTypingView =
   | { readonly kind: "two"; readonly names: readonly [string, string] }
   | { readonly kind: "several"; readonly count: number };
 
-/** A group's current members as "Seen by" and typing read them. */
+/**
+ * A group's current members as "Seen by" and typing read them. A person whose name another
+ * person here shares reads with their handle too ("Sam @samlee"), so two Sams aren't one.
+ */
 export function kinSeenByMembers(
   members: ReadonlyArray<KinChatMembersResult["members"][number]> | null,
+  handles?: ReadonlyMap<string, string>,
 ): ReadonlyArray<KinSeenByMember> {
-  return (members ?? []).flatMap((member) =>
-    member.leftAt === null
-      ? [
-          {
-            memberId: member.memberId,
-            displayName: member.displayName,
-            kind: member.principal._tag === "agent" ? ("agent" as const) : ("person" as const),
-          },
-        ]
-      : [],
-  );
+  const current = (members ?? []).filter((member) => member.leftAt === null);
+  const people = new Map<string, number>();
+  for (const member of current)
+    if (member.principal._tag === "person") {
+      const key = member.displayName.trim().toLowerCase();
+      people.set(key, (people.get(key) ?? 0) + 1);
+    }
+  return current.map((member) => {
+    const { principal } = member;
+    if (principal._tag === "agent")
+      return { memberId: member.memberId, displayName: member.displayName, kind: "agent" };
+    const shared = (people.get(member.displayName.trim().toLowerCase()) ?? 0) > 1;
+    const handle = shared ? (handles?.get(principal.personId)?.trim() ?? "") : "";
+    return {
+      memberId: member.memberId,
+      displayName: handle === "" ? member.displayName : `${member.displayName} @${handle}`,
+      kind: "person",
+    };
+  });
 }
 
 /**
