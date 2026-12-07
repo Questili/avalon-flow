@@ -2,6 +2,8 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
+import { closerPicture, glancePicture, workerPictures } from "./pictures.ts";
+import { resolveTemperament, type Temperament } from "./temperament.ts";
 import { frameChange, isControl, sameControlState } from "./frame-change.ts";
 import {
   blankTruth,
@@ -48,6 +50,7 @@ async function observe(
   point: Point | null,
   target: Target | null,
   command: Input["command"],
+  announceWaits: number,
 ) {
   let frame = before;
   let firstChangeMs: number | null = null;
@@ -63,34 +66,62 @@ async function observe(
     .finally(() => {
       doneAt = clock.now();
     });
-  const until = started + 10_000;
+  const until = started + Math.max(10_000, announceWaits);
+  const announceAt = started + announceWaits;
+  let waitAnnouncementMs: number | undefined;
+  const clicking = command === "click" || command === "double-click" || command === "right-click";
+  async function hasChanged(next: Frame) {
+    if (before.address !== next.address) return true;
+    if (clicking && target && point && isControl(target)) {
+      if ((await frameChange(before.png, next.png, point)).outside > 0.005) return true;
+      const afterTarget = await driver.targetAt(point).catch(() => undefined);
+      return afterTarget !== undefined && !sameControlState(target, afterTarget);
+    }
+    if (point && (command === "hover" || clicking))
+      return (await frameChange(before.png, next.png, point)).outside > 0.005;
+    return !before.png.equals(next.png);
+  }
   let observed = false;
   while (clock.now() < until) {
-    const timeout = Math.max(1, Math.ceil(until - clock.now()));
+    const deadline =
+      announceWaits && firstChangeMs === null && !actionError ? Math.min(until, announceAt) : until;
+    const timeout = Math.max(1, Math.ceil(deadline - clock.now()));
     const next = await driver.look(timeout).catch(() => null);
     if (next) {
       observed = true;
       const now = clock.now();
-      if (
-        firstChangeMs === null &&
-        (before.address !== next.address ||
-          (command === "hover"
-            ? (await frameChange(before.png, next.png, point)).outside > 0.005
-            : !before.png.equals(next.png)))
-      )
+      if (firstChangeMs === null && (await hasChanged(next)))
         firstChangeMs = Math.round(now - started);
       if (equalSince === null || !frame.png.equals(next.png)) equalSince = now;
       frame = next;
-      if ((doneAt !== null || deliberateWait) && now - equalSince >= 300) {
-        settledMs = Math.min(10_000, Math.round(now - started));
+      if (
+        (doneAt !== null || deliberateWait) &&
+        now - equalSince >= 300 &&
+        (!announceWaits || firstChangeMs !== null || actionError)
+      ) {
+        settledMs = Math.round(now - started);
         break;
       }
     }
-    await clock.pause(Math.max(0, Math.min(100, until - clock.now())));
+    if (announceWaits && firstChangeMs === null && !actionError && clock.now() >= announceAt) {
+      waitAnnouncementMs = announceWaits;
+      break;
+    }
+    await clock.pause(
+      Math.max(0, Math.min(100, (firstChangeMs === null ? deadline : until) - clock.now())),
+    );
   }
+  if (
+    announceWaits &&
+    firstChangeMs === null &&
+    !actionError &&
+    waitAnnouncementMs === undefined &&
+    clock.now() >= announceAt
+  )
+    waitAnnouncementMs = announceWaits;
   await action;
   // A deliberate wait can outlast the settling window; always show the actual post-wait screen.
-  if (deliberateWait || settledMs === null) {
+  if (deliberateWait || (settledMs === null && waitAnnouncementMs === undefined)) {
     const final = await driver.look(1_000).catch(() => null);
     if (final) {
       observed = true;
@@ -98,7 +129,6 @@ async function observe(
     }
   }
   const change = observed ? await frameChange(before.png, frame.png, point) : null;
-  const clicking = command === "click" || command === "double-click" || command === "right-click";
   const afterTarget =
     observed && clicking && target && point
       ? await driver.targetAt(point).catch(() => undefined)
@@ -123,107 +153,149 @@ async function observe(
           (stateChanged ||
             routeChanged ||
             firstChangeMs !== null ||
-            (command === "hover" ? change.outside > 0.005 : change.all > 0)),
+            (command === "hover" || clicking ? change.outside > 0.005 : change.all > 0)),
     swallowedClick,
     pixelChangeShare: change?.all ?? null,
     outsidePointerChangeShare: change?.outside ?? null,
     firstChangeMs,
     settledMs,
-    screenWaitMs: Math.max(settledMs ?? 10_000, deliberateWait ? Math.round(doneAt! - started) : 0),
-    settleCapped: settledMs === null,
+    screenWaitMs: Math.max(
+      settledMs ?? waitAnnouncementMs ?? Math.round(until - started),
+      deliberateWait ? Math.round(doneAt! - started) : 0,
+    ),
+    settleCapped: settledMs === null && waitAnnouncementMs === undefined,
   };
   return {
-    frame: observed ? frame : undefined,
+    frame: observed || waitAnnouncementMs !== undefined ? frame : undefined,
     observation,
-    actionError: actionError ?? (observed ? null : "Screen unavailable after action"),
+    waitAnnouncementMs,
+    actionError:
+      actionError ??
+      (observed || waitAnnouncementMs !== undefined ? null : "Screen unavailable after action"),
   };
 }
 
-export function recorder(paths: SessionPaths, driver: Surface, clock = realClock, hidePath = true) {
+type Context = Pick<Entry, "interruption" | "waitChoice" | "refused">;
+
+export function recorder(
+  paths: SessionPaths,
+  driver: Surface,
+  clock = realClock,
+  hidePath = true,
+  rules: Temperament = resolveTemperament({ temperament: "calm" }),
+) {
   let seq = 0;
-  let previous: { photo: Frame; look: Look } | undefined;
+  let previous: { frame: Frame; truth: Look; worker: Look } | undefined;
   let pointer: Point | null = null;
-  const privatePicture = (picture: string) =>
-    NodePath.join(paths.truthDir, `${NodePath.basename(paths.dir)}-${NodePath.basename(picture)}`);
-  const photo = async (name: string, shot: Frame): Promise<Look> => {
+  const visible = workerPictures(paths.dir, rules.recentScreens);
+  const save = async (name: string, frame: Frame) => {
     if (
-      previous?.photo.png.equals(shot.png) &&
-      previous.look.address === shot.address &&
-      previous.look.title === shot.title
+      previous?.frame.png.equals(frame.png) &&
+      previous.truth.address === frame.address &&
+      previous.truth.title === frame.title &&
+      visible.has(previous.worker.picture)
     )
-      return previous.look;
-    const picture = NodePath.join(paths.dir, `${String(seq).padStart(5, "0")}-${name}.png`);
-    await NodeFSP.writeFile(privatePicture(picture), shot.png, { flag: "wx", mode: 0o600 });
-    await NodeFSP.writeFile(picture, shot.png, { flag: "wx", mode: 0o600 });
-    return { picture, ...driver.view, address: shot.address, title: shot.title };
+      return previous;
+    const filename = `${String(seq).padStart(5, "0")}-${name}.png`;
+    const picture = NodePath.join(paths.dir, filename);
+    const privatePicture = NodePath.join(
+      paths.truthDir,
+      `${NodePath.basename(paths.dir)}-${filename}`,
+    );
+    const full = { ...driver.view, address: frame.address, title: frame.title };
+    await NodeFSP.writeFile(privatePicture, frame.png, { flag: "wx", mode: 0o600 });
+    const { png, ...image } = rules.glance
+      ? await glancePicture(frame.png, driver.view)
+      : { png: frame.png };
+    await visible.write(picture, png);
+    return {
+      frame,
+      truth: { ...full, picture: privatePicture },
+      worker: {
+        ...full,
+        ...image,
+        picture,
+        address: hidePath ? URL.parse(frame.address)?.host || "(app)" : frame.address,
+      },
+    };
   };
   return async (
     input:
       | Input
       | { readonly command: "start" | "stop"; readonly args: Args; readonly expect?: undefined },
+    context: Context = {},
   ) => {
     const time = new Date().toISOString();
     seq++;
+    const command = input.command;
+    const closer = command === "look-closer";
     const point = commandPoint(input);
-    if (point) pointer = point;
-    const acting = isAction(input.command);
+    if (point && !closer && !context.refused) pointer = point;
+    const acting = isAction(command) && !closer && !context.refused;
     const baseline = acting ? await driver.look(3_000).catch(() => undefined) : undefined;
-    const before = baseline ? await photo("before", baseline) : (previous?.look ?? null);
-    const at = pointer;
-    const target =
-      at && input.command !== "stop" ? await driver.targetAt(at).catch(() => null) : null;
+    const before = baseline ? await save("before", baseline) : previous;
+    const target = pointer && acting ? await driver.targetAt(pointer).catch(() => null) : null;
     let actionError: string | null = null;
     let observation: Observation = blankTruth;
-    let afterPhoto: Frame | undefined;
-    const action = input.command;
-    if (isAction(action)) {
+    let waitAnnouncementMs: number | undefined;
+    let afterFrame: Frame | undefined;
+    if (acting) {
       if (baseline) {
+        const announce = command === "wait" ? 0 : rules.announceWaits;
         const result = await observe(
           driver,
           baseline,
-          () => driver.act({ command: action, args: input.args }, point),
-          action === "wait",
+          () => driver.act({ command, args: input.args }, point, announce || 10_000),
+          command === "wait",
           clock,
           point,
           target,
-          action,
+          command,
+          announce,
         );
-        ({ frame: afterPhoto, observation, actionError } = result);
+        ({ frame: afterFrame, observation, actionError, waitAnnouncementMs } = result);
       } else {
         actionError = "Screen unavailable before action; no input dispatched";
       }
-    } else if (input.command !== "stop") {
-      afterPhoto = await driver.look(3_000).catch(() => undefined);
-      if (!afterPhoto) actionError = "Screen unavailable";
+    } else if (!context.refused && command !== "stop") {
+      afterFrame = await driver.look(3_000).catch(() => undefined);
+      if (!afterFrame) actionError = "Screen unavailable";
     }
-    const after = afterPhoto ? await photo("after", afterPhoto) : (previous?.look ?? null);
+    const after = afterFrame ? await save("after", afterFrame) : previous;
+    let workerAfter: Look | null = after?.worker ?? null;
+    if (!context.refused && closer && afterFrame && after && point) {
+      const cropped = await closerPicture(afterFrame.png, driver.view, point).catch(() => null);
+      if (cropped) {
+        const { png, ...image } = cropped;
+        const picture = NodePath.join(paths.dir, `${String(seq).padStart(5, "0")}-closer.png`);
+        await visible.write(picture, png);
+        workerAfter = { ...after.worker, ...image, picture };
+      } else actionError = "Could not crop the picture at those coordinates";
+    }
+    await visible.keep(workerAfter?.picture);
     const entry: Entry = {
       seq,
       time,
-      command: input.command,
+      command,
       args: input.args,
       expect: input.expect ?? null,
-      before,
-      after,
+      before: before?.worker ?? null,
+      after: workerAfter,
+      ...context,
+      ...(command === "start" ? { temperament: rules } : {}),
+      ...(waitAnnouncementMs === undefined ? {} : { waitAnnouncementMs }),
     };
-    const truthLook = (look: Look | null) =>
-      look && { ...look, picture: privatePicture(look.picture) };
-    const workerLook = (look: Look | null) =>
-      look && {
-        ...look,
-        address: hidePath ? URL.parse(look.address)?.host || "(app)" : look.address,
-      };
-    const worker = { ...entry, before: workerLook(before), after: workerLook(after) };
-    await record(paths, worker, {
-      before: truthLook(before),
-      after: truthLook(after),
+    await record(paths, entry, {
+      before: before?.truth ?? null,
+      after: after?.truth ?? null,
+      finishedAt: new Date().toISOString(),
       ...observation,
       pointer,
       target,
       actionError,
       ...(await driver.diagnostics()),
     });
-    if (afterPhoto && after) previous = { photo: afterPhoto, look: after };
-    return { after: worker.after, actionError: actionError !== null };
+    if (afterFrame) previous = after;
+    return { seq, after: workerAfter, actionError, waitAnnouncementMs };
   };
 }

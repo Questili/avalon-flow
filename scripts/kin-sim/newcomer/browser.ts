@@ -128,7 +128,13 @@ async function openBrowser(config: Start) {
 
 type OpenBrowser = Awaited<ReturnType<typeof openBrowser>>;
 
-async function act(page: Page, firstAddress: string, input: Input, point: Point | null) {
+async function act(
+  page: Page,
+  firstAddress: string,
+  input: Input,
+  point: Point | null,
+  timeout: number,
+) {
   const { command, args } = input;
   if (point) {
     const { x, y } = point;
@@ -159,21 +165,22 @@ async function act(page: Page, firstAddress: string, input: Input, point: Point 
           firstAddress,
           { command: args[0] === "Alt+ArrowLeft" ? "back" : "forward", args: [] },
           null,
+          timeout,
         );
         return;
       }
       return page.keyboard.press(String(args[0]));
     case "back":
-      await page.goBack({ waitUntil: "commit", timeout: 10_000 });
+      await page.goBack({ waitUntil: "commit", timeout });
       return;
     case "forward":
-      await page.goForward({ waitUntil: "commit", timeout: 10_000 });
+      await page.goForward({ waitUntil: "commit", timeout });
       return;
     case "reload":
-      await page.reload({ waitUntil: "commit", timeout: 10_000 });
+      await page.reload({ waitUntil: "commit", timeout });
       return;
     case "open-app":
-      await page.goto(firstAddress, { waitUntil: "commit", timeout: 10_000 });
+      await page.goto(firstAddress, { waitUntil: "commit", timeout });
       return;
     case "wait":
       await NodeTimersPromises.setTimeout(Number(args[0]));
@@ -307,7 +314,8 @@ export function pageSurface(
       address: page.url(),
       title: await page.title(),
     }),
-    act: (input: Input, point: Point | null) => act(page, firstAddress, input, point),
+    act: (input: Input, point: Point | null, timeout: number) =>
+      act(page, firstAddress, input, point, timeout),
     targetAt: (point: Point) => targetAt({ page, cdp }, point),
     diagnostics,
     view,

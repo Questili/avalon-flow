@@ -2,7 +2,13 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { ensureOutsideProtected } from "../capture/manifest.ts";
+import type { Temperament } from "./temperament.ts";
 import type { Args, Command, Look, Point } from "./protocol.ts";
+
+export type WaitChoice = {
+  readonly afterSeq: number;
+  readonly choice: "wait" | "repeat" | "something else";
+};
 
 export interface Entry {
   readonly seq: number;
@@ -12,6 +18,11 @@ export interface Entry {
   readonly expect: string | null;
   readonly before: Look | null;
   readonly after: Look | null;
+  readonly temperament?: Temperament;
+  readonly interruption?: string;
+  readonly waitChoice?: WaitChoice;
+  readonly waitAnnouncementMs?: number;
+  readonly refused?: boolean;
 }
 
 export interface Rect extends Point {
@@ -33,6 +44,7 @@ export interface Target {
 }
 
 export interface Truth extends Entry {
+  readonly finishedAt?: string;
   readonly pointer: Point | null;
   readonly target: Target | null;
   readonly changed: boolean | null;

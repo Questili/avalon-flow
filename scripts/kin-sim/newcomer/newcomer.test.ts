@@ -30,10 +30,13 @@ afterEach(async () => {
 });
 
 describe("worker input", () => {
-  it.each(actions)("requires --expect before %s", (command) => {
-    expect(() => validate({ command, args: [] })).toThrow(/requires --expect/);
-    expect(() => validate({ command, args: [], expect: "   " })).toThrow(/requires --expect/);
-  });
+  it.each(actions.filter((action) => action !== "look-closer"))(
+    "requires --expect before %s",
+    (command) => {
+      expect(() => validate({ command, args: [] })).toThrow(/requires --expect/);
+      expect(() => validate({ command, args: [], expect: "   " })).toThrow(/requires --expect/);
+    },
+  );
   it("accepts passive commands without expectation and caps explicit waits", () => {
     expect(validate({ command: "look", args: [] }).command).toBe("look");
     expect(validate({ command: "wait", args: [15_000], expect: "Wait and see" }).args).toEqual([
@@ -91,7 +94,7 @@ it("journals a click, with the same sequence and extra evidence only in truth", 
   await capture(input);
   const [journal] = await readLines<Entry>(paths.journal);
   const [truth] = await readLines<Truth>(paths.truth);
-  expect(act).toHaveBeenCalledWith({ command: "click", args: [1, 0] }, { x: 1, y: 0 });
+  expect(act).toHaveBeenCalledWith({ command: "click", args: [1, 0] }, { x: 1, y: 0 }, 10_000);
   expect(journal).toEqual({
     seq: 1,
     time: expect.any(String),

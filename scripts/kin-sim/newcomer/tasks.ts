@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { readLines, writeLine, type SessionPaths, type Truth } from "./journal.ts";
 import { isAction } from "./protocol.ts";
+import { interruptions } from "./interruption.ts";
 
 export const results = ["done", "gave-up", "wrong"] as const;
 export type Result = (typeof results)[number];
@@ -23,7 +24,8 @@ type Premise = {
   readonly check: string;
   readonly ok: boolean;
 };
-type EventInput = TaskBegin | TaskEnd | Hint | Premise;
+type Interruption = { readonly kind: "interrupt"; readonly text: string };
+type EventInput = TaskBegin | TaskEnd | Hint | Premise | Interruption;
 export type TaskEvent = EventInput & { readonly time: string };
 
 export function taskRanges(events: readonly TaskEvent[]) {
@@ -33,7 +35,7 @@ export function taskRanges(events: readonly TaskEvent[]) {
     hints: Array<Hint & { readonly time: string }>;
   }> = [];
   for (const event of events) {
-    if (event.kind === "premise") continue;
+    if (event.kind === "premise" || event.kind === "interrupt") continue;
     const current = tasks.at(-1);
     if (event.kind === "begin") {
       if (current && !current.end) throw new Error(`Finish task ${current.begin.id} first`);
@@ -60,7 +62,7 @@ export function taskRanges(events: readonly TaskEvent[]) {
 
 export type TaskRange = ReturnType<typeof taskRanges>[number];
 
-async function taskEvents(paths: SessionPaths) {
+export async function taskEvents(paths: SessionPaths) {
   return readLines<TaskEvent>(paths.timeline).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
     return [];
@@ -71,14 +73,15 @@ export const validId = (id: string) => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(i
 
 export async function markTask(paths: SessionPaths, input: EventInput) {
   await NodeFSP.access(paths.journal);
-  if (input.kind !== "hint" && !validId(input.id))
+  if ("id" in input && !validId(input.id))
     throw new Error("Use 1 to 64 letters, digits, underscores or dashes for the task ID");
   if (
     (input.kind === "begin" && !input.goal.trim()) ||
     (input.kind === "hint" && !input.text.trim()) ||
-    (input.kind === "premise" && !input.check.trim())
+    (input.kind === "premise" && !input.check.trim()) ||
+    (input.kind === "interrupt" && (!input.text.trim() || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(input.text)))
   )
-    throw new Error("Write a non-empty goal or hint");
+    throw new Error("Write non-empty text on one line");
   const event: TaskEvent = { ...input, time: new Date().toISOString() };
   const events = await taskEvents(paths);
   taskRanges([...events, event]);
@@ -94,7 +97,7 @@ export const rowsFor = (rows: readonly Truth[], range: TaskRange) =>
 
 export function summarize(rows: readonly Truth[], range: TaskRange, now: string) {
   const taskRows = rowsFor(rows, range);
-  const actions = taskRows.filter((row) => isAction(row.command));
+  const actions = taskRows.filter((row) => !row.refused && isAction(row.command));
   const seenAddresses = new Set<string>();
   let reversals = 0;
   let hintedBacks = 0;
@@ -125,6 +128,7 @@ export function summarize(rows: readonly Truth[], range: TaskRange, now: string)
     deadActions: actions.filter((row) => row.changed === false).length,
     reversals,
     hintedBacks,
+    interruptions: interruptions(taskRows),
     swallowedClicks: actions.filter((row) => row.swallowedClick).length,
     restarts: actions.filter((row) => row.command === "reload" || row.command === "open-app")
       .length,

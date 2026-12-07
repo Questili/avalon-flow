@@ -5,7 +5,7 @@ export type Frame = { readonly png: Buffer; readonly address: string; readonly t
 
 export interface Surface {
   readonly look: (timeout: number) => Promise<Frame>;
-  readonly act: (input: Input, point: Point | null) => Promise<void>;
+  readonly act: (input: Input, point: Point | null, timeout: number) => Promise<void>;
   readonly targetAt: (point: Point) => Promise<Target | null>;
   readonly diagnostics: () => Promise<Pick<Truth, "consoleErrors" | "failedRequests" | "ruleHits">>;
   readonly view: { readonly width: number; readonly height: number };

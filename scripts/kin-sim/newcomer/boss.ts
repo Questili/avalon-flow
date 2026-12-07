@@ -81,7 +81,7 @@ const sheet = Command.make("sheet", { session, task: Flag.String("task") }, ({ s
 
 const premise = Command.make(
   "premise",
-  { session, id, check: Flag.String("check"), ok: Flag.Boolean("ok"), bad: Flag.Boolean("bad") },
+  { session, id, check: Flag.String("check"), ok: Flag.Boolean("ok").pipe(Flag.withDefault(false)), bad: Flag.Boolean("bad").pipe(Flag.withDefault(false)) },
   ({ session, id, check, ok, bad }) =>
     attempt(async () => {
       if (ok === bad) throw new Error("Choose exactly one of --ok and --bad");
@@ -98,9 +98,18 @@ const audit = Command.make(
     ),
 );
 
+const interrupt = Command.make(
+  "interrupt",
+  { session, text: Flag.String("text") },
+  ({ session, text }) =>
+    attempt(async () => {
+      await markTask(await sessionPaths(session), { kind: "interrupt", text });
+    }),
+);
+
 export const boss = Command.make("boss").pipe(
   Command.withDescription("Mark tasks and read private first-time worker evidence."),
-  Command.withSubcommands([begin, end, hint, premise, audit, summary, sheet]),
+  Command.withSubcommands([begin, end, hint, premise, interrupt, audit, summary, sheet]),
 );
 
 if (import.meta.main)

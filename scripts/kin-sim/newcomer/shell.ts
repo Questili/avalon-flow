@@ -1,7 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off -- readline owns the restricted terminal prompt.
 import * as NodeReadlinePromises from "node:readline/promises";
 import type { SessionPaths } from "./journal.ts";
-import { isAction, pointerActions, validate, type Args, type Input } from "./protocol.ts";
+import {
+  requiresExpectation,
+  pointerActions,
+  validate,
+  type Args,
+  type Input,
+} from "./protocol.ts";
 import { ask, type Reply } from "./session.ts";
 
 export function words(line: string, externalShell = false) {
@@ -44,7 +50,7 @@ export function workerInput(tokens: readonly string[]) {
   const [command, ...values] = tokens;
   const expectAt = values.indexOf("--expect");
   let expect: string | undefined;
-  if (expectAt >= 0 && typeof command === "string" && isAction(command)) {
+  if (expectAt >= 0 && typeof command === "string" && requiresExpectation(command)) {
     if (expectAt === values.length - 1) throw new Error("Write what you expect to happen");
     [expect] = values.splice(expectAt, 2).slice(1);
   }

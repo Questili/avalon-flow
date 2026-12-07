@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- owns one Playwright process and a private Unix socket.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- owns one Playwright process and a private Unix socket.
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
@@ -6,6 +6,8 @@ import * as NodePath from "node:path";
 import { webSurface } from "./browser.ts";
 import type { SessionPaths } from "./journal.ts";
 import { isAction, validate, type Input, type Start } from "./protocol.ts";
+import { jobPolicy } from "./job-policy.ts";
+import { taskEvents } from "./tasks.ts";
 import { editNotes } from "./notes.ts";
 import { recorder } from "./record.ts";
 import type { Reply } from "./session.ts";
@@ -18,7 +20,8 @@ export interface BootRequest {
 
 async function serve({ config, paths, socket }: BootRequest) {
   const surface = await { web: webSurface }[config.surface].open(config);
-  const capture = recorder(paths, surface, undefined, config.hidePath);
+  const capture = recorder(paths, surface, undefined, config.hidePath, config.temperament);
+  const policy = jobPolicy(config.temperament, () => new Date().getTime());
   let tail: Promise<unknown> = Promise.resolve();
   let stopping = false;
   const server = NodeHttp.createServer(async (req, res) => {
@@ -37,19 +40,44 @@ async function serve({ config, paths, socket }: BootRequest) {
         validate(input);
         if (stopping) throw new Error("First-time worker is stopping");
         const result = tail.then(async () => {
-          const messages = input.command === "note" ? await editNotes(paths.dir, input.args) : [];
-          const captured = await capture(input).catch(() => {
+          const context = policy.next(await taskEvents(paths), input);
+          const messages: string[] = [];
+          if (context.interruption)
+            messages.push(
+              `INTERRUPTION: ${context.interruption.replace(/[.!?]+$/, "")}. Deal with it now, then return to your job.`,
+            );
+          let noteError: string | undefined;
+          if (!context.refused && input.command === "note")
+            await editNotes(paths.dir, input.args).then(
+              (lines) => messages.push(...lines),
+              (error: unknown) => {
+                noteError = error instanceof Error ? error.message : "Note command failed";
+              },
+            );
+          const captured = await capture(input, context).catch(() => {
             throw new Error("Could not capture or journal the command");
           });
-          return { ...captured, messages };
+          if (captured.waitAnnouncementMs !== undefined) {
+            policy.announce(captured.seq, input);
+            messages.push(`Nothing has changed for ${captured.waitAnnouncementMs / 1000} seconds.`);
+          }
+          messages.push(policy.remaining());
+          const look =
+            !context.refused &&
+            captured.after &&
+            (isAction(input.command) || input.command === "look")
+              ? { look: captured.after }
+              : {};
+          const message = context.refused
+            ? "Job limit reached. Only give-up and done are accepted."
+            : (noteError ??
+              (captured.actionError ? "The app could not complete this command" : undefined));
+          return message
+            ? ({ ok: false, message, ...look, messages } as const)
+            : ({ ok: true, ...look, messages } as const);
         });
         tail = result.catch(() => undefined);
-        const { after, actionError, messages } = await result;
-        const look =
-          after && (isAction(input.command) || input.command === "look") ? { look: after } : {};
-        reply = actionError
-          ? { ok: false, message: "The browser could not complete this command", ...look, messages }
-          : { ok: true, ...look, messages };
+        reply = await result;
       }
     } catch (error) {
       reply = { ok: false, message: error instanceof Error ? error.message : "Command failed" };
