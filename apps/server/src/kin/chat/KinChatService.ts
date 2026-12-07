@@ -168,7 +168,7 @@ import type { WriteAudience } from "./KinChatRepository.ts";
 import { KinAttachmentStore } from "./KinAttachmentStore.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
-import { roomReadable } from "./memberAccess.ts";
+import { actorCanSeeChat, roomReadable } from "./memberAccess.ts";
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -1045,8 +1045,9 @@ const make = Effect.gen(function* () {
     );
     if (member === undefined) return yield* notFound;
     if (
-      identity._tag === "person" &&
-      !(yield* roomReadable(identity, chat).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+      !(yield* actorCanSeeChat(identity, chat).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ))
     )
       return yield* notFound;
     return member;
