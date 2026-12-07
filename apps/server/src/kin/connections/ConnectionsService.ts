@@ -1736,6 +1736,7 @@ const make = Effect.gen(function* () {
                 readonly pinDigest: string;
                 readonly marksJson: string | null;
                 readonly ownerMarksJson: string;
+                readonly chosenBy: string | null;
               }
             | undefined;
           if (isReadd && row.personId == null) {
@@ -1766,7 +1767,11 @@ const make = Effect.gen(function* () {
                 ? Option.none()
                 : activeOwnerMarks(prevOwnerRow.ownerMarksJson, digest);
             if (prevOwnerRow !== undefined && Option.isSome(choice)) {
-              carried = { ...prevOwnerRow, mode: choice.value.mode };
+              carried = {
+                ...prevOwnerRow,
+                mode: choice.value.mode,
+                chosenBy: choice.value.setBy ?? null,
+              };
             }
           }
           const marks = marksByName.get(tool.name)!;
@@ -1801,6 +1806,7 @@ const make = Effect.gen(function* () {
                     tool: tool.name,
                     fromConnectionId: carried.connectionId,
                     mode: carried.mode,
+                    chosenBy: carried.chosenBy,
                     digest,
                   },
                   execute: () => Effect.void,

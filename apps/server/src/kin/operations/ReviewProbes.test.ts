@@ -1702,6 +1702,7 @@ describe("Review probes: spaces backbone step 1", () => {
               sync: view("sync_ledger"),
               ran: fakeMcp.calls.map((c) => c.tool),
               carried: carries.map((row) => JSON.parse(row.argsJson).tool).toSorted(),
+              chosenBy: [...new Set(carries.map((row) => JSON.parse(row.argsJson).chosenBy))],
             },
             {
               list: { mode: "ask", hold: null },
@@ -1710,6 +1711,7 @@ describe("Review probes: spaces backbone step 1", () => {
               sync: { mode: "ask", hold: "not_judged" },
               ran: ["export_csv"],
               carried: ["export_csv", "list_orders", "purge_cache"],
+              chosenBy: [identity.owner.personId],
             },
           );
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
