@@ -31,7 +31,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { useAppActive } from "../../lib/appState";
 import { KIN_ONLY } from "../../lib/kinOnly";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -374,6 +374,7 @@ function KinChatsBar(props: {
         {
           title: "New",
           icon: "plus",
+          primary: true,
           items: [
             {
               id: "person",
@@ -456,7 +457,7 @@ export function KinChatsView(props: {
     );
   if (state._tag !== "ready" || view === null || view.rows.length === 0) {
     return (
-      <ScreenScrollView
+      <KinScrollView
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{
@@ -496,7 +497,7 @@ export function KinChatsView(props: {
             </>
           )}
         </KinScreenState>
-      </ScreenScrollView>
+      </KinScrollView>
     );
   }
   return (
@@ -540,6 +541,7 @@ function KinChatsFoldedList(props: {
   readonly onOpenWaiting: () => void;
   readonly onOpenChat: (chatId: KinChatRowView["chatId"]) => void;
 }) {
+  const bottomInset = useKinBottomInset();
   const { state, onOpenChat, banner } = props;
   const focused = useIsFocused();
   const active = useAppActive();
@@ -606,7 +608,7 @@ function KinChatsFoldedList(props: {
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{
         paddingTop: 4,
-        paddingBottom: kinTabFoot(props.bottomClearance),
+        paddingBottom: kinTabFoot(props.bottomClearance) + bottomInset,
       }}
       data={items}
       keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}

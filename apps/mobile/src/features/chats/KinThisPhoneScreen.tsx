@@ -17,7 +17,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import { environmentSession } from "../../state/session";
 import { SettingsRow } from "../settings/components/SettingsRow";
@@ -189,7 +189,7 @@ export function KinThisPhoneScreen() {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={KIN_THIS_PHONE_COPY.title} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -247,7 +247,7 @@ export function KinThisPhoneScreen() {
               onPress={() => askSignOut(environment)}
             />
           ))}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

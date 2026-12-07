@@ -102,6 +102,9 @@ vi.mock("../../components/ui/ScreenContent", () => ({
 vi.mock("../../components/ui/ScreenScrollView", () => ({
   ScreenScrollView: ({ children }: Props) => <div>{children}</div>,
 }));
+vi.mock("./components/KinScrollView", () => ({
+  KinScrollView: ({ children }: Props) => <div>{children}</div>,
+}));
 vi.mock("../../components/ui/SegmentedControl", () => ({
   SegmentedControl: ({ options }: Props) => (
     <div data-switch="">

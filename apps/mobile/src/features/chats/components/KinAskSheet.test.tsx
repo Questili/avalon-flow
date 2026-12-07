@@ -11,6 +11,7 @@ const { phone } = vi.hoisted(() => ({
   phone: { grows: false, result: null as unknown, rereads: 0 },
 }));
 
+vi.mock("../../../components/ui/useBarInset", () => ({ useUnadjustedBottomInset: () => 0 }));
 vi.mock("react-native", () => ({
   View: ({ children }: Props) => <div>{children}</div>,
   ScrollView: ({ children, nestedScrollEnabled, style }: Props) => (
