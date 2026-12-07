@@ -59,16 +59,6 @@ interface Checkpoint {
  * opaque cursor, and only send rows read again under the viewer's current grants. */
 export function makeInboxResume() {
   const recent = new Map<string, Checkpoint>();
-  const remember = (state: Checkpoint) => {
-    if (HashMap.size(state.chats) + HashMap.size(state.waiting) > MAX_ROWS) return null;
-    const cursor = SecureRandom.uuidV4Unsafe();
-    recent.set(cursor, state);
-    if (recent.size > MAX_CHECKPOINTS) {
-      const oldest = recent.keys().next();
-      if (!oldest.done) recent.delete(oldest.value);
-    }
-    return cursor;
-  };
 
   return (
     resumeFrom: string | null,
@@ -112,6 +102,23 @@ export function makeInboxResume() {
       waiting: HashMap.fromIterable(
         full.waiting.map((item) => [item.waitingId, digest(item)] as const),
       ),
+    };
+    let previous: string | null = null;
+    const remember = (checkpoint: Checkpoint | null) => {
+      if (previous !== null) recent.delete(previous);
+      if (
+        checkpoint === null ||
+        HashMap.size(checkpoint.chats) + HashMap.size(checkpoint.waiting) > MAX_ROWS
+      )
+        return (previous = null);
+      const cursor = SecureRandom.uuidV4Unsafe();
+      recent.set(cursor, checkpoint);
+      if (recent.size > MAX_CHECKPOINTS) {
+        const oldest = recent.keys().next();
+        if (!oldest.done) recent.delete(oldest.value);
+      }
+      previous = cursor;
+      return cursor;
     };
     const cursor = remember(state);
     const initial = (): KinChatListEvent => {
@@ -181,7 +188,7 @@ export function makeInboxResume() {
             state = { ...state, chats: HashMap.set(state.chats, key, chatVersion(chat)) };
           }
         }
-        return { ...event, cursor: state.scope === "" ? null : remember(state) };
+        return { ...event, cursor: remember(state.scope === "" ? null : state) };
       },
     };
   };

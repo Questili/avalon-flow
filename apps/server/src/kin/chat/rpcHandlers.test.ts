@@ -69,6 +69,7 @@ import { KinChatService } from "./KinChatService.ts";
 import * as Repository from "./KinChatRepository.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import { decodeKinAfterAccess, makeKinHandlers, servedGroup } from "../rpcHandlers.ts";
+import { makeInboxResume } from "./inboxResume.ts";
 
 const decodeTaskState = Schema.decodeEffect(KinTaskCardState);
 
@@ -1074,6 +1075,35 @@ it.effect("resets large backlogs and bounds a resume to the current snapshot", (
       ),
     );
     assert.strictEqual(widgetReconnect._tag, "backlog");
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+);
+
+it.effect("resumes an idle inbox after hundreds of unrelated live events", () =>
+  Effect.gen(function* () {
+    const resume = makeInboxResume();
+    const { direct, person, repo } = yield* seed;
+    const member = Option.getOrThrow(yield* repo.activeMember({ ...direct, principal: person }));
+    const row = { ...direct, members: [member], lastMessage: null, unread: 0 };
+    const full = { _tag: "snapshot", chats: [row], waiting: [], cursor: null } as const;
+    const open = (cursor: string | null, viewer: string) =>
+      resume(cursor, [["fixture-org", viewer, false, ""]], new Map(), true, true, true, full, full);
+
+    const idle = open(null, "idle").initial;
+    assert.isString(idle.cursor);
+    const busy = open(null, "busy");
+    assert.isAbove(Buffer.byteLength(JSON.stringify(idle)), 200);
+    for (let index = 0; index < 300; index++) {
+      busy.live({
+        _tag: "chat",
+        chat: { ...row, lastSeq: index },
+        cursor: null,
+      });
+    }
+    const result = open(idle.cursor!, "idle").initial;
+    assert.equal(result._tag, "resumed");
+    assert.deepStrictEqual(result.chats, []);
+    assert.isBelow(Buffer.byteLength(JSON.stringify(result)), 200);
+    assert.equal(open(busy.initial.cursor!, "busy").initial._tag, "snapshot");
   }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
 );
 
