@@ -53,10 +53,12 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 
 import { reconnect } from "../followDomainEvents.ts";
+import type { OrchestratorV2Error } from "../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -109,7 +111,7 @@ import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
 import { holdLine, personQuiet } from "../triggers/quietHold.ts";
 import { shortHash } from "../shortHash.ts";
 import { accessSql } from "../people/KinAccess.ts";
-import { activityAt, waitWhileActive } from "../lead/runSilence.ts";
+import { activityAt, waitAsking } from "../lead/runSilence.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
 import { turnRecords } from "../lead/wakeupRuns.ts";
@@ -477,6 +479,10 @@ type Wake = {
   stamped: Set<"first_token_at" | "posted_at">;
 };
 
+type WaitForFollowUp = (
+  runId: RunId,
+) => Effect.Effect<void, ThreadManagement.ThreadManagementError | OrchestratorV2Error | SqlError>;
+
 export class KinReplyBridge extends Context.Service<
   KinReplyBridge,
   {
@@ -517,6 +523,7 @@ export class KinReplyBridge extends Context.Service<
       readonly rootRunId: RunId;
       readonly rescue: boolean;
       readonly stopped?: boolean;
+      readonly waitForFollowUp?: WaitForFollowUp;
     }) => Effect.Effect<void>;
     readonly recordRelayAttempt: (attempt: RelayAttempt) => Effect.Effect<void>;
     readonly send: (
@@ -2006,6 +2013,7 @@ const make = Effect.gen(function* () {
     wake: Wake,
     projectId: ProjectId,
     prompt: string,
+    waitForFollowUp: WaitForFollowUp | undefined,
     kind: "rescue" | "nudge" = "rescue",
   ) {
     const messageId = MessageId.make(
@@ -2024,21 +2032,16 @@ const make = Effect.gen(function* () {
     });
     const run = sent.run;
     yield* wake.lock.withPermits(1)(show(wake, "thinking", PHASE_LABELS.thinking));
-    // It runs while it works, as the wake-up's run did; only silence ends it.
     wake.workedAt = Math.max(wake.workedAt, yield* Clock.currentTimeMillis);
-    const result = yield* waitWhileActive(
-      threads,
-      { projectId, threadId: wake.threadId, runId: run.id },
-      () => wake.workedAt,
-      Effect.void,
-    );
-    if (result.timedOut)
-      yield* threads.interruptThread({
-        projectId,
-        threadId: wake.threadId,
-        runId: run.id,
-        commandId: CommandId.make(`kin-${kind}-timeout:${wake.wakeupId}`),
-      });
+    if (waitForFollowUp !== undefined) yield* waitForFollowUp(run.id);
+    else
+      yield* waitAsking(
+        threads,
+        { projectId, threadId: wake.threadId, runId: run.id },
+        () => wake.workedAt,
+        () => Effect.void,
+        () => Effect.void,
+      );
   });
 
   /**
@@ -2196,6 +2199,7 @@ const make = Effect.gen(function* () {
       readonly rootRunId: RunId;
       readonly rescue: boolean;
       readonly stopped?: boolean;
+      readonly waitForFollowUp?: WaitForFollowUp;
     }) {
       const wake = byWakeup.get(input.wakeupId);
       if (wake === undefined || wake.orgId !== input.orgId || wake.done) return;
@@ -2313,7 +2317,7 @@ const make = Effect.gen(function* () {
           decodeStoredEvent(row.json).pipe(Effect.option),
         );
         const prompt = replyNudgePrompt(started.flatMap((event) => Option.toArray(event)));
-        yield* rescue(wake, input.projectId, prompt, "nudge");
+        yield* rescue(wake, input.projectId, prompt, input.waitForFollowUp, "nudge");
         yield* finish(true);
         yield* settled(stopped);
         return endingFor(followUp);
@@ -2342,6 +2346,7 @@ const make = Effect.gen(function* () {
               : wake.updates.length > 0
                 ? UPDATES_RESCUE_PROMPT
                 : RESCUE_PROMPT,
+          input.waitForFollowUp,
         );
         const after = yield* finish(true);
         if (

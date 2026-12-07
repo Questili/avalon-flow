@@ -34,7 +34,6 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -171,13 +170,7 @@ import { KinTeam } from "../team/KinTeam.ts";
 import { KinHandoff } from "./Handoff.ts";
 import * as WorkFor from "./workFor.ts";
 import { noticeRecords, runsFrom, turnRecords } from "./wakeupRuns.ts";
-import {
-  STEER_WINDOW_MS,
-  MAX_STEERS_PER_WAKEUP,
-  RUN_SILENCE_MS,
-  activityAt,
-  waitWhileActive,
-} from "./runSilence.ts";
+import { RUN_SILENCE_MS, activityAt, waitAsking } from "./runSilence.ts";
 import { KinAgentSessions } from "../mcp/KinAgentSessions.ts";
 import {
   captureChatCursor,
@@ -214,7 +207,7 @@ import {
   ulid,
   type PromptFingerprint,
 } from "./sessionCarry.ts";
-import { closeQuietRunCards } from "./quietRunCard.ts";
+import { closeQuietRunCards, postQuietRunCard } from "./quietRunCard.ts";
 import { inheritSession, markFileRead, outsideRead } from "./OutsideContent.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 
@@ -343,10 +336,9 @@ const make = Effect.gen(function* () {
   }) => (Option.isSome(bridge) ? bridge.value.end(row) : Effect.void);
   const finishWakeup = Effect.fn("WakeupRunner.finishWakeup")(function* (
     row: typeof RunningRow.Type,
-    result: "completed" | "failed" | "interrupted" | "timed_out" | "skipped",
+    result: "completed" | "failed" | "interrupted" | "skipped",
     setup: SetupFailure | null = null,
     failure: unknown = null,
-    forced = false,
     retryInterruptedMessages = false,
   ) {
     const status = result === "skipped" ? "completed" : result;
@@ -356,7 +348,7 @@ const make = Effect.gen(function* () {
         ? Option.none()
         : yield* bridge.value.lane(row);
     const owed = status !== "completed" || Option.isNone(handoff) ? [] : yield* workOwed(row);
-    // Why it failed, from the error itself; a time-out has none and keeps the plain retries.
+    // Why it failed, from the error itself.
     const cause = status !== "failed" ? undefined : (setup ?? troubleCause(failure));
     const claimed = cause === undefined && Option.isNone(lane) ? [] : yield* claimedEvents(row);
     const now = yield* Clock.currentTimeMillis;
@@ -389,7 +381,6 @@ const make = Effect.gen(function* () {
       ...(cause === undefined ? {} : { why: cause }),
       ...(result === "skipped" ? { ending: "skipped" as const } : {}),
       ...(holdUntil === undefined ? {} : { holdUntil }),
-      ...(forced ? { final: true } : {}),
       ...(retryInterruptedMessages ? { retryInterruptedMessages } : {}),
     });
     // Its bills left unanswered are told as unread once the turn is over for good.
@@ -454,25 +445,23 @@ const make = Effect.gen(function* () {
     // Every message already replied to: one message, one answer, unless the reply's promise broke.
     const outcome = quiet
       ? undefined
-      : forced && (finished.stranded > 0 || finished.failedEventIds.length > 0)
-        ? "stopped"
-        : finished.stranded > 0
-          ? "partway"
-          : finished.replied > 0
-            ? "replied"
-            : (finished.heldEventIds?.length ?? 0) > 0
-              ? lane.value.owed
-                ? "held"
-                : undefined
-              : setup !== null
-                ? setup
-                : finished.failedEventIds.length > 0
-                  ? "gave_up"
-                  : finished.retried > 0 && lane.value.owed
-                    ? finished.retryInMs >= KinEventQueue.LAST_RETRY_MS
-                      ? "retrying_later"
-                      : "retrying"
-                    : undefined;
+      : finished.stranded > 0
+        ? "partway"
+        : finished.replied > 0
+          ? "replied"
+          : (finished.heldEventIds?.length ?? 0) > 0
+            ? lane.value.owed
+              ? "held"
+              : undefined
+            : setup !== null
+              ? setup
+              : finished.failedEventIds.length > 0
+                ? "gave_up"
+                : finished.retried > 0 && lane.value.owed
+                  ? finished.retryInMs >= KinEventQueue.LAST_RETRY_MS
+                    ? "retrying_later"
+                    : "retrying"
+                  : undefined;
     if (outcome !== undefined)
       yield* bridge.value.failed({
         orgId: row.orgId,
@@ -1375,9 +1364,10 @@ const make = Effect.gen(function* () {
         ),
       ),
   );
-  const clearQuietMark = (orgId: KinOrgId, wakeupId: KinWakeupId) =>
+  const clearQuietMark = (orgId: KinOrgId, wakeupId: KinWakeupId, before?: number) =>
     sql`UPDATE kin_wakeups SET quiet_since = NULL
-      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND quiet_since IS NOT NULL`.pipe(
+      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}
+        AND ${before === undefined ? sql`quiet_since IS NOT NULL` : sql`quiet_since < ${before}`}`.pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Kin couldn't clear its quiet run", { orgId, wakeupId, cause }),
       ),
@@ -1412,30 +1402,26 @@ const make = Effect.gen(function* () {
       // Recovery resumes the count from the thread, so steer ids stay stable. T3's table has no
       // org; the thread is this wake-up's own.
       const steerPrefix = KinIdentity.steerMessagePrefix(wakeupId);
-      const [wakeState] = yield* sql<{ steers: number; background: number | null }>`
-        SELECT json_extract(carry_json, '$.background') AS background,
-          (SELECT COUNT(*) FROM orchestration_v2_projection_messages WHERE thread_id = ${threadId}
-            AND substr(message_id, 1, ${steerPrefix.length}) = ${steerPrefix}) AS steers
-        FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
-      const landed = wakeState?.steers ?? 0;
-      const steered =
-        landed === 0
-          ? []
-          : (yield* threads.getThreadRecords(threadId, ["messages"], {
-              messageIds: Array.from({ length: landed }, (_, index) =>
-                MessageId.make(KinIdentity.steerMessageId(wakeupId, index + 1)),
-              ),
-            })).messages;
+      const [steerHistory] = yield* sql<{
+        count: number;
+        framed: number | null;
+        background: number | null;
+      }>`
+        SELECT COUNT(*) AS count,
+          MAX(instr(json_extract(payload_json, '$.text'), ${STEER_CLOSING}) > 0) AS framed,
+          (SELECT json_extract(carry_json, '$.background') FROM kin_wakeups
+            WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}) AS background
+        FROM orchestration_v2_projection_messages WHERE thread_id = ${threadId}
+          AND substr(message_id, 1, ${steerPrefix.length}) = ${steerPrefix}`;
       const steering = {
-        // A new message waits for the agent’s own model rather than joining this background turn.
-        open: wakeState?.background !== 1 && landed < MAX_STEERS_PER_WAKEUP,
-        steers: landed,
-        // The session holds a steer's framing once it read one; a taken run's first steer is the
-        // whole prompt, which has none.
-        framed: steered.some((message) => message.text.includes(STEER_CLOSING)),
+        // A background run uses a different model, not the one chosen for people's messages.
+        open: steerHistory?.background !== 1,
+        turnEnded: yield* Deferred.make<void>(),
+        turnChanged: yield* Deferred.make<void>(),
+        nextOrdinal: (steerHistory?.count ?? 0) + 1,
+        framed: steerHistory?.framed === 1,
         lock: yield* Semaphore.make(1),
       };
-      const steerUntil = row.startedAt + STEER_WINDOW_MS;
       const waitingSince = yield* Clock.currentTimeMillis;
       lastWork.set(threadId, waitingSince);
       const lastActivity = () => lastWork.get(threadId) ?? waitingSince;
@@ -1464,20 +1450,20 @@ const make = Effect.gen(function* () {
           ),
         );
       const steer = Effect.fn("WakeupRunner.steer")(function* () {
-        if (!steering.open || (yield* Clock.currentTimeMillis) >= steerUntil) return;
+        if (!steering.open || (yield* Deferred.isDone(steering.turnEnded))) return false;
         let events = yield* queue.steer({ orgId, agentId, wakeupId });
+        if (events.length === 0) return false;
         for (const group of (yield* admitEvents(orgId, agentId, events)).held) {
           const ids = new Set(group.events.map((event) => event.eventId));
           yield* deferEvents({ orgId, agentId, wakeupId, ...group });
           yield* onCards(Bills.paused(orgId, group.events, group.nextReset));
           events = events.filter((event) => !ids.has(event.eventId));
         }
-        if (events.length === 0) return;
+        if (events.length === 0) return true;
         // An owner-only turn takes no message that would let someone else read its reply, and a
         // turn a join or clear aborted after the claim takes none: those wait for the next
         // wake-up, and this one stops taking more.
         if (
-          (yield* Clock.currentTimeMillis) >= steerUntil ||
           (yield* isAborted(row)) ||
           (yield* audienceChanged({ orgId, agentId, wakeupId }).pipe(provideSql)) ||
           ((threadId.startsWith(OWNER_CHAT_THREAD_PREFIX) ||
@@ -1499,10 +1485,9 @@ const make = Effect.gen(function* () {
             notBefore: yield* Clock.currentTimeMillis,
             countAttempt: false,
           });
-          return;
+          return false;
         }
-        steering.steers++;
-        const n = steering.steers;
+        const n = steering.nextOrdinal++;
         const messageId = MessageId.make(KinIdentity.steerMessageId(wakeupId, n));
         const first = !steering.framed;
         steering.framed = true;
@@ -1553,70 +1538,119 @@ const make = Effect.gen(function* () {
             }),
           );
         });
-        // A steer that may have landed is never re-sent; one that did not goes back to the queue.
-        yield* deliver.pipe(
-          // Give a steer already in progress a short grace period, not an unbounded lock hold.
-          Effect.timeout(Math.max(0, steerUntil + 1_000 - (yield* Clock.currentTimeMillis))),
+        // Once the run ends, only a persisted steer can still be delivered by T3.
+        const delivered = yield* Effect.raceFirst(
+          deliver.pipe(Effect.as(true)),
+          Deferred.await(steering.turnEnded).pipe(Effect.as(false)),
+        ).pipe(
           Effect.catch((error) =>
-            Effect.gen(function* () {
-              const landed =
-                (yield* threads.getThreadRecords(threadId, ["messages"], {
-                  messageIds: [messageId],
-                })).messages.length > 0;
-              if (landed) return;
-              steering.steers--;
-              steering.framed = !first;
-              yield* Effect.logWarning("Kin steer failed; its messages wait", {
-                orgId,
-                wakeupId,
-                errorTag: error._tag,
-              });
-              yield* queue.release({
-                orgId,
-                wakeupId,
-                eventIds: events.map((event) => event.eventId),
-                notBefore: yield* Clock.currentTimeMillis,
-                countAttempt: false,
-              });
-            }),
+            Effect.logWarning("Kin steer failed; checking delivery", {
+              orgId,
+              wakeupId,
+              errorTag: error._tag,
+            }).pipe(Effect.as(false)),
           ),
         );
-        if (steering.steers >= MAX_STEERS_PER_WAKEUP) steering.open = false;
+        if (delivered) return true;
+        const persisted = yield* threads.getThreadRecords(threadId, ["messages"], {
+          messageIds: [messageId],
+        });
+        if (persisted.messages.length !== 0) return true;
+        // Later messages must not overtake one that was refused by this turn.
+        steering.open = false;
+        yield* queue.release({
+          orgId,
+          wakeupId,
+          eventIds: events.map((event) => event.eventId),
+          notBefore: yield* Clock.currentTimeMillis,
+          countAttempt: false,
+        });
+        return false;
       });
-      const steerer = yield* Effect.gen(function* () {
+      const steerWhileWaiting = Effect.gen(function* () {
         while (true) {
+          const turnChanged = Deferred.await(steering.turnChanged);
           const changed = yield* queue.changes(orgId);
-          yield* steering.lock.withPermits(1)(
+          const progressed = yield* steering.lock.withPermits(1)(
             steer().pipe(
               Effect.catchCause((cause) =>
-                Effect.logWarning("Kin steer failed", { orgId, wakeupId, cause }),
+                Effect.logWarning("Kin steer failed", { orgId, wakeupId, cause }).pipe(
+                  Effect.as(false),
+                ),
               ),
             ),
           );
-          yield* changed;
+          if (!progressed) yield* Effect.raceFirst(changed, turnChanged);
         }
-      }).pipe(Effect.forkChild);
-      let current = runId;
-      const result = yield* Effect.gen(function* () {
-        while (true) {
-          const result = yield* waitWhileActive(
-            threads,
-            { projectId, threadId, runId: current },
-            lastActivity,
-            keepFloor(true),
+      });
+      const startSteeringTurn = Effect.fn("WakeupRunner.startSteeringTurn")(function* () {
+        const changed = steering.turnChanged;
+        steering.turnEnded = yield* Deferred.make<void>();
+        steering.turnChanged = yield* Deferred.make<void>();
+        yield* Deferred.succeed(changed, undefined);
+      });
+      let asked = 0;
+      const markQuiet = (since: number) =>
+        sql`UPDATE kin_wakeups SET quiet_since = ${since}
+          WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND status = 'running'
+            AND quiet_since IS NOT ${since}`.pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin couldn't mark its quiet run", { orgId, wakeupId, cause }),
+          ),
+        );
+      const eachQuietWindow = Effect.fn("WakeupRunner.eachQuietWindow")(function* (
+        quietSince: number | null,
+        followUp: boolean,
+      ) {
+        if (quietSince === null) yield* clearQuietMark(orgId, wakeupId, lastActivity());
+        else yield* markQuiet(quietSince);
+        yield* keepFloor(!followUp);
+      });
+      const onQuiet = Effect.fn("WakeupRunner.onQuiet")(function* (
+        ask: 1 | 2,
+        since: number,
+        currentRunId: RunId,
+      ) {
+        asked = ask;
+        yield* markQuiet(since);
+        if (Option.isNone(bridge) || Option.isNone(chat)) return;
+        const lane = yield* bridge.value.lane(row);
+        if (
+          Option.isSome(lane) &&
+          lane.value.owed &&
+          lane.value.team !== true &&
+          lane.value.quiet !== true
+        )
+          yield* postQuietRunCard({ orgId, agentId, wakeupId, lane: lane.value, ask }, threads, {
+            threadId,
+            runId: currentRunId,
+          }).pipe(
+            Effect.provideService(KinChatService, chat.value),
+            provideSql,
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Kin couldn't post a quiet run card", { cause }),
+            ),
           );
-          if (result.timedOut) {
-            // A pending steer must settle before cleanup. The provider may work again meanwhile.
-            const stillSilent = yield* steering.lock.withPermits(1)(
-              Effect.gen(function* () {
-                if ((yield* Clock.currentTimeMillis) < quietUntil()) return false;
-                steering.open = false;
-                return true;
-              }),
-            );
-            if (stillSilent) return result;
-            continue;
-          }
+      });
+      const waitForTurn = (turn: RunId, followUp: boolean) =>
+        waitAsking(
+          threads,
+          { projectId, threadId, runId: turn },
+          lastActivity,
+          (since) => eachQuietWindow(since, followUp),
+          (ask, since) => onQuiet(ask, since, turn),
+          asked,
+        );
+      const waitForRuns = Effect.fn("WakeupRunner.waitForRuns")(function* (
+        initial: RunId,
+        followUp = false,
+      ) {
+        let current = initial;
+        yield* startSteeringTurn();
+        yield* steerWhileWaiting.pipe(Effect.forkScoped);
+        while (true) {
+          const result = yield* waitForTurn(current, followUp);
+          yield* Deferred.succeed(steering.turnEnded, undefined);
           // Under the steer lock, so no steer lands once the wake-up stops waiting.
           const next = yield* steering.lock.withPermits(1)(
             Effect.gen(function* () {
@@ -1646,41 +1680,46 @@ const make = Effect.gen(function* () {
                             ThreadManagementService.isActiveRun(run)),
                       )
                       .toSorted((a, b) => a.ordinal - b.ordinal)[0];
-              if (adopted === undefined) steering.open = false;
               return adopted?.id;
             }),
           );
           if (next === undefined) return result;
           current = next;
+          yield* startSteeringTurn();
         }
-      });
-      yield* Fiber.interrupt(steerer);
+      }, Effect.scoped);
+      const result = yield* waitForRuns(runId);
       // Its steers still queued would start with no wake-up to own them, or hold the lead's
       // queue for good; they go, and their messages return with the rest of its events.
       const final = yield* turnRecords(threads, threadId, runId, {
         turnItemTypes: ["error"],
         turnItemStatuses: ["failed"],
       });
-      for (const leftover of final.runs) {
-        if (leftover.status !== "queued" || !isSteerRun(wakeupId, leftover)) continue;
-        yield* threads
-          .dispatch({
-            type: "queued-run.cancel",
-            commandId: CommandId.make(`kin-steer-cancel:${wakeupId}:${leftover.id}`),
-            threadId,
-            runId: leftover.id,
-          })
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Kin could not cancel a queued steer", { orgId, wakeupId, cause }),
-            ),
-          );
-      }
-      const ended = result.timedOut
-        ? "timed_out"
-        : result.run?.status === "completed"
-          ? "completed"
-          : "failed";
+      const cancelQueuedSteers = Effect.fn("WakeupRunner.cancelQueuedSteers")(function* (
+        runs: ReadonlyArray<OrchestrationV2Run>,
+      ) {
+        for (const leftover of runs) {
+          if (leftover.status !== "queued" || !isSteerRun(wakeupId, leftover)) continue;
+          yield* threads
+            .dispatch({
+              type: "queued-run.cancel",
+              commandId: CommandId.make(`kin-steer-cancel:${wakeupId}:${leftover.id}`),
+              threadId,
+              runId: leftover.id,
+            })
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Kin could not cancel a queued steer", {
+                  orgId,
+                  wakeupId,
+                  cause,
+                }),
+              ),
+            );
+        }
+      });
+      yield* cancelQueuedSteers(final.runs);
+      const ended = result.run?.status === "completed" ? "completed" : "failed";
       const personStopped = yield* wasStopped(row);
       // The org stop switch hands back events not already ended by a person's Stop.
       const stopped = ended === "failed" && !personStopped && (yield* paused(row.orgId));
@@ -1702,47 +1741,9 @@ const make = Effect.gen(function* () {
       // Someone besides the owner joined while it worked: it says nothing more, and a fresh
       // wake-up answers its events (`KinEventQueue.finish`).
       let abandoned = yield* isAborted(row);
-      let forced = false;
       yield* Effect.gen(function* () {
-        if (result.timedOut) {
-          yield* threads.interruptThread({
-            projectId,
-            threadId,
-            runId: result.run?.id ?? current,
-            commandId: CommandId.make(`kin-timeout:${row.wakeupId}`),
-          });
-          const settled = yield* threads.waitForThread({
-            projectId,
-            threadId,
-            runId: current,
-            timeoutMs: 30_000,
-          });
-          // It ignored the interrupt: its tasks and its agent are ended for certain, as retiring does.
-          if (settled.timedOut) {
-            forced = true;
-            yield* threads
-              .stopDelegatedTasks({
-                threadId,
-                commandId: CommandId.make(`kin-timeout-stop:${row.wakeupId}`),
-                reason: "Its turn took too long and was stopped.",
-              })
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Kin could not stop a stuck turn's tasks", { threadId, cause }),
-                ),
-              );
-            yield* threads
-              .forceStopThread({ threadId, runId: current })
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Kin could not force-stop a stuck turn", { threadId, cause }),
-                ),
-              );
-          }
-        }
         // The reply lands before memory commits, while the wake-up still owns its lane. Its run
-        // just ended, so the floor's grant counts from now; a rescue turn that keeps working
-        // keeps it a window at a time, as the run did, and one gone silent lets it lapse.
+        // just ended, so a reply follow-up keeps the grant while it works, not while silent.
         if (Option.isSome(bridge) && !stopped && !abandoned) {
           const completing = bridge.value.complete({
             orgId: row.orgId,
@@ -1751,6 +1752,13 @@ const make = Effect.gen(function* () {
             rootRunId: runId,
             rescue: status === "completed",
             stopped: status === "interrupted",
+            waitForFollowUp: (runId) =>
+              waitForRuns(runId, true).pipe(
+                Effect.andThen(
+                  threads.getThreadRecords(threadId, ["runs"], { runStatuses: ["queued"] }),
+                ),
+                Effect.flatMap(({ runs }) => cancelQueuedSteers(runs)),
+              ),
           });
           if (status === "completed") {
             lastWork.set(threadId, yield* Clock.currentTimeMillis);
@@ -1811,7 +1819,6 @@ const make = Effect.gen(function* () {
             status,
             setup,
             failure,
-            forced,
             recoveringInterruptedRun &&
               (result.run?.status === "interrupted" || result.run?.status === "cancelled") &&
               !(yield* wasStopped(row)),
@@ -1819,15 +1826,7 @@ const make = Effect.gen(function* () {
           // Not only when stopped above: Stop can land during the bridge's follow-up run.
           yield* stop.settleStopped(row.orgId, row.wakeupId);
         }
-      }).pipe(
-        Effect.onExit((exit) =>
-          result.timedOut && Exit.isFailure(exit)
-            ? queue
-                .finish({ orgId: row.orgId, wakeupId: row.wakeupId, status: "timed_out" })
-                .pipe(Effect.ignore)
-            : Effect.void,
-        ),
-      );
+      });
       if (status === "completed" && !abandoned)
         yield* threads.settleThread({
           threadId: row.threadId,
