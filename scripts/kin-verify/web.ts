@@ -84,8 +84,8 @@ async function chromeFor(
       `--user-data-dir=${profile}`,
       // Chrome refuses to start as root with its sandbox on (a container or WSL runner).
       ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
-      // A second machine someone else is using: no windows on its screen.
-      ...(process.env.KIN_VERIFY_HEADLESS === "1" ? ["--headless=new"] : []),
+      // Headless unless asked: these machines are shared, and a window steals someone's screen.
+      ...(process.env.KIN_VERIFY_HEADLESS === "0" ? [] : ["--headless=new"]),
       "--no-first-run",
       "--no-default-browser-check",
       "--window-size=1280,900",
