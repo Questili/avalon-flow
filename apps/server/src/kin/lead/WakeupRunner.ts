@@ -120,7 +120,7 @@ import {
   isDevServer,
   leadModelProblem,
   driverOf,
-  findProviderModel,
+  providerModelProblem,
   leadProviderProblem,
   modelNotOffered,
 } from "./leadModels.ts";
@@ -2170,8 +2170,13 @@ const make = Effect.gen(function* () {
             const providers = Option.isSome(providerRegistry)
               ? yield* providerRegistry.value.getProviders
               : null;
+            const providerOf = (candidate: ModelSelection) =>
+              providers?.find(({ instanceId }) => instanceId === candidate.instanceId);
             const problemOf = (candidate: ModelSelection) =>
               leadModelProblem(hostSettings, providers, candidate, devServer);
+            const missingFromProvider = (candidate: ModelSelection) =>
+              providerModelProblem(hostSettings, providerOf(candidate), candidate.model) !==
+              undefined;
             let own = current.model;
             let background = false;
             const backgroundModel =
@@ -2179,23 +2184,12 @@ const make = Effect.gen(function* () {
                 ? DEFAULT_KIN_BACKGROUND_MODEL_SELECTION
                 : hostSettings.kinBackgroundModelSelection;
             if (backgroundModel !== null && backgroundWake(events.map((event) => event._tag))) {
-              const listed = providers?.find(
-                ({ instanceId }) => instanceId === backgroundModel.instanceId,
-              );
-              const slug =
-                findProviderModel(listed?.models ?? [], backgroundModel.model)?.slug ??
-                backgroundModel.model;
-              const refusedAt =
-                hostSettings.providerModelPreferences?.[backgroundModel.instanceId]?.refusedAt?.[
-                  slug
-                ];
+              const listed = providerOf(backgroundModel);
               const reason =
                 problemOf(backgroundModel) ??
-                (refusedAt !== undefined
-                  ? "The provider previously refused this model."
-                  : listed?.auth.status === "unauthenticated"
-                    ? `${listed.displayName ?? listed.instanceId} is signed out.`
-                    : undefined);
+                (listed?.auth.status === "unauthenticated"
+                  ? `${listed.displayName ?? listed.instanceId} is signed out.`
+                  : undefined);
               if (reason === undefined) {
                 own = backgroundModel;
                 background = true;
@@ -2213,6 +2207,12 @@ const make = Effect.gen(function* () {
             const wrongProvider = leadProviderProblem(hostSettings, modelSelection, devServer);
             if (wrongProvider !== undefined)
               return yield* new KinWakeupError({ orgId, agentId, cause: wrongProvider });
+            if (missingFromProvider(own) && Option.isSome(refusals))
+              yield* refusals.value.refused({ orgId, selection: own });
+            if (missingFromProvider(modelSelection)) {
+              yield* finishWakeup(row, "failed", "model");
+              return;
+            }
             // T3 starts the run that answers a finished task at once: own it before the slow
             // preparation below, so its first tool calls already find their turn.
             for (const event of events) {
