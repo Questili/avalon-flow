@@ -1281,7 +1281,6 @@ scopes:
       - apps/web/src/branding.ts
       - apps/web/src/routes/__root.tsx
       - apps/web/src/lib/bootError.ts
-      - apps/web/src/lib/kinLocalCrash.ts
       - apps/web/src/components/settings/AboutVersionTitle.tsx
       - apps/web/src/components/settings/ConnectionDiagnosisDetails.tsx
       - apps/web/src/components/settings/EnvironmentsMapDetails.tsx
@@ -1329,7 +1328,6 @@ scopes:
 
 # New files in branding/assets that upstream has no path for.
 addAssets:
-  - apps/web/src/lib/kinLocalCrash.ts
   - apps/mobile/src/features/observability/LastCrashDetailsAction.tsx
   - apps/mobile/src/features/observability/localCrashDetails.ts
   - apps/mobile/src/lib/kinMobileReleaseVersion.ts

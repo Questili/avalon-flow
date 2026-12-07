@@ -36,24 +36,6 @@ export const GUARDS: ReadonlyArray<Guard> = [
     replace: '["https://app.t3.codes", "https://app.avalonflow.app"].includes(url.origin)',
   },
   {
-    file: "apps/web/src/routes/__root.tsx",
-    reason:
-      "Avalon Flow retains one local crash without sending the stack or route off the device.",
-    pattern: 'import { isChunkLoadError } from "../lib/chunkReloadGuard";',
-    replace:
-      'import { isChunkLoadError } from "../lib/chunkReloadGuard";\nimport { rememberWebCrash } from "../lib/kinLocalCrash";',
-  },
-  {
-    file: "apps/web/src/routes/__root.tsx",
-    reason: "Keep recovery diagnostics locally; a failed chunk after deployment is not a crash.",
-    pattern: "if (kinShowsUpdatedPage(error)) return <KinUpdatedPage />;",
-    replace: `// oxlint-disable-next-line t3code/no-unreasoned-state-sync -- store a bounded crash record outside React
-      useEffect(() => {
-        if (!kinShowsUpdatedPage(error)) rememberWebCrash(error, APP_VERSION);
-      }, [error]);
-      if (kinShowsUpdatedPage(error)) return <KinUpdatedPage />;`,
-  },
-  {
     file: "apps/mobile/src/features/observability/observe.ts",
     reason: "Keep fatal JavaScript errors locally after the normal error handler is installed.",
     pattern: 'import Constants from "expo-constants";',
