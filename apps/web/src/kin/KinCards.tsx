@@ -2,6 +2,7 @@ import { kinSentences } from "@t3tools/client-runtime/kin/kinScreenState";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_BILLS,
@@ -260,6 +261,7 @@ export const KinCard = memo(function KinCard(props: {
   const ownerLevel = useKinOwnerLevelKnown(props.environmentId);
   const askViewer = useKinAskViewer(props.environmentId, props.viewerPersonId);
   const modelName = useKinModelName(props.environmentId);
+  const m = useMessages();
   const view = kinCardView(
     props.widget,
     props.environmentId,
@@ -268,6 +270,7 @@ export const KinCard = memo(function KinCard(props: {
     ownerLevel,
     modelName,
     props.viewerPersonId,
+    m,
   );
   switch (view.kind) {
     case "task":
