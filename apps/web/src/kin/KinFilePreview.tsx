@@ -5,9 +5,8 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { AtomRegistry } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { createContext, use, useSyncExternalStore } from "react";
+import { createContext, lazy, Suspense, use, useSyncExternalStore } from "react";
 
-import { AttachmentFilePreview } from "../components/files/AttachmentFilePreview";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -20,6 +19,12 @@ import {
 import { Spinner } from "../components/ui/spinner";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
+
+const AttachmentFilePreview = lazy(() =>
+  import("../components/files/AttachmentFilePreview").then((module) => ({
+    default: module.AttachmentFilePreview,
+  })),
+);
 
 /** A file the host keeps as an attachment: a chat upload, or the PDF a doc was made into. */
 export interface KinPreviewFile {
@@ -180,14 +185,16 @@ export function KinFilePreviewHost() {
           showCloseButton={false}
         >
           <DialogTitle className="sr-only">{now.file.name}</DialogTitle>
-          <AttachmentFilePreview
-            key={now.file.attachmentId}
-            name={now.file.name}
-            mimeType={now.file.mimeType}
-            sizeBytes={now.file.sizeBytes}
-            asset={{ environmentId: now.file.environmentId, attachmentId: now.file.attachmentId }}
-            onClose={close}
-          />
+          <Suspense fallback={<Spinner className="m-auto size-4" />}>
+            <AttachmentFilePreview
+              key={now.file.attachmentId}
+              name={now.file.name}
+              mimeType={now.file.mimeType}
+              sizeBytes={now.file.sizeBytes}
+              asset={{ environmentId: now.file.environmentId, attachmentId: now.file.attachmentId }}
+              onClose={close}
+            />
+          </Suspense>
         </DialogPopup>
       ) : (
         <DialogPopup className="max-w-sm" showCloseButton={false}>
