@@ -4384,6 +4384,14 @@ const make = Effect.gen(function* () {
           ))
         )
           return true;
+        const chatRow = yield* repo.getChat(owner.value);
+        if (
+          Option.isSome(chatRow) &&
+          !(yield* actorCanSeeChat(identity, chatRow.value).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ))
+        )
+          return false;
         const members = yield* repo.listMembers(owner.value);
         const member = members.find(
           (member) =>
