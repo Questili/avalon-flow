@@ -14,8 +14,10 @@ import {
   kinMailRuleCreateSend,
   kinMailRuleDraftCheck,
   kinMailRuleEmptyDraft,
+  kinMailRuleNewOffered,
   type KinMailRuleDraft,
 } from "./kinMailRuleDraft.ts";
+import { KIN_MAIL_RULES } from "./kinMailRules.ts";
 
 const orgId = "org_1" as KinOrgId;
 const filled = (overrides: Partial<KinMailRuleDraft> = {}): KinMailRuleDraft => ({
@@ -159,5 +161,20 @@ describe("kinMailRuleCreateSend: the lead's chat, then the rule with the form's 
     });
     expect(offline.ok).toBe(false);
     expect(called).toBe(false);
+  });
+});
+
+describe("kinMailRuleNewOffered: where New rule shows", () => {
+  it("shows on a mailbox's page, and on every mailbox's list only with a mailbox that is on", () => {
+    expect(kinMailRuleNewOffered({ connectionId: "conn_mail" })).toBe(true);
+    expect(
+      kinMailRuleNewOffered({ mailboxes: [{ connectionId: "conn_a", name: "a@ours.example" }] }),
+    ).toBe(true);
+    expect(kinMailRuleNewOffered({ mailboxes: [] })).toBe(false);
+    expect(kinMailRuleNewOffered({})).toBe(false);
+  });
+
+  it("the phone, which has no New rule, never names it in its empty list", () => {
+    expect(`${KIN_MAIL_RULES.emptyTitle}. ${KIN_MAIL_RULES.empty}`).not.toMatch(/New rule/i);
   });
 });

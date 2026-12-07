@@ -18,6 +18,21 @@ import { kinListSend } from "./kinLists.ts";
  * endings, mixed scripts, the lead's chat) and its sentence is shown when it refuses.
  */
 
+/** A company mailbox New rule can put a rule on. */
+export interface KinMailRuleMailbox {
+  readonly connectionId: string;
+  readonly name: string;
+}
+
+/**
+ * Whether New rule is offered: on a mailbox's own page, or with a company mailbox that is on to
+ * choose. The button and the empty list's sentence both ask this, so they agree.
+ */
+export const kinMailRuleNewOffered = (where: {
+  readonly connectionId?: string | undefined;
+  readonly mailboxes?: ReadonlyArray<KinMailRuleMailbox> | undefined;
+}): boolean => where.connectionId !== undefined || (where.mailboxes ?? []).length > 0;
+
 export type KinMailRuleKind = typeof KinMailRuleClass.Type;
 export const KIN_MAIL_RULE_KINDS: ReadonlyArray<KinMailRuleKind> = KinMailRuleClass.literals;
 
@@ -31,6 +46,10 @@ export const KIN_MAIL_RULE_DRAFT = {
   newRule: msg("New rule"),
   /** An empty Rules list, to someone who has New rule beside it. */
   empty: msg("No rules yet. Make one with New rule, or ask an agent in chat."),
+  /** An empty list of every mailbox's rules when no company mailbox is on, so New rule is hidden. */
+  emptyNoMailbox: msg(
+    "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
+  ),
   title: msg("New mail rule"),
   description: msg(
     "When mail that fits these filters arrives, the lead does what you write here. Its runs post in your chat with that lead.",

@@ -3,6 +3,8 @@ import {
   KIN_MAIL_RULE_KINDS,
   kinMailRuleDraftCheck,
   kinMailRuleEmptyDraft,
+  kinMailRuleNewOffered,
+  type KinMailRuleMailbox,
   type KinMailRuleDraft,
   type KinMailRuleDraftField,
 } from "@t3tools/client-runtime/kin/kinMailRuleDraft";
@@ -42,16 +44,14 @@ export function KinMailRuleNew(
   props: Target & {
     readonly connectionId?: string;
     /** The company mailboxes to choose from when `connectionId` isn't given. */
-    readonly mailboxes?: ReadonlyArray<{ readonly connectionId: string; readonly name: string }>;
+    readonly mailboxes?: ReadonlyArray<KinMailRuleMailbox>;
     readonly size?: "xs" | "sm";
   },
 ) {
   const m = useMessages();
   const { can } = useMailRulePermissions(props.environmentId);
   const [open, setOpen] = useState(false);
-  // With no company mailbox to put it on, there is nothing to choose.
-  if (!can.create || (props.connectionId === undefined && (props.mailboxes ?? []).length === 0))
-    return null;
+  if (!can.create || !kinMailRuleNewOffered(props)) return null;
   return (
     <>
       <Button size={props.size ?? "xs"} variant="outline" onClick={() => setOpen(true)}>

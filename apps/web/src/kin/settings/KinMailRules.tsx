@@ -42,7 +42,11 @@ import { kinClient } from "../kinClient";
 import { kinHookApp } from "../kinHookApp";
 import { useNowMinuteMs } from "../useKinClock";
 import { KinMailRuleNew } from "./KinMailRuleNew";
-import { KIN_MAIL_RULE_DRAFT } from "@t3tools/client-runtime/kin/kinMailRuleDraft";
+import {
+  KIN_MAIL_RULE_DRAFT,
+  kinMailRuleNewOffered,
+  type KinMailRuleMailbox,
+} from "@t3tools/client-runtime/kin/kinMailRuleDraft";
 import { kinHostConnected } from "../useKinHost";
 import {
   KinSettingsEmpty,
@@ -191,6 +195,8 @@ export function KinMailRulesBlock(
     readonly connectionId?: string;
     /** Every mailbox's rules say whose each is. */
     readonly mailboxName?: (connectionId: string) => string;
+    /** On the list of every mailbox's rules: the mailboxes New rule offers, as its button has them. */
+    readonly mailboxes?: ReadonlyArray<KinMailRuleMailbox>;
     readonly onOpen: (ruleId: string, removed: boolean, connectionId: string) => void;
   },
 ) {
@@ -398,7 +404,11 @@ export function KinMailRulesBlock(
           <KinSettingsLoadFailed onRetry={reload}>{block.text}</KinSettingsLoadFailed>
         ) : block._tag === "empty" ? (
           <KinSettingsEmpty>
-            {can.create ? m(KIN_MAIL_RULE_DRAFT.empty) : `${COPY.emptyTitle}. ${COPY.empty}`}
+            {!can.create
+              ? `${COPY.emptyTitle}. ${COPY.empty}`
+              : kinMailRuleNewOffered(props)
+                ? m(KIN_MAIL_RULE_DRAFT.empty)
+                : m(KIN_MAIL_RULE_DRAFT.emptyNoMailbox)}
           </KinSettingsEmpty>
         ) : (
           block.rules.map(ruleRow)

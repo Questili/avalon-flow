@@ -212,6 +212,25 @@ describe("KinMailRuleNew: Settings' New rule", () => {
       .toBeVisible();
   });
 
+  it("an empty list of every mailbox's rules with no mailbox on doesn't point to New rule", async () => {
+    setup();
+    await using _view = await render(
+      <AppAtomRegistryProvider>
+        <KinMailRuleNew {...target} mailboxes={[]} />
+        <KinMailRulesBlock {...target} mailboxes={[]} onOpen={() => {}} />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(
+        page.getByText(
+          "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "New rule" })).not.toBeInTheDocument();
+    await expect.element(page.getByText(/Make one with New rule/)).not.toBeInTheDocument();
+  });
+
   it("isn't offered to someone the host won't let make rules", async () => {
     setup();
     host.allowed = false;

@@ -289,6 +289,11 @@ function ConnectionsBody(
         <KinGitHubPage environmentId={environmentId} orgId={orgId} />
       </KinSettingsSubpage>
     );
+  const ruleMailboxes = accounts.flatMap((one) =>
+    one.state === "active" && !one.paused
+      ? [{ connectionId: one.connectionId, name: one.accountLabel ?? one.label }]
+      : [],
+  );
   if (open?.kind === "mailRules")
     return (
       <KinSettingsSubpage title={RULES.allTitle} backTo={COPY.title} onBack={back}>
@@ -299,17 +304,14 @@ function ConnectionsBody(
               environmentId={environmentId}
               orgId={orgId}
               size="sm"
-              mailboxes={accounts.flatMap((one) =>
-                one.state === "active" && !one.paused
-                  ? [{ connectionId: one.connectionId, name: one.accountLabel ?? one.label }]
-                  : [],
-              )}
+              mailboxes={ruleMailboxes}
             />
           }
         >
           <KinMailRulesBlock
             environmentId={environmentId}
             orgId={orgId}
+            mailboxes={ruleMailboxes}
             mailboxName={(connectionId) => {
               const found = connections.find((one) => one.connectionId === connectionId);
               return found === undefined ? RULES.goneMailbox : (found.accountLabel ?? found.label);
