@@ -464,7 +464,12 @@ export type KinWorkFilesResult = typeof KinWorkFilesResult.Type;
  * Issues an entry of a numbered list: the server gives it the next number in its series, in
  * one transaction, and marks it issued. Issuing an issued entry returns the number it has.
  */
-export const KinIssueInput = Schema.Struct({ orgId: KinOrgId, key: KinRecordKey });
+export const KinIssueInput = Schema.Struct({
+  orgId: KinOrgId,
+  key: KinRecordKey,
+  /** The number the person selected in the issue dialog; refuse if it is no longer available. */
+  confirmedNumber: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(16))),
+});
 export type KinIssueInput = typeof KinIssueInput.Type;
 /**
  * Voids an entry: kept, with its number if it had one, so the series stays complete. `unvoid`
@@ -493,6 +498,10 @@ export type KinIssueResult = typeof KinIssueResult.Type;
 export const KinNextNumberResult = Schema.Struct({
   /** `null` when it has one already or its list doesn't number its entries. */
   number: Schema.NullOr(TrimmedNonEmptyString),
+  /** The number the configured rule would give, when it doesn't continue the printed series. */
+  warning: Schema.optional(
+    Schema.Struct({ configuredNumber: TrimmedNonEmptyString, lastNumber: TrimmedNonEmptyString }),
+  ),
 });
 export type KinNextNumberResult = typeof KinNextNumberResult.Type;
 
