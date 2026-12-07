@@ -426,10 +426,10 @@ describe("kinMailRulePageView: one rule's page", () => {
 });
 
 describe("mail rule permissions: owner level sees and acts, a teammate sees nothing", () => {
-  it("guards every RPC Settings calls at owner level, and calls no create", () => {
+  it("guards every RPC Settings calls at owner level, New rule's create too", () => {
     for (const method of Object.values(KIN_MAIL_RULE_METHODS))
       expect(kinRpcAccess(method), method).toBe("owner_level");
-    expect(Object.values(KIN_MAIL_RULE_METHODS)).not.toContain("kin.mailRules.create");
+    expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.create");
     expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.setLimit");
   });
 
@@ -450,6 +450,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
   });
 
   const all = {
+    create: true,
     pause: true,
     resume: true,
     remove: true,
@@ -465,6 +466,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
       {
         visible: true,
         ready: true,
+        create: true,
         pause: true,
         resume: true,
         remove: true,
@@ -480,6 +482,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
       {
         visible: true,
         ready: false,
+        create: false,
         pause: false,
         resume: false,
         remove: false,
@@ -495,6 +498,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
       {
         visible: false,
         ready: false,
+        create: false,
         pause: false,
         resume: false,
         remove: false,
@@ -506,10 +510,11 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
     ],
     [
       "granted",
-      { ...all, remove: false, runNow: false, setLimit: false },
+      { ...all, create: false, remove: false, runNow: false, setLimit: false },
       {
         visible: true,
         ready: true,
+        create: false,
         pause: true,
         resume: true,
         remove: false,

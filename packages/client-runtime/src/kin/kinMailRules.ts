@@ -43,7 +43,7 @@ import { kinSentences } from "./kinScreenState.ts";
 
 /**
  * Mail rules under a company mailbox in Settings → Connections, said once for web and phone.
- * A rule is made only from a lead's card in chat, so nothing here writes one.
+ * A rule is made from a lead's card in chat, or from Settings' New rule (`kinMailRuleDraft.ts`).
  */
 
 type KinMailRuleState = KinMailRule["state"];
@@ -63,9 +63,10 @@ export interface KinMailRuleLead {
   readonly retired?: unknown;
 }
 
-/** What Settings calls. A rule is made only from its card in chat, so `create` isn't here. */
+/** What Settings calls. */
 export const KIN_MAIL_RULE_METHODS = {
   list: "kin.mailRules.list",
+  create: "kin.mailRules.create",
   pause: "kin.mailRules.pause",
   resume: "kin.mailRules.resume",
   remove: "kin.mailRules.remove",
@@ -529,6 +530,7 @@ export interface KinMailRulePermissions {
   readonly visible: boolean;
   /** The viewer's level is known and allows the list. */
   readonly ready: boolean;
+  readonly create: boolean;
   readonly pause: boolean;
   readonly resume: boolean;
   readonly remove: boolean;
@@ -541,6 +543,7 @@ export interface KinMailRulePermissions {
 /** What the guarded commands' permission atoms allow; the host stays the authority. */
 export function kinMailRulePermissions(input: {
   readonly list: KinPermission;
+  readonly create: boolean;
   readonly pause: boolean;
   readonly resume: boolean;
   readonly remove: boolean;
@@ -554,6 +557,7 @@ export function kinMailRulePermissions(input: {
   return {
     visible,
     ready,
+    create: ready && input.create,
     pause: ready && input.pause,
     resume: ready && input.resume,
     remove: ready && input.remove,
@@ -1078,7 +1082,7 @@ export const KIN_MAIL_RULE_HISTORY_IDLE: Atom.Atom<
 
 const byRule = ({ input }: { readonly input: KinMailRuleRef }) => `${input.orgId}:${input.ruleId}`;
 
-/** The guarded mail rule reads and commands for one app runtime. Nothing here creates a rule. */
+/** The guarded mail rule reads and commands for one app runtime. */
 export function makeKinMailRules<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   guardedRead: typeof kinGuardedRead,
@@ -1120,6 +1124,12 @@ export function makeKinMailRules<R, ER>(
         readonly environmentId: EnvironmentId;
         readonly input: KinMailRuleRef;
       }) => refreshOn("connections")(target),
+    }),
+    /** Settings' New rule; keyed by its form's tap id, so a double tap makes one rule. */
+    mailRuleCreate: createKinRpcCommand(runtime, {
+      label: "kin:mail-rule:create",
+      tag: KIN_MAIL_RULE_METHODS.create,
+      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.tapId}` },
     }),
     mailRulePause: createKinRpcCommand(runtime, {
       label: "kin:mail-rule:pause",

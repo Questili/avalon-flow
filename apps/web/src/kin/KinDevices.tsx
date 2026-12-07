@@ -11,19 +11,21 @@ import {
   kinRemoveDeviceCopy,
   kinRemoveDeviceProblem,
 } from "@t3tools/client-runtime/kin/kinDevices";
+import { kinFailure, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinShareLink } from "@t3tools/client-runtime/kin/kinTeam";
 import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  KinOrgId,
-  KinPeopleLinkDeviceResult,
-  KinPersonDevice,
-  KinPersonId,
+import {
+  AuthAccessWriteScope,
+  type EnvironmentId,
+  type KinOrgId,
+  type KinPeopleLinkDeviceResult,
+  type KinPersonDevice,
+  type KinPersonId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { CheckIcon, CopyIcon, PlusIcon } from "lucide-react";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -40,7 +42,7 @@ import {
 import { QRCodeSvg } from "../components/ui/qr-code";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { usePreparedConnection } from "../state/session";
+import { useEnvironmentScope, usePreparedConnection } from "../state/session";
 import { useKinPublicUrl } from "./useKinOwnerLevel";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
@@ -78,16 +80,25 @@ function useActiveDevices(target: KinDevicesTarget) {
     devices: held === null ? null : kinActiveDevices(held.devices, nowMs),
     all: held?.devices ?? [],
     nowMs,
-    failed: held === null && AsyncResult.isFailure(result),
+    failure:
+      held === null && AsyncResult.isFailure(result)
+        ? kinFailure(squashAtomCommandFailure(result), `${KIN_DEVICES_COPY.loadFailed}.`)
+        : null,
     now: new Date(nowMs),
   };
 }
 
-/** The signed-in person's own devices and the way to link one more. Not for the owner. */
-export function KinMyDevices(props: KinDevicesTarget) {
+/**
+ * The signed-in person's own devices and the way to link one more. The owner's devices are this
+ * computer's pairings: only a session that may manage access removes them.
+ */
+export function KinMyDevices(props: KinDevicesTarget & { readonly owner?: boolean }) {
+  const gt = useGT();
   const { devices } = useActiveDevices(props);
   const link = useAtomCommand(kinClient.deviceLink, { reportFailure: false });
-  const removal = useDeviceRemoval(props, true);
+  const managesAccess = useEnvironmentScope(props.environmentId, AuthAccessWriteScope);
+  const readOnly = props.owner === true && !managesAccess;
+  const removal = useDeviceRemoval(props, true, props.owner === true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // The link on screen; dropped when the dialog closes.
@@ -110,21 +121,35 @@ export function KinMyDevices(props: KinDevicesTarget) {
   return (
     <KinSettingsSection
       title={KIN_DEVICES_COPY.title}
-      action={
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={busy}
-          aria-busy={busy}
-          onClick={() => void makeLink()}
-        >
-          <PlusIcon />
-          {KIN_DEVICES_COPY.link}
-        </Button>
-      }
+      {...(readOnly
+        ? {
+            description: gt`To remove one, use Sharing & access in Settings on a device that can manage access.`,
+          }
+        : {})}
+      {...(props.owner === true
+        ? {}
+        : {
+            action: (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                aria-busy={busy}
+                onClick={() => void makeLink()}
+              >
+                <PlusIcon />
+                {KIN_DEVICES_COPY.link}
+              </Button>
+            ),
+          })}
       problem={(made === null ? problem : null) ?? removal.problem}
     >
-      <KinDeviceRows {...props} removal={removal} empty={KIN_DEVICES_COPY.empty} />
+      <KinDeviceRows
+        {...props}
+        removal={removal}
+        readOnly={readOnly}
+        empty={KIN_DEVICES_COPY.empty}
+      />
       {removal.confirm}
       {made === null ? null : (
         <KinLinkDeviceDialog
@@ -146,10 +171,15 @@ export function KinMyDevices(props: KinDevicesTarget) {
 
 /** A teammate's devices on their page in Team, each with Remove. */
 export function KinTeammateDevices(props: KinDevicesTarget) {
-  const removal = useDeviceRemoval(props, false);
+  const removal = useDeviceRemoval(props, false, false);
   return (
     <KinSettingsSection title={KIN_DEVICES_COPY.theirTitle} problem={removal.problem}>
-      <KinDeviceRows {...props} removal={removal} empty={KIN_DEVICES_COPY.theirEmpty} />
+      <KinDeviceRows
+        {...props}
+        removal={removal}
+        readOnly={false}
+        empty={KIN_DEVICES_COPY.theirEmpty}
+      />
       {removal.confirm}
     </KinSettingsSection>
   );
@@ -162,17 +192,23 @@ export function KinTeammateDevices(props: KinDevicesTarget) {
 function KinDeviceRows(
   props: KinDevicesTarget & {
     readonly removal: ReturnType<typeof useDeviceRemoval>;
+    readonly readOnly: boolean;
     readonly empty: string;
   },
 ) {
+  const gt = useGT();
   const { removal } = props;
   if (removal.shown === null)
-    return removal.failed ? (
+    return removal.failure === null ? (
+      <KinSettingsLoading rows={2} />
+    ) : removal.failure.kind === "refused" ? (
+      <KinSettingsEmpty>
+        <span role="alert">{removal.failure.text}</span>
+      </KinSettingsEmpty>
+    ) : (
       <KinSettingsLoadFailed onRetry={() => void refreshDevices(props)}>
         {KIN_DEVICES_COPY.loadFailed}
       </KinSettingsLoadFailed>
-    ) : (
-      <KinSettingsLoading rows={2} />
     );
   if (removal.shown.length === 0) return <KinSettingsEmpty>{props.empty}</KinSettingsEmpty>;
   return removal.shown.map((device) => (
@@ -181,11 +217,11 @@ function KinDeviceRows(
       title={kinDeviceLabel(device)}
       detail={
         device.current === true
-          ? `${KIN_DEVICES_COPY.thisDevice} · ${kinDeviceLine(device, removal.now)}`
+          ? `${gt`This browser`} · ${kinDeviceLine(device, removal.now)}`
           : kinDeviceLine(device, removal.now)
       }
       control={
-        kinDeviceRemovable(device) ? (
+        !props.readOnly && device.current !== true && kinDeviceRemovable(device) ? (
           <Button
             size="xs"
             variant="ghost"
@@ -201,9 +237,10 @@ function KinDeviceRows(
 }
 
 /** Removing one of `mine`'s or a teammate's devices: asks first, then signs it out. */
-function useDeviceRemoval(target: KinDevicesTarget, mine: boolean) {
+function useDeviceRemoval(target: KinDevicesTarget, mine: boolean, owner: boolean) {
+  const gt = useGT();
   const { environmentId, orgId, personId } = target;
-  const { devices, all, nowMs, failed, now } = useActiveDevices(target);
+  const { devices, all, nowMs, failure, now } = useActiveDevices(target);
   const remove = useAtomCommand(kinClient.deviceRemove, { reportFailure: false });
   const [asked, setAsked] = useState<KinPersonDevice | null>(null);
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
@@ -223,7 +260,13 @@ function useDeviceRemoval(target: KinDevicesTarget, mine: boolean) {
       return;
     }
     if (!AsyncResult.isSuccess(result))
-      setProblem(kinRemoveDeviceProblem(squashAtomCommandFailure(result)));
+      setProblem(
+        owner
+          ? kinFailureText(squashAtomCommandFailure(result), gt`Couldn't remove that device.`, {
+              refused: gt`This device isn't allowed to remove your devices. Use one that can manage access.`,
+            })
+          : kinRemoveDeviceProblem(squashAtomCommandFailure(result)),
+      );
     await refreshDevices(target);
     setRemoving((held) => {
       const next = new Set(held);
@@ -234,7 +277,7 @@ function useDeviceRemoval(target: KinDevicesTarget, mine: boolean) {
 
   return {
     shown: devices?.filter((device) => !removing.has(device.sessionId)) ?? null,
-    failed,
+    failure,
     now,
     problem,
     ask: setAsked,
@@ -243,7 +286,7 @@ function useDeviceRemoval(target: KinDevicesTarget, mine: boolean) {
         ask={
           copy === null
             ? null
-            : { title: copy.title, detail: copy.detail, action: "Remove", destructive: true }
+            : { title: copy.title, detail: copy.detail, action: gt`Remove`, destructive: true }
         }
         onConfirm={() => {
           if (asked !== null) void removeDevice(asked);

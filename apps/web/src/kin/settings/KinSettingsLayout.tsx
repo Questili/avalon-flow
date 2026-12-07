@@ -23,7 +23,8 @@ export function KinSettingsPage(props: {
   readonly children: ReactNode;
 }) {
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-6 sm:px-6">
+    // Every sentence here is marked text-pretty; capping those at 34em keeps a line near 75 characters.
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-6 sm:px-6 [&_.text-pretty]:max-w-[34em]">
       {props.top}
       {props.purpose === undefined && props.action === undefined ? null : (
         // On a narrow screen the action goes under the purpose, so it never squeezes the sentence.
@@ -152,7 +153,9 @@ export function KinSettingsRow(props: {
         <span className="shrink-0">{props.status}</span>
       )}
       {props.control === undefined || props.control === null ? null : (
-        <div className={`relative z-10 flex shrink-0 items-center gap-2${stack ? " ml-auto" : ""}`}>
+        <div
+          className={`relative z-10 flex shrink-0 items-center gap-2${stack ? " ml-auto max-w-full flex-wrap justify-end" : ""}`}
+        >
           {props.control}
         </div>
       )}

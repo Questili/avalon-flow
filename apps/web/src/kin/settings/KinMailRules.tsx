@@ -22,6 +22,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinMailRules";
 import { makeKinMailRulesHooks } from "@t3tools/client-runtime/kin/react/kinMailRulesHooks";
 import type { EnvironmentId, KinAgentId, KinMailRule, KinOrgId } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { useId, useRef, useState } from "react";
 
 import { useSearchableSetting } from "../../components/settings/settingsSearch";
@@ -40,6 +41,12 @@ import { KinConfirm } from "../KinConfirm";
 import { kinClient } from "../kinClient";
 import { kinHookApp } from "../kinHookApp";
 import { useNowMinuteMs } from "../useKinClock";
+import { KinMailRuleNew } from "./KinMailRuleNew";
+import {
+  KIN_MAIL_RULE_DRAFT,
+  kinMailRuleNewOffered,
+  type KinMailRuleMailbox,
+} from "@t3tools/client-runtime/kin/kinMailRuleDraft";
 import { kinHostConnected } from "../useKinHost";
 import {
   KinSettingsEmpty,
@@ -174,6 +181,8 @@ export function KinMailRulesBlock(
     readonly connectionId?: string;
     /** Every mailbox's rules say whose each is. */
     readonly mailboxName?: (connectionId: string) => string;
+    /** On the list of every mailbox's rules: the mailboxes New rule offers, as its button has them. */
+    readonly mailboxes?: ReadonlyArray<KinMailRuleMailbox>;
     readonly onOpen: (ruleId: string, removed: boolean, connectionId: string) => void;
   },
 ) {
@@ -181,6 +190,7 @@ export function KinMailRulesBlock(
   const all = connectionId === undefined;
   const scope = all ? { orgId } : { orgId, connectionId };
   const searchId = useSearchableSetting()("kin-mail-rules").id;
+  const m = useMessages();
   const { list, can } = useMailRulePermissions(environmentId);
   const listAtom = kinClient.mailRules({ environmentId, input: scope });
   const result = useAtomValue(can.ready ? listAtom : KIN_MAIL_RULES_IDLE);
@@ -359,7 +369,19 @@ export function KinMailRulesBlock(
   return (
     <>
       <KinSettingsSection
-        {...(all ? {} : { title: COPY.title, description: COPY.description })}
+        {...(all
+          ? {}
+          : {
+              title: COPY.title,
+              description: COPY.description,
+              action: (
+                <KinMailRuleNew
+                  environmentId={environmentId}
+                  orgId={orgId}
+                  connectionId={connectionId}
+                />
+              ),
+            })}
         searchId={searchId}
         problem={controls.problem}
       >
@@ -368,7 +390,13 @@ export function KinMailRulesBlock(
         ) : block._tag === "failed" ? (
           <KinSettingsLoadFailed onRetry={reload}>{block.text}</KinSettingsLoadFailed>
         ) : block._tag === "empty" ? (
-          <KinSettingsEmpty>{`${COPY.emptyTitle}. ${COPY.empty}`}</KinSettingsEmpty>
+          <KinSettingsEmpty>
+            {!can.create
+              ? `${COPY.emptyTitle}. ${COPY.empty}`
+              : kinMailRuleNewOffered(props)
+                ? m(KIN_MAIL_RULE_DRAFT.empty)
+                : m(KIN_MAIL_RULE_DRAFT.emptyNoMailbox)}
+          </KinSettingsEmpty>
         ) : (
           block.rules.map(ruleRow)
         )}
