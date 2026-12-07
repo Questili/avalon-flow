@@ -55,6 +55,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { withLinks } from "../chat/messageLinks.ts";
 import { memberReads, visibleToPeople } from "../chat/sharing.ts";
 import { MemoryCache } from "../memory/MemoryCache.ts";
@@ -1186,8 +1187,9 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Whether `personId` may still hear of `messageId`, from the rows as they are now: in its chat,
-   * the message still there (a clear deletes it), and one they may read (`readableBy`).
+   * Whether `personId` may still hear of `messageId`, from the rows as they are now: in its chat
+   * and able to see it (`actorCanSeeChat`), the message still there (a clear deletes it), and one
+   * they may read (`readableBy`).
    */
   const stillReads = Effect.fn("KinPushSender.stillReads")(function* (
     orgId: KinOrgId,
@@ -1206,6 +1208,13 @@ const make = Effect.gen(function* () {
             AND m.person_id = ${personId} AND m.left_at IS NULL
           ORDER BY m.member_id LIMIT 1`;
         if (member === undefined) return false;
+        if (
+          !(yield* actorCanSeeChat(
+            { _tag: "person", orgId, personId },
+            { chatId, teamId: null },
+          ).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+        )
+          return false;
         return yield* memberReads(sql, { orgId, memberId: member.memberId, messageId });
       }),
     );

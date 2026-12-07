@@ -1045,6 +1045,11 @@ export class KinRecords extends Context.Service<
       recordIds?: ReadonlyArray<string>,
       onlyPeople?: ReadonlyArray<string>,
     ) => Effect.Effect<void, KinChatError>;
+    /**
+     * In the caller's transaction: entries changed with no `update` (an import's direct write), so
+     * anyone in a task's chat who no longer sees the task leaves it, as `update` does.
+     */
+    readonly pruneTaskChats: (orgId: KinOrgId) => Effect.Effect<void, KinChatError>;
     /** The card reconciler sits above chat; Kin attaches it for the server scope. */
     readonly attachClosing: (closing: Closing) => Effect.Effect<void, never, Scope.Scope>;
     /**
@@ -4544,6 +4549,22 @@ const make = Effect.gen(function* () {
           Effect.sync(() => {
             if (closing === handler) closing = undefined;
           }),
+      );
+    }),
+    pruneTaskChats: Effect.fn("KinRecords.pruneTaskChats")(function* (orgId) {
+      if (Option.isNone(chatRepoOpt) || Option.isNone(chatHubOpt)) return;
+      const { pruneTaskChatsForLostAccess } = yield* Effect.promise(
+        () => import("./taskDiscuss.ts"),
+      );
+      yield* pruneTaskChatsForLostAccess(orgId).pipe(
+        provideSql,
+        Effect.provideService(KinChatRepository, chatRepoOpt.value),
+        Effect.provideService(KinChatHub, chatHubOpt.value),
+        Effect.mapError((error) =>
+          error._tag === "KinChatError"
+            ? error
+            : new KinChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
+        ),
       );
     }),
     // Nested in the caller's transaction when there is one, so every tick waits for the outermost

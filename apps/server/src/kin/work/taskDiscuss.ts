@@ -191,6 +191,65 @@ const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* 
 });
 
 /**
+ * Puts someone who can't see a task on it (`alsoOn`), as whoever adds them, so they see it: how
+ * Discuss's teammate picker and adding someone to a task's chat both let them in. The change is
+ * an ordinary task change. Refused, with what to do, only where a private task stays shut to them.
+ */
+export const putOnTask = Effect.fn("KinTaskDiscuss.putOnTask")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+  row: RecordRow,
+  personId: KinPersonId,
+) {
+  const records = yield* KinRecords;
+  const sql = yield* SqlClient.SqlClient;
+  const viewer = yield* viewerOf(people, orgId);
+  const privateTask = row.sensitive === 1 || row.inheritedSensitive === 1;
+  const holderName =
+    row.ownerKind === "person" && row.ownerId !== viewer.person.personId
+      ? (yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+          WHERE org_id = ${orgId} AND person_id = ${row.ownerId} AND removed_at IS NULL
+          LIMIT 1`.pipe(workFailure))[0]?.name
+      : undefined;
+  const shut = new KinChatError({
+    reason: "not_allowed",
+    message:
+      row.inheritedSensitive === 1
+        ? "This task is a promise on a private deal, so they can't see it or its chat."
+        : `This task is private. Ask ${holderName ?? "the owner or a co-owner"} to add them.`,
+  });
+  // A promise on a private deal stays hidden from them however the task's people change.
+  if (row.inheritedSensitive === 1) return yield* shut;
+  const currentAlsoOn = fieldList(parseFields(row.fieldsJson), "alsoOn");
+  const tag = principalText({ _tag: "person", personId });
+  const updated =
+    row.ownerKind === "person" && row.ownerId === personId
+      ? row
+      : yield* records
+          .update(
+            orgId,
+            writerOf(viewer),
+            row.key,
+            { fields: { alsoOn: [...new Set([...currentAlsoOn, tag])] } },
+            row.rev,
+          )
+          .pipe(
+            Effect.catchIf(
+              (err) => privateTask && err._tag === "KinChatError" && err.reason === "not_allowed",
+              () => Effect.fail(shut),
+            ),
+          );
+  if (!(yield* personSeesRecord(orgId, personId, updated.recordId).pipe(workFailure)))
+    return yield* privateTask
+      ? shut
+      : new KinChatError({
+          reason: "not_allowed",
+          message: "They still can't see this task, so they can't join its chat.",
+        });
+  return updated;
+});
+
+/**
  * Open or lazily create the discussion chat for a task.
  * A task with only one person never creates a one-member group; it returns `solo` with the
  * caller's existing agent chat so the client can open that or let them pick a teammate.
@@ -230,23 +289,18 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
         reason: "not_found",
         message: "That teammate isn't on the team any more.",
       });
-    const targetOwnerLevel = target.ownerLevel === 1;
     const alreadySees =
-      targetOwnerLevel ||
+      target.ownerLevel === 1 ||
       (yield* personSeesRecord(orgId, withPersonId, row.recordId).pipe(workFailure));
-    if (!alreadySees && (row.sensitive === 1 || row.inheritedSensitive === 1))
-      return yield* new KinChatError({
-        reason: "not_allowed",
-        message: "That task is private, so that teammate can't join its discussion.",
-      });
-    // Add the picked teammate to alsoOn when they aren't already the holder or on the task,
-    // so the pinned task card stays readable for them.
-    const isHolder = row.ownerKind === "person" && row.ownerId === withPersonId;
-    const currentAlsoOn = fieldList(parseFields(row.fieldsJson), "alsoOn");
-    const tag = principalText({ _tag: "person", personId: withPersonId });
-    if (!isHolder && !currentAlsoOn.includes(tag)) {
-      if (!alreadySees || row.ownerKind === "person") {
-        const updated = yield* records
+    if (!alreadySees) row = yield* putOnTask(people, orgId, row, withPersonId);
+    else {
+      // Someone who already sees it still goes on it, so the pinned task card names them.
+      const isHolder = row.ownerKind === "person" && row.ownerId === withPersonId;
+      const currentAlsoOn = fieldList(parseFields(row.fieldsJson), "alsoOn");
+      const tag = principalText({ _tag: "person", personId: withPersonId });
+      if (!isHolder && !currentAlsoOn.includes(tag) && row.ownerKind === "person") {
+        const before = row;
+        row = yield* records
           .update(
             orgId,
             writerOf(viewer),
@@ -256,11 +310,10 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
           )
           .pipe(
             Effect.catchIf(
-              (err) => err._tag === "KinChatError" && err.reason === "not_allowed" && alreadySees,
-              () => Effect.succeed(row!),
+              (err) => err._tag === "KinChatError" && err.reason === "not_allowed",
+              () => Effect.succeed(before),
             ),
           );
-        row = updated;
       }
     }
   }
@@ -419,8 +472,9 @@ export const ensureTaskChatForKey = Effect.fn("KinTaskDiscuss.ensureForKey")(fun
 
 /**
  * Resolves a task's discussion chat for a company agent (`kin_chat_read` / `kin_chat_post`).
- * Checks that every person the agent acts for can see the task; missing, hidden, and solo tasks
- * all return the same `not_found` error to avoid leaking private task existence.
+ * Checks that every person the agent's turn acts for can see the task; missing, hidden, and solo
+ * tasks all return the same `not_found` error, and a refused call creates, joins and announces
+ * nothing.
  */
 export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent")(function* (
   agent: AgentIdentity,
@@ -452,9 +506,10 @@ export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent
     .pipe(Effect.mapError(() => unavailable));
 
   if (mode === "read") {
-    return Option.isSome(existing) && existing.value.archivedAt === null
-      ? existing.value.chatId
-      : null;
+    if (Option.isSome(existing) && existing.value.archivedAt === null) return existing.value.chatId;
+    // A one-person task has no chat to read; it answers as a missing or hidden one does.
+    if ((yield* taskPeopleIds(orgId, row)).length <= 1) return yield* notFound(key);
+    return null;
   }
 
   const nowMs = yield* Clock.currentTimeMillis;

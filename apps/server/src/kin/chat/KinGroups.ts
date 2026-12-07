@@ -48,6 +48,8 @@ import {
   settleCards,
 } from "../lead/ChatSharing.ts";
 import { KinStop } from "../lead/KinStop.ts";
+import { KinRecords } from "../work/KinRecords.ts";
+import { putOnTask } from "../work/taskDiscuss.ts";
 import * as Reach from "../lead/Reach.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
@@ -163,6 +165,7 @@ const make = Effect.gen(function* () {
   const { owner } = identity;
   const presence = yield* Effect.serviceOption(KinPresence);
   const stop = yield* Effect.serviceOption(KinStop);
+  const records = yield* Effect.serviceOption(KinRecords);
   const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
   const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     sql
@@ -352,35 +355,32 @@ const make = Effect.gen(function* () {
     chat: KinChat,
     principal: KinPrincipal,
     showEarlier?: boolean,
+    by?: Viewers,
   ) {
     if (principal._tag === "agent") yield* ownersLead(chat.orgId, principal.agentId);
     else if (Option.isNone(yield* repo.getPerson({ orgId: chat.orgId, ...principal })))
       return yield* notFound;
+    // Someone added to a task's chat who can't see the task goes on the task, as Discuss does.
+    let putOn: KinPersonId | undefined;
     if (chat.task !== undefined) {
-      if (principal._tag === "person") {
-        const canSee = yield* actorCanSeeChat(
-          { _tag: "person", orgId: chat.orgId, personId: principal.personId },
-          chat,
-        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-        if (!canSee) {
+      const personId =
+        principal._tag === "person"
+          ? principal.personId
+          : Option.getOrUndefined(
+              yield* repo.getAgent({ orgId: chat.orgId, agentId: principal.agentId }),
+            )?.ownerPersonId;
+      if (personId === undefined) return yield* notFound;
+      const canSee = yield* actorCanSeeChat(
+        { _tag: "person", orgId: chat.orgId, personId },
+        chat,
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      if (!canSee) {
+        if (principal._tag === "agent")
           return yield* new KinChatError({
             reason: "not_allowed",
-            message: "They can't see this task. Add them to the task first.",
+            message: "Their person can't see this task, so their agent can't join its chat.",
           });
-        }
-      } else {
-        const agentRow = yield* repo.getAgent({ orgId: chat.orgId, agentId: principal.agentId });
-        if (Option.isNone(agentRow)) return yield* notFound;
-        const canSee = yield* actorCanSeeChat(
-          { _tag: "person", orgId: chat.orgId, personId: agentRow.value.ownerPersonId },
-          chat,
-        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-        if (!canSee) {
-          return yield* new KinChatError({
-            reason: "not_allowed",
-            message: "They can't see this task. Add them to the task first.",
-          });
-        }
+        putOn = principal.personId;
       }
     }
     const rows = yield* repo.listMembers(chat);
@@ -404,6 +404,22 @@ const make = Effect.gen(function* () {
             leftAt: null,
             ...(showEarlier === undefined ? {} : { showEarlier }),
           });
+    if (putOn !== undefined) {
+      const task = chat.task;
+      if (by === undefined || Option.isNone(records) || task === undefined)
+        return yield* new KinChatError({
+          reason: "unavailable",
+          message: "Avalon Flow is unavailable.",
+        });
+      const recordsService = records.value;
+      const row = yield* recordsService.get(chat.orgId, task.key);
+      if (row === undefined) return yield* notFound;
+      yield* putOnTask(by, chat.orgId, row, putOn).pipe(
+        Effect.provideService(KinRecords, recordsService),
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(KinIdentity, identity),
+      );
+    }
     if (principal._tag === "person") yield* shareWith(chat, principal.personId);
     if (
       principal._tag === "agent" &&
@@ -753,7 +769,7 @@ const make = Effect.gen(function* () {
           reason: "not_allowed",
           message: "The Team room is your agents' room; only you and co-owners read it.",
         });
-      return yield* admit(chat, input.principal, input.showEarlier);
+      return yield* admit(chat, input.principal, input.showEarlier, caller);
     }, transaction),
 
     removeMember: Effect.fn("KinGroups.removeMember")(function* (caller, input) {

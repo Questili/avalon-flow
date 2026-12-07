@@ -421,7 +421,7 @@ export const migrateTaskCommentsForRecord = Effect.fn("K268_TaskDiscussChats.mig
       skipped,
     });
     if (skipped.unknownPerson + skipped.missingAgent + skipped.unexpectedAuthorKind > 0) {
-      yield* Effect.logWarning("K267 skipped unmappable deferred task comments", {
+      yield* Effect.logWarning("K268 skipped unmappable deferred task comments", {
         orgId,
         recordId,
         ...skipped,
@@ -490,11 +490,11 @@ export const migrateTaskCommentsToChats = Effect.fn("K268_TaskDiscussChats.migra
   }
 
   if (skipped.unknownPerson + skipped.missingAgent + skipped.unexpectedAuthorKind > 0) {
-    yield* Effect.logWarning("K267 skipped comments with missing or unknown authors", skipped);
+    yield* Effect.logWarning("K268 skipped comments with missing or unknown authors", skipped);
   }
   if (skipped.soloDeferred > 0) {
     yield* Effect.logInfo(
-      "K267 deferred comments on one-person tasks until a teammate joins Discuss",
+      "K268 deferred comments on one-person tasks until a teammate joins Discuss",
       {
         soloDeferred: skipped.soloDeferred,
       },
