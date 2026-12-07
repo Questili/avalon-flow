@@ -1,5 +1,6 @@
 import {
   KinChatError,
+  KinAsksDismissAllRpc,
   KinConnectionRpcs,
   type KinGitHubStatus,
   type KinOrgId,
@@ -15,6 +16,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { dismissAllQuestions } from "../questions/dismissed.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -31,7 +33,7 @@ import { agentsView, KinGitHubApp } from "../github/KinGitHubApp.ts";
 import { KinGitHubLogin } from "./GitHubLogin.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 
-const group = RpcGroup.make(...KinConnectionRpcs);
+const group = RpcGroup.make(...KinConnectionRpcs, KinAsksDismissAllRpc);
 const isChatError = Schema.is(KinChatError);
 const chatFailure = (error: unknown) =>
   isChatError(error)
@@ -167,6 +169,23 @@ export const makeKinConnectionHandlers = Effect.fn("makeKinConnectionHandlers")(
       ? Option.none<KinGitHubAppSetup["Service"]>()
       : Context.getOption(kin.value.services.value, KinGitHubAppSetup);
   return group.of({
+    "kin.asks.dismissAll": (input) =>
+      call((_connections, people, chat) => {
+        if (Option.isNone(kin) || Option.isNone(kin.value.services)) return Effect.fail(disabled);
+        const person = people.find((one) => one.orgId === input.orgId);
+        if (person === undefined)
+          return Effect.fail(
+            new KinChatError({
+              reason: "not_found",
+              message: "Avalon Flow couldn't find your questions.",
+            }),
+          );
+        const services = kin.value.services.value;
+        return dismissAllQuestions(person, chat).pipe(
+          Effect.provide(services),
+          Effect.mapError(chatFailure),
+        );
+      }),
     "kin.github.connect.status": (input) =>
       github((g, people) => g.status(people, input)).pipe(
         Effect.flatMap(withWatch),

@@ -1,3 +1,5 @@
+import { readQuestion, recordTextQuestion } from "./openQuestions.ts";
+import { dismissAllQuestions } from "./dismissed.ts";
 import { markPrivate, privateTo } from "../connections/privateTurn.ts";
 import { askQuestion, askRequest, inAskTurn } from "./askTool.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
@@ -1109,6 +1111,69 @@ it.effect("dismissing is an answer, without reasking about the same thing immedi
       (yield* open({ clientId: "asked-again", about: ["W-4"] })).askId,
       first.askId,
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("dismiss all closes only the caller's ordinary asks and leaves mail and money open", () =>
+  Effect.gen(function* () {
+    const { open, asks, chat, direct } = yield* seed();
+    const mine = (name: string, personId: typeof rhea.personId) =>
+      open({ clientId: name, to: personId, question: name });
+    const owner = yield* mine("Owner question", rhea.personId);
+    const plain = yield* recordTextQuestion({
+      orgId,
+      agentId,
+      chatId: direct.chatId,
+      wakeupId: "review-question",
+      question: "When is the review?",
+      now: started,
+    });
+    const coOwner = yield* mine("Co-owner question", meera.personId);
+    const member = yield* mine("Member question", zoya.personId);
+    const other = yield* mine("Another member's question", arjun.personId);
+    const money = yield* open({
+      clientId: "money",
+      to: { level: "owner" },
+      options: [{ label: "Record payment" }, { label: "Not now" }],
+      plans: [{ plan: payment, label: "Record payment", line: "Record this receipt" }],
+    });
+    const mail = yield* asks.open({
+      source: "host",
+      orgId,
+      agentId,
+      to: { level: "owner" },
+      about: [],
+      clientId: "mail",
+      askerChatId: direct.chatId,
+      render: () => ({
+        question: "Send the review schedule?",
+        options: [{ label: "Confirm" }, { label: "Cancel" }],
+        plans: [
+          {
+            plan: { kind: "mail_send", connectionAskId: "mail-proposal" },
+            label: "Confirm",
+            line: "Send the review schedule",
+          },
+        ],
+      }),
+    });
+    const closed = (askId: KinAskId, person: typeof rhea) =>
+      asks.read(askId, [person]).pipe(Effect.map(({ widget }) => widget.closedAt !== null));
+    assert.deepStrictEqual(yield* dismissAllQuestions(zoya, chat), { dismissed: 1, skipped: 0 });
+    assert.isTrue(yield* closed(member.askId, zoya));
+    assert.isFalse(yield* closed(other.askId, arjun));
+    assert.isFalse(yield* closed(owner.askId, rhea));
+    assert.deepStrictEqual(yield* dismissAllQuestions(meera, chat), { dismissed: 1, skipped: 0 });
+    assert.isTrue(yield* closed(coOwner.askId, meera));
+    assert.isFalse(yield* closed(money.askId, rhea));
+    assert.isFalse(yield* closed(mail.askId, rhea));
+    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 2, skipped: 2 });
+    assert.isTrue(yield* closed(owner.askId, rhea));
+    assert.strictEqual((yield* readQuestion(orgId, plain!))?.state, "dismissed");
+    assert.isFalse(yield* closed(other.askId, arjun));
+    assert.isFalse(yield* closed(money.askId, rhea));
+    assert.isFalse(yield* closed(mail.askId, rhea));
+    assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 0, skipped: 2 });
   }).pipe(Effect.provide(layer)),
 );
 
