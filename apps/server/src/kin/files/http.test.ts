@@ -3,7 +3,13 @@ import * as NodeFS from "node:fs";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe } from "@effect/vitest";
-import { AuthKinChatScope, AuthKinTasksScope, AuthSessionId, KinOrgId } from "@t3tools/contracts";
+import {
+  AuthKinChatScope,
+  AuthKinTasksScope,
+  AuthSessionId,
+  AuthStandardClientScopes,
+  KinOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { HttpServerResponse } from "effect/http";
@@ -53,6 +59,10 @@ describe("Files bytes", () => {
       );
       // Checked at every fetch: once in Trash, or out of her reach, it no longer comes.
       itemOf(yield* files.label(orgId, owner, brief.id, "owners"));
+      assert.strictEqual(
+        yield* got(rhea, brief.id, session(AuthStandardClientScopes)),
+        "Brief.txt",
+      );
       assert.isUndefined(yield* got(meera, brief.id));
       itemOf(yield* files.trash(orgId, owner, [brief.id]));
       assert.isUndefined(yield* got(rhea, brief.id));
