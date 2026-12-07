@@ -1678,7 +1678,7 @@ it.effect(
       const weeklyTime = Date.parse("2026-11-16T03:30:00Z");
       const weeklyAt = onHostClock("09:00", [1], "Asia/Kolkata", host, weeklyTime).at;
       const opens = KinSchedules.looseWindowStartAt(weeklyTime, host, weeklyAt);
-      yield* TestClock.setTime(opens - 60_000);
+      yield* TestClock.setTime(opens - 1);
       const tick = kinTicks.get("kin-scheduled-tasks")!;
       yield* tick;
       assert.isTrue(projects.has(`kin:${orgId}:lead-a`));
@@ -1707,7 +1707,7 @@ it.effect(
 
       const zone = "Asia/Dubai";
       yield* sql`UPDATE kin_trigger_settings SET time_zone = ${zone} WHERE org_id = ${orgId}`;
-      yield* followOwnerZone(orgId, yield* KinSchedules.KinSchedules);
+      yield* tick;
       assert.deepStrictEqual(
         (yield* CheckIns.list(people, orgId)).checkIns.map(({ scheduleId, at, on }) => ({
           scheduleId,

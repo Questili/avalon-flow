@@ -152,6 +152,30 @@ describe("startKinListTracking", () => {
     expect(on("other-host")).toEqual({ to: "/kin" });
   });
 
+  it("sends Chats pressed in a chat to the Chats home, and from elsewhere back to that chat", () => {
+    using stack = new DisposableStack();
+    const registry = stack.adopt(
+      AtomRegistry.make({ initialValues: [[kinHostAtom, KIN_HOST]] }),
+      (made) => made.dispose(),
+    );
+    const target = {
+      environmentId: EnvironmentId.make("kin-host"),
+      orgId: KinOrgId.make("org-ambermill"),
+    };
+    const chat = "/kin/kin-host/org-ambermill/chat-rhea";
+    stack.defer(startKinListTracking(fakeRouter(chat).router, registry));
+
+    expect(kinDestinationLink("chats", target, false, chat)).toEqual({ to: "/kin" });
+    expect(
+      kinDestinationLink("chats", target, false, "/kin/kin-host/org-ambermill/money"),
+    ).toMatchObject({
+      params: { chatId: "chat-rhea" },
+    });
+    expect(kinDestinationLink("chats", target, false, "/kin")).toMatchObject({
+      params: { chatId: "chat-rhea" },
+    });
+  });
+
   it("keeps Chats on the chat you left after a visit to Files", () => {
     using stack = new DisposableStack();
     const registry = stack.adopt(

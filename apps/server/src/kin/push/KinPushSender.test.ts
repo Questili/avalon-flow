@@ -9,6 +9,7 @@ import {
   KinMessageId,
   KinOrgId,
   KinPersonId,
+  KinPushData,
   KinRecordKey,
   KinWidgetId,
   type KinPushError,
@@ -25,6 +26,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -37,6 +39,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { layerKinAuthTest, repairProofKey } from "../auth/ProofKeySessions.testkit.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KinApnsTransport, type KinApnsPush, type KinApnsResult } from "./Apns.ts";
@@ -54,6 +57,7 @@ import * as Sender from "./KinPushSender.ts";
 import { KinSealed } from "../replay/sealed.ts";
 import { kinTopicCollapseId, prunePushSent } from "./KinPushTopics.ts";
 
+const decodePushData = Schema.decodeUnknownSync(KinPushData);
 const NOW = Date.parse("2026-11-08T00:00:00Z");
 const T = "2026-11-07T00:00:00.000Z";
 const orgId = Schema.decodeSync(KinOrgId)("org_01");
@@ -1496,11 +1500,31 @@ describe("KinPushSender", () => {
         (push!.payload as { body: { deepLink: string } }).body.deepLink,
         "/kin/env_kin/org_01/people/h_member/devices",
       );
+      const landing = {
+        _tag: "device",
+        personId: member,
+        deviceId: AuthSessionId.make("sess-laptop"),
+      } as const;
+      assert.deepStrictEqual(
+        decodePushData((push!.payload as { body: unknown }).body).landing,
+        landing,
+      );
       assert.deepStrictEqual(yield* Queue.clear(laptop), []);
       assert.deepStrictEqual(
-        (yield* Queue.clear(other)).map(({ title, ring }) => [title, ring]),
-        [["New device linked", true]],
+        (yield* Queue.clear(other)).map(({ title, ring, data }) => [title, ring, data.landing]),
+        [["New device linked", true, landing]],
       );
+
+      apns.sent.length = 0;
+      const warning = yield* postMessage(sql, "system", "posted", {
+        body: KIN_DEVICE_LINKED_NOTICE,
+        messageId: "device-linked:sess-laptop:chat_team",
+        mentions: ["m_priya"],
+      });
+      yield* notify({ _tag: "message", orgId, messageId: warning });
+      const companion = apns.sent.find((item) => item.token === memberPhone);
+      const payload = companion?.payload as { body: unknown } | undefined;
+      assert.deepStrictEqual(decodePushData(payload?.body).landing, landing);
       // A device already removed again announces nothing.
       apns.sent.length = 0;
       yield* sql`UPDATE kin_session_bindings SET revoked_at = ${NOW} WHERE session_id = 'sess-laptop'`;
@@ -1584,7 +1608,8 @@ describe("KinPushSender", () => {
       // 22:00 in New York.
       yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
       apns.sent.length = 0;
-      yield* notify({ _tag: "message", orgId, messageId: yield* lead("chat_dm") });
+      const quietMessage = yield* lead("chat_dm");
+      yield* notify({ _tag: "message", orgId, messageId: quietMessage });
       assert.deepStrictEqual(sound(), [null, null]);
       // Listed in the notifications with its words, passive: no sound, banner or lit screen.
       assert.deepStrictEqual(apns.sent[0]?.payload, {
@@ -1599,6 +1624,7 @@ describe("KinPushSender", () => {
           kin: 1,
           orgId,
           chatId: "chat_dm",
+          landing: { _tag: "chat", chatId: "chat_dm", messageId: quietMessage },
           deepLink: "/kin/env_kin/org_01/chats/chat_dm",
         },
       });
@@ -1917,6 +1943,241 @@ describe("KinPushSender", () => {
       }).pipe(Effect.provide(build(apns)));
     },
   );
+
+  it.effect("opens a comment by ID and uses its notice after the comment is removed", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql } = yield* seed;
+      const chatId = KinChatId.make("chat_dm");
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES ('org_01', 'task-1', 'work', 'W-1', 'Invented notes', 'person',
+          ${owner}, 0, 'person', 'task-1', 0, 0)`;
+      const commentId = "comment-1";
+      yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq,
+          author_kind, author_id, body, request_hash, created_at)
+        VALUES ('org_01', ${commentId}, 'task-1', 1, 'person', ${member}, 'Sample note', 'test', 0)`;
+      const messageId = yield* postMessage(sql, "system", "posted", {
+        chatId,
+        messageId: "kin-task-move-test",
+        body: "A teammate commented on W-1 Invented notes.",
+      });
+      const metadata = JSON.stringify({
+        by: member,
+        name: "Teammate",
+        kind: "commented",
+        recordId: "task-1",
+        key: "W-1",
+        title: "Invented notes",
+        register: "work",
+        to: null,
+        noticeId: messageId,
+        commentId,
+      });
+      yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
+          audience, held_at, deliver_at, delivered_at)
+        VALUES ('test-comment', 'org_01', ${chatId}, ${owner}, 'kin-task-news:test-comment',
+          ${metadata}, 'chat', ${NOW}, ${NOW}, ${NOW})`;
+      const send = (notification: Sender.KinPushNotification) =>
+        Effect.gen(function* () {
+          apns.sent.length = 0;
+          yield* notify(notification);
+          const payload = apns.sent.find((push) => push.token === ownerPhone)?.payload as
+            | { body: unknown }
+            | undefined;
+          return decodePushData(payload?.body).landing;
+        });
+      const digest = { _tag: "tasks", orgId, holdIds: ["test-comment"] } as const;
+      assert.deepStrictEqual(yield* send(digest), {
+        _tag: "record",
+        recordKind: "task",
+        key: "W-1",
+        commentIds: [commentId],
+        fallback: { chatId, messageId },
+      });
+      yield* sql`DELETE FROM kin_push_rings`;
+      assert.deepStrictEqual(yield* send({ _tag: "message", orgId, messageId }), {
+        _tag: "record",
+        recordKind: "task",
+        key: "W-1",
+        commentIds: [commentId],
+        fallback: { chatId, messageId },
+      });
+
+      yield* sql`UPDATE kin_record_comments SET removed_at = ${NOW} WHERE comment_id = ${commentId}`;
+      yield* sql`DELETE FROM kin_push_rings`;
+      assert.deepStrictEqual(yield* send(digest), { _tag: "notice", chatId, messageId });
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect(
+    "opens a deal with its own record kind and keeps the source message as fallback",
+    () => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { notify, sql } = yield* seed;
+        yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${owner}`;
+        const chatId = KinChatId.make("chat_dm");
+        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES ('org_01', 'deals', 'Deals', 'DL', 1, 0)`;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES ('org_01', 'deal-1', 'deals', 'DL-1', 'Invented agreement', 'person',
+          ${owner}, 0, 'person', 'deal-1', 0, 0)`;
+        const messageId = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
+          chatId,
+          body: "Please look at DL-1 before Friday.",
+        });
+        yield* notify({ _tag: "message", orgId, messageId });
+        const payload = apns.sent[0]!.payload as { body: unknown };
+        assert.deepStrictEqual(decodePushData(payload.body).landing, {
+          _tag: "record",
+          recordKind: "deal",
+          key: "DL-1",
+          fallback: { chatId, messageId },
+        });
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
+
+  it.effect("opens the takeover notice for a former holder who lost the task", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sender, sql } = yield* seed;
+      const chats = yield* Repository.KinChatRepository;
+      const chatId = KinChatId.make("chat_member");
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${chatId}, 'org_01', 'direct', 'h_member:lead_fin', 0, ${T})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+          role, joined_at)
+        VALUES ('m_member_dm', 'org_01', ${chatId}, 'person', ${member}, 'member', ${T})`;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES ('org_01', 'private-task', 'work', 'W-9', 'Invented notes', 'person',
+          ${owner}, 1, 'person', 'private-task', 0, 0)`;
+      const mockChat = Layer.mock(KinChatService)({
+        notice: (input) =>
+          postMessage(sql, "system", "posted", {
+            chatId: input.chatId,
+            body: input.body,
+            messageId: input.messageId,
+            silent: input.silent === true,
+          }).pipe(
+            Effect.flatMap((messageId) => chats.getMessage({ orgId, messageId })),
+            Effect.map((message) => ({ message: Option.getOrThrow(message), waiting: null })),
+            Effect.orDie,
+          ),
+      });
+      yield* tellOnTasks(
+        { orgId, personId: owner, agentId: KinAgentId.make("lead_fin"), change: "screen:take" },
+        [
+          {
+            personId: member,
+            kind: "taken",
+            row: (yield* byId(orgId, "private-task"))!,
+            why: null,
+          },
+        ],
+      ).pipe(Effect.provide(mockChat));
+      const [notice] = yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+        FROM kin_messages WHERE chat_id = ${chatId} AND body LIKE '%took over W-9%'`;
+      assert.isDefined(notice);
+      yield* TestClock.adjust(Duration.minutes(2));
+      yield* deliverHeld(
+        orgId,
+        {
+          notice: () => Effect.die("the receipt is already posted"),
+          dismissArrival: () => Effect.die("no arrival note"),
+        },
+        { notify: (notification) => sender.notify(notification).pipe(Effect.tap(Fiber.join)) },
+      );
+      assert.deepStrictEqual(
+        apns.sent.map((push) => push.token),
+        [memberPhone],
+      );
+      const payload = apns.sent[0]!.payload as { body: unknown };
+      assert.deepStrictEqual(decodePushData(payload.body).landing, {
+        _tag: "notice",
+        chatId,
+        messageId: KinMessageId.make(notice!.messageId),
+      });
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("lands comment and mixed task news on every record counted in the banner", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sender, sql } = yield* seed;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES ('org_01', 'work', 'Work', 'W', 1, 0),
+               ('org_01', 'projects', 'Projects', 'P', 1, 0)`;
+      const addRecord = (recordId: string, key: string, register: string) =>
+        sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+          VALUES ('org_01', ${recordId}, ${register}, ${key}, 'Invented work', 'person',
+            ${owner}, 0, 'person', ${recordId}, 0, 0)`;
+      const hold = (change: string, notices: Parameters<typeof tellOnTasks>[1]) =>
+        tellOnTasks({ orgId, personId: member, agentId: null, change }, notices);
+      const deliver = deliverHeld(
+        orgId,
+        {
+          notice: () => Effect.die("no chat"),
+          dismissArrival: () => Effect.die("no arrival note"),
+        },
+        { notify: (notification) => sender.notify(notification).pipe(Effect.tap(Fiber.join)) },
+      );
+      type SetRecords = Extract<KinPushData["landing"], { _tag: "set" }>["records"];
+      const expectSet = (body: string, records: SetRecords) => {
+        assert.lengthOf(apns.sent, 2);
+        for (const push of apns.sent) {
+          const payload = push.payload as { aps: { alert?: { body: string } }; body: unknown };
+          assert.strictEqual(payload.aps.alert?.body, body);
+          assert.deepStrictEqual(decodePushData(payload.body).landing, {
+            _tag: "set",
+            title: body,
+            records,
+          });
+          assert.isBelow(Buffer.byteLength(JSON.stringify(payload)), 4096);
+        }
+      };
+      const comments: Array<SetRecords[number]> = [];
+      for (let index = 1; index <= 6; index++) {
+        const recordId = `task-${index}`;
+        const key = `W-${index}`;
+        const commentId = `comment-${index}`;
+        yield* addRecord(recordId, key, "work");
+        yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq,
+            author_kind, author_id, body, request_hash, created_at)
+          VALUES ('org_01', ${commentId}, ${recordId}, 1, 'person', ${member}, 'Sample',
+            ${commentId}, 0)`;
+        const row = (yield* byId(orgId, recordId))!;
+        yield* hold(`screen:comment:${commentId}`, [
+          { personId: owner, kind: "commented", row, why: null },
+        ]);
+        comments.push({ recordKind: "task", key, commentIds: [commentId] });
+      }
+      yield* TestClock.adjust(Duration.minutes(2));
+      yield* deliver;
+      expectSet("priya commented on 6 tasks", comments);
+
+      apns.sent.length = 0;
+      yield* addRecord("project-1", "P-1", "projects");
+      yield* hold("screen:mixed", [
+        { personId: owner, kind: "returned", row: (yield* byId(orgId, "task-1"))!, why: null },
+        { personId: owner, kind: "added", row: (yield* byId(orgId, "project-1"))!, why: null },
+      ]);
+      yield* TestClock.adjust(Duration.minutes(2));
+      yield* deliver;
+      expectSet("priya updated 2 of your tasks", [
+        { recordKind: "task", key: "W-1" },
+        { recordKind: "project", key: "P-1" },
+      ]);
+    }).pipe(Effect.provide(build(apns)));
+  });
 
   it.effect("tells a person's taps on someone's tasks in one banner per mover, in no chat", () => {
     const apns = makeApns();
@@ -2385,15 +2646,16 @@ describe("KinPushSender", () => {
         const desktop = yield* DesktopNotices.KinDesktopNotices;
         const queue = yield* desktop.listen(orgId, owner, AuthSessionId.make("sess-rhea-desktop"));
         const teammate = yield* desktop.listen(orgId, member, AuthSessionId.make("sess-zoya"));
-        const say = Effect.fn("test.say")(function* () {
+        const say = Effect.fn("test.say")(function* (id?: string) {
           const messageId = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
             chatId: "chat_dm",
+            ...(id === undefined ? {} : { messageId: id }),
             body: "The Tidewater Freight draft is ready.",
           });
           yield* notify({ _tag: "message", orgId, messageId });
           return yield* Queue.clear(queue);
         });
-        assert.deepStrictEqual(yield* say(), [
+        assert.deepStrictEqual(yield* say("desktop-message"), [
           {
             title: "Finance · Update",
             body: "The Tidewater Freight draft is ready.",
@@ -2402,6 +2664,11 @@ describe("KinPushSender", () => {
               kin: 1,
               orgId,
               chatId: KinChatId.make("chat_dm"),
+              landing: {
+                _tag: "chat",
+                chatId: KinChatId.make("chat_dm"),
+                messageId: KinMessageId.make("desktop-message"),
+              },
               deepLink: "/kin/env_kin/org_01/chats/chat_dm",
             },
           },
@@ -3143,10 +3410,21 @@ describe("KinPushSender withdrawals", () => {
       const { notify, sql, sender } = yield* seedTopical;
       yield* pairChat(sql);
       const from = { personId: member, memberId: "m_priya_pair" };
-      for (const body of ["The deck is ready", "Printer says Tuesday"]) {
-        const messageId = yield* postMessage(sql, from, "posted", { chatId: "chat_pair", body });
-        yield* notify({ _tag: "message", orgId, messageId });
-      }
+      const chatId = KinChatId.make("chat_pair");
+      yield* postMessage(sql, { personId: owner, memberId: "m_owner_pair" }, "posted", {
+        chatId,
+        body: "Invented reply from the reader",
+      });
+      const firstUnread = yield* postMessage(sql, from, "posted", {
+        chatId,
+        body: "The deck is ready",
+      });
+      yield* notify({ _tag: "message", orgId, messageId: firstUnread });
+      const secondUnread = yield* postMessage(sql, from, "posted", {
+        chatId,
+        body: "Printer says Tuesday",
+      });
+      yield* notify({ _tag: "message", orgId, messageId: secondUnread });
       const collapseId = kinTopicCollapseId("env_kin", orgId, "c:chat_pair" as KinPushTopic);
       assert.isAtMost(new TextEncoder().encode(collapseId).length, 64);
       // Another host's company of the same id never shares it.
@@ -3170,6 +3448,18 @@ describe("KinPushSender withdrawals", () => {
       );
       // A build that doesn't match by topic keeps a banner per message, as before.
       const tablet = apns.sent.filter((push) => push.token === ownerTablet);
+      const landings = (pushes: ReadonlyArray<KinApnsPush>) =>
+        pushes.map((push) => decodePushData((push.payload as { body: unknown }).body).landing);
+      const chatLanding = (messageId: KinMessageId) => ({
+        _tag: "chat" as const,
+        chatId,
+        messageId,
+      });
+      assert.deepStrictEqual(landings(phone), [chatLanding(firstUnread), chatLanding(firstUnread)]);
+      assert.deepStrictEqual(landings(tablet), [
+        chatLanding(firstUnread),
+        chatLanding(secondUnread),
+      ]);
       assert.lengthOf(new Set(tablet.map((push) => push.collapseId)), 2);
       assert.notInclude(tablet.map((push) => push.collapseId).join(), "kin:t:");
       assert.isTrue(tablet.every((push) => payloadOf(push).body.topic === undefined));
@@ -3566,6 +3856,60 @@ describe("KinPushSender withdrawals", () => {
       }).pipe(Effect.provide(build(apns, fcm)));
     },
   );
+
+  it.effect("includes visible holder digest records absent from the wording", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql, devices } = yield* seedTopical;
+      yield* devices.register(caller("sess-member", member), {
+        orgId,
+        token: memberPhone,
+        platform: "ios",
+        apsEnvironment: "development",
+        withdraws: true,
+      });
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+          created_at)
+        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES ('org_01', 'w1', 'work', 'W-1', 'Logo files', 'person', ${member}, 0, 'person',
+            'w1', 0, 0),
+          ('org_01', 'w2', 'work', 'W-2', 'Brand deck', 'person', ${member}, 0, 'person',
+            'w2', 0, 0),
+          ('org_01', 'w3', 'work', 'W-3', 'Other paperwork', 'person', ${member}, 0, 'person',
+            'w3', 0, 0)`;
+      yield* sql`INSERT INTO kin_pulse_facts (org_id, fact_key, sense, subject_record_id, scope_json,
+          first_seen_at, last_seen_at)
+        VALUES ('org_01', 'due-w3', 'task_due_soon', 'w3', '{}', ${NOW}, ${NOW})`;
+      yield* sql`INSERT INTO kin_push_about (org_id, ref, key, at)
+        VALUES ('org_01', 'kin-holder-two', 'fact:due-w3', ${NOW})`;
+      const tell = (id: string, body: string) =>
+        Effect.gen(function* () {
+          const messageId = yield* postMessage(sql, "system", "posted", {
+            messageId: id,
+            kind: "system",
+            mentions: ["m_priya"],
+            body,
+          });
+          yield* notify({ _tag: "message", orgId, messageId });
+        });
+      yield* tell(
+        "kin-holder-two",
+        "3 of your tasks need you:\n• W-1 Logo files\n• W-2 Brand deck\nand 1 more",
+      );
+      const payload = apns.sent.at(-1)?.payload as { body: unknown };
+      assert.deepStrictEqual(decodePushData(payload.body).landing, {
+        _tag: "set",
+        title: "Your tasks",
+        records: [
+          { recordKind: "task", key: "W-1" },
+          { recordKind: "task", key: "W-2" },
+          { recordKind: "task", key: "W-3" },
+        ],
+      });
+    }).pipe(Effect.provide(build(apns)));
+  });
 
   it.effect("Kin's notice of one task goes with the task; of several, once none is hers", () => {
     const apns = makeApns();

@@ -49,6 +49,7 @@ import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as Inbox from "../triggers/KinTriggerInbox.ts";
 import * as DeferralFlow from "../triggers/deferralFlow.ts";
+import { makeNativeTap } from "../triggers/nativeTap.ts";
 import * as NativeTasks from "../triggers/scheduledTasks.ts";
 import * as TriggerScheduler from "../triggers/KinTriggerScheduler.ts";
 import * as TriggerService from "../triggers/KinTriggerService.ts";
@@ -261,6 +262,77 @@ it.effect("lists a sealed native slot but refuses Run now and leaves due fires u
   }).pipe(Effect.provide(layer), Effect.provideService(KinSealed, { takenAt: at })),
 );
 
+it.effect("Run now refuses a paused task and keeps one active native run", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const item = key(nativeId);
+    yield* service.pause(owner, item);
+    assert.include(yield* service.runNow(owner, item).pipe(Effect.flip), {
+      reason: "not_allowed",
+      message: "Resume this item before running it now.",
+    });
+    yield* service.resume(owner, item);
+
+    yield* service.runNow(owner, item);
+    assert.strictEqual((yield* service.get(owner, item)).item.runState, "starting");
+    yield* service.runNow(owner, item);
+    yield* (yield* makeNativeTap())(orgId);
+    yield* service.runNow(owner, item);
+    yield* (yield* Handler.KinHandler).drainNative(orgId);
+    assert.strictEqual((yield* service.get(owner, item)).item.runState, "running");
+    yield* service.runNow(owner, item);
+    yield* (yield* makeNativeTap())(orgId);
+    assert.lengthOf(
+      yield* sql`SELECT fire_id FROM kin_trigger_inbox WHERE org_id = ${orgId}
+        AND fire_id LIKE 'ns:%:tap:%:manual' ORDER BY fire_id`,
+      1,
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("shows a running Settings check-in to company owners", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const scheduleId = KinMemoryItemId.make("checkin-studio");
+    const id = scheduledId("native", scheduleId);
+    yield* (yield* Native.KinSchedules).save({
+      orgId,
+      agentId: KinAgentId.make("lead-a"),
+      scheduleId,
+      existing: false,
+      chatId: KinChatId.make("chat-a"),
+      sourceEvent: `kin-settings:check-ins:${orgId}`,
+      saidBy: owner.personId,
+      title: "Studio check-in",
+      prompt: "Review the work in progress.",
+      every: hostTime(ownerTime),
+      ownerTime,
+      checkIn: true,
+      now: at,
+    });
+    const body = JSON.stringify({ checkIn: { scheduleId } });
+    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+      received_at, queued_at, state) VALUES ('studio-pulse', ${orgId}, 'lead-a', 'pulse', 'P2',
+      ${body}, ${at}, ${at}, 'claimed')`;
+    assert.include(
+      (yield* service.list(owner, list)).items.find((row) => row.id === id),
+      {
+        title: "Studio check-in",
+        runState: "running",
+      },
+    );
+    const detail = yield* service.get(coOwner, key(id));
+    assert.include(detail.item, { runState: "running" });
+    assert.isFalse(detail.item.can.pause);
+    assert.isFalse(detail.item.can.runNow);
+    assert.strictEqual((yield* service.get(member, key(id)).pipe(Effect.flip)).reason, "not_found");
+    yield* sql`UPDATE kin_events SET state = 'done' WHERE event_id = 'studio-pulse'`;
+    assert.isUndefined((yield* service.get(owner, key(id))).item.runState);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "lists mine for a member and everyone's for either owner; hides foreign and private IDs",
   () =>
@@ -432,6 +504,7 @@ it.effect(
       const service = yield* setup();
       assert.isFalse((yield* service.list(member, list)).items[0]?.agentRuns);
       yield* service.pause(member, key(reminderId));
+      assert.isTrue((yield* service.get(member, key(reminderId))).item.can.runNow);
       yield* service.runNow(member, key(reminderId));
       yield* (yield* Handler.KinHandler).drain(orgId);
       const { item, runs } = yield* service.get(member, key(reminderId));

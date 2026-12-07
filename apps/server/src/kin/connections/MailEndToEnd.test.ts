@@ -75,6 +75,7 @@ import { KinWorkspace } from "../gendocs/workspace.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
+import { editedMailOutcome } from "../lead/cardTapDeliveries.ts";
 import { KinLeadPrompt } from "../lead/LeadPrompt.ts";
 import * as LevelGate from "../lead/LevelGate.ts";
 import { outsideStamp, renderSource, stampKey, stampReads } from "../lead/OutsideContent.ts";
@@ -86,7 +87,7 @@ import { buildPulseSection } from "../pulse/prompt.ts";
 import { fromConnections } from "../pulse/outside.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
-import { KinAsks } from "../questions/KinAsks.ts";
+import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { personSees } from "../work/teamView.ts";
 import { round } from "../watches/KinWatchRounds.ts";
@@ -9631,7 +9632,7 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
               clientActionId: "rhea-edit",
               to: draft.to,
               cc: [],
-              subject: draft.subject,
+              subject: "Thursday slots",
               body: "Held: both slots, Thursday, 9 to 5.",
             },
             {
@@ -9657,8 +9658,88 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
           assert.strictEqual(yield* ended(card.widgetId), "sent");
           assert.lengthOf(fake.sent(), 1);
           assert.include(fake.sent()[0]!.body, "9 to 5");
+          const askId = decodeCard(card.state).askId!;
+          const [delivery] = yield* sql<{ json: string }>`SELECT json FROM kin_events
+            WHERE org_id = ${orgId} AND dedupe_key = ${`ask:${askId}:answered`}`;
+          const wake = yield* decodeStoredEvent(delivery!.json);
+          assert.strictEqual(wake._tag, "deferral.due");
+          const result = yield* askTurnText({
+            orgId,
+            agentId: lead,
+            askId,
+            chatId: KinChatId.make("cos-owner"),
+            ending: "answered",
+          });
+          assert.include(result, "edited by Rhea");
+          assert.include(result, "Thursday slots");
+          assert.include(result, "Held: both slots, Thursday, 9 to 5.");
         }),
       ),
+  );
+
+  it.effect("a successful edited retry wins over an older failed row on the same widget", () =>
+    withTaps((fake, { chat, turn, latest, ended }) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const connections = yield* KinConnections;
+        yield* turn;
+        const draft = { to: ["ops@brightwell.example"], subject: "Slots", body: "Held." };
+        yield* callTool(ACCOUNTS, "mail_send", draft);
+        const first = yield* latest;
+        const updates = yield* (yield* ChatHub.KinChatHub).subscribeAll;
+        const fresh = yield* updates.pipe(
+          Stream.filter(
+            (event) => event.type === "widget.updated" && event.widget.widgetId !== first.widgetId,
+          ),
+          Stream.runHead,
+          Effect.forkScoped,
+        );
+        const send = (widget: KinWidget, body: string) => {
+          const checked = decodeCard(widget.state).send?.mayHaveGone;
+          return connections.sendEdited(
+            people(owner),
+            {
+              orgId,
+              widgetId: widget.widgetId,
+              revision: widget.revision,
+              clientActionId: `edited:${widget.widgetId}`,
+              to: draft.to,
+              cc: [],
+              subject: "Thursday slots",
+              body,
+              ...(checked === undefined ? {} : { checkedSent: checked }),
+            },
+            editCards(chat),
+          );
+        };
+        fake.setDown(ACCOUNTS, true);
+        yield* send(first, "Edited before the failure.");
+        assert.strictEqual(yield* ended(first.widgetId), "failed");
+        assert.lengthOf(fake.sent(), 0);
+        const posted = Option.getOrThrow(yield* Fiber.join(fresh));
+        assert.strictEqual(posted.type, "widget.updated");
+        if (posted.type !== "widget.updated") return assert.fail("Retry card was not posted");
+        const retry = posted.widget;
+        fake.setDown(ACCOUNTS, false);
+        yield* TestClock.adjust(1);
+        yield* send(retry, "Edited and sent on retry.");
+        assert.strictEqual(yield* ended(retry.widgetId), "sent");
+        assert.lengthOf(fake.sent(), 1);
+        assert.include(fake.sent()[0]?.body, "Edited and sent on retry.");
+
+        // The retry normally gets a new widget. SQLite still admits two attempts on one widget.
+        yield* sql`UPDATE kin_connection_asks SET widget_id = ${retry.widgetId}
+          WHERE org_id = ${orgId} AND widget_id = ${first.widgetId}`;
+        assert.deepInclude(yield* editedMailOutcome(orgId, retry.widgetId), {
+          state: "sent",
+          subject: "Thursday slots",
+          body: "Edited and sent on retry.",
+        });
+        yield* sql`UPDATE kin_connection_asks SET state = 'sending', done_at = NULL
+          WHERE org_id = ${orgId} AND widget_id = ${retry.widgetId} AND state = 'failed'`;
+        assert.propertyVal(yield* editedMailOutcome(orgId, retry.widgetId), "state", "sending");
+      }),
+    ),
   );
 
   // Lifted from adversarial pass 1.

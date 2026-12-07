@@ -4,6 +4,8 @@
 import { Lang, parse, type Edit, type SgNode } from "@ast-grep/napi";
 
 export const MOBILE_CONFIG_FILE = "apps/mobile/app.config.ts";
+export const MISSING_MOBILE_PROJECT =
+  "Set KIN_EAS_PROJECT_ID to the Avalon Flow Expo project ID before building a phone release.";
 
 /** Ops values the owner supplies; unset ones leave the build without that capability. */
 export const MOBILE_OPS_ENV = {
@@ -77,9 +79,9 @@ export function brandMobileConfig(source: string): {
       'APP_VARIANT === "production" && !isIosPersonalTeamBuild ? [`applinks:${HOSTED_APP_HOST}`] : []',
   );
 
+  const projectId = `${env("KIN_EAS_PROJECT_ID")}?.trim()`;
   const updates = within(root, problems, "updates");
   if (updates) {
-    const projectId = env("KIN_EAS_PROJECT_ID");
     const cert = env("KIN_UPDATES_CODE_SIGNING_CERT");
     const url = env("KIN_UPDATES_URL");
     set(updates, "codeSigningCertificate", 0, () => "");
@@ -89,14 +91,14 @@ export function brandMobileConfig(source: string): {
       "url",
       1,
       () =>
-        `${url} || (${projectId} ? \`https://u.expo.dev/\${${projectId}}\` : undefined),\n` +
-        `    codeSigningCertificate: ${cert},\n` +
-        `    codeSigningMetadata: ${cert} ? { keyid: "main", alg: "rsa-v1_5-sha256" } : undefined`,
+        `${projectId} ? (${url} || \`https://u.expo.dev/\${${projectId}}\`) : undefined,\n` +
+        `    codeSigningCertificate: ${projectId} ? ${cert} : undefined,\n` +
+        `    codeSigningMetadata: ${projectId} && ${cert} ? { keyid: "main", alg: "rsa-v1_5-sha256" } : undefined`,
     );
     set(updates, "requestHeaders", 0, () => "");
     // Local builds have no EAS build profile to inject the channel.
     set(updates, "enabled", 1, (current) => {
-      const enabled = `Boolean(${url} || ${projectId}) && Boolean(${cert}) && (${current.text()})`;
+      const enabled = `Boolean(${projectId}) && Boolean(${cert}) && (${current.text()})`;
       return (
         `${enabled},\n` +
         `    requestHeaders: ${enabled} ? { "expo-channel-name": process.env.KIN_UPDATES_CHANNEL || "production" } : undefined`
@@ -104,7 +106,15 @@ export function brandMobileConfig(source: string): {
     });
   }
   const eas = within(root, problems, "eas");
-  if (eas) set(eas, "projectId", 1, () => env("KIN_EAS_PROJECT_ID"));
+  if (eas) {
+    set(
+      eas,
+      "projectId",
+      1,
+      () =>
+        `${projectId} || (APP_VARIANT === "production" ? (() => { throw new Error(${JSON.stringify(MISSING_MOBILE_PROJECT)}); })() : undefined)`,
+    );
+  }
 
   return { output: problems.length > 0 ? source : root.commitEdits(edits), problems };
 }

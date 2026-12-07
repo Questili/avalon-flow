@@ -350,13 +350,12 @@ describe("brandMobileConfig", () => {
     ["no certificate", projectId, undefined, undefined, undefined, undefined],
     ["explicitly off", projectId, certificate, "0", undefined, undefined],
     [
-      "self-hosted with no project",
+      "self-hosted updates off in development without a project",
       undefined,
       certificate,
       undefined,
       "preview",
-      "preview",
-      selfHosted,
+      undefined,
       selfHosted,
     ],
     [
@@ -378,14 +377,14 @@ describe("brandMobileConfig", () => {
       undefined,
       selfHosted,
     ],
-    ["self-hosted explicitly off", undefined, certificate, "0", undefined, undefined, selfHosted],
+    ["self-hosted explicitly off", projectId, certificate, "0", undefined, undefined, selfHosted],
   ])(
     "evaluates update settings with %s",
     (_, id, cert, enabled, override, channel, url?: string, expectedUrl?: string) => {
       const { output, problems } = brandMobileConfig(config);
       assert.deepStrictEqual(problems, []);
       const updates = NodeVM.runInNewContext(output + "\nconfig.updates", {
-        APP_VARIANT: "production",
+        APP_VARIANT: id === undefined ? "development" : "production",
         HOSTED_APP_HOST: "example.test",
         isIosPersonalTeamBuild: false,
         process: {
@@ -407,6 +406,11 @@ describe("brandMobileConfig", () => {
         assert.strictEqual(updates.url, expectedUrl);
         assert.strictEqual(updates.codeSigningCertificate, certificate);
         assert.deepEqual(updates.codeSigningMetadata, { keyid: "main", alg: "rsa-v1_5-sha256" });
+      }
+      if (id === undefined) {
+        assert.isUndefined(updates.url);
+        assert.isUndefined(updates.codeSigningCertificate);
+        assert.isUndefined(updates.codeSigningMetadata);
       }
     },
   );
