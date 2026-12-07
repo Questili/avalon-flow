@@ -90,6 +90,7 @@ vi.mock("./state/useKinHost", () => ({
     },
   }),
 }));
+vi.mock("./components/KinWorkStateSymbol", () => ({ KinTaskChatMark: () => null }));
 vi.mock("./state/kinChatOnly", () => ({ useKinIsOwnerLevel: () => state.ownerLevel }));
 vi.mock("./state/kinHome", () => ({ kinListRoute: () => null }));
 vi.mock("./state/kinChatStack", () => ({ kinStackWithoutChat: () => null }));

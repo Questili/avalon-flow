@@ -55,7 +55,8 @@ import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
-import { KinAvatar } from "./components/KinAvatar";
+import { KIN_AVATAR_SIZE, KinAvatar } from "./components/KinAvatar";
+import { KinTaskChatMark } from "./components/KinWorkStateSymbol";
 import { KinInlineConfirm } from "./components/KinInlineConfirm";
 import { kinClearChatWords, kinDeleteGroupDetail } from "./components/kinClearChatWords";
 import { KinLoading } from "./components/KinScreenState";
@@ -352,7 +353,15 @@ function KinGroupDetails(props: {
   return (
     <>
       <View className="items-center gap-3 pt-2">
-        <KinAvatar avatar={{ kind: "group", seed: `chat:${chatId}` }} size="large" />
+        {group.chat.task === undefined ? (
+          <KinAvatar avatar={{ kind: "group", seed: `chat:${chatId}` }} size="large" />
+        ) : (
+          <KinTaskChatMark
+            state={group.chat.task.state}
+            late={group.chat.task.late}
+            size={KIN_AVATAR_SIZE.large}
+          />
+        )}
         <View className="items-center gap-1">
           <Text textRole="title" className="text-center font-t3-bold text-foreground">
             {title}

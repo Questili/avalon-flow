@@ -373,7 +373,11 @@ export function KinWorkTaskRow(props: {
               )}
             </View>
             {discussion?.preview == null ? null : (
-              <Text textRole="footnote" numberOfLines={1} className="text-foreground">
+              <Text
+                textRole="footnote"
+                numberOfLines={kinLines(1, grows)}
+                className="text-foreground"
+              >
                 {discussion.preview}
               </Text>
             )}
@@ -399,7 +403,7 @@ export function KinWorkTaskRow(props: {
             </Text>
           )}
         </Pressable>
-        {discussion === null || discussion.unread === 0 ? null : (
+        {grows || discussion === null || discussion.unread === 0 ? null : (
           <View className={cn("pt-3", props.inset ? "pr-4" : "pr-5")}>
             <KinUnreadButton
               count={discussion.unread}
@@ -409,6 +413,16 @@ export function KinWorkTaskRow(props: {
           </View>
         )}
       </View>
+      {/* At the largest sizes the title keeps the row's width; the count goes under it. */}
+      {!grows || discussion === null || discussion.unread === 0 ? null : (
+        <View className="flex-row pb-3 pl-12">
+          <KinUnreadButton
+            count={discussion.unread}
+            label={discussion.label}
+            onPress={discussion.onOpen}
+          />
+        </View>
+      )}
       {promise == null || promise.from === null ? null : promise.onOpen === null ? (
         <Text
           textRole="footnote"
@@ -594,7 +608,7 @@ export function KinTaskRow(props: {
                 </Text>
               )}
             </Pressable>
-            {discussion === null || discussion.unread === 0 ? null : (
+            {grows || discussion === null || discussion.unread === 0 ? null : (
               <KinUnreadButton
                 count={discussion.unread}
                 label={discussion.label}
@@ -602,6 +616,16 @@ export function KinTaskRow(props: {
               />
             )}
           </View>
+          {/* At the largest sizes the title keeps the row's width; the count goes under it. */}
+          {!grows || discussion === null || discussion.unread === 0 ? null : (
+            <View className="flex-row">
+              <KinUnreadButton
+                count={discussion.unread}
+                label={discussion.label}
+                onPress={discussion.onOpen}
+              />
+            </View>
+          )}
           {step === null || step.line === null ? null : (
             <View className="flex-row items-start gap-1.5">
               <SymbolView

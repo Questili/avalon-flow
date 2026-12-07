@@ -73,6 +73,7 @@ vi.mock("../../../components/ui/Dialog", () => ({
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
+vi.mock("../../../components/ui/useBarInset", () => ({ useUnadjustedBottomInset: () => 0 }));
 vi.mock("../../../components/ui/AppSymbol", () => ({
   SymbolView: ({ name }: Props) => <i data-symbol={name as string} />,
 }));

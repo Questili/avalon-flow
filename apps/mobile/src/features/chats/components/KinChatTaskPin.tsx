@@ -22,6 +22,7 @@ import { kinChatStreamTask } from "../state/kinChatTaskApart";
 import { useKinPinZones } from "../state/useKinPins";
 import { kinTaskDiscussWords } from "./kinTaskDiscussWords";
 import { KinWorkStateSymbol } from "./KinWorkStateSymbol";
+import { kinLines, useKinTextGrows } from "./kinTextGrows";
 
 /**
  * The task a task chat is about, under the chat's bar, which already names it: where it stands,
@@ -35,6 +36,7 @@ export function KinChatTaskPin(props: {
 }) {
   const gt = useGT();
   const words = kinTaskDiscussWords(gt);
+  const grows = useKinTextGrows();
   const now = new Date(useNowMinuteMs());
   const view = kinTaskPinView(props.task, props.zones, now);
   const state = gt`${select(
@@ -70,7 +72,7 @@ export function KinChatTaskPin(props: {
       <KinWorkStateSymbol state={view.state} late={view.late} size={16} />
       <Text
         textRole="footnote"
-        numberOfLines={1}
+        numberOfLines={kinLines(1, grows)}
         ellipsizeMode="tail"
         className="min-w-0 flex-1 tabular-nums text-foreground-muted"
       >

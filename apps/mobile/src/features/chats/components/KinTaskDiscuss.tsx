@@ -34,6 +34,7 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { Sheet } from "../../../components/ui/Sheet";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
 import { kinLinkPlace } from "../state/kinLinkStack";
@@ -269,6 +270,7 @@ export function KinTaskDiscussPicker(props: {
   readonly onClose: () => void;
 }) {
   const words = kinTaskDiscussWords(useGT());
+  const bottomInset = useUnadjustedBottomInset();
   const { solo, names } = props;
   const teammates = (props.people ?? []).filter((person) => person.personId !== names.me);
   const agentName =
@@ -277,7 +279,8 @@ export function KinTaskDiscussPicker(props: {
     <Sheet title={words.pickTitle} dismissDisabled={props.busy} onClose={props.onClose}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerClassName="gap-5 px-4 pt-2 pb-10"
+        contentContainerClassName="gap-5 px-4 pt-2"
+        contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
       >
         {agentName === null || solo.agentId === null ? null : (
           <ListSection>
