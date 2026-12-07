@@ -256,3 +256,39 @@ export function kinPlainBody(body: string): string {
   });
   return [...text, ...lines.slice(at)].join("\n").trim();
 }
+
+const PLAIN_TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+export const kinIsMarkdownTableRule = (line: string) => PLAIN_TABLE_RULE.test(line);
+
+/** A markdown table's lines as plain words: the rule line gone, a row's cells joined by commas. */
+export function kinPlainTables(markdown: string): string {
+  return markdown
+    .split("\n")
+    .filter((line) => !kinIsMarkdownTableRule(line))
+    .map((line) =>
+      /^\s*\|.*\|\s*$/.test(line)
+        ? line
+            .trim()
+            .slice(1, -1)
+            .split("|")
+            .map((cell) => cell.trim())
+            .filter((cell) => cell !== "")
+            .join(", ")
+        : line,
+    )
+    .join("\n");
+}
+
+/** Message markdown as one plain line. */
+export function kinPreviewText(body: string): string {
+  return kinPlainTables(kinThreadLinksAsWords(body))
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
+    .replace(/```[^\s`]*/g, "")
+    .replace(/(\*\*|__|~~|`)/g, "")
+    .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, "$1$2")
+    .replace(/(^|[^\w])_(?=\S)([^_\n]*?\S)_(?!\w)/g, "$1$2")
+    .replace(/\s+/g, " ")
+    .trim();
+}

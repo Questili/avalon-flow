@@ -388,10 +388,23 @@ const samples = {
     { ...summary, lastMessage: null, working: true, activeWakeups: [activeWakeup] },
     { ...summary, lastPreview: { gist: "Approve the venue deposit", brief: false } },
   ],
+  KinInboxGroup: [
+    {
+      orgId: "org-1",
+      personId: "person-1",
+      role: "owner",
+      kind: "team_group",
+      since: 0,
+      rows: [
+        ["chat-1", "member-1", "Rehearsal", 0, 1, 1, 0, "Starts at noon"],
+        ["chat-2", "member-2", "Schedule", 0, 1, 1, 1, "Ready", ["person-2", "Reader"]],
+      ],
+    },
+  ],
   KinChatListEvent: [
-    { _tag: "snapshot", chats: [summary], waiting: [waiting] },
-    { _tag: "chat", chat: summary },
-    { _tag: "waiting", item: waiting },
+    { _tag: "snapshot", chats: [summary], waiting: [waiting], cursor: null },
+    { _tag: "chat", chat: summary, cursor: "sample" },
+    { _tag: "waiting", item: waiting, cursor: null },
   ],
   KinChatStreamEvent: [
     { _tag: "backlog", messages: [message], widgets: [widget], lastSeq: 1 },
@@ -449,7 +462,11 @@ const samples = {
     },
     { orgs: [{ ...org, agents: [] }], me: [] },
   ],
-  KinChatsSubscribeInput: [{}, { orgId: "org-1" }, { acceptPreview: true }],
+  KinChatsSubscribeInput: [
+    { resumeFrom: null },
+    { orgId: "org-1", resumeFrom: "sample" },
+    { acceptPreview: true, resumeFrom: null },
+  ],
   KinChatsCreateDirectInput: [{ orgId: "org-1", agentId: "agent-1" }],
   KinChatsWithPersonInput: [{ orgId: "org-1", personId: "person-1" }],
   KinGroupTitle: ["Launch"],
@@ -880,3 +897,13 @@ const KinChoiceCardStateBefore = Schema.Struct({
 });
 const decodeWaitingBefore = Schema.decodeUnknownSync(KinWaitingItemBefore);
 const decodeCardBefore = Schema.decodeUnknownSync(KinChoiceCardStateBefore);
+
+const isInboxInput = Schema.is(Kin.KinChatsSubscribeInput);
+const isInboxEvent = Schema.is(Kin.KinChatListEvent);
+
+it("requires the inbox checkpoint fields on the wire", () => {
+  expect(isInboxInput({})).toBe(false);
+  expect(isInboxInput({ resumeFrom: null })).toBe(true);
+  expect(isInboxEvent({ _tag: "snapshot", chats: [], waiting: [] })).toBe(false);
+  expect(isInboxEvent({ _tag: "snapshot", chats: [], waiting: [], cursor: null })).toBe(true);
+});
