@@ -22,6 +22,7 @@ import { kinClient } from "../state/kinClient";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinPinActions } from "../state/useKinPins";
 import { KinAvatar } from "./KinAvatar";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 /** Sheet listing the viewer's writable chats in chat-list order for pinning a record. */
 export function KinPinToChatSheet(props: {
@@ -31,6 +32,7 @@ export function KinPinToChatSheet(props: {
   readonly recordTitle: string;
   readonly onClose: () => void;
 }) {
+  const bottomInset = useUnadjustedBottomInset();
   const { environmentId, orgId, recordKey } = props;
   const host = useKinHostAt(environmentId);
   const inboxResult = useAtomValue(kinClient.inbox({ environmentId, input: {} }));
@@ -67,7 +69,11 @@ export function KinPinToChatSheet(props: {
       dismissDisabled={pendingChatId !== null}
       onClose={props.onClose}
     >
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerClassName="px-5 pb-10">
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="px-5"
+        contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
+      >
         <Text textRole="footnote" className="pb-3 text-foreground-muted">
           {props.recordTitle}
         </Text>

@@ -19,7 +19,7 @@ import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { isAppUpdateCheckAvailable, runAppUpdateCheck } from "../updates/app-updates";
@@ -84,7 +84,7 @@ export function KinUpdateScreen(props: {
       <NativeStackScreenOptions options={{ headerTitle: undefined }} />
       <AppBar title="Avalon Flow" />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 16 }}
@@ -112,7 +112,7 @@ export function KinUpdateScreen(props: {
               }
             />
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

@@ -13,7 +13,7 @@ import { Button } from "../../components/ui/Button";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { kinClient } from "./state/kinClient";
@@ -65,7 +65,7 @@ export function KinWorkHandBackScreen({ route }: StaticScreenProps<KinWorkHandBa
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={KIN_WORK_HAND_BACK.title} onClose={close} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
@@ -111,7 +111,7 @@ export function KinWorkHandBackScreen({ route }: StaticScreenProps<KinWorkHandBa
               />
             </>
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

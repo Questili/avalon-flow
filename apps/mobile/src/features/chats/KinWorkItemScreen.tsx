@@ -174,7 +174,7 @@ import {
   kinEntryLookedUpTo,
   kinEntrySinceLooked,
 } from "@t3tools/client-runtime/kin/kinSinceLooked";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { KinWatchLine } from "./KinWatchLine";
 import { KinSinceLookedLine, useKinScreenVisible } from "./components/KinSinceLookedLine";
 import { KinTaskWithRow } from "./components/KinTaskWithRow";
@@ -369,7 +369,7 @@ function KinWorkItemBody(props: ItemTarget) {
     readyItem === null
       ? null
       : kinEntrySinceLooked(readyItem, pinnedLookedAt, directory.names, now);
-  const scrollRef = useRef<ComponentRef<typeof ScreenScrollView>>(null);
+  const scrollRef = useRef<ComponentRef<typeof KinScrollView>>(null);
   const historyY = useRef<number | null>(null);
   const jumpToHistory = () => {
     if (historyY.current !== null) {

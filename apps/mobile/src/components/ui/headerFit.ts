@@ -1,0 +1,150 @@
+import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "./AppBar.types";
+import type { AppSymbolName } from "./AppSymbol";
+
+/** Every header button, on both platforms: never shrunk to fit. */
+export const HEADER_BUTTON = 48;
+
+/** Room the title keeps beside a bar's buttons, growing with the text up to twice. */
+export function headerTitleRoom(fontScale: number) {
+  return Math.round(112 * Math.min(Math.max(fontScale, 1), 2));
+}
+
+/**
+ * How many buttons fit after the title's room: at most four on a phone, six on a wide bar.
+ * `leading` and `trailing` count the buttons the bar draws outside this plan (Back, a confirm).
+ */
+export function headerButtonRoom(input: {
+  readonly width: number;
+  readonly fontScale: number;
+  readonly leading: number;
+  readonly trailing: number;
+  /** The bar's own side padding and the gap after its title. */
+  readonly inset: number;
+}) {
+  const free =
+    input.width -
+    input.inset -
+    (input.leading + input.trailing) * HEADER_BUTTON -
+    headerTitleRoom(input.fontScale);
+  return Math.max(0, Math.min(Math.floor(free / HEADER_BUTTON), input.width >= 600 ? 6 : 4));
+}
+
+export type HeaderEntry<Action, Menu> =
+  | { readonly kind: "action"; readonly item: Action }
+  | { readonly kind: "menu"; readonly item: Menu };
+
+const symbolName = (icon: AppSymbolName, platform: "ios" | "android") =>
+  typeof icon === "string" ? icon : icon[platform];
+
+/**
+ * What a bar shows as its room shrinks, the same on both platforms. The add button and Settings
+ * (`primary`) always stay. Then, while there is room: search, the page's menus (filter, sort,
+ * view), its other actions, each in the bar's order. The rest goes, in that order, into the one
+ * overflow: the page's own More menu when it has one (an `ellipsis` menu), else a new one.
+ */
+export function fitHeader<
+  Action extends Pick<AppBarAction, "primary" | "overflowOnly">,
+  Menu extends Pick<AppBarMenu, "icon" | "primary">,
+>(input: {
+  readonly search?: Action | undefined;
+  readonly actions: ReadonlyArray<Action>;
+  readonly menus: ReadonlyArray<Menu>;
+  readonly room: number;
+  readonly platform: "ios" | "android";
+}) {
+  const more = input.menus.find((menu) => symbolName(menu.icon, input.platform) === "ellipsis");
+  const menus = input.menus.filter((menu) => menu !== more);
+  const primaryMenus = menus.filter((menu) => menu.primary === true);
+  const primaryActions = input.actions.filter((a) => a.primary === true && !a.overflowOnly);
+  const rest: ReadonlyArray<HeaderEntry<Action, Menu>> = [
+    ...(input.search === undefined ? [] : [{ kind: "action" as const, item: input.search }]),
+    ...menus
+      .filter((menu) => menu.primary !== true)
+      .map((item) => ({ kind: "menu" as const, item })),
+    ...input.actions
+      .filter((action) => action.primary !== true && !action.overflowOnly)
+      .map((item) => ({ kind: "action" as const, item })),
+  ];
+  const forced = input.actions.filter((action) => action.overflowOnly === true);
+  const free = input.room - primaryActions.length - primaryMenus.length;
+  const overflow = more !== undefined || forced.length > 0 || rest.length > free;
+  const shown = overflow ? rest.slice(0, Math.max(0, free - 1)) : rest;
+  return {
+    shown,
+    primaryMenus,
+    primaryActions,
+    overflow: overflow ? { more, folded: rest.slice(shown.length), forced } : null,
+  };
+}
+
+type Foldable = Pick<
+  AppBarAction,
+  | "accessibilityLabel"
+  | "onPress"
+  | "disabled"
+  | "loading"
+  | "selected"
+  | "subtitle"
+  | "destructive"
+>;
+
+/** The overflow's rows: the page's More items first, then what didn't fit, then Refresh. */
+export function headerOverflowItems(overflow: {
+  readonly more: Pick<AppBarMenu, "items"> | undefined;
+  readonly folded: ReadonlyArray<HeaderEntry<Foldable, Pick<AppBarMenu, "title" | "items">>>;
+  readonly forced: ReadonlyArray<Foldable>;
+}): AppBarMenuItem[] {
+  const row = (action: Foldable, id: string): AppBarMenuItem => ({
+    id,
+    title: action.accessibilityLabel,
+    ...(action.subtitle === undefined ? {} : { subtitle: action.subtitle }),
+    disabled: action.disabled === true || action.loading === true,
+    selected: action.selected === true,
+    destructive: action.destructive === true,
+    onPress: action.onPress,
+  });
+  return [
+    ...(overflow.more?.items ?? []),
+    ...overflow.folded.map((entry, index) =>
+      entry.kind === "menu"
+        ? { id: `overflow:${index}`, title: entry.item.title, items: entry.item.items }
+        : row(entry.item, `overflow:${index}`),
+    ),
+    ...overflow.forced.map((action, index) => row(action, `overflow:last:${index}`)),
+  ];
+}
+
+/**
+ * The right side of an iOS bar, in UIKit's order (from the edge inwards): the overflow, the
+ * primary buttons, then what fits. A bar with no primary keeps all its buttons and UIKit's own
+ * overflow, so T3's coding screens are unchanged.
+ */
+export function iosHeaderEntries(input: {
+  readonly actions: ReadonlyArray<AppBarAction>;
+  readonly menus: ReadonlyArray<AppBarMenu>;
+  readonly room: number;
+  readonly moreTitle: string;
+}): ReadonlyArray<HeaderEntry<AppBarAction, AppBarMenu>> {
+  const action = (item: AppBarAction) => ({ kind: "action" as const, item });
+  const menu = (item: AppBarMenu) => ({ kind: "menu" as const, item });
+  if (![...input.menus, ...input.actions].some((item) => item.primary === true)) {
+    return [...input.actions.map(action), ...input.menus.map(menu)];
+  }
+  const fit = fitHeader({ ...input, platform: "ios" });
+  const overflow: AppBarMenu[] =
+    fit.overflow === null
+      ? []
+      : [
+          {
+            ...(fit.overflow.more ?? { title: input.moreTitle, icon: "ellipsis" }),
+            items: headerOverflowItems(fit.overflow),
+          },
+        ];
+  return [
+    ...overflow.map(menu),
+    ...fit.primaryActions.map(action).reverse(),
+    ...fit.primaryMenus.map(menu).reverse(),
+    ...fit.shown.filter((entry) => entry.kind === "action"),
+    ...fit.shown.filter((entry) => entry.kind === "menu"),
+  ];
+}

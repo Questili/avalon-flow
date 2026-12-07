@@ -24,6 +24,7 @@ import { useVisibleSecondClock } from "../../threads/use-visible-second-clock";
 import { kinClient } from "../state/kinClient";
 import { KinAvatar } from "./KinAvatar";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 export interface KinWorkingStop {
   /** The wake-up a stop is in flight for. */
@@ -93,10 +94,15 @@ export function KinWorkingSheet(props: {
   readonly onOpen: (item: KinWorkingItem) => void;
   readonly onClose: () => void;
 }) {
+  const bottomInset = useUnadjustedBottomInset();
   const now = useVisibleSecondClock(true);
   return (
     <Sheet title={KIN_WORKING_COPY.title} onClose={props.onClose}>
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerClassName="px-5 pb-10">
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="px-5"
+        contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
+      >
         {props.items.map((item) => (
           <KinWorkingRow
             key={item.key}

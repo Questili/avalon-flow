@@ -24,12 +24,14 @@ import { Sheet } from "../../../components/ui/Sheet";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { KinCountryPicker } from "../components/KinCountryPicker";
 import { kinClient } from "../state/kinClient";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 /** Asks an owner which country the company is in; the first answer closes every copy. */
 export const KinCountryCard = memo(function KinCountryCard(props: {
   readonly country: KinCountryCardView;
   readonly environmentId: EnvironmentId;
 }) {
+  const bottomInset = useUnadjustedBottomInset();
   const { country, environmentId } = props;
   const canAct = useAtomValue(kinClient.answerCountryCard.permissionAtom(environmentId));
   const answer = useAtomCommand(kinClient.answerCountryCard, { reportFailure: false });
@@ -124,7 +126,8 @@ export const KinCountryCard = memo(function KinCountryCard(props: {
           <ScrollView
             contentInsetAdjustmentBehavior="automatic"
             keyboardShouldPersistTaps="handled"
-            contentContainerClassName="px-4 pt-2 pb-10"
+            contentContainerClassName="px-4 pt-2"
+            contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
           >
             <ListSection>
               <KinCountryPicker

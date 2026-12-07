@@ -156,7 +156,7 @@ export const KinDocCard = memo(function KinDocCard(props: {
           {said}
         </Text>
       )}
-      <View className="flex-row flex-wrap gap-2 pt-1">
+      <View className="flex-row flex-wrap gap-x-2 gap-y-5.5 pt-1">
         <Chip size="small" label="Open" onPress={open} />
         {draft === null ? null : (
           <Chip
