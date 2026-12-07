@@ -572,11 +572,16 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
       .pipe(
         Effect.onError(() => cleanup),
         Effect.tap((message) =>
-          stampEvent(
-            holder.orgId,
-            keyMessageSourceKey(message.messageId),
-            codingAgentSource(label),
-          ),
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const source = codingAgentSource(label);
+            yield* stampEvent(holder.orgId, keyMessageSourceKey(message.messageId), source);
+            yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+              SELECT org_id, event_id, ${source} FROM kin_events
+              WHERE org_id = ${holder.orgId} AND tag = 'chat.message'
+                AND json_extract(json, '$.messageId') = ${message.messageId}
+              ON CONFLICT (org_id, event_id) DO NOTHING`.pipe(Effect.ignore);
+          }),
         ),
         Effect.map((message) => {
           const attached = (message.attachments ?? []).map((f) => ({

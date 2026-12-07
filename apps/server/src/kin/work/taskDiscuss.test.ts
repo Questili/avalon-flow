@@ -2201,7 +2201,8 @@ it.effect(
               ...(showEarlier === undefined ? {} : { showEarlier }),
             }),
           );
-          assert.strictEqual(err.reason, "not_allowed");
+          assert.strictEqual(err._tag, "KinChatError");
+          if (err._tag === "KinChatError") assert.strictEqual(err.reason, "not_allowed");
         }
         const members = yield* ctx.repo.listMembers({ orgId: ctx.orgId, chatId });
         assert.isFalse(
@@ -2259,7 +2260,8 @@ it.effect(
 
         // Arjun cannot call stopAll on a task chat he can no longer see.
         const stopDenied = yield* Effect.flip(stop.stopAll([ctx.arjun], { chatId }));
-        assert.strictEqual(stopDenied.reason, "not_found");
+        assert.strictEqual(stopDenied._tag, "KinChatError");
+        if (stopDenied._tag === "KinChatError") assert.strictEqual(stopDenied.reason, "not_found");
 
         // Rhea calls stopAll -> cancels both queued events and attempts private notices.
         const stopped = yield* stop.stopAll([ctx.rhea], { chatId });
