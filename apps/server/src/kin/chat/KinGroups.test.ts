@@ -2182,3 +2182,114 @@ it.effect("owner-level group management keeps membership and private-chat bounda
     ]);
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "headline group flow: parallel named answers, default vs single named, no-answerer Discuss chat, and reaction-only reply",
+  () =>
+    Effect.gen(function* () {
+      const { groups, chats, queue, owner, orgId, tech, growth, priya, say, events, wake, sql } =
+        yield* seed;
+      const wokenFor = (messageId: KinMessageId) =>
+        events.pipe(
+          Effect.map((rows) =>
+            rows
+              .filter((row) => row.messageId === messageId)
+              .map((row) => row.agentId)
+              .toSorted(),
+          ),
+        );
+
+      // 1. Group with a default answerer (Tech lead) and a second agent (Growth lead).
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Launch HQ",
+        agentIds: [tech, growth],
+        leadAgentId: tech,
+        personIds: [priya.personId],
+      });
+
+      // 1a. Both agents named: both start and finish complete interleaved multi-message answers.
+      const askBoth = yield* say(
+        priya,
+        chatId,
+        "@Tech lead @Growth lead Give full launch updates.",
+      );
+      assert.deepStrictEqual(yield* wokenFor(askBoth.messageId), ["growth", "tech"]);
+      const techTurn = yield* wake(tech);
+      const growthTurn = yield* wake(growth);
+      const t1 = yield* say(techTurn, chatId, "Tech part 1: deploys green.");
+      const g1 = yield* say(growthTurn, chatId, "Growth part 1: waitlist at 420.");
+      const t2 = yield* say(techTurn, chatId, "Tech part 2: rollbacks verified.");
+      const g2 = yield* say(growthTurn, chatId, "Growth part 2: press kit ready.");
+      assert.deepStrictEqual(
+        [t1, g1, t2, g2].map((m) => m.status),
+        ["posted", "posted", "posted", "posted"],
+      );
+      yield* queue.finish({ orgId, wakeupId: techTurn.wakeupId, status: "completed" });
+      yield* queue.finish({ orgId, wakeupId: growthTurn.wakeupId, status: "completed" });
+
+      // 1b. Nobody named: only the default answerer (Tech lead) wakes; Growth stays silent.
+      const unnamed = yield* say(priya, chatId, "Anyone see errors on staging?");
+      assert.deepStrictEqual(yield* wokenFor(unnamed.messageId), ["tech"]);
+      const defaultTurn = yield* wake(tech);
+      yield* say(defaultTurn, chatId, "Zero errors on staging.");
+      yield* queue.finish({ orgId, wakeupId: defaultTurn.wakeupId, status: "completed" });
+
+      // 1c. One agent named (@Growth lead): Growth wakes and default answerer stays silent.
+      const onlyGrowth = yield* say(priya, chatId, "@Growth lead Send the signup count.");
+      assert.deepStrictEqual(yield* wokenFor(onlyGrowth.messageId), ["growth"]);
+      const growthOnlyTurn = yield* wake(growth);
+      // 1d. Reaction-only agent reply works in a group without requiring text.
+      const reacted = yield* chats.react(growthOnlyTurn, {
+        chatId,
+        messageId: onlyGrowth.messageId,
+        emoji: "👍",
+        on: true,
+      });
+      assert.strictEqual(reacted.emoji, "👍");
+      yield* queue.finish({ orgId, wakeupId: growthOnlyTurn.wakeupId, status: "completed" });
+      const historyAfterReact = yield* chats.history([priya], {
+        chatId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isTrue(
+        historyAfterReact.reactions.some(
+          (r) => r.messageId === onlyGrowth.messageId && r.emoji === "👍" && r.removedAt === null,
+        ),
+      );
+
+      // 2. No-answerer group (Discuss task chat): unnamed wakes nobody and posts no notice; @Name wakes only that agent.
+      const discuss = yield* groups.create([owner], {
+        orgId,
+        title: "Discuss W-42",
+        agentIds: [tech, growth],
+        leadAgentId: null,
+        personIds: [priya.personId],
+      });
+      const chatsBefore = yield* sql<{
+        n: number;
+      }>`SELECT count(*) AS n FROM kin_chats WHERE org_id = ${orgId}`;
+      const quietMsg = yield* say(
+        priya,
+        discuss.chatId,
+        "Thinking out loud before pinging anyone.",
+      );
+      assert.deepStrictEqual(yield* wokenFor(quietMsg.messageId), []);
+      const chatsAfter = yield* sql<{
+        n: number;
+      }>`SELECT count(*) AS n FROM kin_chats WHERE org_id = ${orgId}`;
+      assert.strictEqual(chatsAfter[0]!.n, chatsBefore[0]!.n);
+      const discussHistory = yield* chats.history([priya], {
+        chatId: discuss.chatId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.deepStrictEqual(
+        discussHistory.messages.map((m) => m.body),
+        ["Thinking out loud before pinging anyone."],
+      );
+      const pingGrowth = yield* say(priya, discuss.chatId, "@Growth lead What do you think?");
+      assert.deepStrictEqual(yield* wokenFor(pingGrowth.messageId), ["growth"]);
+    }).pipe(Effect.provide(layer)),
+);
