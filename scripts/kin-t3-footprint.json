@@ -65,7 +65,8 @@
     "evals/mcp-tool-use/margin.test.ts",
     "evals/mcp-tool-use/rubric.ts",
     "apps/desktop/src/kin/**",
-    "apps/mobile/src/components/ui/headerFit.ts"
+    "apps/mobile/src/components/ui/headerFit.ts",
+    "apps/mobile/src/components/ui/segmentFit.ts"
   ],
   "neutralReminders": {
     "neutralCodeExempt": [

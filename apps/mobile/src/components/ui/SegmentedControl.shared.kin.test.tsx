@@ -6,14 +6,18 @@ type Insets = { top?: number; bottom?: number };
 const platform = { OS: "android" as "android" | "ios" };
 const segments: Array<{ readonly minHeight: number; readonly hitSlop?: Insets }> = [];
 const boxes: Array<{ readonly paddingVertical?: number; readonly minHeight?: number }> = [];
-const labels: Array<{ readonly numberOfLines?: number; readonly adjustsFontSizeToFit?: boolean }> =
-  [];
+const labels: Array<{
+  readonly numberOfLines?: number;
+  readonly adjustsFontSizeToFit?: boolean;
+  readonly minimumFontScale?: number;
+}> = [];
 
 vi.mock("react-native", () => ({
   I18nManager: { isRTL: false },
   get Platform() {
     return platform;
   },
+  useWindowDimensions: () => ({ width: 360, height: 800, fontScale: 1 }),
   Pressable: (props: {
     readonly children?: ReactNode;
     readonly style: { minHeight: number };
@@ -55,17 +59,21 @@ vi.mock("./AppText", () => ({
     return <span>{props.children}</span>;
   },
 }));
+vi.mock("../../features/settings/appearance/useScaledTextRole", () => ({
+  useScaledTextRole: () => ({ fontSize: 14, lineHeight: 19 }),
+}));
 vi.mock("./useControlTheme", () => ({
   useControlTheme: () => ({ colorScheme: "light", colors: {}, themeId: "default" }),
 }));
 
 import { SegmentedControl } from "./SegmentedControl.shared";
+import { segmentRows } from "./segmentFit";
 
 const TOUCH = { android: 48, ios: 44 } as const;
 
 describe.each(["android", "ios"] as const)("on %s", (os) => {
   it.each(["compact", "default"] as const)(
-    "a %s segment's touch area is a full target and lies inside the control's own box",
+    "a %s segment reaches a full target and the control draws no taller than its track",
     (size) => {
       platform.OS = os;
       segments.length = 0;
@@ -83,21 +91,32 @@ describe.each(["android", "ios"] as const)("on %s", (os) => {
         />,
       );
       expect(segments).toHaveLength(2);
-      // The outer box, then the 3px-padded track.
-      const [outer, track] = boxes;
-      const box = 2 * (outer?.paddingVertical ?? 0) + (track?.minHeight ?? 0);
       for (const segment of segments) {
         const reach =
           segment.minHeight + (segment.hitSlop?.top ?? 0) + (segment.hitSlop?.bottom ?? 0);
         expect(reach).toBeGreaterThanOrEqual(TOUCH[os]);
-        // Android hands a touch outside the box to whatever is drawn after it, such as a list.
-        expect(reach).toBeLessThanOrEqual(box);
       }
-      // A label is one line that shrinks to fit, so "Everyone" never breaks mid-word.
-      expect(labels).toEqual([
-        expect.objectContaining({ numberOfLines: 1, adjustsFontSizeToFit: true }),
-        expect.objectContaining({ numberOfLines: 1, adjustsFontSizeToFit: true }),
-      ]);
+      // The touch area is slop, not padding: a screen's layout keeps the control's drawn height.
+      expect(boxes.filter((box) => (box.paddingVertical ?? 0) > 0)).toEqual([]);
+      // One line that shrinks no smaller than a caption (12 of a 14-point label).
+      for (const label of labels) {
+        expect(label).toMatchObject({ numberOfLines: 1, adjustsFontSizeToFit: true });
+        expect((label.minimumFontScale ?? 0) * 14).toBeGreaterThanOrEqual(12);
+      }
     },
   );
+});
+
+describe("labels that don't fit at the floor", () => {
+  const options = (labels: ReadonlyArray<string>) => labels.map((label) => ({ label }));
+
+  it("keeps short labels on one row", () => {
+    expect(segmentRows(options(["Clients", "Deals", "Projects"]), 330, 14)).toHaveLength(1);
+  });
+
+  it("stacks long ones on two rows rather than shrink them past the floor", () => {
+    // Russian Everyone and Changes in a three-segment bar on a 360 dp phone at 2x text.
+    const rows = segmentRows(options(["Мои", "Все пользователи", "Нужны изменения"]), 330, 28);
+    expect(rows.map((row) => row.length)).toEqual([2, 1]);
+  });
 });

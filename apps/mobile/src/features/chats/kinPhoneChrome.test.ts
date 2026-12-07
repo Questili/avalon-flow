@@ -121,4 +121,10 @@ describe("Kin phone chrome", () => {
       .map(({ name }) => name);
     expect(silent).toEqual([]);
   });
+  it("leaves room under Tasks' compact Mine/Team for its touch area on Android", () => {
+    // The control's slop reaches 8 below its track; the list header ends there, and the first
+    // row below takes any tap past the header's edge.
+    const tasks = sources.find(({ name }) => name === "KinTasksList.tsx")?.text ?? "";
+    expect(tasks).toMatch(/paddingBottom: Platform\.OS === "android" \? 8 : 0/);
+  });
 });
