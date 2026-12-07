@@ -98,3 +98,12 @@ it("refreshes an expired signed image when its tile and original both fail", () 
   act(() => image.onError?.());
   expect(refresh).toHaveBeenCalledTimes(1);
 });
+
+it("requests the signed original for a phone chat bubble", () => {
+  using screen = renderAttachment();
+  expect(image.source).toMatchObject({ uri: original });
+  act(() => image.onError?.());
+  expect(refresh).toHaveBeenCalledTimes(1);
+  screen.render();
+  expect(image.source).toMatchObject({ uri: renewed });
+});

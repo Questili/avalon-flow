@@ -27,7 +27,7 @@ export function KinAttachmentImage(props: AttachmentImageProps) {
   const uri = useAssetUrl(props.environmentId, resource);
   const refreshAssetUrl = useRefreshAssetUrl(props.environmentId, resource);
   const retried = useRef(false);
-  const tile = useKinImageTile(props.environmentId, resource, uri, props.mimeType, true);
+  const tile = useKinImageTile(props.environmentId, resource, uri, props.mimeType, false);
 
   if (tile === null)
     return (
