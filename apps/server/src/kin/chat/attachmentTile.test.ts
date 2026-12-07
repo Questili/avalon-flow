@@ -77,12 +77,13 @@ it.live(
       expect(reads).toEqual([IMAGE_DIMENSIONS_HEADER_BYTES, damaged.length]);
       expect(yield* fs.exists(attachmentTileRefusalPath(source))).toBe(true);
 
-      yield* fs.utimes(source, new Date(1_000_000), new Date(1_000_000));
+      const changedMtimeSeconds = 1_000;
+      yield* fs.utimes(source, changedMtimeSeconds, changedMtimeSeconds);
       expect(yield* request(source)).toBeNull();
       expect(reads.slice(2)).toEqual([IMAGE_DIMENSIONS_HEADER_BYTES, damaged.length]);
 
       yield* fs.writeFile(source, damaged.subarray(0, -1));
-      yield* fs.utimes(source, new Date(1_000_000), new Date(1_000_000));
+      yield* fs.utimes(source, changedMtimeSeconds, changedMtimeSeconds);
       expect(yield* request(source)).toBeNull();
       expect(reads.slice(4)).toEqual([IMAGE_DIMENSIONS_HEADER_BYTES, damaged.length - 1]);
 

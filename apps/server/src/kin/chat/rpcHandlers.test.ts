@@ -1105,7 +1105,7 @@ it.effect("resumes an idle inbox after hundreds of unrelated live events", () =>
       });
     }
     const result = open(idle.cursor!, "idle").initial;
-    assert.equal(result._tag, "resumed");
+    if (result._tag !== "resumed") return assert.fail("Expected an unchanged inbox delta");
     assert.deepStrictEqual(result.chats, []);
     assert.isBelow(Buffer.byteLength(JSON.stringify(result)), 200);
     assert.equal(open(busy.initial.cursor!, "busy").initial._tag, "snapshot");
