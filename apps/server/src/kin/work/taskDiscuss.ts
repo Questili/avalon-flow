@@ -1,5 +1,7 @@
 import {
   KIN_CODING_AGENT_UNNAMED,
+  KIN_TASK_DISCUSSION_DETAIL_PREVIEW_MAX,
+  KIN_TASK_DISCUSSION_PREVIEW_MAX,
   KinAgentId,
   KinChatError,
   KinChatId,
@@ -27,15 +29,17 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import { isKeySent } from "../chat/keySent.ts";
 import { readableFrom } from "../chat/sharing.ts";
+import { effectiveAudience, turnPeople } from "../lead/Audience.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
+import { migrateTaskCommentsForRecord } from "../persistence/migrations/K267_TaskDiscussChats.ts";
 import { shortHash } from "../shortHash.ts";
 import { alsoOnPeople } from "./assignNotices.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { fieldList, parseFields } from "./lists.ts";
 import { viewerOf, writerOf } from "./ownerWork.ts";
 import { principalText } from "./projectSpine.ts";
-import { personSeesRecord } from "./recordComments.ts";
+import { canHearRecord, personSeesRecord } from "./recordComments.ts";
 import { iso, notFound, type RecordRow, unavailable, workFailure } from "./recordRows.ts";
 
 const taskChatIdFor = (orgId: KinOrgId, recordId: string) =>
@@ -335,7 +339,7 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
           NonNullable<Effect.Success<ReturnType<typeof ensureTaskChatMember>>>
         > = [];
         for (const person of members) {
-          const role = person.ownerLevel || person.personId === chatOwnerId ? "owner" : "member";
+          const role = created && person.personId === chatOwnerId ? "owner" : "member";
           const added = yield* ensureTaskChatMember(repo, chat, person.personId, role, nowIso);
           if (added !== undefined) addedMembers.push(added);
         }
@@ -343,6 +347,9 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
         yield* sql`UPDATE kin_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
             shared_from_seq = COALESCE(shared_from_seq, 1)
           WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
+        if (created) {
+          yield* migrateTaskCommentsForRecord(orgId, row.recordId, chat.chatId);
+        }
         const hydrated = Option.getOrElse(
           yield* repo.getChat({ orgId, chatId: chat.chatId }),
           () => chat,
@@ -391,16 +398,43 @@ export const ensureTaskChatForKey = Effect.fn("KinTaskDiscuss.ensureForKey")(fun
   return result.chat;
 });
 
+const actingPeopleForAgent = Effect.fn("KinTaskDiscuss.actingPeople")(function* (
+  agent: AgentIdentity,
+  extraPeople?: ReadonlyArray<KinPersonId>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const people = new Set<KinPersonId>(extraPeople ?? []);
+  if (agent.wakeupId !== undefined) {
+    const turn = { orgId: agent.orgId, agentId: agent.agentId, wakeupId: agent.wakeupId };
+    const audience = yield* effectiveAudience(turn).pipe(workFailure);
+    if (audience === "shared") {
+      const behind = yield* turnPeople(turn).pipe(workFailure);
+      if (behind === undefined || behind.people.length === 0) return null;
+      for (const pid of behind.people) people.add(pid);
+    }
+  }
+  const [ownerRow] = yield* sql<{ owner: string }>`SELECT owner_person_id AS owner
+    FROM kin_agents WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId} LIMIT 1`.pipe(
+    workFailure,
+  );
+  const agentOwner =
+    ownerRow === undefined ? agent.ownerPersonId : KinPersonId.make(ownerRow.owner);
+  if (people.size === 0 || !(yield* ownerLevel(agent.orgId, agentOwner).pipe(workFailure))) {
+    people.add(agentOwner);
+  }
+  return [...people];
+});
+
 /**
  * Resolves a task's discussion chat for a company agent (`kin_chat_read` / `kin_chat_post`).
- * - `mode: "read"` returns `null` when no chat exists yet (never creates on read).
- * - `mode: "post"` lazily creates the task chat if >= 2 people are on the task (never creates
- *   a 1-member group), admits the agent without setting `leadAgentId`, and returns its `chatId`.
+ * Checks that every person the agent acts for can see the task; missing, hidden, and solo tasks
+ * all return the same `not_found` error to avoid leaking private task existence.
  */
 export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent")(function* (
   agent: AgentIdentity,
   key: KinWorkDiscussInput["key"],
   mode: "read" | "post",
+  options?: { readonly actingFor?: ReadonlyArray<KinPersonId> },
 ) {
   const { orgId } = agent;
   const records = yield* KinRecords;
@@ -410,6 +444,14 @@ export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent
 
   const row = yield* records.get(orgId, key);
   if (row === undefined || row.registerId !== "work") return yield* notFound(key);
+
+  const actingPeople = yield* actingPeopleForAgent(agent, options?.actingFor);
+  if (actingPeople === null || actingPeople.length === 0) return yield* notFound(key);
+  for (const pid of actingPeople) {
+    if (!(yield* canHearRecord(orgId, pid, row.recordId).pipe(workFailure))) {
+      return yield* notFound(key);
+    }
+  }
 
   const existing = yield* repo
     .getChatByTask({ orgId, taskRecordId: row.recordId })
@@ -429,10 +471,7 @@ export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent
   } else {
     const members = yield* taskPeopleIds(orgId, row);
     if (members.length <= 1) {
-      return yield* new KinChatError({
-        reason: "invalid_state",
-        message: `Task ${key} only has one person on it, so it has no group chat yet.`,
-      });
+      return yield* notFound(key);
     }
     const chatOwnerId = members.find((m) => m.ownerLevel)?.personId ?? members[0]!.personId;
     const candidateChatId = taskChatIdFor(orgId, row.recordId);
@@ -455,18 +494,22 @@ export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent
                 leadAgentId: null,
                 taskRecordId: row.recordId,
               });
+          const wasCreated = Option.isNone(before);
           for (const person of members) {
-            const role = person.ownerLevel || person.personId === chatOwnerId ? "owner" : "member";
+            const role = wasCreated && person.personId === chatOwnerId ? "owner" : "member";
             yield* ensureTaskChatMember(repo, target, person.personId, role, nowIso);
           }
           yield* sql`UPDATE kin_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
               shared_from_seq = COALESCE(shared_from_seq, 1)
             WHERE org_id = ${orgId} AND chat_id = ${target.chatId}`;
+          if (wasCreated) {
+            yield* migrateTaskCommentsForRecord(orgId, row.recordId, target.chatId);
+          }
           const hydrated = Option.getOrElse(
             yield* repo.getChat({ orgId, chatId: target.chatId }),
             () => target,
           );
-          return { chat: hydrated, created: Option.isNone(before) };
+          return { chat: hydrated, created: wasCreated };
         }),
       )
       .pipe(Effect.mapError((err) => (err._tag === "KinChatError" ? err : unavailable)));
@@ -558,33 +601,26 @@ export const syncTaskChatAfterRecordChange = Effect.fn("KinTaskDiscuss.syncAfter
           }
         }
 
-        // Check if any existing active person member lost access to the task.
-        const accessMayHaveNarrowed =
-          after.sensitive === 1 ||
-          after.inheritedSensitive === 1 ||
-          before?.projectId !== after.projectId ||
-          before?.partyId !== after.partyId ||
-          before?.teamShared !== after.teamShared;
-        if (accessMayHaveNarrowed) {
-          const currentMembers = (yield* repo.listMembers(chat)).filter(
-            (m) => m.leftAt === null && m.principal._tag === "person",
-          );
-          for (const member of currentMembers) {
-            if (member.principal._tag !== "person") continue;
-            const pid = member.principal.personId;
-            const isOwner = yield* ownerLevel(orgId, pid);
-            if (isOwner) continue;
-            const stillSees = yield* personSeesRecord(orgId, pid, after.recordId);
-            if (!stillSees) {
-              const items = yield* repo.leaveChat({
-                orgId,
-                chatId: chat.chatId,
-                memberId: member.memberId,
-                leftAt: nowIso,
-              });
-              resolvedWaiting.push(...items);
-              removedMembers.push(yield* repo.getMember(member));
-            }
+        // Re-check every current active person member on every edit: losing sight of the task
+        // removes them from the task chat immediately.
+        const currentMembers = (yield* repo.listMembers(chat)).filter(
+          (m) => m.leftAt === null && m.principal._tag === "person",
+        );
+        for (const member of currentMembers) {
+          if (member.principal._tag !== "person") continue;
+          const pid = member.principal.personId;
+          const isOwner = yield* ownerLevel(orgId, pid);
+          if (isOwner) continue;
+          const stillSees = yield* personSeesRecord(orgId, pid, after.recordId);
+          if (!stillSees) {
+            const items = yield* repo.leaveChat({
+              orgId,
+              chatId: chat.chatId,
+              memberId: member.memberId,
+              leftAt: nowIso,
+            });
+            resolvedWaiting.push(...items);
+            removedMembers.push(yield* repo.getMember(member));
           }
         }
 
@@ -731,11 +767,15 @@ export const lastHolderMessageByTask = Effect.fn("KinTaskDiscuss.lastHolderMessa
   },
 );
 
+const previewLine = (body: string, maxLen: number): string => {
+  const flat = body.replaceAll(/\s+/g, " ").trim();
+  if (flat.length <= maxLen) return flat;
+  return `${flat.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
+};
+
 /**
- * Batch-builds `KinTaskDiscussion` summaries for a list of task rows.
- * - `includeEmpty: false` (list rows): returns entries ONLY for tasks that have a linked chat.
- * - `includeEmpty: true` (task detail): returns entries for every task, including `chatId: null`
- *   and the task's current people in `members` before Discuss is opened.
+ * Batch-builds `KinTaskDiscussion` summaries (`includeEmpty: false` omits `members` and caps
+ * `lastMessage.body` to 140 chars for list rows; `true` includes `members` for task detail).
  */
 export const taskDiscussionSummaries = Effect.fn("KinTaskDiscuss.summaries")(function* (
   orgId: KinOrgId,
@@ -762,6 +802,9 @@ export const taskDiscussionSummaries = Effect.fn("KinTaskDiscuss.summaries")(fun
   const unreadByChat = new Map<string, number>();
   const lastByChat = new Map<string, NonNullable<KinTaskDiscussion["lastMessage"]>>();
   const membersByChat = new Map<string, Array<KinTaskDiscussionMember>>();
+  const maxPreviewLen = options.includeEmpty
+    ? KIN_TASK_DISCUSSION_DETAIL_PREVIEW_MAX
+    : KIN_TASK_DISCUSSION_PREVIEW_MAX;
 
   if (chatIds.length > 0) {
     // 1. Viewer's unread count per task chat.
@@ -782,36 +825,40 @@ export const taskDiscussionSummaries = Effect.fn("KinTaskDiscuss.summaries")(fun
       GROUP BY m.chat_id`;
     for (const u of unreads) unreadByChat.set(u.chatId, u.count);
 
-    // 2. Active members per task chat.
-    const memberRows = yield* sql<{
-      chatId: string;
-      principalKind: "person" | "agent";
-      personId: string | null;
-      agentId: string | null;
-      name: string | null;
-    }>`SELECT m.chat_id AS "chatId", m.principal_kind AS "principalKind",
-        m.person_id AS "personId", m.agent_id AS "agentId",
-        COALESCE(p.display_name, a.display_name) AS name
-      FROM kin_chat_members m
-      LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
-      LEFT JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id
-      WHERE m.org_id = ${orgId} AND m.chat_id IN ${sql.in(chatIds)} AND m.left_at IS NULL
-      ORDER BY m.joined_at ASC, m.member_id ASC`;
-    for (const m of memberRows) {
-      const principal: KinWorkPrincipal | null =
-        m.principalKind === "person" && m.personId !== null
-          ? { _tag: "person", personId: KinPersonId.make(m.personId) }
-          : m.principalKind === "agent" && m.agentId !== null
-            ? { _tag: "agent", agentId: KinAgentId.make(m.agentId) }
-            : null;
-      if (principal === null) continue;
-      const list = membersByChat.get(m.chatId) ?? [];
-      list.push({
-        principal,
-        name: (m.name?.trim() ||
-          (m.principalKind === "agent" ? "Agent" : "Teammate")) as KinTaskDiscussionMember["name"],
-      });
-      membersByChat.set(m.chatId, list);
+    // 2. Active members per task chat (only loaded for the task detail screen, never list rows).
+    if (options.includeEmpty) {
+      const memberRows = yield* sql<{
+        chatId: string;
+        principalKind: "person" | "agent";
+        personId: string | null;
+        agentId: string | null;
+        name: string | null;
+      }>`SELECT m.chat_id AS "chatId", m.principal_kind AS "principalKind",
+          m.person_id AS "personId", m.agent_id AS "agentId",
+          COALESCE(p.display_name, a.display_name) AS name
+        FROM kin_chat_members m
+        LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
+        LEFT JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id
+        WHERE m.org_id = ${orgId} AND m.chat_id IN ${sql.in(chatIds)} AND m.left_at IS NULL
+        ORDER BY m.joined_at ASC, m.member_id ASC`;
+      for (const m of memberRows) {
+        const principal: KinWorkPrincipal | null =
+          m.principalKind === "person" && m.personId !== null
+            ? { _tag: "person", personId: KinPersonId.make(m.personId) }
+            : m.principalKind === "agent" && m.agentId !== null
+              ? { _tag: "agent", agentId: KinAgentId.make(m.agentId) }
+              : null;
+        if (principal === null) continue;
+        const list = membersByChat.get(m.chatId) ?? [];
+        list.push({
+          principal,
+          name: (m.name?.trim() ||
+            (m.principalKind === "agent"
+              ? "Agent"
+              : "Teammate")) as KinTaskDiscussionMember["name"],
+        });
+        membersByChat.set(m.chatId, list);
+      }
     }
 
     // 3. Latest posted message per task chat.
@@ -873,7 +920,7 @@ export const taskDiscussionSummaries = Effect.fn("KinTaskDiscuss.summaries")(fun
           : KIN_CODING_AGENT_UNNAMED
         : undefined;
       lastByChat.set(msg.chatId, {
-        body: msg.body,
+        body: previewLine(msg.body, maxPreviewLen),
         author,
         authorName: (msg.authorName?.trim() || "Avalon Flow") as NonNullable<
           KinTaskDiscussion["lastMessage"]
@@ -912,7 +959,7 @@ export const taskDiscussionSummaries = Effect.fn("KinTaskDiscuss.summaries")(fun
       chatId,
       unread: unreadByChat.get(chatId) ?? 0,
       lastMessage: lastByChat.get(chatId) ?? null,
-      members: membersByChat.get(chatId) ?? [],
+      ...(options.includeEmpty ? { members: membersByChat.get(chatId) ?? [] } : {}),
     });
   }
   return result;

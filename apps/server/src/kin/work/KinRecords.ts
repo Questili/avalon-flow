@@ -4589,7 +4589,7 @@ export const layer = Layer.effectContext(
   make.pipe(
     Effect.map((records) =>
       Context.make(KinRecords, records).pipe(
-        Context.add(KinWorkRefresh, (orgId) => records.announce(orgId)),
+        Context.add(KinWorkRefresh, (orgId, recordIds) => records.announce(orgId, recordIds)),
       ),
     ),
   ),

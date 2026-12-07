@@ -1652,10 +1652,14 @@ export const make = Effect.gen(function* () {
             }
           // A member writes only to the leads they were let message; after the aborts, so
           // what those turns held is dropped too, not queued again.
-          if (before === "co_owner" && input.access === "member")
+          if (before === "co_owner" && input.access === "member") {
             yield* closeUngranted({ repo, hub, presence }, input.orgId, input.personId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
             );
+            yield* pruneTaskChatsForLostAccess(input.orgId, [input.personId]).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
+          }
           if (turns.length > 0 && Option.isSome(stop))
             yield* sql.afterCommit(
               stop.value.abortTurns(
