@@ -1,4 +1,5 @@
 import { canManageGroup } from "./sharing.ts";
+import { actorCanSeeChat } from "./memberAccess.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -343,6 +344,18 @@ const make = Effect.gen(function* () {
     if (principal._tag === "agent") yield* ownersLead(chat.orgId, principal.agentId);
     else if (Option.isNone(yield* repo.getPerson({ orgId: chat.orgId, ...principal })))
       return yield* notFound;
+    if (chat.task !== undefined && principal._tag === "person") {
+      const canSee = yield* actorCanSeeChat(
+        { _tag: "person", orgId: chat.orgId, personId: principal.personId },
+        chat,
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      if (!canSee) {
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message: "They can't see this task. Add them to the task first.",
+        });
+      }
+    }
     const rows = yield* repo.listMembers(chat);
     const earlier = rows.find((row) =>
       row.principal._tag === "person"

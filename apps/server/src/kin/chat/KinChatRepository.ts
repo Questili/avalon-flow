@@ -63,6 +63,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { personSeesRecord } from "../work/recordComments.ts";
+import { personVisibleTaskRecords } from "./memberAccess.ts";
 import { sectionsOf } from "../work/docBody.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 import { viewVersionVisible } from "../work/teamView.ts";
@@ -1710,15 +1711,18 @@ const make = Effect.gen(function* () {
  WHERE m.org_id = ${input.orgId} AND m.person_id = ${input.personId} AND m.principal_kind = 'person'
  AND m.left_at IS NULL AND ${chats}
  GROUP BY m.chat_id ORDER BY m.chat_id`;
+    const taskRecordIds = rows.flatMap((row) =>
+      row.taskRecordId === null ? [] : [row.taskRecordId],
+    );
+    const seenTasks =
+      taskRecordIds.length === 0
+        ? undefined
+        : yield* personVisibleTaskRecords(input.orgId, input.personId, taskRecordIds).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
     const visible: Array<{ readonly chatId: KinChatId; readonly count: number }> = [];
     for (const row of rows) {
-      if (
-        row.taskRecordId !== null &&
-        !(yield* personSeesRecord(input.orgId, input.personId, row.taskRecordId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        ))
-      )
-        continue;
+      if (row.taskRecordId !== null && !seenTasks?.has(row.taskRecordId)) continue;
       visible.push({ chatId: row.chatId, count: row.count });
     }
     return visible;

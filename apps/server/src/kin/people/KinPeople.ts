@@ -1658,6 +1658,8 @@ export const make = Effect.gen(function* () {
             );
             yield* pruneTaskChatsForLostAccess(input.orgId, [input.personId]).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(KinChatRepository, repo),
+              Effect.provideService(KinChatHub, hub),
             );
           }
           if (turns.length > 0 && Option.isSome(stop))

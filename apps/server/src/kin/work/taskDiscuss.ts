@@ -28,8 +28,8 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import { isKeySent } from "../chat/keySent.ts";
+import { actingPeopleForAgent } from "../chat/memberAccess.ts";
 import { readableFrom } from "../chat/sharing.ts";
-import { effectiveAudience, turnPeople } from "../lead/Audience.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { migrateTaskCommentsForRecord } from "../persistence/migrations/K267_TaskDiscussChats.ts";
@@ -274,20 +274,38 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
     .pipe(Effect.mapError(() => unavailable));
 
   if (Option.isSome(existing)) {
+    const wasArchived = existing.value.archivedAt !== null;
+    const reopenMembers = wasArchived ? yield* taskPeopleIds(orgId, row, extraPeople) : [];
+    const reopenOwnerId = reopenMembers.find((m) => m.ownerLevel)?.personId ?? me;
     const joined: Array<Effect.Success<ReturnType<typeof ensureTaskChatMember>>> = [];
     const current = yield* sql
       .withTransaction(
         Effect.gen(function* () {
           const chat = existing.value;
-          for (const pid of extraPeople) {
-            const added = yield* ensureTaskChatMember(repo, chat, pid, "member", nowIso);
-            if (added !== undefined) joined.push(added);
+          if (wasArchived) {
+            yield* sql`UPDATE kin_chats SET archived_at = NULL
+              WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
+            const currentMembers = yield* repo.listMembers(chat);
+            const hasOwner = currentMembers.some((m) => m.leftAt === null && m.role === "owner");
+            for (const person of reopenMembers) {
+              const role = !hasOwner && person.personId === reopenOwnerId ? "owner" : "member";
+              const added = yield* ensureTaskChatMember(repo, chat, person.personId, role, nowIso);
+              if (added !== undefined) joined.push(added);
+            }
+          } else {
+            for (const pid of extraPeople) {
+              const added = yield* ensureTaskChatMember(repo, chat, pid, "member", nowIso);
+              if (added !== undefined) joined.push(added);
+            }
           }
           const latest = yield* repo.getChat({ orgId, chatId: chat.chatId });
           return Option.getOrElse(latest, () => chat);
         }),
       )
       .pipe(Effect.mapError((err) => (err._tag === "KinChatError" ? err : unavailable)));
+    if (wasArchived) {
+      yield* hub.publish({ type: "chat.created", orgId, chat: current });
+    }
     for (const member of joined) {
       if (member !== undefined) {
         yield* hub.publish({
@@ -398,33 +416,6 @@ export const ensureTaskChatForKey = Effect.fn("KinTaskDiscuss.ensureForKey")(fun
   return result.chat;
 });
 
-const actingPeopleForAgent = Effect.fn("KinTaskDiscuss.actingPeople")(function* (
-  agent: AgentIdentity,
-  extraPeople?: ReadonlyArray<KinPersonId>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const people = new Set<KinPersonId>(extraPeople ?? []);
-  if (agent.wakeupId !== undefined) {
-    const turn = { orgId: agent.orgId, agentId: agent.agentId, wakeupId: agent.wakeupId };
-    const audience = yield* effectiveAudience(turn).pipe(workFailure);
-    if (audience === "shared") {
-      const behind = yield* turnPeople(turn).pipe(workFailure);
-      if (behind === undefined || behind.people.length === 0) return null;
-      for (const pid of behind.people) people.add(pid);
-    }
-  }
-  const [ownerRow] = yield* sql<{ owner: string }>`SELECT owner_person_id AS owner
-    FROM kin_agents WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId} LIMIT 1`.pipe(
-    workFailure,
-  );
-  const agentOwner =
-    ownerRow === undefined ? agent.ownerPersonId : KinPersonId.make(ownerRow.owner);
-  if (people.size === 0 || !(yield* ownerLevel(agent.orgId, agentOwner).pipe(workFailure))) {
-    people.add(agentOwner);
-  }
-  return [...people];
-});
-
 /**
  * Resolves a task's discussion chat for a company agent (`kin_chat_read` / `kin_chat_post`).
  * Checks that every person the agent acts for can see the task; missing, hidden, and solo tasks
@@ -445,7 +436,9 @@ export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent
   const row = yield* records.get(orgId, key);
   if (row === undefined || row.registerId !== "work") return yield* notFound(key);
 
-  const actingPeople = yield* actingPeopleForAgent(agent, options?.actingFor);
+  const actingPeople = yield* actingPeopleForAgent(agent, options?.actingFor).pipe(
+    Effect.mapError(() => unavailable),
+  );
   if (actingPeople === null || actingPeople.length === 0) return yield* notFound(key);
   for (const pid of actingPeople) {
     if (!(yield* canHearRecord(orgId, pid, row.recordId).pipe(workFailure))) {
@@ -458,7 +451,9 @@ export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent
     .pipe(Effect.mapError(() => unavailable));
 
   if (mode === "read") {
-    return Option.isSome(existing) ? existing.value.chatId : null;
+    return Option.isSome(existing) && existing.value.archivedAt === null
+      ? existing.value.chatId
+      : null;
   }
 
   const nowMs = yield* Clock.currentTimeMillis;
@@ -466,8 +461,31 @@ export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent
   let chat: KinChat;
   let created = false;
 
-  if (Option.isSome(existing)) {
+  if (Option.isSome(existing) && existing.value.archivedAt === null) {
     chat = existing.value;
+  } else if (Option.isSome(existing)) {
+    const reopenMembers = yield* taskPeopleIds(orgId, row);
+    const reopenOwnerId =
+      reopenMembers.find((m) => m.ownerLevel)?.personId ?? reopenMembers[0]?.personId;
+    chat = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`UPDATE kin_chats SET archived_at = NULL
+            WHERE org_id = ${orgId} AND chat_id = ${existing.value.chatId}`;
+          const currentMembers = yield* repo.listMembers(existing.value);
+          const hasOwner = currentMembers.some((m) => m.leftAt === null && m.role === "owner");
+          for (const person of reopenMembers) {
+            const role = !hasOwner && person.personId === reopenOwnerId ? "owner" : "member";
+            yield* ensureTaskChatMember(repo, existing.value, person.personId, role, nowIso);
+          }
+          return Option.getOrElse(
+            yield* repo.getChat({ orgId, chatId: existing.value.chatId }),
+            () => existing.value,
+          );
+        }),
+      )
+      .pipe(Effect.mapError((err) => (err._tag === "KinChatError" ? err : unavailable)));
+    yield* hub.publish({ type: "chat.created", orgId, chat });
   } else {
     const members = yield* taskPeopleIds(orgId, row);
     if (members.length <= 1) {
@@ -601,18 +619,29 @@ export const syncTaskChatAfterRecordChange = Effect.fn("KinTaskDiscuss.syncAfter
           }
         }
 
-        // Re-check every current active person member on every edit: losing sight of the task
-        // removes them from the task chat immediately.
-        const currentMembers = (yield* repo.listMembers(chat)).filter(
-          (m) => m.leftAt === null && m.principal._tag === "person",
-        );
-        for (const member of currentMembers) {
-          if (member.principal._tag !== "person") continue;
-          const pid = member.principal.personId;
-          const isOwner = yield* ownerLevel(orgId, pid);
-          if (isOwner) continue;
-          const stillSees = yield* personSeesRecord(orgId, pid, after.recordId);
-          if (!stillSees) {
+        // Re-check every current active member (people and member-owned agents) on every edit:
+        // losing sight of the task removes them from the task chat immediately.
+        const activeMembers = (yield* repo.listMembers(chat)).filter((m) => m.leftAt === null);
+        for (const member of activeMembers) {
+          let lostSight = false;
+          if (member.principal._tag === "person") {
+            const pid = member.principal.personId;
+            if (!(yield* ownerLevel(orgId, pid))) {
+              lostSight = !(yield* personSeesRecord(orgId, pid, after.recordId));
+            }
+          } else {
+            const [agentRow] = yield* sql<{ owner: string }>`SELECT owner_person_id AS owner
+              FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${member.principal.agentId} LIMIT 1`;
+            if (agentRow === undefined) {
+              lostSight = true;
+            } else {
+              const ownerId = KinPersonId.make(agentRow.owner);
+              if (!(yield* ownerLevel(orgId, ownerId))) {
+                lostSight = !(yield* canHearRecord(orgId, ownerId, after.recordId));
+              }
+            }
+          }
+          if (lostSight) {
             const items = yield* repo.leaveChat({
               orgId,
               chatId: chat.chatId,
@@ -629,22 +658,28 @@ export const syncTaskChatAfterRecordChange = Effect.fn("KinTaskDiscuss.syncAfter
     );
 
     for (const member of addedMembers) {
-      yield* hub.publish({ type: "member.updated", orgId, chatId: chat.chatId, member });
+      yield* sql.afterCommit(
+        hub.publish({ type: "member.updated", orgId, chatId: chat.chatId, member }),
+      );
     }
     for (const item of resolvedWaiting) {
-      yield* hub.publish({ type: "waiting.updated", orgId, item });
+      yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId, item }));
     }
     for (const removed of removedMembers) {
       if (Option.isSome(removed)) {
-        yield* hub.publish({ type: "member.removed", orgId, member: removed.value });
+        yield* sql.afterCommit(
+          hub.publish({ type: "member.removed", orgId, member: removed.value }),
+        );
       }
     }
-    yield* hub.publish({
-      type: "chat.updated",
-      orgId,
-      chatId: updatedChat.chatId,
-      ...(updatedChat.task === undefined ? {} : { task: updatedChat.task }),
-    });
+    yield* sql.afterCommit(
+      hub.publish({
+        type: "chat.updated",
+        orgId,
+        chatId: updatedChat.chatId,
+        ...(updatedChat.task === undefined ? {} : { task: updatedChat.task }),
+      }),
+    );
   },
   Effect.catchCause((cause) =>
     Effect.logWarning("Kin couldn't sync task chat after task change", cause),
@@ -672,15 +707,23 @@ export const pruneTaskChatsForLostAccess = Effect.fn("KinTaskDiscuss.pruneLostAc
       taskRecordId: string;
       removedAt: unknown;
       ownerLevel: number;
-    }>`SELECT m.chat_id AS "chatId", m.member_id AS "memberId", m.person_id AS "personId",
+    }>`SELECT m.chat_id AS "chatId", m.member_id AS "memberId",
+        COALESCE(m.person_id, a.owner_person_id) AS "personId",
         c.task_record_id AS "taskRecordId", p.removed_at AS "removedAt",
         CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 1 ELSE 0 END AS "ownerLevel"
       FROM kin_chat_members m
       JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
-      JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
-      WHERE m.org_id = ${orgId} AND m.principal_kind = 'person' AND m.left_at IS NULL
+      LEFT JOIN kin_agents a ON m.principal_kind = 'agent'
+        AND a.org_id = m.org_id AND a.agent_id = m.agent_id
+      JOIN kin_people p ON p.org_id = m.org_id
+        AND p.person_id = COALESCE(m.person_id, a.owner_person_id)
+      WHERE m.org_id = ${orgId} AND m.left_at IS NULL
         AND c.task_record_id IS NOT NULL
-        ${personIds === undefined ? sql`` : sql`AND m.person_id IN ${sql.in(personIds)}`}`;
+        ${
+          personIds === undefined
+            ? sql``
+            : sql`AND COALESCE(m.person_id, a.owner_person_id) IN ${sql.in(personIds)}`
+        }`;
 
     if (memberships.length === 0) return;
     const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
@@ -694,11 +737,13 @@ export const pruneTaskChatsForLostAccess = Effect.fn("KinTaskDiscuss.pruneLostAc
       const memberId = KinMemberId.make(row.memberId);
       const items = yield* repo.leaveChat({ orgId, chatId, memberId, leftAt: nowIso });
       for (const item of items) {
-        yield* hub.publish({ type: "waiting.updated", orgId, item });
+        yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId, item }));
       }
       const removed = yield* repo.getMember({ orgId, memberId });
       if (Option.isSome(removed)) {
-        yield* hub.publish({ type: "member.removed", orgId, member: removed.value });
+        yield* sql.afterCommit(
+          hub.publish({ type: "member.removed", orgId, member: removed.value }),
+        );
       }
     }
   },
@@ -740,7 +785,8 @@ export const unreadTaskChats = Effect.fn("KinTaskDiscuss.unreadTaskChats")(funct
         SELECT r.last_read_seq FROM kin_read_state r
         WHERE r.org_id = m.org_id AND r.chat_id = m.chat_id AND r.member_id = m.member_id
       ), 0)
-    WHERE c.org_id = ${orgId} AND c.task_record_id IN ${sql.in(recordIds)}`;
+    WHERE c.org_id = ${orgId} AND c.task_record_id IN ${sql.in(recordIds)}
+      AND c.archived_at IS NULL`;
   return new Set(rows.map((r) => r.recordId));
 });
 
@@ -756,6 +802,7 @@ export const lastHolderMessageByTask = Effect.fn("KinTaskDiscuss.lastHolderMessa
       JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
       JOIN kin_messages m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
       WHERE c.org_id = ${orgId} AND c.task_record_id IN ${sql.in(recordIds)}
+        AND c.archived_at IS NULL
         AND m.status = 'posted' AND m.kind = 'text' AND m.body <> ''
         AND (
           (r.owner_kind = 'person' AND m.author_kind = 'human' AND m.author_person_id = r.owner_id)
@@ -794,7 +841,8 @@ export const taskDiscussionSummaries = Effect.fn("KinTaskDiscuss.summaries")(fun
     recordId: string;
   }>`SELECT chat_id AS "chatId", task_record_id AS "recordId"
     FROM kin_chats
-    WHERE org_id = ${orgId} AND task_record_id IN ${sql.in(recordIds)}`;
+    WHERE org_id = ${orgId} AND task_record_id IN ${sql.in(recordIds)}
+      AND archived_at IS NULL`;
 
   const chatByRecord = new Map(chats.map((c) => [c.recordId, KinChatId.make(c.chatId)]));
   const chatIds = chats.map((c) => c.chatId);
