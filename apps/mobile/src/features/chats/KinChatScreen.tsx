@@ -97,6 +97,7 @@ import { useNativeFontScale } from "../settings/appearance/useScaledTextRole";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AppText } from "../../components/ui/AppText";
+import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useResolveClassNames } from "uniwind";
@@ -1019,7 +1020,16 @@ function KinChatStateView(props: {
         );
     }
   })();
-  return <View className="flex-1 justify-center p-4">{body}</View>;
+  // Scrolls, so at the largest text sizes a long reason and its button aren't cut off.
+  return (
+    <ScreenScrollView
+      className="flex-1"
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerClassName="grow justify-center p-4"
+    >
+      {body}
+    </ScreenScrollView>
+  );
 }
 
 const offlineTime = kinWhenFormat("time");
@@ -1830,7 +1840,10 @@ function KinChatFeed(props: {
 
   const composer =
     feed.composer === "retired" && props.retired !== null ? (
-      <View className="items-center gap-3 px-6 pt-3" style={{ paddingBottom: composerInset + 12 }}>
+      <View
+        className="items-center gap-3 bg-screen px-6 pt-3"
+        style={{ paddingBottom: composerInset + 12 }}
+      >
         <AppText textRole="footnote" className="text-center text-foreground-muted">
           {kinRetiredChatLine(props.retired.name, props.retired.restore !== null)}
         </AppText>
@@ -1845,7 +1858,7 @@ function KinChatFeed(props: {
         )}
       </View>
     ) : feed.composer === "read-only" ? (
-      <View className="px-6 pt-3" style={{ paddingBottom: composerInset + 12 }}>
+      <View className="bg-screen px-6 pt-3" style={{ paddingBottom: composerInset + 12 }}>
         <AppText textRole="footnote" className="text-center text-foreground-muted">
           {props.readOnly}
         </AppText>

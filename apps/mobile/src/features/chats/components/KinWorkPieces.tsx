@@ -953,7 +953,7 @@ export function KinWorkToggleRow(props: React.ComponentProps<typeof ListToggleRo
         if (value !== null) onValueChange(!value);
       }}
     >
-      <ListToggleRow {...props} />
+      <ListToggleRow labelWholeWords {...props} />
     </Pressable>
   );
 }

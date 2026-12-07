@@ -21,7 +21,7 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -141,7 +141,11 @@ function KinAwaySheet(props: {
   };
   return (
     <Sheet title={KIN_AWAY.title} onClose={props.onClose} dismissDisabled={props.busy}>
-      <View className="gap-4 px-4 pt-2 pb-10">
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-4 px-4 pt-2 pb-10"
+      >
         <Text textRole="footnote" className="text-foreground-muted">
           {props.mine ? KIN_AWAY.mineHint : KIN_AWAY.theirHint(profile.displayName)}
         </Text>
@@ -164,7 +168,7 @@ function KinAwaySheet(props: {
           fullWidth
           onPress={submit}
         />
-      </View>
+      </ScrollView>
     </Sheet>
   );
 }
@@ -316,7 +320,11 @@ function KinHandOverSheet(props: {
         : KIN_HAND_OVER.title(count, props.fromName);
   return (
     <Sheet title={title} onClose={props.onClose} dismissDisabled={busy}>
-      <View className="gap-4 px-4 pt-2 pb-10">
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-4 px-4 pt-2 pb-10"
+      >
         {problem === null ? null : <ErrorBanner message={problem} />}
         {counted === null && problem === null ? (
           <View className="items-center py-6">
@@ -349,7 +357,7 @@ function KinHandOverSheet(props: {
             {KIN_HAND_OVER.giving}
           </Text>
         ) : null}
-      </View>
+      </ScrollView>
     </Sheet>
   );
 }
