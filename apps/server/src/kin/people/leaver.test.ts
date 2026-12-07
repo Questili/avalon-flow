@@ -1198,6 +1198,9 @@ const HOLDS_SOMEONE: Record<string, string> = {
   // Past decisions stay company history; they are not ongoing authority for the decider.
   kin_bank_senders: "decided_by_person_id",
   kin_bank_statements: "agent_id applied_by",
+  // Who changed a space is its history; a definition grants nothing, so leaving changes nothing.
+  kin_definition_versions: "set_by",
+  kin_definitions: "set_by",
   // Who asked for a mail's read stays its record; the drain adds as the first live owner-level person.
   kin_bill_mail: "asked_by_person_id",
   // Who added a bill stays its record; a retired reader's bills go to the next reader (`bills.ts`).

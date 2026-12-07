@@ -12,6 +12,7 @@ import {
   type KinSpaceView,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -69,7 +70,7 @@ export const definition = Effect.fn("KinSpaces.definition")(function* (
     space,
     rev: row.rev,
     body: yield* decodeStoredBody(row.bodyJson),
-    changedAt: new Date(row.setAt).toISOString(),
+    changedAt: DateTime.formatIso(DateTime.makeUnsafe(row.setAt)),
   } satisfies KinSpaceDefinition;
 });
 
@@ -153,7 +154,7 @@ const unlessRefused = <A, R>(read: Effect.Effect<A, KinChatError, R>) =>
     Effect.map((value): A | undefined => value),
     Effect.catchIf(
       (error) => error.reason === "not_allowed" || error.reason === "not_found",
-      () => Effect.succeed(undefined),
+      () => Effect.undefined,
     ),
   );
 
@@ -174,16 +175,12 @@ export const view = Effect.fn("KinSpaces.view")(function* (
     [
       reads.has("summary")
         ? unlessRefused(Money.money(people, { orgId, upcomingRows: false }))
-        : Effect.succeed(undefined),
-      reads.has("cash")
-        ? unlessRefused(MoneyAnswers.cash(people, { orgId }))
-        : Effect.succeed(undefined),
+        : Effect.undefined,
+      reads.has("cash") ? unlessRefused(MoneyAnswers.cash(people, { orgId })) : Effect.undefined,
       reads.has("outlook")
         ? unlessRefused(MoneyAnswers.outlook(people, { orgId }))
-        : Effect.succeed(undefined),
-      reads.has("lists")
-        ? unlessRefused(Money.lists(people, { orgId }))
-        : Effect.succeed(undefined),
+        : Effect.undefined,
+      reads.has("lists") ? unlessRefused(Money.lists(people, { orgId })) : Effect.undefined,
       sectionOnFor(orgId, "invoices").pipe(Effect.orElseSucceed(() => true)),
     ],
     { concurrency: "unbounded" },
@@ -226,15 +223,23 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinSpace
         sent = hash;
         return [built];
       });
-      // Work's first tick is where it stands, read after subscribing: the first build misses nothing.
+      // Work's first tick is where it stands, read after subscribing: the first build misses
+      // nothing and answers at once; a change waits a moment for the rest of its burst.
+      let started = false;
       const moved = Stream.merge(
-        records.changes(input.orgId).pipe(Stream.map(() => "tick" as const)),
+        records.changes(input.orgId).pipe(
+          Stream.map(() => {
+            if (started) return "tick" as const;
+            started = true;
+            return "start" as const;
+          }),
+        ),
         hub.changes(input.orgId).pipe(Stream.map(() => "topic" as const)),
       );
       return coalesced(
         moved,
         () => build,
-        () => BATCH_WINDOW,
+        (asked) => (asked.includes("start") ? undefined : BATCH_WINDOW),
       );
     }),
   );

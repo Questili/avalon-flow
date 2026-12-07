@@ -3456,8 +3456,8 @@ describe("Kin migrations", () => {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const before = yield* kinSchema;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 264`;
-      assert.deepStrictEqual(yield* runKinMigrations(), [[264, "PersonalScheduleBackfill"]]);
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 264`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(264));
       assert.deepStrictEqual(yield* kinSchema, before);
     }).pipe(Effect.provide(layer)),
   );

@@ -316,7 +316,6 @@ describe("Money as a space", () => {
       const settle = TestClock.adjust(
         Duration.sum(RefreshHub.KIN_REFRESH_SETTLE, Duration.millis(100)),
       );
-      yield* settle;
       const first = yield* Queue.take(heard);
       assert.deepStrictEqual(owedOf(first), [{ minor: 3_300_000, currency: "INR" }]);
       const wakeups = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_wakeups`;
