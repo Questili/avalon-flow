@@ -51,6 +51,7 @@ features:
       - apps/server/src/kin/chat/KinChatService.test.ts
       - apps/server/src/kin/lead/ChatWake.test.ts
       - apps/server/src/kin/reply/KinReplyBridge.test.ts
+      - .agents/skills/verify-kin/scripts/retry-agent-reply.sh
 
   - id: money-in-check
     name: Ask Finance whether incoming money matches the bank
@@ -192,11 +193,11 @@ features:
   - id: open-questions
     name: An agent's question with its default and day, asked once
     tab: chats
-    web: [home, section:Waiting on you, chat, card:Choice]
+    web: [home, section:Waiting on you, section:Needs attention, chat, card:Choice]
     phone: [tab:chats, KinWaiting, card:Choice]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools: [kin_ask]
-    rpcs: [kin.asks.get]
+    rpcs: [kin.asks.get, kin.asks.dismissAll]
     note: >-
       Stored only for a direct chat with one person. A repeat (same intent about a shared record)
       is refused; at its day Avalon Flow takes the default once, or raises a question with no safe default
@@ -205,6 +206,8 @@ features:
       note's Undo reopens the question. kin_ask_person puts a card with no default in someone
       else's chat with the agent, saying who asks; their answer comes back to the asking chat as
       Avalon Flow's line and one turn there, and at its day the asker is told once that it is still open.
+      On the web, Needs attention's "Dismiss all questions" dismisses what waits on the person
+      (kin.asks.dismissAll); the phone has no such action yet.
     proof:
       - apps/server/src/kin/questions/openQuestions.test.ts
       - apps/server/src/kin/questions/rules.test.ts
@@ -1211,17 +1214,6 @@ features:
       - apps/server/src/kin/work/docs.test.ts
       - packages/client-runtime/src/kin/kinDocs.test.ts
 
-  - id: docs-map
-    name: See what is being worked on as a map, grouped by project, and read a card in place
-    tab: docs
-    web: [docs, "?view"]
-    roles: { owner: web, co_owner: web, lead: web, member: web }
-    note: >-
-      Read only, from the viewer's own Work and Docs reads: tasks in progress (or all open) and
-      docs, up to 300 tasks and 400 docs, saying where it stops. Not on the phone, whose Docs is
-      the list.
-    proof: [packages/client-runtime/src/kin/kinCanvas.test.ts]
-
   - id: doc
     name: Read and write a doc
     tab: docs
@@ -2156,13 +2148,16 @@ unlisted:
   "rpc:kin.refreshes.announce": The host CLI uses the owner's session; a co-owner client may announce too.
   "rpc:kin.open.read": Served; clients follow kin.open.subscribe instead, and an agent's list_waiting reads the same list on the host.
   "rpc:kin.mailRules.create": Served; a rule is made only from its card in chat, by the tap, so no Settings form calls it.
+  "tool:files_list": Registered only when the host turns Files on (KIN_FILES_ENABLED), alongside files_read.
+  "tool:files_read": Registered only when the host turns Files on (KIN_FILES_ENABLED), alongside files_list.
+  "tool:files_save": Registered only when the host turns Files on (KIN_FILES_ENABLED).
   "web:files": Behind the host switch KIN_FILES_ENABLED, and the place tool can't see host switches, so agents would send people to Files where it is off; list it as a feature once Files is on by default.
   "phone:KinFiles": The phone's Files, behind the same host switch as "web:files", for the same reason.
   "phone:KinFileName": Files' New folder and Rename sheet on the phone, behind the same host switch as "web:files".
   "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, behind the same host switch as "web:files".
-  "rpc:kin.files.setAudience": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.
-  "rpc:kin.files.label": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.
-  "rpc:kin.files.activity": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.
-  "rpc:kin.files.chips": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.
-  "rpc:kin.files.reach": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.
-  "rpc:kin.files.check": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet, and the agent tools are not built.
+  "rpc:kin.files.setAudience": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
+  "rpc:kin.files.label": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
+  "rpc:kin.files.activity": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
+  "rpc:kin.files.chips": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
+  "rpc:kin.files.reach": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
+  "rpc:kin.files.check": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.

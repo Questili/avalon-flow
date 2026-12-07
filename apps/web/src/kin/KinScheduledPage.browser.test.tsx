@@ -128,6 +128,14 @@ const scheduledPage = (
 );
 
 describe("Scheduled, list", () => {
+  it("shows the company's active check-in in Scheduled", async () => {
+    const item = row("native:checkin-studio", { title: "Studio check-in", runState: "running" });
+    setup({ list: { items: [item], canListEveryone: true, allowance } });
+    await using _screen = await render(scheduledPage());
+    const checkIn = page.getByRole("button", { name: /Studio check-in/ });
+    await expect.element(checkIn.getByText("Working")).toBeVisible();
+  });
+
   it("shows a pause before the last run's failure, the allowance, and Everyone's for owners", async () => {
     setup({
       list: {
@@ -172,19 +180,18 @@ describe("Scheduled, list", () => {
 
 describe("Scheduled, an item", () => {
   it("shows only the actions its can allows, pauses with a note and deletes after asking", async () => {
-    const item = row("s-1", { can: { ...can, edit: false } });
+    const lastRun = {
+      at: "2026-12-04T09:00:00.000Z",
+      outcome: "could_not_run",
+      reason: "The agent couldn't finish this run.",
+    } as const;
+    const item = row("s-1", { can: { ...can, edit: false }, lastRun });
     setup({
       list: { items: [item], canListEveryone: false, allowance },
       detail: {
         item,
         words: "Sum up what came in and what went out last week.",
-        runs: [
-          {
-            at: "2026-12-04T09:00:00.000Z",
-            outcome: "could_not_run",
-            reason: "The agent couldn't finish this run.",
-          },
-        ],
+        runs: [lastRun],
       },
     });
     await using _screen = await render(scheduledPage({ item: "s-1" }));
@@ -195,6 +202,7 @@ describe("Scheduled, an item", () => {
     await expect
       .element(sheet.getByText("Couldn't run: The agent couldn't finish this run."))
       .toBeVisible();
+    await expect.element(sheet.getByText(lastRun.reason, { exact: true })).not.toBeInTheDocument();
     await expect.element(sheet.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     await expect.element(sheet.getByRole("button", { name: "Resume" })).not.toBeInTheDocument();
 
@@ -307,13 +315,20 @@ describe("Scheduled, an item", () => {
     await userEvent.click(page.getByRole("button", { name: "Run now" }));
     await expect.element(page.getByText("No runs yet.")).toBeVisible();
     await expect.element(page.getByText("It runs in a moment")).toBeVisible();
+    state.detail = { item: { ...item, runState: "starting" }, words: "w", runs: [] };
+    hostSays({ scheduled: 5, boot: "run-a" });
+    const sheet = page.getByRole("dialog");
+    await expect.element(sheet.getByText("Starting")).toBeVisible();
+    await expect.element(sheet.getByRole("button", { name: "Run now" })).toBeDisabled();
+    state.detail = { item: { ...item, runState: "running" }, words: "w", runs: [] };
+    hostSays({ scheduled: 6, boot: "run-a" });
+    await expect.element(sheet.getByText("Working")).toBeVisible();
     const ran = { at: "2026-12-06T09:00:00.000Z", outcome: "nothing_new" as const };
     state.detail = { item: { ...item, lastRun: ran }, words: "w", runs: [ran] };
     // Another topic moving reads nothing again.
-    hostSays({ scheduled: 4, watches: 1, boot: "run-a" });
+    hostSays({ scheduled: 6, watches: 1, boot: "run-a" });
     await expect.element(page.getByText("No runs yet.")).toBeVisible();
-    hostSays({ scheduled: 5, watches: 1, boot: "run-a" });
-    const sheet = page.getByRole("dialog");
+    hostSays({ scheduled: 7, watches: 1, boot: "run-a" });
     await expect.element(sheet.getByText("Nothing new to report")).toBeVisible();
     await expect.element(sheet.getByText("No runs yet.")).not.toBeInTheDocument();
     await expect.element(sheet.getByText("It runs in a moment")).not.toBeInTheDocument();

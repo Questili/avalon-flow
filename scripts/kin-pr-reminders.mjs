@@ -4,29 +4,11 @@ import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
+import { ownership } from "./kin-footprint-ownership.ts";
+
 const configPath = "scripts/kin-t3-footprint.json";
 const skipped = /(?:^\.repos\/|(?:^|\/)(?:routeTree\.gen\.ts|pnpm-lock\.yaml)$)/;
 const showPath = (file) => (/[\x00-\x1f\x7f]/.test(file) ? JSON.stringify(file) : file);
-const globPattern = (glob) =>
-  new RegExp(
-    `^${glob
-      .split(/(\*\*\/|\*\*|\*)/)
-      .map((part) =>
-        part === "**/"
-          ? "(?:.*/)?"
-          : part === "**"
-            ? ".*"
-            : part === "*"
-              ? "[^/]*"
-              : part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"),
-      )
-      .join("")}$`,
-    "s",
-  );
-const ownership = (patterns) => {
-  const globs = patterns.map(globPattern);
-  return (file) => globs.some((pattern) => pattern.test(file));
-};
 
 export function upstreamBaseProblem(upstreamBase, isAncestorOfHead) {
   if (upstreamBase === undefined) return `${configPath}: upstreamBase is missing.`;
@@ -279,6 +261,150 @@ export function neutralFindings(
   };
 }
 
+const lessonScope = (config) => {
+  const ours = ownership(config.kinOwned);
+  return (file) =>
+    codeFile.test(file) &&
+    ours(file) &&
+    /^(?:apps|packages\/(?:contracts|client-runtime))\//.test(file);
+};
+
+const lessonChecks = [
+  {
+    label: "behavior-proof-missing",
+    evidence: "Regression proof",
+    why: "A changed assertion or mock can pass without exercising the bug.",
+    fix: "Name the test that fails on the base and passes through the real entry point after the fix.",
+    matches: ({ file, after }) =>
+      nonProduct.test(file) &&
+      /\b(?:vi\.(?:mock|spyOn)|Effect\.provideService|expect\(\s*(?:mock|stub|fake|spy)\w*)/.test(
+        after,
+      ),
+  },
+  {
+    label: "missed-entry-points",
+    evidence: "Entry points",
+    why: "Changing a shared route or action can leave a second entry point on the old behavior.",
+    fix: "Trace the web and phone callers, including palette, keybinding, notification and deep-link paths that reach it.",
+    matches: ({ file, code, before }) =>
+      !nonProduct.test(file) &&
+      (/\b(?:KinRpcs|KinPushData|parseKinDeepLink|registerKinCommand|KIN_\w+_LANDING)\b/.test(
+        code + before,
+      ) ||
+        (/\/(?:notifications|routes|keybindings|palette)\//.test(file) &&
+          /\b(?:navigate|router\.push|deepLink|landing)\b/.test(code + before))),
+  },
+  {
+    label: "identity-paths-unchecked",
+    evidence: "Identity paths",
+    why: "A changed card or notice key can leave recovery looking up the old key.",
+    fix: "Reuse one identity builder and exercise settle, dismiss, retry, clear and undo where they apply.",
+    matches: ({ file, before, after }) => {
+      if (nonProduct.test(file)) return false;
+      const keys = (source) =>
+        new Set(
+          source
+            .split("\n")
+            .map((line) => line.trim())
+            .filter((line) =>
+              /(?<=["'`])(?:kin-[\w-]*(?:retry|notice|card|refus)[\w-]*|(?:dismiss-all|screen):[\w:-]+)(?=["'`:$])|\b(?:systemNoticeId|clientActionId)\s*(?:\(|:)/.test(
+                line,
+              ),
+            ),
+        );
+      const old = keys(before);
+      const next = keys(after);
+      return old.size > 0 && (old.size !== next.size || [...old].some((key) => !next.has(key)));
+    },
+  },
+  {
+    label: "lock-exits-unchecked",
+    evidence: "Lock paths",
+    why: "A new timeout or early exit can mutate the same state without the normal path's lock.",
+    fix: "Make competing paths use the same lock and drive the new exit while the normal path holds it.",
+    matches: ({ file, code, whole }) =>
+      !nonProduct.test(file) &&
+      /\b(?:withPermits(?:IfAvailable)?|makeSemaphore|withLock|SynchronizedRef)\b/.test(whole) &&
+      /\b(?:timedOut|timeout(?:Option|OrElse)?|interrupt|catchCause)\b|\bif\s*\([^\n]*\)\s*(?:\{\s*)?return\b/.test(
+        code,
+      ),
+  },
+  {
+    label: "authority-paths-unchecked",
+    evidence: "Permission paths",
+    why: "A new entry point can expose an action to a session or role that cannot use it.",
+    fix: "Reuse the other entry point's permission gate and test a refused session as well as an allowed one.",
+    matches: ({ file, code, whole }) =>
+      !nonProduct.test(file) &&
+      ((/\/(?:auth|people|tasksKey)\//.test(file) &&
+        /\b(?:revoke|revokeSession|revokeLinkedDevices|listDevices|endDevice|deviceViewer|scopes|authorizeRpc)\b/.test(
+          code,
+        )) ||
+        (/\.tsx$/.test(file) &&
+          /\b(?:onPress|onClick|onSelect)\s*=/.test(code) &&
+          /\b(?:permissionAtom|canManage|canWrite|canEdit|canRemove|mayActAsOwner|dismissAll|revokeDevice|clearHistory|deleteChat)\b/.test(
+            whole,
+          ))),
+  },
+  {
+    label: "recovery-path-unchecked",
+    evidence: "Recovery path",
+    why: "A refusal or failed state can tell the person what went wrong without a way forward.",
+    fix: "Test the real refused or failed state and the safe next action, or explain why recovery is unavailable.",
+    matches: ({ file, code }) =>
+      !nonProduct.test(file) &&
+      /\.tsx$/.test(file) &&
+      /\b(?:readRefused|KinLoadFailed|KinReadProblem|KinScreenState|refusal|retryable)\b/.test(
+        code,
+      ),
+  },
+  {
+    label: "shared-primitive-unchecked",
+    evidence: "Component reuse",
+    why: "A local copy of a shared primitive drifts from the platform's behavior and accessibility.",
+    fix: "Use the existing web or phone primitive, or say what behavior it cannot provide.",
+    matches: ({ file, code }) =>
+      !nonProduct.test(file) &&
+      /\.tsx$/.test(file) &&
+      /\b(?:function|const|class)\s+Kin(?:Button|Dialog|Sheet|Tooltip|Badge|ScrollView|Spinner|Alert|Input|Select|Drawer|Tabs|Toast)\b/.test(
+        code,
+      ),
+  },
+];
+
+export function lessonFindings(file, { before, after, removed, added }) {
+  const previous = sourceLines(before);
+  const current = sourceLines(after);
+  const select = (text, lines) => {
+    const split = text.split("\n");
+    return lines.map((line) => split[line - 1]).join("\n");
+  };
+  const input = {
+    file,
+    before: select(previous.text, removed),
+    after: select(current.text, added),
+    code: select(current.code, added),
+    whole: current.code,
+  };
+  return lessonChecks.filter(({ matches }) => matches(input)).map(({ label }) => label);
+}
+
+function lessonReminders({ pr, acknowledged, neutral }) {
+  if (!pr) return [];
+  return lessonChecks.map(({ label, evidence, why, fix }) => ({
+    label,
+    files: [...neutral].flatMap(([file, finding]) =>
+      finding?.lessons?.includes(label) ? [showPath(file)] : [],
+    ),
+    why,
+    fix,
+    bypassed:
+      acknowledged ||
+      new RegExp(`^${evidence}:[^\\S\\r\\n]*\\S[^\\r\\n]*$`, "im").test(pr.body ?? ""),
+    bypass: `Write ${evidence}: <result or why it doesn't apply> in the pull request description.`,
+  }));
+}
+
 export function remindersFor({
   changes,
   upstreamFiles,
@@ -295,6 +421,7 @@ export function remindersFor({
   const ours = ownership(config.kinOwned);
   const known = new Set(config.knownT3Files);
   const newTerritory = [];
+  const priorOmissions = [];
   const growth = [];
   const visual = [];
   const dependencies = [];
@@ -308,11 +435,11 @@ export function remindersFor({
     if (dependency) dependencies.push(dependency);
     const findings = neutral.get(file);
     if (findings) {
-      const entries = (hits) =>
+      const entries = (hits = []) =>
         hits.map(({ term, count }) => `${showPath(file)}: ${term} (+${count})`);
       vendors.push(...entries(findings.vendor));
       regions.push(...entries(findings.region));
-      if (findings.model.removed.length || findings.model.added.length)
+      if (findings.model?.removed.length || findings.model?.added.length)
         modelText.push(showPath(file));
     }
     if (skipped.test(file)) continue;
@@ -323,9 +450,10 @@ export function remindersFor({
         const previous = before.get(file) ?? 0;
         const current = after.get(file) ?? 0;
         const delta = current - previous;
-        if (!known.has(file) && (status === "D" || (previous === 0 && current > 0))) {
-          newTerritory.push(
-            `${path} (${status === "D" ? "T3 file removed" : "first fork edit to a T3 file"})`,
+        if (!known.has(file) && (status === "D" || current > 0 || previous === 0)) {
+          const findings = previous > 0 && !knownAtBase.has(file) ? priorOmissions : newTerritory;
+          findings.push(
+            `${path} (${status === "D" ? "T3 file removed" : "fork edit to an unregistered T3 file"})`,
           );
         }
         if (knownAtBase.has(file) && delta > T3_GROWTH_LIMIT) {
@@ -346,6 +474,10 @@ export function remindersFor({
   const noVisualChange =
     labels.has("no-visual-change") ||
     /^No visual change:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
+  const latestPeopleChange = commits[0]?.[1]
+    ?.match(/^People-change:[^\S\r\n]*(\S[^\r\n]*)$/im)?.[1]
+    ?.trim()
+    .toLowerCase();
   const vendorNamed = /^Vendor name:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const regionNamed = /^Region:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
   const evalCompared = /^Eval comparison:[^\S\r\n]*\S[^\r\n]*$/im.test(pr?.body ?? "");
@@ -361,8 +493,9 @@ export function remindersFor({
     {
       label: "t3-file-new",
       files: newTerritory,
-      bypassed: acknowledged,
-      why: "New edits to untouched T3 files and new paths outside our ownership rules make upstream syncs harder.",
+      hard: true,
+      bypassed: false,
+      why: "These edits are outside the registered fork footprint and will be missed during upstream syncs.",
       fix: "Move the code into a file of ours and leave a hook (for a test: <name>.kin.test.ts beside the file).",
       bypass:
         "List the T3 file in knownT3Files or claim the new path or pattern in kinOwned in this pull request.",
@@ -431,8 +564,23 @@ export function remindersFor({
       fix: "Run the comparison in evals/README.md and summarize the result.",
       bypass: "Write Eval comparison: <result or why not needed> in the pull request description.",
     },
+    {
+      label: "people-change-none",
+      files: pr && /^none\b/.test(latestPeopleChange ?? "") ? visual : [],
+      bypassed: acknowledged || noVisualChange,
+      why: "The last commit says People-change: none but this branch edits screens, copy or other things people may see.",
+      fix: "Put what people can see or do differently in the last commit's People-change trailer.",
+      bypass:
+        "For a refactor that leaves rendering and interaction unchanged, write No visual change: <why>.",
+    },
+    ...lessonReminders({ pr, acknowledged, neutral }),
   ].filter(({ files }) => files.length > 0);
   const info = [];
+  if (priorOmissions.length) {
+    info.push(
+      `These edits touch T3 files already missing from knownT3Files at the base. Consider registering them; this does not block the branch.\n${priorOmissions.map((file) => `  ${file}`).join("\n")}`,
+    );
+  }
   if (shrunkFiles) {
     const lines = shrunkLines === 1 ? "line" : "lines";
     const files = shrunkFiles === 1 ? "file" : "files";
@@ -448,13 +596,13 @@ export function remindersFor({
       `This branch changes model-facing text: add Eval comparison: <result or why not needed> to the pull request.\n${modelText.map((file) => `  ${file}`).join("\n")}`,
     );
   }
-  const blocks = reminders.map(({ label, files, bypassed, why, fix, bypass }) =>
+  const blocks = reminders.map(({ label, files, bypassed, why, fix, bypass, hard }) =>
     [
       `${bypassed ? "acknowledged: " : ""}${label}`,
       ...files.map((file) => `  ${file}`),
       why,
       `Fix: ${fix}`,
-      `Bypass: ${bypass} Or add the reminders-acknowledged label.`,
+      hard ? bypass : `Bypass: ${bypass} Or add the reminders-acknowledged label.`,
     ].join("\n"),
   );
   return {
@@ -532,10 +680,12 @@ function readBlobs(ids) {
   return blobs;
 }
 
-export function readNeutralDiff(config, from, head, changes) {
+export function readNeutralDiff(config, from, head, changes, withLessons = false) {
   const policy = neutralPolicy(config);
-  if (!policy) return new Map();
-  const files = changes.map(({ file }) => file).filter((file) => policy.scope(file));
+  const inScope = withLessons ? lessonScope(config) : () => false;
+  const files = changes
+    .map(({ file }) => file)
+    .filter((file) => policy?.scope(file) || inScope(file));
   return new Map(
     pathBatches(files, (batch) => {
       const patch = diff(
@@ -586,20 +736,21 @@ export function readNeutralDiff(config, from, head, changes) {
         ...new Set(entries.flatMap(({ oldId, newId }) => [oldId, newId]).filter(Boolean)),
       ];
       const blobs = readBlobs(ids);
-      return entries.map(({ file, oldId, newId, removed, added }) => [
-        file,
-        neutralFindings(
-          config,
+      return entries.map(({ file, oldId, newId, removed, added }) => {
+        const sides = {
+          before: blobs.get(oldId) ?? "",
+          after: blobs.get(newId) ?? "",
+          removed,
+          added,
+        };
+        return [
           file,
           {
-            before: blobs.get(oldId) ?? "",
-            after: blobs.get(newId) ?? "",
-            removed,
-            added,
+            ...neutralFindings(config, file, sides, policy),
+            ...(inScope(file) && { lessons: lessonFindings(file, sides) }),
           },
-          policy,
-        ),
-      ]);
+        ];
+      });
     }),
   );
 }
@@ -770,7 +921,7 @@ function review(baseRef, pr) {
             config.knownT3Files.filter((file) => (before.get(file) ?? 0) > 0)),
     ),
     pr,
-    neutral: readNeutralDiff(config, from, head, changes),
+    neutral: readNeutralDiff(config, from, head, changes, Boolean(pr)),
     readManifest: (side, file) => manifestBySide[side].get(file),
     commits,
     repository: pr?.repository ?? forkRepository(),

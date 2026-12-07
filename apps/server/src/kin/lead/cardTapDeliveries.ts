@@ -34,22 +34,27 @@ export const trackedCardTapIds = Effect.fn("KinLeadDelivery.trackedCardTapIds")(
   return rows.map((row) => row.eventId);
 });
 
-export const editedMailOutcome = Effect.fn("KinLeadDelivery.editedMailOutcome")(function* (
+export const mailOutcome = Effect.fn("KinLeadDelivery.mailOutcome")(function* (
   orgId: KinOrgId,
   widgetId: KinWidgetId,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [mail] = yield* sql<{
     state: "sending" | "sent" | "failed";
-    subject: string;
-    body: string;
+    edited: number;
+    subject: string | null;
+    body: string | null;
     reason: string | null;
-  }>`SELECT state, json_extract(payload_json, '$.confirmed.subject') AS subject,
+  }>`WITH latest AS (
+      SELECT state, payload_json, reason FROM kin_connection_asks
+      WHERE org_id = ${orgId} AND widget_id = ${widgetId}
+        AND state IN ('sending', 'sent', 'failed') AND json_extract(payload_json, '$._tag') = 'email'
+      ORDER BY (state = 'sending') DESC, done_at DESC, proposed_at DESC, rowid DESC
+      LIMIT 1
+    )
+    SELECT state, COALESCE(json_type(payload_json, '$.confirmed') = 'object', 0) AS edited,
+      json_extract(payload_json, '$.confirmed.subject') AS subject,
       json_extract(payload_json, '$.confirmed.body') AS body, reason
-    FROM kin_connection_asks
-    WHERE org_id = ${orgId} AND widget_id = ${widgetId}
-      AND state IN ('sending', 'sent', 'failed')
-      AND json_type(payload_json, '$.confirmed.subject') = 'text'
-      AND json_type(payload_json, '$.confirmed.body') = 'text'`;
+    FROM latest`;
   return mail;
 });

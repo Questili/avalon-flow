@@ -62,8 +62,7 @@ import { sectionsOf } from "../work/docBody.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 import { viewVersionVisible } from "../work/teamView.ts";
 import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
-import { messageForViewer } from "./messageView.ts";
-import { dismissedArrivalSql } from "./arrivalNotes.ts";
+import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { keySentSql } from "./keySent.ts";
 import { chatShared, readableBy, readableFrom, recordJoin, visibleToPeople } from "./sharing.ts";
 import { accessSql } from "../people/KinAccess.ts";
@@ -1870,7 +1869,7 @@ const make = Effect.gen(function* () {
                     WHERE org_id = reader.org_id AND chat_id = reader.chat_id AND seq <= c.last_seq
                       AND ${historyStatus(sql`reader.role = 'owner'`, sql`reader.member_id`)}
                       AND ${readableFrom(sql, input.orgId, sql`COALESCE(reader.joined_seq, 0)`)}
-                      AND NOT ${dismissedArrivalSql(sql)}
+                      AND NOT ${dismissedSystemLineSql(sql)}
                     ORDER BY seq DESC LIMIT ${input.limit}
                   )
                 )) picked
@@ -2003,7 +2002,7 @@ const make = Effect.gen(function* () {
         // Without a change cursor, replay only new messages; change_seq runs ahead of seq.
         const afterChangeSeq = input.afterChangeSeq ?? lastChangeSeq;
         const visible = sql`(${member.role === "owner" ? 1 : 0} = 1 OR status NOT IN ('suggested', 'dismissed') OR author_member_id = ${member.memberId})`;
-        const arrival = member.principal._tag === "person" ? dismissedArrivalSql(sql) : sql`0`;
+        const tombstone = member.principal._tag === "person" ? dismissedSystemLineSql(sql) : sql`0`;
         const readable = readableBy(sql, input.orgId, member.memberId);
         const messages = yield* SqlSchema.findAll({
           Request: Schema.Unknown,
@@ -2012,11 +2011,11 @@ const make = Effect.gen(function* () {
             sql`SELECT ${sql.literal(columns)} FROM kin_messages
               WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id IN (
                 SELECT message_id FROM (SELECT message_id FROM kin_messages
-                  WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND seq > ${input.afterSeq} AND ${visible} AND ${readable} AND NOT ${arrival}
+                  WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND seq > ${input.afterSeq} AND ${visible} AND ${readable} AND NOT ${tombstone}
                   ORDER BY seq LIMIT 201)
                 UNION
                 SELECT message_id FROM (SELECT message_id FROM kin_messages
-                  WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND change_seq > ${afterChangeSeq} AND (${visible} OR ${arrival}) AND ${readable}
+                  WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND change_seq > ${afterChangeSeq} AND (${visible} OR ${tombstone}) AND ${readable}
                   ORDER BY change_seq, seq LIMIT 201)
               ) ORDER BY seq LIMIT 201`,
         })(input);
@@ -2701,6 +2700,15 @@ const make = Effect.gen(function* () {
                     input.placeReplyFigures === undefined ? undefined : KIN_MESSAGE_BODY_MAX_LENGTH,
                   )
                 : { body: placed.body, json: null };
+            const sourceWakeupId =
+              author._tag === "system" && input.kind === "system"
+                ? (input.sourceWakeupId ?? null)
+                : author._tag === "agent" &&
+                    (input.body === "" ||
+                      input.placeReplyFigures !== undefined ||
+                      input.recordWakeup === true)
+                  ? (input.wakeupId ?? null)
+                  : null;
             const inserted =
               yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id, author_agent_id,
  author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, attachments_json, refs_json, intent, mentions_json, reply_to,
@@ -2714,7 +2722,7 @@ const make = Effect.gen(function* () {
  ${input.relay === undefined ? null : yield* encodeRelay(input.relay)},
  ${input.origin === undefined ? null : yield* encodeOrigin(input.origin)},
  ${input.when === undefined ? null : yield* encodeWhen(input.when)},
- ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}, ${(input.body === "" || input.placeReplyFigures !== undefined || input.recordWakeup === true) && author._tag === "agent" ? (input.wakeupId ?? null) : null},
+ ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}, ${sourceWakeupId},
  ${input.askRef === undefined ? null : yield* encodeAskRef(input.askRef)},
  ${input.fileRefs === undefined || input.fileRefs.length === 0 ? null : yield* encodeFileRefs(input.fileRefs.map(({ id }) => ({ id })))})
  ON CONFLICT DO NOTHING RETURNING message_id`;
@@ -2761,7 +2769,7 @@ const make = Effect.gen(function* () {
  ${input.messageIds === undefined ? sql`` : sql`AND message_id IN ${sql.in(input.messageIds)}`}
  AND ${historyStatus(viewer === null || viewer.role === "owner" ? sql`1` : sql`0`, viewer?.memberId ?? null)}
  AND ${readableBy(sql, input.orgId, viewer?.memberId)}
- AND NOT ${viewer?.principal._tag === "person" ? dismissedArrivalSql(sql) : sql`0`}
+ AND NOT ${viewer?.principal._tag === "person" ? dismissedSystemLineSql(sql) : sql`0`}
  ORDER BY seq DESC LIMIT ${request.limit + 1}`,
               })(input);
               const shaped = rows
@@ -3021,7 +3029,6 @@ const make = Effect.gen(function* () {
         yield* sql`DELETE FROM kin_floor_runs WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_ping_deliveries WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
         yield* sql`DELETE FROM kin_handoffs WHERE org_id = ${input.orgId} AND message_id IN (${said})`;
-        yield* sql`DELETE FROM kin_reaction_wakes WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_reactions WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         yield* sql`DELETE FROM kin_message_attachments WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
         // A removed card runs nothing: its sealed plans go, and the questions it asks close.

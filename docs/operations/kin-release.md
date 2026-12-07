@@ -13,7 +13,7 @@ An Avalon Flow release is a commit on `main` that runs on the host. The release 
 
 ## Publishing phone updates
 
-iOS and Android builds stay local. Our update feed serves static files from our domain; the installed app verifies each manifest against the certificate baked into that build. No Expo project or token is needed for this feed. The first update-capable build, a feed URL, channel or certificate change, or a different native fingerprint still needs a new phone install.
+iOS and Android builds stay local. Our update feed serves static files from our domain; the installed app verifies each manifest against the certificate baked into that build. The feed itself does not use an Expo account or token, but the phone release needs Avalon Flow's Expo project ID. Set `KIN_EAS_PROJECT_ID` and run `node scripts/kin-brand.ts --check --mobile` before preparing a release. The production configuration refuses to build without it. A local debug build can leave it unset by setting `APP_VARIANT=development`; remote updates are then disabled. The first update-capable build, a feed URL, channel or certificate change, or a different native fingerprint still needs a new phone install.
 
 ### Set up once
 
@@ -118,7 +118,7 @@ A host backup, this one or the nightly one, holds everything, every person's own
 
 A full check takes over an hour on a laptop. A faster machine you can reach over ssh can run it instead. This is optional: when that machine is off, asleep, busy with another run, or can't fetch the commit, the check runs on this one, and the result is the same either way.
 
-1. On the second machine: a clone of this repo with `vp i`, Java 21, `fd`, `rg` and `lsof` on `PATH`, Chromium for Playwright (`node <playwright-core>/cli.js install --with-deps chromium` from `scripts/`), and Bombadil with `BOMBADIL` pointing at it. Run it as a normal user: as root, the server tests that expect a permission error fail, so `static` reports findings this machine wouldn't. `KIN_VERIFY_HEADLESS=1` keeps browser windows off its screen.
+1. On the second machine: a clone of this repo with `vp i`, Java 21, `fd`, `rg` and `lsof` on `PATH`, Chromium for Playwright (`node <playwright-core>/cli.js install --with-deps chromium` from `scripts/`), and Bombadil with `BOMBADIL` pointing at it. Run it as a normal user: as root, the server tests that expect a permission error fail, so `static` reports findings this machine wouldn't. kin-verify's browsers are headless unless `KIN_VERIFY_HEADLESS=0`.
 2. Give it a command that sets that environment and runs `bash <clone>/scripts/kin-release-remote.sh "$@"`.
 3. Here, set `KIN_RELEASE_REMOTE` to the ssh host (an alias in your `~/.ssh/config`) and `KIN_RELEASE_REMOTE_COMMAND` to that command. The commit must be pushed. Pass `--here` to run locally anyway.
 

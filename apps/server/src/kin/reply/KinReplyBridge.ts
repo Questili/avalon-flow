@@ -7,6 +7,7 @@ import {
   KIN_DOC_CARD,
   KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_REPLY_BUBBLES_MAX,
+  KIN_REPLY_FAILURE_KIND,
   KinAgentMessageBody,
   KinChatId,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -53,14 +54,17 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 
 import { reconnect } from "../followDomainEvents.ts";
+import type { OrchestratorV2Error } from "../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { failedReplyRequest, systemNoticeId } from "../chat/systemNotice.ts";
 import { ownerPrivateChat } from "../chat/ownerPrivateChat.ts";
 import {
   isContinuation,
@@ -109,7 +113,7 @@ import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
 import { holdLine, personQuiet } from "../triggers/quietHold.ts";
 import { shortHash } from "../shortHash.ts";
 import { accessSql } from "../people/KinAccess.ts";
-import { activityAt, waitWhileActive } from "../lead/runSilence.ts";
+import { activityAt, waitAsking } from "../lead/runSilence.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
 import { turnRecords } from "../lead/wakeupRuns.ts";
@@ -123,6 +127,7 @@ import {
   isProviderErrorText,
   normalized,
   RESCUE_PROMPT,
+  resolveToolItem,
   UPDATES_RESCUE_PROMPT,
   toolLabel,
   toolNameLabel,
@@ -226,6 +231,7 @@ const couldnt = (lead: string, cause: KinTroubleCause | undefined) =>
   cause === undefined
     ? `${lead} couldn't start`
     : `${lead} couldn't start: ${KIN_TROUBLE_WHY[cause]}`;
+const GAVE_UP = "It won't try again on its own.";
 const RETRY_SOON = "Trying again in a moment.";
 const RETRY_LATER = `Trying once more in about ${Math.round(LAST_RETRY_MS / 60_000)} minutes.`;
 // Plain words with the lead's name: the inbox shows this as the chat's latest line.
@@ -250,12 +256,12 @@ const failedNotices: Record<
     body: (lead, cause) => `${couldnt(lead, cause)}. ${RETRY_LATER}`,
   },
   gave_up: {
-    prefix: "kin-failed",
-    body: (lead, cause) => `${couldnt(lead, cause)}. It won't try again on its own.`,
+    prefix: KIN_REPLY_FAILURE_KIND,
+    body: (lead, cause) => `${couldnt(lead, cause)}. ${GAVE_UP}`,
   },
-  // A run that ignored Stop, ended for certain (`WakeupRunner`); clients offer Retry by this prefix.
+  // A run that ignored Stop ended for certain; repeating its work needs a new request.
   stopped: {
-    prefix: "kin-failed",
+    prefix: KIN_REPLY_FAILURE_KIND,
     body: (lead) =>
       `${lead} took too long and was stopped. Nothing it hadn't finished was sent. Ask again to start fresh.`,
   },
@@ -355,6 +361,7 @@ export class KinReplySkipError extends Schema.TaggedError<KinReplySkipError>()(
 }
 
 type Ending =
+  | "reacted"
   | "text"
   | "sent"
   | "skipped"
@@ -477,6 +484,10 @@ type Wake = {
   stamped: Set<"first_token_at" | "posted_at">;
 };
 
+type WaitForFollowUp = (
+  runId: RunId,
+) => Effect.Effect<void, ThreadManagement.ThreadManagementError | OrchestratorV2Error | SqlError>;
+
 export class KinReplyBridge extends Context.Service<
   KinReplyBridge,
   {
@@ -517,6 +528,7 @@ export class KinReplyBridge extends Context.Service<
       readonly rootRunId: RunId;
       readonly rescue: boolean;
       readonly stopped?: boolean;
+      readonly waitForFollowUp?: WaitForFollowUp;
     }) => Effect.Effect<void>;
     readonly recordRelayAttempt: (attempt: RelayAttempt) => Effect.Effect<void>;
     readonly send: (
@@ -1554,6 +1566,7 @@ const make = Effect.gen(function* () {
         yield* journal(wake, [`Note: ${cutLabel(segment.text)}`]);
         return;
       case "empty":
+      case "dropped":
         segment.outcome = decision;
     }
   });
@@ -1696,7 +1709,8 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           // An event read before the wake-up ended must not bring its line or draft back.
           if (wake.done) return;
-          if (event.type === "turn-item.updated") return yield* onItem(wake, event.payload);
+          if (event.type === "turn-item.updated")
+            return yield* onItem(wake, resolveToolItem(event.payload));
           if (event.type === "provider-turn.updated" || event.type === "run.updated") {
             wake.lastOutputAt = yield* Clock.currentTimeMillis;
             if (wake.state === "stalled") yield* show(wake, wake.live.state, wake.live.label);
@@ -1903,17 +1917,23 @@ const make = Effect.gen(function* () {
     );
   });
 
-  // A lead's reaction can answer an acknowledgement, never a question or tap.
+  const reacted = Effect.fn("KinReplyBridge.reacted")(function* (wake: Wake) {
+    const [row] = yield* sql`SELECT 1 FROM kin_reactions r
+      JOIN kin_chat_members m ON m.org_id = r.org_id AND m.chat_id = r.chat_id
+        AND m.member_id = r.member_id AND m.principal_kind = 'agent' AND m.agent_id = ${wake.agentId}
+      JOIN kin_messages target ON target.org_id = r.org_id AND target.chat_id = r.chat_id
+        AND target.message_id = r.message_id AND target.status = 'posted'
+      WHERE r.org_id = ${wake.orgId} AND r.chat_id = ${wake.lane.chatId}
+        AND r.source_wakeup_id = ${wake.wakeupId} AND r.removed_at IS NULL
+      LIMIT 1`;
+    return row !== undefined;
+  });
+
   const answered = Effect.fn("KinReplyBridge.answered")(function* (wake: Wake) {
     if (wake.answered || !wake.lane.owed) return true;
     const skipped = skippedCurrentRequest(wake);
     if (wake.lane.mode === "notice" && skipped) return true;
     if (yield* quietAllowed(wake, skipped)) return true;
-    const owed = sql`SELECT e.event_id, e.tag, e.priority, q.body FROM kin_events e
-      LEFT JOIN kin_messages q ON q.org_id = e.org_id
-        AND q.message_id = json_extract(e.json, '$.messageId') AND q.chat_id = ${wake.lane.chatId}
-      WHERE e.org_id = ${wake.orgId} AND e.wakeup_id = ${wake.wakeupId}
-        AND e.tag IN ${sql.in(PERSON_TAGS)}`;
     // A relay or nudge this turn sent the asker is someone else's message, not their answer.
     const relay = `send:${relayPrefix(wake.wakeupId)}`;
     const nudge = `send:${NUDGE_PREFIX}`;
@@ -1926,17 +1946,7 @@ const make = Effect.gen(function* () {
           AND substr(COALESCE(client_message_id, ''), 1, ${STORED_UPDATE_PREFIX.length}) <> ${STORED_UPDATE_PREFIX}
           AND NOT EXISTS (SELECT 1 FROM kin_widgets w WHERE w.org_id = a.org_id
             AND w.message_id = a.message_id AND w.type IN ${sql.in(SHOWS_ONLY)})
-      UNION ALL SELECT 1 FROM kin_reactions r
-        JOIN kin_chat_members m ON m.org_id = r.org_id AND m.chat_id = r.chat_id
-          AND m.member_id = r.member_id AND m.principal_kind = 'agent' AND m.agent_id = ${wake.agentId}
-        WHERE r.org_id = ${wake.orgId} AND r.chat_id = ${wake.lane.chatId}
-          AND r.removed_at IS NULL AND r.created_at >= ${wake.startedAt}
-          AND r.message_id IN (SELECT json_extract(e.json, '$.messageId') FROM kin_events e
-            WHERE e.org_id = ${wake.orgId} AND e.wakeup_id = ${wake.wakeupId} AND e.tag = 'chat.message')
-          AND NOT EXISTS (SELECT 1 FROM (${owed}) o
-            WHERE o.tag != 'chat.message' OR o.priority != 'P0' OR o.body IS NULL
-              OR instr(o.body, '?') > 0)
-      ORDER BY 1 LIMIT 1`;
+      LIMIT 1`;
     return rows.length > 0;
   });
 
@@ -2006,6 +2016,7 @@ const make = Effect.gen(function* () {
     wake: Wake,
     projectId: ProjectId,
     prompt: string,
+    waitForFollowUp: WaitForFollowUp | undefined,
     kind: "rescue" | "nudge" = "rescue",
   ) {
     const messageId = MessageId.make(
@@ -2024,21 +2035,16 @@ const make = Effect.gen(function* () {
     });
     const run = sent.run;
     yield* wake.lock.withPermits(1)(show(wake, "thinking", PHASE_LABELS.thinking));
-    // It runs while it works, as the wake-up's run did; only silence ends it.
     wake.workedAt = Math.max(wake.workedAt, yield* Clock.currentTimeMillis);
-    const result = yield* waitWhileActive(
-      threads,
-      { projectId, threadId: wake.threadId, runId: run.id },
-      () => wake.workedAt,
-      Effect.void,
-    );
-    if (result.timedOut)
-      yield* threads.interruptThread({
-        projectId,
-        threadId: wake.threadId,
-        runId: run.id,
-        commandId: CommandId.make(`kin-${kind}-timeout:${wake.wakeupId}`),
-      });
+    if (waitForFollowUp !== undefined) yield* waitForFollowUp(run.id);
+    else
+      yield* waitAsking(
+        threads,
+        { projectId, threadId: wake.threadId, runId: run.id },
+        () => wake.workedAt,
+        () => Effect.void,
+        () => Effect.void,
+      );
   });
 
   /**
@@ -2196,6 +2202,7 @@ const make = Effect.gen(function* () {
       readonly rootRunId: RunId;
       readonly rescue: boolean;
       readonly stopped?: boolean;
+      readonly waitForFollowUp?: WaitForFollowUp;
     }) {
       const wake = byWakeup.get(input.wakeupId);
       if (wake === undefined || wake.orgId !== input.orgId || wake.done) return;
@@ -2270,6 +2277,22 @@ const make = Effect.gen(function* () {
       // A failed or stopped run is retried or was the owner's choice; only a finished one is owed.
       const deferDelivery = input.rescue && wake.lane.voice === "send";
       const first = yield* finish(!deferDelivery);
+      if (
+        !stopped &&
+        input.rescue &&
+        wake.withheld === null &&
+        !first.finalText &&
+        !first.nudged &&
+        wake.sentThrough === undefined &&
+        !wake.answered &&
+        !(yield* showed(wake)) &&
+        (yield* reacted(wake))
+      ) {
+        yield* markReplied(wake, Math.min(Infinity, ...wake.steers.keys()));
+        if (deferDelivery) yield* wake.lock.withPermits(1)(settleDelivery);
+        yield* settled(false);
+        return "reacted" as const;
+      }
       const endingFor = (followUp: "rescue" | "nudge" | null): Ending => {
         if (followUp === "nudge")
           return wake.sentThrough !== undefined
@@ -2313,7 +2336,7 @@ const make = Effect.gen(function* () {
           decodeStoredEvent(row.json).pipe(Effect.option),
         );
         const prompt = replyNudgePrompt(started.flatMap((event) => Option.toArray(event)));
-        yield* rescue(wake, input.projectId, prompt, "nudge");
+        yield* rescue(wake, input.projectId, prompt, input.waitForFollowUp, "nudge");
         yield* finish(true);
         yield* settled(stopped);
         return endingFor(followUp);
@@ -2342,6 +2365,7 @@ const make = Effect.gen(function* () {
               : wake.updates.length > 0
                 ? UPDATES_RESCUE_PROMPT
                 : RESCUE_PROMPT,
+          input.waitForFollowUp,
         );
         const after = yield* finish(true);
         if (
@@ -2403,6 +2427,29 @@ const make = Effect.gen(function* () {
     return wakeup?.agentId;
   });
 
+  const noticeSubject = Effect.fn("KinReplyBridge.noticeSubject")(function* (
+    orgId: KinOrgId,
+    wakeupId: KinWakeupId,
+    chatId: KinChatId,
+  ) {
+    const subjects = yield* sql<{
+      agentId: KinAgentId;
+      messageId: KinMessageId;
+    }>`SELECT DISTINCT e.agent_id AS "agentId",
+      json_extract(e.json, '$.messageId') AS "messageId"
+      FROM kin_wakeups w, json_each(w.event_ids) ids
+      JOIN kin_events e ON e.org_id = w.org_id AND e.agent_id = w.agent_id
+        AND e.event_id = ids.value
+      WHERE w.org_id = ${orgId} AND w.wakeup_id = ${wakeupId} AND e.tag = 'chat.message'
+        AND json_extract(e.json, '$.chatId') = ${chatId}
+        AND json_type(e.json, '$.messageId') = 'text'
+      LIMIT 2`;
+    const [one] = subjects;
+    return subjects.length === 1 && one !== undefined
+      ? ([one.agentId, one.messageId] as const)
+      : undefined;
+  });
+
   const failed = Effect.fn("KinReplyBridge.failed")(
     function* (input: {
       readonly orgId: KinOrgId;
@@ -2433,25 +2480,94 @@ const make = Effect.gen(function* () {
       }
       if (input.outcome === "replied") return yield* failedAfterReply(input);
       const notice = failedNotices[input.outcome];
-      if (input.outcome === "retrying" || input.outcome === "retrying_later") {
-        const agentId = yield* agentOf(input.orgId, input.wakeupId);
+      const {
+        orgId,
+        wakeupId,
+        lane: { chatId, leadName },
+      } = input;
+      const retrying = input.outcome === "retrying" || input.outcome === "retrying_later";
+      const subject = yield* noticeSubject(orgId, wakeupId, chatId);
+      if (retrying) {
+        const agentId = yield* agentOf(orgId, wakeupId);
         if (agentId === undefined) return;
-        const shown = input.outcome === "retrying" ? ["kin-retrying", "kin-setup"] : ["kin-setup"];
+        const shown =
+          input.outcome === "retrying" && subject === undefined
+            ? ["kin-retrying", "kin-setup"]
+            : ["kin-setup"];
         if (yield* standing(input, agentId, shown)) return;
       }
       // Kin is still trying, or the owner's notice for this cause already rang: shown, not pushed.
       const quiet =
-        input.outcome === "retrying" ||
-        input.outcome === "retrying_later" ||
-        (input.cause !== undefined && (yield* troubleOpen(input.orgId, input.cause)));
-      yield* chat.notice({
-        messageId: KinMessageId.make(`${notice.prefix}:${input.wakeupId}`),
-        orgId: input.orgId,
-        chatId: input.lane.chatId,
-        audience: "chat",
-        body: notice.body(input.lane.leadName, input.cause),
-        ...(quiet ? { silent: true as const } : {}),
-      });
+        retrying || (input.cause !== undefined && (yield* troubleOpen(orgId, input.cause)));
+      const messageId =
+        subject === undefined || input.outcome === "stopped"
+          ? KinMessageId.make(`${notice.prefix}:${wakeupId}`)
+          : systemNoticeId(chatId, notice.prefix, subject);
+      const body = notice.body(leadName, input.cause);
+      const post = (sourceWakeupId?: KinWakeupId) =>
+        chat.notice({
+          ...(sourceWakeupId === undefined ? {} : { sourceWakeupId }),
+          messageId,
+          orgId,
+          chatId,
+          audience: "chat",
+          body,
+          ...(quiet ? { silent: true as const } : {}),
+        });
+      if (subject === undefined) {
+        yield* post();
+        return;
+      }
+      return yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const retryId = systemNoticeId(chatId, "kin-retrying", subject);
+          const [prior] = yield* sql<{ body: string; status: string }>`SELECT body, status
+            FROM kin_messages WHERE org_id = ${orgId} AND message_id = ${retryId}`;
+          if (retrying && prior !== undefined) {
+            if (
+              prior.status === "posted" &&
+              prior.body.endsWith(RETRY_SOON) &&
+              input.outcome === "retrying_later"
+            )
+              yield* chat.replaceSystemNotice({
+                orgId,
+                messageId,
+                before: prior.body,
+                body,
+                at: iso(yield* Clock.currentTimeMillis),
+              });
+            return;
+          }
+          if (!retrying && prior?.status === "posted")
+            yield* chat.replaceSystemNotice({
+              orgId,
+              messageId: retryId,
+              before: prior.body,
+              body: prior.body,
+              at: iso(yield* Clock.currentTimeMillis),
+              dismiss: true,
+            });
+          const request =
+            input.outcome === "gave_up"
+              ? yield* failedReplyRequest({ orgId, chatId, wakeupId }).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                )
+              : undefined;
+          const retryFrom = request?.noticeId === messageId ? wakeupId : undefined;
+          const [exists] = yield* sql<{ body: string; status: string }>`SELECT body, status
+            FROM kin_messages WHERE org_id = ${orgId} AND message_id = ${messageId}`;
+          if (exists === undefined) yield* post(retryFrom);
+          else if (exists.status === "dismissed" && retryFrom !== undefined)
+            yield* chat.replaceSystemNotice({
+              orgId,
+              messageId,
+              before: exists.body,
+              body,
+              at: iso(yield* Clock.currentTimeMillis),
+              retryFrom,
+            });
+        }),
+      );
     },
     (effect, input) => effect.pipe(Effect.ensuring(recordEnding(input, "failed"))),
     Effect.catchCause((cause) => Effect.logWarning("Kin failure notice failed", { cause })),
@@ -2621,12 +2737,26 @@ const make = Effect.gen(function* () {
       readonly wakeupId: KinWakeupId;
     }) {
       const { orgId, agentId, wakeupId } = input;
-      const retried = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId}
-      AND wakeup_id = ${wakeupId} AND state = 'done'
-      AND (attempts > 0 OR json_extract(json, '$._heldFrom') IS NOT NULL
-        OR json_extract(json, '$._retryAlone') IS 1) LIMIT 1`;
-      if (retried.length === 0) return;
-      const rows = yield* sql<{ messageId: KinMessageId; body: string }>`
+      const events = yield* sql<{ messageId: KinMessageId | null; chatId: KinChatId | null }>`
+        SELECT json_extract(e.json, '$.messageId') AS "messageId",
+          CASE WHEN e.tag = 'chat.message' AND w.aborted_at IS NULL
+              AND (w.status = 'completed' OR e.replied_at IS NOT NULL)
+            THEN json_extract(e.json, '$.chatId') END AS "chatId"
+        FROM kin_events e JOIN kin_wakeups w ON w.org_id = e.org_id
+          AND w.wakeup_id = e.wakeup_id AND w.agent_id = e.agent_id
+        WHERE e.org_id = ${orgId} AND e.wakeup_id = ${wakeupId} AND e.state = 'done'
+          AND (e.attempts > 0 OR json_extract(e.json, '$._heldFrom') IS NOT NULL
+            OR json_extract(e.json, '$._retryAlone') IS 1)`;
+      if (events.length === 0) return;
+      const keyed = events.flatMap(({ messageId, chatId }) =>
+        chatId === null || messageId === null
+          ? []
+          : [
+              systemNoticeId(chatId, failedNotices.retrying.prefix, [agentId, messageId]),
+              systemNoticeId(chatId, failedNotices.gave_up.prefix, [agentId, messageId]),
+            ],
+      );
+      const legacyRows = yield* sql<{ messageId: KinMessageId; body: string }>`
       SELECT n.message_id AS "messageId", n.body FROM kin_wakeups ran
       JOIN kin_wakeups earlier ON earlier.org_id = ran.org_id AND earlier.agent_id = ran.agent_id
       JOIN kin_messages n ON n.org_id = earlier.org_id
@@ -2645,9 +2775,30 @@ const make = Effect.gen(function* () {
             e.state = 'done' AND (e.replied_at IS NOT NULL OR EXISTS (
               SELECT 1 FROM kin_wakeups w WHERE w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id
                 AND w.status = 'completed' AND w.aborted_at IS NULL))))`;
+      const rows =
+        keyed.length === 0
+          ? legacyRows
+          : [
+              ...legacyRows,
+              ...(yield* sql<{ messageId: KinMessageId; body: string }>`
+          SELECT message_id AS "messageId", body FROM kin_messages
+          WHERE org_id = ${orgId} AND message_id IN ${sql.in(keyed)} AND status = 'posted'
+        `),
+            ];
       if (rows.length === 0) return;
       const at = iso(yield* Clock.currentTimeMillis);
       for (const { messageId, body } of rows) {
+        if (body.endsWith(GAVE_UP)) {
+          yield* chat.replaceSystemNotice({
+            orgId,
+            messageId,
+            before: body,
+            at,
+            body,
+            dismiss: true,
+          });
+          continue;
+        }
         const suffix = [RETRY_SOON, RETRY_LATER].find((text) => body.endsWith(text));
         if (suffix === undefined) continue;
         yield* chat.replaceSystemNotice({

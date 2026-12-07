@@ -3,8 +3,11 @@ import {
   CommandId,
   EventId,
   KinAgentId,
+  KinAskId,
   KinChatId,
+  KinEventId,
   KinMemberId,
+  KinMemoryItemId,
   KinMessageId,
   KinPersonId,
   KinWakeupId,
@@ -853,125 +856,201 @@ describe("KinStop", () => {
     }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect("resumes once with one resume event and expires events queued over a day ago", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      const queue = yield* KinEventQueue.KinEventQueue;
-      const stop = yield* KinStop.KinStop;
-      // A retired lead's old chat gets no pause or resume notices.
-      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at) VALUES ('old-lead', 'org', 'Old', 'lead', 'owner', '1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z')`;
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at) VALUES ('old-chat', 'org', 'team_group', 0, '1970-01-01T00:00:00.000Z')`;
-      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id) VALUES ('old-lead', 'org', 'Old', 0, '{}', '[]', 'old-chat')`;
-      // Each real change moves the topic open screens follow; a repeat moves nothing.
-      const touched: Array<string> = [];
-      const told = Effect.provideService(KinRefreshObserver, {
-        touch: (org, topic) => Effect.sync(() => void touched.push(`${org}:${topic}`)),
-      });
-      const paused = yield* stop.pause(owner, { orgId }).pipe(told);
-      yield* stop.pause(owner, { orgId }).pipe(told);
-      assert.deepStrictEqual(touched, [`${orgId}:stop`]);
-      assert.isTrue(yield* stop.isPaused(orgId));
-      const directChat = KinChatId.make("direct");
-      const groupChat = KinChatId.make("renewals");
-      const meera = KinPersonId.make("meera");
-      const createdAt = "2026-11-08T00:00:00.000Z";
-      yield* sql`UPDATE kin_chats SET title = 'Chief of staff' WHERE org_id = ${orgId} AND chat_id = 'owner-chat'`;
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, direct_key, last_seq, created_at)
+  it.effect.each(["owner-only", "shared during pause", "shared with co-owner"] as const)(
+    "resume preserves people’s old events without waking agents and shows only what belongs in a %s chat",
+    (audience) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const stop = yield* KinStop.KinStop;
+        // A retired lead's old chat gets no pause or resume notices.
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at) VALUES ('old-lead', 'org', 'Old', 'lead', 'owner', '1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z')`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at) VALUES ('old-chat', 'org', 'team_group', 0, '1970-01-01T00:00:00.000Z')`;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id) VALUES ('old-lead', 'org', 'Old', 0, '{}', '[]', 'old-chat')`;
+        // Each real change moves the topic open screens follow; a repeat moves nothing.
+        const touched: Array<string> = [];
+        const told = Effect.provideService(KinRefreshObserver, {
+          touch: (org, topic) => Effect.sync(() => void touched.push(`${org}:${topic}`)),
+        });
+        yield* sql`INSERT INTO kin_chat_members
+        (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('owner-member', ${orgId}, 'owner-chat', 'person', 'owner', 'owner', '2026-11-08T00:00:00.000Z')`;
+        const shareWith = Effect.fnUntraced(function* (access: "member" | "co_owner") {
+          yield* sql`INSERT INTO kin_people
+          (person_id, org_id, handle, display_name, access, created_at)
+          VALUES ('other-reader', ${orgId}, 'other-reader', 'Other reader', ${access}, '2026-11-08T00:00:00.000Z')`;
+          yield* sql`INSERT INTO kin_chat_members
+          (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES ('other-member', ${orgId}, 'owner-chat', 'person', 'other-reader', 'member', '2026-11-08T00:00:00.000Z')`;
+        });
+        if (audience === "shared with co-owner") yield* shareWith("co_owner");
+        const paused = yield* stop.pause(owner, { orgId }).pipe(told);
+        const stopLine = yield* sql<{ id: string; body: string }>`
+        SELECT message_id AS id, body FROM kin_messages WHERE org_id = ${orgId}
+          AND author_kind = 'system' ORDER BY seq`;
+        assert.lengthOf(stopLine, 1);
+        assert.strictEqual(stopLine[0]!.body, KinStop.PAUSED_NOTICE);
+        yield* stop.pause(owner, { orgId }).pipe(told);
+        assert.deepStrictEqual(touched, [`${orgId}:stop`]);
+        assert.isTrue(yield* stop.isPaused(orgId));
+        const directChat = KinChatId.make("direct");
+        const groupChat = KinChatId.make("renewals");
+        const meera = KinPersonId.make("meera");
+        const createdAt = "2026-11-08T00:00:00.000Z";
+        yield* sql`UPDATE kin_chats SET title = 'Chief of staff' WHERE org_id = ${orgId} AND chat_id = 'owner-chat'`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, direct_key, last_seq, created_at)
         VALUES (${directChat}, ${orgId}, 'direct', NULL, 'meera:lead', 1, ${createdAt}),
           (${groupChat}, ${orgId}, 'project_group', 'Renewals', NULL, 1, ${createdAt})`;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
-        VALUES (${meera}, ${orgId}, 'meera', 'Meera', ${createdAt})`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES (${meera}, ${orgId}, 'meera', 'Requester', ${createdAt})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
         VALUES ('direct-lead', ${orgId}, ${directChat}, 'agent', ${agentId}, 'member', ${createdAt})`;
-      for (const [id, chatId] of [
-        ["old-direct", directChat],
-        ["old-group", groupChat],
-      ] as const) {
-        const memberId = KinMemberId.make(`member-${id}`);
-        const messageId = KinMessageId.make(`message-${id}`);
-        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        for (const [id, chatId] of [
+          ["old-direct", directChat],
+          ["old-group", groupChat],
+        ] as const) {
+          const memberId = KinMemberId.make(`member-${id}`);
+          const messageId = KinMessageId.make(`message-${id}`);
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
           VALUES (${memberId}, ${orgId}, ${chatId}, 'person', ${meera}, 'member', ${createdAt})`;
-        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
           author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
           VALUES (${messageId}, ${orgId}, ${chatId}, 1, 'human', ${meera}, ${memberId}, 'member',
             'text', 'Can you check the renewal?', '[]', 'posted', ${createdAt})`;
+          yield* queue.enqueue({
+            ...event(id),
+            _tag: "chat.message",
+            provenance: { _tag: "human", personId: meera, memberId },
+            chatId,
+            messageId,
+          });
+        }
         yield* queue.enqueue({
-          ...event(id),
-          _tag: "chat.message",
-          provenance: { _tag: "human", personId: meera, memberId },
-          chatId,
-          messageId,
-        });
-      }
-      for (let n = 0; n < 10; n++)
-        yield* queue.enqueue({
-          ...event(`routine-${n}`),
-          receivedAt: DateTime.makeUnsafe("2026-11-08T00:01:00.000Z"),
-        });
-      yield* TestClock.adjust("25 hours");
-      yield* queue.enqueue(event("fresh"));
-
-      const resumed = yield* stop.resume(owner, { orgId }).pipe(told);
-      assert.deepStrictEqual(resumed, {
-        orgId,
-        paused: false,
-        pausedAt: null,
-        pausedBy: null,
-        reason: null,
-      });
-      assert.deepStrictEqual(yield* stop.resume(owner, { orgId }).pipe(told), resumed);
-      assert.deepStrictEqual(touched, [`${orgId}:stop`, `${orgId}:stop`]);
-      assert.isFalse(yield* stop.isPaused(orgId));
-      assert.deepStrictEqual(
-        yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`,
-        [
-          { body: KinStop.PAUSED_NOTICE },
-          {
-            body: [
-              "Avalon Flow resumed. 11 queued events expired.",
-              "Renewals (from Meera)",
-              ...Array.from({ length: 9 }, () => "Chief of staff (from Avalon Flow)"),
-              "and 1 more",
-            ].join("\n"),
+          ...event("old-tap"),
+          _tag: "widget.action",
+          provenance: {
+            _tag: "human",
+            personId: meera,
+            memberId: KinMemberId.make("member-old-group"),
           },
-        ],
-      );
-      assert.deepStrictEqual(
-        yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId} AND state = 'queued'
-          AND tag != 'resume' ORDER BY event_id`,
-        [{ event_id: "fresh" }, { event_id: "old-direct" }],
-      );
-      const resumes = yield* sql<{
-        json: string;
-        priority: string;
-      }>`SELECT json, priority FROM kin_events WHERE org_id = ${orgId} AND tag = 'resume' ORDER BY event_id`;
-      assert.lengthOf(resumes, 1);
-      assert.strictEqual(resumes[0]!.priority, "P0");
-      assert.match(JSON.parse(resumes[0]!.json).eventId, /^resume-[a-f0-9]{32}$/);
-      assert.isTrue(paused.paused);
-      assert.include(JSON.parse(resumes[0]!.json), {
-        _tag: "resume",
-        pausedAt: paused.pausedAt === null ? null : DateTime.formatIso(paused.pausedAt),
-      });
-      const expired = JSON.parse(resumes[0]!.json).expired;
-      assert.strictEqual(expired.count, 11);
-      assert.deepStrictEqual(expired.events[0], {
-        eventId: "old-group",
-        tag: "chat.message",
-        receivedAt: createdAt,
-      });
-      assert.lengthOf(expired.events, 11);
+          chatId: groupChat,
+          messageId: KinMessageId.make("message-old-group"),
+          actionId: "choice",
+        });
+        yield* queue.enqueue({
+          ...event("old-ask-outcome"),
+          _tag: "deferral.due",
+          provenance: { _tag: "system" },
+          chatId: directChat,
+          subject: { type: "ask", askId: KinAskId.make("mail-outcome"), ending: "answered" },
+          lateByMs: 0,
+        });
+        yield* queue.enqueue({
+          ...event("old-finished-task"),
+          _tag: "task.finished",
+          threadId: ThreadId.make("delegated-thread"),
+          messageId: MessageId.make("task-result"),
+          taskIds: [NodeId.make("delegated-task")],
+          chatId: directChat,
+        });
+        for (const asked of [true, false]) {
+          const id = asked ? "old-asked-review" : "old-watch";
+          yield* queue.enqueue({
+            ...event(id),
+            _tag: "github",
+            deliveryId: id,
+            eventName: "pull_request",
+            repo: "example/sample",
+            summary: "Review",
+            ...(asked ? { askedBy: meera } : {}),
+          });
+        }
+        for (const subject of [
+          { type: "reminder", itemId: KinMemoryItemId.make("reminder") },
+          { type: "followup", itemId: KinMemoryItemId.make("follow-up"), person: meera },
+        ] as const) {
+          yield* queue.enqueue({
+            ...event(`old-${subject.type}`),
+            _tag: "deferral.due",
+            subject,
+            lateByMs: 0,
+          });
+        }
+        for (let n = 0; n < 10; n++)
+          yield* queue.enqueue({
+            ...event(`routine-${n}`),
+            receivedAt: DateTime.makeUnsafe("2026-11-08T00:01:00.000Z"),
+          });
+        if (audience === "shared during pause") yield* shareWith("member");
+        yield* TestClock.adjust("25 hours");
+        yield* queue.enqueue(event("fresh"));
 
-      yield* TestClock.adjust("2 seconds");
-      const batch = yield* Effect.scoped(
-        queue.claim({ orgId, agentId, wakeupId: KinWakeupId.make("resumed"), model: "test" }),
-      );
-      assert.deepStrictEqual(
-        batch.map((item) => item._tag),
-        ["resume", "routine"],
-      );
-    }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+        const resumed = yield* stop.resume(owner, { orgId }).pipe(told);
+        assert.deepStrictEqual(resumed, {
+          orgId,
+          paused: false,
+          pausedAt: null,
+          pausedBy: null,
+          reason: null,
+        });
+        assert.deepStrictEqual(yield* stop.resume(owner, { orgId }).pipe(told), resumed);
+        assert.deepStrictEqual(touched, [`${orgId}:stop`, `${orgId}:stop`]);
+        assert.isFalse(yield* stop.isPaused(orgId));
+        assert.deepStrictEqual(
+          yield* sql`SELECT message_id AS id, body FROM kin_messages
+          WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`,
+          [
+            {
+              id: stopLine[0]!.id,
+              body:
+                audience === "owner-only"
+                  ? [
+                      "Avalon Flow resumed. 11 queued events expired.",
+                      ...Array.from({ length: 10 }, () => "Chief of staff (from Avalon Flow)"),
+                      "and 1 more",
+                    ].join("\n")
+                  : "Avalon Flow resumed. 11 queued events expired.",
+            },
+          ],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId} AND state = 'queued' ORDER BY event_id`,
+          [
+            "fresh",
+            "old-ask-outcome",
+            "old-asked-review",
+            "old-direct",
+            "old-finished-task",
+            "old-followup",
+            "old-group",
+            "old-reminder",
+            "old-tap",
+          ].map((event_id) => ({ event_id })),
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId} AND state = 'expired' ORDER BY event_id`,
+          ["old-watch", ...Array.from({ length: 10 }, (_, n) => `routine-${n}`)].map(
+            (event_id) => ({
+              event_id,
+            }),
+          ),
+        );
+        const claim = yield* Effect.scoped(
+          queue.claim({
+            orgId,
+            agentId,
+            wakeupId: KinWakeupId.make("after-resume"),
+            model: "test-model",
+          }),
+        ).pipe(Effect.forkChild);
+        yield* TestClock.adjust("20 seconds");
+        assert.include(
+          (yield* Fiber.join(claim)).map((one) => one.eventId),
+          KinEventId.make("old-direct"),
+        );
+        assert.isTrue(paused.paused);
+      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
   it.effect(
     "a pause that lands while the runner launches interrupts the new run and returns its events",

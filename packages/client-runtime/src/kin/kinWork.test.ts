@@ -1,5 +1,6 @@
 // @effect-diagnostics globalDate:off - Fixtures build ISO times relative to a fixed clock.
 import {
+  EnvironmentAuthorizationError,
   KinAgentId,
   KinChatError,
   KinListId,
@@ -312,6 +313,27 @@ describe("kinWorkScreenState", () => {
   ];
   it.each(cases)("shows %s as %s", (_name, input, tag) => {
     expect(kinWorkScreenState(input)._tag).toBe(tag);
+  });
+
+  it("tells a refusal of this device's sign-in from a refusal of the person", () => {
+    const device: Input["live"] = AsyncResult.failure(
+      Cause.fail(
+        new EnvironmentAuthorizationError({
+          message: "This connection requires orchestration:read.",
+          requiredScope: "orchestration:read",
+        }),
+      ),
+    );
+    expect(
+      kinWorkScreenState({ allowed: "refused", link: "connected", live: AsyncResult.initial() }),
+    ).toEqual({ _tag: "refused", device: true });
+    expect(kinWorkScreenState({ allowed: "granted", link: "connected", live: device })).toEqual({
+      _tag: "refused",
+      device: true,
+    });
+    expect(kinWorkScreenState({ allowed: "granted", link: "connected", live: refusal })).toEqual({
+      _tag: "refused",
+    });
   });
 
   it.each([

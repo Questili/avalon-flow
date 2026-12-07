@@ -1306,6 +1306,14 @@ export function makeKinClient<R, ER>(
       tag: KIN_CHAT_WS_METHODS.messagesSend,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.clientMessageId },
     }),
+    retryReply: createKinRpcCommand(runtime, {
+      label: "kin:retry-reply",
+      tag: KIN_CHAT_WS_METHODS.messagesRetry,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ input }) => `${input.noticeId}:${input.wakeupId}`,
+      },
+    }),
     leadInterrupt: createKinRpcCommand(runtime, {
       label: "kin:lead:interrupt",
       tag: "kin.lead.interrupt",
@@ -1339,6 +1347,11 @@ export function makeKinClient<R, ER>(
       label: "kin:widget-action",
       tag: KIN_CHAT_WS_METHODS.widgetsAct,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.clientActionId },
+    }),
+    /** Dismisses the questions waiting on the viewer; cards the host keeps for their own answer stay. */
+    asksDismissAll: createKinRpcCommand(runtime, {
+      label: "kin:asks-dismiss-all",
+      tag: "kin.asks.dismissAll",
     }),
     react: createKinRpcCommand(runtime, {
       label: "kin:react",

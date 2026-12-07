@@ -36,11 +36,11 @@ A file that exists at `upstreamBase` in [scripts/kin-t3-footprint.json](scripts/
 - **Bake a regional value into feature code:** write `Region: <why>` in the PR body. Explain why team settings or the region module cannot supply it.
 - **Change text a model reads:** write `Eval comparison: <result or why not needed>` in the PR body. Summarize the comparison verdict or explain why it would not measure a behavior change.
 
-Put each body explanation on one line with a reason after the colon. The `reminders-acknowledged` label lets all reminders pass while keeping their findings visible. An acknowledgement is a statement a reviewer will read, not a way to skip thinking.
+Put each body explanation on one line with a reason after the colon. The `reminders-acknowledged` label lets reminders pass while keeping their findings visible, except for a new footprint omission. An acknowledgement is a statement a reviewer will read, not a way to skip thinking.
 
 | Reminder                | Fires when                                                                                                                                                | Label                   | How to pass                                                                                          |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
-| New T3 territory        | A first fork edit to or removal of an unlisted T3 file, or a new file outside our folders                                                                 | `t3-file-new`           | Move the code, or update `knownT3Files` or `kinOwned` as above.                                      |
+| New T3 territory        | A first unregistered edit to a T3 file, a dropped registration, or a new file outside our folders                                                         | `t3-file-new`           | Move the code, or update `knownT3Files` or `kinOwned` as above.                                      |
 | Known T3 file grew      | One known T3 file gains more than five fork-diff lines (added plus deleted relative to T3, compared with the PR base)                                     | `t3-file-grew`          | Leave a hook instead, or write `T3 growth: <why>`.                                                   |
 | Missing screen evidence | UI source, styles, translations, or assets change without visual evidence; tests and stories do not count                                                 | `needs-screenshots`     | Add images or a recording, write `No visual change: <why>`, or add `no-visual-change`.               |
 | Dependency change       | A lockfile, workspace file, root `patches/` file, or dependency settings in a `package.json` change; changes brought by a marked upstream sync are exempt | `dependency-change`     | Keep T3's dependencies or write `Dependency change: <why>`.                                          |
@@ -79,10 +79,9 @@ For phone links, set `KIN_APPLE_TEAM_ID` (the 10-character Apple team ID) and `K
 
 ## CI on the fork
 
-Upstream's CI runs on Blacksmith runners. The Questili organization has Blacksmith too, so `ci.yml`'s Linux jobs use the same runners as upstream. Avalon Flow changes two things:
+Avalon Flow uses GitHub's standard hosted runners for checks and the web, relay, and unsigned desktop previews. They are free for public repositories. During an upstream sync, keep `ubuntu-24.04`, `windows-2025`, and `macos-26` for these jobs. Keep native package installs on the runner's default APT sources instead of restoring Blacksmith's mirror setup.
 
-- The macOS job in `ci.yml` and `mobile-fingerprint-check.yml` run on GitHub-hosted runners (`macos-26`, `ubuntu-24.04`), which are free for public repos. If a merge from upstream conflicts on one of those `runs-on:` lines, keep the GitHub-hosted one; the `sed` in the sync steps below puts back any that upstream re-adds.
-- Workflows that only make sense for upstream (releases, deploys, preview builds, AUR, the contributor vouch list, issue triage, Windows tests) are turned off in the fork's Actions settings, not deleted, so the files still merge cleanly. Turn one back on with `gh workflow enable <file> --repo Questili/avalon-flow`.
+Release, signed desktop publish, native device builds, and production relay deploy are separate workflows and keep their upstream runner setup. Workflows the fork does not use are disabled in Actions settings rather than deleted so the files still merge cleanly.
 
 No upstream secrets exist here. CI's task cache token is optional, so CI runs without it, just slower.
 
@@ -95,7 +94,7 @@ git fetch origin
 git fetch upstream
 git switch -c "sync/upstream-$(git rev-parse --short upstream/main)" origin/main
 git merge upstream/main -m "Merge upstream/main into main" -m "Sync-upstream: $(git rev-parse --short upstream/main)"
-sed -i.bak -E 's/runs-on: blacksmith-[0-9]+vcpu-macos-[0-9]+/runs-on: macos-26/' .github/workflows/ci.yml .github/workflows/mobile-fingerprint-check.yml && sed -i.bak -E 's/runs-on: blacksmith-[0-9]+vcpu-ubuntu-2404/runs-on: ubuntu-24.04/' .github/workflows/mobile-fingerprint-check.yml && rm .github/workflows/*.bak
+# Review the merged check and preview workflows for any reintroduced Blacksmith runner or APT setup.
 # Set upstreamBase in scripts/kin-t3-footprint.json to the full second-parent ID from git rev-parse HEAD^2.
 node scripts/kin-pr-reminders.mjs --write-known HEAD # Run at the sync merge, before further fork edits.
 # Commit scripts/kin-t3-footprint.json with the new baseline and exemptions.

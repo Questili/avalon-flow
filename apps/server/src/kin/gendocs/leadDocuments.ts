@@ -20,12 +20,19 @@ import { notRegisteredFact, readProfile, recordingCurrency } from "../work/compa
 import { KinRecords } from "../work/KinRecords.ts";
 import { isMoney, parseFields } from "../work/lists.ts";
 import { formatMoney, parseAmount } from "../work/money.ts";
-import { isSuggestion, suggestedStateLabel, UNISSUED_INVOICE } from "../work/recordRows.ts";
+import {
+  isSuggestion,
+  suggestedStateLabel,
+  UNISSUED_INVOICE,
+  workFailure,
+} from "../work/recordRows.ts";
 import { regionOf } from "../work/region.ts";
-import { isInvoiceDraft, listDef, stateLabel } from "../work/registers.ts";
+import { isInvoiceDraft, isUnissuedDraft, listDef, stateLabel } from "../work/registers.ts";
 import { admitted, askedBy, type Lead, leadTool, sourceOf, writerFor } from "../work/leadWork.ts";
 import { issueEntry } from "./amounts.ts";
 import { entryInputs } from "./entryInputs.ts";
+import { invoiceExample } from "./invoiceExample.ts";
+import { prepareInvoiceDetails } from "./invoiceDetailsSetup.ts";
 import { showNumberedDocuments } from "./invoiceCards.ts";
 import { givenForKey, makeDocument, remakeForEntry, type Requester } from "./make.ts";
 import * as Numbers from "./numbering.ts";
@@ -47,31 +54,34 @@ import { REFUSAL_WORDS } from "../refusalWords.ts";
 const recipeName = TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/));
 export const DocumentInput = Schema.Struct({
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)).annotate({
-    description: "What it is, as the owner would call it: Invoice INV-12, October accounts pack.",
+    description: "Title the owner would use, e.g. October accounts pack.",
   }),
   recipe: Schema.optional(recipeName).annotate({
-    description: "The recipe to run, from kin_recipes; with writeRecipe, the recipe to write.",
+    description: "Recipe from kin_recipes, or the one to write.",
   }),
   entry: Schema.optional(KinRecordKey).annotate({
-    description: "The entry it is for, such as INV-12.",
+    description: "Target entry key, e.g. INV-12.",
+  }),
+  example: Schema.optional(KinRecordKey).annotate({
+    description:
+      "Owner-chosen issued invoice key. With entry (same-client draft), reuse its lines, terms and layout. Pass only changed inputs. Never issues.",
   }),
   from: Schema.optional(KinRecordKey).annotate({
     description:
-      "A quote (QT-3) to invoice, with the invoice recipe and no entry: a draft invoice with exactly its lines. Give no lines or billing details beside it.",
+      "Quote key to invoice. Use the invoice recipe, no entry, lines or billing overrides; copies its lines to a draft.",
   }),
   doc: Schema.optional(KinRecordKey).annotate({
-    description:
-      "A doc (D-4) to make a PDF of with the report recipe; never copy its text into inputs.",
+    description: "Doc key to render with the report recipe; don't copy its text into inputs.",
   }),
   inputs: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
-    description: "Only the recipe's inputs that come from you, by name, as the owner said them.",
+    description: "Only named recipe inputs the owner gave you.",
   }),
   file: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))).annotate({
     description:
-      "Without a recipe: the full path of a file you made (PDF, PNG, JPEG, WebP, SVG, CSV, XLSX, DOCX, PPTX, Markdown, text or JSON).",
+      "No recipe: full path to your PDF, PNG, JPEG, WebP, SVG, CSV, XLSX, DOCX, PPTX, Markdown, text or JSON.",
   }),
   writeRecipe: Schema.optional(Schema.Boolean).annotate({
-    description: "Write a new recipe, or change the one named in recipe.",
+    description: "Write or change the named recipe.",
   }),
   references: Schema.optional(
     Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(128))).check(
@@ -79,7 +89,7 @@ export const DocumentInput = Schema.Struct({
     ),
   ).annotate({
     description:
-      "With the first writeRecipe call: names of files the owner sent here whose look to copy (PDF, PNG, JPEG, WebP or SVG); never their data.",
+      "First writeRecipe call: names of owner files to copy in look only (PDF, PNG, JPEG, WebP, SVG).",
   }),
   sourceEventId: TurnEvent,
 });
@@ -287,19 +297,77 @@ export const make = leadTool("KinDocuments.make", (lead, input: DocumentInput) =
     yield* admitted(lead, "kin_document", input);
     if (yield* isOrgPaused(lead.orgId)) return yield* denied(REFUSAL_WORDS.paused);
     const requester = yield* requesterOf(lead, input.sourceEventId);
+    if (
+      input.example !== undefined &&
+      (input.from !== undefined || input.doc !== undefined || input.file !== undefined)
+    )
+      return yield* invalid(
+        "Use example with an invoice draft, not with from, doc or file. Nothing was made.",
+      );
+    const exampleKey = input.example;
+    const example =
+      exampleKey === undefined
+        ? undefined
+        : yield* invoiceExample(lead.orgId, exampleKey, input.entry);
+    if (
+      example !== undefined &&
+      input.inputs?.lines === undefined &&
+      (!Array.isArray(example.given.lines) || example.given.lines.length === 0)
+    )
+      return yield* invalid(
+        "The example has no saved line items. Provide the lines to use with its layout. Nothing was made.",
+      );
+    const recipe = example?.recipe ?? input.recipe!;
+    const target =
+      input.entry === undefined
+        ? undefined
+        : yield* (yield* KinRecords).get(lead.orgId, input.entry);
+    const draft = target !== undefined && (yield* isUnissuedDraft(lead.orgId, target));
+    const fromQuoteDraft =
+      input.from !== undefined &&
+      input.entry === undefined &&
+      (yield* (yield* KinWorkspace).recipes(lead.orgId)).some(
+        (candidate) => candidate.name === recipe && candidate.list === "invoices",
+      );
+    if (draft || fromQuoteDraft) {
+      const next = yield* prepareInvoiceDetails(lead);
+      if (next !== undefined) return { recipe, number: null, draft: true, documents: [], next };
+    }
     const quoted = input.from === undefined ? undefined : yield* fromQuote(lead, input, requester);
     const entry = quoted?.entry ?? input.entry;
-    const given = quoted?.given ?? input.inputs ?? {};
+    const given = quoted?.given ?? { ...example?.given, ...input.inputs };
+    const admit = stillAdmitted(lead, "kin_document", input);
+    const admitCurrentExample =
+      exampleKey === undefined
+        ? admit
+        : admit.pipe(
+            Effect.andThen(
+              invoiceExample(lead.orgId, exampleKey, input.entry).pipe(
+                Effect.provideService(KinRecords, yield* KinRecords),
+                Effect.flatMap((fresh) =>
+                  stableStringify(fresh) === stableStringify(example)
+                    ? Effect.void
+                    : Effect.fail(
+                        invalid(
+                          "The example changed while Avalon Flow was rendering. Nothing was made; ask again.",
+                        ),
+                      ),
+                ),
+                workFailure,
+              ),
+            ),
+          );
     const made = yield* makeDocument({
       orgId: lead.orgId,
-      recipe: input.recipe!,
+      recipe,
+      ...(example === undefined ? {} : { recipeCommit: example.commit }),
       entry,
       given,
       doc: input.doc,
       title: input.title,
       requester,
-      jobKey: `agent:${lead.wakeupId}:${input.sourceEventId}:${input.recipe}:${entry ?? ""}:${input.title}:${stableStringify(givenForKey(given, input.doc))}${input.doc === undefined ? "" : `:${input.doc}`}`,
-      admit: stillAdmitted(lead, "kin_document", input),
+      jobKey: `agent:${lead.wakeupId}:${input.sourceEventId}:${recipe}${example === undefined ? "" : `:${example.commit}`}:${entry ?? ""}:${input.title}:${stableStringify(givenForKey(given, input.doc))}${input.doc === undefined ? "" : `:${input.doc}`}`,
+      admit: admitCurrentExample,
     });
     const row = entry === undefined ? undefined : yield* (yield* KinRecords).get(lead.orgId, entry);
     yield* showNumberedDocuments(lead, row, made.number, made.written);

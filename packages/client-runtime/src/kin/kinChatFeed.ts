@@ -4,6 +4,8 @@ import { kinMessageText } from "./kinMessagePage.ts";
 import {
   EnvironmentAuthorizationError,
   KIN_TEXT_LOCALE,
+  KIN_REPLY_FAILURE_PREFIX,
+  type KinMessagesRetryInput,
   KinTaskCardState,
   type EnvironmentId,
   type KinChatHistoryInput,
@@ -16,6 +18,7 @@ import {
   type KinWidget,
   kinIsBrief,
   kinThreadLinksAsWords,
+  kinPlainTables,
   kinWhenFormat,
   scanKinDocFences,
 } from "@t3tools/contracts";
@@ -37,8 +40,12 @@ import {
 } from "./kinInboxModel.ts";
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinAskTurnKey, kinPostedReplyWakeup, kinReplyKey, type KinHeldDraft } from "./kinLive.ts";
-import { kinReplyButtons, type KinReplyButton } from "./kinReplyButtons.ts";
-import { kinPlainTables, kinSentences } from "./kinScreenState.ts";
+import {
+  kinReplyFooterButtons,
+  type KinLinkedInWords,
+  type KinReplyButton,
+} from "./kinReplyButtons.ts";
+import { kinSentences } from "./kinScreenState.ts";
 import type { KinSynced } from "./kinStreams.ts";
 
 export const KIN_HISTORY_PAGE_SIZE = 50;
@@ -262,7 +269,7 @@ export type KinFeedRow =
       /** The notice that no agent is running offers the way to Agents. */
       readonly openAgents: boolean;
       /** The viewer's message to send again when the lead didn't answer it; null offers nothing. */
-      readonly retry: string | null;
+      readonly retry: KinMessagesRetryInput | null;
       /** The task or project a hand-off notice is about, to open from the line; null for none. */
       readonly open: KinNoticeOpen | null;
       /** The Team-room discussion the line names, to open from it; null for none. */
@@ -375,8 +382,6 @@ const kinRelayAfterReading = (relay: NonNullable<KinMessage["relay"]>) =>
 const isSystem = (message: KinMessage) =>
   message.kind === "system" || message.author._tag === "system";
 
-type SystemRow = Extract<KinFeedRow, { readonly type: "system" }>;
-
 /** What a notice opens: a task ("W-7", "M-2") or a project ("P-2"). */
 export type KinNoticeOpen = {
   readonly key: KinRecordKey;
@@ -427,25 +432,10 @@ const retryNotice = (message: KinMessage) =>
 /** The host's notice for a turn that ended without its reply; "trying again" is not one. */
 export const kinFailedTurnNotice = (message: Pick<KinMessage, "messageId">) =>
   FAILED_NOTICES.some((prefix) => message.messageId.startsWith(prefix));
-/**
- * What each retry notice could send again: the viewer's words when the last thing they sent before
- * it was typed. The notice names only its wake-up, so this is the feed's best reading; after a tap
- * it offers nothing, since the host gives a tap back to its card to be tapped again.
- */
-function retryInputs(messages: ReadonlyArray<KinMessage>, personId: KinPersonId | null) {
-  const inputs = new Map<string, string | null>();
-  let last: string | null = null;
-  for (const message of messages) {
-    const own = message.author._tag === "human" && message.author.personId === personId;
-    // Retry resends words, and the host brings back their files; a picture alone has none.
-    if (own && message.kind === "text" && message.status === "posted")
-      last = message.body.trim() === "" ? null : message.body;
-    else if (own && message.kind === "widget_action") last = null;
-    else if (retryNotice(message)) inputs.set(message.messageId, last);
-  }
-  return inputs;
-}
-// "Trying again" stops offering Retry once the agent speaks: the host's own retry worked.
+const retryInput = (message: KinMessage): KinMessagesRetryInput | null =>
+  message.messageId.startsWith(KIN_REPLY_FAILURE_PREFIX) && message.sourceWakeupId !== undefined
+    ? { chatId: message.chatId, noticeId: message.messageId, wakeupId: message.sourceWakeupId }
+    : null;
 const hostRetrying = (message: KinMessage) => message.messageId.startsWith("kin-retrying:");
 // The host rewrites a "trying again" line this way once its retry worked; a healed failure says nothing.
 const healedRetry = (message: KinMessage) =>
@@ -455,8 +445,11 @@ const RETRY_HINT = /\s*Send your message again[^.]*\.\s*$/;
 // The host's reason for a reply it withheld unexpectedly says nothing the owner can act on but Retry.
 const WITHHELD_UNEXPECTED =
   /'s reply couldn't be posted: (?:Kin|Avalon Flow) couldn't post it for a reason it didn't expect[\s\S]*$/;
-const noticeText = (body: string) =>
-  body.replace(RETRY_HINT, "").replace(WITHHELD_UNEXPECTED, "'s reply didn't arrive.");
+const noticeText = (body: string, hasRetry: boolean) =>
+  (hasRetry ? body.replace(RETRY_HINT, "") : body).replace(
+    WITHHELD_UNEXPECTED,
+    "'s reply didn't arrive.",
+  );
 
 // A deleted message stays in its run, so deleting one doesn't split the fold in two.
 const foldRunId = (message: KinMessage) =>
@@ -757,9 +750,13 @@ function cardFooterAnchors(rows: ReadonlyArray<KinFeedRow>) {
 }
 
 // Do this after folding: neither a collapsed discussion nor an intervening row lends out footers.
-function placeReplyFooters(rows: ReadonlyArray<KinFeedRow>, buttonsInMenu: boolean) {
-  const replyButtons = (message: Parameters<typeof kinReplyButtons>[0]) =>
-    buttonsInMenu ? [] : kinReplyButtons(message);
+function placeReplyFooters(
+  rows: ReadonlyArray<KinFeedRow>,
+  buttonsInMenu: boolean,
+  linkedInWords: KinLinkedInWords | undefined,
+) {
+  const replyButtons = (message: KinMessage, words?: ReadonlyArray<KinMessage>) =>
+    buttonsInMenu ? [] : kinReplyFooterButtons(message, words, linkedInWords);
   const anchors = cardFooterAnchors(rows);
   const footers = new Map<number, ReplyFooterRow[]>();
   const out: KinFeedRow[] = [];
@@ -778,10 +775,10 @@ function placeReplyFooters(rows: ReadonlyArray<KinFeedRow>, buttonsInMenu: boole
       const anchor = anchors.get(index);
       if (group !== undefined) {
         for (const row of group) out.push(deferredFooter(row).body);
-        const buttons = replyButtons({
-          ...last.message,
-          links: group.flatMap((row) => row.message.links ?? []),
-        });
+        const buttons = replyButtons(
+          last.message,
+          group.map((row) => row.message),
+        );
         if (buttons.length > 0 || (last.message.turnChanges?.count ?? 0) > 0) {
           const footer: ReplyFooterRow = {
             ...deferredFooter(last).footer,
@@ -840,6 +837,8 @@ export function buildKinFeedRows(
   clearUpdates = false,
   /** A reply's buttons live in its message menu, so a footer row holds only its receipt. */
   buttonsInMenu = false,
+  /** What a reply's words link as drawn; a target linked there needs no button. */
+  linkedInWords?: KinLinkedInWords,
 ): ReadonlyArray<KinFeedRow> {
   const replied = clearUpdates ? repliedTurns(messages) : null;
   const visible = messages
@@ -876,27 +875,6 @@ export function buildKinFeedRows(
     previousDay = day;
     previousAuthor = null;
     rows.push(dayRow(message, key, now));
-  };
-
-  const retries = retryInputs(messages, viewer.personId);
-  // A card keeps its place when it changes, so a host retry that only updated one ("Done.") shows
-  // as that card's change coming after the notice.
-  const lastCardChange = visible.reduce(
-    (latest, message) =>
-      message.widgetId === null ? latest : Math.max(latest, message.changeSeq ?? -1),
-    -1,
-  );
-  const cardChangedSince = (notice: KinMessage) =>
-    notice.changeSeq !== undefined && lastCardChange > notice.changeSeq;
-  const openRetries: number[] = [];
-  const closeRetries = (which: (row: SystemRow) => boolean) => {
-    for (let at = openRetries.length - 1; at >= 0; at--) {
-      const index = openRetries[at]!;
-      const row = rows[index] as SystemRow;
-      if (!which(row)) continue;
-      rows[index] = { ...row, retry: null };
-      openRetries.splice(at, 1);
-    }
   };
 
   // "Trying again" lines since anyone last spoke. The next notice is the latest word on the same
@@ -947,25 +925,22 @@ export function buildKinFeedRows(
       !kinIsBrief(message.body, message.form)
     ) {
       const notice = retryNotice(message);
-      const retry =
-        notice && !(hostRetrying(message) && cardChangedSince(message))
-          ? (retries.get(message.messageId) ?? null)
-          : null;
       if (notice) {
         for (const index of retryingRows) superseded.add(index);
         retryingRows = hostRetrying(message) ? [rows.length] : [];
-        closeRetries(() => true);
       }
-      if (retry !== null) openRetries.push(rows.length);
       const noAgent = message.messageId.startsWith(NO_AGENT_NOTICE);
+      const retry = retryInput(message);
       rows.push({
         type: "system",
         key: message.messageId,
         message,
-        // The client offers Retry, so the host's "send it again" ask is dropped.
         ...(noAgent
           ? noticeHeading(message.body)
-          : { title: null, text: notice ? noticeText(message.body) : message.body }),
+          : {
+              title: null,
+              text: notice ? noticeText(message.body, retry !== null) : message.body,
+            }),
         openAgents: noAgent,
         retry,
         open: kinNoticeOpen(message),
@@ -976,9 +951,6 @@ export function buildKinFeedRows(
     }
     retryingRows = [];
     const own = message.author._tag === "human" && message.author.personId === viewer.personId;
-    // Writing again answers the notice, so it stops offering to resend.
-    if (own && message.kind === "text" && message.status === "posted") closeRetries(() => true);
-    if (message.author._tag === "agent") closeRetries((row) => hostRetrying(row.message));
     const author = authorKey(message);
     rows.push(
       messageRow(message, {
@@ -1076,6 +1048,7 @@ export function buildKinFeedRows(
   return placeReplyFooters(
     superseded.size === 0 ? rows : rows.filter((_, index) => !superseded.has(index)),
     buttonsInMenu,
+    linkedInWords,
   );
 }
 
@@ -1432,6 +1405,7 @@ export function kinFeedViewer(orgs: KinOrgsListResult | null, orgId: string | nu
 /** Words in an open chat and its rows. */
 export const KIN_CHAT_COPY = {
   back: "Back to chats",
+  /** A wide window lists the chats beside one; its way back is the Chats home. */
   showWithdrawn: "Show what it said",
   hideWithdrawn: "Hide what it said",
   loadingEarlier: "Loading earlier messages…",

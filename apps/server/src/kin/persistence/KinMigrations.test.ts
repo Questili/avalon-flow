@@ -3463,14 +3463,14 @@ describe("Kin migrations", () => {
   );
 
   it.effect(
-    "K265 backfills running reply chats and prevents simultaneous claims for a thread or chat",
+    "K266 backfills running reply chats and prevents simultaneous claims for a thread or chat",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const orgId = KinOrgId.make("fixture");
         const agentId = KinAgentId.make("lead");
         yield* runMigrations();
-        yield* migrateThrough(264);
+        yield* migrateThrough(265);
         yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "active" });
         yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "interrupted" });
         yield* ownerOnlyWakeup({ orgId, agentId: KinAgentId.make("other"), wakeupId: "other" });
@@ -3480,7 +3480,7 @@ describe("Kin migrations", () => {
         WHERE wakeup_id = 'active'`;
         yield* sql`UPDATE kin_wakeups SET status = 'interrupted', thread_id = 'busy-thread'
         WHERE wakeup_id = 'interrupted'`;
-        assert.deepStrictEqual(yield* migrateThrough(265), [[265, "RunningWakeupScopes"]]);
+        assert.deepStrictEqual(yield* migrateThrough(266), [[266, "RunningWakeupScopes"]]);
         assert.deepStrictEqual(
           yield* sql`SELECT wakeup_id, status, reply_chat_id FROM kin_wakeups ORDER BY wakeup_id`,
           [
@@ -3510,12 +3510,45 @@ describe("Kin migrations", () => {
 
   it.effect("registers the K264 personal schedule backfill without changing the Kin schema", () =>
     Effect.gen(function* () {
-      yield* runMigrations();
       yield* migrateThrough(263);
       const before = yield* kinSchema;
       assert.deepStrictEqual(yield* migrateThrough(264), [[264, "PersonalScheduleBackfill"]]);
       assert.deepStrictEqual(yield* kinSchema, before);
-    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+  );
+
+  it.effect("K265 records a reaction's turn and reruns without losing it", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* migrateThrough(264);
+      const columns = sql<{ name: string }>`PRAGMA table_info(kin_reactions)`;
+      assert.isFalse((yield* columns).some(({ name }) => name === "source_wakeup_id"));
+      yield* sql`INSERT INTO kin_orgs VALUES ('org', 'Fixture company', ${timestamp})`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('owner', 'org', 'owner', 'Owner', ${timestamp})`;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('lead', 'org', 'Lead', 'lead', 'owner', ${timestamp})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('chat', 'org', 'direct', 'owner:lead', 0, ${timestamp})`;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('lead', 'org', 'Lead', 0, '{}', '[]', 'chat')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+        received_at, queued_at, state)
+        VALUES ('resume-wake', 'org', 'lead', 'resume', 'P0', '{"_tag":"resume"}', 0, 0, 'queued')`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(265));
+      assert.deepStrictEqual(
+        yield* sql`SELECT state FROM kin_events WHERE event_id = 'resume-wake'`,
+        [{ state: "expired" }],
+      );
+      yield* sql`INSERT INTO kin_reactions
+        (org_id, chat_id, message_id, member_id, emoji, created_at, source_wakeup_id)
+        VALUES ('org', 'chat', 'message', 'agent-member', '👍', 0, 'wake')`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 265`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(265));
+      assert.deepStrictEqual(yield* sql`SELECT source_wakeup_id FROM kin_reactions`, [
+        { source_wakeup_id: "wake" },
+      ]);
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
   );
 
   it.effect("K262 upgrades the existing block ledger and preserves details on replay", () =>

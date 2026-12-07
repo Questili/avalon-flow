@@ -147,9 +147,8 @@ export const makeAcpFake = (driver: string, appendAdvertised = false) =>
                 ? undefined
                 : preamble,
           wire: { append, prompt: sent },
-          // ACP lists every MCP tool up front; there is no search to hold one back for.
           kinToolsMounted: true,
-          holdsBack: false,
+          holdsBack: true,
           deferredFindable: true,
           // The agent's own skills and settings load as it decides (`ownConfigLoads`).
           personalConfig: true,

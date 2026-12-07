@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { McpServer } from "effect/ai";
+import type { ExposureProfile } from "./McpToolExposure.ts";
 import type { ServerProvider, ServerSettings } from "@t3tools/contracts";
 
 export type ProvidersOffered = (
@@ -18,6 +19,7 @@ export const McpProvidersOffered = Context.Reference<ProvidersOffered>(
 /** A host may provide request middleware and a matching discovery filter. */
 export const McpToolPolicy = Context.Reference<
   | {
+      readonly exposure?: ExposureProfile;
       readonly visible: (name: string) => Effect.Effect<boolean>;
       readonly layer: Layer.Layer<never, never, McpServer.McpServer>;
     }

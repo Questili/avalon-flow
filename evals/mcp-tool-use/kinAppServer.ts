@@ -18,6 +18,8 @@ import {
   KIN_SHARED_PROMPT,
   filledEvent,
   kinInstructions,
+  indexedInstructions,
+  proxyTools,
   kinSessionOf,
   kinTurnFiles,
   replyFollowUp,
@@ -88,7 +90,7 @@ const eventBlock = (event: AppServerEvent) =>
 /**
  * One sample in `codex app-server`, confined as Kin's Codex descriptor confines a Kin thread: Kin's
  * instructions as the base instructions, no environment, and the turn's T3 and Kin tools as dynamic
- * tools that the case's mocks answer. A Claude lead's ToolSearch list becomes Codex's deferred loading.
+ * tools that the case's mocks answer. Kin's server keeps the same fixed proxy list on both.
  */
 export const runAppServerSample = Effect.fn("evaluateMcpToolUse.runAppServerSample")(function* (
   testCase: McpToolUseCase,
@@ -97,10 +99,18 @@ export const runAppServerSample = Effect.fn("evaluateMcpToolUse.runAppServerSamp
   base: Base,
   spent: { readonly usage: Usage; readonly shellUsage: Usage },
 ) {
-  const t3 = [...new Map(base.t3.map((tool) => [tool.name, tool])).values()];
+  const catalog = [...new Map(base.t3.map((tool) => [tool.name, tool])).values()];
+  const kinProxy = base.kinProxy === true;
+  const t3 = kinProxy ? proxyTools(catalog) : catalog;
+  const deferred = new Set(
+    !kinProxy && (yield* Effect.promise(() => server.knowsModel(config.model)))
+      ? base.deferred.map((tool) => tool.name)
+      : [],
+  );
   const sample: Sample = {
     ...makeSample(testCase, base),
-    tools: t3,
+    base,
+    tools: [...t3],
     shellUsage: spent.shellUsage,
   };
   sample.kinFiles = yield* kinTurnFiles(testCase);
@@ -116,10 +126,7 @@ export const runAppServerSample = Effect.fn("evaluateMcpToolUse.runAppServerSamp
     .filter(isText)
     .map((block) => block.text)
     .join("\n\n");
-  // As Kin's sessions decide (`toolSearch`): a tool waits only where the model can look it up.
   const outsideTriage = kinSeatOf(testCase) === "outside-triage";
-  const lookup = !outsideTriage && (yield* Effect.promise(() => server.knowsModel(config.model)));
-  const deferred = new Set(lookup ? base.deferred.map((tool) => tool.name) : []);
   const runPromise = Effect.runPromiseWith(yield* Effect.context<HttpClient.HttpClient>());
   const { calls } = sample;
   let step = 0;
@@ -136,9 +143,12 @@ export const runAppServerSample = Effect.fn("evaluateMcpToolUse.runAppServerSamp
           effort: config.effort,
           // An owner-only session's note says it has a shell, as Kin's does; the eval runs none, so
           // it keeps the session's web search and no sub-agents nobody here would answer.
-          baseInstructions: outsideTriage
-            ? TRIAGE_SEAT_INSTRUCTIONS
-            : kinInstructions(ownerSession ? "owner" : "confined", "codex").text,
+          baseInstructions: indexedInstructions(
+            outsideTriage
+              ? TRIAGE_SEAT_INSTRUCTIONS
+              : kinInstructions(ownerSession ? "owner" : "confined", "codex").text,
+            kinProxy ? catalog : [],
+          ),
           ...(outsideTriage ? { disableConfiguredMcpServers: true } : {}),
           config: ownerSession
             ? { ...FULL_SESSION_CONFIG, "agents.enabled": false }

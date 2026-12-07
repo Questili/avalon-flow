@@ -184,8 +184,9 @@ import GithubLoginConfirmed from "./migrations/K260_GithubLoginConfirmed.ts";
 import PushOutcomes from "./migrations/K261_PushOutcomes.ts";
 import GateHitDetail from "./migrations/K262_GateHitDetail.ts";
 import HostStatus from "./migrations/K263_HostStatus.ts";
+import ReactionSource from "./migrations/K265_ReactionSource.ts";
 import PersonalScheduleBackfill from "./migrations/K264_PersonalScheduleBackfill.ts";
-import RunningWakeupScopes from "./migrations/K265_RunningWakeupScopes.ts";
+import RunningWakeupScopes from "./migrations/K266_RunningWakeupScopes.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -452,7 +453,8 @@ const migrations = {
   "262_GateHitDetail": GateHitDetail,
   "263_HostStatus": HostStatus,
   "264_PersonalScheduleBackfill": PersonalScheduleBackfill,
-  "265_RunningWakeupScopes": RunningWakeupScopes,
+  "265_ReactionSource": ReactionSource,
+  "266_RunningWakeupScopes": RunningWakeupScopes,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

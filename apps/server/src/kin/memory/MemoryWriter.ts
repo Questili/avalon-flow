@@ -641,6 +641,7 @@ const make = Effect.gen(function* () {
             "Staged changes were lost on restart; tool receipts do not prove those changes were committed.",
           owner: RESTART_OWNER_NOTICE,
           restartOf: ctx.agentId,
+          restartWakeupId: wakeupId,
         });
       }
     }

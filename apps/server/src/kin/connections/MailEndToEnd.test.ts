@@ -75,6 +75,7 @@ import { KinWorkspace } from "../gendocs/workspace.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
+import { mailOutcome } from "../lead/cardTapDeliveries.ts";
 import { KinLeadPrompt } from "../lead/LeadPrompt.ts";
 import * as LevelGate from "../lead/LevelGate.ts";
 import { outsideStamp, renderSource, stampKey, stampReads } from "../lead/OutsideContent.ts";
@@ -1169,7 +1170,7 @@ it.effect("a rule wake quotes the tapped words and a send still waits on Confirm
         subject: "Invoice 42",
         body: "Tidewater Freight received the invoice.",
       }).pipe(Effect.flip);
-      assert.include(asked.message, "goes only to someone already in the chat it came from");
+      assert.include(asked.message, "An owner decision has to start in the owner's own chat");
       assert.lengthOf(cards, 0);
       assert.lengthOf(yield* (yield* SqlClient.SqlClient)`SELECT 1 FROM kin_connection_asks`, 0);
       assert.lengthOf(fake.sent(), 0);
@@ -9416,6 +9417,7 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
     ) => ReturnType<ChatService.KinChatService["Service"]["act"]>;
     /** The send a Confirm started, once it ended: awaited, never polled. */
     readonly ended: (widgetId: string) => Effect.Effect<string>;
+    readonly gates: Gates;
     /** Rhea's message wakes the Chief of staff in her chat; the chat counts it as posted. */
     readonly turn: Effect.Effect<void>;
     readonly proposal: (
@@ -9425,7 +9427,7 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
   const withTaps = <E>(
     body: (fake: FakeMail, taps: Taps) => Effect.Effect<void, E, Env | KinAsks | Scope.Scope>,
   ) =>
-    setUpWithGate(served, (fake) =>
+    setUpWithGate(served, (fake, _cards, gates) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const chat = yield* ChatService.KinChatService;
@@ -9477,6 +9479,7 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
                 AND m.chat_id = kin_chats.chat_id), 0)`;
         }).pipe(Effect.orDie, Effect.provideService(SqlClient.SqlClient, sql));
         yield* body(fake, {
+          gates,
           chat,
           turn,
           latest,
@@ -9749,7 +9752,7 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
   );
 
   it.effect("a tap sends exactly once: two windows, two people, one mail", () =>
-    withTaps((fake, { turn, latest, press, ended }) =>
+    withTaps((fake, { turn, latest, press, ended, gates }) =>
       Effect.gen(function* () {
         yield* turn;
         yield* callTool(ACCOUNTS, "mail_send", {
@@ -9758,11 +9761,21 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
           body: "Held.",
         });
         const card = yield* latest;
+        const sql = yield* SqlClient.SqlClient;
+        const askId = decodeCard(card.state).askId!;
+        const outcomes = sql<{ json: string }>`SELECT json FROM kin_events
+          WHERE org_id = ${orgId} AND dedupe_key LIKE ${`ask:${askId}:answered%`}`;
+        const { promise: atProvider, resolve: started } = Promise.withResolvers<void>();
+        const { promise: hold, resolve: release } = Promise.withResolvers<void>();
+        gates.send = () => {
+          started();
+          return hold;
+        };
         const taps = yield* Effect.all(
           [
-            press(owner, card, "rhea-laptop").pipe(Effect.result),
-            press(owner, card, "rhea-phone").pipe(Effect.result),
-            press(coOwner, card, "meera-phone").pipe(Effect.result),
+            press(owner, card, "owner-laptop").pipe(Effect.result),
+            press(owner, card, "owner-phone").pipe(Effect.result),
+            press(coOwner, card, "co-owner-phone").pipe(Effect.result),
           ],
           { concurrency: "unbounded" },
         );
@@ -9770,15 +9783,21 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
           taps.filter((one) => one._tag === "Success"),
           1,
         );
+        yield* Effect.promise(() => atProvider);
+        const before = yield* outcomes;
+        release();
         assert.strictEqual(yield* ended(card.widgetId), "sent");
+        assert.lengthOf(before, 0, "no event before the provider finishes");
+        assert.lengthOf(yield* outcomes, 1);
         assert.lengthOf(fake.sent(), 1);
         // The winning window's retry is the same answer; nothing goes again.
-        const won = ["rhea-laptop", "rhea-phone", "meera-phone"][
+        const won = ["owner-laptop", "owner-phone", "co-owner-phone"][
           taps.findIndex((one) => one._tag === "Success")
         ]!;
-        const who = won.startsWith("meera") ? coOwner : owner;
+        const who = won.startsWith("co-owner") ? coOwner : owner;
         yield* press(who, card, won).pipe(Effect.ignore);
         assert.lengthOf(fake.sent(), 1);
+        assert.lengthOf(yield* outcomes, 1);
       }),
     ),
   );
@@ -9873,6 +9892,71 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
           assert.include(result, "Held: both slots, Thursday, 9 to 5.");
         }),
       ),
+  );
+
+  it.effect("a successful edited retry wins over an older failed row on the same widget", () =>
+    withTaps((fake, { chat, turn, latest, ended }) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const connections = yield* KinConnections;
+        yield* turn;
+        const draft = { to: ["ops@brightwell.example"], subject: "Slots", body: "Held." };
+        yield* callTool(ACCOUNTS, "mail_send", draft);
+        const first = yield* latest;
+        const updates = yield* (yield* ChatHub.KinChatHub).subscribeAll;
+        const fresh = yield* updates.pipe(
+          Stream.filter(
+            (event) => event.type === "widget.updated" && event.widget.widgetId !== first.widgetId,
+          ),
+          Stream.runHead,
+          Effect.forkScoped,
+        );
+        const send = (widget: KinWidget, body: string) => {
+          const checked = decodeCard(widget.state).send?.mayHaveGone;
+          return connections.sendEdited(
+            people(owner),
+            {
+              orgId,
+              widgetId: widget.widgetId,
+              revision: widget.revision,
+              clientActionId: `edited:${widget.widgetId}`,
+              to: draft.to,
+              cc: [],
+              subject: "Thursday slots",
+              body,
+              ...(checked === undefined ? {} : { checkedSent: checked }),
+            },
+            editCards(chat),
+          );
+        };
+        fake.setDown(ACCOUNTS, true);
+        yield* send(first, "Edited before the failure.");
+        assert.strictEqual(yield* ended(first.widgetId), "failed");
+        assert.lengthOf(fake.sent(), 0);
+        const posted = Option.getOrThrow(yield* Fiber.join(fresh));
+        assert.strictEqual(posted.type, "widget.updated");
+        if (posted.type !== "widget.updated") return assert.fail("Retry card was not posted");
+        const retry = posted.widget;
+        fake.setDown(ACCOUNTS, false);
+        yield* TestClock.adjust(1);
+        yield* send(retry, "Edited and sent on retry.");
+        assert.strictEqual(yield* ended(retry.widgetId), "sent");
+        assert.lengthOf(fake.sent(), 1);
+        assert.include(fake.sent()[0]?.body, "Edited and sent on retry.");
+
+        // The retry normally gets a new widget. SQLite still admits two attempts on one widget.
+        yield* sql`UPDATE kin_connection_asks SET widget_id = ${retry.widgetId}
+          WHERE org_id = ${orgId} AND widget_id = ${first.widgetId}`;
+        assert.deepInclude(yield* mailOutcome(orgId, retry.widgetId), {
+          state: "sent",
+          subject: "Thursday slots",
+          body: "Edited and sent on retry.",
+        });
+        yield* sql`UPDATE kin_connection_asks SET state = 'sending', done_at = NULL
+          WHERE org_id = ${orgId} AND widget_id = ${retry.widgetId} AND state = 'failed'`;
+        assert.propertyVal(yield* mailOutcome(orgId, retry.widgetId), "state", "sending");
+      }),
+    ),
   );
 
   // Lifted from adversarial pass 1.
@@ -10126,6 +10210,12 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
           );
           assert.strictEqual(yield* ended(card.widgetId), "sent");
           assert.lengthOf(fake.sent(), 1);
+          const askId = decodeCard(card.state).askId!;
+          assert.deepStrictEqual(
+            yield* sql`SELECT json_extract(json, '$.chatId') AS chat FROM kin_events
+              WHERE org_id = ${orgId} AND dedupe_key LIKE ${`ask:${askId}:answered%`}`,
+            [{ chat: card.chatId }],
+          );
         }),
       ),
   );

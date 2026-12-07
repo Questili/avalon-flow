@@ -9,6 +9,7 @@ import {
   KinWidget,
   type KinChatId,
   type KinChatListEvent,
+  type KinInboxGroup,
   type KinChatStreamEvent,
   type KinChatHistoryResult,
 } from "@t3tools/contracts";
@@ -69,18 +70,86 @@ export function kinInboxSettledSince(before: KinInboxState, after: KinInboxState
   );
 }
 
+function inboxGroupRows({ orgId, kind, role, personId, since, rows }: KinInboxGroup) {
+  return rows.map(
+    ([
+      chatId,
+      memberId,
+      title,
+      created,
+      activity,
+      lastSeq,
+      unread,
+      text,
+      author,
+    ]): KinChatSummary => {
+      const createdAt = new Date(since + created).toISOString();
+      return {
+        chatId,
+        orgId,
+        title,
+        kind,
+        createdAt,
+        lastMessageAt: new Date(since + activity).toISOString(),
+        lastSeq,
+        unread,
+        archivedAt: null,
+        teamId: null,
+        lastMessage: null,
+        lastLine: { text, personId: author?.[0] ?? personId },
+        ...(author?.[1] == null ? {} : { lastAuthorName: author[1] }),
+        members: [
+          {
+            orgId,
+            chatId,
+            memberId,
+            role,
+            principal: { _tag: "person", personId },
+            joinedAt: createdAt,
+            leftAt: null,
+            mutedUntil: null,
+          },
+        ],
+      };
+    },
+  );
+}
+
 export function applyKinInboxEvent(state: KinInboxState, event: KinInboxEvent): KinInboxState {
   switch (event._tag) {
     case "snapshot":
       return {
-        chats: event.chats.map((chat) =>
-          withoutUpdateLine(
-            chat,
-            state.chats.find((held) => held.chatId === chat.chatId),
+        chats: [
+          ...event.chats.map((chat) =>
+            withoutUpdateLine(
+              chat,
+              chat.lastMessage?.progress === true
+                ? state.chats.find((held) => held.chatId === chat.chatId)
+                : undefined,
+            ),
           ),
-        ),
+          ...(event.groups?.flatMap(inboxGroupRows) ?? []),
+        ],
         waiting: event.waiting.filter((item) => item.resolvedAt === null),
       };
+    case "resumed": {
+      if (
+        event.chats.length === 0 &&
+        (event.groups?.length ?? 0) === 0 &&
+        event.waiting.length === 0 &&
+        event.removedWaiting.length === 0
+      )
+        return state;
+      const chats = new Map(state.chats.map((chat) => [chat.chatId, chat]));
+      for (const chat of [...event.chats, ...(event.groups?.flatMap(inboxGroupRows) ?? [])]) {
+        if (kinChatGone(chat)) chats.delete(chat.chatId);
+        else chats.set(chat.chatId, withoutUpdateLine(chat, chats.get(chat.chatId)));
+      }
+      const waiting = new Map(state.waiting.map((item) => [item.waitingId, item]));
+      for (const id of event.removedWaiting) waiting.delete(id);
+      for (const item of event.waiting) waiting.set(item.waitingId, item);
+      return { chats: [...chats.values()], waiting: [...waiting.values()] };
+    }
     case "chat": {
       // The host's last word on a chat the viewer was taken out of, or one that ended.
       if (kinChatGone(event.chat))
@@ -114,6 +183,7 @@ function withoutUpdateLine(chat: KinChatSummary, held: KinChatSummary | undefine
   return {
     ...chat,
     lastMessage: held.lastMessage,
+    lastLine: held.lastLine,
     lastMessageAt: held.lastMessageAt,
     lastPreview: held.lastPreview,
     lastAuthorName: held.lastAuthorName,

@@ -129,21 +129,32 @@ async function runCheckIn(instance: Instance, scheduleId: string) {
   }
 }
 
-/** Finds the bench group and puts the Chief of staff in it for one mention, then takes it out. */
+export async function findBenchGroup(owner: Awaited<ReturnType<typeof rpcAs>>) {
+  const [first] = (await owner.call("kin.chats.subscribe", {
+    orgId: ORG,
+    resumeFrom: null,
+  })) as Array<{
+    chats: ReadonlyArray<{ chatId: string; title?: string | null }>;
+    groups?: ReadonlyArray<{ rows: ReadonlyArray<readonly [string, string, string]> }>;
+  }>;
+  const groupChatId =
+    first?.chats.find((chat) => chat.title === BENCH.group)?.chatId ??
+    first?.groups?.flatMap(({ rows }) => rows).find(([, , title]) => title === BENCH.group)?.[0];
+  if (groupChatId === undefined) throw new Error("no bench group");
+  return groupChatId;
+}
+
+/** Puts the Chief of staff in the bench group for one mention, then takes it out. */
 async function groupTurn(instance: Instance, text: string) {
   const owner = await rpcAs(instance, "owner");
   try {
-    const [first] = (await owner.call("kin.chats.subscribe", { orgId: ORG })) as Array<{
-      chats: ReadonlyArray<{ chatId: string; title?: string | null }>;
-    }>;
-    const group = first?.chats.find((chat) => chat.title === BENCH.group);
-    if (group === undefined) throw new Error("no bench group");
+    const groupChatId = await findBenchGroup(owner);
     const member = (await owner.call("kin.groups.addMember", {
-      chatId: group.chatId,
+      chatId: groupChatId,
       principal: { _tag: "agent", agentId: agentOf(instance, "chief").agentId },
     })) as { memberId: string };
     await owner.call("kin.messages.send", {
-      chatId: group.chatId,
+      chatId: groupChatId,
       clientMessageId: `kin-bench-group-${Date.now()}`,
       body: text,
       mentions: [member.memberId],
@@ -152,7 +163,7 @@ async function groupTurn(instance: Instance, text: string) {
       const again = await rpcAs(instance, "owner");
       try {
         await again.call("kin.groups.removeMember", {
-          chatId: group.chatId,
+          chatId: groupChatId,
           memberId: member.memberId,
         });
       } finally {

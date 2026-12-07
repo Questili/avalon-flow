@@ -215,7 +215,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_send", {
     ...shared,
     description:
-      'Post a message to the chat on the "Your reply goes to" line. With level now, quiet or check_in it is your reply and ends the turn, so it comes after your other tools. Where the turn says a trigger started it, this is the only way your words reach anyone; in a turn a person started, plain text does the same. The reply is once per turn: nothing you write after it is posted. Nothing anyone needs: end with kin_skip instead. A refusal says why and posted nothing.',
+      "Post the reply to this turn’s chat and end the turn, or show a direct-chat progress update.",
     parameters: Schema.Struct({
       text: KinAgentMessageBody.annotate({
         description: "The whole message, written exactly as a reply: a bubble or a page.",
@@ -240,7 +240,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_skip", {
     ...shared,
     description:
-      "End this turn with nothing to send. In a turn a trigger started, nothing is posted and the turn ends. In a turn a person started, what you wrote is still your reply; this ends such a turn only where no answer is owed, such as a reaction to a statement or another agent's answer that adds nothing, and is refused where someone waits on your words. note: your reason, kept in your journal, never shown.",
+      "End without a new message when nobody is waiting on an answer. The note stays in your journal.",
     parameters: Schema.Struct({
       note: Schema.optionalKey(TrimmedNonEmptyString),
     }),
@@ -253,7 +253,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("kin_react", {
     ...chat,
     description:
-      "React to a message in the chat your reply goes to, with any emoji the schema lists, as a person would; a new one replaces yours on that message. A reaction can stand in for a reply when the owner's message needs no answer, such as \"thanks, that's all\". If they asked something, still reply in text. Never an approval.",
+      "React to a message in the chat your reply goes to, with any emoji the schema lists, as a person would; a new one replaces yours on that message. If the reaction says enough, you can end the turn without posting text. Never an approval.",
     parameters: Schema.Struct({ messageId: KinMessageId, emoji: KinReactionEmoji }),
     success: KinReaction,
   }).annotate(McpSchema.EnabledWhen, enabled),

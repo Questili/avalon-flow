@@ -239,6 +239,10 @@ export const writeRecipe = leadTool("KinAgentFiles.writeRecipe", (lead, input: D
   Effect.gen(function* () {
     yield* admitted(lead, "kin_document", input);
     if (yield* isOrgPaused(lead.orgId)) return yield* denied(REFUSAL_WORDS.paused);
+    if (input.example !== undefined)
+      return yield* invalid(
+        "Use example to draft an invoice, not to change a recipe. Nothing was changed.",
+      );
     const name = input.recipe;
     if (name === undefined) return yield* invalid("Name the recipe to write in recipe.");
     const sql = yield* SqlClient.SqlClient;

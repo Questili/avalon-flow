@@ -1,7 +1,12 @@
 import type { KinAttachment } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
-import { createKinLocalPreviews, kinLocalImageUrls } from "./kinAttachments.ts";
+import {
+  createKinLocalPreviews,
+  kinAttachmentDisplayUrl,
+  kinAttachmentTileUrl,
+  kinLocalImageUrls,
+} from "./kinAttachments.ts";
 
 const attachment = (type: "image" | "file", id: string): KinAttachment => ({
   type,
@@ -44,4 +49,27 @@ it("frees each copy once, when its message no longer needs it", () => {
   unsubscribe();
   previews.remember("other", ["blob:c"]);
   expect(changed).toHaveBeenCalledTimes(3);
+});
+
+it("adds a tile request without replacing the signed path or its query", () => {
+  const signed = "https://host.example/api/assets/payload.signature/My%20photo.png?connection=test";
+  expect(kinAttachmentTileUrl(signed)).toBe(signed + "&kinTile=256");
+});
+
+it("chooses small URLs only for eligible tiles and keeps the signed original for every other use", () => {
+  const original = "https://host.example/api/assets/payload.signature/photo.png?connection=test";
+  expect(kinAttachmentDisplayUrl(original, "image/png", "tile")).toBe(original + "&kinTile=256");
+  expect(kinAttachmentDisplayUrl(original, "IMAGE/JPEG", "tile")).toBe(original + "&kinTile=256");
+  expect(kinAttachmentDisplayUrl(original, "image/gif", "tile")).toBe(original);
+  expect(kinAttachmentDisplayUrl(original, "image/png", "original")).toBe(original);
+});
+
+it("holds the original after a tile error and lets a newly signed URL try the tile", () => {
+  const original = "https://host.example/api/assets/first.signature/photo.png";
+  const refreshed = "https://host.example/api/assets/next.signature/photo.png";
+  expect(kinAttachmentDisplayUrl(original, "image/png", "tile", original)).toBe(original);
+  expect(kinAttachmentDisplayUrl(original, "image/png", "tile", original)).toBe(original);
+  expect(kinAttachmentDisplayUrl(refreshed, "image/png", "tile", original)).toBe(
+    refreshed + "?kinTile=256",
+  );
 });

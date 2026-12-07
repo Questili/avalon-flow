@@ -96,6 +96,11 @@ export const variants = [
     what: "a chart or file alone counts as the reply, so nobody asks for its line (the code before this change)",
   },
   {
+    name: "reaction-extra-reply",
+    breaks: "NeverTwo",
+    what: "a reaction-only answer is followed by a no-reply notice",
+  },
+  {
     name: "no-rescue",
     breaks: "AskedBeforeSilence",
     what: "a turn that ends owing words goes straight to “didn't reply” without asking",

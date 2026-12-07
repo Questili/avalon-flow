@@ -24,7 +24,6 @@ export const TRIGGER_TAGS = {
   "task.finished": true,
   "action.resolved": true,
   "bills.read": true,
-  resume: true,
 } satisfies Record<Exclude<EventTag, PersonTag>, true>;
 
 export const isPersonTag = (tag: string): tag is PersonTag =>
@@ -60,8 +59,6 @@ type StartedBy = {
         readonly type: string;
         readonly approved?: true | undefined;
         readonly answered?: true | undefined;
-        readonly dismissed?: true | undefined;
-        readonly reopened?: true | undefined;
         readonly lapsed?: true | undefined;
         readonly undone?: true | undefined;
       }
@@ -88,13 +85,9 @@ const questionWords = (subject: NonNullable<StartedBy["subject"]>) =>
       ? "an answer to a question you asked"
       : subject.lapsed === true
         ? "a question lapsing unanswered"
-        : subject.dismissed === true
-          ? subject.reopened === true
-            ? "a dismissed question reopened"
-            : "a question card dismissed"
-          : subject.undone === true
-            ? "an answer put back"
-            : "an open question reaching its day";
+        : subject.undone === true
+          ? "an answer put back"
+          : "an open question reaching its day";
 const startedWords = (event: StartedBy): string | undefined => {
   switch (event._tag) {
     case "github":
@@ -119,8 +112,6 @@ const startedWords = (event: StartedBy): string | undefined => {
       return "an approval's outcome";
     case "bills.read":
       return "bills to read";
-    case "resume":
-      return "Avalon Flow resuming after a pause";
     default:
       return undefined;
   }
