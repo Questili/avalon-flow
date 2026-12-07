@@ -11,8 +11,14 @@ import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import type { KinListOpen } from "@t3tools/client-runtime/kin/kinMoney";
 import { kinOpenNeeds } from "@t3tools/client-runtime/kin/kinOpenList";
 import { kinDirectory, kinMeIn } from "@t3tools/client-runtime/kin/kinScreenState";
+import { KIN_READ_COPY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  KIN_DISMISS_ALL,
   KIN_WORK_HOME,
+  kinDismissAllDone,
+  kinDismissAllProblem,
   kinNeedsPane,
   kinNeedsYou,
   type KinNeedsYouOpen,
@@ -21,11 +27,25 @@ import {
 import type { KinAskId, KinRecordKey } from "@t3tools/contracts";
 import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { useNavigate } from "@tanstack/react-router";
-import { BanknoteIcon, CircleAlertIcon, CircleCheckIcon, type LucideIcon } from "lucide-react";
 import { useMessages } from "gt-react";
-import { useState } from "react";
+import { BanknoteIcon, CircleAlertIcon, CircleCheckIcon, type LucideIcon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
+import { useRef, useState } from "react";
 
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../components/ui/alert-dialog";
 import { Button } from "../components/ui/button";
+import { Spinner } from "../components/ui/spinner";
+import { useAtomCommand } from "../state/use-atom-command";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { kinClient } from "./kinClient";
 import { cn } from "../lib/utils";
 import {
   KinAttentionHandled,
@@ -45,7 +65,7 @@ import {
 } from "./useKinAttention";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useNowMinuteMs } from "./useKinClock";
-import { useKinInbox } from "./useKinHost";
+import { useKinHostAt, useKinInbox } from "./useKinHost";
 import { kinListsOf, useKinLists, useKinMoneySummary } from "./useKinMoney";
 import type { useKinMyDueTasks } from "./useKinPlaces";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
@@ -182,6 +202,13 @@ function useKinNeedsRows(
       inboxDirectory: kinDirectory(inbox.host),
       // Who answers an ask opened here: the viewer, not always the row's person.
       viewerPersonId: kinMeIn(inbox.host, orgId),
+      // The questions Dismiss all would take: the viewer's own, not what waits on someone else.
+      questions: (inboxView?.waiting ?? []).filter(
+        (item) =>
+          item.orgId === orgId &&
+          item.reason === "question" &&
+          item.personId === kinMeIn(inbox.host, orgId),
+      ).length,
       hidden: listed === null ? split.hidden : listed.hidden,
       handled: attention.handled,
       asides: attention.asides,
@@ -247,9 +274,26 @@ export function KinNeedsYou(
         {read.expanded ? KIN_WORK_HOME.seeFewer : KIN_WORK_HOME.seeAll(cut?.total ?? 0)}
       </Button>
     );
+  const section = useRef<HTMLDivElement>(null);
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  const questions = read?.questions ?? 0;
+  const dismissAll = useKinDismissAll(props, doneRef, section);
+  // One question has its own Dismiss on its card; two or more can go at once.
+  const offerDismiss = dismissAll.allowed && questions >= 2;
+  const action =
+    !offerDismiss && seeAll === undefined ? undefined : (
+      <div className="flex items-center gap-1">
+        {offerDismiss ? (
+          <Button size="xs" variant="ghost" onClick={dismissAll.ask}>
+            {dismissAll.m(KIN_DISMISS_ALL.action)}
+          </Button>
+        ) : null}
+        {seeAll}
+      </div>
+    );
   // One frame from failure to rows, so focus Try again leaves there lands on the rows.
   return (
-    <KinWorkSection title={pane.title} action={seeAll}>
+    <KinWorkSection title={pane.title} action={action}>
       <KinReadProblem
         environmentId={props.environmentId}
         state={read === null ? problem.state : { _tag: "ready" }}
@@ -286,6 +330,18 @@ export function KinNeedsYou(
           />
         )}
       </KinReadProblem>
+      {/* Kept mounted: it announces the result and takes focus once the dialog closes on it. */}
+      <p
+        ref={doneRef}
+        role="status"
+        tabIndex={-1}
+        className="px-2 text-xs text-muted-foreground outline-none empty:hidden"
+      >
+        {dismissAll.done}
+      </p>
+      {/* Where Cancel returns when the button that opened the dialog has gone. */}
+      <div ref={section} tabIndex={-1} aria-label={pane.title} className="sr-only" />
+      <KinDismissAllDialog {...dismissAll} questions={questions} />
     </KinWorkSection>
   );
 }
@@ -413,5 +469,128 @@ function KinNeedsBlock(
         </p>
       )}
     </>
+  );
+}
+
+/**
+ * Dismiss all questions: asked first, then the host's own counts. The host takes what waits on
+ * this person at the press, so the count shown is only what is open now.
+ */
+function useKinDismissAll(
+  target: KinWorkTarget,
+  /** Where focus goes once it worked: its rows, and the button, may be gone. */
+  doneRef: React.RefObject<HTMLParagraphElement | null>,
+  /** Where Cancel returns when the button that opened it has gone. */
+  sectionRef: React.RefObject<HTMLDivElement | null>,
+) {
+  const m = useMessages();
+  const dismiss = useAtomCommand(kinClient.asksDismissAll, { reportFailure: false });
+  const permission = kinClient.asksDismissAll.permissionAtom(target.environmentId);
+  // Live: what this device may do can change while the dialog is open.
+  const allowed = useAtomValue(permission);
+  const offline = kinHostLink(useKinHostAt(target.environmentId)) === "offline";
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<{ text: string; retry: boolean } | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const succeeded = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
+  return {
+    m,
+    allowed,
+    offline,
+    asking,
+    busy,
+    problem,
+    done,
+    finalFocus: () => {
+      if (succeeded.current) return doneRef.current;
+      const back = opener.current;
+      return back !== null && back.isConnected ? back : sectionRef.current;
+    },
+    ask: (event: React.MouseEvent<HTMLElement>) => {
+      opener.current = event.currentTarget;
+      succeeded.current = false;
+      setProblem(null);
+      setDone(null);
+      setAsking(true);
+    },
+    close: () => {
+      if (!busy) setAsking(false);
+    },
+    confirm: async () => {
+      // Checked again at the press: the button may have been offered before access changed.
+      if (!appAtomRegistry.get(permission)) return;
+      setBusy(true);
+      setProblem(null);
+      const result = await dismiss({
+        environmentId: target.environmentId,
+        input: { orgId: target.orgId },
+      });
+      setBusy(false);
+      if (result._tag === "Success") {
+        succeeded.current = true;
+        setDone(kinDismissAllDone(result.value, m));
+        setAsking(false);
+      } else setProblem(kinDismissAllProblem(squashAtomCommandFailure(result), m));
+    },
+  };
+}
+
+function KinDismissAllDialog(
+  props: Pick<
+    ReturnType<typeof useKinDismissAll>,
+    "m" | "allowed" | "asking" | "busy" | "offline" | "problem" | "finalFocus" | "close" | "confirm"
+  > & { readonly questions: number },
+) {
+  const { m } = props;
+  // Why Dismiss can't go now: access taken away while it was open, offline, or the host's answer.
+  const why = !props.allowed
+    ? { text: m(KIN_DISMISS_ALL.refused), retry: false }
+    : props.offline
+      ? { text: m(KIN_DISMISS_ALL.offline), retry: true }
+      : props.problem;
+  // A refusal can't change by pressing again; only Cancel is left then.
+  const canPress = props.allowed && (props.problem === null || props.problem.retry);
+  return (
+    <AlertDialog
+      open={props.asking}
+      onOpenChange={(open) => {
+        if (!open) props.close();
+      }}
+    >
+      <AlertDialogPopup finalFocus={props.finalFocus}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{m(KIN_DISMISS_ALL.title)}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {m(KIN_DISMISS_ALL.open(props.questions))} {m(KIN_DISMISS_ALL.detail)}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {why === null ? null : (
+          <p
+            role="alert"
+            className="px-6 text-center text-sm text-destructive-foreground sm:text-start"
+          >
+            {why.text}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" disabled={props.busy} />}>
+            {m(KIN_DISMISS_ALL.cancel)}
+          </AlertDialogClose>
+          {canPress ? (
+            <Button
+              variant="destructive"
+              disabled={props.busy || props.offline}
+              aria-busy={props.busy}
+              onClick={() => void props.confirm()}
+            >
+              {props.busy ? <Spinner aria-hidden role="presentation" /> : null}
+              {m(props.problem === null ? KIN_DISMISS_ALL.dismiss : KIN_READ_COPY.retry)}
+            </Button>
+          ) : null}
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 }

@@ -272,6 +272,7 @@ export const KIN_PLACES = [
     "web": [
       "home",
       "section:Waiting on you",
+      "section:Needs attention",
       "chat",
       "card:Choice"
     ],
@@ -286,7 +287,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Stored only for a direct chat with one person. A repeat (same intent about a shared record) is refused; at its day Avalon Flow takes the default once, or raises a question with no safe default once on the next working morning. Text questions close on the person's next message. Only the asker records an answer in words, in a turn woken by the person's message in that chat; its note's Undo reopens the question. kin_ask_person puts a card with no default in someone else's chat with the agent, saying who asks; their answer comes back to the asking chat as Avalon Flow's line and one turn there, and at its day the asker is told once that it is still open.",
+    "note": "Stored only for a direct chat with one person. A repeat (same intent about a shared record) is refused; at its day Avalon Flow takes the default once, or raises a question with no safe default once on the next working morning. Text questions close on the person's next message. Only the asker records an answer in words, in a turn woken by the person's message in that chat; its note's Undo reopens the question. kin_ask_person puts a card with no default in someone else's chat with the agent, saying who asks; their answer comes back to the asking chat as Avalon Flow's line and one turn there, and at its day the asker is told once that it is still open. On the web, Needs attention's \"Dismiss all questions\" dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
     "form": false
   },
   {
