@@ -400,7 +400,7 @@ export const issue = Effect.fn("KinMoney.issue")(
         const issueAndMarkSent = Effect.gen(function* () {
           if ((yield* records.get(input.orgId, input.key))?.registerId === "credit_notes")
             return yield* notes.issue(input.orgId, writer, input.key);
-          const issued = yield* issueEntry(input.orgId, writer, input.key);
+          const issued = yield* issueEntry(input.orgId, writer, input.key, input.confirmedNumber);
           if (issued.number === null || issued.state !== "open") return issued;
           if ((yield* records.get(input.orgId, issued.key))?.registerId !== "quotes") return issued;
           const sent = yield* records.update(input.orgId, writer, issued.key, { state: "waiting" });
@@ -470,7 +470,7 @@ export const nextNumber = Effect.fn("KinMoney.nextNumber")(function* (
   input: KinIssueInput,
 ) {
   yield* theOwner(people, input.orgId);
-  return { number: yield* Numbers.nextNumber(input.orgId, input.key) };
+  return yield* Numbers.numberPreview(input.orgId, input.key);
 }, workFailure);
 
 export const recordPayment = Effect.fn("KinMoney.recordPayment")(function* (

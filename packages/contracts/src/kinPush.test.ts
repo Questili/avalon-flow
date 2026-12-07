@@ -65,6 +65,60 @@ describe("a two-answer question's push", () => {
   });
 });
 
+describe("notification landings", () => {
+  const oldData = {
+    kin: 1,
+    orgId: "org_01",
+    deepLink: "/kin/env/org_01/work",
+  };
+  const roundTrip = Schema.encodeSync(KinPushData);
+
+  it.each([
+    { _tag: "chat", chatId: "chat_dm", messageId: "m_1" },
+    {
+      _tag: "record",
+      recordKind: "task",
+      key: "W-1",
+      commentIds: ["comment-1"],
+      fallback: { chatId: "chat_dm", messageId: "m_1" },
+    },
+    { _tag: "record", recordKind: "deal", key: "D-1" },
+    {
+      _tag: "set",
+      title: "Work updates",
+      records: [
+        { recordKind: "task", key: "W-1", commentIds: ["comment-1"] },
+        { recordKind: "project", key: "P-1" },
+      ],
+    },
+    { _tag: "device", personId: "person_01", deviceId: "session_01" },
+    { _tag: "notice", chatId: "chat_dm", messageId: "m_1" },
+  ])("round-trips a $_tag landing and preserves the old route", (landing) => {
+    const data = { ...oldData, landing };
+    expect(roundTrip(decode(data))).toEqual(data);
+    expect(decodeOld(data)).toEqual(oldData);
+    expect(decode(oldData)).toEqual(oldData);
+  });
+
+  it("bounds the number of records in a set", () => {
+    const landing = {
+      _tag: "set",
+      title: "Tasks",
+      records: Array.from({ length: 50 }, (_, index) => ({
+        recordKind: "task",
+        key: `W-${index + 1}`,
+      })),
+    };
+    expect(decode({ ...oldData, landing })).toMatchObject({ landing });
+    expect(() =>
+      decode({
+        ...oldData,
+        landing: { ...landing, records: [...landing.records, { recordKind: "task", key: "W-51" }] },
+      }),
+    ).toThrow();
+  });
+});
+
 describe("registering a phone", () => {
   const decodeRegister = Schema.decodeUnknownExit(KinPushRegisterDeviceInput);
   const input = { orgId: "org_01", apsEnvironment: "production" };

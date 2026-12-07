@@ -2,6 +2,7 @@ import * as KinShell from "../shell/KinShell.ts";
 import * as Deferred from "effect/Deferred";
 import { assert, it } from "@effect/vitest";
 import {
+  AuthAccessWriteScope,
   AuthKinChatScope,
   CLIENT_GUARDED_RPC_SCOPES,
   KinPeopleSetAccessInput,
@@ -500,6 +501,117 @@ it.effect("a teammate links, lists and removes only their own devices", () =>
     });
     assert.equal((yield* sessions.verify(laptop.accessToken).pipe(Effect.result))._tag, "Failure");
     assert.equal(yield* refused(service.linkDevice(laptopSession, { orgId })), "not_allowed");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("the owner lists and removes their own paired devices", () =>
+  Effect.gen(function* () {
+    const service = yield* People.KinPeople;
+    const identity = yield* KinIdentity;
+    const sessions = yield* SessionStore;
+    const sql = yield* SqlClient.SqlClient;
+    const { orgId, personId } = identity.owner;
+    const chatOnly = yield* sessions.issue({ scopes: [AuthKinChatScope] });
+    const browser = yield* sessions.issue({
+      subject: "browser",
+      scopes: [AuthKinChatScope, AuthAccessWriteScope],
+      client: { label: "Invented browser", deviceType: "desktop" },
+    });
+    const device = yield* sessions.issue({
+      subject: "browser",
+      scopes: AuthStandardClientScopes,
+      client: { label: "Invented phone", deviceType: "mobile" },
+    });
+    const unpaired = yield* sessions.issue({ scopes: AuthStandardClientScopes });
+    yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+      VALUES (${chatOnly.sessionId}, ${orgId}, ${personId}, 0), (${browser.sessionId}, ${orgId}, ${personId}, 0)`;
+    yield* pairSession(device.sessionId);
+    const asking = yield* sessions.verify(browser.token);
+    const narrow = yield* sessions.verify(chatOnly.token);
+    assert.deepEqual(yield* identity.resolve(narrow), [identity.owner]);
+    assert.propertyVal(
+      yield* service.listDevices(narrow, { orgId, personId }).pipe(Effect.flip),
+      "reason",
+      "not_allowed",
+    );
+    assert.propertyVal(
+      yield* service
+        .revokeDevice(narrow, { orgId, personId, sessionId: device.sessionId })
+        .pipe(Effect.flip),
+      "reason",
+      "not_allowed",
+    );
+    const invite = yield* service.createInvite(asking, { orgId, displayName: "Robin" });
+    const joined = yield* service.accept({ secret: invite.secret });
+    const teammate = yield* sessions.verify(joined.accessToken);
+    yield* service.setAccess(asking, {
+      orgId,
+      personId: joined.person.personId,
+      access: "co_owner",
+    });
+
+    const teammateDevices = { orgId, personId: joined.person.personId };
+    const narrowTeamResults = [
+      yield* service.listDevices(narrow, teammateDevices).pipe(Effect.result),
+      yield* service
+        .revokeDevice(narrow, { ...teammateDevices, sessionId: joined.sessionId })
+        .pipe(Effect.result),
+    ];
+    for (const result of narrowTeamResults) {
+      assert.strictEqual(result._tag, "Failure");
+      if (result._tag === "Failure") assert.propertyVal(result.failure, "reason", "not_allowed");
+    }
+    assert.strictEqual((yield* sessions.verify(joined.accessToken)).sessionId, joined.sessionId);
+
+    const list = service.listDevices(asking, { orgId, personId });
+    assert.deepStrictEqual(
+      Object.fromEntries(
+        (yield* list).devices.map((row) => [
+          row.sessionId,
+          [row.label, row.current, row.removable],
+        ]),
+      ),
+      {
+        [browser.sessionId]: ["Invented browser", true, false],
+        [device.sessionId]: ["Invented phone", false, true],
+      },
+    );
+    assert.propertyVal(
+      yield* service.listDevices(teammate, { orgId, personId }).pipe(Effect.flip),
+      "reason",
+      "not_allowed",
+    );
+    assert.propertyVal(
+      yield* service
+        .revokeDevice(teammate, { orgId, personId, sessionId: device.sessionId })
+        .pipe(Effect.flip),
+      "reason",
+      "not_allowed",
+    );
+    const codingKey = yield* TasksKeys.issue(yield* sessions.verify(device.token), { orgId });
+    assert.isTrue(Option.isSome(yield* TasksKeys.admit(codingKey.secret)));
+    const pairing = sql`SELECT session_id FROM kin_auth_paired_sessions
+      WHERE session_id = ${device.sessionId}`;
+    assert.lengthOf(yield* pairing, 1);
+    const remove = (sessionId: AuthSessionId) =>
+      service.revokeDevice(asking, { orgId, personId, sessionId });
+    assert.propertyVal(yield* remove(unpaired.sessionId).pipe(Effect.flip), "reason", "not_found");
+    assert.propertyVal(yield* remove(browser.sessionId).pipe(Effect.flip), "reason", "not_found");
+    yield* sql`CREATE TEMP TRIGGER fail_pairing_cleanup BEFORE DELETE ON kin_auth_paired_sessions
+      BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`;
+    assert.isTrue((yield* remove(device.sessionId).pipe(Effect.result))._tag === "Failure");
+    assert.strictEqual((yield* sessions.verify(device.token)).sessionId, device.sessionId);
+    assert.isTrue(Option.isSome(yield* TasksKeys.admit(codingKey.secret)));
+    yield* sql`DROP TRIGGER fail_pairing_cleanup`;
+    assert.deepStrictEqual(yield* remove(device.sessionId), { revoked: true });
+    assert.deepStrictEqual(
+      (yield* list).devices.map((row) => row.sessionId),
+      [browser.sessionId],
+    );
+    assert.isTrue((yield* sessions.verify(device.token).pipe(Effect.result))._tag === "Failure");
+    assert.isTrue(Option.isNone(yield* TasksKeys.admit(codingKey.secret)));
+    assert.deepStrictEqual(yield* pairing, []);
+    assert.strictEqual((yield* sessions.verify(unpaired.token)).sessionId, unpaired.sessionId);
   }).pipe(Effect.provide(layer)),
 );
 
