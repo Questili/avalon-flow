@@ -9,7 +9,7 @@ import { SidebarHeaderIconButton } from "../components/sidebar/SidebarThreadHead
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
-import { openKinPeoplePicker } from "./KinPeopleChat";
+import { openKinPeoplePicker } from "./kinPeoplePickAtom";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { kinLeadFormAtom, type KinLeadFormTarget } from "./kinLeadForm";
 import { openKinSettings } from "./kinSettingsAddress";

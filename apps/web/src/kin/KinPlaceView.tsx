@@ -55,7 +55,7 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { ArrowLeftIcon, PlusIcon, SearchIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import {
   WorkspaceBreadcrumb,
@@ -72,15 +72,6 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { toastManager } from "../components/ui/toast";
 import { useKinExportList } from "./KinMarketing";
 import { KIN_CANVAS } from "@t3tools/client-runtime/kin/kinCanvasView";
-import { KinDocsMap } from "./canvas/KinDocsMap";
-import { KinDocPage } from "./KinDocPage";
-import { KinDocsList } from "./KinDocsList";
-import { KinSubscriptionsPage } from "./KinSubscriptions";
-import { KinBillsPage } from "./KinBills";
-import { KinSearchDialog } from "./KinSearchDialog";
-import { KinWorkClientPage, KinWorkClientsList, KinWorkProjectsTab } from "./KinWorkClients";
-import { KinDealNewDialog, KinDealsTab } from "./KinDeals";
-import { KinDealPage } from "./KinDealPage";
 import { useKinSectionOn, useKinShell } from "./useKinShell";
 import {
   kinSectionNamed,
@@ -91,25 +82,81 @@ import {
   kinSectionOffNotice,
   type KinSectionId,
 } from "@t3tools/client-runtime/kin/kinShell";
-import { KinImportView } from "./KinImport";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
 import { KIN_DEALS, kinIsDealKey } from "@t3tools/client-runtime/kin/kinDeals";
 import type { KinWorkRef } from "@t3tools/client-runtime/kin/kinWork";
-import { KinWorkDates } from "./KinWorkDates";
 import {
   KIN_WORK_FORM_COPY,
   type KinClientDraftKind,
 } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { KinClientDialog, KinProjectDialog } from "./KinWorkForms";
 import { useKinOwnerLevel, useKinSeesClients } from "./useKinOwnerLevel";
-import { KinWorkItemSheet, useKinOpenedKind } from "./KinWorkItemSheet";
-import { KinWorkListPage } from "./KinWorkLists";
-import { KinMoneyPage, KinSendStatementButton, useKinMoneyPageTitle } from "./KinMoneyPages";
-import { KinMoneyActions, KinWorkMoney } from "./KinWorkMoney";
-import { KinWorkNewDialog } from "./KinWorkNewDialog";
+import { useKinOpenedKind } from "./useKinOpenedKind";
+import { useKinMoneyPageTitle } from "./useKinMoneyPageTitle";
 import { KinWorkNotice, KinWorkRowSkeletons, KinLoadFailed } from "./KinWorkParts";
-import { KinWorkProjectPage } from "./KinWorkProjects";
 import { KinWorkTaskList } from "./KinWorkTasks";
+
+const KinDocsMap = lazy(() =>
+  import("./canvas/KinDocsMap").then((m) => ({ default: m.KinDocsMap })),
+);
+const KinDocPage = lazy(() => import("./KinDocPage").then((m) => ({ default: m.KinDocPage })));
+const KinDocsList = lazy(() => import("./KinDocsList").then((m) => ({ default: m.KinDocsList })));
+const KinSubscriptionsPage = lazy(() =>
+  import("./KinSubscriptions").then((m) => ({ default: m.KinSubscriptionsPage })),
+);
+const KinBillsPage = lazy(() => import("./KinBills").then((m) => ({ default: m.KinBillsPage })));
+const KinSearchDialog = lazy(() =>
+  import("./KinSearchDialog").then((m) => ({ default: m.KinSearchDialog })),
+);
+const KinWorkClientPage = lazy(() =>
+  import("./KinWorkClients").then((m) => ({ default: m.KinWorkClientPage })),
+);
+const KinWorkClientsList = lazy(() =>
+  import("./KinWorkClients").then((m) => ({ default: m.KinWorkClientsList })),
+);
+const KinWorkProjectsTab = lazy(() =>
+  import("./KinWorkClients").then((m) => ({ default: m.KinWorkProjectsTab })),
+);
+const KinDealNewDialog = lazy(() =>
+  import("./KinDeals").then((m) => ({ default: m.KinDealNewDialog })),
+);
+const KinDealsTab = lazy(() => import("./KinDeals").then((m) => ({ default: m.KinDealsTab })));
+const KinDealPage = lazy(() => import("./KinDealPage").then((m) => ({ default: m.KinDealPage })));
+const KinImportView = lazy(() =>
+  import("./KinImport").then((m) => ({ default: m.KinImportView })),
+);
+const KinWorkDates = lazy(() =>
+  import("./KinWorkDates").then((m) => ({ default: m.KinWorkDates })),
+);
+const KinClientDialog = lazy(() =>
+  import("./KinWorkForms").then((m) => ({ default: m.KinClientDialog })),
+);
+const KinProjectDialog = lazy(() =>
+  import("./KinWorkForms").then((m) => ({ default: m.KinProjectDialog })),
+);
+const KinWorkItemSheet = lazy(() =>
+  import("./KinWorkItemSheet").then((m) => ({ default: m.KinWorkItemSheet })),
+);
+const KinWorkListPage = lazy(() =>
+  import("./KinWorkLists").then((m) => ({ default: m.KinWorkListPage })),
+);
+const KinMoneyPage = lazy(() =>
+  import("./KinMoneyPages").then((m) => ({ default: m.KinMoneyPage })),
+);
+const KinSendStatementButton = lazy(() =>
+  import("./KinMoneyPages").then((m) => ({ default: m.KinSendStatementButton })),
+);
+const KinMoneyActions = lazy(() =>
+  import("./KinWorkMoney").then((m) => ({ default: m.KinMoneyActions })),
+);
+const KinWorkMoney = lazy(() =>
+  import("./KinWorkMoney").then((m) => ({ default: m.KinWorkMoney })),
+);
+const KinWorkNewDialog = lazy(() =>
+  import("./KinWorkNewDialog").then((m) => ({ default: m.KinWorkNewDialog })),
+);
+const KinWorkProjectPage = lazy(() =>
+  import("./KinWorkProjects").then((m) => ({ default: m.KinWorkProjectPage })),
+);
 import { kinClient, retryKinAccess } from "./kinClient";
 import {
   KIN_PLACE_PATH,
@@ -705,15 +752,19 @@ export function KinPlaceView({
             <SearchIcon />
           </Button>
           {place === "money" && !opening && state._tag === "ready" ? (
-            <KinMoneyActions
-              {...props}
-              live={state.live}
-              stale={state.stale}
-              lists={moneyLists}
-              onOpenKey={setOpenKey}
-            />
+            <Suspense fallback={null}>
+              <KinMoneyActions
+                {...props}
+                live={state.live}
+                stale={state.stale}
+                lists={moneyLists}
+                onOpenKey={setOpenKey}
+              />
+            </Suspense>
           ) : moneyWhere?.money === "bank" ? (
-            <KinSendStatementButton {...props} />
+            <Suspense fallback={null}>
+              <KinSendStatementButton {...props} />
+            </Suspense>
           ) : place === "tasks" && addTask !== null ? (
             // Nothing can be saved without the host, so it waits greyed.
             <Button size="sm" disabled={!hostLinked} onClick={() => addTask(KIN_WORK_NO_DRAFT)}>
@@ -1170,13 +1221,16 @@ export function KinPlaceView({
           <KinWorkRowSkeletons />
         </div>
       ) : importing ? (
-        <KinImportView
-          {...props}
-          directory={directory.names}
-          onOpenDeals={seesDeals ? () => onTab("deals") : null}
-        />
+        <Suspense fallback={<KinWorkRowSkeletons />}>
+          <KinImportView
+            {...props}
+            directory={directory.names}
+            onOpenDeals={seesDeals ? () => onTab("deals") : null}
+          />
+        </Suspense>
       ) : (
-        <div className="flex min-h-0 flex-1">
+        <Suspense fallback={<KinWorkRowSkeletons />}>
+          <div className="flex min-h-0 flex-1">
           {/* A record under a place taken away says for itself that it isn't theirs; no list beside it. */}
           {opening && (!wide || placeRefused || sectionOff !== null || moneyPage) ? null : (
             <div
@@ -1217,7 +1271,9 @@ export function KinPlaceView({
             </section>
           )}
         </div>
+        </Suspense>
       )}
+      <Suspense fallback={null}>
       {!searching ? null : (
         <KinSearchDialog
           {...props}
@@ -1303,6 +1359,7 @@ export function KinPlaceView({
           onClose={() => setAdding(null)}
         />
       ) : null}
+      </Suspense>
     </>
   );
 }

@@ -1,7 +1,6 @@
 import { Outlet, redirect } from "@tanstack/react-router";
 
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
-import { CommandPalette } from "../components/CommandPalette";
 import type { resolveInitialServerAuthGateState } from "../environments/primary";
 import { kinListAt } from "./kinListSwitch";
 import { isKinTeammateGate } from "./kinTeammateGate";
@@ -29,10 +28,8 @@ export function routeKinSession(authGateState: AuthGateState, pathname: string) 
 /** A teammate's session gets Kin's list and chats: no setup, thread sync or coding chrome. */
 export function KinChatOnlyRoot() {
   return (
-    <CommandPalette>
-      <AppSidebarLayout chatOnly>
-        <Outlet />
-      </AppSidebarLayout>
-    </CommandPalette>
+    <AppSidebarLayout chatOnly>
+      <Outlet />
+    </AppSidebarLayout>
   );
 }

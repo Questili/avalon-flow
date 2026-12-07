@@ -8,10 +8,10 @@ import {
 import { kinPersonSeed } from "@t3tools/client-runtime/kin/kinProfiles";
 import { kinAgentAvatar } from "@t3tools/client-runtime/kin/kinScreenState";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import type { KinPersonId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { useState, type ReactNode } from "react";
 
 import {
@@ -30,18 +30,13 @@ import { useKinMe } from "./KinProfileSheet";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 
-interface KinPeopleChatTarget {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-}
+import {
+  kinPeoplePickAtom,
+  openKinPeoplePicker,
+  type KinPeopleChatTarget,
+} from "./kinPeoplePickAtom";
 
-const kinPeoplePickAtom = Atom.make<KinPeopleChatTarget | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("kin:people-chat-pick"),
-);
-
-export const openKinPeoplePicker = (target: KinPeopleChatTarget) =>
-  appAtomRegistry.set(kinPeoplePickAtom, target);
+export { openKinPeoplePicker };
 
 /** Opens the viewer's chat with a teammate, made the first time; the problem when it can't. */
 export function useOpenKinPeopleChat() {

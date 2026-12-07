@@ -53,7 +53,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { BellOffIcon, ChevronDownIcon, ChevronRightIcon, BotIcon, PinIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
-import { type MouseEvent as ReactMouseEvent, useState } from "react";
+import { lazy, Suspense, type MouseEvent as ReactMouseEvent, useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
@@ -81,8 +81,11 @@ import { useKinProfiles } from "./kinPictures";
 import { kinNewLeadTarget, openKinLeadForm } from "./KinNewLeadButton";
 import type { KinLeadFormTarget } from "./kinLeadForm";
 import { useNowMinuteMs } from "./useKinClock";
-import { KinWaitingAsk } from "./KinWaitingAsk";
 import { kinWaiting } from "./kinWaiting";
+
+const KinWaitingAsk = lazy(() =>
+  import("./KinWaitingAsk").then((m) => ({ default: m.KinWaitingAsk })),
+);
 import { KinWaitsForFolds } from "./KinWaitsFor";
 import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 import { KinStandInLine } from "./KinStandInLine";
@@ -769,13 +772,15 @@ function KinWaiting(props: {
                   <div className="flex flex-col gap-0.5 px-2 py-1.5">{body}</div>
                 )}
                 {ask === null ? null : (
-                  <KinWaitingAsk
-                    ask={ask}
-                    item={item}
-                    viewerPersonId={props.meIn(item.orgId)}
-                    environmentId={props.environmentId}
-                    onReread={props.onReread}
-                  />
+                  <Suspense fallback={null}>
+                    <KinWaitingAsk
+                      ask={ask}
+                      item={item}
+                      viewerPersonId={props.meIn(item.orgId)}
+                      environmentId={props.environmentId}
+                      onReread={props.onReread}
+                    />
+                  </Suspense>
                 )}
               </li>
             );

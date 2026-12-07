@@ -21,7 +21,7 @@ import type { KinAskId, KinRecord, KinRecordKey } from "@t3tools/contracts";
 import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { useNavigate } from "@tanstack/react-router";
 import { BanknoteIcon, CircleAlertIcon, CircleCheckIcon, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
@@ -31,8 +31,11 @@ import {
   kinAttentionNames,
   KinAttentionNotListed,
 } from "./KinAttention";
-import { KinAskDialog } from "./KinWaitingAsk";
 import { KinWaitsForFolds } from "./KinWaitsFor";
+
+const KinAskDialog = lazy(() =>
+  import("./KinWaitingAsk").then((m) => ({ default: m.KinAskDialog })),
+);
 import { KinWorkSection } from "./KinWorkParts";
 import {
   useKinAttention,
@@ -296,19 +299,21 @@ function KinNeedsBlock(
         directory={props.inboxDirectory}
       />
       {ask === null ? null : (
-        <KinAskDialog
-          askId={ask}
-          environmentId={environmentId}
-          orgId={orgId}
-          viewerPersonId={props.viewerPersonId}
-          label={
-            rows.find((row) => row.open.type === "ask" && row.open.askId === ask)?.detail ?? ""
-          }
-          open
-          onOpenChange={(open) => {
-            if (!open) setAsk(null);
-          }}
-        />
+        <Suspense fallback={null}>
+          <KinAskDialog
+            askId={ask}
+            environmentId={environmentId}
+            orgId={orgId}
+            viewerPersonId={props.viewerPersonId}
+            label={
+              rows.find((row) => row.open.type === "ask" && row.open.askId === ask)?.detail ?? ""
+            }
+            open
+            onOpenChange={(open) => {
+              if (!open) setAsk(null);
+            }}
+          />
+        </Suspense>
       )}
       <KinAttentionHandled rows={props.handled} asides={props.asides} handler={handler} />
       {handler.problem === null ? null : (

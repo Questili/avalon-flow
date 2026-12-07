@@ -2,6 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -39,15 +41,20 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
-import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
-import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { hasDesktopWindowChrome, kinWindowFullscreen } from "../kin/kinDesktopWindow";
 import { KinDeveloperHost } from "../kin/KinDeveloper";
 import { kinListShownAt } from "../kin/kinListSwitch";
 import { KinSidebar } from "../kin/KinSidebar";
 import { KIN_WEB_ONLY } from "../kin/kinWebOnly";
-import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+
+const ThreadSidebar = lazy(() => import("./Sidebar"));
+const BackgroundThreadAnnouncer = lazy(() =>
+  import("./BackgroundThreadAnnouncer").then((m) => ({ default: m.BackgroundThreadAnnouncer })),
+);
+const HistorySwipeNavigation = lazy(() =>
+  import("./HistorySwipeNavigation").then((m) => ({ default: m.HistorySwipeNavigation })),
+);
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -507,11 +514,10 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              {/* Threads stay mounted under Kin's list, so switching back keeps their scroll and search. */}
-              {kinOnly ? null : (
-                <div className={kinListOpen ? "hidden" : "contents"}>
+              {kinOnly || kinListOpen ? null : (
+                <Suspense fallback={null}>
                   <ThreadSidebar routeReveal={sidebarRouteReveal} />
-                </div>
+                </Suspense>
               )}
               {kinListOpen || kinOnly ? <KinSidebar /> : null}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
@@ -520,9 +526,17 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <KinDeveloperHost />
-        {kinOnly ? null : <BackgroundThreadAnnouncer />}
+        {kinOnly || kinListOpen ? null : (
+          <Suspense fallback={null}>
+            <BackgroundThreadAnnouncer />
+          </Suspense>
+        )}
         <SidebarControl showSidebar={showSidebar} />
-        {isElectron ? <HistorySwipeNavigation /> : null}
+        {isElectron ? (
+          <Suspense fallback={null}>
+            <HistorySwipeNavigation />
+          </Suspense>
+        ) : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
   );

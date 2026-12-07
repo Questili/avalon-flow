@@ -11,14 +11,10 @@ import { onCurrentMessagesChange } from "gt-react";
 
 import { applyAppearanceContrast } from "./appearanceContrast";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
-import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
-import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
 import { setServerRelayTelemetry } from "./cloud/publicConfig";
 import { retainThreadOverlaysForThread } from "./components/chat/threadOverlayRetention";
 import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
-import { startBackgroundThreadAnnouncements } from "./components/BackgroundThreadAnnouncer";
-import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
 import { startLegacyThreadMigrationToast } from "./components/LegacyThreadMigrationToast";
@@ -27,10 +23,7 @@ import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPrevie
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
 import { registerKinListCommands, startKinListTracking } from "./kin/kinListSwitch";
 import { KIN_WEB_ONLY } from "./kin/kinWebOnly";
-import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEverythingRun";
 import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
-import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
-import { startGuideRunNotifications } from "./components/pullRequest/guide/PullRequestGuideRunCoordinator";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
@@ -63,13 +56,10 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
 import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
 import { environmentShell } from "./state/shell";
-import { installChatRouteCommands } from "./shortcuts/chatRouteCommands";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { m } from "./i18n/messages";
 import { startI18n } from "./i18n/runtime";
 import { guardDomAgainstPageTranslation } from "./lib/pageTranslationGuard";
-import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommands";
-import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
 import { environmentThreadShells, threadEnvironment } from "./state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
 
@@ -291,12 +281,16 @@ export function startAppServices(): AppRouter {
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
   startAgentOpenedPreviews();
-  if (isElectron) startElectronBrowserHost();
+  if (isElectron) {
+    void import("./browser/ElectronBrowserHost").then((mod) => mod.startElectronBrowserHost());
+    void import("./components/desktop/SshPasswordPromptDialog").then((mod) =>
+      mod.startSshPasswordPromptQueue(),
+    );
+    void import("./components/sidebar/updateEverythingRun").then((mod) =>
+      mod.startDesktopUpdateLaunchNotice(),
+    );
+  }
   startPreviewTitleRecording();
-  startBrowserProfileReporting();
-  installChatRouteCommands(router);
-  installCommandPaletteCommands(router);
-  registerOpenFavoriteEditorCommand();
   startThreadOverlayRetention(router);
   // Drafts promote as their server threads arrive, wherever the user is.
   subscribeDraftThreadPromotion({
@@ -315,19 +309,40 @@ export function startAppServices(): AppRouter {
   startKinListTracking(router, appAtomRegistry);
   registerKinListCommands(router, appAtomRegistry);
   startWorkspaceFocus(router);
-  startBackgroundThreadAnnouncements(appAtomRegistry, router);
   startThreadVisitedMigration(appAtomRegistry);
-  startSshPasswordPromptQueue();
 
   startKeybindingsUpdateToasts();
   startSlowRpcRequestToasts();
   startHostFreezeToasts();
   startLegacyThreadMigrationToast();
   startPermissionUpdateNotices(router);
-  // The Kin web app has no coding threads to announce or open.
-  if (!KIN_WEB_ONLY) startThreadNotifications(appAtomRegistry, router);
-  startGuideRunNotifications(appAtomRegistry, router);
-  if (isElectron) startDesktopUpdateLaunchNotice();
+
+  // Coding-only coordinators (PR guides, thread announcements, chat shortcuts) load only when leaving Kin.
+  let codingServicesStarted = false;
+  const ensureCodingServices = () => {
+    if (codingServicesStarted) return;
+    const path = router.state.location.pathname;
+    if (path === "/kin" || path.startsWith("/kin/")) return;
+    codingServicesStarted = true;
+    void import("./browser/BrowserProfileReporter").then((mod) => mod.startBrowserProfileReporting());
+    void import("./shortcuts/chatRouteCommands").then((mod) => mod.installChatRouteCommands(router));
+    void import("./components/chat/OpenInPickerShortcut").then((mod) =>
+      mod.registerOpenFavoriteEditorCommand(),
+    );
+    void import("./components/BackgroundThreadAnnouncer").then((mod) =>
+      mod.startBackgroundThreadAnnouncements(appAtomRegistry, router),
+    );
+    if (!KIN_WEB_ONLY) {
+      void import("./components/ThreadNotificationCoordinator").then((mod) =>
+        mod.startThreadNotifications(appAtomRegistry, router),
+      );
+    }
+    void import("./components/pullRequest/guide/PullRequestGuideRunCoordinator").then((mod) =>
+      mod.startGuideRunNotifications(appAtomRegistry, router),
+    );
+  };
+  ensureCodingServices();
+  router.subscribe("onResolved", ensureCodingServices);
 
   return router;
 }
