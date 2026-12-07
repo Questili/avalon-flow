@@ -45,7 +45,7 @@ async function serve({ config, paths, socket }: BootRequest) {
         reply = { ok: true, pid: process.pid };
       } else {
         validate(input);
-        if (stopping) throw new Error("Blind hands is stopping");
+        if (stopping) throw new Error("First-time worker is stopping");
         const result = tail.then(() => capture(input));
         tail = result.catch(() => undefined);
         const { after, actionError } = await result.catch(() => {
@@ -115,7 +115,8 @@ if (import.meta.main && process.send) {
     void serve(data).catch(() => {
       process.send?.({
         ok: false,
-        message: "Could not open blind hands. Check the seeded simulator and headless Chrome.",
+        message:
+          "Could not open first-time worker. Check the seeded simulator and headless Chrome.",
       } satisfies Reply);
       process.exitCode = 1;
     });

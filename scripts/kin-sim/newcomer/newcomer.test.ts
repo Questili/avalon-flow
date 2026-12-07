@@ -18,7 +18,7 @@ import { summarize, taskRanges } from "./tasks.ts";
 
 const dirs: string[] = [];
 async function fixture() {
-  const parent = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "blind-test-"));
+  const parent = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "newcomer-test-"));
   dirs.push(parent);
   const paths = await sessionPaths(NodePath.join(parent, "session"));
   await NodeFSP.mkdir(paths.dir);

@@ -75,7 +75,7 @@ const sheet = Command.make("sheet", { session, task: Flag.String("task") }, ({ s
 );
 
 export const boss = Command.make("boss").pipe(
-  Command.withDescription("Mark tasks and read private blind hands evidence."),
+  Command.withDescription("Mark tasks and read private first-time worker evidence."),
   Command.withSubcommands([begin, end, hint, summary, sheet]),
 );
 

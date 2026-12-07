@@ -29,7 +29,9 @@ const attempt = <A>(try_: () => Promise<A>) =>
   Effect.tryPromise({
     try: try_,
     catch: (error) =>
-      new HandsError({ message: error instanceof Error ? error.message : "Blind hands failed" }),
+      new HandsError({
+        message: error instanceof Error ? error.message : "First-time worker failed",
+      }),
   });
 
 const encodeLook = Schema.encodeEffect(

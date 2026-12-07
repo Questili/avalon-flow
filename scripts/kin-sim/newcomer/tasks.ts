@@ -135,7 +135,7 @@ export async function writeSummary(paths: SessionPaths) {
   const summary = ranges.map((range) => summarize(truth, range, at));
   const count = (task: (typeof summary)[number], level: Level) => task.hintsByLevel[level];
   const markdown = [
-    "# Blind hands summary",
+    "# First-time worker summary",
     "",
     ...summary.flatMap((task) => [
       `## ${task.id}`,

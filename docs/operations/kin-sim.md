@@ -67,18 +67,18 @@ The CLI and gallery report the same units: catalogue ID × permitted role, separ
 
 The gallery's picture browser and historical counts are separate from proof. Role declarations come from the current catalogue, not from this command testing server permissions. A fixture only proves the state that was rendered, not that production naturally returns the shaped response.
 
-## Blind hands
+## First-time worker
 
-Use the web pilot to watch a first-time visitor try a task on the real app. The boss gives the worker only the task in plain language. The worker gets only its session folder and the worker commands below. Do not give it the checkout, a shell, a browser debugging port, the simulator controls, or the sibling `truth/` folder. Blind hands is a tool boundary, not a sandbox: the worker harness must enforce that access.
+Use the web pilot to watch a first-time visitor try a task on the real app. The boss gives the worker only the task in plain language. The worker gets only its session folder and the worker commands below. Do not give it the checkout, a shell, a browser debugging port, the simulator controls, or the sibling `truth/` folder. First-time worker is a tool boundary, not a sandbox: the worker harness must enforce that access.
 
 From the repository root, the boss starts a named simulator and a fresh session folder outside the checkout. Use invented data and an existing, disposable parent directory. The browser is always headless.
 
 ```sh
-hands() { node scripts/kin-sim/blind/hands.ts "$@"; }
-boss() { node scripts/kin-sim/blind/boss.ts "$@"; }
+hands() { node scripts/kin-sim/newcomer/hands.ts "$@"; }
+boss() { node scripts/kin-sim/newcomer/boss.ts "$@"; }
 run=/absolute/disposable/new-session
-node scripts/kin-sim.ts up --instance blindp
-hands start --instance blindp --as owner --session "$run" --width 1440 --height 900 --theme light
+node scripts/kin-sim.ts up --instance newcomer
+hands start --instance newcomer --as owner --session "$run" --width 1440 --height 900 --theme light
 boss task-begin --session "$run" --id example --goal "Find where you can change your profile." --best 2
 ```
 
@@ -105,7 +105,7 @@ After withdrawing worker access, stop the browser, write the summaries and sheet
 hands stop --session "$run"
 boss summary --session "$run"
 boss sheet --session "$run" --task example
-node scripts/kin-sim.ts down --instance blindp
+node scripts/kin-sim.ts down --instance newcomer
 ```
 
 The summaries list each action's expectation and observed change, not a judgment of whether it met the expectation. Look at the screenshots and make that judgment yourself.

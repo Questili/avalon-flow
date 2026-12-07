@@ -22,7 +22,9 @@ function loopback(origin: string) {
     url.password ||
     url.origin !== origin
   )
-    throw new Error("Blind hands requires isolated simulator origins on explicit loopback ports");
+    throw new Error(
+      "First-time worker requires isolated simulator origins on explicit loopback ports",
+    );
   return url.origin;
 }
 
