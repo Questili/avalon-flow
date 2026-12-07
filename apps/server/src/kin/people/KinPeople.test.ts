@@ -2248,6 +2248,32 @@ it.effect(
       const [storedSettle] = yield* sql<{ hours: number | null }>`SELECT
         chats_settle_after_hours AS hours FROM kin_people WHERE person_id = ${asha.person.personId}`;
       assert.strictEqual(storedSettle?.hours, 24);
+      // Where what she opens from a chat shows is hers alone too; unset reads as beside the chat.
+      assert.propertyVal(
+        yield* service
+          .updateProfile(ownerSession, {
+            orgId,
+            personId: asha.person.personId,
+            chatOpensIn: "main",
+          })
+          .pipe(Effect.flip),
+        "reason",
+        "not_allowed",
+      );
+      assert.notProperty(yield* ashaAs(asha.session), "chatOpensIn");
+      for (const where of ["main", "side"] as const) {
+        assert.propertyVal(
+          yield* service.updateProfile(asha.session, {
+            orgId,
+            personId: asha.person.personId,
+            chatOpensIn: where,
+          }),
+          "chatOpensIn",
+          where,
+        );
+        assert.propertyVal(yield* ashaAs(asha.session), "chatOpensIn", where);
+        assert.notProperty(yield* ashaAs(ownerSession), "chatOpensIn");
+      }
       const renamed = yield* service.updateProfile(ownerSession, {
         orgId,
         personId: asha.person.personId,

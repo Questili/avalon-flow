@@ -272,6 +272,10 @@ export const KIN_CHATS_SETTLE_AFTER_DEFAULT_HOURS = 12;
 export const KinChatsSettleAfterHours = Schema.Literals(KIN_CHATS_SETTLE_AFTER_HOURS_CHOICES);
 export type KinChatsSettleAfterHours = typeof KinChatsSettleAfterHours.Type;
 
+/** Where a record or file opened from a chat shows: beside the chat, or in its place. */
+export const KinChatOpensIn = Schema.Literals(["side", "main"]);
+export type KinChatOpensIn = typeof KinChatOpensIn.Type;
+
 /** Who someone is, in their own words. Everyone in the org reads it. */
 export const KinPersonProfile = Schema.Struct({
   personId: KinPersonId,
@@ -302,6 +306,8 @@ export const KinPersonProfile = Schema.Struct({
    * once); absent, 12 hours. Only on their own profile.
    */
   chatsSettleAfterHours: Schema.optional(KinChatsSettleAfterHours),
+  /** Where what they open from a chat shows; absent, beside it ("side"). Only on their own profile. */
+  chatOpensIn: Schema.optional(KinChatOpensIn),
   /**
    * Away until this day, on their own calendar: Kin holds non-urgent lines until it starts.
    * Absent once the day has come, and from older hosts.
@@ -344,6 +350,8 @@ export const KinPeopleUpdateProfileInput = Schema.Struct({
   answersRing: Schema.optional(Schema.Boolean),
   /** Only their own. */
   chatsSettleAfterHours: Schema.optional(KinChatsSettleAfterHours),
+  /** Only their own. */
+  chatOpensIn: Schema.optional(KinChatOpensIn),
   /** Away until this day on their calendar; null is "I'm back". The owner level sets a teammate's. */
   awayUntil: Schema.optional(Schema.NullOr(KinDay)),
   picture: Schema.optional(Schema.NullOr(KinAttachment)),

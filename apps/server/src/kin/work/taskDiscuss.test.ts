@@ -39,7 +39,7 @@ import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
 import type { Services } from "../KinServer.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
-import { migrateTaskCommentsToChats } from "../persistence/migrations/K266_TaskDiscussChats.ts";
+import { migrateTaskCommentsToChats } from "../persistence/migrations/K267_TaskDiscussChats.ts";
 import { KinApnsTransport, type KinApnsPush } from "../push/Apns.ts";
 import { KinFcmTransport } from "../push/Fcm.ts";
 import * as DesktopNotices from "../push/KinDesktopNotices.ts";
@@ -598,7 +598,7 @@ it.effect(
 );
 
 it.effect(
-  "8. migration K266_TaskDiscussChats moves standing work comments + files idempotently, skips uncommented tasks and pnote_* project notes, and keeps tables",
+  "8. migration K267_TaskDiscussChats moves standing work comments + files idempotently, skips uncommented tasks and pnote_* project notes, and keeps tables",
   () =>
     run((ctx) =>
       Effect.gen(function* () {
