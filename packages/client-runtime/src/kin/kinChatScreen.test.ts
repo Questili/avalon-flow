@@ -28,6 +28,8 @@ import {
   kinChatFeedView,
   kinChatReads,
   kinChatScreen,
+  kinRecentHidden,
+  kinRecentSince,
 } from "./kinChatScreen.ts";
 import { initialKinFeedFollow, resolveKinFeedFollow } from "./kinFeedFollow.ts";
 import {
@@ -548,5 +550,53 @@ describe("kinChatFeedView", () => {
     // An empty chat with the viewer's own lead greets them, unless the lead is retired.
     expect(feed({ live: none }).showIntro).toBe(true);
     expect(feed({ live: none, retired: true }).showIntro).toBe(false);
+  });
+});
+
+describe("a chat's first view: today and yesterday", () => {
+  // Local days, so the cut follows the reader's own midnight.
+  const today = new Date(2026, 10, 23);
+  const at = (daysAgo: number, hour: number) =>
+    new Date(2026, 10, 23 - daysAgo, hour).toISOString();
+  const dated = (createdAts: ReadonlyArray<string>) =>
+    makeKinFixtureMessages(createdAts.length).map((message, index) => ({
+      ...message,
+      createdAt: createdAts[index]!,
+    }));
+  const since = kinRecentSince(today);
+
+  it("shows today's and yesterday's messages, with the rest waiting behind Load earlier activity", () => {
+    const week = dated([at(4, 9), at(3, 9), at(2, 23), at(1, 0), at(1, 18), at(0, 8)]);
+    const view = feed({ live: { ...emptyKinChat, messages: week }, recentSince: since });
+    expect(view.hiddenEarlier).toBe(3);
+    const shown = view.rows.flatMap((row) => (row.type === "message" ? [row.message.seq] : []));
+    expect(shown).toEqual(week.slice(3).map((message) => message.seq));
+    // The chat's start isn't on screen, so its introduction waits too.
+    expect(view.showIntro).toBe(false);
+    // Asked for, everything held shows.
+    expect(
+      feed({ live: { ...emptyKinChat, messages: week }, recentSince: null }).hiddenEarlier,
+    ).toBe(0);
+  });
+
+  it("opens a quiet chat on its last day rather than empty", () => {
+    const quiet = dated([at(9, 9), at(5, 9), at(5, 15)]);
+    expect(kinRecentHidden(quiet, since, null)).toBe(1);
+  });
+
+  it("never hides the first unread message, however old", () => {
+    const week = dated([at(4, 9), at(3, 9), at(2, 9), at(0, 8)]);
+    expect(kinRecentHidden(week, since, null)).toBe(3);
+    expect(kinRecentHidden(week, since, week[1]!.seq)).toBe(1);
+  });
+
+  it("shows everything held when the chat opens on a message, so paging back can reach it", () => {
+    const week = dated([at(4, 9), at(3, 9), at(0, 8)]);
+    const view = feed({
+      live: { ...emptyKinChat, messages: week },
+      recentSince: since,
+      landOn: week[0]!.messageId,
+    });
+    expect(view.hiddenEarlier).toBe(0);
   });
 });

@@ -194,6 +194,7 @@ import {
   KIN_LAND_MARK_MS,
   KIN_SCROLL_TO_END_LABEL,
   kinChatFeedView,
+  kinRecentSince,
   kinChatReads,
   kinChatScreen,
   type KinChatRow,
@@ -744,6 +745,9 @@ function KinChatFeed(props: {
   const previewKey = kinPreviewKey(draftKey);
   const [heldPaging, setPaging] = useState<KinPaging>(initialKinPaging);
   const [expandedRuns, setExpandedRuns] = useState<ReadonlySet<string>>(new Set());
+  // Opens on today's and yesterday's messages; "Load earlier activity" shows the rest held.
+  const [allHeld, setAllHeld] = useState(false);
+  const gt = useGT();
   const [follow, setFollow] = useState(() =>
     initialKinFeedFollow(
       kinLatestReadableSeq(props.chat.value.messages, props.chat.value.presence),
@@ -794,6 +798,7 @@ function KinChatFeed(props: {
     newLine,
     waiting: props.waiting,
     linkedInWords: kinLinkedInWords,
+    recentSince: allHeld ? null : kinRecentSince(dayStart),
   });
   const { streamed, widgets, pending, rows, display, landIndex, openRow, followsEnd, unseen } =
     feed;
@@ -856,9 +861,14 @@ function KinChatFeed(props: {
           });
         };
 
-  const { earlierPage, latestSeq, showIntro } = feed;
+  const { earlierPage, latestSeq, showIntro, hiddenEarlier } = feed;
   const loading = paging.request !== null;
   const canLoadEarlier = props.connected && earlierPage !== null;
+  const showHeld = () => {
+    transition({ type: "page-start" });
+    setAllHeld(true);
+    transition({ type: "page-settled", added: true });
+  };
 
   const { connected, unread } = props;
   const focused = useKinPageVisible();
@@ -1278,7 +1288,12 @@ function KinChatFeed(props: {
           </Button>
         </div>
       )}
-      {canLoadEarlier ? (
+      {hiddenEarlier > 0 ? (
+        <Button size="sm" variant="outline" className="self-center" onClick={showHeld}>
+          <ChevronUpIcon />
+          {gt`Load earlier activity`}
+        </Button>
+      ) : canLoadEarlier ? (
         <Button
           size="sm"
           variant="outline"
