@@ -2,6 +2,13 @@ import { scenario } from "./support.ts";
 
 export default scenario({
   id: "docs-files.map-overview",
+  webStateProof: {
+    kind: "ordinary-state",
+    contrast: {
+      route: "docs",
+      ready: { target: "text:Lumen Grove booking app: brief", scroll: true },
+    },
+  },
   title: "Docs Map groups real documents by project",
   covers: [
     "web.docs-map.variant-data-tasks",

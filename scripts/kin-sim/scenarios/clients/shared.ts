@@ -106,3 +106,12 @@ export const checkDisabled = (target: string): WebAction => ({
 
 export const ids = (prefix: string, ...states: string[]) =>
   states.map((state) => `${prefix}.${state}`);
+
+export const contrastDealTitle = "Proof-sample reorder";
+export async function seedContrastDeal(sim: import("../../types.ts").SimHandle) {
+  return (await sim.rpc("owner", "kin.work.createDeal", {
+    party: "C-1",
+    title: contrastDealTitle,
+    clientRequestId: "sim-proof-sample-reorder",
+  })) as { deal: { key: string } };
+}

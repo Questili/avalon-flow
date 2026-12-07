@@ -37,7 +37,6 @@ export const stage = scene("deals-new-stage-picker", {
   title: "Pick a stage in the New deal form",
   covers: [...list("popover"), "phone.deal-picks.ready"],
   open,
-  rules: [listReply([])],
   steps: [start, tap("role:combobox:Stage")],
   settle: "role:option:Proposal",
 });
@@ -46,7 +45,6 @@ export const owner = scene("deals-new-owner-picker", {
   title: "Pick who looks after a new deal",
   covers: list("popover-you"),
   open,
-  rules: [listReply([])],
   steps: [start, tap("role:combobox:Looked after by")],
   settle: "role:option:Meera Iyer",
 });
@@ -55,7 +53,6 @@ export const fromClient = scene("deals-new-from-client", {
   title: "New deal opens with the client fixed",
   covers: list("variant-props-party-null"),
   open: editClientDeal,
-  rules: [listReply([], { party: "C-1" })],
   steps: clientStart,
   settle: "For Lumen Grove Clinics",
 });

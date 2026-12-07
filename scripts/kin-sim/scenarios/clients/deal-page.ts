@@ -2,6 +2,7 @@ import {
   disabled,
   checkDisabled,
   concern,
+  contrastDealTitle,
   dealKey,
   dealRoute,
   fill,
@@ -10,6 +11,7 @@ import {
   phoneDeal,
   reply,
   scene,
+  seedContrastDeal,
   scrollTo,
   tap,
 } from "./shared.ts";
@@ -305,6 +307,16 @@ export const missing = scene("deal-page-missing", {
   open: {
     web: dealRoute.replace(dealKey, "DL-99999"),
     phone: phoneDeal.replace(dealKey, "DL-99999"),
+  },
+  webStateProof: {
+    kind: "ordinary-state",
+    contrast: {
+      setup: async (sim) => {
+        const { deal } = await seedContrastDeal(sim);
+        return { webRoute: dealRoute.replace(dealKey, deal.key) };
+      },
+      ready: { target: `text:${contrastDealTitle}`, scroll: true },
+    },
   },
   settle: "This deal is gone, or no longer yours to see.",
 });

@@ -29,7 +29,18 @@ export const empty = scene("client-deals-empty", {
   open,
   rules: [listReply([], scope)],
   steps: [showDeals],
-  settle: "New deal",
+  settle: [
+    {
+      target: "text:No deals with them yet.",
+      within: 'css=section:has(> div > button[aria-expanded=true]:has(:text-is("Deals")))',
+      scroll: true,
+    },
+    {
+      target:
+        'css=section:has(> div > button[aria-expanded=true]:has(:text-is("Deals"))) button:text-is("New deal")',
+      scroll: true,
+    },
+  ],
 });
 
 export const one = scene("client-deals-one", {

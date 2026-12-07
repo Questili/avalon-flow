@@ -54,6 +54,8 @@ type Input = {
   readonly rules?: SimScenario["rules"];
   readonly steps?: SimScenario["steps"];
   readonly text?: string;
+  readonly releaseLanding?: true;
+  readonly webStateProof?: SimScenario["webStateProof"];
   readonly setup?: SimScenario["setup"];
 };
 
@@ -68,11 +70,22 @@ export function settings(input: Input): SimScenario {
         : actionAnchor
           ? { target: actionAnchor }
           : { target: 'css=[role=dialog][aria-label="Settings"]' };
+  const landingText = input.releaseLanding ? input.text : undefined;
   return {
     id: `settings.${input.name}`,
+    ...(input.webStateProof ? { webStateProof: input.webStateProof } : {}),
     webProof: {
       before: [{ do: "check", anchor: { target: "role:dialog:Settings" } }],
       witness: [witness],
+      ...(landingText === undefined
+        ? {}
+        : {
+            check: async (page) => {
+              // The first pointer event removes the one-shot Settings search address.
+              await page.getByText(landingText, { exact: true }).click();
+              await page.waitForURL((url) => !url.searchParams.has("at"));
+            },
+          }),
     },
     title: input.title,
     as: input.as ?? "owner",

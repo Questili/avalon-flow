@@ -174,7 +174,7 @@ export function listScopes() {
       "web.scheduled.variant-offereveryone",
       "web.scheduled.variant-offereveryone-listed-null",
     ],
-    rules: [...list([row]), detail()],
+    rules: list([row]),
     open: { web: "scheduled?scope=everyone", phone: `${listPhone}?scope=everyone` },
     settle: text(title),
     proof: {

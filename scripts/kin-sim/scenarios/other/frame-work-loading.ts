@@ -4,6 +4,7 @@ import type { SimScenario } from "./types.local.ts";
 
 export default {
   id: "other.kin-frame.no-chat",
+  webStateProof: { kind: "ordinary-state" },
   webProof: otherWebProof("other.kin-frame.no-chat"),
   title: "Chats: no chat selected while the host's work snapshot is pending",
   covers: ["web.kin-page-frame.empty-no-chat-open"],

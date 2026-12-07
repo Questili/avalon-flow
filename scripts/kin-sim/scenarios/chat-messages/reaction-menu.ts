@@ -8,4 +8,7 @@ export default backlogScene("reaction-menu", "Emoji choices opened on an agent m
   messages: [{ body: "The printer confirmed Thursday afternoon." }],
   steps: [{ do: "tap", target: "React" }],
   settle: { text: "🎉" },
+  webProof: {
+    witness: [{ target: "contains:thumbs up" }, { target: "contains:Changed D-10", hidden: true }],
+  },
 });

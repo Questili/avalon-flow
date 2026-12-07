@@ -107,6 +107,47 @@ it.each(["web", "desktop"] as const)(
       ).toEqual([]);
     const { witnessControls: _, ...legacy } = captures[0]!;
     expect(await measure([legacy, ...captures.slice(1)])).toEqual([]);
+    if (surface === "web") {
+      const run = (poses: readonly CaptureEntry[]) =>
+        coverage([entry], {
+          dir: temp.path,
+          manifest: { version: 1, commit, capturedAt: "", captures: poses, failed: [] },
+        });
+      const ordinary = captures.map((item): CaptureEntry => ({
+        ...item,
+        status: "shown",
+        witnessControls: {
+          kind: "ordinary-state",
+          unbranded: "rejected",
+          contrast: "not-applicable",
+          contrastReason: "No contrast declared",
+        },
+      }));
+      for (const poses of [ordinary, ordinary.slice(0, 1)]) {
+        const { rows } = await run(poses);
+        expect(rows[0]).toMatchObject({ shown: true, proven: false });
+      }
+      const sameWitness = ordinary.map((item): CaptureEntry => ({
+        ...item,
+        witnessControls: {
+          kind: "ordinary-state",
+          unbranded: "rejected",
+          contrast: "accepted",
+          nonSpecific: true,
+        },
+      }));
+      expect((await run(sameWitness)).rows[0]).toMatchObject({ shown: true, proven: false });
+      const contrast = ordinary.map((item): CaptureEntry => ({
+        ...item,
+        status: "accepted",
+        witnessControls: { kind: "ordinary-state", unbranded: "rejected", contrast: "rejected" },
+      }));
+      expect((await run(contrast)).rows[0]).toMatchObject({ shown: false, proven: true });
+      expect((await run(contrast.slice(1))).rows[0]).toMatchObject({ shown: false, proven: false });
+      expect(await measure(sameWitness.map((item) => ({ ...item, status: "accepted" })))).toEqual(
+        [],
+      );
+    }
     if (surface === "desktop") {
       const { hostNameAudit: _, ...unaudited } = captures[0]!;
       expect(await measure([unaudited, ...captures.slice(1)])).toEqual([]);

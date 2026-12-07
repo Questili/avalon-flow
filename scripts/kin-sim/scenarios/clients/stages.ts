@@ -26,6 +26,7 @@ const quiet = "role:combobox:Days before a deal is quiet";
 const saved = "kin.work.setDealStages";
 
 export const ownerStages = scene("stages-owner", {
+  webStateProof: { kind: "ordinary-state" },
   title: "The owner can add a deal stage and change quiet days",
   covers: webStage("variant-canadd", "held-props-held-can"),
   open,

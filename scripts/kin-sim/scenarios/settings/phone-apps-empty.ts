@@ -1,6 +1,7 @@
 import { answer, settings } from "./fixtures.ts";
 
 export default settings({
+  webStateProof: { kind: "ordinary-state" },
   name: "phone-apps-empty",
   title: "Phone apps: no recent devices",
   page: "host",

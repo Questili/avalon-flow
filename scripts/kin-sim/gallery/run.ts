@@ -59,6 +59,7 @@ export interface Capture {
     readonly video: string | null;
   } | null;
   readonly kitMissing: boolean;
+  readonly shown?: "non-specific" | "no-contrast";
   readonly brand?: CaptureManifest["captures"][number]["brand"];
   readonly brandLeakCount?: number;
   readonly brandFindings?: ReadonlyArray<string>;
@@ -414,6 +415,13 @@ export function readRun(dir: string, catalogue: ReadonlyArray<CatalogueEntry>): 
       overlays: overlaysOf(kit, findings),
       motion: motionOf(captureDir, relative),
       kitMissing: kit.pending === true,
+      ...(one.status === "shown"
+        ? {
+            shown: one.witnessControls?.nonSpecific
+              ? ("non-specific" as const)
+              : ("no-contrast" as const),
+          }
+        : {}),
       ...(one.brand?.profile === one.surface ? { brand: one.brand } : {}),
       ...(one.brandLeakCount !== undefined ? { brandLeakCount: one.brandLeakCount } : {}),
       ...(one.brandFindings?.length ? { brandFindings: one.brandFindings } : {}),

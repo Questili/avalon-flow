@@ -1,4 +1,11 @@
-import { dealsRoute, ids, phoneDeals, scene, shape } from "./shared.ts";
+import {
+  contrastDealTitle,
+  dealsRoute,
+  ids,
+  phoneDeals,
+  scene,
+  seedContrastDeal,
+} from "./shared.ts";
 
 export default scene("deals-empty", {
   title: "An empty Deals list",
@@ -7,6 +14,14 @@ export default scene("deals-empty", {
     "phone.deals.nothing",
   ],
   open: { web: dealsRoute, phone: phoneDeals },
-  rules: [shape("kin.work.deals", { kind: "synth", profile: "empty" })],
+  webStateProof: {
+    kind: "ordinary-state",
+    contrast: {
+      setup: async (sim) => {
+        await seedContrastDeal(sim);
+      },
+      ready: { target: `text:${contrastDealTitle}`, scroll: true },
+    },
+  },
   settle: "No deals yet",
 });

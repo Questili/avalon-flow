@@ -314,7 +314,7 @@ it("renders a collision-free numbered layer, one highlighted box, and sortable s
     assert.strictEqual(scores.checks.find((c) => c.key === "rows")?.screens, 1);
     const browser = await chromium.launch({ executablePath: chromePath() });
     try {
-      for (const width of [1440, 390]) {
+      for (const width of [1440, 390, 320]) {
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         const index = NodeURL.pathToFileURL(built.page).href;
         await page.goto(index + "#/s/" + encodeURIComponent("dense/web-light-1440"));
@@ -358,13 +358,18 @@ it("renders a collision-free numbered layer, one highlighted box, and sortable s
         const summary = await page.locator("#page .lead").first().innerText();
         assert.include(summary, built.catalogue.length.toLocaleString("en") + " catalogue entries");
         const accounting = page.locator("#page .score-table").first();
-        const tierLabels = ["Catalogued", "Authored", "Executable", "Proven"];
+        const tierLabels = ["Catalogued", "Authored", "Executable", "Shown", "Proven"];
         assert.deepStrictEqual(
-          await accounting.getByRole("columnheader").allTextContents(),
-          width === 390
-            ? ["Surface and role", ...tierLabels]
+          await accounting.getByRole("columnheader").allInnerTexts(),
+          width < 600
+            ? ["Surface and role", "All", "Auth.", "Exec.", "Shown", "Proven"]
             : ["Product", "Surface", "Role", ...tierLabels],
         );
+        for (const label of tierLabels)
+          assert.strictEqual(
+            await accounting.getByRole("columnheader", { name: label, exact: true }).count(),
+            1,
+          );
         assert.isTrue(await accounting.evaluate((node) => node.scrollWidth <= node.clientWidth));
         const proven = await accounting.locator("tbody td:last-child").allTextContents();
         assert.isNotEmpty(proven);

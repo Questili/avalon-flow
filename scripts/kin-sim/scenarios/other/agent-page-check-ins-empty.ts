@@ -1,1 +1,3 @@
-export { agentCheckinsEmpty as default } from "./agent-page-variants.ts";
+import { agentCheckinsEmpty } from "./agent-page-variants.ts";
+
+export default { ...agentCheckinsEmpty, webStateProof: { kind: "ordinary-state" } } as const;

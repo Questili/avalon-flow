@@ -32,6 +32,7 @@ export const subscriptionsLoading = {
 
 export const subscriptionsMissing = {
   id: "other.subscriptions.no-list",
+  webStateProof: { kind: "ordinary-state" },
   title: "Subscriptions: no subscriptions list exists",
   covers: ["web.subscriptions.notice-kin-subscriptions-none", "web.subscriptions.loading-def-null"],
   as: "owner",

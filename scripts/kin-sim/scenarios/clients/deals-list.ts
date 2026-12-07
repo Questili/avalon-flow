@@ -51,7 +51,6 @@ export const whose = scene("deals-whose-menu", {
   title: "Whose deals filter",
   covers: list("menu"),
   open,
-  rules: [listReply(concerned)],
   steps: [tap("Whose deals: Everyone")],
   settle: "Someone…",
 });
@@ -60,7 +59,6 @@ export const which = scene("deals-which-menu", {
   title: "Which deals filter",
   covers: list("menu-kin-deals-states-find"),
   open,
-  rules: [listReply(concerned)],
   steps: [tap("Which deals: Open")],
   settle: "role:menuitemradio:Won",
 });

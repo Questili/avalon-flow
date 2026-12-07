@@ -8,6 +8,21 @@ export default scene(
   "No payments yet.",
   {
     phone: phoneInvoice,
+    webStateProof: {
+      kind: "ordinary-state",
+      contrast: {
+        setup: async (sim) => {
+          await sim.rpc("owner", "kin.work.recordPayment", {
+            key: "INV-1",
+            amount: { minor: 10000, currency: "INR" },
+            paidOn: "2026-12-06",
+            note: "Fixture retainer part payment",
+            clientRequestId: "sim-proof-invoice-part-payment",
+          });
+        },
+        ready: { target: "contains:Fixture retainer part payment", scroll: true },
+      },
+    },
     covers: [
       "web.invoice-actions-result.empty-invoice-payments-length-0",
       "phone.entry.body",

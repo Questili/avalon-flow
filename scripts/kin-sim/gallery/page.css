@@ -816,7 +816,7 @@ kbd {
   overflow-x: auto;
 }
 
-.coverage-tiers .tier-compact {
+.coverage-tiers :is(.tier-compact, .tier-short-label) {
   display: none;
 }
 
@@ -825,23 +825,26 @@ kbd {
     table-layout: fixed;
     width: 100%;
   }
-  .coverage-tiers .tier-wide {
+  .coverage-tiers :is(.tier-wide, .tier-full-label) {
     display: none;
   }
   .coverage-tiers .tier-compact {
     display: table-cell;
+    width: 28%;
+  }
+  .coverage-tiers .tier-short-label {
+    display: inline;
   }
   .coverage-tiers .tier-compact small {
     display: block;
     color: var(--muted);
   }
   table.coverage-tiers :is(th, td) {
-    padding-inline: 4px;
+    padding-inline: 3px;
     white-space: normal;
-    overflow-wrap: anywhere;
   }
   table.coverage-tiers th {
-    font-size: 11px;
+    font-size: 10px;
   }
 }
 

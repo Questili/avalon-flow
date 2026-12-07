@@ -2,6 +2,17 @@ import { fixture, phoneWork } from "../read-states.ts";
 
 export default fixture({
   id: "work.list-entry-sheet.quote",
+  webStateProof: {
+    kind: "ordinary-state",
+    contrast: {
+      route: "list/quotes?task=QT-1",
+      ready: {
+        target: "text:Lumen Grove booking app, fixed price",
+        within: "role:dialog",
+        scroll: true,
+      },
+    },
+  },
   title: "A quote opens as an entry sheet on its list",
   covers: [
     "web.task-record-sheet.variant-state-tag-ready-state-item-list-undefined-entryview-",

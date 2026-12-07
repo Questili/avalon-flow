@@ -90,6 +90,36 @@ it("imports a nested scenario, applies fixture setup before controls, and return
   }
 });
 
+it("loads an ordinary-state contrast without returning its runner setup to the client", async () => {
+  await using dir = await NodeFS.promises.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "kin-sim-contrast-"),
+  );
+  const fixture = `({
+    id: "work.empty", title: "No tasks", covers: [], as: "owner",
+    open: { web: "tasks" }, settle: { text: "No tasks" },
+    webStateProof: { kind: "ordinary-state", contrast: {
+      setup: async () => ({ webRoute: "tasks?group=all" }), ready: { target: "Fixture task" },
+    } },
+  })`;
+  await NodeFS.promises.writeFile(
+    NodePath.join(dir.path, "ordinary.ts"),
+    "export default " + fixture,
+  );
+  const [ordinary] = await listScenarios(dir.path);
+  expect(ordinary?.scenario.webStateProof).toMatchObject({
+    kind: "ordinary-state",
+    contrast: { ready: { target: "Fixture task" }, setup: expect.any(Function) },
+  });
+  const { publicScenario } = await import("./scenarios.ts");
+  expect(publicScenario(ordinary!.scenario)).not.toHaveProperty("webStateProof");
+  await NodeFS.promises.writeFile(
+    NodePath.join(dir.path, "bad.ts"),
+    "export default " +
+      fixture.replace('setup: async () => ({ webRoute: "tasks?group=all" })', 'setup: "bad"'),
+  );
+  await expect(listScenarios(dir.path)).rejects.toThrow("Could not load scenario bad.ts");
+});
+
 it("loads all stress recipes without deriving unsupported role variants or adding catalogue claims", async () => {
   const data = (await listScenarios()).filter(({ scenario }) => scenario.id.startsWith("data."));
   expect(data).toHaveLength(71);

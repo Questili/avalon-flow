@@ -26,6 +26,21 @@ export function quoteEdit(state: "amount" | "saving" | "failed" | "no-amount" | 
     title: `Quote entry: ${state}`,
     as: quote.as,
     open: quote.open,
+    ...(state === "amount"
+      ? {
+          webStateProof: {
+            kind: "ordinary-state",
+            contrast: {
+              route: "list/quotes?task=QT-1",
+              ready: {
+                target: "text:Lumen Grove booking app, fixed price",
+                within: "role:dialog",
+                scroll: true,
+              },
+            },
+          } as const,
+        }
+      : {}),
     steps,
     covers: {
       amount: ["web.list-entry-sheet.variant-amountedit-null-candraft"],

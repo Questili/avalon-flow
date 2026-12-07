@@ -2,6 +2,7 @@ import type { SimScenario } from "./types.local.ts";
 
 export default {
   id: "other.kin-search.idle",
+  webStateProof: { kind: "ordinary-state" },
   title: "Work search: empty search box and scope hint",
   covers: [
     "web.kin-search-dialog.dialog-kin-search-title",

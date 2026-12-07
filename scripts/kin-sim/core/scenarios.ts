@@ -16,12 +16,33 @@ export interface ScenarioModule {
   readonly scenario: SimScenario;
 }
 
+const setupSchema = Schema.declare(
+  (value): value is NonNullable<SimScenario["setup"]> => typeof value === "function",
+);
+const contrastAnchor = Schema.Struct({
+  target: Text,
+  within: Schema.optionalKey(Text),
+  hidden: Schema.optionalKey(Schema.Boolean),
+  disabled: Schema.optionalKey(Schema.Boolean),
+  scroll: Schema.optionalKey(Schema.Boolean),
+});
+const contrast = Schema.Union([
+  Schema.Struct({ route: Text, setup: Schema.optionalKey(setupSchema), ready: contrastAnchor }),
+  Schema.Struct({ route: Schema.optionalKey(Text), setup: setupSchema, ready: contrastAnchor }),
+]);
+
 const decode = Schema.decodeUnknownSync(
   Schema.Struct({
     id: Text,
     title: Text,
     covers: Schema.Array(Text),
     as: Schema.Literals(["owner", "co-owner", "lead", "teammate"]),
+    webStateProof: Schema.optionalKey(
+      Schema.Struct({
+        kind: Schema.Literal("ordinary-state"),
+        contrast: Schema.optionalKey(contrast),
+      }),
+    ),
     rules: Schema.optionalKey(Schema.Array(Schema.Unknown)),
     tape: Schema.optionalKey(Text),
     clock: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -128,6 +149,11 @@ export async function applyScenario(sim: SimHandle, { path, scenario }: Scenario
   return publicScenario(scenario);
 }
 
-export function publicScenario({ setup: _setup, webProof: _webProof, ...scenario }: SimScenario) {
+export function publicScenario({
+  setup: _setup,
+  webProof: _webProof,
+  webStateProof: _webStateProof,
+  ...scenario
+}: SimScenario) {
   return scenario;
 }

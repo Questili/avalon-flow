@@ -38,6 +38,15 @@ import {
   webTimeout,
   WitnessMismatch,
 } from "./web-actions.ts";
+import {
+  hasDeclaredShaping,
+  hasInteraction,
+  needsWebReplay,
+  observeSetup,
+  webActions,
+  webProofKind,
+  webReceiptStatus,
+} from "./web-proof.ts";
 import { webBaseRoute, webUrl } from "./web-route.ts";
 
 export const webSizes = SIZES.map(({ width, height }) => ({ width, height }));
@@ -90,15 +99,19 @@ function checkLocator(target: string) {
 
 const knownActions = new Set(["tap", "type", "wait", "scroll"]);
 
-export function preflightWeb(scenario: SimScenario, width: number) {
-  const route = scenario.open.web;
-  if (!route) throw new Error(`${scenario.id} has no web route`);
+function checkRoute(route: string) {
   if (
     !route.startsWith("chat:") &&
     (route.startsWith("//") ||
       new URL(route, "http://localhost/kin/").origin !== "http://localhost")
   )
     throw new Error(`Expected an isolated Kin route: ${route}`);
+}
+
+export function preflightWeb(scenario: SimScenario, width: number) {
+  const route = scenario.open.web;
+  if (!route) throw new Error(`${scenario.id} has no web route`);
+  checkRoute(route);
 
   const proof = scenario.webProof;
   const offlineFocus =
@@ -116,6 +129,18 @@ export function preflightWeb(scenario: SimScenario, width: number) {
     if (anchor.within !== undefined) checkLocator(anchor.within);
   };
   for (const anchor of anchors) check(anchor);
+  const contrast = scenario.webStateProof?.contrast;
+  if (scenario.webStateProof && hasInteraction(webActions(scenario)))
+    throw new Error(
+      "Ordinary-state proof is for passive routes and fixture data, not interactions",
+    );
+  if (contrast) {
+    if (hasDeclaredShaping(scenario))
+      throw new Error("An ordinary contrast cannot replace controls for a shaped scenario");
+    if (contrast.route) checkRoute(contrast.route);
+    if (contrast.ready.hidden) throw new Error("Contrast readiness needs a positive anchor");
+    check(contrast.ready);
+  }
   if (proof?.setupAfter) check(proof.setupAfter.anchor);
 
   const time = browserTime(scenario, TIME_ZONE);
@@ -362,7 +387,12 @@ export async function runWebBaseControl(
         .waitFor({ state: "attached", timeout: 5000 });
       if (await page.locator("#boot-error").isVisible()) throw new Error("Base app did not boot");
       await page.bringToFront();
-      await rejectBaseWitness(page, plan.anchors);
+      try {
+        await rejectBaseWitness(page, plan.anchors);
+      } catch (error) {
+        if (isUnprovenWebCapture(error)) record?.({ base: "accepted", nonSpecific: true });
+        throw error;
+      }
       const receipt = {
         base: "rejected",
         unbranded: "rejected",
@@ -375,6 +405,7 @@ export async function runWebBaseControl(
     }
   } catch (error) {
     if (isUnprovenWebCapture(error)) throw error;
+    record?.({ base: "inconclusive" });
     throw new UnprovenWebCapture({
       message: `Base control inconclusive: ${String(error).split("\n")[0]}`,
       cause: error,
@@ -396,7 +427,7 @@ export function isWitnessScroll(step: WebAction, anchors: ReadonlyArray<WebAncho
   );
 }
 
-export async function runWebRulesOffControl(
+export async function runWebReplayControl(
   host: Host,
   signedIn: SignedIn,
   scenario: SimScenario,
@@ -405,17 +436,52 @@ export async function runWebRulesOffControl(
 ) {
   const plan = preflightWeb(scenario, pose.width);
   const { proof, route, epoch, fastForward, steps, anchors } = plan;
+  const contrast = scenario.webStateProof?.contrast;
+  let kind = webProofKind(scenario, steps);
+  let control: "contrast" | "beforeSteps" | "rulesOff" = contrast
+    ? "contrast"
+    : kind === "interaction-only"
+      ? "beforeSteps"
+      : "rulesOff";
   const resamples: Array<WebControlResample> = [];
   const recordResample = (reason: WebControlResample) => {
     resamples.push(reason);
-    record?.({ rulesOffResamples: [...resamples] });
+    record?.({ [`${control}Resamples`]: [...resamples] });
   };
   if (epoch !== undefined) await host.setScreenAt?.(epoch);
   await reset(host);
   try {
-    const setup = proof?.setupAfter ? undefined : await scenario.setup?.(host.sim);
+    const monitored = observeSetup(host.sim);
+    const setup = contrast
+      ? await contrast.setup?.(monitored.sim)
+      : proof?.setupAfter
+        ? undefined
+        : await scenario.setup?.(monitored.sim);
+    if (contrast && monitored.shaped())
+      throw new Error("Contrast setup must use live fixture data, not simulator shaping");
+    kind = webProofKind(scenario, steps, monitored.shaped());
+    record?.({ kind, unbranded: "rejected" });
+    if (kind === "ordinary-state" && !contrast)
+      throw new UnprovenWebCapture({ message: "Declare an ordinary-state proof for this route" });
+    if (kind === "interaction-only") {
+      control = "beforeSteps";
+      record?.({
+        rulesOff: "not-applicable",
+        rulesOffReason: "No scenario shaping was used; compare the page before the steps instead",
+      });
+    } else if (!contrast) control = "rulesOff";
     await reset(host);
-    const url = await webUrl(host, scenario.as, setup?.webRoute ?? route, setup?.routeValues ?? {});
+    const url = await webUrl(
+      host,
+      scenario.as,
+      setup?.webRoute ?? contrast?.route ?? route,
+      setup?.routeValues ?? {},
+    );
+    if (contrast && !contrast.setup && !scenario.setup) {
+      const primary = await webUrl(host, scenario.as, route, {});
+      if (primary.href === url.href)
+        throw new Error("Contrast route must differ from the primary route");
+    }
     const context = await webContext(host, signedIn, scenario, pose, plan)(url);
     try {
       if (steps.some((step) => "target" in step && step.target === "Copy text"))
@@ -432,6 +498,33 @@ export async function runWebRulesOffControl(
       await page.locator("#root > :not(#boot-shell)").first().waitFor({ state: "attached" });
       if (await page.locator("#boot-error").isVisible())
         throw new Error("Rules-off app did not boot");
+      if (contrast || kind === "interaction-only") {
+        const stillAtControl = () => {
+          const actual = new URL(page.url());
+          if (
+            actual.origin !== url.origin ||
+            actual.pathname !== url.pathname ||
+            actual.search !== url.search
+          )
+            throw new Error("Control route left the expected app screen");
+        };
+        stillAtControl();
+        if (contrast) await checkAnchor(page, contrast.ready, false);
+        page.setDefaultTimeout(5_000);
+        await page.bringToFront();
+        const present = await rulesOffWitnessPresent(page, anchors, recordResample);
+        stillAtControl();
+        const receipt: WebWitnessReceipt = {
+          kind,
+          unbranded: "rejected",
+          [control]: present ? "accepted" : "rejected",
+          ...(present ? { nonSpecific: true } : {}),
+        };
+        record?.(receipt);
+        if (present && !contrast)
+          throw new UnprovenWebCapture({ message: "Witness already passed before the steps" });
+        return receipt;
+      }
       if (proof?.setupAfter) {
         await scenario.setup?.(host.sim);
         await reset(host);
@@ -470,12 +563,15 @@ export async function runWebRulesOffControl(
       await page.bringToFront();
       if (!(await rulesOffWitnessPresent(page, anchors, recordResample))) {
         const receipt = {
+          kind,
+          unbranded: "rejected",
           rulesOff: "rejected",
           ...(resamples.length ? { rulesOffResamples: resamples } : {}),
         } as const;
         record?.(receipt);
         return receipt;
       }
+      record?.({ rulesOff: "accepted", nonSpecific: true });
       const text = (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 1200);
       throw new UnprovenWebCapture({
         message: `Witness not state-specific with scenario rules off; page shows: ${text}`,
@@ -485,8 +581,15 @@ export async function runWebRulesOffControl(
     }
   } catch (cause) {
     if (isUnprovenWebCapture(cause)) throw cause;
+    record?.({ kind, [control]: "inconclusive" });
+    const label =
+      control === "beforeSteps"
+        ? "Before-steps"
+        : control === "contrast"
+          ? "Contrast"
+          : "Rules-off";
     throw new UnprovenWebCapture({
-      message: `Rules-off control inconclusive: ${String(cause).split("\n")[0]}`,
+      message: `${label} control inconclusive: ${String(cause).split("\n")[0]}`,
       cause,
     });
   } finally {
@@ -503,25 +606,61 @@ export async function runWeb(
   dir: string,
   audit?: (shot: Buffer, onTranscript?: (text: string) => void) => Promise<void>,
   differential = false,
-  rulesOffInSession = false,
+  externalControls?: WebWitnessReceipt,
   record?: (receipt: Partial<WebWitnessReceipt>) => void,
 ) {
   const plan = preflightWeb(scenario, pose.width);
   const { route, proof, anchors, epoch, poseSteps, steps, fastForward, offlineFocus } = plan;
   if (epoch !== undefined && !host.setScreenAt)
     throw new Error("A scenario instant requires an owned, time-enabled simulator host");
-  const witnessControls = differential
-    ? await runWebBaseControl(host, signedIn, scenario, pose, record)
-    : undefined;
-  const rulesOff =
-    differential && rulesOffInSession
-      ? await runWebRulesOffControl(host, signedIn, scenario, pose, record)
-      : undefined;
-  if (!differential) {
+  let witnessControls: WebWitnessReceipt | undefined;
+  const noteControls = (receipt: WebWitnessReceipt) => {
+    witnessControls = { ...witnessControls, ...receipt };
+    record?.(receipt);
+  };
+  if (differential) {
+    if (!isBrandedWeb(host.brand))
+      throw new UnprovenWebCapture({
+        message: "Unbranded build marker: no branded Avalon Flow web receipt",
+      });
+    if (externalControls) noteControls(externalControls);
+    else if (needsWebReplay(scenario)) {
+      await runWebReplayControl(host, signedIn, scenario, pose, noteControls);
+    } else {
+      const kind = webProofKind(scenario, steps);
+      noteControls({
+        kind,
+        unbranded: "rejected",
+        ...(kind === "differential" ? { rulesOff: "same-as-base" } : {}),
+      });
+      if (kind === "ordinary-state") {
+        if (!scenario.webStateProof)
+          throw new UnprovenWebCapture({
+            message: "Declare an ordinary-state proof for this route",
+          });
+        noteControls({ contrast: "not-applicable", contrastReason: "No contrast was declared" });
+      }
+    }
+    if (witnessControls?.kind === "differential")
+      await runWebBaseControl(host, signedIn, scenario, pose, noteControls);
+  }
+  if (witnessControls?.kind !== "differential") {
     if (epoch !== undefined) await host.setScreenAt!(epoch);
     await reset(host);
   }
-  const preparation = proof?.setupAfter ? undefined : await scenario.setup?.(host.sim);
+  const monitored = observeSetup(host.sim);
+  const preparation = proof?.setupAfter ? undefined : await scenario.setup?.(monitored.sim);
+  if (
+    monitored.shaped() &&
+    (witnessControls?.kind === "interaction-only" ||
+      (witnessControls?.kind === "ordinary-state" && scenario.webStateProof?.contrast))
+  )
+    throw new UnprovenWebCapture({
+      message: "Scenario setup used shaping outside the differential controls",
+    });
+  const status = webReceiptStatus(witnessControls);
+  if (differential && !status)
+    throw new UnprovenWebCapture({ message: "Missing required web control verdict" });
   const url = await webUrl(
     host,
     scenario.as,
@@ -714,9 +853,7 @@ export async function runWeb(
           targets: kit.targets.targets.length,
           designFindings: designChecks.findings.length,
         },
-        ...(witnessControls
-          ? { witnessControls: { ...witnessControls, ...rulesOff }, status: "accepted" as const }
-          : {}),
+        ...(witnessControls && status ? { witnessControls, status } : {}),
         witness: anchors.filter((anchor) => !anchor.hidden).map((anchor) => anchor.target),
         witnessKind:
           proof?.witness || (pose.width === 390 && proof?.narrowWitness)

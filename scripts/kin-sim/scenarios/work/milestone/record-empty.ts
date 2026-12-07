@@ -2,6 +2,7 @@ import { fixture, phoneWork } from "../read-states.ts";
 
 export default fixture({
   id: "work.milestone.record-empty",
+  webStateProof: { kind: "ordinary-state" },
   title: "A milestone that has no linked tasks",
   as: "owner",
   covers: [

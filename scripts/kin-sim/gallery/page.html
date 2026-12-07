@@ -415,7 +415,7 @@
           return `<button class="cell${item.index === ui.focus ? " focus" : ""}" data-i="${item.index}" style="left:${item.x}px;top:${item.y}px;width:${layout.cellW}px;height:${layout.cellH}px" title="${esc(c.key)}">
 <div class="thumb">${img}</div>
 <div class="cap1"><span class="state">${esc(route.params.get("order") === "worst" ? c.screen + ": " + c.state : c.state)}</span>${sevBadges(c.counts)}</div>
-<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</span><span class="meta" title="${esc(brandDetails(c))}">${esc(brandLabel(c))}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}${c.note ? `<span class="meta" title="${esc(c.note)}">PDF not drawn</span>` : ""}</div></button>`;
+<div class="cap2"><span class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</span><span class="meta" title="${esc(brandDetails(c))}">${esc(brandLabel(c))}</span>${marks[c.key] ? '<span class="flag">Marked</span>' : ""}${changed}${c.shown ? '<span class="meta">Shown, not proven</span>' : ""}${c.note ? `<span class="meta" title="${esc(c.note)}">PDF not drawn</span>` : ""}</div></button>`;
         };
 
         let drawn = "";
@@ -779,6 +779,7 @@ rect{fill:none;stroke-width:1;vector-effect:non-scaling-stroke}
             : `<p class="meta">This scenario names no catalogue entry.</p>`;
           $("#side").innerHTML = `<h2>${esc(c.screen)}</h2>
 <div class="state-line">${esc(c.state)}</div>
+${c.shown ? `<p class="meta">Shown, not proven. ${c.shown === "non-specific" ? "The witness also passed on the contrast." : "No contrast was declared."}</p>` : ""}
 <div class="meta">${esc(c.surface)} ${esc(c.theme)} ${esc(c.size)} ${esc(c.role)}</div>
 <div class="meta">${esc(brandLabel(c))} · ${esc(brandDetails(c))}</div>
 <div class="meta">${c.brandLeakCount === undefined ? "Brand leak check not recorded" : `${c.brandLeakCount} upstream brand signals (see kit.json)`}</div>
@@ -1071,15 +1072,15 @@ ${page.rows
           const failPage = paged(failed, "failurePage");
           const entryPage = paged(shown, "entryPage");
           $("#page").innerHTML = `<h2>Coverage</h2>
-<p class="lead num">${rows.length.toLocaleString()} catalogue entries. Proven counts refer only to ${esc(DATA.coverage.run ?? "this run")} and require four measured branded poses with a differential witness. Authored and executable describe the current recipes, not pictures. ${failed.length ? `${failed.length} requested poses were not accepted.` : ""}${
+<p class="lead num">${rows.length.toLocaleString()} catalogue entries. Proven counts refer only to ${esc(DATA.coverage.run ?? "this run")} and require four measured branded poses with the required controls. Shown means there is a measured ordinary-state picture, not proof. Authored and executable describe the current recipes, not pictures. ${failed.length ? `${failed.length} requested poses were not accepted.` : ""}${
             DATA.coverage.unknownCovers.length
               ? ` ${DATA.coverage.unknownCovers.length} catalogue ids named by scenarios do not exist: ${esc(DATA.coverage.unknownCovers.join(", "))}.`
               : ""
           }</p>
 ${rows.length === 0 ? `<p class="lead">No catalogue was found. For a historical or custom inventory, pass <span class="mono">--catalogue &lt;dir&gt;</span> with its catalogue directory.</p>` : ""}
 <h2>By surface and role</h2>
-<div class="score-table"><table class="data num coverage-tiers"><thead><tr><th class="tier-wide">Product</th><th class="tier-wide">Surface</th><th class="tier-wide">Role</th><th class="tier-compact">Surface and role</th><th class="n">Catalogued</th><th class="n">Authored</th><th class="n">Executable</th><th class="n">Proven</th></tr></thead><tbody>
-${totals.map((r) => `<tr><td class="tier-wide">${esc(r.product)}</td><td class="tier-wide">${esc(r.surface)}</td><td class="tier-wide">${esc(r.role)}</td><td class="tier-compact">${esc(r.surface)} · ${esc(r.role)}<small>${esc(r.product)}</small></td><td class="n">${r.catalogued}</td><td class="n">${r.authored}</td><td class="n">${r.executable}</td><td class="n">${r.proven}</td></tr>`).join("")}
+<div class="score-table"><table class="data num coverage-tiers"><thead><tr><th class="tier-wide">Product</th><th class="tier-wide">Surface</th><th class="tier-wide">Role</th><th class="tier-compact">Surface and role</th><th class="n" aria-label="Catalogued"><span class="tier-full-label">Catalogued</span><span class="tier-short-label" title="Catalogued">All</span></th><th class="n" aria-label="Authored"><span class="tier-full-label">Authored</span><span class="tier-short-label" title="Authored">Auth.</span></th><th class="n" aria-label="Executable"><span class="tier-full-label">Executable</span><span class="tier-short-label" title="Executable">Exec.</span></th><th class="n">Shown</th><th class="n">Proven</th></tr></thead><tbody>
+${totals.map((r) => `<tr><td class="tier-wide">${esc(r.product)}</td><td class="tier-wide">${esc(r.surface)}</td><td class="tier-wide">${esc(r.role)}</td><td class="tier-compact">${esc(r.surface)} · ${esc(r.role)}<small>${esc(r.product)}</small></td><td class="n">${r.catalogued}</td><td class="n">${r.authored}</td><td class="n">${r.executable}</td><td class="n">${r.shown}</td><td class="n">${r.proven}</td></tr>`).join("")}
 </tbody></table></div>
 <h2>Pictures by screen</h2>
 <p class="lead">${(rows.length - missing).toLocaleString()} entries have at least one picture. One picture is not proof.</p>

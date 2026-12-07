@@ -112,7 +112,17 @@ export interface ScenarioPreparation {
   readonly routeValues?: Readonly<Record<string, string>>;
 }
 
+export type OrdinaryStateProof = {
+  readonly kind: "ordinary-state";
+  readonly contrast?: {
+    readonly route?: string;
+    readonly setup?: SimScenario["setup"];
+    readonly ready: WebAnchor;
+  } & ({ readonly route: string } | { readonly setup: NonNullable<SimScenario["setup"]> });
+};
+
 export interface SimScenario {
+  readonly webStateProof?: OrdinaryStateProof;
   readonly at?: string;
   readonly timeZone?: string;
   readonly locale?: string;
@@ -350,12 +360,21 @@ export interface CaptureIdentity extends Variant {
 export type WebBaseScreen = "scenario-route" | "chats-inbox";
 export type WebControlResample = "locator-wait-expired" | "scroll-wait-expired" | "detached-scroll";
 
+export type WebControlVerdict = "rejected" | "accepted" | "inconclusive";
 export type WebWitnessReceipt = {
-  readonly base: "rejected";
-  readonly unbranded: "rejected";
+  readonly kind?: "differential" | "interaction-only" | "ordinary-state";
+  readonly unbranded?: "rejected";
+  readonly base?: WebControlVerdict;
   readonly baseScreen?: WebBaseScreen;
-  readonly rulesOff?: "rejected" | "same-as-base";
+  readonly rulesOff?: WebControlVerdict | "same-as-base" | "not-applicable";
+  readonly rulesOffReason?: string;
   readonly rulesOffResamples?: ReadonlyArray<WebControlResample>;
+  readonly beforeSteps?: WebControlVerdict;
+  readonly beforeStepsResamples?: ReadonlyArray<WebControlResample>;
+  readonly contrast?: WebControlVerdict | "not-applicable";
+  readonly contrastReason?: string;
+  readonly contrastResamples?: ReadonlyArray<WebControlResample>;
+  readonly nonSpecific?: true;
 };
 
 export interface CaptureEntry extends CaptureIdentity {
@@ -373,7 +392,7 @@ export interface CaptureEntry extends CaptureIdentity {
   readonly expectedRules?: ReadonlyArray<string>;
   readonly publicWeb?: true;
   readonly witnessControls?: WebWitnessReceipt;
-  readonly status?: "accepted";
+  readonly status?: "accepted" | "shown";
   readonly ruleHits?: Readonly<Record<string, number>>;
   readonly commit?: string;
   readonly timing?: { readonly renderer: string; readonly milliseconds: number };

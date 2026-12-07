@@ -1,6 +1,7 @@
 import { settings } from "./fixtures.ts";
 
 export default settings({
+  webStateProof: { kind: "ordinary-state" },
   name: "connections-other-empty",
   title: "Connections: no other services",
   page: "connections",

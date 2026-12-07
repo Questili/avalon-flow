@@ -44,11 +44,12 @@ import {
   isBrandedWeb,
   preflightWeb,
   runWeb,
-  runWebRulesOffControl,
+  runWebReplayControl,
   signInWeb,
   isUnprovenWebCapture,
   webSizes,
 } from "./web.ts";
+import { hasDeclaredShaping, needsWebReplay, webActions, webReceiptStatus } from "./web-proof.ts";
 import { hostAudit, requireFreeDisk } from "./host-audit.ts";
 import { recipeRoleKey, webPriority, webTiers } from "./web-priority.ts";
 
@@ -57,26 +58,13 @@ const isPhoneRecipeRefusal = Schema.is(PhoneRecipeRefusal);
 const authoredSetup = (scenario: SimScenario) =>
   scenario.setup !== undefined || scenario.rules !== undefined;
 
-const webActions = ({ steps, webProof }: SimScenario) => [
-  ...(steps ?? []),
-  ...(webProof?.steps ?? []),
-  ...(webProof?.narrowSteps ?? []),
-  ...(webProof?.before ?? []),
-  ...(webProof?.after ?? []),
-];
 const usesPeerRoute = (scenario: SimScenario) =>
-  scenario.open.web?.startsWith("chat:person/") ||
-  (scenario.open.web?.startsWith("chat:") && scenario.as !== "owner");
+  [scenario.open.web, scenario.webStateProof?.contrast?.route].some(
+    (route) =>
+      route?.startsWith("chat:person/") || (route?.startsWith("chat:") && scenario.as !== "owner"),
+  );
 const hasControlHooks = ({ webProof }: SimScenario) =>
   webProof?.setupAfter || webProof?.afterPaint || webProof?.afterSteps;
-const rulesOffReplay = (scenario: SimScenario) =>
-  scenario.setup !== undefined ||
-  scenario.webProof?.preparePage !== undefined ||
-  webActions(scenario).some(
-    (step) =>
-      step.do !== "check" && !("target" in step && /^(?:sim[:=]|rule:)/.test(step.target ?? "")),
-  );
-
 function fullOnlyReason(scenario: SimScenario) {
   const route = scenario.open.web?.split(/[?#]/, 1)[0];
   if (scenario.covers.some((id) => id.endsWith(".variant-task-unknownenvironment")))
@@ -271,9 +259,8 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         item.surface !== "web" ||
         options.surface === "phone" ||
         (options.unbranded && item.commit === commit && sameBrand(item.brand, expectedWebBrand)) ||
-        (item.status === "accepted" &&
-          item.witnessControls?.base === "rejected" &&
-          item.witnessControls?.unbranded === "rejected" &&
+        (item.status !== undefined &&
+          item.status === webReceiptStatus(item.witnessControls) &&
           item.commit === commit &&
           item.brandLeakCount !== undefined &&
           sameBrand(item.brand, expectedWebBrand) &&
@@ -378,6 +365,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       selected.some(
         ({ scenario }) =>
           scenario.setup !== undefined ||
+          scenario.webStateProof?.contrast?.setup !== undefined ||
           scenario.rules !== undefined ||
           scenario.tape !== undefined ||
           scenario.clock !== undefined ||
@@ -454,6 +442,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       scenario.at !== undefined ||
       scenario.timeZone !== undefined ||
       scenario.setup !== undefined ||
+      scenario.webStateProof?.contrast?.setup !== undefined ||
       scenario.webProof?.isolated ||
       scenario.webProof?.preparePage !== undefined ||
       usesPeerRoute(scenario) ||
@@ -543,8 +532,15 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
             (path: string) =>
             (receipt: NonNullable<CaptureManifest["failed"][number]["witnessControls"]>) =>
               controls.set(path, { ...controls.get(path), ...receipt });
-          const replay = surface === "web" && !options.unbranded && rulesOffReplay(scenario);
-          if (replay && !lane && !reused) {
+          const replay = surface === "web" && !options.unbranded && needsWebReplay(scenario);
+          // A setup-free before-steps control only opens the route in a clean context.
+          const needsSeparateHost =
+            scenario.setup !== undefined ||
+            scenario.webStateProof?.contrast !== undefined ||
+            scenario.webProof?.isolated === true ||
+            usesPeerRoute(scenario) ||
+            hasDeclaredShaping(scenario);
+          if (replay && needsSeparateHost && !lane && !reused) {
             for (const pose of ready) {
               const size = webSizes.find(({ width }) => width === pose.size)!;
               const item = identity(pose);
@@ -554,7 +550,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   `${name}-rules-off`,
                   async (host) => {
                     const signedIn = await signIn(host, scenario);
-                    await runWebRulesOffControl(
+                    await runWebReplayControl(
                       host,
                       signedIn,
                       scenario,
@@ -624,7 +620,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   let motion = scenario.motion === true;
                   if (signedIn) {
                     const size = webSizes.find(({ width }) => width === pose.size)!;
-                    const webProof = await runWeb(
+                    proof = await runWeb(
                       host,
                       signedIn,
                       scenario,
@@ -633,22 +629,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                       dir,
                       audit,
                       !options.unbranded,
-                      replay && (lane !== undefined || reused !== undefined),
+                      controls.get(path),
                       recordControls(path),
                     );
-                    const observed = controls.get(path);
-                    if (webProof.witnessControls && replay && observed?.rulesOff !== "rejected")
-                      throw new Error("Missing rules-off witness verdict");
-                    proof = webProof.witnessControls
-                      ? {
-                          ...webProof,
-                          witnessControls: {
-                            ...webProof.witnessControls,
-                            ...observed,
-                            rulesOff: replay ? "rejected" : "same-as-base",
-                          },
-                        }
-                      : webProof;
                   } else {
                     if (!device || typeof pose.size === "number" || !scenario.open.phone)
                       throw new Error("Phone capture is not configured");
@@ -822,8 +805,9 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
       const result = manifest();
       await writeManifest(out, result);
       const unproven = result.failed.filter(({ status }) => status === "unproven").length;
+      const shown = result.captures.filter(({ status }) => status === "shown").length;
       options.log?.(
-        `${entries.size} captured, ${unproven} unproven, ${failed.size - unproven} failed or unavailable · ${out}/manifest.json`,
+        `${entries.size} captured (${shown} shown), ${unproven} unproven, ${failed.size - unproven} failed or unavailable · ${out}/manifest.json`,
       );
       const { seconds, posesPerHour } = stats();
       options.log?.(

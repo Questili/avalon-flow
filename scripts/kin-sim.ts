@@ -27,7 +27,7 @@ const HELP = `kin-sim [--instance name] <command>
   capture --surface desktop --execute-on-isolated-desktop --scratch dir --brand-copy dir --out dir
   multi --out <new directory> [--only ids] [--width 390|1440]
   motion-review --only ids --out dir [--width 390|1440]
-  coverage [run dir]             catalogued, authored, executable, and proven by surface and role
+  coverage [run dir]             catalogued, authored, executable, proven, and shown by surface and role
   brand-sweep <new out dir> [id,id]  audit the instance at both web widths
   gallery <run dir> [--against <run dir>] [--sheets]
   preflight-web                  check authored web steps and witnesses at both widths
@@ -177,7 +177,7 @@ export async function main(argv: ReadonlyArray<string>) {
       action === undefined ? undefined : { dir: action, manifest: await readManifest(action) },
     );
     console.log(`Run: ${result.run ?? "none (no pose proof counted)"}`);
-    console.log("Product\tSurface\tRole\tCatalogued\tAuthored\tExecutable\tPROVEN");
+    console.log("Product\tSurface\tRole\tCatalogued\tAuthored\tExecutable\tSHOWN\tPROVEN");
     for (const row of result.totals)
       console.log(
         [
@@ -187,6 +187,7 @@ export async function main(argv: ReadonlyArray<string>) {
           row.catalogued,
           row.authored,
           row.executable,
+          row.shown,
           row.proven,
         ].join("\t"),
       );
