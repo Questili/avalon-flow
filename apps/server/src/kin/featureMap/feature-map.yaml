@@ -2106,6 +2106,7 @@ features:
       - apps/server/src/kin/numbers/KinNumbers.test.ts
 
 unlisted:
+  "rpc:kin.asks.dismissAll": Served; the bulk dismiss control is not wired in either client yet.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
   "phone:KinCompanyChats": Landing for a retired approval notification; opens Chats for that company.
   "web:numbers": Old address; Numbers left the app, and it opens Avalon Flow's home.

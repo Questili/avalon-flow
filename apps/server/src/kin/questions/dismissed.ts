@@ -16,7 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
-import { isCompanyAskPlan, isMailPlan, plansOf, sealedOptions } from "../widgets/cardPlans.ts";
+import { sealedOptions } from "../widgets/cardPlans.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { sha256Hex as hash } from "../shortHash.ts";
 import { type QuestionRow, openFor, readQuestion } from "./openQuestions.ts";
@@ -182,8 +182,15 @@ export const dismissAllQuestions = Effect.fn("KinQuestionDismissed.dismissAll")(
       let dismissed = 0;
       let skipped = 0;
       const textMessages = new Set<string>();
+      const legacyQuestions = new Set<string>();
       for (const row of yield* openFor(person.orgId, person.personId)) {
-        if (row.kind !== "text") continue;
+        if (row.kind === "card") {
+          if (row.draft === null) {
+            if (row.widgetId !== null) legacyQuestions.add(row.widgetId);
+            if (row.raiseWidgetId !== null) legacyQuestions.add(row.raiseWidgetId);
+          }
+          continue;
+        }
         const changed = yield* dismissQuestion({
           ...person,
           now,
@@ -227,35 +234,50 @@ export const dismissAllQuestions = Effect.fn("KinQuestionDismissed.dismissAll")(
             widgetId: item.widgetId,
           }),
         );
-        if (widget?.type !== "choice" || widget.closedAt !== null) continue;
+        if (
+          widget?.type !== "choice" ||
+          widget.closedAt !== null ||
+          !widget.awaiting.includes(person.personId)
+        )
+          continue;
         const card = Option.getOrUndefined(decodeCard(widget.state));
         if (card === undefined || card.answer !== null) continue;
+        let ordinary = legacyQuestions.has(item.widgetId);
         if (card.askId !== undefined) {
-          const rows = yield* sql`SELECT 1 FROM kin_asks WHERE org_id = ${person.orgId}
-            AND ask_id = ${card.askId} AND person_id = ${person.personId} AND ending IS NULL
-            AND expires_at > ${now}`;
-          if (rows.length === 0) continue;
+          const [ask] = yield* sql<{ ordinary: number }>`SELECT
+              json_extract(request_key, '$[0]') = 'agent' AND protected = 0 AS ordinary
+            FROM kin_asks WHERE org_id = ${person.orgId}
+              AND ask_id = ${card.askId} AND person_id = ${person.personId} AND ending IS NULL
+              AND expires_at > ${now}`;
+          if (ask === undefined) continue;
+          ordinary = ask.ordinary === 1;
         }
-        const plans = yield* plansOf(person.orgId, item.widgetId);
-        const [legacyMoney] = yield* sql`SELECT 1 FROM kin_receipt_proposals
-          WHERE org_id = ${person.orgId} AND widget_id = ${item.widgetId}`;
-        // An unreadable sealed action could still send something, so keep its card open.
+        // An untracked host card can block later work until someone chooses an option.
         if (
+          widget.awaiting.length !== 1 ||
+          !ordinary ||
           card.send !== undefined ||
-          legacyMoney !== undefined ||
-          plans.size !== (yield* sealedOptions(person.orgId, item.widgetId)).size ||
-          [...plans.values()].some((plan) => isCompanyAskPlan(plan) || isMailPlan(plan))
+          (yield* sealedOptions(person.orgId, item.widgetId)).size > 0
         ) {
           skipped += 1;
           continue;
         }
-        yield* chat.act([person], {
-          widgetId: item.widgetId,
-          revision: widget.revision,
-          actionId: KIN_CHOICE_DISMISS_ACTION,
-          clientActionId: `dismiss-all:${widget.revision}`,
-        });
-        dismissed += 1;
+        const settled = yield* chat
+          .act([person], {
+            widgetId: item.widgetId,
+            revision: widget.revision,
+            actionId: KIN_CHOICE_DISMISS_ACTION,
+            clientActionId: `dismiss-all:${item.widgetId}:${widget.revision}`,
+          })
+          .pipe(
+            Effect.as(true),
+            Effect.catchIf(
+              (error) => error._tag === "KinChatError" && error.reason === "widget_changed",
+              () => Effect.succeed(false),
+            ),
+          );
+        if (settled) dismissed += 1;
+        else skipped += 1;
       }
       return { dismissed, skipped };
     }),
