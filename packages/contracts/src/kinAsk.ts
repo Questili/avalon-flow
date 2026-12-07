@@ -90,6 +90,7 @@ export type KinAskStatus = typeof KinAskStatus.Type;
 
 export const KinAskBlocks = Schema.Struct({
   v: PositiveInt,
+  wordsOnly: Schema.optionalKey(Schema.Literal(true)),
   show: Schema.Array(KinAskBlock).check(Schema.isMaxLength(12)),
   ask: Schema.Array(KinAskBlock).check(
     Schema.isMaxLength(4),

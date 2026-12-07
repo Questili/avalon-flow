@@ -8,6 +8,7 @@ import {
   KIN_ASK_SUBMIT_ACTION,
   KIN_CHOICE_DISMISS_ACTION,
   KinChoiceCardState,
+  decodeKinAskBlocks,
   KinAgentId,
   type KinAskId,
   type KinChatId,
@@ -2401,5 +2402,36 @@ it.effect("a hold-the-merge relay waits for attention but does not open an agent
     });
     assert.isDefined(yield* flagTextQuestion(wake));
     assert.include((yield* section)?.body, "When should the review begin?");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an ask without choices can be answered in the person's own words", () =>
+  Effect.gen(function* () {
+    const { chat, direct, asks } = yield* seed();
+    const lead = yield* askTurn("Set the review date", direct.chatId, rhea);
+    const input = { question: "When should the review happen?" };
+    const opened = yield* inAskTurn(lead, "kin_ask", input, (turn, chatId) =>
+      askQuestion(turn, chatId, input),
+    );
+    assert.deepStrictEqual(opened.buttons, ["Reply"]);
+    const { widget } = yield* asks.read(opened.askId, [rhea]);
+    const card = decode(widget.state);
+    assert.deepStrictEqual(decodeKinAskBlocks(card.blocks)?.ask, [
+      { type: "words", id: "words", label: "Your answer", fallback: "Reply in your own words." },
+    ]);
+    const submit = (words?: string) =>
+      chat.act([rhea], {
+        ...tap(widget),
+        actionId: KIN_ASK_SUBMIT_ACTION,
+        value: { button: "option-1", ...(words === undefined ? {} : { words }) },
+      });
+    assert.propertyVal(yield* submit().pipe(Effect.flip), "reason", "invalid_state");
+    assert.isNull((yield* asks.read(opened.askId, [rhea])).widget.closedAt);
+    yield* submit("Thursday morning.");
+    assert.propertyVal(
+      decode((yield* asks.read(opened.askId, [rhea])).widget.state),
+      "answerWords",
+      "Thursday morning.",
+    );
   }).pipe(Effect.provide(layer)),
 );
