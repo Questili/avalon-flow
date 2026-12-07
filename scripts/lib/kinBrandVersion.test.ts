@@ -138,7 +138,11 @@ describe("Avalon Flow version branding", () => {
             iosBuild: config.ios.buildNumber, androidCode: config.android.versionCode }));
         })().catch((error) => { console.error(error); process.exitCode = 1; });
       `,
-            { APP_VARIANT: "production", T3CODE_MOBILE_VERSION: testflightVersion },
+            {
+              APP_VARIANT: "production",
+              KIN_EAS_PROJECT_ID: "00000000-0000-4000-8000-000000000001",
+              T3CODE_MOBILE_VERSION: testflightVersion,
+            },
           ),
         );
         assert.deepStrictEqual(phone, {

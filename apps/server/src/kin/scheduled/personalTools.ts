@@ -27,6 +27,8 @@ const readOrKeep = [
   "pulse_read",
   "doc_read",
   "docs_search",
+  "files_list",
+  "files_read",
   "doc_history",
   "deal_stages",
   "money_summary",
