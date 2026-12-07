@@ -206,7 +206,14 @@ export const startAgentWakeup = Effect.fn("test.startAgentWakeup")(function* (in
             chatId: input.message.chatId,
             messageId: input.message.messageId,
           };
-  if (input.queued !== true) yield* queue.enqueue(event);
+  if (input.queued !== true) {
+    if (input.message !== undefined)
+      yield* sql`DELETE FROM kin_events
+        WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId}
+          AND tag = 'chat.message' AND state = 'queued'
+          AND json_extract(json, '$.messageId') = ${input.message.messageId}`;
+    yield* queue.enqueue(event);
+  }
   // The owner's message is claimed after its short burst window; anyone else's waits the full one.
   yield* TestClock.adjust(input.message?.authorRole === "owner" ? 2_000 : 20_000);
   yield* Effect.scoped(

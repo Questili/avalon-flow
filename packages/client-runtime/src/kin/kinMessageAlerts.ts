@@ -68,6 +68,34 @@ export function kinDesktopNoticeShows(
   };
 }
 
+/**
+ * How a server-filtered notice (`kin.push.desktopNotices`) renders on desktop or browser:
+ * by the system when away, as an in-app toast when looking at another chat, and silent on screen.
+ */
+export function kinNoticeAction(
+  notice: Pick<KinDesktopNotice, "ring"> & {
+    readonly data: { readonly chatId?: string | undefined };
+  },
+  where: {
+    readonly looking: boolean;
+    readonly mode: ClientSettings["notificationMode"];
+    readonly onScreenChatId: string | null;
+  },
+):
+  | { readonly kind: "none" }
+  | { readonly kind: "inApp" }
+  | { readonly kind: "system"; readonly banner: boolean; readonly sound: boolean } {
+  if (where.mode === "off") return { kind: "none" };
+  if (where.looking) {
+    if (where.onScreenChatId !== null && notice.data.chatId === where.onScreenChatId) {
+      return { kind: "none" };
+    }
+    return { kind: "inApp" };
+  }
+  const system = kinDesktopNoticeShows(notice, { looking: false, mode: where.mode });
+  return system === null ? { kind: "none" } : { kind: "system", ...system };
+}
+
 export const kinDesktopNoticeDestination = ({ data }: KinDesktopNotice) =>
   kinNotificationDestination({ chatId: data.chatId, subject: data.subject });
 
@@ -96,9 +124,7 @@ export const KIN_MESSAGE_ALERTS = {
   open: "Open",
 };
 
-export type KinUnreadSeen = ReadonlyMap<string, number>;
-
-export const kinUnreadSeen = (rows: ReadonlyArray<KinChatListRow>): KinUnreadSeen =>
+const kinUnreadSeen = (rows: ReadonlyArray<KinChatListRow>): ReadonlyMap<string, number> =>
   new Map(rows.map((row) => [row.chat.chatId, row.view.unread]));
 
 export type KinShownAlert = { readonly environmentId: string; readonly chatId: string };
@@ -118,38 +144,3 @@ export const kinSettledAlertChats = <A extends KinShownAlert>(
     (alert) => alert.environmentId === environmentId && (unread.get(alert.chatId) ?? 0) === 0,
   );
 };
-
-/** Chats with more unread than `seen` held, muted ones left out; none on the first look. */
-export function kinNewArrivals(
-  seen: KinUnreadSeen | null,
-  rows: ReadonlyArray<KinChatListRow>,
-): ReadonlyArray<KinChatListRow> {
-  if (seen === null) return [];
-  return rows.filter(
-    (row) => !row.view.muted && row.view.unread > (seen.get(row.chat.chatId) ?? 0),
-  );
-}
-
-/** One alert's words: the chat, and its last line with who wrote it. */
-export const kinArrivalText = (row: KinChatListRow) => ({
-  title: row.view.title ?? "Avalon Flow",
-  body: row.author === null ? row.preview : `${row.author}: ${row.preview}`,
-});
-
-/**
- * How each arrival is told on this device: by the system while you are in another window, else
- * in the app, unless it is the chat already on screen.
- */
-export function kinArrivalNotices(
-  arrivals: ReadonlyArray<KinChatListRow>,
-  where: { readonly looking: boolean; readonly onScreenChatId: string | null },
-): {
-  readonly system: ReadonlyArray<KinChatListRow>;
-  readonly inApp: ReadonlyArray<KinChatListRow>;
-} {
-  if (!where.looking) return { system: arrivals, inApp: [] };
-  return {
-    system: [],
-    inApp: arrivals.filter((row) => row.chat.chatId !== where.onScreenChatId),
-  };
-}

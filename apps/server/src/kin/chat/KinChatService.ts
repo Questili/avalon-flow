@@ -72,6 +72,8 @@ import {
   type KinPresenceState,
   type KinChatHistoryInput,
   type KinChatHistoryResult,
+  type KinChatReadMark,
+  type KinChatTypingInput,
   type KinChatMember,
   type KinChatsCreateDirectInput,
   type KinAttachment,
@@ -111,6 +113,7 @@ import type * as Scope from "effect/Scope";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
@@ -150,6 +153,7 @@ import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
 import { makeInboxResume } from "./inboxResume.ts";
 import * as Hub from "./KinChatHub.ts";
+import { makeTypingTracker, READS_BATCH_MS } from "./typing.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import { KinStop } from "../lead/KinStop.ts";
@@ -168,6 +172,7 @@ import type { WriteAudience } from "./KinChatRepository.ts";
 import { KinAttachmentStore } from "./KinAttachmentStore.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
+import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
 import { roomReadable } from "./memberAccess.ts";
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
@@ -181,6 +186,7 @@ import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
 import { keySentSql } from "./keySent.ts";
 import { canManageGroup, memberReads } from "./sharing.ts";
+import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
 
@@ -429,6 +435,10 @@ export type KinChatServiceShape = {
     identity: Caller,
     input: KinMessagesMarkReadInput,
   ) => Effect.Effect<void, ServiceError>;
+  readonly typing: (
+    identity: Caller,
+    input: KinChatTypingInput,
+  ) => Effect.Effect<void, ServiceError>;
   readonly upsertWidget: (
     identity: Identity,
     input: WidgetUpsertInput,
@@ -575,6 +585,8 @@ export type KinChatServiceShape = {
       readonly personId: KinPersonId;
       readonly state: KinChoiceCardState;
       readonly clientMessageId: string;
+      /** Group-hosted work approval: visible to every member in the group. */
+      readonly forChat?: true;
       /** Kin's own unprompted card: it waits in Needs you but never rings. */
       readonly silent?: true;
     },
@@ -800,7 +812,7 @@ const checkpointEvery = 100;
 const PREVIEW_LOOKBACK = 20;
 const BOOKKEEPING_TEXT = /^(?:(?:Remembered|Forgot|Updated|Replaced|Memory): |Deferred to )/;
 const deferralCardOption = Schema.decodeUnknownOption(KinDeferralCard);
-/** The wake-up's flood bound for tool posts in one chat. Finished replies bypass it. */
+/** The wake-up's flood bound for tool posts in a direct chat. Groups and finished replies bypass it. */
 const KIN_WAKEUP_MESSAGE_LIMIT = 8;
 /** Pictures one reply carries; a message's images are drawn as one gallery. */
 const KIN_REPLY_PICTURES_MAX = 4;
@@ -918,6 +930,7 @@ const make = Effect.gen(function* () {
   const hub = yield* Hub.KinChatHub;
   const presence = yield* Effect.serviceOption(KinPresence);
   const settings = yield* Effect.serviceOption(ServerSettingsService);
+  const typingTracker = makeTypingTracker();
   const clearUpdates = Option.match(settings, {
     onNone: () => Effect.succeed(false),
     onSome: (service) =>
@@ -933,6 +946,7 @@ const make = Effect.gen(function* () {
   const identities = yield* Effect.serviceOption(KinIdentity);
   // A deferral card's [Start now] hands its work to the lead's queue in the tap's transaction.
   const queue = yield* Effect.serviceOption(KinEventQueue);
+  const dailyTurns = yield* LeadAccess.dailyTurns;
   /** For a stream event; left out of a chat that was never cleared. */
   const clearedAt = (clearedSeq: number) => (clearedSeq > 0 ? { clearedSeq } : {});
   const sql = yield* SqlClient.SqlClient;
@@ -1605,8 +1619,44 @@ const make = Effect.gen(function* () {
       editedAt: null,
     });
     if (message.messageId !== messageId) return message;
+    let queuedInSend = false;
     if (message.author._tag === "human") {
-      yield* floor.open(message, yield* requireRecord(repo.getChat(member)));
+      const chat = yield* requireRecord(repo.getChat(member));
+      yield* floor.open(message, chat);
+      if (
+        chat.kind !== "direct" &&
+        message.kind === "text" &&
+        message.origin === undefined &&
+        Option.isSome(queue)
+      ) {
+        const queuedAgents = yield* queueForMessage(message, {
+          dailyTurns,
+          catchingUp: false,
+        }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(Repository.KinChatRepository, repo),
+          Effect.provideService(Hub.KinChatHub, hub),
+          Effect.provideService(KinEventQueue, queue.value),
+          Effect.mapError((error) =>
+            SqlError.isSqlError(error)
+              ? toPersistenceSqlError("KinChatService.queueForMessage")(error)
+              : error,
+          ),
+        );
+        queuedInSend = true;
+        if (queuedAgents.length > 0 && Option.isSome(presence)) {
+          yield* sql.afterCommit(
+            Effect.forEach(
+              queuedAgents,
+              (agentId) =>
+                showQueuedLine(presence, identity.orgId, message.chatId, agentId).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                ),
+              { discard: true },
+            ),
+          );
+        }
+      }
     }
     if (input.publish === false) return message;
     if (
@@ -1616,7 +1666,12 @@ const make = Effect.gen(function* () {
       relayWakeup(input.clientId.id) === identity.wakeupId
     )
       yield* resolveRelayedRequest(message, input.clientId.id);
-    yield* hub.publish({ type: "message.posted", orgId: identity.orgId, message });
+    yield* hub.publish({
+      type: "message.posted",
+      orgId: identity.orgId,
+      message,
+      ...(queuedInSend ? { queued: true as const } : {}),
+    });
     if (message.author._tag === "agent" && message.intent === "question") {
       const chat = yield* requireRecord(repo.getChat(member));
       const members = yield* repo.listMembers(member);
@@ -2922,7 +2977,6 @@ const make = Effect.gen(function* () {
           message: "Avalon Flow couldn't find one of those files.",
         });
     }
-    if (request.mentions !== undefined && request.mentions.length > 100) return yield* invalidState;
     if (
       (identity._tag === "agent" && input.intent === undefined) ||
       (identity._tag === "person" && input.intent !== undefined)
@@ -2954,7 +3008,12 @@ const make = Effect.gen(function* () {
       return yield* notFound;
     const groupKey = input.reply === true ? Repository.replyGroupKey(input.clientMessageId) : null;
     const continuation = groupKey !== null && groupKey !== input.clientMessageId;
-    if (identity._tag === "agent" && Option.isNone(existing) && input.reply !== true) {
+    if (
+      identity._tag === "agent" &&
+      chat.kind === "direct" &&
+      Option.isNone(existing) &&
+      input.reply !== true
+    ) {
       const used = yield* repo.wakeupPosts({
         orgId: identity.orgId,
         chatId: request.chatId,
@@ -2977,6 +3036,14 @@ const make = Effect.gen(function* () {
       identity._tag === "agent" && Option.isNone(existing) && !toPerson
         ? yield* floor.authorize(identity, chat, intent ?? "answer", input.floorGrant, continuation)
         : { runId: null, owed: false };
+    const mentions =
+      Option.isSome(existing) && existing.value.body === request.body
+        ? existing.value.mentions
+        : identity._tag === "person" && chat.kind !== "direct"
+          ? yield* mentionsInChat(sql, identity.orgId, request.chatId, request.body).pipe(
+              Effect.mapError(toPersistenceSqlError("KinChatService.mentions")),
+            )
+          : [];
     const message = yield* post(identity, member, {
       ...request,
       // Never the request's own: those name uploads, these the files kept for the chat.
@@ -2984,7 +3051,7 @@ const make = Effect.gen(function* () {
       kind: "text",
       intent,
       floorRunId: authorization.runId,
-      mentions: request.mentions ?? [],
+      mentions,
       replyTo: request.replyTo ?? null,
       widgetId: null,
       clientId: { kind: "send", id: request.clientMessageId },
@@ -3052,21 +3119,23 @@ const make = Effect.gen(function* () {
       return widget.value;
     }
     const chat = yield* requireRecord(repo.getChat(member));
-    const used = yield* repo.wakeupPosts({
-      orgId: identity.orgId,
-      chatId: input.chatId,
-      agentId: identity.agentId,
-      threadId: identity.threadId,
-    });
-    if (
-      (yield* agentWorkLimits) &&
-      input.askPersonId === undefined &&
-      used.messages >= KIN_WAKEUP_MESSAGE_LIMIT
-    )
-      return yield* new KinChatError({
-        reason: "limit",
-        message: "This wake-up has posted all it may in this chat.",
+    if (chat.kind === "direct") {
+      const used = yield* repo.wakeupPosts({
+        orgId: identity.orgId,
+        chatId: input.chatId,
+        agentId: identity.agentId,
+        threadId: identity.threadId,
       });
+      if (
+        (yield* agentWorkLimits) &&
+        input.askPersonId === undefined &&
+        used.messages >= KIN_WAKEUP_MESSAGE_LIMIT
+      )
+        return yield* new KinChatError({
+          reason: "limit",
+          message: "This wake-up has posted all it may in this chat.",
+        });
+    }
     // Kin's own post is a notice the owner waits on: it never spends the running turn's grant.
     const authorization =
       identity.hostPosted === true
@@ -3281,17 +3350,19 @@ const make = Effect.gen(function* () {
     });
     if (Option.isSome(existing)) return existing.value.attachments?.[0]?.id ?? input.attachment.id;
     const chat = yield* requireRecord(repo.getChat(member));
-    const used = yield* repo.wakeupPosts({
-      orgId: identity.orgId,
-      chatId: input.chatId,
-      agentId: identity.agentId,
-      threadId: identity.threadId,
-    });
-    if ((yield* agentWorkLimits) && used.messages >= KIN_WAKEUP_MESSAGE_LIMIT)
-      return yield* new KinChatError({
-        reason: "limit",
-        message: "This wake-up has posted all it may in this chat.",
+    if (chat.kind === "direct") {
+      const used = yield* repo.wakeupPosts({
+        orgId: identity.orgId,
+        chatId: input.chatId,
+        agentId: identity.agentId,
+        threadId: identity.threadId,
       });
+      if ((yield* agentWorkLimits) && used.messages >= KIN_WAKEUP_MESSAGE_LIMIT)
+        return yield* new KinChatError({
+          reason: "limit",
+          message: "This wake-up has posted all it may in this chat.",
+        });
+    }
     const authorization =
       identity.hostPosted === true
         ? { runId: null, owed: true }
@@ -3727,6 +3798,22 @@ const make = Effect.gen(function* () {
               includeAccessStamp: true,
             }),
           );
+          const accepted = new Set<string>(input.acceptEvents ?? []);
+          const acceptsReads = accepted.has("reads");
+          const acceptsTyping = accepted.has("typing");
+          const initialReads: ReadonlyArray<KinChatReadMark> =
+            !acceptsReads || resumed.reset || identity._tag !== "person"
+              ? []
+              : yield* sql<{ memberId: KinMemberId; seq: number }>`
+                  SELECT r.member_id AS "memberId", r.last_read_seq AS seq
+                  FROM kin_read_state r
+                  JOIN kin_chat_members m ON m.org_id = r.org_id AND m.chat_id = r.chat_id
+                    AND m.member_id = r.member_id
+                  WHERE r.org_id = ${identity.orgId} AND r.chat_id = ${input.chatId}
+                    AND m.principal_kind = 'person' AND m.left_at IS NULL AND r.last_read_seq > 0
+                  ORDER BY r.member_id`.pipe(
+                  Effect.mapError(toPersistenceSqlError("KinChatService.subscribeReads")),
+                );
           const backlog: KinChatStreamEvent = resumed.reset
             ? {
                 _tag: "reset",
@@ -3761,6 +3848,7 @@ const make = Effect.gen(function* () {
                   onNone: () => 0,
                   onSome: (read) => read.lastReadSeq,
                 }),
+                ...(initialReads.length === 0 ? {} : { reads: initialReads }),
               };
           const messageChanges = new Map<string, number>();
           const revisions = new Map(
@@ -3822,148 +3910,202 @@ const make = Effect.gen(function* () {
                 ),
               )
             : live;
+          const streamScope = yield* Effect.scope;
+          const readBatches = acceptsReads
+            ? yield* Queue.unbounded<KinChatStreamEvent>()
+            : undefined;
+          if (readBatches !== undefined) {
+            yield* Effect.addFinalizer(() => Queue.shutdown(readBatches));
+          }
+          const pendingReads = new Map<KinMemberId, number>();
+          let flushingReads = false;
+          const queueOtherRead = Effect.fn("KinChatService.queueOtherRead")(function* (
+            memberId: KinMemberId,
+            seq: number,
+          ) {
+            if (readBatches === undefined) return;
+            const prev = pendingReads.get(memberId) ?? 0;
+            if (seq > prev) pendingReads.set(memberId, seq);
+            if (flushingReads) return;
+            flushingReads = true;
+            yield* Effect.sleep(READS_BATCH_MS).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  flushingReads = false;
+                  const marks = [...pendingReads.entries()].map(([id, s]) => ({
+                    memberId: id,
+                    seq: s,
+                  }));
+                  pendingReads.clear();
+                  return marks;
+                }),
+              ),
+              Effect.flatMap((marks) =>
+                marks.length === 0
+                  ? Effect.void
+                  : Queue.offer(readBatches, { _tag: "reads", marks }).pipe(Effect.asVoid),
+              ),
+              Effect.forkIn(streamScope),
+            );
+          });
+          const liveMapped = events.pipe(
+            // Notifications queued during a snapshot can be older than the setting it read.
+            Stream.mapEffect((event) =>
+              event.type === "settings.clearUpdates" && event.value !== lastClearUpdates
+                ? clearUpdates.pipe(Effect.map((value) => ({ ...event, value })))
+                : acceptsReads &&
+                    event.type === "read.updated" &&
+                    event.chatId === input.chatId &&
+                    event.memberId !== member.memberId
+                  ? queueOtherRead(event.memberId, event.seq).pipe(Effect.as(event))
+                  : Effect.succeed(event),
+            ),
+            Stream.map((event) => {
+              switch (event.type) {
+                case "settings.clearUpdates":
+                  if (event.value === lastClearUpdates) return Option.none();
+                  lastClearUpdates = event.value;
+                  return Option.some<KinChatStreamEvent>({
+                    _tag: "backlog",
+                    ...cursor,
+                    messages: [],
+                    widgets: [],
+                    clearUpdates: lastClearUpdates,
+                  });
+                case "message.posted":
+                case "message.changed": {
+                  const change = event.message.changeSeq ?? event.message.seq;
+                  if (
+                    event.message.chatId !== input.chatId ||
+                    change <= cursor.lastChangeSeq ||
+                    change <= (messageChanges.get(event.message.messageId) ?? 0)
+                  )
+                    return Option.none();
+                  messageChanges.set(event.message.messageId, change);
+                  return Option.some<KinChatStreamEvent>({
+                    _tag: "message",
+                    message: event.message,
+                  });
+                }
+                case "widget.updated": {
+                  if (
+                    event.widget.chatId !== input.chatId ||
+                    event.widget.revision <= (revisions.get(event.widget.widgetId) ?? 0)
+                  )
+                    return Option.none();
+                  revisions.set(event.widget.widgetId, event.widget.revision);
+                  return Option.some<KinChatStreamEvent>({
+                    _tag: "widget",
+                    widget: event.widget,
+                  });
+                }
+                case "chat.cleared": {
+                  // One already behind this stream's start was answered by its first event.
+                  if (event.chatId !== input.chatId || event.lastChangeSeq <= cursor.lastChangeSeq)
+                    return Option.none();
+                  cursor = { lastSeq: event.lastSeq, lastChangeSeq: event.lastChangeSeq };
+                  delivered = 0;
+                  messageChanges.clear();
+                  revisions.clear();
+                  return Option.some<KinChatStreamEvent>({
+                    _tag: "reset",
+                    ...cursor,
+                    cleared: true,
+                    ...clearedAt(event.lastSeq),
+                  });
+                }
+                case "member.removed":
+                case "member.updated":
+                  return event.member.chatId === input.chatId
+                    ? Option.some<KinChatStreamEvent>({ _tag: "member", member: event.member })
+                    : Option.none();
+                case "presence.updated":
+                  return event.chatId === input.chatId
+                    ? Option.some<KinChatStreamEvent>({
+                        _tag: "presence",
+                        agentId: event.agentId,
+                        presence: event.presence,
+                      })
+                    : Option.none();
+                case "typing.updated":
+                  return acceptsTyping && event.chatId === input.chatId
+                    ? Option.some<KinChatStreamEvent>({
+                        _tag: "typing",
+                        memberId: event.memberId,
+                        typing: event.typing,
+                      })
+                    : Option.none();
+                case "draft.updated":
+                  return event.chatId === input.chatId
+                    ? Option.some<KinChatStreamEvent>({ _tag: "draft", ...event.draft })
+                    : Option.none();
+                case "reaction.updated":
+                  return event.chatId === input.chatId
+                    ? Option.some<KinChatStreamEvent>({
+                        _tag: "reaction",
+                        reaction: event.reaction,
+                      })
+                    : Option.none();
+                case "read.updated":
+                  // Viewer's own read mark arrives immediately; other people's marks were queued above.
+                  return event.chatId === input.chatId && event.memberId === member.memberId
+                    ? Option.some<KinChatStreamEvent>({
+                        _tag: "read",
+                        memberId: event.memberId,
+                        seq: event.seq,
+                      })
+                    : Option.none();
+                default:
+                  return Option.none();
+              }
+            }),
+            Stream.filter(Option.isSome),
+            Stream.map((event) => event.value),
+            Stream.mapEffect((event) =>
+              event._tag === "message" || event._tag === "widget"
+                ? viewed({
+                    messages: event._tag === "message" ? [event.message] : [],
+                    widgets: event._tag === "widget" ? [event.widget] : [],
+                  }).pipe(
+                    Effect.map((page): KinChatStreamEvent =>
+                      event._tag === "message"
+                        ? { ...event, message: page.messages[0]! }
+                        : { ...event, widget: page.widgets[0]! },
+                    ),
+                  )
+                : Effect.succeed(event),
+            ),
+            // Widget writes bump their anchor's change_seq, so they count toward the refresh too.
+            // The dedupe state above is updated per event; the hub delivers one event per chunk.
+            Stream.mapEffect((event) =>
+              (event._tag === "message" || event._tag === "widget") &&
+              ++delivered >= checkpointEvery
+                ? checkpoint().pipe(
+                    Effect.map((next) => [event, next]),
+                    // A member who just left gets not_found; the member event that follows ends the stream.
+                    Effect.catchIf(
+                      (error) => isKinChatError(error) && error.reason === "not_found",
+                      () => Effect.succeed([event]),
+                    ),
+                  )
+                : Effect.succeed([event]),
+            ),
+            Stream.flattenIterable,
+            // Only the viewer's own leaving ends their stream; the others stay in the chat.
+            Stream.takeUntil(
+              (event) =>
+                event._tag === "member" &&
+                event.member.leftAt !== null &&
+                event.member.memberId === member.memberId,
+            ),
+          );
           return Stream.concat(
             Stream.succeed(backlog),
-            events.pipe(
-              // Notifications queued during a snapshot can be older than the setting it read.
-              Stream.mapEffect((event) =>
-                event.type === "settings.clearUpdates" && event.value !== lastClearUpdates
-                  ? clearUpdates.pipe(Effect.map((value) => ({ ...event, value })))
-                  : Effect.succeed(event),
-              ),
-              Stream.map((event) => {
-                switch (event.type) {
-                  case "settings.clearUpdates":
-                    if (event.value === lastClearUpdates) return Option.none();
-                    lastClearUpdates = event.value;
-                    return Option.some<KinChatStreamEvent>({
-                      _tag: "backlog",
-                      ...cursor,
-                      messages: [],
-                      widgets: [],
-                      clearUpdates: lastClearUpdates,
-                    });
-                  case "message.posted":
-                  case "message.changed": {
-                    const change = event.message.changeSeq ?? event.message.seq;
-                    if (
-                      event.message.chatId !== input.chatId ||
-                      change <= cursor.lastChangeSeq ||
-                      change <= (messageChanges.get(event.message.messageId) ?? 0)
-                    )
-                      return Option.none();
-                    messageChanges.set(event.message.messageId, change);
-                    return Option.some<KinChatStreamEvent>({
-                      _tag: "message",
-                      message: event.message,
-                    });
-                  }
-                  case "widget.updated": {
-                    if (
-                      event.widget.chatId !== input.chatId ||
-                      event.widget.revision <= (revisions.get(event.widget.widgetId) ?? 0)
-                    )
-                      return Option.none();
-                    revisions.set(event.widget.widgetId, event.widget.revision);
-                    return Option.some<KinChatStreamEvent>({
-                      _tag: "widget",
-                      widget: event.widget,
-                    });
-                  }
-                  case "chat.cleared": {
-                    // One already behind this stream's start was answered by its first event.
-                    if (
-                      event.chatId !== input.chatId ||
-                      event.lastChangeSeq <= cursor.lastChangeSeq
-                    )
-                      return Option.none();
-                    cursor = { lastSeq: event.lastSeq, lastChangeSeq: event.lastChangeSeq };
-                    delivered = 0;
-                    messageChanges.clear();
-                    revisions.clear();
-                    return Option.some<KinChatStreamEvent>({
-                      _tag: "reset",
-                      ...cursor,
-                      cleared: true,
-                      ...clearedAt(event.lastSeq),
-                    });
-                  }
-                  case "member.removed":
-                  case "member.updated":
-                    return event.member.chatId === input.chatId
-                      ? Option.some<KinChatStreamEvent>({ _tag: "member", member: event.member })
-                      : Option.none();
-                  case "presence.updated":
-                    return event.chatId === input.chatId
-                      ? Option.some<KinChatStreamEvent>({
-                          _tag: "presence",
-                          agentId: event.agentId,
-                          presence: event.presence,
-                        })
-                      : Option.none();
-                  case "draft.updated":
-                    return event.chatId === input.chatId
-                      ? Option.some<KinChatStreamEvent>({ _tag: "draft", ...event.draft })
-                      : Option.none();
-                  case "reaction.updated":
-                    return event.chatId === input.chatId
-                      ? Option.some<KinChatStreamEvent>({
-                          _tag: "reaction",
-                          reaction: event.reaction,
-                        })
-                      : Option.none();
-                  case "read.updated":
-                    return event.chatId === input.chatId
-                      ? Option.some<KinChatStreamEvent>({
-                          _tag: "read",
-                          memberId: event.memberId,
-                          seq: event.seq,
-                        })
-                      : Option.none();
-                  default:
-                    return Option.none();
-                }
-              }),
-              Stream.filter(Option.isSome),
-              Stream.map((event) => event.value),
-              Stream.mapEffect((event) =>
-                event._tag === "message" || event._tag === "widget"
-                  ? viewed({
-                      messages: event._tag === "message" ? [event.message] : [],
-                      widgets: event._tag === "widget" ? [event.widget] : [],
-                    }).pipe(
-                      Effect.map((page): KinChatStreamEvent =>
-                        event._tag === "message"
-                          ? { ...event, message: page.messages[0]! }
-                          : { ...event, widget: page.widgets[0]! },
-                      ),
-                    )
-                  : Effect.succeed(event),
-              ),
-              // Widget writes bump their anchor's change_seq, so they count toward the refresh too.
-              // The dedupe state above is updated per event; the hub delivers one event per chunk.
-              Stream.mapEffect((event) =>
-                (event._tag === "message" || event._tag === "widget") &&
-                ++delivered >= checkpointEvery
-                  ? checkpoint().pipe(
-                      Effect.map((next) => [event, next]),
-                      // A member who just left gets not_found; the member event that follows ends the stream.
-                      Effect.catchIf(
-                        (error) => isKinChatError(error) && error.reason === "not_found",
-                        () => Effect.succeed([event]),
-                      ),
-                    )
-                  : Effect.succeed([event]),
-              ),
-              Stream.flattenIterable,
-              // Only the viewer's own leaving ends their stream; the others stay in the chat.
-              Stream.takeUntil(
-                (event) =>
-                  event._tag === "member" &&
-                  event.member.leftAt !== null &&
-                  event.member.memberId === member.memberId,
-              ),
-            ),
+            readBatches === undefined
+              ? liveMapped
+              : liveMapped.pipe(
+                  Stream.merge(Stream.fromQueue(readBatches), { haltStrategy: "left" }),
+                ),
           );
         }),
       ),
@@ -4552,6 +4694,31 @@ const make = Effect.gen(function* () {
       const member = yield* memberFor(identity, input.chatId);
       yield* moveMarks(member, input.seq, false);
     }, transaction),
+    typing: Effect.fn("KinChatService.typing")(function* (identity, input) {
+      identity = yield* identityFor(identity, input);
+      if (identity._tag !== "person") return;
+      const member = yield* memberFor(identity, input.chatId);
+      const now = yield* Clock.currentTimeMillis;
+      const active = input.typing !== false;
+      if (
+        typingTracker.record({
+          orgId: identity.orgId,
+          chatId: input.chatId,
+          memberId: member.memberId,
+          typing: active,
+          now,
+        })
+      ) {
+        yield* hub.publish({
+          type: "typing.updated",
+          orgId: identity.orgId,
+          chatId: input.chatId,
+          memberId: member.memberId,
+          personId: identity.personId,
+          typing: active,
+        });
+      }
+    }),
     createTaskCard: Effect.fn("KinChatService.createTaskCard")(function* (input) {
       if (input.orgId !== "kin-default") return yield* notFound;
       const environment = yield* ServerEnvironment;
@@ -5246,6 +5413,7 @@ const make = Effect.gen(function* () {
         chatId: input.chatId,
         clientMessageId: input.clientMessageId,
         askPersonId: input.personId,
+        ...(input.forChat === true ? { forChat: true as const } : {}),
         silent: input.silent,
         type: "choice",
         intent: "question",
@@ -5329,6 +5497,8 @@ const make = Effect.gen(function* () {
           message: `This reply already holds ${KIN_REPLY_PICTURES_MAX} pictures, so nothing was made or counted. Make the next in your next reply.`,
         });
       }
+      const chat = yield* requireRecord(repo.getChat(member));
+      if (chat.kind !== "direct") return input.clientMessageIds.length;
       const placedAlready = new Set<string>();
       for (const id of input.clientMessageIds) {
         const existing = yield* repo.findClientMessage({

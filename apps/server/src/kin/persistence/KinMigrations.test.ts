@@ -298,6 +298,7 @@ const undoMessageAttachments = Effect.gen(function* () {
 // Like the attachments column: K010 rebuilds `kin_chats`' `change_seq` after these.
 const undoGroupLead = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE kin_chats DROP COLUMN default_answerer`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN lead_agent_id`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN cleared_change_seq`;
   yield* sql`ALTER TABLE kin_chats DROP COLUMN cleared_seq`;

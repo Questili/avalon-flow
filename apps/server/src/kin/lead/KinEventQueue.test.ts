@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -28,7 +29,8 @@ import { endOfDay } from "../work/recordRows.ts";
 import * as KinWhy from "../why/KinWhy.ts";
 import { holdLine } from "../triggers/quietHold.ts";
 import { PHASE_LABELS } from "../reply/classify.ts";
-import { queueLabel } from "../reply/KinPresence.ts";
+import { KinPresence, queueLabel } from "../reply/KinPresence.ts";
+import { showQueuedLine } from "./queueForMessage.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
@@ -2368,11 +2370,21 @@ it.effect.each([
       (yield* queue.busyThread(KinOrgId.make("a"), agentId)) === undefined,
       overlaps,
     );
-    // The waiting chat's line says whether it waits on the running turn, as the claim decides.
-    assert.strictEqual(
-      yield* queueLabel(KinOrgId.make("a"), agentId, KinChatId.make(next)),
-      overlaps ? PHASE_LABELS.preparing : PHASE_LABELS.queued,
+    // The waiting chat's line says whether it waits on the running turn, as the claim decides,
+    // both as computed and as the line a new message shows.
+    const label = overlaps ? PHASE_LABELS.preparing : PHASE_LABELS.queued;
+    assert.strictEqual(yield* queueLabel(KinOrgId.make("a"), agentId, KinChatId.make(next)), label);
+    const shown: Array<[string, string]> = [];
+    const presence = yield* KinPresence.pipe(
+      Effect.provide(
+        Layer.mock(KinPresence)({
+          queued: (_orgId, chatId, _agentId, line) => Effect.sync(() => shown.push([chatId, line])),
+          lines: () => [],
+        }),
+      ),
     );
+    yield* showQueuedLine(Option.some(presence), KinOrgId.make("a"), KinChatId.make(next), agentId);
+    assert.deepStrictEqual(shown, [[next, label]]);
     // A turn that can't run beside the other waits for it.
     const second = yield* queue.claim(input("second")).pipe(Effect.forkChild);
     yield* TestClock.adjust("1 second");
