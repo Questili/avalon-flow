@@ -1272,3 +1272,34 @@ describe("an ask in Waiting on you", () => {
     expect(state.askReads).toEqual(["ask-1"]);
   });
 });
+
+describe("T3's secret request in a company chat", () => {
+  const asked = (secretStatus: "pending" | "saved"): KinWidget =>
+    ({
+      ...mail(),
+      widgetId: "kin-secret-request:secret-1",
+      type: "secret_request",
+      state: {
+        type: "secret_request",
+        threadId: "chief-thread",
+        id: "secret-1",
+        label: "GST portal password",
+        reason: "To file this month's return.",
+        secretStatus,
+      },
+      closedAt: secretStatus === "pending" ? null : "2026-11-19T09:05:00.000Z",
+    }) as never;
+
+  it("draws T3's own card to answer, and once answered says so without the value", async () => {
+    const screen = await render(view(asked("pending"), true));
+    await expect.element(screen.getByText("GST portal password")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Save securely" })).toBeInTheDocument();
+    await screen.unmount();
+
+    await using answered = await render(view(asked("saved"), true));
+    await expect
+      .element(answered.getByText("GST portal password · Saved securely and kept private"))
+      .toBeVisible();
+    expect(answered.container.querySelector("input")).toBeNull();
+  });
+});

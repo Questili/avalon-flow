@@ -130,6 +130,7 @@ import {
 } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import ChatMarkdown from "../components/ChatMarkdown";
+import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
 import { AsyncResult } from "effect/reactivity";
@@ -326,6 +327,15 @@ export const KinCard = memo(function KinCard(props: {
     case "statement_password":
       return (
         <KinStatementPasswordCard password={view.password} environmentId={props.environmentId} />
+      );
+    case "secret_request":
+      // T3's own card, as in a coding thread: the value goes to T3's store, never to this chat.
+      return (
+        <SecretRequestCard
+          environmentId={props.environmentId}
+          item={view.item}
+          visibility="local"
+        />
       );
     case "bill_batch":
       return (

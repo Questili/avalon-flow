@@ -5,6 +5,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   CommandId,
   KIN_DOC_CARD,
+  KIN_SECRET_REQUEST_CARD,
+  type KinSecretRequestCardState,
+  type KinWidgetId,
   KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_REPLY_BUBBLES_MAX,
   KIN_REPLY_FAILURE_KIND,
@@ -56,6 +59,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
+import { postCard, updateCard } from "../chat/ownerCards.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 
 import { reconnect } from "../followDomainEvents.ts";
@@ -69,8 +73,10 @@ import { ownerPrivateChat } from "../chat/ownerPrivateChat.ts";
 import {
   isContinuation,
   isPrivateWriteRefused,
+  KinChatRepository,
   storedClientId,
 } from "../chat/KinChatRepository.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
 import { refusedReplyRun } from "../floor/KinFloor.ts";
 import {
   KinIdentity,
@@ -478,6 +484,8 @@ type Wake = {
   stall: Fiber.Fiber<void> | undefined;
   // What the line reads once the model has the turn: its files, when the message brought some.
   readonly opening: string;
+  // T3's secret requests drawn in the chat, still waiting: closed if the wake-up ends first.
+  readonly secrets: Map<KinWidgetId, KinSecretRequestCardState>;
   // The reply is settled or the wake-up ended: nothing may show a line for it again.
   done: boolean;
   // Latency stages already stamped on the wake-up row.
@@ -594,6 +602,14 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const gate = yield* KinLevelGate;
   const chat = yield* KinChatService;
+  const cardServices = yield* Effect.context<KinChatHub | KinChatRepository>();
+  const withCardServices = <A, E>(
+    effect: Effect.Effect<A, E, KinChatHub | KinChatRepository | SqlClient.SqlClient>,
+  ) =>
+    effect.pipe(
+      Effect.provideContext(cardServices),
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
   const care = yield* Effect.serviceOption(KinHostCare);
   const troubleOpen = (orgId: KinOrgId, cause: KinTroubleCause) =>
     Option.isSome(care) ? care.value.troubleOpen(orgId, cause) : Effect.succeed(false);
@@ -1618,8 +1634,49 @@ const make = Effect.gen(function* () {
       )
       .toSorted((a, b) => a.ordinal - b.ordinal);
 
+  /**
+   * T3's own private card for a secret, drawn in the chat the agent is answering: what it asks,
+   * never the value, which goes from T3's card to T3's store. It waits on the owner until answered.
+   */
+  const secretCard = Effect.fn("KinReplyBridge.secretCard")(
+    function* (wake: Wake, item: Extract<OrchestrationV2TurnItem, { type: "secret_request" }>) {
+      const state: KinSecretRequestCardState = {
+        type: "secret_request",
+        threadId: item.threadId,
+        id: item.id,
+        label: item.label,
+        reason: item.reason,
+        ...(item.url === undefined ? {} : { url: item.url }),
+        ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
+        ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
+        ...(item.fields === undefined ? {} : { fields: item.fields }),
+        secretStatus: item.secretStatus,
+      };
+      const widgetId = yield* postCard({
+        orgId: wake.orgId,
+        chatId: wake.lane.chatId,
+        agentId: wake.agentId,
+        widgetId: `kin-secret-request:${item.id}`,
+        type: KIN_SECRET_REQUEST_CARD,
+        text: `Asked privately: ${item.label}`,
+        state,
+      });
+      if (item.secretStatus === "pending") {
+        wake.secrets.set(widgetId, state);
+        return;
+      }
+      wake.secrets.delete(widgetId);
+      yield* updateCard(wake.orgId, widgetId, state, true);
+    },
+    withCardServices,
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Kin couldn't draw a secret request in the chat", { cause }),
+    ),
+  );
+
   // Per stream event for registered lead threads only; a span each would swamp tracing.
   const onItem = Effect.fnUntraced(function* (wake: Wake, item: OrchestrationV2TurnItem) {
+    if (item.type === "secret_request") return yield* secretCard(wake, item);
     const now = yield* Clock.currentTimeMillis;
     wake.lastOutputAt = now;
     wake.latest = Math.max(wake.latest, item.ordinal);
@@ -2190,6 +2247,20 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         wake.done = true;
         if (wake.stall !== undefined) yield* Fiber.interrupt(wake.stall);
+        // T3 closes a request with its run; a card still waiting here says it ended.
+        for (const [widgetId, state] of wake.secrets)
+          yield* updateCard(
+            wake.orgId,
+            widgetId,
+            { ...state, secretStatus: "cancelled" },
+            true,
+          ).pipe(
+            withCardServices,
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Kin couldn't close a secret request card", { cause }),
+            ),
+          );
+        wake.secrets.clear();
         yield* presence.clear(wake.orgId, wake.lane.chatId, wake.agentId);
       }),
     );
@@ -2931,6 +3002,7 @@ const make = Effect.gen(function* () {
               : PHASE_LABELS.thinking,
         done: false,
         stamped: new Set(),
+        secrets: new Map(),
       };
       const previous = wakes.get(input.threadId);
       if (previous !== undefined) yield* end(previous);

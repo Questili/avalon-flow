@@ -10,7 +10,7 @@ import {
   secretRequestSources,
   secretRequestValue,
   type SecretRequestInput,
-  type SecretRequestItem,
+  type SecretRequestCardItem,
   type SecretRequestReply,
   type SecretRequestSource,
 } from "@t3tools/client-runtime/secret-request";
@@ -50,7 +50,7 @@ import { WorkLogRow } from "./WorkLog";
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly item: SecretRequestItem;
+  readonly item: SecretRequestCardItem;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
 }) {
   const { item } = props;
@@ -92,7 +92,7 @@ function useSecretRequestSources(environmentId: EnvironmentId) {
 
 function PendingSecretRequestForm(props: {
   readonly environmentId: EnvironmentId;
-  readonly item: SecretRequestItem;
+  readonly item: SecretRequestCardItem;
 }) {
   const { item } = props;
   const messages = useMessages();

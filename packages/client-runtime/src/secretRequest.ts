@@ -19,6 +19,21 @@ export type SecretRequestItem = Extract<
   { readonly type: "secret_request" }
 >;
 
+/** What a secret request card reads of its request, wherever the card is drawn. */
+export type SecretRequestCardItem = Pick<
+  SecretRequestItem,
+  | "type"
+  | "id"
+  | "threadId"
+  | "label"
+  | "reason"
+  | "url"
+  | "placeholder"
+  | "delivery"
+  | "fields"
+  | "secretStatus"
+>;
+
 /** A `file` request lets the agent's commands read the value, so its card must not promise more. */
 export const secretRequestPrivacyNote = (
   item: Pick<SecretRequestItem, "delivery" | "fields">,

@@ -8,7 +8,7 @@ import {
   secretRequestReference,
   secretRequestSources,
   secretRequestValue,
-  type SecretRequestItem,
+  type SecretRequestCardItem,
   type SecretRequestReply,
   type SecretRequestSource,
 } from "@t3tools/client-runtime/secret-request";
@@ -44,7 +44,10 @@ const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: {
+    readonly item: OrchestrationV2ProjectedTurnItem["item"] | SecretRequestCardItem;
+    readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+  };
   readonly iconColor: ColorValue;
 }) {
   const m = useMessages();
@@ -78,7 +81,7 @@ export function SecretRequestCard(props: {
 
 function PendingSecretRequestForm(props: {
   readonly environmentId: EnvironmentId;
-  readonly item: SecretRequestItem;
+  readonly item: SecretRequestCardItem;
   readonly iconColor: ColorValue;
 }) {
   const gt = useGT();

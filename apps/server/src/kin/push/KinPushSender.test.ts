@@ -373,6 +373,36 @@ describe("KinPushSender", () => {
     }).pipe(Effect.provide(build(apns)));
   });
 
+  it.effect("T3's secret request rings its owner with what it asks, never a value", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, notify } = yield* seed;
+      const state = {
+        type: "secret_request",
+        threadId: "finance-thread",
+        id: "secret-1",
+        label: "GST portal password",
+        reason: "To file this month's return.",
+        secretStatus: "pending",
+        secret: "Invented-Pa55-7731",
+      };
+      const widgetId = yield* postWidget(
+        sql,
+        "secret_request",
+        state,
+        [owner],
+        "Asked privately: GST portal password",
+      );
+      yield* notify({ _tag: "widget", orgId, widgetId });
+      // One push to each of the owner's two phones.
+      assert.deepStrictEqual(alerts(apns.sent), [
+        { title: "Payments team", body: "Asked privately: GST portal password" },
+        { title: "Payments team", body: "Asked privately: GST portal password" },
+      ]);
+      assert.notInclude(JSON.stringify(apns.sent), "Invented-Pa55-7731");
+    }).pipe(Effect.provide(build(apns)));
+  });
+
   it.effect("picks the category from the widget and routes only to who it awaits", () => {
     const apns = makeApns();
     return Effect.gen(function* () {

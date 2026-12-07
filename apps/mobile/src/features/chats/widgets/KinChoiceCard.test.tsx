@@ -283,6 +283,11 @@ vi.mock("../../threads/ThreadFeed", () => ({
   AgentMessageFoldHeader: () => null,
   MessageAttachmentList: () => null,
 }));
+vi.mock("../../threads/SecretRequestCard", () => ({
+  SecretRequestCard: ({ projectedItem }: Props) => (
+    <output data-secret-request>{JSON.stringify(projectedItem)}</output>
+  ),
+}));
 vi.mock("../../threads/messageImageGallery", () => ({ attachmentImageGallery: () => [] }));
 vi.mock("uniwind", () => ({ useResolveClassNames: () => ({}) }));
 vi.mock("@legendapp/list/react-native", () => ({ useViewabilityAmount: () => {} }));
@@ -1005,4 +1010,30 @@ it("malformed blocks draw the legacy question and options", () => {
       ["Leave it as recorded", "outline"],
     ],
   );
+});
+
+it("a company chat draws T3's own secret card, waiting or answered, from what it asks", () => {
+  using screen = setup();
+  const asked = {
+    type: "secret_request",
+    threadId: "finance-thread",
+    id: "secret-1",
+    label: "GST portal password",
+    reason: "To file this month's return.",
+    secretStatus: "saved",
+  };
+  screen.render(
+    card(
+      {
+        ...oneAsk({ v: 1, show: [], ask: [], buttons: [] }),
+        widgetId: "kin-secret-request:secret-1",
+        type: "secret_request",
+        state: asked,
+      } as never,
+      "rhea",
+      true,
+    ),
+  );
+  const drawn = screen.container.querySelector("[data-secret-request]");
+  expect(JSON.parse(drawn?.textContent ?? "null")).toEqual({ item: asked, visibility: "local" });
 });
