@@ -353,7 +353,9 @@ describe("Money's home", () => {
       expect(page.getByRole("button", { name: gone, exact: true }).elements()).toHaveLength(0);
     // Overdue sits inside what clients owe, not ahead of the bank.
     await expect
-      .element(page.getByRole("button", { name: /^Clients owe you 6 invoices · ₹60,000\soverdue/ }))
+      .element(
+        page.getByRole("button", { name: /^Clients owe you 6 invoices\s·\s₹60,000\soverdue/ }),
+      )
       .toBeVisible();
     await userEvent.click(page.getByRole("button", { name: /^In the bank\. ₹4,82,310\.50/ }));
     expect(host.opened.at(-1)).toEqual({ place: "money", next: { money: "bank" } });

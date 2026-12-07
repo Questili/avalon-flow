@@ -14,6 +14,7 @@ import {
   kinFigureEntries,
   kinNextDaysLine,
   kinNoOwnRatesLine,
+  kinMoneyLatePart,
   kinOwedRows,
   kinPartnerRows,
   kinRatesLine,
@@ -552,6 +553,14 @@ const summary = (over: Partial<KinMoneySummary> = {}): KinMoneySummary => ({
 const lists = ["invoices", "expenses"].map(
   (list) => ({ list, name: list, builtIn: true, states: [] }) as never,
 );
+
+describe("kinMoneyLatePart", () => {
+  it("keeps its dot with the words on both sides, so no line starts or ends with it", () => {
+    const part = kinMoneyLatePart("Retainer, Orbit Dental Care", "₹47,200 overdue");
+    expect(part).toBe("\u00A0·\u00A0₹47,200\u00A0overdue");
+    expect(part).not.toMatch(/ /);
+  });
+});
 
 describe("kinOwedRows", () => {
   it("puts overdue inside Clients owe you and counts bills due this week", () => {

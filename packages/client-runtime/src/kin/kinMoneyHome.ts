@@ -718,9 +718,12 @@ export interface KinOwedRowView {
   readonly entry: KinRecordKey | null;
 }
 
-/** The red part after a row's line, in spaces that never break so "₹1,07,200 overdue" wraps whole. */
+/**
+ * The red part after a row's line, in spaces that never break: "₹1,07,200 overdue" wraps whole,
+ * and its "·" goes with the line's last word, never alone at either end of a line.
+ */
 export const kinMoneyLatePart = (line: string | null, late: string) =>
-  `${line === null ? "" : " · "}${late.replaceAll(" ", "\u00A0")}`;
+  `${line === null ? "" : "\u00A0·\u00A0"}${late.replaceAll(" ", "\u00A0")}`;
 
 /** The one invoice owed, named with its client unless its title already says who. */
 const kinOnlyInvoice = (summary: KinMoneySummary) => {
