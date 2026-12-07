@@ -350,6 +350,15 @@ function KinGroupDetails(props: {
         }),
     });
 
+  const takesAdds = canChange && kinGroupTakesAdds(group.chat);
+  // The server puts whoever is added to a task's chat on the task as well.
+  const addsToTask = taskChat && takesAdds ? gt`Anyone you add here goes on the task too.` : null;
+  const noAgent = leads.length === 0 ? KIN_GROUP_FORM.noAgent : null;
+  const membersFooter =
+    addsToTask !== null && noAgent !== null
+      ? `${addsToTask} ${noAgent}`
+      : (addsToTask ?? noAgent ?? undefined);
+
   return (
     <>
       <View className="items-center gap-3 pt-2">
@@ -372,7 +381,7 @@ function KinGroupDetails(props: {
         </View>
       </View>
       {problem === null ? null : <ErrorBanner message={problem} />}
-      <ListSection title="Members" footer={leads.length === 0 ? KIN_GROUP_FORM.noAgent : undefined}>
+      <ListSection title="Members" footer={membersFooter}>
         {members.map((member, index) => {
           const removable = canChange && member.kind !== "owner" && !member.you;
           const removing = busy === member.memberId;
@@ -404,7 +413,7 @@ function KinGroupDetails(props: {
             </View>
           );
         })}
-        {canChange && kinGroupTakesAdds(group.chat) ? (
+        {takesAdds ? (
           <View className="border-t border-border-subtle">
             <ListActionRow
               label={KIN_GROUP_FORM.addMembers}
