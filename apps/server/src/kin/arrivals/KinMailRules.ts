@@ -14,6 +14,7 @@ import {
   type KinMailRuleResumeInput,
   type KinMailRuleRunNow,
   type KinMailRuleSetLimitInput,
+  KinMailRuleUpdateInput,
   type KinMailRulesListInput,
   type KinMailRulesList,
   type KinOrgId,
@@ -89,6 +90,7 @@ const decodeMatch = Schema.decodeUnknownOption(MatchJson);
 const decodeRefs = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
 const isChatError = Schema.is(KinChatError);
 const isCreate = Schema.is(KinMailRuleCreateInput);
+const isUpdate = Schema.is(KinMailRuleUpdateInput);
 const decodeCard = Schema.decodeUnknownEffect(KinMailRuleCardState);
 
 type People = ReadonlyArray<PersonIdentity>;
@@ -104,6 +106,7 @@ export class KinMailRules extends Context.Service<
     ) => Effect.Effect<KinMailRule, KinChatError>;
     readonly pause: Method<KinMailRuleRef, KinMailRule>;
     readonly setLimit: Method<KinMailRuleSetLimitInput, KinMailRule>;
+    readonly update: Method<KinMailRuleUpdateInput, KinMailRule>;
     readonly resume: Method<KinMailRuleResumeInput, KinMailRule>;
     readonly remove: Method<KinMailRuleRef, KinMailRule>;
     readonly list: Method<KinMailRulesListInput, KinMailRulesList>;
@@ -220,14 +223,10 @@ const make = Effect.gen(function* () {
   const transaction = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     settle(sql.withTransaction(effect));
 
-  const createFromTap = Effect.fn("KinMailRules.createFromTap")(function* (
-    people: People,
-    input: KinMailRuleCreateInput,
-    expectedHash?: string,
+  /** The checks every way of writing a rule's filters and instruction runs, then its stored form. */
+  const checkedContent = Effect.fn("KinMailRules.checkedContent")(function* (
+    input: Pick<KinMailRuleCreateInput, "match" | "what" | "monthlyCap">,
   ) {
-    const { orgId, connectionId, agentId, chatId, what, tapId } = input;
-    const personId = yield* owner(people, orgId);
-    if (!isCreate(input)) return yield* badRule;
     const shared = input.match.from.flatMap((sender) =>
       sender.address === undefined ? (mailRuleSharedEnding(sender.domain) ?? []) : [],
     )[0];
@@ -236,7 +235,18 @@ const make = Effect.gen(function* () {
         "invalid_state",
         `${shared} is a domain ending that many companies share, so a rule can't match all mail under it. Name the sender's own domain instead.`,
       );
-    const { matchJson, contentSha256: hash, monthlyCap } = yield* prepareMailRule(input);
+    return yield* prepareMailRule(input);
+  });
+
+  const createFromTap = Effect.fn("KinMailRules.createFromTap")(function* (
+    people: People,
+    input: KinMailRuleCreateInput,
+    expectedHash?: string,
+  ) {
+    const { orgId, connectionId, agentId, chatId, what, tapId } = input;
+    const personId = yield* owner(people, orgId);
+    if (!isCreate(input)) return yield* badRule;
+    const { matchJson, contentSha256: hash, monthlyCap } = yield* checkedContent(input);
     if (expectedHash !== undefined && hash !== expectedHash) return yield* changed;
     const ruleId = `rule_${mailRuleContentHash(`${personId.length}:${personId}`, tapId)}`;
     const now = yield* Clock.currentTimeMillis;
@@ -323,6 +333,29 @@ const make = Effect.gen(function* () {
     if (row.monthlyCap !== monthlyCap) {
       const now = yield* Clock.currentTimeMillis;
       yield* sql`UPDATE kin_mail_rules SET monthly_cap = ${monthlyCap}, updated_at = ${now}
+        WHERE org_id = ${orgId} AND rule_id = ${ruleId}`;
+      yield* refresh.touch(orgId, "connections");
+    }
+    return yield* view(ref);
+  }, transaction);
+  /** Keeps the rule's id, setter, lead, chat, limit, state and history; queued mail runs the new words. */
+  const update = Effect.fn("KinMailRules.update")(function* (
+    people: People,
+    input: KinMailRuleUpdateInput,
+  ) {
+    const { orgId, ruleId } = input;
+    yield* owner(people, orgId);
+    if (!isUpdate(input)) return yield* badRule;
+    const ref = { orgId, ruleId };
+    const row = yield* one(ref);
+    if (row.state === "removed") return yield* notFound;
+    if (row.state === "proposed") return yield* notReady;
+    if (checkedMatch(row) === undefined) return yield* changed;
+    const { matchJson, contentSha256: hash } = yield* checkedContent(input);
+    if (hash !== row.contentHash || matchJson !== row.matchJson || input.what !== row.what) {
+      const now = yield* Clock.currentTimeMillis;
+      yield* sql`UPDATE kin_mail_rules SET match_json = ${matchJson}, what = ${input.what},
+        content_sha256 = ${hash}, updated_at = ${now}
         WHERE org_id = ${orgId} AND rule_id = ${ruleId}`;
       yield* refresh.touch(orgId, "connections");
     }
@@ -687,6 +720,7 @@ const make = Effect.gen(function* () {
     createFromTap,
     pause: Effect.fn("KinMailRules.pause")((people, input) => turnOff(people, input, "paused")),
     setLimit,
+    update,
     resume,
     remove: Effect.fn("KinMailRules.remove")((people, input) => turnOff(people, input, "removed")),
     list,

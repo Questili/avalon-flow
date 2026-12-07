@@ -284,7 +284,9 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
           const authorized = Effect.andThen(check, effect);
           if (
             Option.isSome(bankReader) &&
-            (tag === "kin.widgets.act" || tag === "kin.bankSenders.add")
+            (tag === "kin.widgets.act" ||
+              tag === "kin.bankSenders.add" ||
+              tag === "kin.bankSenders.approve")
           ) {
             return Effect.provideService(authorized, BankAlertReader, bankReader.value);
           }
