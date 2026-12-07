@@ -1241,6 +1241,7 @@ describe("KinPulse", () => {
       if (limited) {
         yield* sql`DELETE FROM kin_pulse_told WHERE person_id = ${`draft:${mate}`}`;
         assert.lengthOf((yield* KinPulse.tick(orgId, NOON_LA)).drafted, 1);
+        yield* sql`DELETE FROM kin_pulse_told WHERE person_id = ${`draft:${mate}`}`;
         yield* fill();
       }
       const [draft] = yield* draftEvents;

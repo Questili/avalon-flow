@@ -609,10 +609,22 @@ it.effect.each([true, false])("personal scheduled-run allowance enabled = %s", (
         yield* sql`SELECT chat_id FROM kin_messages WHERE org_id = ${orgId} AND body = ${ALLOWANCE_WAIT}`,
         [],
       );
+      yield* sql`INSERT INTO kin_scheduled_control (org_id, id, waiting_fire, waiting_until)
+        VALUES (${orgId}, ${nativeId}, 'prior-wait', ${reset})
+        ON CONFLICT (org_id, id) DO UPDATE SET waiting_fire = excluded.waiting_fire,
+          waiting_until = excluded.waiting_until`;
+      assert.strictEqual(
+        (yield* scheduledGate(sql, occurrence("native-slot:after-hold"), at)).kind,
+        "run",
+      );
       return;
     }
     const waited = yield* service.get(member, key(nativeId));
     assert.strictEqual(waited.item.waitsUntil, iso(reset));
+    assert.strictEqual(
+      (yield* scheduledGate(sql, occurrence("native-slot:later-while-waiting"), at)).kind,
+      "drop",
+    );
     assert.deepEqual(waited.runs, [
       { at: timestamp, outcome: "could_not_run", reason: ALLOWANCE_WAIT },
     ]);
