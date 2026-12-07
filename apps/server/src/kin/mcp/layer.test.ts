@@ -936,6 +936,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           "kin_place",
           "files_list",
           "files_read",
+          "files_save",
         ]);
         // Asked to watch a number, an agent searching its tools finds the one that proposes it.
         assert.includeMembers(toolNames, ["numbers_read", "number_record", "numbers_watch"]);

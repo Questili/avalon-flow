@@ -1,5 +1,6 @@
 import {
   AVAILABLE_CONNECTION_STATE,
+  ConnectionBlockedError,
   EnvironmentSupervisor,
   PrimaryConnectionTarget,
   type PreparedConnection,
@@ -164,6 +165,7 @@ function fakeSession(streams: {
 const provider = Effect.fnUntraced(function* (
   activeSession: SubscriptionRef.SubscriptionRef<Option.Option<RpcSession>>,
   rows: Map<string, string>,
+  state?: SubscriptionRef.SubscriptionRef<SupervisorConnectionState>,
 ) {
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: new PrimaryConnectionTarget({
@@ -172,7 +174,8 @@ const provider = Effect.fnUntraced(function* (
       httpBaseUrl: "https://kin.example.test",
       wsBaseUrl: "wss://kin.example.test",
     }),
-    state: yield* SubscriptionRef.make<SupervisorConnectionState>(AVAILABLE_CONNECTION_STATE),
+    state:
+      state ?? (yield* SubscriptionRef.make<SupervisorConnectionState>(AVAILABLE_CONNECTION_STATE)),
     session: activeSession,
     prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(Option.none()),
     connect: Effect.void,
@@ -1017,6 +1020,69 @@ describe("Kin streams", () => {
       const saved = decodeCachedInbox(rows.get(inboxRowKey) ?? "").inbox;
       expect(saved.waiting).toEqual([own]);
       expect(saved.chats[0]?.activeWakeups).toBeUndefined();
+    }),
+  );
+
+  it.effect("a rejected session clears the inbox cache and stops an in-flight retry", () =>
+    Effect.gen(function* () {
+      const rows = new Map([
+        [
+          inboxRowKey,
+          encodeCachedInbox({ inbox: { chats: [summary("c1")], waiting: [] }, savedAt: at }),
+        ],
+      ]);
+      const retrying = yield* Deferred.make<void>();
+      let attempts = 0;
+      const session = fakeSession({
+        chat: () => Stream.never,
+        inbox: Stream.unwrap(
+          Effect.sync(() => attempts++).pipe(
+            Effect.andThen(Deferred.succeed(retrying, undefined)),
+            Effect.as(Stream.fail(kinError("unavailable"))),
+          ),
+        ),
+      });
+      const state = yield* SubscriptionRef.make<SupervisorConnectionState>(
+        AVAILABLE_CONNECTION_STATE,
+      );
+      const provide = yield* provider(
+        yield* SubscriptionRef.make(Option.some(session)),
+        rows,
+        state,
+      );
+      const viewing = yield* kinInboxStream({}).pipe(Stream.runCollect, provide, Effect.forkChild);
+      yield* Deferred.await(retrying);
+
+      yield* SubscriptionRef.set(state, {
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: "blocked",
+        lastFailure: new ConnectionBlockedError({
+          reason: "authentication",
+          detail: "The host rejected this session.",
+          hop: "server",
+          sessionCredentialRejected: true,
+        }),
+      });
+      yield* TestClock.adjust(30_000);
+      expect(attempts).toBe(1);
+      const ended = {
+        access: "ended",
+        value: { chats: [], waiting: [] },
+        live: false,
+        savedAt: null,
+      };
+      expect(yield* Fiber.await(viewing)).toMatchObject({
+        _tag: "Success",
+        value: [{ value: { chats: [summary("c1")] }, live: false }, ended],
+      });
+      expect(rows.has(inboxRowKey)).toBe(false);
+      expect(yield* kinInboxStream({}).pipe(Stream.runCollect, provide, Effect.exit)).toMatchObject(
+        {
+          _tag: "Success",
+          value: [ended],
+        },
+      );
+      expect(attempts).toBe(1);
     }),
   );
 

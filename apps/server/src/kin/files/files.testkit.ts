@@ -152,9 +152,11 @@ export const setup = Effect.gen(function* () {
   return { sql, files, stateDir, upload, roleOf, onDisk, widen };
 });
 
+export const makeFilesTestLayer = () =>
+  KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
+
 /** A fresh migrated database per test; call it at the top of a test file. */
-export const filesTest = () => {
-  const fresh = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
+export const filesTest = (fresh = makeFilesTestLayer()) => {
   return <E>(name: string, body: () => Effect.Effect<void, E, SqlClient.SqlClient | Scope.Scope>) =>
     it.effect(name, () => body().pipe(Effect.provide(fresh)));
 };
