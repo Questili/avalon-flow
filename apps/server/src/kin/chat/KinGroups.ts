@@ -198,7 +198,13 @@ const make = Effect.gen(function* () {
         chatId,
         principal: { _tag: "person", personId: person.personId },
       });
-      if (Option.isSome(member)) return { person, chat: chat.value, member: member.value };
+      if (
+        Option.isSome(member) &&
+        (yield* actorCanSeeChat(person, chat.value).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        return { person, chat: chat.value, member: member.value };
     }
     return yield* notFound;
   });
@@ -244,6 +250,7 @@ const make = Effect.gen(function* () {
     principal: KinPrincipal,
     role: KinChatMember["role"],
     joinedAt: KinChatMember["joinedAt"],
+    showEarlier?: boolean,
   ) {
     return yield* repo.addMember({
       orgId: chat.orgId,
@@ -254,6 +261,7 @@ const make = Effect.gen(function* () {
       joinedAt,
       leftAt: null,
       mutedUntil: null,
+      ...(showEarlier === undefined ? {} : { showEarlier }),
     });
   });
 
@@ -340,20 +348,39 @@ const make = Effect.gen(function* () {
     hub.publish({ type: "member.updated", orgId: member.orgId, chatId: member.chatId, member });
 
   /** Puts a lead or person in a group, or back in it; one already there stays as they are. */
-  const admit = Effect.fn("KinGroups.admit")(function* (chat: KinChat, principal: KinPrincipal) {
+  const admit = Effect.fn("KinGroups.admit")(function* (
+    chat: KinChat,
+    principal: KinPrincipal,
+    showEarlier?: boolean,
+  ) {
     if (principal._tag === "agent") yield* ownersLead(chat.orgId, principal.agentId);
     else if (Option.isNone(yield* repo.getPerson({ orgId: chat.orgId, ...principal })))
       return yield* notFound;
-    if (chat.task !== undefined && principal._tag === "person") {
-      const canSee = yield* actorCanSeeChat(
-        { _tag: "person", orgId: chat.orgId, personId: principal.personId },
-        chat,
-      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-      if (!canSee) {
-        return yield* new KinChatError({
-          reason: "not_allowed",
-          message: "They can't see this task. Add them to the task first.",
-        });
+    if (chat.task !== undefined) {
+      if (principal._tag === "person") {
+        const canSee = yield* actorCanSeeChat(
+          { _tag: "person", orgId: chat.orgId, personId: principal.personId },
+          chat,
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        if (!canSee) {
+          return yield* new KinChatError({
+            reason: "not_allowed",
+            message: "They can't see this task. Add them to the task first.",
+          });
+        }
+      } else {
+        const agentRow = yield* repo.getAgent({ orgId: chat.orgId, agentId: principal.agentId });
+        if (Option.isNone(agentRow)) return yield* notFound;
+        const canSee = yield* actorCanSeeChat(
+          { _tag: "person", orgId: chat.orgId, personId: agentRow.value.ownerPersonId },
+          chat,
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        if (!canSee) {
+          return yield* new KinChatError({
+            reason: "not_allowed",
+            message: "They can't see this task. Add them to the task first.",
+          });
+        }
       }
     }
     const rows = yield* repo.listMembers(chat);
@@ -368,14 +395,20 @@ const make = Effect.gen(function* () {
     const joinedAt = yield* now;
     const member =
       earlier === undefined
-        ? yield* join(chat, principal, "member", joinedAt)
+        ? yield* join(chat, principal, "member", joinedAt, showEarlier)
         : // Someone who was here before keeps their member id, so their old messages stay theirs.
-          yield* repo.addMember({ ...earlier, role: "member", joinedAt, leftAt: null });
+          yield* repo.addMember({
+            ...earlier,
+            role: "member",
+            joinedAt,
+            leftAt: null,
+            ...(showEarlier === undefined ? {} : { showEarlier }),
+          });
     if (principal._tag === "person") yield* shareWith(chat, principal.personId);
     if (
       principal._tag === "agent" &&
       (chat.leadAgentId ?? null) === null &&
-      chat.task === undefined
+      chat.defaultAnswerer !== false
     )
       yield* repo.updateChat({
         orgId: chat.orgId,
@@ -393,7 +426,7 @@ const make = Effect.gen(function* () {
       yield* hub.publish({ type: "waiting.updated", orgId: chat.orgId, item });
     if (principal._tag === "agent") {
       yield* dropQueued(chat, principal.agentId);
-      if (chat.leadAgentId === principal.agentId && chat.task === undefined) {
+      if (chat.leadAgentId === principal.agentId && chat.defaultAnswerer !== false) {
         // The group still needs someone to answer: the lead who has been in it longest.
         const [next] = yield* query("KinGroups.nextLead")(sql<{ agentId: string }>`
           SELECT m.agent_id AS "agentId" FROM kin_chat_members m
@@ -449,10 +482,19 @@ const make = Effect.gen(function* () {
       if (agentIds.length + personIds.length >= KIN_GROUP_MAX_MEMBERS)
         return yield* invalid(`A group holds up to ${KIN_GROUP_MAX_MEMBERS}.`);
       for (const agentId of agentIds) yield* ownersLead(input.orgId, agentId);
+      if (
+        input.leadAgentId !== undefined &&
+        input.leadAgentId !== null &&
+        !agentIds.includes(input.leadAgentId)
+      )
+        return yield* invalid("The default answerer must be one of the group's agents.");
       for (const personId of personIds)
         if (Option.isNone(yield* repo.getPerson({ orgId: input.orgId, personId })))
           return yield* notFound;
       const createdAt = yield* now;
+      const defaultAnswerer = input.leadAgentId !== null;
+      const leadAgentId =
+        input.leadAgentId !== undefined ? input.leadAgentId : (agentIds[0] ?? null);
       const chat = yield* repo.createChat({
         orgId: input.orgId,
         chatId: yield* decodeChatId(SecureRandom.uuidV4Unsafe()).pipe(Effect.orDie),
@@ -463,7 +505,8 @@ const make = Effect.gen(function* () {
         lastMessageAt: null,
         createdAt,
         archivedAt: null,
-        leadAgentId: agentIds[0] ?? null,
+        leadAgentId,
+        ...(defaultAnswerer ? {} : { defaultAnswerer: false }),
       });
       yield* join(chat, { _tag: "person", personId: person.personId }, "owner", createdAt);
       for (const agentId of agentIds)
@@ -710,7 +753,7 @@ const make = Effect.gen(function* () {
           reason: "not_allowed",
           message: "The Team room is your agents' room; only you and co-owners read it.",
         });
-      return yield* admit(chat, input.principal);
+      return yield* admit(chat, input.principal, input.showEarlier);
     }, transaction),
 
     removeMember: Effect.fn("KinGroups.removeMember")(function* (caller, input) {
@@ -730,17 +773,29 @@ const make = Effect.gen(function* () {
 
     setLead: Effect.fn("KinGroups.setLead")(function* (caller, input) {
       const { chat, member } = yield* ownedGroup(caller, input.chatId);
+      if (input.agentId === null) {
+        if ((chat.leadAgentId ?? null) === null && chat.defaultAnswerer === false) return chat;
+        const updated = yield* repo.updateChat({
+          orgId: chat.orgId,
+          chatId: chat.chatId,
+          leadAgentId: null,
+          defaultAnswerer: false,
+        });
+        yield* changed(member);
+        return updated;
+      }
       yield* ownersLead(chat.orgId, input.agentId);
       const lead = yield* repo.activeMember({
         ...chat,
         principal: { _tag: "agent", agentId: input.agentId },
       });
       if (Option.isNone(lead)) return yield* invalid("That agent isn't in this group.");
-      if (chat.leadAgentId === input.agentId) return chat;
+      if (chat.leadAgentId === input.agentId && chat.defaultAnswerer !== false) return chat;
       const updated = yield* repo.updateChat({
         orgId: chat.orgId,
         chatId: chat.chatId,
         leadAgentId: input.agentId,
+        defaultAnswerer: true,
       });
       yield* changed(member);
       return updated;

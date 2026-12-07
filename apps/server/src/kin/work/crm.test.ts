@@ -37,7 +37,8 @@ import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { LeadMemory } from "../lead/LeadMemory.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -142,10 +143,11 @@ const layer = Layer.mergeAll(
 ).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-crm-" })),
   Layer.provideMerge(NodeServices.layer),
+  Layer.provide(withoutBackgroundLoops),
 );
 
 const SAID =

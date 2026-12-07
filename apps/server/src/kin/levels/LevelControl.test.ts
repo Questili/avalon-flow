@@ -22,7 +22,7 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Chat from "../chat/layer.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
@@ -43,7 +43,7 @@ const root = Kin.layer.pipe(
   Layer.provideMerge(kinHostDependencies),
   Layer.provideMerge(Chat.layer),
   Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
 );
 const probe = WsRpcGroup.omit(
   ...[...WsRpcGroup.requests.keys()].filter(

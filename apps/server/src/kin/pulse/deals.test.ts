@@ -14,7 +14,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import * as Chat from "../chat/layer.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
@@ -44,7 +44,10 @@ const DAY = 24 * HOUR;
 const MONDAY = B + DAY + 8 * HOUR;
 const stamp = "2026-10-01T00:00:00.000Z";
 
-const chatLayer = Chat.layer.pipe(Layer.provideMerge(Sqlite.layerMemory), withFixtureClock(B));
+const chatLayer = Chat.layer.pipe(
+  Layer.provideMerge(makeMigratedSqliteLayer()),
+  withFixtureClock(B),
+);
 
 interface Entry {
   readonly id: string;

@@ -46,8 +46,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import * as KinIdentity from "../chat/KinIdentity.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
@@ -124,7 +124,7 @@ const project = {
   updatedAt: timestamp,
   deletedAt: null,
 };
-const defaultDatabase = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const defaultDatabase = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 type Database = NonNullable<
   NonNullable<Parameters<typeof ProviderReplayHarness.layerWithRegistry>[2]>["databaseLayer"]
 >;

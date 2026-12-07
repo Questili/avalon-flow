@@ -144,10 +144,10 @@ const migrateCommentsIntoChat = Effect.fn("K268_TaskDiscussChats.migrateTask")(f
     const title = first.taskTitle.trim().slice(0, 120) || "Task discussion";
     yield* sql`INSERT INTO kin_chats (
         chat_id, org_id, kind, title, team_id, direct_key, last_seq, last_message_at,
-        created_at, archived_at, lead_agent_id, shared_at, shared_from_seq, task_record_id
+        created_at, archived_at, lead_agent_id, default_answerer, shared_at, shared_from_seq, task_record_id
       ) VALUES (
         ${chatId}, ${orgId}, 'team_group', ${title}, NULL, NULL, 0, ${lastAtIso},
-        ${firstAtIso}, NULL, NULL, ${first.createdAt}, 1, ${recordId}
+        ${firstAtIso}, NULL, NULL, 0, ${first.createdAt}, 1, ${recordId}
       ) ON CONFLICT DO NOTHING`;
   }
 

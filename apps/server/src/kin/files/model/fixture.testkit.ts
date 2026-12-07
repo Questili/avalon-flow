@@ -11,7 +11,7 @@ import { make } from "../KinFiles.ts";
 import { member, meera, orgId, owner, rhea, setup } from "../files.testkit.ts";
 
 export const database = () =>
-  KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
+  KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })));
 
 export const fixture = Effect.gen(function* () {
   const sample = yield* setup;

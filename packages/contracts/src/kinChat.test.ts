@@ -416,6 +416,8 @@ const samples = {
     { _tag: "widget", widget },
     { _tag: "member", member },
     { _tag: "read", memberId: "member-1", seq: 1 },
+    { _tag: "reads", marks: [{ memberId: "member-2", seq: 3 }] },
+    { _tag: "typing", memberId: "member-2", typing: true },
     {
       _tag: "backlog",
       messages: [message],
@@ -484,9 +486,13 @@ const samples = {
   KinGroupAddMemberInput: [
     { chatId: "chat-1", principal: { _tag: "agent", agentId: "agent-2" } },
     { chatId: "chat-1", principal: { _tag: "person", personId: "person-2" } },
+    { chatId: "chat-1", principal: { _tag: "person", personId: "person-2" }, showEarlier: true },
   ],
   KinGroupRemoveMemberInput: [{ chatId: "chat-1", memberId: "member-2" }],
-  KinGroupSetLeadInput: [{ chatId: "chat-1", agentId: "agent-2" }],
+  KinGroupSetLeadInput: [
+    { chatId: "chat-1", agentId: "agent-2" },
+    { chatId: "chat-1", agentId: null },
+  ],
   KinGroupRenameInput: [{ chatId: "chat-1", title: "Launch week" }],
   KinGroupDeleteInput: [{ chatId: "chat-1" }],
   KinGroupDone: [{}],
@@ -495,10 +501,12 @@ const samples = {
     { orgId: "org-1", leadAgentId: null },
   ],
   KinGroupSetCompanyResult: [{ chat: null }],
+  KinChatSubscribeEventTag: ["reads", "typing"],
   KinChatSubscribeInput: [
     { chatId: "chat-1" },
     { chatId: "chat-1", afterSeq: 0 },
     { chatId: "chat-1", afterSeq: 1, afterChangeSeq: 2 },
+    { chatId: "chat-1", acceptEvents: ["reads", "typing"] },
   ],
   KinChatPinId: [pinId],
   KinChatPin: [
@@ -516,7 +524,7 @@ const samples = {
     { messages: [message], widgets: [widget], hasMore: false },
     { messages: [message], widgets: [widget], hasMore: false, reactions: [reaction] },
   ],
-  KinMessagesSendInput: [send, { ...send, mentions: ["member-2"], replyTo: "message-1" }],
+  KinMessagesSendInput: [send, { ...send, replyTo: "message-1" }],
   KinMessagesMarkReadInput: [{ chatId: "chat-1", seq: 1 }],
   KinMessagesMarkReadResult: [{}],
   KinWidgetsActInput: [
@@ -591,6 +599,11 @@ const samples = {
   ],
   KinLeadInterruptInput: [{ orgId: "org-1", wakeupId: "wakeup-1" }],
   KinLeadInterruptResult: [{ interrupted: true }, { interrupted: false }],
+  KinChatStopAllInput: [{ chatId: "chat-1" }, { chatId: "chat-1", messageId: "msg-1" }],
+  KinChatStopAllResult: [{ interrupted: 2, cancelled: 1 }],
+  KinChatReadMark: [{ memberId: "member-1", seq: 3 }],
+  KinChatTypingInput: [{ chatId: "chat-1" }, { chatId: "chat-1", typing: false }],
+  KinChatTypingResult: [{}],
   KinChatWorkingResult: [
     { handoffs: [] },
     {
@@ -825,6 +838,24 @@ describe("Kin chat contracts", () => {
       .toStrictEqual({ ...card, blocks, askId });
     expect.soft(decodeWaitingNew(waitingWithAsk)).toStrictEqual(waitingWithAsk);
     expect.soft(decodeMessage(lineWithRef)).toStrictEqual(lineWithRef);
+  });
+
+  it("accepts an older client's send payload with mentions and strips unknown fields", () => {
+    const decodeSend = Schema.decodeUnknownSync(Kin.KinMessagesSendInput);
+    expect(decodeSend({ ...send, mentions: ["member-2"] })).toStrictEqual(send);
+    const decodeSubscribeBefore = Schema.decodeUnknownSync(
+      Kin.KinChatSubscribeInput.mapFields(Struct.omit(["acceptEvents"])),
+    );
+    expect(
+      decodeSubscribeBefore({ chatId: "chat-1", acceptEvents: ["reads", "typing"] }),
+    ).toStrictEqual({ chatId: "chat-1" });
+    const decodeChatBefore = Schema.decodeUnknownSync(
+      Kin.KinChat.mapFields(Struct.omit(["defaultAnswerer"])),
+    );
+    expect(decodeChatBefore({ ...chat, leadAgentId: null, defaultAnswerer: false })).toStrictEqual({
+      ...chat,
+      leadAgentId: null,
+    });
   });
 
   it("assigns every chat RPC a scope and reserves person access for the private ask read", () => {

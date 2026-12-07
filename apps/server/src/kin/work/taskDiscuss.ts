@@ -350,6 +350,7 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
               createdAt: nowIso,
               archivedAt: null,
               leadAgentId: null,
+              defaultAnswerer: false,
               taskRecordId: row.recordId,
             });
         const created = Option.isNone(before);
@@ -510,6 +511,7 @@ export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent
                 createdAt: nowIso,
                 archivedAt: null,
                 leadAgentId: null,
+                defaultAnswerer: false,
                 taskRecordId: row.recordId,
               });
           const wasCreated = Option.isNone(before);

@@ -25,7 +25,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -43,7 +43,7 @@ import { announceRefreshes, subscribeRefreshes } from "./refreshes.ts";
 
 const layer = Provision.layer.pipe(
   Layer.provideMerge(RefreshHub.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ServerSettings.layerTest({})),
 );
 const paired = Layer.effectDiscard(pairSession("phone")).pipe(Layer.provideMerge(layer));

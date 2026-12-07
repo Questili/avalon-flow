@@ -57,7 +57,7 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const blank = (match: string) => " ".repeat(match.length);
 
 /** The text a link may sit in: no code, no link someone already wrote, no web address. */
-const linkableText = (body: string) =>
+export const linkableText = (body: string) =>
   body
     .replace(FENCED, blank)
     .replace(INLINE_CODE, blank)

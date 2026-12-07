@@ -59,7 +59,7 @@ import * as RpcServer from "effect/rpc/RpcServer";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as FileSystem from "effect/FileSystem";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
 import * as Kin from "../layer.ts";
@@ -217,7 +217,7 @@ it.effect(
         );
       }
       assert.deepStrictEqual(answers, Array(8).fill("Unknown request tag: <tag>"));
-    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 // With Files dark, a send reads exactly as on a host without Files, file mentions included.
@@ -239,7 +239,7 @@ it.effect(
         Exit.isSuccess(sent) ? sent.value.body : Cause.pretty(sent.cause),
         "Hello",
       );
-    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 it.effect(
   "P4-R1b. with Files dark, a blank send is refused alike with or without a file mention",
@@ -269,7 +269,7 @@ it.effect(
         ),
       );
       assert.deepStrictEqual(blankWithFile, blank);
-    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 // The Mac's narrow check: with Files dark, a mention stored while it was on reads as none.
@@ -307,7 +307,7 @@ it.effect(
       const [stored] = yield* sql<{ refs: string | null }>`SELECT file_refs_json AS refs
       FROM kin_messages WHERE message_id = ${sent.messageId}`;
       assert.strictEqual(stored?.refs, '[{"id":"F-1"}]');
-    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("serves revision-checked company settings only to the owner level", () =>
@@ -403,7 +403,7 @@ it.effect("serves revision-checked company settings only to the owner level", ()
       FROM kin_company_settings WHERE org_id = ${orgId}`,
       [{ future: '{"enabled":true}' }],
     );
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("refuses bad input plainly over the wire, and only after the access check", () =>
@@ -494,7 +494,7 @@ it.effect("refuses bad input plainly over the wire, and only after the access ch
       history.messages.map((message) => message.body),
       ["Hello"],
     );
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 type Refused =
@@ -550,7 +550,7 @@ it.effect("reads no part of a denied request's payload, unary or streamed", () =
     }
     assert.isAbove(streams, 0);
     assert.isAbove(denied.length, streams);
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("serves real WS sends, subscriptions and afterSeq resume with org isolation", () =>
@@ -773,7 +773,7 @@ it.effect("serves real WS sends, subscriptions and afterSeq resume with org isol
     assert.deepStrictEqual((yield* client["kin.orgs.list"]({})).orgs[0]?.agents, [
       { agentId: KinAgentId.make("lead"), displayName: "Lead", retired: true },
     ]);
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect(
@@ -851,7 +851,7 @@ it.effect(
       yield* hub.publish({ type: "message.posted", orgId: person.orgId, message: delayed });
       assert.deepStrictEqual(yield* Queue.take(events), { _tag: "message", message: later });
       assert.deepStrictEqual(yield* Queue.take(events), { _tag: "message", message: delayed });
-    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect(
@@ -904,7 +904,7 @@ it.effect(
           assert.include(yield* Queue.take(events), { _tag: "read", seq: message.seq });
         }
       }
-    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("keeps transport handlers out of persistence", () =>
@@ -1088,7 +1088,7 @@ it.effect("resets large backlogs and bounds a resume to the current snapshot", (
       ),
     );
     assert.strictEqual(widgetReconnect._tag, "backlog");
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("resumes an idle inbox after hundreds of unrelated live events", () =>
@@ -1117,7 +1117,7 @@ it.effect("resumes an idle inbox after hundreds of unrelated live events", () =>
     assert.deepStrictEqual(result.chats, []);
     assert.isBelow(Buffer.byteLength(JSON.stringify(result)), 200);
     assert.equal(open(busy.initial.cursor!, "busy").initial._tag, "snapshot");
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("resumes the inbox over a new socket and resets it after a membership loss", () =>
@@ -1162,7 +1162,7 @@ it.effect("resumes the inbox over a new socket and resets it after a membership 
     if (lost._tag !== "snapshot") return assert.fail("Expected a full inbox after revocation");
     assert.deepStrictEqual(lost.chats, []);
     assert.deepStrictEqual(lost.waiting, []);
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("sends a group preview at inbox open and reads the original when the chat opens", () =>
@@ -1204,7 +1204,7 @@ it.effect("sends a group preview at inbox open and reads the original when the c
       limit: 5,
     });
     assert.include(history.messages[0], { body, clientMessageId: "test-line" });
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 const compactInboxRequest = { acceptPreview: true } as const;
@@ -1301,7 +1301,7 @@ it.effect(
       assert.strictEqual(archived.event._tag, "snapshot");
       assert.isUndefined(archived.compact);
       assert.strictEqual(archived.full?.archivedAt, group.createdAt);
-    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect(
@@ -1364,7 +1364,7 @@ it.effect(
         anotherReader.chats.map((row) => row.chatId),
         [direct.chatId],
       );
-    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("a compact inbox never reveals sealed group history or a removed reader's row", () =>
@@ -1432,7 +1432,7 @@ it.effect("a compact inbox never reveals sealed group history or a removed reade
     assert.strictEqual(revoked._tag, "snapshot");
     assert.notInclude(JSON.stringify(revoked), group.chatId);
     assert.notInclude(JSON.stringify(revoked), "Shared words");
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("subscribes before the list snapshot and drops buffered state already in it", () =>
@@ -1482,7 +1482,7 @@ it.effect("subscribes before the list snapshot and drops buffered state already 
     const live = yield* Queue.take(queue);
     assert.strictEqual(live._tag, "chat");
     if (live._tag === "chat") assert.strictEqual(live.chat.lastSeq, 2);
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("denies settings-only sessions before Kin handlers execute", () =>
@@ -1500,7 +1500,7 @@ it.effect("denies settings-only sessions before Kin handlers execute", () =>
       (yield* client["kin.orgs.list"]({}).pipe(Effect.flip))._tag,
       "EnvironmentAuthorizationError",
     );
-  }).pipe(Effect.provide(Layer.merge(Sqlite.layerMemory, kinHostDependencies))),
+  }).pipe(Effect.provide(Layer.merge(makeMigratedSqliteLayer(), kinHostDependencies))),
 );
 
 it.effect("drops a failed waiting read without ending the chat list stream", () =>
@@ -1552,7 +1552,7 @@ it.effect("drops a failed waiting read without ending the chat list stream", () 
     const next = yield* Queue.take(events);
     assert.strictEqual(next._tag, "chat");
     if (next._tag === "chat") assert.strictEqual(next.chat.lastSeq, 1);
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect(
@@ -1668,7 +1668,7 @@ it.effect(
         orgId: person.orgId,
         hosts: [],
       });
-    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("lets only the owner stop and resume Kin over RPC; members may read the state", () =>
@@ -1755,7 +1755,7 @@ it.effect("lets only the owner stop and resume Kin over RPC; members may read th
     const resumed = yield* client["kin.org.resume"](input);
     assert.isFalse(resumed.paused);
     assert.deepStrictEqual(yield* client["kin.org.resume"](input), resumed);
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("creates many leads over RPC for the owner only, through the CLI's create", () =>
@@ -1953,7 +1953,7 @@ it.effect("creates many leads over RPC for the owner only, through the CLI's cre
       "EnvironmentAuthorizationError",
     );
     assert.isUndefined((yield* client["kin.lead.restore"](target)).retired);
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect(
@@ -2198,7 +2198,7 @@ it.effect(
           AND lifted_at IS NULL`,
         [],
       );
-    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("replays offline edits, deletions and widget revisions once with afterChangeSeq", () =>
@@ -2301,7 +2301,7 @@ it.effect("replays offline edits, deletions and widget revisions once with after
         [3],
       );
     }
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("maps a real persistence failure to retryable unavailable and preserves refusals", () =>
@@ -2348,7 +2348,7 @@ it.effect("maps a real persistence failure to retryable unavailable and preserve
       }).pipe(Effect.flip),
       { reason: "unavailable" },
     );
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("exposes a send id only to its author in live, backlog, history and summaries", () =>
@@ -2418,5 +2418,5 @@ it.effect("exposes a send id only to its author in live, backlog, history and su
       })).clientMessageId,
       "pending-bubble",
     );
-  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );

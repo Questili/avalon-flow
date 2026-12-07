@@ -40,7 +40,6 @@ import {
   turnChat,
   turnPeople,
 } from "./Audience.ts";
-import { wakeEvent } from "./ChatWake.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import { resolveLead } from "./LeadMemory.ts";
 import { encoded, messageBodyLimit } from "./quote.ts";
@@ -834,79 +833,8 @@ const make = Effect.gen(function* () {
     );
   };
 
-  /**
-   * In a group: the agent there whose domain owns a person's message answers it there, as if they
-   * had named it. One agent per message, and it can't be passed on again.
-   */
-  const passInRoom = Effect.fn("KinHandoff.passInRoom")(function* (
-    ctx: Lead,
-    input: typeof HandOffInput.Type,
-  ) {
-    const ask = yield* groupAsk(ctx, input.sourceEventId);
-    if (ask === undefined)
-      return yield* refuse(
-        "In a chat with other people, only a person's own message in a group can be passed on, to an agent in that group. Answer what everyone here may see.",
-      );
-    const others = (yield* roomAgents(ctx, ask.message.chatId)).filter(
-      (entry) => entry.agentId !== ctx.agentId,
-    );
-    if (others.length === 0)
-      return yield* refuse(
-        "No other agent is in this group. Answer it yourself, or take it private with kin_take_private.",
-      );
-    const target = yield* pick(others, input.to);
-    // Being in one group doesn't carry a request across a restricted pair.
-    if (
-      !(yield* Reach.reaches(
-        ctx.orgId,
-        Reach.person(ask.personId),
-        Reach.agent(target.agentId),
-      ).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
-    )
-      return yield* new KinChatError({
-        reason: "not_allowed",
-        message: Reach.restrictedLine(ask.personName, target.name, ask.personName),
-      });
-    const { messageId } = ask.message;
-    const claimed = yield* sql<{ toAgentId: KinAgentId }>`INSERT INTO kin_handoffs
-        (org_id, message_id, from_agent_id, to_agent_id, event_id, created_at, wants_answer)
-      VALUES (${ctx.orgId}, ${messageId}, ${ctx.agentId}, ${target.agentId},
-        ${wakeEvent(ask.message, target.agentId, undefined).eventId}, ${yield* Clock.currentTimeMillis},
-        ${input.wantsAnswer ? 1 : 0})
-      ON CONFLICT (org_id, message_id) DO NOTHING RETURNING to_agent_id AS "toAgentId"`;
-    if (claimed.length === 0) {
-      const [record] = yield* sql<{ toAgentId: KinAgentId }>`SELECT to_agent_id AS "toAgentId"
-        FROM kin_handoffs WHERE org_id = ${ctx.orgId} AND message_id = ${messageId}
-        ORDER BY message_id`;
-      if (record?.toAgentId === target.agentId) return { to: target.name, passed: true as const };
-      return yield* refuse(
-        "This was already passed on, and a request goes to one agent only. Answer what you can, or say in one line who has it.",
-      );
-    }
-    // The same event a mention makes: an agent named in the message already has it, so it answers once.
-    // After an outside read it is this agent's pass, not the person's ask, and carries the read.
-    const event = wakeEvent(ask.message, target.agentId, undefined);
-    const read = yield* outsideStamp(ctx).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    yield* (
-      read === undefined
-        ? queue.enqueue(event)
-        : queue
-            .enqueue(
-              event._tag === "chat.message"
-                ? { ...event, origin: { agentId: ctx.agentId, chatId: ask.message.chatId } }
-                : event,
-            )
-            .pipe(
-              Effect.tap(() =>
-                stampEvent(ctx.orgId, event.eventId, read).pipe(
-                  Effect.provideService(SqlClient.SqlClient, sql),
-                ),
-              ),
-              sql.withTransaction,
-            )
-    ).pipe(Effect.catchTags({ KinEventQueueConflict: () => Effect.void }));
-    return { to: target.name, passed: true as const };
-  });
+  const GROUP_HANDOFF_REFUSAL =
+    "Agents don't hand off inside a group. Suggest that the person name the other agent with @, or use kin_take_private or team_open instead.";
 
   const takePrivate = Effect.fn("KinHandoff.takePrivate")(function* (
     scope: McpInvocationScope,
@@ -1548,14 +1476,20 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const access = Effect.provideService(SqlClient.SqlClient, sql);
         if (yield* aborted(ctx).pipe(access)) return yield* refuse(SHARED_REFUSAL);
-        // Others read this turn: a teammate's own request goes on at their access, else only
-        // within the group it answers, never to a private chat.
+        // Others read this turn: only a teammate's own direct-chat request goes on at their access;
+        // agents never hand off inside a group.
         if (
           (yield* effectiveAudience(ctx).pipe(Effect.provideService(SqlClient.SqlClient, sql))) !==
           "owner_only"
         ) {
           const ask = yield* directAsk(ctx, input.sourceEventId);
-          return ask === undefined ? yield* passInRoom(ctx, input) : yield* passOn(ctx, ask, input);
+          if (ask !== undefined) return yield* passOn(ctx, ask, input);
+          const group = yield* groupAsk(ctx, input.sourceEventId);
+          return yield* refuse(
+            group !== undefined
+              ? GROUP_HANDOFF_REFUSAL
+              : "Only a person's own message in their direct chat with you can be passed on. Answer what everyone here may see.",
+          );
         }
         const all = yield* colleagues(ctx);
         const self = all.find((entry) => entry.agentId === ctx.agentId);
@@ -1566,9 +1500,9 @@ const make = Effect.gen(function* () {
         if (stored === undefined) return yield* missing();
         const event = yield* decodeEvent(stored.json);
         if (event._tag === "pulse") return yield* passFact(ctx, self, all, event, input);
-        // Asked in a group of the owner and agents: the agent there answers it there.
+        // Agents do not summon other agents inside a group, even an owner-only group.
         if (event._tag === "chat.message" && event.chatId !== self.ownerChatId)
-          return yield* passInRoom(ctx, input);
+          return yield* refuse(GROUP_HANDOFF_REFUSAL);
         // One hop: what was passed on is answered where it landed, so two leads can't trade it.
         if (event._tag === "chat.message" && event.origin !== undefined)
           return yield* refuse(ONE_HOP);

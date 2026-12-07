@@ -5,14 +5,14 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { updatePeople } from "./peopleUpdate.ts";
 
 const orgId = KinOrgId.make("fixture-org");
 const agentId = KinAgentId.make("lead-a");
 const at = "2026-11-08T00:00:00.000Z";
-const layer = Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory);
+const layer = Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer());
 
 /** The asker's own message in the group wakes the lead; `none` is a routine. */
 const setup = Effect.fn(function* (asker: string) {

@@ -6,12 +6,12 @@ import { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
 import * as Scan from "./secretScan.ts";
 
 const orgId = KinOrgId.make("fixture-org");
-const database = Layer.provideMerge(Persistence.layer, Sqlite.layerMemory);
+const database = Layer.provideMerge(Persistence.layer, makeMigratedSqliteLayer());
 const layer = Scan.layer.pipe(Layer.provideMerge(database));
 const body = "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7cF0iL3oR6";
 const github = ["gh", "p_"].join("") + body;
