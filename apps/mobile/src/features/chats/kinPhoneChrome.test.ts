@@ -106,7 +106,7 @@ describe("Kin phone chrome", () => {
     const openButtons = sources.flatMap(({ name, text }) =>
       [
         ...text.matchAll(
-          /<(Chip|ListActionRow)\b[^>]*?label=(\{?["'`]Open["'`]\}?|\{[^}]*chipLabel\})/gs,
+          /<(Chip|ListActionRow|Button)\b[^>]*?label=(\{?["'`]Open["'`]\}?|\{[^}]*(chipLabel|openPdf|openInvoice)\b[^}]*\})/gs,
         ),
       ].map((match) => `${name}: ${match[0].replace(/\s+/g, " ").slice(0, 80)}`),
     );
