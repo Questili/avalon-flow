@@ -154,6 +154,24 @@ describe("a group's controls", () => {
       .not.toBeInTheDocument();
   });
 
+  it("offers no Rename or Delete on a task's chat, which its task names and ends; Mute stays", async () => {
+    setup(true);
+    const task = group({ canManage: true });
+    const taskGroup = {
+      ...task,
+      chat: { ...task.chat, task: { key: "W-1", title: "Launch", state: "doing" } },
+    } as unknown as KinChatMembersResult;
+    await using _screen = await render(sheet(taskGroup, "ana"), { router: "/kin" });
+    await expect.element(page.getByRole("button", { name: "Clear chat" })).toBeVisible();
+    await expect.element(page.getByRole("switch", { name: "Mute notifications" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Rename group" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Delete group" }))
+      .not.toBeInTheDocument();
+  });
+
   it("shows the owner the same, and a teammate none", async () => {
     setup(true);
     await using screen = await render(sheet(group({ canManage: true }), "ana"), {

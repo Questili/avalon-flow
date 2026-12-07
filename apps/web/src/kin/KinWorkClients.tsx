@@ -130,6 +130,7 @@ import {
   KinWorkStaleLine,
 } from "./KinWorkParts";
 import { KinPromiseFrom } from "./KinPromises";
+import { useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { KinWorkRow } from "./KinWorkTasks";
 import { kinClient } from "./kinClient";
 import { KinClientDeals } from "./KinDeals";
@@ -785,6 +786,7 @@ function ClientPage(
     readonly onRefresh: () => void;
   },
 ) {
+  const taskChat = { environmentId: props.environmentId, onOpen: useKinOpenTaskChat(props) };
   const KIN_CLIENTS = useKinSectionWords(props.environmentId, KIN_CLIENTS_WORDS);
   const { environmentId, orgId, page } = props;
   const { names } = props.directory;
@@ -881,6 +883,7 @@ function ClientPage(
           {side.rows.map((row) => (
             <li key={row.key} className="border-b border-border/60 last:border-b-0">
               <KinWorkRow
+                chat={taskChat}
                 row={row}
                 saving={changed.pending[row.key] !== undefined}
                 onOpen={() => props.onOpenTask(row.key)}
@@ -1068,6 +1071,7 @@ function ClientPage(
                 {next.rows.map((row) => (
                   <li key={row.key} className="border-b border-border/60 last:border-b-0">
                     <KinWorkRow
+                      chat={taskChat}
                       row={row}
                       saving={changed.pending[row.key] !== undefined}
                       onOpen={() => props.onOpenTask(row.key)}

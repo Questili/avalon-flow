@@ -8,6 +8,7 @@ import {
   type KinChatTaskRef,
   type KinTaskDiscussion,
 } from "@t3tools/contracts";
+import { kinWorkRow } from "@t3tools/client-runtime/kin/kinWork";
 import { Atom } from "effect/reactivity";
 import { Profiler } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -74,6 +75,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinChatWithPanel } from "./KinSidePanel";
 import { KinChatTaskPin } from "./KinChatTaskPin";
 import { KinTaskDiscussCard, KinTaskRowChat } from "./KinTaskDiscuss";
+import { KinWorkRow } from "./KinWorkTasks";
 
 // Northwind Bakery, invented: Rhea reads, Priya and Daniel are on the task.
 const env = EnvironmentId.make("env-1");
@@ -360,6 +362,52 @@ describe("a task row's chat line", () => {
       .element(line)
       .toHaveTextContent("3Priya: Invented: could the summary move above the time picker?");
     await userEvent.click(line);
+    expect(opened).toEqual([taskChat]);
+  });
+
+  it("rides on a task row in any list (a project's, a client's, a deal's), under its title", async () => {
+    await setup();
+    await inbox([{ chatId: taskChat, unread: 2 }]);
+    const opened: Array<string> = [];
+    const view = kinWorkRow(
+      {
+        recordId: "r-w12",
+        orgId,
+        key,
+        title,
+        state: "doing",
+        waitingOn: null,
+        owner: { _tag: "person", personId: rhea },
+        category: null,
+        side: "ours",
+        dueAt: null,
+        dueAllDay: false,
+        late: false,
+        confirmed: true,
+        sensitive: false,
+        working: false,
+        pullRequest: null,
+        rev: 1,
+        createdAt: "2026-12-01T08:00:00.000Z",
+        updatedAt: "2026-12-01T08:00:00.000Z",
+        closedAt: null,
+        discussion: discussed(),
+      } as never,
+      names,
+      now,
+    );
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinWorkRow
+          row={view}
+          saving={false}
+          onOpen={() => {}}
+          onAct={null}
+          chat={{ environmentId: env, onOpen: (chatId) => void opened.push(chatId) }}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: `2 new in the chat about ${title}` }));
     expect(opened).toEqual([taskChat]);
   });
 

@@ -91,6 +91,7 @@ import {
   KinWorkStaleLine,
 } from "./KinWorkParts";
 import { KinWorkPlaceLists } from "./KinWorkPlaceLists";
+import { useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { KinWorkRow } from "./KinWorkTasks";
 import { kinClient } from "./kinClient";
 import { useNowMinuteMs } from "./useKinClock";
@@ -861,6 +862,7 @@ function KinProjectTasksSection(
     readonly onSeeTasks: (view: KinWorkViewId) => void;
   },
 ) {
+  const taskChat = { environmentId: props.environmentId, onOpen: useKinOpenTaskChat(props) };
   const { view } = props;
   const read = useKinProjectTasks(props, view.key, KIN_PROJECT_SHOWN.web.tasks);
   const tasks = kinProjectTasks(read, view.openTasks);
@@ -894,6 +896,7 @@ function KinProjectTasksSection(
           {tasks.records.map((record) => (
             <li key={record.key}>
               <KinWorkRow
+                chat={taskChat}
                 row={kinWorkRow(record, props.names, props.now, {
                   party: null,
                   project: view.ref,
