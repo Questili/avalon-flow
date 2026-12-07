@@ -28,6 +28,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { turnAudience } from "../lead/Audience.ts";
+import { cardText } from "../tasksKey/cardText.ts";
 import { wakeEvent } from "../lead/ChatWake.ts";
 import { keySentClientId } from "../chat/keySent.ts";
 import { DAY_MS } from "../durations.ts";
@@ -1351,8 +1352,13 @@ it.effect("a card with several fields settles as each field's label and value", 
       decode((yield* asks.read(first.askId, [rhea])).widget.state).answerWords,
       "Amount received: 1,18,000 · Payment terms: 30 days",
     );
-    // What the agent hears is unchanged: the values as given, and each field by its id.
-    assert.propertyVal(JSON.parse(filled.body), "answer", "30 days, 1,18,000");
+    // The tap's line in the chat, which the chat list previews, reads as the card does.
+    assert.propertyVal(
+      JSON.parse(filled.body),
+      "answer",
+      "Amount received: 1,18,000 · Payment terms: 30 days",
+    );
+    // What the agent is told is unchanged: each field by its id, with the value as given.
     const told =
       (yield* askTurnText({
         orgId,
@@ -1364,6 +1370,69 @@ it.effect("a card with several fields settles as each field's label and value", 
     assert.match(told, /value-1: 1,18,000/);
     assert.match(told, /value-2: 30 days/);
     assert.notInclude(told, "Amount received:");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a field that names a secret is never on the settled card, nor in any chat", () =>
+  Effect.gen(function* () {
+    const { chat, open, asks, sql } = yield* seed();
+    const secret = "Invented-Pa55-7731";
+    const field = (id: string, label: string) =>
+      ({ type: "value", id, label, fallback: label }) as const;
+    const ask = (clientId: string, fields: ReadonlyArray<ReturnType<typeof field>>) =>
+      open({
+        clientId,
+        question: `Unlock the statement? (${clientId})`,
+        options: [{ label: "Send" }],
+        blocks: {
+          v: 1,
+          show: [],
+          ask: fields,
+          buttons: [{ id: "submit", label: "Send", does: "submit" }],
+        },
+      });
+    const answer = Effect.fn("test.answerSecret")(function* (
+      askId: KinAskId,
+      values: Record<string, string>,
+    ) {
+      const { widget, chatId } = yield* asks.read(askId, [zoya]);
+      // Asked from the group, the card is in Zoya's own chat: the group holds only a pointer.
+      assert.notStrictEqual(chatId, groupId);
+      yield* chat.act([zoya], {
+        ...tap(widget),
+        actionId: KIN_ASK_SUBMIT_ACTION,
+        value: { button: "submit", values },
+      });
+      return (yield* asks.read(askId, [zoya])).widget;
+    });
+
+    const both = yield* ask("request-1", [
+      field("value-1", "Account"),
+      field("value-2", "Statement password"),
+    ]);
+    const settled = yield* answer(both.askId, { "value-1": "NW-2231", "value-2": secret });
+    assert.strictEqual(decode(settled.state).answerWords, "Account: NW-2231");
+    assert.notInclude(cardText(settled).text, secret);
+
+    for (const [n, label] of ["PIN", "One-time code", "API key", "CVV", "Passcode"].entries()) {
+      const only = yield* ask(`request-${n + 2}`, [field("value-1", label)]);
+      const card = decode((yield* answer(only.askId, { "value-1": secret })).state);
+      // It says it was answered, not what.
+      assert.isUndefined(card.answerWords, label);
+      assert.strictEqual(card.decidedBy?.personId, zoya.personId);
+    }
+    // Web, phone, previews, search, push and key reads all draw from stored cards and messages.
+    const stored = yield* sql<{ text: string }>`SELECT state_json AS text FROM kin_widgets
+      WHERE org_id = ${orgId}
+      UNION ALL SELECT body AS text FROM kin_messages WHERE org_id = ${orgId}`;
+    assert.isAbove(stored.length, 0);
+    assert.isFalse(stored.some(({ text }) => text.includes(secret)));
+    // What the agent is told is unchanged: it asked, so its turn in her chat hears the answer;
+    // the group's turn hears only that the private ask was answered.
+    const told = (chatId: KinChatId) =>
+      askTurnText({ orgId, agentId, askId: both.askId, chatId, ending: "answered" });
+    assert.include((yield* told(settled.chatId)) ?? "", secret);
+    assert.notInclude((yield* told(groupId)) ?? "", secret);
   }).pipe(Effect.provide(layer)),
 );
 
