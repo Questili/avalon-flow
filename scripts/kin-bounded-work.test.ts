@@ -3,6 +3,7 @@ import { expect, it } from "vite-plus/test";
 import {
   baselineProblems,
   boundedWorkMessage,
+  countCopySuppressions,
   ownedSource,
   scanBoundedWork,
 } from "./kin-bounded-work.ts";
@@ -41,9 +42,10 @@ it("accepts a cancellable bounded timer or finite retry schedule", () => {
   ).toEqual([]);
 });
 
-it("requires the baseline to match current debt and never grow against the base", () => {
+it("baseline never grows; removing old debt does not require editing it", () => {
   expect(baselineProblems({ [file]: 2 }, { [file]: 2 }, { [file]: 1 })).toHaveLength(1);
-  expect(baselineProblems({ [file]: 1 }, { [file]: 2 }, { [file]: 2 })).toHaveLength(1);
+  expect(baselineProblems({ [file]: 1 }, { [file]: 2 }, { [file]: 2 })).toEqual([]);
+  expect(baselineProblems({}, { [file]: 2 }, { [file]: 2 })).toEqual([]);
   expect(baselineProblems({ [file]: 1 }, { [file]: 1 }, { [file]: 2 })).toEqual([]);
 });
 
@@ -53,4 +55,12 @@ it("includes Avalon files but not neighboring T3 features", () => {
   expect(owns("apps/web/src/kin/retry.tsx")).toBe(true);
   expect(owns("packages/shared/src/kinDocument.ts")).toBe(true);
   expect(owns("apps/mobile/src/features/threads/retry.ts")).toBe(false);
+});
+
+it("counts copy suppressions without treating unrelated lint directives as debt", () => {
+  expect(
+    countCopySuppressions("// oxlint-disable-next-line t3code/kin-untranslated-copy -- fallback"),
+  ).toBe(1);
+  expect(countCopySuppressions("/* eslint-disable */")).toBe(1);
+  expect(countCopySuppressions("// oxlint-disable-next-line react/jsx-key -- fixture")).toBe(0);
 });

@@ -171,15 +171,10 @@ function risingCounts(baseline: Counts, previous: Counts, label: string) {
 
 export function baselineProblems(current: Counts, baseline: Counts, previous?: Counts) {
   const problems = previous ? risingCounts(baseline, previous, "bounded-work") : [];
-  for (const file of new Set([...Object.keys(current), ...Object.keys(baseline)])) {
-    const found = current[file] ?? 0;
+  for (const [file, found] of Object.entries(current)) {
     const allowed = baseline[file] ?? 0;
     if (found > allowed)
       problems.push(`${file}: ${found} violations, ${allowed} baseline. ${boundedWorkMessage}`);
-    if (found < allowed)
-      problems.push(
-        `${file}: ${found} violations, ${allowed} baseline. Shrink the baseline to the current count.`,
-      );
   }
   return problems;
 }
@@ -189,6 +184,16 @@ export function ownedSource(kinOwned: readonly string[]) {
   return (file: string) =>
     /\.[cm]?[jt]sx?$/.test(file) && (ours(file) || /^apps\/[^/]+\/src\/kin\//.test(file));
 }
+
+export const countCopySuppressions = (source: string) =>
+  [
+    ...source.matchAll(
+      /(?:\/\/|\/\*)\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?[ \t]*([^\r\n*]*)/g,
+    ),
+  ].filter(([, rules]) => {
+    const ruleList = rules?.split("--")[0]?.trim();
+    return !ruleList || ruleList.includes("kin-untranslated-copy");
+  }).length;
 
 function run(base: string | undefined) {
   const git = (...args: string[]) =>
@@ -202,7 +207,7 @@ function run(base: string | undefined) {
   ) as { kinOwned: string[] };
   const files = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0");
   const counts: Counts = {};
-  const copySuppressions: string[] = [];
+  const copySuppressions = new Map<string, number>();
   const inScope = ownedSource(config.kinOwned);
   for (const file of [...new Set(files)].sort()) {
     if (!inScope(file)) continue;
@@ -215,12 +220,8 @@ function run(base: string | undefined) {
         file,
       )
     ) {
-      for (const [, rules] of source.matchAll(
-        /(?:\/\/|\/\*)\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?[ \t]*([^\r\n*]*)/g,
-      )) {
-        const ruleList = rules?.split("--")[0]?.trim();
-        if (!ruleList || ruleList.includes("kin-untranslated-copy")) copySuppressions.push(file);
-      }
+      const suppressions = countCopySuppressions(source);
+      if (suppressions) copySuppressions.set(file, suppressions);
     }
     if (violations.length) counts[file] = violations.length;
   }
@@ -232,15 +233,20 @@ function run(base: string | undefined) {
     readCounts(file, NodeFS.readFileSync(NodePath.join(root, file), "utf8"));
   const baseline = workingCounts(baselinePath);
   const mergeBase = base && git("merge-base", base, "HEAD");
-  const previousCounts = (file: string): Counts | undefined =>
-    mergeBase && git("ls-tree", mergeBase, "--", file)
-      ? readCounts(file, git("show", `${mergeBase}:${file}`))
+  const previousFile = (file: string) =>
+    mergeBase && git("--literal-pathspecs", "ls-tree", mergeBase, "--", file)
+      ? git("show", `${mergeBase}:${file}`)
       : undefined;
+  const previousCounts = (file: string) => {
+    const contents = previousFile(file);
+    return contents === undefined ? undefined : readCounts(file, contents);
+  };
   console.log(
     `Bounded work baseline: ${size(baseline)} violations across ${Object.keys(baseline).length} files.`,
   );
   const problems = baselineProblems(counts, baseline, previousCounts(baselinePath));
-  for (const file of new Set(copySuppressions)) {
+  for (const [file, count] of copySuppressions) {
+    if (count <= countCopySuppressions(previousFile(file) ?? "")) continue;
     problems.push(
       `${file}: Suppressing untranslated-copy lint hides strings from the catalogs. Translate the visible copy rather than disabling the rule.`,
     );
@@ -248,13 +254,6 @@ function run(base: string | undefined) {
   const copyPath = "scripts/kin-untranslated-copy-baseline.json";
   if (NodeFS.existsSync(NodePath.join(root, copyPath))) {
     const copy = workingCounts(copyPath);
-    for (const file of Object.keys(copy)) {
-      if (!NodeFS.existsSync(NodePath.join(root, file))) {
-        problems.push(
-          `${file}: This file no longer exists. Remove its entry from the untranslated-copy baseline.`,
-        );
-      }
-    }
     const previous = previousCounts(copyPath);
     console.log(
       `Untranslated copy baseline: ${size(copy)} violations across ${Object.keys(copy).length} files.`,

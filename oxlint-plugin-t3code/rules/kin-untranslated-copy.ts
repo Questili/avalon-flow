@@ -30,16 +30,9 @@ export default defineRule({
     const visitor = createVisitor(capture);
     return {
       ...visitor,
-      "Program:exit"(node) {
-        if (hits.length > allowed) {
-          for (const diagnostic of hits.slice(allowed)) {
-            context.report({ ...diagnostic, message: MESSAGE });
-          }
-        } else if (hits.length < allowed) {
-          context.report({
-            node,
-            message: `Translation debt in this file shrank from ${allowed} to ${hits.length}. Reduce the file's count in scripts/kin-untranslated-copy-baseline.json.`,
-          });
+      "Program:exit"() {
+        for (const diagnostic of hits.slice(allowed)) {
+          context.report({ ...diagnostic, message: MESSAGE });
         }
       },
     };

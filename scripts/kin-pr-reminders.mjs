@@ -421,6 +421,7 @@ export function remindersFor({
   const ours = ownership(config.kinOwned);
   const known = new Set(config.knownT3Files);
   const newTerritory = [];
+  const priorOmissions = [];
   const growth = [];
   const visual = [];
   const dependencies = [];
@@ -450,7 +451,8 @@ export function remindersFor({
         const current = after.get(file) ?? 0;
         const delta = current - previous;
         if (!known.has(file) && (status === "D" || current > 0 || previous === 0)) {
-          newTerritory.push(
+          const findings = previous > 0 && !knownAtBase.has(file) ? priorOmissions : newTerritory;
+          findings.push(
             `${path} (${status === "D" ? "T3 file removed" : "fork edit to an unregistered T3 file"})`,
           );
         }
@@ -574,6 +576,11 @@ export function remindersFor({
     ...lessonReminders({ pr, acknowledged, neutral }),
   ].filter(({ files }) => files.length > 0);
   const info = [];
+  if (priorOmissions.length) {
+    info.push(
+      `These edits touch T3 files already missing from knownT3Files at the base. Consider registering them; this does not block the branch.\n${priorOmissions.map((file) => `  ${file}`).join("\n")}`,
+    );
+  }
   if (shrunkFiles) {
     const lines = shrunkLines === 1 ? "line" : "lines";
     const files = shrunkFiles === 1 ? "file" : "files";

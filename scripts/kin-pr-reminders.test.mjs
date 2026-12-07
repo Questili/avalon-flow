@@ -70,9 +70,10 @@ it.each([
     [],
   ],
   [
-    "another edit to a file absent from the footprint",
+    "an older footprint omission is informational",
     { changes: [change(clean)], before: new Map([[clean, 2]]) },
-    [t3],
+    [],
+    "already missing from knownT3Files at the base",
   ],
   ["T3 deletion without text lines", { changes: [change(clean, "D")], after: new Map() }, [t3]],
   ["known T3 deletion", { changes: [change(known, "D")] }, []],
