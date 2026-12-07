@@ -1,35 +1,22 @@
-// @effect-diagnostics nodeBuiltinImport:off -- enumerates the authored native slice.
-import * as NodeFSP from "node:fs/promises";
 import { describe, expect, it } from "vite-plus/test";
 import { capture, parsePhonePoses } from "../../../capture/run.ts";
-import joinedName from "../../../scenarios/chat-shell/phone/chats/joined-name-banner.ts";
-import type { SimScenario } from "../../../types.ts";
+import { phoneCase } from "../../../scenarios/chat-shell/phone.ts";
+import { phoneCases } from "../../../scenarios/chat-shell/phone/index.ts";
 import { planPhone } from "../../plan.ts";
 import { requireWitness } from "../../witness.ts";
 import { shellBOverrides } from "../shell-b.ts";
 
-const screens =
+const joinedName = phoneCase("phone.chats.joined-name-banner");
+const screens = new Set(
   "chats clear-updates company country-first country-picker credit-note dates day-field devices entry-edit goal-form group group-form".split(
     " ",
-  );
-const scenarios = new URL("../../../scenarios/chat-shell/phone/", import.meta.url);
+  ),
+);
 describe("shell-b native recipes", () => {
-  it("registers a recipe or explicit unavailability for every assigned state", async () => {
-    const assigned = (
-      await Promise.all(
-        screens.map(async (screen) => {
-          const dir = new URL(screen + "/", scenarios);
-          return Promise.all(
-            (await NodeFSP.readdir(dir))
-              .filter((file) => file.endsWith(".ts"))
-              .map(async (file) => {
-                const loaded: { default: SimScenario } = await import(new URL(file, dir).href);
-                return loaded.default;
-              }),
-          );
-        }),
-      )
-    ).flat();
+  it("registers a recipe or explicit unavailability for every assigned state", () => {
+    const assigned = phoneCases.filter((scenario) =>
+      screens.has(scenario.covers[0]?.split(".")[1] ?? ""),
+    );
     expect(assigned).toHaveLength(146);
     const covers = new Set(assigned.flatMap((scenario) => scenario.covers));
     for (const id of Object.keys(shellBOverrides)) expect(covers.has(id), id).toBe(true);

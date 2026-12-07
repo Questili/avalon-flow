@@ -2,9 +2,11 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import type { CatalogueEntry } from "../types.ts";
+import { ensureCatalogueCache } from "./cache.ts";
 import type { Aliases, InventoryEntry } from "./model.ts";
 
 export const REPO_CATALOGUE = import.meta.dirname;
+const resolveDir = (dir: string) => (dir === REPO_CATALOGUE ? ensureCatalogueCache() : dir);
 const readJson = (path: string): unknown => {
   try {
     return JSON.parse(NodeFS.readFileSync(path, "utf8"));
@@ -25,7 +27,9 @@ export type LoadedEntry = CatalogueEntry &
 export function readAliases(dirs: ReadonlyArray<string> = [REPO_CATALOGUE]): Aliases {
   return Object.assign(
     {},
-    ...dirs.toReversed().map((dir) => readJson(NodePath.join(dir, "aliases.json")) ?? {}),
+    ...dirs
+      .toReversed()
+      .map((dir) => readJson(NodePath.join(resolveDir(dir), "aliases.json")) ?? {}),
   ) as Aliases;
 }
 
@@ -63,15 +67,16 @@ export function readCatalogue(
     ? [REPO_CATALOGUE, ...dirs.filter((dir) => dir !== REPO_CATALOGUE)]
     : dirs;
   const aliases = repository ? readAliases() : {};
-  for (const dir of ordered)
+  for (const dir of ordered) {
+    const resolved = resolveDir(dir);
     for (const [primary, fallback] of [
       ["web-kin.json", "web.json"],
       ["phone-kin.json", "phone.json"],
       ["web-t3.json", undefined],
     ] as const) {
       const raw =
-        readJson(NodePath.join(dir, primary)) ??
-        (fallback === undefined ? undefined : readJson(NodePath.join(dir, fallback)));
+        readJson(NodePath.join(resolved, primary)) ??
+        (fallback === undefined ? undefined : readJson(NodePath.join(resolved, fallback)));
       const list = Array.isArray(raw)
         ? raw
         : Array.isArray((raw as { entries?: unknown } | undefined)?.entries)
@@ -92,5 +97,6 @@ export function readCatalogue(
             ...(one.scenario === undefined ? {} : { scenario: one.scenario }),
           });
     }
+  }
   return [...byId.values()];
 }

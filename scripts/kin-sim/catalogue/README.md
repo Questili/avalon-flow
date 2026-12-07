@@ -1,19 +1,16 @@
 # Simulator catalogue
 
-Generate the current inventory from the checkout, then check that the committed output is current:
+The active inventory (`web-kin.json`, `phone-kin.json`, `web-t3.json`, `aliases.json`) is derived from source on demand and cached by input content hash under `.t3/kin-sim-cache/catalogue/` (gitignored). Nothing generated is committed.
 
 ```sh
-node scripts/kin-sim/catalogue/generate.ts
-vp fmt scripts/kin-sim/catalogue
-node scripts/kin-sim/catalogue/generate.ts --check
+node scripts/kin-sim/catalogue/generate.ts          # force-rebuild the local cache
+node scripts/kin-sim/catalogue/generate.ts --stats  # read-only census without writing
 vp test run scripts/kin-sim/catalogue/*.test.ts
 ```
 
-Use `generate.ts --stats` for a read-only census, or `--check --stats` to also verify the tracked files.
+Use `readCatalogue()` and `readAliases()` rather than reading cache files directly: they ensure the cache matches the current source inputs and preserve metadata. A desktop build can also show web-rendered entries; the `surface` identifies the renderer, not the build. Product categories and build counts can overlap. Neither a source anchor nor a role grant is evidence of a capture, a working scenario, or access to a particular record.
 
-The active files are `web-kin.json` (including the native desktop shell), `phone-kin.json` and `web-t3.json`. Use `readCatalogue()` rather than importing the arrays: it selects the active inventory and preserves metadata. A desktop build can also show web-rendered entries; the `surface` identifies the renderer, not the build. Product categories and build counts can overlap. Neither a source anchor nor a role grant is evidence of a capture, a working scenario, or access to a particular record.
-
-`web.json` and `phone.json` are the frozen compatibility inputs for original scenario definitions and old runs. Do not add states to them. Check in the new inventory and its generator together. Do not use the old files as the denominator. The gallery uses the active inventory by default; pass `--catalogue <run dir>/catalogue` to use a historical run's inventory instead.
+The gallery uses the active inventory by default; pass `--catalogue <run dir>/catalogue` to use a historical run's inventory instead.
 
 Use `resolveCover` for a single legacy claim and `canonicalCovers` when counting. `aliases.json` distinguishes equivalent IDs from removed ones. An exclusion is an explained resolution, never credit for an adjacent screen. Keep that distinction when reporting recipe, witness or capture status. The report can be built without a live instance.
 

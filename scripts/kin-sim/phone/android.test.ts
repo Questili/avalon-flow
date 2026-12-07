@@ -24,12 +24,12 @@ import { BRAND_CACHE, brandCacheDirectory } from "../brand/copy.ts";
 import { assertWireRule } from "../core/rules.ts";
 import { phoneCase } from "../scenarios/chat-shell/phone.ts";
 import { billBatchRule } from "./overrides/shell-a/collections.ts";
-import storeUpdate from "../scenarios/chat-shell/phone/update/store.ts";
 import agentPageGone from "../scenarios/other/agent-page-gone.ts";
 import noHost from "../scenarios/other/no-host.ts";
 import subscriptionsBusy from "../scenarios/other/subscriptions-busy.ts";
 import type { SimScenario } from "../types.ts";
 
+const storeUpdate = phoneCase("phone.update.store");
 const app = "com.example.kin.dev";
 const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 const node = (fields: Partial<AxNode>): AxNode => ({

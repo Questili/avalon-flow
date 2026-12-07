@@ -16,14 +16,14 @@ import {
   snapshot,
   unauthorized,
 } from "./fixture.ts";
-import phoneCatalogue from "../../catalogue/phone.json" with { type: "json" };
+import { phoneCandidates } from "../../catalogue/phone/inventory.ts";
 import { phoneMethods } from "./phone-methods.ts";
 import type { SimHandle, SimRule, SimScenario } from "./types.local.ts";
 
 type Role = SimScenario["as"];
 const isRole = (role: string | undefined): role is Role =>
   role === "owner" || role === "co-owner" || role === "lead" || role === "teammate";
-const catalogue = new Map(phoneCatalogue.map((entry) => [entry.id, entry]));
+const catalogue = new Map(phoneCandidates().map((entry) => [entry.id, entry]));
 
 const connect = {
   coldOffline:

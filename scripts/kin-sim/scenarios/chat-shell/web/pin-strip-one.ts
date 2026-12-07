@@ -1,3 +1,0 @@
-import { detailCases } from "../web-detail-cases.ts";
-
-export default detailCases["pin-strip-one"].scenario;

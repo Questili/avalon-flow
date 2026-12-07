@@ -2,11 +2,11 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { Command, Flag } from "effect/cli";
 
 import { boundaryStates } from "./boundaries.ts";
+import { CATALOGUE_CACHE_DIR, ensureCatalogueCache } from "./cache.ts";
 import { normalize } from "./normalize.ts";
 import { phoneCandidates } from "./phone/inventory.ts";
 import { sourceReader } from "./source.ts";
@@ -69,35 +69,25 @@ export function renderOutput(
   };
 }
 
-const canonicalJson = (value: string) => JSON.stringify(JSON.parse(value));
-
 const statsJson = (entries: ReturnType<typeof buildCatalogue>["entries"]) =>
   JSON.stringify(summary(entries), null, 2);
 
 const command = Command.make(
   "kin-sim-catalogue",
   {
-    check: Flag.Boolean("check").pipe(Flag.withDefault(false)),
     stats: Flag.Boolean("stats").pipe(Flag.withDefault(false)),
   },
-  Effect.fn(function* ({ check, stats }) {
-    const fs = yield* FileSystem.FileSystem;
+  Effect.fn(function* ({ stats }) {
     const path = yield* Path.Path;
     const root = yield* path.fromFileUrl(ROOT);
-    const output = renderOutput(root, path);
-    for (const [name, contents] of Object.entries(output.files)) {
-      const target = path.join(import.meta.dirname, name);
-      if (check) {
-        const current = yield* fs.readFileString(target);
-        if (canonicalJson(current) !== canonicalJson(contents))
-          throw new Error(`${name} is stale; run node scripts/kin-sim/catalogue/generate.ts`);
-      } else if (!stats) {
-        yield* fs.writeFileString(target, contents);
-      }
+    if (stats) {
+      const { entries } = buildCatalogue(root, path);
+      yield* Console.log(statsJson(entries));
+      return;
     }
-    yield* Console.log(
-      stats ? statsJson(output.entries) : `${output.entries.length} catalogue entries`,
-    );
+    const dir = ensureCatalogueCache({ root, dir: CATALOGUE_CACHE_DIR, force: true });
+    const { entries } = buildCatalogue(root, path);
+    yield* Console.log(`${entries.length} catalogue entries → ${dir}`);
   }),
 );
 

@@ -7,8 +7,7 @@ import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import phone from "../../catalogue/phone.json" with { type: "json" };
-import web from "../../catalogue/web.json" with { type: "json" };
+import { readAliases, readCatalogue, resolveCover } from "../../catalogue/index.ts";
 import { listScenarios } from "../../core/scenarios.ts";
 
 const wireDecoders = new Map(
@@ -26,7 +25,8 @@ const wireDecoders = new Map(
     ] as const;
   }),
 );
-const ids = new Set([...web, ...phone].map(({ id }) => id));
+const ids = new Set(readCatalogue().map(({ id }) => id));
+const aliases = readAliases();
 
 describe("Money simulator scenarios", () => {
   it("loads through the real simulator and maps only real catalogue ids on open surfaces", async () => {
@@ -36,7 +36,7 @@ describe("Money simulator scenarios", () => {
       expect(scenario.covers.length, scenario.id).toBeGreaterThan(0);
       expect(new Set(scenario.covers).size, scenario.id).toBe(scenario.covers.length);
       for (const id of scenario.covers) {
-        expect(ids.has(id), id).toBe(true);
+        expect(resolveCover(id, ids, aliases).status !== "unknown", id).toBe(true);
         expect(id.startsWith("web.") ? scenario.open.web : scenario.open.phone, id).toBeDefined();
       }
     }

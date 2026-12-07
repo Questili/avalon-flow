@@ -1,8 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { listScenarios } from "../../core/scenarios.ts";
-import phoneCatalogue from "../../catalogue/phone.json" with { type: "json" };
-import webKinCatalogue from "../../catalogue/web-kin.json" with { type: "json" };
-import webCatalogue from "../../catalogue/web.json" with { type: "json" };
+import { readAliases, readCatalogue, resolveCover } from "../../catalogue/index.ts";
+import { phoneCandidates } from "../../catalogue/phone/inventory.ts";
 import { phoneCase, problemRule } from "./phone.ts";
 import { waitingRules } from "./fixture.ts";
 import { webCases } from "./web-cases.ts";
@@ -15,7 +14,7 @@ it("discovers each phone entry once with a role and a native path or steps, neve
   const phone = scenarios.filter((scenario) => scenario.open.phone !== undefined);
   expect(phone).toHaveLength(508);
   expect(new Set(phone.map((scenario) => scenario.covers[0])).size).toBe(508);
-  const byId = new Map(phoneCatalogue.map((entry) => [entry.id, entry]));
+  const byId = new Map(phoneCandidates().map((entry) => [entry.id, entry]));
   for (const scenario of phone) {
     expect(scenario.open.web).toBeUndefined();
     expect(scenario.covers).toHaveLength(1);
@@ -65,12 +64,12 @@ it("keeps each web fixture individually discoverable with its assigned catalogue
   expect(web.map(({ scenario }) => scenario.id).toSorted()).toEqual(
     fixtures.map((scenario) => scenario.id).toSorted(),
   );
-  const known = new Set([
-    ...webCatalogue.map((entry) => entry.id),
-    ...webKinCatalogue.map((entry) => entry.id),
-  ]);
+  const ids = new Set(readCatalogue().map((entry) => entry.id));
+  const aliases = readAliases();
   for (const { scenario } of web) {
-    expect(scenario.covers.every((id) => known.has(id))).toBe(true);
+    expect(scenario.covers.every((id) => resolveCover(id, ids, aliases).status !== "unknown")).toBe(
+      true,
+    );
   }
 });
 

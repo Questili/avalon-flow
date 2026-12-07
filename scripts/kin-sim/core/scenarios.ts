@@ -105,10 +105,13 @@ export async function listScenarios(dir = defaultDir): Promise<ReadonlyArray<Sce
         readonly default?: unknown;
       };
       if (module.default === undefined) continue;
-      const scenario = decodeScenario(module.default);
-      if (seen.has(scenario.id)) throw new Error(`Duplicate scenario id ${scenario.id}`);
-      seen.add(scenario.id);
-      modules.push({ path, scenario });
+      const items = Array.isArray(module.default) ? module.default : [module.default];
+      for (const item of items) {
+        const scenario = decodeScenario(item);
+        if (seen.has(scenario.id)) throw new Error(`Duplicate scenario id ${scenario.id}`);
+        seen.add(scenario.id);
+        modules.push({ path, scenario });
+      }
     } catch (cause) {
       throw new Error(
         `Could not load scenario ${file}: ${cause instanceof Error ? cause.message : String(cause)}`,

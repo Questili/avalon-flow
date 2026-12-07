@@ -7,9 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
-import phoneCatalogue from "../../catalogue/phone.json" with { type: "json" };
-import webKinCatalogue from "../../catalogue/web-kin.json" with { type: "json" };
-import webCatalogue from "../../catalogue/web.json" with { type: "json" };
+import { readAliases, readCatalogue, resolveCover } from "../../catalogue/index.ts";
 import { makeCard } from "./cards.ts";
 import { listScenarios } from "../../core/scenarios.ts";
 
@@ -19,9 +17,10 @@ const replacementDecoders = new Map<string, (value: unknown) => unknown>([
   ["kin.checkIns.list", Schema.decodeUnknownSync(KinCheckInsResult)] as const,
 ]);
 
-const catalogue = new Map(
-  [...webCatalogue, ...webKinCatalogue, ...phoneCatalogue].map((entry) => [entry.id, entry]),
-);
+const entries = readCatalogue();
+const catalogue = new Map(entries.map((entry) => [entry.id, entry]));
+const ids = new Set(catalogue.keys());
+const aliases = readAliases();
 
 describe("Scheduled scenario fixtures", () => {
   it("loads through CORE, with a route for each claimed surface and unique rule ids", async () => {
@@ -29,9 +28,13 @@ describe("Scheduled scenario fixtures", () => {
     expect(modules.length).toBeGreaterThan(50);
     for (const { scenario } of modules) {
       for (const id of scenario.covers) {
-        const entry = catalogue.get(id);
-        expect(entry?.roles).toContain(scenario.as);
-        expect(entry?.surface === "web" ? scenario.open.web : scenario.open.phone).toBeTruthy();
+        const resolved = resolveCover(id, ids, aliases);
+        expect(resolved.status !== "unknown", id).toBe(true);
+        if (resolved.status === "current" || resolved.status === "alias") {
+          const entry = catalogue.get(resolved.id);
+          expect(entry?.roles).toContain(scenario.as);
+          expect(entry?.surface === "web" ? scenario.open.web : scenario.open.phone).toBeTruthy();
+        }
       }
       const rules = scenario.rules ?? [];
       expect(new Set(rules.map(({ id }) => id)).size).toBe(rules.length);

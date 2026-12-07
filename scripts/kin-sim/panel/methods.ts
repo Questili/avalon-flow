@@ -1,8 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - writes the stub's method list from the contracts.
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
-import * as NodeURL from "node:url";
-
 import { WsRpcGroup } from "@t3tools/contracts";
 
 import type { SimMethod } from "../types.ts";
@@ -38,15 +33,3 @@ export const methodsFromContracts = (): Array<SimMethod> =>
       return { method: rpc._tag, stream, errors: [...new Set(declared)].toSorted() };
     })
     .toSorted((a, b) => a.method.localeCompare(b.method));
-
-export const METHODS_FIXTURE = NodePath.join(
-  NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
-  "fixtures",
-  "methods.json",
-);
-
-if (process.argv[1] === NodeURL.fileURLToPath(import.meta.url)) {
-  const methods = methodsFromContracts();
-  NodeFS.writeFileSync(METHODS_FIXTURE, `${JSON.stringify(methods, null, 1)}\n`);
-  console.log(`wrote ${methods.length} methods to ${METHODS_FIXTURE}`);
-}

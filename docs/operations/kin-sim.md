@@ -59,7 +59,7 @@ Each accepted or shown pose has `shot.png` and `kit.json`. The latter includes t
 
 The CLI and gallery report the same units: catalogue ID × permitted role, separated by product and surface.
 
-- **Catalogued:** the ID is in the current inventory for that role and surface. `node scripts/kin-sim/catalogue/generate.ts --stats` reports the inventory without writing; use `--check` to verify the tracked inventory.
+- **Catalogued:** the ID is in the current inventory for that role and surface. The inventory is derived on demand into `.t3/kin-sim-cache/catalogue/` (content-hashed by source inputs); `node scripts/kin-sim/catalogue/generate.ts --stats` reports the inventory without writing.
 - **Authored:** at least one declaration for that role and surface names the ID or an equivalent alias. Excluded and unknown IDs do not count. A phone declaration with only manual directions or an invalid native route does not count unless it has a native route override.
 - **Executable:** at least one applicable recipe passes its runner's preflight, including both web width variants or the native route/witness plan. This does not promise a route, callback or witness will succeed at runtime.
 - **Shown:** a measured branded web picture with a passing ordinary-state witness but no rejecting contrast. The catalogue counts an unambiguous state and role with at least one shown pose; if all four poses prove it in the same run, it counts only as proven. The gallery also labels individual shown pictures.
