@@ -7,7 +7,8 @@ import {
   KinPersonId,
   type KinChatMembersResult,
 } from "@t3tools/contracts";
-import type { ReactNode } from "react";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -16,7 +17,11 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 const { state, box, label } = vi.hoisted(() => ({
   state: { group: null as unknown, ownerLevel: true, personId: "cole" },
   box: ({ children }: Props) => <div>{children}</div>,
-  label: ({ label: text }: Props) => <button type="button">{String(text)}</button>,
+  label: ({ label: text, onPress }: Props) => (
+    <button type="button" onClick={onPress as () => void}>
+      {String(text)}
+    </button>
+  ),
 }));
 
 vi.mock("react-native", () => ({ View: ({ children }: Props) => <div>{children}</div> }));
@@ -61,8 +66,10 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () 
 vi.mock("../../components/ui/AppBar", () => ({ AppBar: () => null }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: box }));
 vi.mock("../../components/ui/Button", () => ({
-  Button: ({ accessibilityLabel, label: text }: Props) => (
-    <button type="button">{String(accessibilityLabel ?? text)}</button>
+  Button: ({ accessibilityLabel, label: text, onPress }: Props) => (
+    <button type="button" onClick={onPress as () => void}>
+      {String(accessibilityLabel ?? text)}
+    </button>
   ),
 }));
 vi.mock("../../components/ui/Dialog", () => ({}));
@@ -174,5 +181,43 @@ describe("the phone's group details", () => {
   it("offers the maker alone on a host that doesn't say", () => {
     expect(offered(group(undefined), "cole", true)).toEqual([]);
     expect(offered(group(undefined), "ana", true)).toHaveLength(all.length + 1);
+  });
+});
+
+describe("the phone's group details, deleting", () => {
+  it("says what can't be undone above the Delete group button, in the page", async () => {
+    state.group = group(true);
+    state.personId = "ana";
+    state.ownerLevel = true;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <KinGroupScreen
+          route={
+            {
+              params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" },
+            } as never
+          }
+        />,
+      ),
+    );
+    const press = (text: string) =>
+      [...host.querySelectorAll("button")].find((button) => button.textContent === text)!.click();
+    await act(async () => press("Delete group"));
+    const text = host.textContent ?? "";
+    expect(text).toContain("Delete Launch?");
+    const warning = text.indexOf("This can't be undone.");
+    expect(warning).toBeGreaterThan(-1);
+    const buttons = [...host.querySelectorAll("button")].map((button) => button.textContent);
+    expect(buttons.slice(-2)).toEqual(["Delete group", "Cancel"]);
+    expect(text.lastIndexOf("Delete group")).toBeGreaterThan(warning);
+    expect(buttons).not.toContain("Rename group");
+    await act(async () => press("Cancel"));
+    expect(host.textContent).not.toContain("This can't be undone.");
+    expect([...host.querySelectorAll("button")].map((button) => button.textContent)).toContain(
+      "Rename group",
+    );
+    await act(async () => root.unmount());
   });
 });

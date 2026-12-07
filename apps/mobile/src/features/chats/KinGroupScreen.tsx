@@ -62,11 +62,19 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { KinAvatar } from "./components/KinAvatar";
+import { KinInlineConfirm } from "./components/KinInlineConfirm";
 import { KinLoading } from "./components/KinScreenState";
 import { kinClient } from "./state/kinClient";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinIsOwnerLevel } from "./state/kinChatOnly";
 import { KinWorkToggleRow } from "./components/KinWorkPieces";
+
+type KinGroupConfirm = {
+  readonly title: string;
+  readonly message: string;
+  readonly confirmText: string;
+  readonly onConfirm: () => void;
+};
 
 export type KinGroupParams = {
   readonly environmentId: string;
@@ -209,6 +217,7 @@ function KinGroupDetails(props: {
   const preview = useAtomCommand(kinClient.clearPreview, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<KinGroupConfirm | null>(null);
   const title = group.chat.title ?? "Group";
   const muted = mutedNow(group, personId);
 
@@ -272,7 +281,7 @@ function KinGroupDetails(props: {
   // The confirm says what a doc keeps, so it opens once the host has said.
   const askClear = () =>
     void preview({ environmentId, input: { chatId, preview: true } }).then((asked) =>
-      Dialog.confirm({
+      setConfirming({
         title: KIN_CLEAR_CHAT_TITLE,
         message: kinClearChatBody(
           "group",
@@ -280,7 +289,6 @@ function KinGroupDetails(props: {
           "unknown",
         ),
         confirmText: KIN_CLEAR_CHAT_ACTION,
-        destructive: true,
         onConfirm: () => {
           let kept: number | undefined;
           void change("clear", "clear this chat", () =>
@@ -300,11 +308,10 @@ function KinGroupDetails(props: {
     );
 
   const askDelete = () =>
-    Dialog.confirm({
+    setConfirming({
       title: `Delete ${title}?`,
       message: KIN_GROUP_FORM.closeDetail,
       confirmText: "Delete group",
-      destructive: true,
       onConfirm: () =>
         void change("delete", "delete this group", () =>
           deleteGroup({ environmentId, input: { chatId } }),
@@ -429,7 +436,17 @@ function KinGroupDetails(props: {
           ) : null}
         </ListSection>
       ) : null}
-      {canChange ? (
+      {canChange && confirming !== null ? (
+        <KinInlineConfirm
+          {...confirming}
+          onConfirm={() => {
+            setConfirming(null);
+            confirming.onConfirm();
+          }}
+          onCancel={() => setConfirming(null)}
+        />
+      ) : null}
+      {canChange && confirming === null ? (
         <ListSection footer="Deleting closes the group for everyone in it.">
           <ListActionRow
             label="Rename group"
