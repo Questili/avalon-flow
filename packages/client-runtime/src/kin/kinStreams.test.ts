@@ -990,7 +990,7 @@ describe("Kin streams", () => {
         [
           inboxRowKey,
           encodeCachedInbox({
-            inbox: { chats, waiting: [own, owners], cursor: null },
+            inbox: { chats, waiting: [own, owners] },
             savedAt: at,
           }),
         ],
