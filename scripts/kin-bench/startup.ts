@@ -32,6 +32,7 @@ import {
   type Instance,
 } from "../kin-verify/instance.ts";
 import { chromePath } from "../kin-verify/web.ts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 
 const argv = process.argv.slice(2);
 const arg = (name: string, fallback?: string) => {
@@ -149,7 +150,7 @@ async function startServer(home: Instance): Promise<{ pid: number; origin: strin
       () => false,
     );
     if (ok) return { pid: child.pid!, origin };
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise<void>((resolve) => scheduleKinBounded({ delayMs: 250, maxRuns: 1 }, resolve));
   }
   throw new Error("server not ready in 180 s");
 }
@@ -561,7 +562,8 @@ async function measureE2e(
 
 /**
  * `--checks`: what must still work, unthrottled, each with a screenshot. Prints one line per check
- * and fails the run when any fails.
+ * and fails the run when any fails. Also writes each screen's text to `content-<screen>.txt`, so
+ * two checkouts' runs can be compared for the same person.
  */
 async function checks(
   browser: Browser,
@@ -575,93 +577,202 @@ async function checks(
     check: string,
     path: string,
     body: (page: Page, context: BrowserContext) => Promise<string>,
-    signedIn: StorageState | undefined = storage,
+    options: { readonly viewport?: { width: number; height: number } } = {},
   ) => {
-    const context = await browser.newContext({ ...PHONE, storageState: signedIn });
+    const context = await browser.newContext({
+      ...PHONE,
+      ...(options.viewport === undefined
+        ? {}
+        : { viewport: options.viewport, isMobile: false, hasTouch: false, deviceScaleFactor: 1 }),
+      storageState: storage,
+    });
     const page = await context.newPage();
     try {
       await page.goto(`${origin}${path}`);
       const note = await body(page, context);
       results.push({ check, ok: true, note });
     } catch (error) {
-      results.push({ check, ok: false, note: String(error).slice(0, 300) });
+      const buttons = await page
+        .locator("button")
+        .evaluateAll((all) =>
+          all
+            .slice(0, 40)
+            .map((b) => b.textContent?.trim())
+            .join("|"),
+        )
+        .catch(() => "");
+      results.push({
+        check,
+        ok: false,
+        note: `${String(error).slice(0, 200)} at ${page.url()} buttons ${buttons.slice(0, 400)}`,
+      });
     } finally {
       await page.screenshot({ path: shotOf(check) }).catch(() => undefined);
       await context.close();
     }
     log(`check ${check}: ${results.at(-1)!.ok ? "ok" : "FAILED"} ${results.at(-1)!.note}`);
   };
-  const lite = (page: Page) => page.locator(".kf").count();
   const tasksPath = `/kin/${environmentId}/${ORG}/tasks`;
-  await run("chats-open-chat", "/kin", async (page) => {
+  const chatOpened = (page: Page) =>
+    page.waitForFunction(
+      (text) =>
+        /^\/kin\/[^/]+\/[^/]+\/[^/]+$/.test(location.pathname) &&
+        !location.pathname.endsWith("/tasks") &&
+        document.querySelector('textarea, [contenteditable="true"]') !== null &&
+        document.body.innerText.includes(text),
+      OPENED_TEXTS.chats![0]!,
+      { timeout: 120_000 },
+    );
+  const settle = (page: Page) => page.waitForTimeout(4000);
+  const listText = async (page: Page) =>
+    (await page.locator("body").innerText()).replace(/\b\d{1,2}:\d{2}\s?(AM|PM)?\b/g, "<time>");
+  await run("content-chats", "/kin", async (page) => {
     await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
-    const before = await lite(page);
-    await page.getByText("Studio floor", { exact: true }).first().click();
-    await page.waitForFunction(TAP.chats!.opened, undefined, { timeout: 120_000 });
-    return `first screen ${before === 1 ? "lite" : "app"}; chat opened at ${new URL(page.url()).pathname}`;
+    await settle(page);
+    NodeFS.writeFileSync(NodePath.join(out, "content-chats.txt"), await listText(page));
+    return "chats text written";
+  });
+  await run("content-tasks", tasksPath, async (page) => {
+    await page.getByText("Waiting on you", { exact: false }).first().waitFor({ timeout: 60_000 });
+    await settle(page);
+    NodeFS.writeFileSync(NodePath.join(out, "content-tasks.txt"), await listText(page));
+    return "tasks text written";
+  });
+  await run("chats-open-chat", "/kin", async (page) => {
+    await page.getByText("Studio floor", { exact: true }).first().click({ timeout: 60_000 });
+    await chatOpened(page);
+    return `chat opened with its last message and message box at ${new URL(page.url()).pathname}`;
   });
   await run("tasks-open-task", tasksPath, async (page) => {
-    await page.getByText(TAP.tasks!.text, { exact: true }).first().waitFor({ timeout: 60_000 });
-    await page.getByText(TAP.tasks!.text, { exact: true }).first().click();
-    await page.waitForFunction(TAP.tasks!.opened, undefined, { timeout: 120_000 });
-    return `task sheet open at ${new URL(page.url()).search}`;
+    await page.getByText(TAP.tasks!.text, { exact: true }).first().click({ timeout: 60_000 });
+    await page.waitForFunction(
+      () =>
+        location.search.includes("task=") &&
+        document.body.innerText.includes("has this") &&
+        document.body.innerText.includes("Update the onboarding screens (181)"),
+      undefined,
+      { timeout: 120_000 },
+    );
+    return `task open at ${new URL(page.url()).search}`;
   });
   await run("chats-settings", "/kin", async (page) => {
     await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
     await page.getByRole("button", { name: "Settings", exact: true }).first().click();
     await page.getByText("Notifications", { exact: true }).first().waitFor({ timeout: 120_000 });
-    return "Settings open (Profile, Notifications)";
+    return "Settings open (Notifications listed)";
   });
   await run("tasks-team-tab", tasksPath, async (page) => {
     await page.getByText(TAP.tasks!.text, { exact: true }).first().waitFor({ timeout: 60_000 });
-    await page.getByRole("tab", { name: /^Team/ }).first().click();
+    await page
+      .locator("button, [role='tab'], [role='radio']", { hasText: /^\s*Team/ })
+      .first()
+      .click();
     await page.waitForFunction(
       () =>
-        document.querySelector(".kf") === null &&
-        [...document.querySelectorAll("[aria-label^='Team, ']")].some(
+        [...document.querySelectorAll("button, [role='tab'], [role='radio']")].some(
           (one) =>
-            one.getAttribute("aria-pressed") === "true" ||
-            one.getAttribute("data-pressed") !== null ||
-            one.getAttribute("aria-checked") === "true",
+            /^\s*Team/.test(one.getAttribute("aria-label") ?? one.textContent ?? "") &&
+            (one.getAttribute("aria-pressed") === "true" ||
+              one.getAttribute("aria-selected") === "true" ||
+              one.getAttribute("data-pressed") !== null ||
+              one.getAttribute("aria-checked") === "true"),
         ),
       undefined,
       { timeout: 120_000 },
     );
-    return "Team tab selected in the app";
+    return "Team tab selected";
   });
   await run("chunk-fails-once-reloads", "/kin", async (page, context) => {
     await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
     let failed = 0;
-    await context.route(/\/assets\/(?:main|app-shell)-[^/]+\.js$/, (route) =>
-      failed++ === 0 ? route.abort() : route.continue(),
+    await context.route(
+      /\/assets\/_chat\.kin\._environmentId\._orgId\._chatId-[^/]+\.js$/,
+      (route) => (failed++ === 0 ? route.abort() : route.continue()),
     );
     await page.getByText("Studio floor", { exact: true }).first().click();
-    await page.waitForFunction(TAP.chats!.opened, undefined, { timeout: 120_000 });
-    return `main chunk failed ${failed > 0 ? "once" : "never (not requested)"}, then the chat opened`;
+    await chatOpened(page);
+    if (failed === 0) throw new Error("the chat's chunk was never requested");
+    return "the chat's chunk failed once, the reload guard reloaded, and the chat opened";
   });
   await run("offline-error-page", "/kin", async (page, context) => {
-    await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
-    await context.route(/\/assets\/(?:main|app-shell)-[^/]+\.js$/, (route) => route.abort());
-    await context.setOffline(true);
-    await page.getByText("Studio floor", { exact: true }).first().click();
+    await context.route(/\/assets\/app-shell-[^/]+\.js$/, async (route) => {
+      await context.setOffline(true);
+      await route.abort("internetdisconnected");
+    });
+    await page.reload({ waitUntil: "commit" }).catch(() => undefined);
     await page.locator("#boot-error").waitFor({ state: "visible", timeout: 120_000 });
     return `error page: ${(await page.locator("#boot-error").innerText()).split("\n").slice(0, 2).join(" / ")}`;
   });
+  if (person !== "owner") {
+    NodeFS.writeFileSync(NodePath.join(out, "checks.json"), JSON.stringify(results, null, 1));
+    if (results.some((result) => !result.ok)) process.exitCode = 1;
+    return;
+  }
+  const wide = { viewport: { width: 1280, height: 860 } };
   await run(
-    "owner-app",
-    `/pair#token=${mintPairing(instance, "startup bench owner").token}`,
+    "palette-on-chats",
+    "/kin",
     async (page) => {
-      await page.waitForFunction(() => !location.pathname.startsWith("/pair"), undefined, {
+      await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
+      await settle(page);
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.getByRole("dialog").first().waitFor({ timeout: 60_000 });
+      const input = page.getByRole("combobox").or(page.locator('[role="dialog"] input')).first();
+      await input.waitFor({ timeout: 60_000 });
+      return "command palette opened over Chats";
+    },
+    wide,
+  );
+  await run(
+    "coding-thread",
+    "/pull-requests",
+    async (page) => {
+      await page.getByText("New thread", { exact: true }).first().click({ timeout: 60_000 });
+      await page.waitForFunction(() => !location.pathname.startsWith("/pull-requests"), undefined, {
         timeout: 60_000,
       });
-      await page.waitForTimeout(8000);
-      const lite = await page.locator(".kf").count();
-      const error = await page.locator("#boot-error").count();
-      if (lite !== 0 || error !== 0) throw new Error(`lite ${lite} error ${error}`);
-      return `owner app mounted at ${new URL(page.url()).pathname}`;
+      await page
+        .locator('textarea, [contenteditable="true"]')
+        .first()
+        .waitFor({ timeout: 120_000 });
+      await page.getByRole("navigation").first().waitFor({ timeout: 60_000 });
+      return `coding screen with composer and thread list at ${new URL(page.url()).pathname}`;
     },
-    undefined,
+    wide,
   );
+  await run(
+    "threads-under-kin",
+    "/pull-requests",
+    async (page) => {
+      await page.getByText("New thread", { exact: true }).first().waitFor({ timeout: 60_000 });
+      await page
+        .getByRole("link", { name: /^Chats/ })
+        .first()
+        .click();
+      await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
+      await page.goBack();
+      await page.getByText("New thread", { exact: true }).first().waitFor({ timeout: 60_000 });
+      return "thread list shown again after a visit to Chats";
+    },
+    wide,
+  );
+  for (const [check, path] of [
+    ["pull-requests", "/pull-requests"],
+    ["issues", "/issues"],
+  ] as const)
+    await run(
+      check,
+      path,
+      async (page) => {
+        await page.waitForLoadState("networkidle", { timeout: 60_000 }).catch(() => undefined);
+        await settle(page);
+        if ((await page.locator("#boot-error").count()) > 0) throw new Error("boot error");
+        const text = await page.locator("body").innerText();
+        if (/Something went wrong/.test(text)) throw new Error(text.slice(0, 200));
+        return `${path} rendered: ${text.replace(/\s+/g, " ").slice(0, 80)}`;
+      },
+      wide,
+    );
   NodeFS.writeFileSync(NodePath.join(out, "checks.json"), JSON.stringify(results, null, 1));
   if (results.some((result) => !result.ok)) process.exitCode = 1;
 }
