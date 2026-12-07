@@ -126,12 +126,7 @@ import * as VisualCard from "../widgets/visualCard.ts";
 import * as CardPlans from "../widgets/cardPlans.ts";
 import * as Asks from "../questions/KinAsks.ts";
 import * as ChoiceCard from "../widgets/choiceCard.ts";
-import {
-  answerByReaction,
-  answerByReply,
-  askedForCard,
-  questionForCard,
-} from "../questions/openQuestions.ts";
+import { answerByReply, askedForCard, questionForCard } from "../questions/openQuestions.ts";
 import {
   asPersonWaits,
   KinDeferralGithubReader,
@@ -180,8 +175,6 @@ import { ownerLevel, ownerLevelSql, ownsAgent } from "../people/KinAccess.ts";
 import { isNotificationTimeNote } from "../push/personPost.ts";
 import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
-/** Matches the choice card's window and the wake-up catch-up: older messages are not worth a wake. */
-import { DAY_MS as SOFT_REPLY_WINDOW_MS } from "../durations.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
@@ -2677,19 +2670,7 @@ const make = Effect.gen(function* () {
     );
     return true;
   }, transaction);
-  const isLatestLeadMessage = Effect.fn("KinChatService.isLatestLeadMessage")(
-    function* (message: KinMessage) {
-      if (message.author._tag !== "agent") return false;
-      const rows = yield* sql<{ messageId: string }>`SELECT m.message_id AS "messageId"
-        FROM kin_messages m JOIN kin_leads l ON l.org_id = m.org_id AND l.agent_id = m.author_agent_id
-        WHERE m.org_id = ${message.orgId} AND m.chat_id = ${message.chatId}
-          AND m.author_kind = 'agent' AND m.author_agent_id = ${message.author.agentId}
-          AND m.status = 'posted'
-        ORDER BY m.seq DESC LIMIT 1`;
-      return rows[0]?.messageId === message.messageId;
-    },
-    Effect.mapError(toPersistenceSqlError("KinChatService.isLatestLeadMessage")),
-  );
+
   // Earlier versions posted Kin's own notes (a memory change, a reminder it set) as system rows.
   // No feed draws them, so none is a chat's last line.
   const isBookkeeping = (
@@ -5189,7 +5170,6 @@ const make = Effect.gen(function* () {
             removedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
           } satisfies KinReaction)
         );
-      let answered = false;
       if (request.on && identity._tag === "person" && widget?.type === "choice") {
         const card = yield* decodeChoice(widget.state).pipe(Effect.mapError(() => invalidState));
         if (card.askId !== undefined)
@@ -5217,109 +5197,21 @@ const make = Effect.gen(function* () {
             },
             { emoji: request.emoji },
           );
-          answered = true;
         }
       }
-      const chat = yield* requireRecord(repo.getChat(member));
-      const withSql = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        effect.pipe(Effect.provideService(SqlClient.SqlClient, sql));
-      // A card Kin drew (no wake-up or floor run of the agent's own) answers no reaction; these
-      // two kinds keep the wake-up they were asked in. A line Kin delivers later is the agent's.
-      const serverCard =
-        widget !== null &&
-        (message.messageId.startsWith(SERVER_POST_ID_PREFIX) ||
-          (message.sourceWakeupId === undefined && message.floorRunId === null) ||
-          (widget.type === "choice" &&
-            (message.clientMessageId?.startsWith("kin-ask-for:") === true ||
-              message.clientMessageId?.startsWith("kin-unconfirmed:") === true)));
-      // In the owner's direct chat, a yes/no on the lead's latest message (a yes only while
-      // waiting) and a 👎 anywhere wake the lead once. A changed answer (a yes withdrawn, or yes
-      // to no and back) on the message that last woke the lead wakes it again, past the cooldown,
-      // a few times at most. Every other reaction is feedback it reads on its next wake-up.
-      const eligible =
-        !answered &&
-        identity._tag === "person" &&
-        chat.kind === "direct" &&
-        (yield* ownerSide(identity, member)) &&
-        message.author._tag === "agent" &&
-        !serverCard &&
-        nowMs - Date.parse(message.createdAt) < SOFT_REPLY_WINDOW_MS;
-      const personId = identity._tag === "person" ? identity.personId : null;
-      const answer = Reactions.reactionAnswer(request.emoji);
-      const past = eligible ? yield* withSql(Reactions.reactionWake(message)) : undefined;
-      const woke =
-        eligible &&
-        (past === undefined
-          ? request.on &&
-            (request.emoji === Reactions.KIN_CLARIFY_REACTION ||
-              (answer !== null &&
-                (yield* isLatestLeadMessage(message)) &&
-                (answer === "no" ||
-                  (widget?.type === "choice" && widget.closedAt === null) ||
-                  (yield* sql`SELECT 1 FROM kin_waiting
-                    WHERE org_id = ${key.orgId} AND chat_id = ${key.chatId}
-                      AND message_id = ${key.messageId} AND person_id = ${personId}
-                      AND resolved_at IS NULL
-                    UNION ALL SELECT 1 FROM kin_questions
-                    WHERE org_id = ${key.orgId} AND chat_id = ${key.chatId}
-                      AND message_id = ${key.messageId} AND person_id = ${personId}
-                      AND kind = 'text' AND state = 'open'
-                    LIMIT 1`.pipe(Effect.mapError(toPersistenceSqlError("KinChatService.react"))))
-                    .length > 0))) &&
-            !(yield* withSql(Reactions.recentlyWoke({ ...key, now: nowMs })))
-          : past.latest &&
-            past.wakes < Reactions.KIN_REACTION_WAKES_PER_MESSAGE &&
-            (request.on
-              ? answer !== null && answer !== past.answer
-              : answer === "yes" && past.answer === "yes"));
-      if (woke)
-        yield* withSql(
-          Reactions.recordWake({ ...key, answer: request.on ? answer : null, now: nowMs }),
-        );
-      if (
-        woke &&
-        request.on &&
-        identity._tag === "person" &&
-        (answer !== null || request.emoji === Reactions.KIN_CLARIFY_REACTION)
-      )
-        yield* withSql(
-          answerByReaction({
-            orgId: identity.orgId,
-            chatId: message.chatId,
-            personId: identity.personId,
-            messageId: message.messageId,
-            now: nowMs,
-          }),
-        ).pipe(Effect.mapError(toPersistenceSqlError("KinChatService.answerByReaction")));
-      const changedFrom = woke && past !== undefined && request.on ? past.emoji : undefined;
-      if (woke && identity._tag === "person")
-        // The lead answers this turn under its own floor run, as it would a message.
-        yield* floor.open(
-          {
-            ...message,
-            author: { _tag: "human", personId: identity.personId, memberId: member.memberId },
-            authorRole: member.role,
-            mentions: [],
-            body: "",
-          },
-          chat,
-        );
-      const { reaction, changed, replaced } = yield* withSql(
-        Reactions.setReaction({ ...key, on: request.on, now: nowMs, woke }),
-      );
+      const { reaction, changed, replaced } = yield* Reactions.setReaction({
+        ...key,
+        on: request.on,
+        now: nowMs,
+        wakeupId: identity._tag === "agent" ? (identity.wakeupId ?? null) : null,
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       if (reaction === null) return yield* notFound;
-      const by = authorFor(identity, member);
       for (const withdrawn of replaced)
         yield* hub.publish({
           type: "reaction.updated",
           orgId: identity.orgId,
           chatId: message.chatId,
           reaction: withdrawn,
-          woke: false,
-          ...(answer !== null && Reactions.reactionAnswer(withdrawn.emoji) === answer
-            ? { sameAnswerReplacement: reaction }
-            : {}),
-          by,
         });
       if (request.on) yield* markAnswered(member, message.seq);
       if (changed)
@@ -5328,9 +5220,6 @@ const make = Effect.gen(function* () {
           orgId: identity.orgId,
           chatId: message.chatId,
           reaction,
-          woke,
-          ...(changedFrom === undefined ? {} : { changedFrom }),
-          by,
         });
       return reaction;
     }, transaction),

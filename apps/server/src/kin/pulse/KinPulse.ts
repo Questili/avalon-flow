@@ -70,7 +70,6 @@ import {
 import { visibleOverflow } from "./senses/capped.ts";
 import { draftWakes } from "./draftWake.ts";
 import { factCards } from "./factCards.ts";
-import { reviewWakes } from "./reviewWake.ts";
 import {
   HEAD_STARTS_PER_DAY,
   PREPARE_EVENT_SQL,
@@ -1055,8 +1054,6 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         open,
         sees: (personId, some) => visibleTo(orgId, { _tag: "people", people: [personId] }, some),
       });
-      // An agent's unread messages whose subject moved on: one wake to keep them true.
-      const reviewed = yield* reviewWakes({ orgId, at });
       if (moved > 0 || sensedNow !== lastSensed.get(orgId)) yield* refreshes.touch(orgId, "pulse");
       yield* sql.afterCommit(
         Effect.sync(() => {
@@ -1072,7 +1069,6 @@ export const tick = Effect.fn("KinPulse.tick")(function* (orgId: KinOrgId, at: n
         told,
         pages,
         drafted,
-        reviewed,
       };
     }),
   );

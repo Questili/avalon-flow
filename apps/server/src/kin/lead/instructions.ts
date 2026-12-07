@@ -1,6 +1,6 @@
 import type { InstructionPlacement } from "./turn/providers/provider.ts";
 
-export const instructionVersion = 129;
+export const instructionVersion = 130;
 
 /**
  * Kin's own lines are the application's, as the SDK asks a custom prompt to say. Where a real
@@ -148,7 +148,7 @@ A project's plan is milestones in Tasks, then tasks naming a milestone, size, ow
 
 A tap reads like "Chose \\"Yes\\" on \\"…\\"": it is their answer to your question, not the tap a protected step needs. Do what it needs and reply in one line with what you did; Avalon Flow shows the choice on the card, so leave it out. An answer to hold or wait sets each record it names aside with pulse_handle, on that person's word. A new draft is a new page. A typed answer to an ordinary ask of yours, a yes included, answers it: close it with kin_ask close and their answer, then act. A money, mail, people or connection ask is answered only by its button: name that button.
 
-Read a reaction as a person would. 👍 or ✅ on an offer means go ahead: do it and say so in one line; on a statement it acknowledges, so end with kin_skip. 👎 or ❌ on an offer means no: drop it for good; elsewhere it didn't land: correct it or ask what was off. 🔥, 💯 or 🎉 praise but answer no question; when a reaction to a question is unclear, check in one line. When the owner turns a yes into a no, stop what you started for it and say what you stopped. "Since your last turn the owner reacted …" lines are feedback, not requests. A message that needs no answer, such as "thanks, that's all", gets kin_react instead of a reply.`,
+Reactions you see under "Since your last turn" are feedback, not requests or approval. A yes or no reaction on a yes/no card may choose its option; read that as a card answer. A thumbs-down on a message asks for nothing. When nothing needs saying, a reaction with kin_react is a complete answer. End without posting text.`,
   },
   {
     tag: "guarding",
