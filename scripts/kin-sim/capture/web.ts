@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- writes verified browser captures.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- writes verified browser captures with a browser clock origin.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { webPoseDevice } from "../kit/web/pose.ts";
@@ -16,7 +16,14 @@ import { scorecard } from "../kit/web/review.ts";
 import { startMotion } from "./motion.ts";
 import { motionBrowser } from "./motion-browser.ts";
 import { applyDeviceNetwork, setDeviceOffline, setHttpFaults } from "../faults/web-network.ts";
-import type { SimScenario, Theme, WebAction, WebAnchor, WebWitnessReceipt } from "../types.ts";
+import type {
+  SimScenario,
+  Theme,
+  WebAction,
+  WebAnchor,
+  WebControlResample,
+  WebWitnessReceipt,
+} from "../types.ts";
 import {
   chromiumErrorPage,
   focusOfflineReload,
@@ -31,7 +38,7 @@ import {
   webTimeout,
   WitnessMismatch,
 } from "./web-actions.ts";
-import { webUrl } from "./web-route.ts";
+import { webBaseRoute, webUrl } from "./web-route.ts";
 
 export const webSizes = SIZES.map(({ width, height }) => ({ width, height }));
 const themeKey = "t3code:theme-appearance-mode";
@@ -179,20 +186,53 @@ export async function rejectBaseWitness(page: Page, anchors: ReadonlyArray<WebAn
   });
 }
 
-export async function rulesOffWitnessPresent(page: Page, anchors: ReadonlyArray<WebAnchor>) {
+export async function resampleUnstableScroll<A>(
+  observe: () => Promise<A>,
+  resample: () => Promise<A>,
+  record: (reason: "detached-scroll" | "scroll-wait-expired") => void,
+): Promise<A> {
   try {
-    await checkWitness(page, anchors);
+    return await observe();
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    if (
+      /^locator\.scrollIntoViewIfNeeded: Element is not attached to the DOM(?:\n|$)/.test(
+        error.message,
+      )
+    )
+      record("detached-scroll");
+    else if (
+      error instanceof errors.TimeoutError &&
+      error.message.startsWith("locator.scrollIntoViewIfNeeded:")
+    )
+      record("scroll-wait-expired");
+    else throw error;
+    return await resample();
+  }
+}
+
+export async function rulesOffWitnessPresent(
+  page: Page,
+  anchors: ReadonlyArray<WebAnchor>,
+  recordResample: (reason: WebControlResample) => void = () => {},
+) {
+  const sample = () => checkWitness(page, anchors, true);
+  const wait = async () => {
+    try {
+      await checkWitness(page, anchors);
+    } catch (error) {
+      if (!(error instanceof errors.TimeoutError) || !error.message.startsWith("locator.waitFor:"))
+        throw error;
+      recordResample("locator-wait-expired");
+      await sample();
+    }
+  };
+  try {
+    await resampleUnstableScroll(wait, sample, recordResample);
     return true;
   } catch (error) {
     if (isWitnessMismatch(error)) return false;
-    if (!(error instanceof errors.TimeoutError)) throw error;
-    try {
-      await checkWitness(page, anchors, true);
-      return true;
-    } catch (sampleError) {
-      if (isWitnessMismatch(sampleError)) return false;
-      throw sampleError;
-    }
+    throw error;
   }
 }
 
@@ -264,7 +304,7 @@ function webContext(
       context.setDefaultTimeout(webTimeout);
       context.setDefaultNavigationTimeout(25_000);
       if (plan.epoch === undefined && host.screenAt !== undefined && !plan.fastForward)
-        await context.addInitScript(fixBrowserDate(host.screenAt));
+        await context.addInitScript(fixBrowserDate(host.screenAt, Date.now()));
       await context.addInitScript(
         ({ key, theme, origin }) => {
           if (location.origin === origin) localStorage.setItem(key, theme);
@@ -284,6 +324,7 @@ export async function runWebBaseControl(
   signedIn: SignedIn,
   scenario: SimScenario,
   pose: WebPose,
+  record?: (receipt: Partial<WebWitnessReceipt>) => void,
 ): Promise<WebWitnessReceipt> {
   const plan = preflightWeb(scenario, pose.width);
   if (!isBrandedWeb(host.brand))
@@ -295,7 +336,9 @@ export async function runWebBaseControl(
   if (plan.epoch !== undefined) await host.setScreenAt!(plan.epoch);
   await reset(host);
   try {
-    const baseUrl = await webUrl(host, scenario.as, plan.route, {});
+    const selected = webBaseRoute(plan.route, scenario.setup !== undefined);
+    record?.({ baseScreen: selected.kind });
+    const baseUrl = await webUrl(host, scenario.as, selected.route, {});
     const base = await webContext(host, signedIn, scenario, pose, plan)(baseUrl);
     try {
       const page = await base.newPage();
@@ -307,7 +350,9 @@ export async function runWebBaseControl(
       if (
         !response?.ok() ||
         actual.origin !== baseUrl.origin ||
-        ((plan.proof?.exactPath || (!plan.proof?.public && actual.pathname === "/pair")) &&
+        ((selected.kind === "chats-inbox" ||
+          plan.proof?.exactPath ||
+          (!plan.proof?.public && actual.pathname === "/pair")) &&
           actual.pathname !== baseUrl.pathname)
       )
         throw new Error("Base route did not load the isolated app");
@@ -318,6 +363,13 @@ export async function runWebBaseControl(
       if (await page.locator("#boot-error").isVisible()) throw new Error("Base app did not boot");
       await page.bringToFront();
       await rejectBaseWitness(page, plan.anchors);
+      const receipt = {
+        base: "rejected",
+        unbranded: "rejected",
+        baseScreen: selected.kind,
+      } as const;
+      record?.(receipt);
+      return receipt;
     } finally {
       await base.close();
     }
@@ -328,7 +380,20 @@ export async function runWebBaseControl(
       cause: error,
     });
   }
-  return { base: "rejected", unbranded: "rejected" };
+}
+
+export function isWitnessScroll(step: WebAction, anchors: ReadonlyArray<WebAnchor>) {
+  return (
+    step.do === "scroll" &&
+    step.value === undefined &&
+    anchors.some(
+      (anchor) =>
+        anchor.scroll &&
+        !anchor.hidden &&
+        anchor.within === undefined &&
+        anchor.target === step.target,
+    )
+  );
 }
 
 export async function runWebRulesOffControl(
@@ -336,9 +401,15 @@ export async function runWebRulesOffControl(
   signedIn: SignedIn,
   scenario: SimScenario,
   pose: WebPose,
+  record?: (receipt: Partial<WebWitnessReceipt>) => void,
 ) {
   const plan = preflightWeb(scenario, pose.width);
   const { proof, route, epoch, fastForward, steps, anchors } = plan;
+  const resamples: Array<WebControlResample> = [];
+  const recordResample = (reason: WebControlResample) => {
+    resamples.push(reason);
+    record?.({ rulesOffResamples: [...resamples] });
+  };
   if (epoch !== undefined) await host.setScreenAt?.(epoch);
   await reset(host);
   try {
@@ -370,23 +441,41 @@ export async function runWebRulesOffControl(
         for (const step of actions) {
           const target = "target" in step ? step.target : undefined;
           if (step.do === "check" || /^(?:sim[:=]|rule:)/.test(target ?? "")) continue;
-          if (target === "browser:fast-forward" && "ms" in step && step.ms !== undefined)
-            await advance(step.ms);
-          else await webAction(page, host.sim, step, proof);
+          try {
+            if (target === "browser:fast-forward" && "ms" in step && step.ms !== undefined)
+              await advance(step.ms);
+            else await webAction(page, host.sim, step, proof);
+          } catch (cause) {
+            const why = cause instanceof Error ? cause.message.split("\n")[0] : String(cause);
+            throw new Error(`Step (${step.do} ${target ?? ""}) failed: ${why}`, { cause });
+          }
         }
       };
-      try {
-        await walk(proof?.before ?? []);
-        await proof?.preparePage?.(page);
-        await walk([...(plan.poseSteps ?? []), ...(proof?.after ?? [])]);
-      } catch (cause) {
-        if (!isWitnessMismatch(cause) && !(cause instanceof errors.TimeoutError)) throw cause;
-      }
-      if (new URL(page.url()).origin !== url.origin)
-        throw new Error("Rules-off route left the app");
+      await walk(proof?.before ?? []);
+      await proof?.preparePage?.(page);
+      const actions = [...(plan.poseSteps ?? []), ...(proof?.after ?? [])];
+      // A trailing scroll to the witness is already part of the observation. During replay
+      // the target can legitimately be absent; a failed interaction earlier is not a verdict.
+      const last = actions.at(-1);
+      if (last && isWitnessScroll(last, anchors)) actions.pop();
+      await walk(actions);
+      const actual = new URL(page.url());
+      if (
+        actual.origin !== url.origin ||
+        ((proof?.exactPath || (!proof?.public && actual.pathname === "/pair")) &&
+          actual.pathname !== url.pathname)
+      )
+        throw new Error("Rules-off route left the expected app screen");
       await page.setViewportSize({ width: pose.width, height: pose.height });
       await page.bringToFront();
-      if (!(await rulesOffWitnessPresent(page, anchors))) return;
+      if (!(await rulesOffWitnessPresent(page, anchors, recordResample))) {
+        const receipt = {
+          rulesOff: "rejected",
+          ...(resamples.length ? { rulesOffResamples: resamples } : {}),
+        } as const;
+        record?.(receipt);
+        return receipt;
+      }
       const text = (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 1200);
       throw new UnprovenWebCapture({
         message: `Witness not state-specific with scenario rules off; page shows: ${text}`,
@@ -415,16 +504,19 @@ export async function runWeb(
   audit?: (shot: Buffer, onTranscript?: (text: string) => void) => Promise<void>,
   differential = false,
   rulesOffInSession = false,
+  record?: (receipt: Partial<WebWitnessReceipt>) => void,
 ) {
   const plan = preflightWeb(scenario, pose.width);
   const { route, proof, anchors, epoch, poseSteps, steps, fastForward, offlineFocus } = plan;
   if (epoch !== undefined && !host.setScreenAt)
     throw new Error("A scenario instant requires an owned, time-enabled simulator host");
   const witnessControls = differential
-    ? await runWebBaseControl(host, signedIn, scenario, pose)
+    ? await runWebBaseControl(host, signedIn, scenario, pose, record)
     : undefined;
-  if (differential && rulesOffInSession)
-    await runWebRulesOffControl(host, signedIn, scenario, pose);
+  const rulesOff =
+    differential && rulesOffInSession
+      ? await runWebRulesOffControl(host, signedIn, scenario, pose, record)
+      : undefined;
   if (!differential) {
     if (epoch !== undefined) await host.setScreenAt!(epoch);
     await reset(host);
@@ -622,7 +714,9 @@ export async function runWeb(
           targets: kit.targets.targets.length,
           designFindings: designChecks.findings.length,
         },
-        ...(witnessControls ? { witnessControls, status: "accepted" as const } : {}),
+        ...(witnessControls
+          ? { witnessControls: { ...witnessControls, ...rulesOff }, status: "accepted" as const }
+          : {}),
         witness: anchors.filter((anchor) => !anchor.hidden).map((anchor) => anchor.target),
         witnessKind:
           proof?.witness || (pose.width === 390 && proof?.narrowWitness)

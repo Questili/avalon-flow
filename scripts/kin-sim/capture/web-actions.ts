@@ -146,8 +146,7 @@ export async function checkAnchor(page: Page, anchor: WebAnchor, viewport = true
   if (!viewport) return;
   if (anchor.scroll) await first.scrollIntoViewIfNeeded();
   for (const candidate of await matching.all()) {
-    const visible = inViewport(candidate);
-    if (await (sample ? visible : visible.catch(() => false))) return;
+    if (await inViewport(candidate)) return;
   }
   throw new WitnessMismatch({
     message: `Witness outside the viewport or covered: ${anchor.target}`,

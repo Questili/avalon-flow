@@ -535,27 +535,47 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
         try {
           if (options.signal?.aborted || diskError) return;
           if (surface === "web") await checkDisk();
+          const controls = new Map<
+            string,
+            NonNullable<CaptureManifest["failed"][number]["witnessControls"]>
+          >();
+          const recordControls =
+            (path: string) =>
+            (receipt: NonNullable<CaptureManifest["failed"][number]["witnessControls"]>) =>
+              controls.set(path, { ...controls.get(path), ...receipt });
           const replay = surface === "web" && !options.unbranded && rulesOffReplay(scenario);
           if (replay && !lane && !reused) {
             for (const pose of ready) {
               const size = webSizes.find(({ width }) => width === pose.size)!;
+              const item = identity(pose);
+              const path = capturePath(item);
               try {
                 await useHost(
                   `${name}-rules-off`,
                   async (host) => {
                     const signedIn = await signIn(host, scenario);
-                    await runWebRulesOffControl(host, signedIn, scenario, {
-                      ...size,
-                      theme: pose.theme,
-                    });
+                    await runWebRulesOffControl(
+                      host,
+                      signedIn,
+                      scenario,
+                      {
+                        ...size,
+                        theme: pose.theme,
+                      },
+                      recordControls(path),
+                    );
                   },
                   { time: scenario },
                 );
               } catch (error) {
                 if (error instanceof AggregateError || !isUnprovenWebCapture(error)) throw error;
-                const item = identity(pose);
-                const path = capturePath(item);
-                failed.set(path, { ...item, error: error.message, status: "unproven" });
+                const receipt = controls.get(path);
+                failed.set(path, {
+                  ...item,
+                  error: error.message,
+                  status: "unproven",
+                  ...(receipt ? { witnessControls: receipt } : {}),
+                });
                 complete.add(path);
                 attempted++;
                 options.log?.(`${path} UNPROVEN: ${error.message}`);
@@ -604,7 +624,7 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   let motion = scenario.motion === true;
                   if (signedIn) {
                     const size = webSizes.find(({ width }) => width === pose.size)!;
-                    proof = await runWeb(
+                    const webProof = await runWeb(
                       host,
                       signedIn,
                       scenario,
@@ -614,7 +634,21 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                       audit,
                       !options.unbranded,
                       replay && (lane !== undefined || reused !== undefined),
+                      recordControls(path),
                     );
+                    const observed = controls.get(path);
+                    if (webProof.witnessControls && replay && observed?.rulesOff !== "rejected")
+                      throw new Error("Missing rules-off witness verdict");
+                    proof = webProof.witnessControls
+                      ? {
+                          ...webProof,
+                          witnessControls: {
+                            ...webProof.witnessControls,
+                            ...observed,
+                            rulesOff: replay ? "rejected" : "same-as-base",
+                          },
+                        }
+                      : webProof;
                   } else {
                     if (!device || typeof pose.size === "number" || !scenario.open.phone)
                       throw new Error("Phone capture is not configured");
@@ -656,10 +690,12 @@ export async function capture(options: CaptureOptions): Promise<CaptureManifest>
                   const message = String(error).replace(/#(?:token=)?[\w-]{8,}/g, "#[redacted]");
                   const status = isUnprovenWebCapture(error) ? "unproven" : "failed";
                   const refused = item.phonePlatform === "android" && isPhoneRecipeRefusal(error);
+                  const receipt = controls.get(path);
                   failed.set(path, {
                     ...item,
                     error: message,
                     status,
+                    ...(receipt ? { witnessControls: receipt } : {}),
                     ...timing(),
                     ...(refused ? { refused: true as const } : {}),
                   });

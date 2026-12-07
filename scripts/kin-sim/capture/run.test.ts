@@ -206,6 +206,25 @@ it("fixes only the display clock, preserving performance and native event timest
   expect(proof).toEqual([2000, 2000, 1000, 0, 5000, 42, 30]);
 });
 
+it("anchors the browser calendar without stopping the app's Date-based deadlines", () => {
+  let now = 1000;
+  class TestDate extends Date {
+    static override now() {
+      return now;
+    }
+  }
+  const context = NodeVM.createContext({ Date: TestDate });
+  const source = fixBrowserDate(2000, now);
+  NodeVM.runInContext(source, context);
+  const deadline: unknown = NodeVM.runInContext("Date.now() + 150", context);
+  expect(deadline).toBe(2150);
+  now = 1150;
+  expect(NodeVM.runInContext("Date.now() >= 2150 && +new Date() === 2150", context)).toBe(true);
+  const reloaded = NodeVM.createContext({ Date: TestDate });
+  NodeVM.runInContext(source, reloaded);
+  expect(NodeVM.runInContext("Date.now()", reloaded)).toBe(2150);
+});
+
 it("seeds the same clock and ID stream namespace under different disposable instance names", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "simcap-test-"),

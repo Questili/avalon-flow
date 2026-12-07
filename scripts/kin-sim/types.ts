@@ -347,9 +347,15 @@ export interface CaptureIdentity extends Variant {
   readonly phoneBuild?: import("./phone/build.ts").PhoneBuild;
 }
 
+export type WebBaseScreen = "scenario-route" | "chats-inbox";
+export type WebControlResample = "locator-wait-expired" | "scroll-wait-expired" | "detached-scroll";
+
 export type WebWitnessReceipt = {
   readonly base: "rejected";
   readonly unbranded: "rejected";
+  readonly baseScreen?: WebBaseScreen;
+  readonly rulesOff?: "rejected" | "same-as-base";
+  readonly rulesOffResamples?: ReadonlyArray<WebControlResample>;
 };
 
 export interface CaptureEntry extends CaptureIdentity {
@@ -394,6 +400,7 @@ export interface CaptureManifest {
       readonly status?: "failed" | "unproven" | "unavailable";
       readonly refused?: true;
       readonly timing?: CaptureEntry["timing"];
+      readonly witnessControls?: Partial<WebWitnessReceipt>;
     }
   >;
 }

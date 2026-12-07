@@ -2,9 +2,11 @@ import type { Page } from "playwright-core";
 import { dateSource } from "../time/date-source.ts";
 import { scenarioTime, type ScenarioTime } from "../time/settings.ts";
 
-export const fixBrowserDate = (epoch: number) => `(() => {
-  const now = () => ${JSON.stringify(epoch)};
+export const fixBrowserDate = (epoch: number, origin?: number) => `(() => {
   const NativeDate = Date;
+  const now = () => ${JSON.stringify(epoch)}${
+    origin === undefined ? "" : ` + (NativeDate.now() - ${JSON.stringify(origin)})`
+  };
   globalThis.Date = ${dateSource("NativeDate", "now")};
 })()`;
 
