@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { DAY_MS } from "../durations.ts";
 import * as Status from "../host/statusRows.ts";
 
 const Affected = Schema.fromJsonString(
@@ -20,7 +21,7 @@ export const recordInterruptedWrites = Effect.fn("KinMemoryRecovery.recordInterr
     const sql = yield* SqlClient.SqlClient;
     const [prior] = yield* sql<{ episode: string }>`SELECT episode FROM kin_host_status
       WHERE org_id = ${orgId} AND area = 'memory_writes' AND source = 'restarted-write'
-        AND state = 'needs_attention'`;
+        AND state = 'needs_attention' AND checked_at > ${now - DAY_MS}`;
     const affected = Option.getOrElse(decodeAffected(prior?.episode), () => ({
       agents: [],
       people: [],

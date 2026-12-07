@@ -33,6 +33,7 @@ it.effect.each(["burst", "restart", "loss"] as const)(
       for (const [agent, domain, created] of [
         ["tech", "engineering", "2026-11-01T00:00:00.000Z"],
         ["chief", "chief-of-staff", "2026-11-02T00:00:00.000Z"],
+        ["dispatch", "dispatch", "2026-11-03T00:00:00.000Z"],
       ] as const) {
         yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
         VALUES (${agent}, ${orgId}, ${agent}, 'lead', 'owner', ${created})`;
@@ -55,10 +56,7 @@ it.effect.each(["burst", "restart", "loss"] as const)(
         }>`SELECT body FROM kin_messages WHERE chat_id = ${`chat-${agent}`} ORDER BY seq`;
 
       if (scenario === "restart") {
-        for (const [agent, name, waker] of [
-          ["chief", "Ione Calder", "relay-a"],
-          ["tech", "Tari Moss", "relay-b"],
-        ] as const) {
+        const restart = Effect.fnUntraced(function* (agent: string, name: string, waker: string) {
           yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
             VALUES (${waker}, ${orgId}, ${waker}, ${name}, ${at})`;
           yield* sql`INSERT INTO kin_wakeups
@@ -76,22 +74,38 @@ it.effect.each(["burst", "restart", "loss"] as const)(
             restartOf: KinAgentId.make(agent),
             restartWakeupId: waker,
           });
-          yield* TestClock.adjust("1 second");
-        }
+        });
+        yield* restart("chief", "Requester A", "relay-a");
+        yield* TestClock.adjust("1 hour");
+        yield* restart("tech", "Requester B", "relay-b");
         const lines = yield* rows("chief");
         assert.lengthOf(lines, 1);
         const status = (yield* Status.list(orgId, 0, [])).find(
           (row) => row.area === "memory_writes",
         );
-        for (const name of ["chief", "tech", "Ione Calder", "Tari Moss"]) {
+        for (const name of ["chief", "tech", "Requester A", "Requester B"]) {
           assert.include(lines[0]?.body, name);
           assert.include(status?.sentence, name);
         }
-        yield* TestClock.adjust("25 hours");
+        yield* TestClock.adjust("2 days");
         assert.include(
           (yield* Status.list(orgId, 0, [])).find((row) => row.area === "memory_writes")?.action,
           "Tell",
         );
+        yield* restart("dispatch", "Requester C", "relay-c");
+        const recent = (yield* Status.list(orgId, 0, [])).find(
+          (row) => row.area === "memory_writes",
+        );
+        assert.strictEqual(
+          recent?.sentence,
+          "Avalon Flow restarted before dispatch finished saving memory for Requester C.",
+        );
+        assert.strictEqual(recent?.action, "Tell dispatch again if what they noted still matters.");
+        const nextLines = yield* rows("chief");
+        assert.deepStrictEqual(nextLines, [
+          ...lines,
+          { body: `${recent?.sentence} ${recent?.action}` },
+        ]);
         return;
       }
 
