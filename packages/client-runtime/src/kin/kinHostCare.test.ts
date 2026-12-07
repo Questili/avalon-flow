@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { kinFreeSpaceLine, kinHostPageView, kinHostTroubleCardView } from "./kinHostCare.ts";
 
-const GB = 1024 ** 3;
+const GB = 1000 ** 3;
 const NOW = Date.parse("2026-11-22T10:00:00.000Z");
 const at = (iso: string) => iso.slice(11, 16);
 const chief = { agentId: KinAgentId.make("chief"), name: "Chief of staff" };

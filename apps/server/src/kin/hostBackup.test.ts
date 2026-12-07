@@ -662,7 +662,7 @@ const provider = (fields: {
 }) => ({ code: null, retryable: null, ...fields });
 
 describe("usingText", () => {
-  const GB = 1024 ** 3;
+  const GB = 1000 ** 3;
   const usage = (temporary: number, builds: number | null, backups: number | null) => ({
     temporary: temporary * GB,
     builds: builds === null ? null : builds * GB,
