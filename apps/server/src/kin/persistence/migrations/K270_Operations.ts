@@ -47,12 +47,14 @@ export default Effect.gen(function* () {
     ON kin_operations (at)`;
   yield* addColumn("kin_connection_tools", "marks_json", "TEXT");
   yield* addColumn("kin_connection_tools", "owner_marks_json", "TEXT");
-  // Carry pre-K270 owner off/ask choices into owner_marks_json so vendor edits never loosen them.
+  // Carry pre-K270 owner off/ask/read choices into owner_marks_json, bound to pin_digest so
+  // pre-upgrade open tools stay open until changed while off/ask stay sticky across vendor edits.
   yield* sql`UPDATE kin_connection_tools
     SET owner_marks_json = json_object(
       'mode', mode,
-      'setAt', COALESCE(accepted_at, changed_at, first_seen_at, 0)
+      'setAt', COALESCE(accepted_at, changed_at, first_seen_at, 0),
+      'digest', pin_digest
     )
     WHERE owner_marks_json IS NULL
-      AND mode IN ('off', 'ask')`;
+      AND mode IN ('off', 'ask', 'read')`;
 });
