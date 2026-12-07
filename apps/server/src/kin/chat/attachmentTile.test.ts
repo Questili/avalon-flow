@@ -4,7 +4,10 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { createCanvas } from "@napi-rs/canvas";
 import { AuthKinChatScope, AuthSessionId, KinOrgId, KinPersonId } from "@t3tools/contracts";
-import { readImageDimensions } from "@t3tools/shared/imageDimensions";
+import {
+  IMAGE_DIMENSIONS_HEADER_BYTES,
+  readImageDimensions,
+} from "@t3tools/shared/imageDimensions";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -28,9 +31,65 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import { SourceControlDrivers } from "../../sourceControl/builtInDrivers.ts";
 import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
 import { KinServer, type Services as KinServices } from "../KinServer.ts";
+import { attachmentTile, attachmentTileRefusalPath } from "./attachmentTile.ts";
 import * as AttachmentStore from "./KinAttachmentStore.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { KinIdentity } from "./KinIdentity.ts";
+
+it.live(
+  "reads only the header of an ineligible image and does expensive work once per damaged original",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "kin-tile-refusals-" });
+      // Valid frame dimensions, but no image scan for the raster worker to decode.
+      const damaged = new Uint8Array(IMAGE_DIMENSIONS_HEADER_BYTES + 10);
+      damaged.set([0xff, 0xd8, 0xff, 0xc0, 0, 8, 8, 0x03, 0x20, 0x03, 0x20, 0]);
+      const source = `${dir}/damaged.jpg`;
+      const rejected = `${dir}/unsupported.png`;
+      const unsupported = new Uint8Array(damaged.length);
+      unsupported.set(new TextEncoder().encode("GIF89a"));
+      unsupported.set([0x20, 0x03, 0x20, 0x03], 6);
+      yield* fs.writeFile(source, damaged);
+      yield* fs.writeFile(rejected, unsupported);
+
+      const reads: number[] = [];
+      const observed: typeof fs = {
+        ...fs,
+        open: (path, options) =>
+          fs.open(path, options).pipe(
+            Effect.map((file) => {
+              const readAlloc = file.readAlloc.bind(file);
+              return Object.assign(file, {
+                readAlloc: (...args: Parameters<typeof readAlloc>) => {
+                  reads.push(args[0]);
+                  return readAlloc(...args);
+                },
+              });
+            }),
+          ),
+      };
+      const request = (path: string) =>
+        attachmentTile(path).pipe(Effect.provideService(FileSystem.FileSystem, observed));
+      expect(yield* request(source)).toBeNull();
+      expect(yield* request(source)).toBeNull();
+      expect(reads.filter((bytes) => bytes === damaged.length)).toEqual([damaged.length]);
+      expect(reads).toEqual([IMAGE_DIMENSIONS_HEADER_BYTES, damaged.length]);
+      expect(yield* fs.exists(attachmentTileRefusalPath(source))).toBe(true);
+
+      yield* fs.utimes(source, new Date(1_000_000), new Date(1_000_000));
+      expect(yield* request(source)).toBeNull();
+      expect(reads.slice(2)).toEqual([IMAGE_DIMENSIONS_HEADER_BYTES, damaged.length]);
+
+      yield* fs.writeFile(source, damaged.subarray(0, -1));
+      yield* fs.utimes(source, new Date(1_000_000), new Date(1_000_000));
+      expect(yield* request(source)).toBeNull();
+      expect(reads.slice(4)).toEqual([IMAGE_DIMENSIONS_HEADER_BYTES, damaged.length - 1]);
+
+      expect(yield* request(rejected)).toBeNull();
+      expect(reads.slice(6)).toEqual([IMAGE_DIMENSIONS_HEADER_BYTES]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.live("serves and removes a cached tile under the original attachment's access check", () =>
   Effect.gen(function* () {
@@ -183,7 +242,13 @@ it.live("serves and removes a cached tile under the original attachment's access
     expect(
       (yield* fs.readDirectory(config.attachmentsDir)).filter((name) => name.endsWith(".webp")),
     ).toEqual([saved]);
-    yield* store.remove([picture]);
+    const refusals = (yield* fs.readDirectory(config.attachmentsDir)).filter((name) =>
+      name.endsWith(".webp.none"),
+    );
+    expect(refusals).toHaveLength(2);
+    yield* store.remove([picture, malformed, oversized]);
+    for (const name of refusals)
+      expect(yield* fs.exists(`${config.attachmentsDir}/${name}`)).toBe(false);
     expect(yield* fs.exists(savedPath)).toBe(false);
     expect((yield* client.get(url + query)).status).toBe(404);
   }).pipe(
