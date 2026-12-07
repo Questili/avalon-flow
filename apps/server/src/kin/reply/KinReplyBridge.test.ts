@@ -76,7 +76,6 @@ import {
 import * as Kin from "../layer.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as LeadDocs from "../work/leadDocs.ts";
-import * as ChatWake from "../lead/ChatWake.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -2539,56 +2538,6 @@ it.effect(
           (event) => event.type === "message.posted" && event.message.author._tag === "agent",
         ),
       );
-    }).pipe(Effect.provide(layer)),
-);
-
-it.effect(
-  "leaves no presence after an owner's reaction is queued during the wake-up and withdrawn",
-  () =>
-    Effect.gen(function* () {
-      const { fake, runId, complete, owner, services, chats, direct, posted, sql } = yield* setup({
-        ask: "What can you do?",
-      });
-      const all = yield* Context.get(services, KinChatHub).subscribeAll;
-      const presence = Context.get(services, KinPresence);
-      const lines = () => presence.lines(owner.orgId, direct.chatId);
-      // Mid-run, the lead is working; then its answer posts and the run ends.
-      yield* Queue.offer(fake.live, itemEvent(tool("t", 1, "mcp__kin__kin_journal", runId)));
-      fake.items = [
-        text("a", 2, "I keep track of your repos, start tasks and remind you of things.", runId),
-        tool("t2", 3, "Write", runId),
-      ];
-      yield* complete;
-      // Started once the ask is answered: the fixture's wake-up event lacks the dedupe key a real
-      // one has, so an earlier catch-up would queue the ask a second time.
-      yield* Layer.build(ChatWake.layer.pipe(Layer.provide(Layer.succeedContext(services))));
-      assert.deepStrictEqual(lines(), []);
-      assert.lengthOf(yield* posted, 1);
-      const [reply] = yield* sql<{ messageId: KinMessageId }>`SELECT message_id AS "messageId"
-        FROM kin_messages WHERE chat_id = ${direct.chatId} AND author_kind = 'agent' ORDER BY seq`;
-      const seen = (label: "Finishing something else" | null) =>
-        all.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "presence.updated" &&
-              (label === null ? event.presence === null : event.presence?.label === label),
-          ),
-          Stream.take(1),
-          Stream.runCollect,
-          Effect.forkScoped,
-        );
-      // While the wake-up still runs (its memory commit), the owner 👎s and withdraws it.
-      // The wake-up still runs, so the reaction waits behind it.
-      const shown = yield* seen("Finishing something else");
-      yield* chats.react(owner, { messageId: reply!.messageId, emoji: "👎", on: true });
-      assert.lengthOf(yield* Fiber.join(shown), 1);
-      const gone = yield* seen(null);
-      yield* chats.react(owner, { messageId: reply!.messageId, emoji: "👎", on: false });
-      assert.lengthOf(yield* Fiber.join(gone), 1);
-      assert.deepStrictEqual(lines(), []);
-      // Feedback such as ❤️ wakes nothing and shows nothing.
-      yield* chats.react(owner, { messageId: reply!.messageId, emoji: "❤️", on: true });
-      assert.deepStrictEqual(lines(), []);
     }).pipe(Effect.provide(layer)),
 );
 

@@ -10,7 +10,6 @@ import {
   type KinEvent,
   type KinMessage,
   type KinPersonId,
-  type KinReaction,
 } from "@t3tools/contracts";
 
 import * as Cause from "effect/Cause";
@@ -27,7 +26,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { shortHash } from "../shortHash.ts";
 import { forkParked } from "../../serverActivation.ts";
-import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
 import { keyMessageSourceKey } from "../chat/keySent.ts";
 import { codingAgentSource, storedStamp } from "./OutsideContent.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -35,7 +34,7 @@ import { speakerOrder } from "../floor/KinFloor.ts";
 import { InitialPass } from "../host/offlineCatchUp.ts";
 import { recordSkips } from "../host/offlineSkips.ts";
 import { unlessSealed } from "../replay/sealed.ts";
-import { KinPresence, queueLabel, syncQueued } from "../reply/KinPresence.ts";
+import { KinPresence, queueLabel } from "../reply/KinPresence.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
 import { RETIRED_NOTICE_PREFIX, retiredAgentNotice, retiredNoticeId } from "./Retirement.ts";
@@ -695,83 +694,6 @@ const make = Effect.gen(function* () {
           ),
   );
 
-  // A waking reaction (the chat service decides) becomes `chat.reaction`; withdrawing it before
-  // a wake-up claims it cancels the event and its working line. Withdrawing a yes the lead already
-  // took up wakes it with `withdrawn`. Other reactions are feedback only.
-  const react = Effect.fn("KinChatWake.react")(
-    function* (event: Extract<KinChatHubEvent, { type: "reaction.updated" }>) {
-      const { reaction, sameAnswerReplacement } = event;
-      const keyFor = ({ emoji, createdAt }: Pick<KinReaction, "emoji" | "createdAt">) =>
-        `chat-reaction:${reaction.messageId}:${reaction.memberId}:${emoji}:${createdAt}`;
-      const dedupeKey = keyFor(reaction);
-      if (reaction.removedAt !== null) {
-        const queuedReaction = sql`org_id = ${reaction.orgId} AND tag = 'chat.reaction'
-          AND state = 'queued' AND agent_id = (SELECT author_agent_id FROM kin_messages
-            WHERE org_id = ${reaction.orgId} AND chat_id = ${reaction.chatId}
-              AND message_id = ${reaction.messageId})
-          AND COALESCE(json_extract(json, '$._reactionKey'), dedupe_key) = ${dedupeKey}`;
-        if (sameAnswerReplacement !== undefined) {
-          // Move only the cancellation key; the queued answer and its event identity stay put.
-          yield* sql`UPDATE kin_events
-            SET json = json_set(json, '$._reactionKey', ${keyFor(sameAnswerReplacement)})
-            WHERE ${queuedReaction}`.pipe(
-            Effect.mapError(toPersistenceSqlError("KinChatWake.replaceReaction")),
-          );
-          return;
-        }
-        const expired = yield* sql<{ agentId: string }>`UPDATE kin_events SET state = 'expired'
-          WHERE ${queuedReaction} RETURNING agent_id AS "agentId"`.pipe(
-          Effect.mapError(toPersistenceSqlError("KinChatWake.unreact")),
-        );
-        if (Option.isSome(presence))
-          for (const row of expired)
-            yield* syncQueued(presence.value, reaction.orgId, KinAgentId.make(row.agentId)).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            );
-        if (expired.length > 0) return;
-      }
-      if (!event.woke) return;
-      const withdrawn = reaction.removedAt !== null;
-      const key = withdrawn
-        ? `chat-reaction-withdrawn:${reaction.messageId}:${reaction.memberId}:${reaction.emoji}:${reaction.removedAt}`
-        : dedupeKey;
-      const message = yield* repo.getMessage({
-        orgId: reaction.orgId,
-        messageId: reaction.messageId,
-      });
-      if (Option.isNone(message) || message.value.author._tag !== "agent") return;
-      const agentId = message.value.author.agentId;
-      const queued = yield* queue
-        .enqueue({
-          _tag: "chat.reaction",
-          orgId: reaction.orgId,
-          eventId: KinEventId.make(`chat-reaction-${shortHash(key, 32)}`),
-          agentId,
-          receivedAt: DateTime.makeUnsafe(reaction.removedAt ?? reaction.createdAt),
-          dedupeKey: key,
-          provenance: event.by,
-          chatId: reaction.chatId,
-          messageId: reaction.messageId,
-          emoji: reaction.emoji,
-          ...(event.changedFrom === undefined ? {} : { changedFrom: event.changedFrom }),
-          ...(withdrawn ? { withdrawn: true } : {}),
-        })
-        .pipe(
-          Effect.map((result) => !result.duplicate),
-          Effect.catchTags({
-            KinEventQueueRetiredAgent: () => Effect.succeed(false),
-            KinEventQueueUnknownAgent: () => Effect.succeed(false),
-            KinEventQueueConflict: (error) =>
-              Effect.logWarning("Kin reaction wake-up conflicts with a stored event", error).pipe(
-                Effect.as(false),
-              ),
-          }),
-        );
-      if (queued) yield* showQueued(reaction.orgId, reaction.chatId, agentId);
-    },
-    Effect.catchCause((cause) => Effect.logError("Kin reaction wake-up failed", { cause })),
-  );
-
   // Messages posted while the server was down or Kin was off never reached the hub.
   // Subscribe before activation so nothing posted from here on is missed.
   const events = yield* hub.subscribeAll;
@@ -788,11 +710,7 @@ const make = Effect.gen(function* () {
   ).pipe(
     Effect.andThen(
       Stream.runForEach(events, (event) =>
-        event.type === "message.posted"
-          ? wake(event.message, false)
-          : event.type === "reaction.updated"
-            ? react(event)
-            : Effect.void,
+        event.type === "message.posted" ? wake(event.message, false) : Effect.void,
       ),
     ),
     forkParked,

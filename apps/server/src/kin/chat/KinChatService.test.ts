@@ -2172,7 +2172,7 @@ describe("KinChatService", () => {
   );
 
   it.effect(
-    "takes reactions as replies: 👍 answers a yes/no card once, wakes on an answer to the lead's latest question or a 👎, one per person per message, refuses privileged cards",
+    "takes reactions as feedback: 👍 answers a yes/no card once, one per person per message, refuses privileged cards",
     () =>
       Effect.gen(function* () {
         const { repo, service, person, agent, chat } = yield* seed();
@@ -2210,113 +2210,30 @@ describe("KinChatService", () => {
         assert.include(yield* service.act(person, tap).pipe(Effect.flip), {
           reason: "widget_changed",
         });
-        // A card tap wakes the lead through its widget_action message, so the reaction doesn't.
-        const woke = () =>
-          sql<{ messageId: string; emoji: string }>`SELECT message_id AS "messageId", emoji
-            FROM kin_reactions WHERE org_id = ${person.orgId} AND woke_at IS NOT NULL
-            ORDER BY woke_at, message_id`;
-        assert.deepStrictEqual(yield* woke(), []);
-
-        const older = yield* service.send(agent, {
-          chatId: chat.chatId,
-          clientMessageId: "lead-older",
-          body: "Shall I merge it?",
-          intent: "answer",
-        });
-        const latest = yield* service.send(agent, {
-          chatId: chat.chatId,
-          clientMessageId: "lead-latest",
-          body: "Tag the release too?",
-          intent: "question",
-        });
-        const mine = (messageId: KinMessageId, kind: "person" | "agent" = "person") =>
-          sql<{ emoji: string }>`SELECT r.emoji FROM kin_reactions r
-            JOIN kin_chat_members m ON m.org_id = r.org_id AND m.chat_id = r.chat_id
-              AND m.member_id = r.member_id AND m.principal_kind = ${kind}
-            WHERE r.org_id = ${person.orgId} AND r.message_id = ${messageId}
-              AND r.removed_at IS NULL ORDER BY r.emoji`;
-        // Feedback: a 👍 on an older message, and a 🎉 or ❤️ on the latest question, wake nothing.
-        yield* react(older.messageId, "👍");
-        yield* react(latest.messageId, "🎉");
-        yield* react(latest.messageId, "❤️");
-        assert.deepStrictEqual(yield* woke(), []);
-        // A yes on the latest question replaces the ❤️.
-        yield* react(latest.messageId, "👍");
-        assert.deepStrictEqual(yield* mine(latest.messageId), [{ emoji: "👍" }]);
-        assert.deepStrictEqual(yield* woke(), [{ messageId: latest.messageId, emoji: "👍" }]);
-        assert.deepStrictEqual(
-          yield* sql`SELECT 1 AS opened FROM kin_floor_runs
-            WHERE org_id = ${person.orgId} AND opened_by = ${latest.messageId} AND state = 'open'`,
-          [{ opened: 1 }],
-        );
-        // The same answer again, or a feeling in its place, wakes nothing more.
-        const wakes = (messageId: KinMessageId) =>
-          sql<{ emoji: string; answer: string | null; wakes: number }>`SELECT emoji, answer, wakes
-            FROM kin_reaction_wakes WHERE org_id = ${person.orgId} AND message_id = ${messageId}
-            ORDER BY message_id`;
-        yield* react(latest.messageId, "✅");
-        assert.deepStrictEqual(yield* mine(latest.messageId), [{ emoji: "✅" }]);
-        yield* react(latest.messageId, "❤️");
-        yield* react(latest.messageId, "👍");
-        assert.deepStrictEqual(yield* wakes(latest.messageId), [
-          { emoji: "👍", answer: "yes", wakes: 1 },
-        ]);
-        // Changing the answer wakes it again inside the cooldown: no, then yes, then the cap.
-        yield* react(latest.messageId, "👎");
-        assert.deepStrictEqual(yield* wakes(latest.messageId), [
-          { emoji: "👎", answer: "no", wakes: 2 },
-        ]);
-        yield* react(latest.messageId, "👍");
-        yield* react(latest.messageId, "👎");
-        assert.deepStrictEqual(yield* wakes(latest.messageId), [
-          { emoji: "👍", answer: "yes", wakes: 3 },
-        ]);
-        assert.deepStrictEqual(yield* woke(), [
-          { messageId: latest.messageId, emoji: "👍" },
-          { messageId: latest.messageId, emoji: "👎" },
-        ]);
-        yield* react(latest.messageId, "✅");
-        yield* react(latest.messageId, "✅", false);
-        assert.deepStrictEqual(yield* mine(latest.messageId), []);
-        // Past the cap, a yes is feedback.
-        yield* react(latest.messageId, "✅");
-        assert.strictEqual((yield* wakes(latest.messageId))[0]!.wakes, 3);
-        yield* TestClock.adjust("30 seconds");
-        // A 👎 on an ordinary lead message asks what was wrong, once.
         const plain = yield* service.send(agent, {
           chatId: chat.chatId,
           clientMessageId: "lead-plain",
-          body: "Release notes are posted.",
+          body: "The notes are ready.",
           intent: "answer",
         });
-        yield* react(plain.messageId, "❤️");
-        assert.lengthOf(yield* woke(), 2);
+        yield* react(plain.messageId, "👍");
         yield* react(plain.messageId, "👎");
-        assert.deepStrictEqual(yield* mine(plain.messageId), [{ emoji: "👎" }]);
-        assert.deepStrictEqual((yield* woke()).at(-1), { messageId: plain.messageId, emoji: "👎" });
-        yield* TestClock.adjust("30 seconds");
-        yield* react(plain.messageId, "👎", false);
-        yield* react(plain.messageId, "👎");
-        assert.lengthOf(yield* woke(), 3);
-        // The lead's own kin_react follows the same rule.
-        yield* service.react(agent, { messageId: older.messageId, emoji: "👍", on: true });
-        yield* service.react(agent, { messageId: older.messageId, emoji: "🎉", on: true });
-        assert.deepStrictEqual(yield* mine(older.messageId, "agent"), [{ emoji: "🎉" }]);
-        assert.deepStrictEqual(yield* mine(older.messageId), [{ emoji: "👍" }]);
-        // A 👎 on an older message still asks what was wrong.
-        yield* TestClock.adjust("30 seconds");
-        yield* react(older.messageId, "👎");
-        assert.deepStrictEqual((yield* woke()).at(-1), { messageId: older.messageId, emoji: "👎" });
+        yield* service.react(agent, { messageId: plain.messageId, emoji: "🎉", on: true });
+        assert.deepStrictEqual(
+          yield* sql`SELECT 1 FROM kin_reaction_wakes WHERE org_id = ${person.orgId}`,
+          [],
+          "reactions do not book a wake",
+        );
         const history = yield* service.history(person, {
           chatId: chat.chatId,
           beforeSeq: plain.seq + 1,
           limit: 10,
         });
-        assert.deepStrictEqual(
+        assert.sameMembers(
           history.reactions
-            ?.filter((reaction) => reaction.messageId === latest.messageId)
-            .map((reaction) => reaction.emoji),
-          ["✅"],
+            ?.filter((row) => row.messageId === plain.messageId)
+            .map((row) => row.emoji) ?? [],
+          ["👎", "🎉"],
         );
 
         // Approval and other privileged cards refuse; so do non-members and unknown emoji.
@@ -2348,14 +2265,14 @@ describe("KinChatService", () => {
         });
         assert.include(
           yield* service
-            .react(outsider, { messageId: latest.messageId, emoji: "👍", on: true })
+            .react(outsider, { messageId: plain.messageId, emoji: "👍", on: true })
             .pipe(Effect.flip),
           { reason: "not_found" },
         );
         assert.include(
           yield* service
             .react(person, {
-              messageId: latest.messageId,
+              messageId: plain.messageId,
               emoji: "🦄" as "👍",
               on: true,
             })
@@ -2366,7 +2283,7 @@ describe("KinChatService", () => {
         assert.include(
           yield* service
             .react(agent, {
-              messageId: latest.messageId,
+              messageId: plain.messageId,
               emoji: "👍",
               on: true,
               chatId: decodeKinChatId("other-chat"),
@@ -2377,7 +2294,7 @@ describe("KinChatService", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("a thumbs-up on a billing sender card wakes nothing", () =>
+  it.effect("feedback on questions and replies starts no reaction turn", () =>
     Effect.gen(function* () {
       const { repo, service, person, agent, chat } = yield* seed(false, {
         owner: "Rhea",
@@ -2421,7 +2338,7 @@ describe("KinChatService", () => {
         intent: "answer",
       });
       const reaction = yield* react(plain.messageId, "👍");
-      assert.deepInclude(yield* Queue.take(events), { reaction, woke: false });
+      assert.deepInclude(yield* Queue.take(events), { reaction });
       const history = yield* service.history(person, {
         chatId: chat.chatId,
         beforeSeq: plain.seq + 1,
@@ -2440,7 +2357,6 @@ describe("KinChatService", () => {
       );
       yield* react(question.messageId, "👍");
 
-      yield* TestClock.adjust("30 seconds");
       const card = yield* service.ask(agent, {
         chatId: chat.chatId,
         clientMessageId: "receipt-delivery",
@@ -2457,9 +2373,7 @@ describe("KinChatService", () => {
       });
       yield* react(card.messageId, "👍");
 
-      yield* TestClock.adjust("30 seconds");
       yield* react(plain.messageId, "👎");
-      yield* TestClock.adjust("30 seconds");
       const latest = yield* service.send(agent, {
         chatId: chat.chatId,
         clientMessageId: "receipt-recorded",
@@ -2468,7 +2382,6 @@ describe("KinChatService", () => {
       });
       yield* react(latest.messageId, "❌");
 
-      yield* TestClock.adjust("30 seconds");
       const [wake] = yield* sql<{ wakeupId: KinWakeupId }>`
         SELECT wakeup_id AS "wakeupId" FROM kin_wakeups
         WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId} AND status = 'running'`;
@@ -2488,7 +2401,6 @@ describe("KinChatService", () => {
           .reactions ?? [],
         billingReaction,
       );
-      yield* TestClock.adjust("30 seconds");
       const quoted = yield* service.send(agent, {
         chatId: chat.chatId,
         clientMessageId: "billing-sender-quoted",
@@ -2510,116 +2422,9 @@ describe("KinChatService", () => {
             FROM kin_events WHERE org_id = ${person.orgId} AND agent_id = ${agent.agentId}
               AND tag = 'chat.reaction'
             ORDER BY received_at, event_id`,
-        [
-          { messageId: question.messageId, emoji: "👍" },
-          { messageId: card.messageId, emoji: "👍" },
-          { messageId: plain.messageId, emoji: "👎" },
-          { messageId: latest.messageId, emoji: "❌" },
-          { messageId: quoted.messageId, emoji: "👎" },
-        ],
+        [],
       );
     }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a thumbs-down on the lead's own line Kin delivered later still wakes it", () =>
-    Effect.gen(function* () {
-      const { service, person, agent, chat } = yield* seed(false, {
-        owner: "Rhea",
-        agent: "Finance",
-      });
-      const sql = yield* SqlClient.SqlClient;
-      const hub = yield* Hub.KinChatHub;
-      const drained = yield* Deferred.make<void>();
-      const marker = KinMessageId.make("held-reaction-drained");
-      yield* Layer.build(
-        ChatWake.layer.pipe(
-          Layer.provide(
-            Layer.succeed(Hub.KinChatHub, {
-              ...hub,
-              subscribeAll: hub.subscribeAll.pipe(
-                Effect.map(
-                  Stream.tap((event) =>
-                    event.type === "message.posted" && event.message.messageId === marker
-                      ? Deferred.succeed(drained, undefined)
-                      : Effect.void,
-                  ),
-                ),
-              ),
-            }),
-          ),
-          Layer.provide(KinEventQueue.layer),
-        ),
-      );
-      yield* sql`UPDATE kin_leads SET thread_id = ${agent.threadId}
-        WHERE org_id = ${person.orgId} AND agent_id = ${agent.agentId}`;
-      const { message: held } = yield* service.notice({
-        orgId: person.orgId,
-        chatId: chat.chatId,
-        messageId: KinMessageId.make("kin-held:hold-1"),
-        audience: "chat",
-        body: "The Tidewater Freight invoice is ready to send.",
-        from: agent.agentId,
-      });
-      assert.strictEqual(held.author._tag, "agent");
-      yield* service.react(person, { messageId: held.messageId, emoji: "👎", on: true });
-      yield* hub.publish({
-        type: "message.posted",
-        orgId: person.orgId,
-        message: { ...held, messageId: marker, author: { _tag: "system" }, kind: "system" },
-      });
-      yield* Deferred.await(drained);
-      assert.deepStrictEqual(
-        yield* sql`SELECT json_extract(json, '$.messageId') AS "messageId"
-            FROM kin_events WHERE org_id = ${person.orgId} AND agent_id = ${agent.agentId}
-              AND tag = 'chat.reaction'`,
-        [{ messageId: held.messageId }],
-      );
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "takes a withdrawn yes as a changed answer, once, and only on the message a reaction last woke the lead for",
-    () =>
-      Effect.gen(function* () {
-        const { service, person, agent, chat } = yield* seed();
-        const sql = yield* SqlClient.SqlClient;
-        const react = (messageId: KinMessageId, emoji: KinReactionEmoji, on = true) =>
-          service.react(person, { messageId, emoji, on });
-        const wakes = () =>
-          sql<{ messageId: string; emoji: string; answer: string | null; wakes: number }>`
-            SELECT message_id AS "messageId", emoji, answer, wakes FROM kin_reaction_wakes
-            WHERE org_id = ${person.orgId} ORDER BY woke_at, message_id`;
-        const offer = yield* service.send(agent, {
-          chatId: chat.chatId,
-          clientMessageId: "lead-offer",
-          body: "Tag the release too?",
-          intent: "question",
-        });
-        yield* react(offer.messageId, "👍");
-        yield* react(offer.messageId, "👍", false);
-        assert.deepStrictEqual(yield* wakes(), [
-          { messageId: offer.messageId, emoji: "👍", answer: null, wakes: 2 },
-        ]);
-        // Nothing is left to withdraw, so a 👍 back is a yes again; removing a feeling is nothing.
-        yield* react(offer.messageId, "❤️");
-        yield* react(offer.messageId, "❤️", false);
-        assert.lengthOf(yield* wakes(), 1);
-        assert.strictEqual((yield* wakes())[0]!.wakes, 2);
-        // Once another message woke the lead, the first one's reactions are feedback again.
-        const next = yield* service.send(agent, {
-          chatId: chat.chatId,
-          clientMessageId: "lead-next",
-          body: "Release notes are posted.",
-          intent: "answer",
-        });
-        yield* TestClock.adjust("30 seconds");
-        yield* react(next.messageId, "👎");
-        yield* react(offer.messageId, "👍");
-        assert.deepStrictEqual(yield* wakes(), [
-          { messageId: offer.messageId, emoji: "👍", answer: null, wakes: 2 },
-          { messageId: next.messageId, emoji: "👎", answer: "no", wakes: 1 },
-        ]);
-      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("hides foreign org ids on every method and checks active membership and roles", () =>
@@ -4037,7 +3842,6 @@ describe("KinChatService", () => {
             "kin_floor_runs",
             "kin_message_attachments",
             "kin_messages",
-            "kin_reaction_wakes",
             "kin_reactions",
             "kin_widgets",
           ],
