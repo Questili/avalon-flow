@@ -30,6 +30,8 @@ export const captureClaudeOptions = (
     readonly message: SDKUserMessage;
     readonly occupiedId?: string;
   },
+  /** Adds a server from T3's Tools settings beside T3's own. */
+  settingsServer = false,
 ) =>
   Effect.gen(function* () {
     const original = ClaudeAdapterV2.makeClaudeQueryOptions({
@@ -42,8 +44,17 @@ export const captureClaudeOptions = (
       cwd,
       attachmentsDir: "/attachments",
       environment,
-      ...(toolLookup
-        ? { mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1:3773/kin/mcp" } } }
+      ...(toolLookup || settingsServer
+        ? {
+            mcpServers: {
+              ...(toolLookup
+                ? { "t3-code": { type: "http" as const, url: "http://127.0.0.1:3773/kin/mcp" } }
+                : {}),
+              ...(settingsServer
+                ? { notes: { type: "stdio" as const, command: "notes-mcp", args: [] } }
+                : {}),
+            },
+          }
         : {}),
     });
     const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput> = [];
@@ -128,7 +139,12 @@ export const claudeFake: ProviderFake = {
   models: ["claude-opus-5-5", "claude-3-5-haiku"],
   open: (input) =>
     Effect.gen(function* () {
-      const { original, options, leadingCacheBlock } = yield* captureClaudeOptions(input);
+      const { original, options, leadingCacheBlock } = yield* captureClaudeOptions(
+        input,
+        true,
+        undefined,
+        true,
+      );
       const { environment } = input;
       const settings = typeof options.settings === "object" ? options.settings : undefined;
       // A preset (or no list) is Claude Code's whole tool set, ToolSearch with it.
@@ -136,7 +152,6 @@ export const claudeFake: ProviderFake = {
       const proxy =
         options.env?.ENABLE_TOOL_SEARCH === "false" &&
         options.mcpServers?.["t3-code"] !== undefined;
-      const servers = Object.values(options.mcpServers ?? {});
       const prompt = options.systemPrompt;
       return {
         changed: options !== original,
@@ -145,7 +160,10 @@ export const claudeFake: ProviderFake = {
           (typeof prompt === "object" && !Array.isArray(prompt) && prompt.type === "custom"
             ? String(prompt.prompt)
             : undefined),
-        kinToolsMounted: servers.length > 0,
+        kinToolsMounted: options.mcpServers?.["t3-code"] !== undefined,
+        outsideServers: Object.keys(options.mcpServers ?? {}).filter(
+          (name) => !name.startsWith("t3-code"),
+        ),
         holdsBack: proxy,
         deferredFindable: proxy,
         personalConfig: !(

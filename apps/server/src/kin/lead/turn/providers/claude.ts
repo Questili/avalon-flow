@@ -193,7 +193,18 @@ const apply = (
   },
 ): Options => {
   // Narrow, never widen: a dream's `[]` stays `[]` whichever wrapper runs first.
-  if (plan.seat === "dream") return { ...options, settingSources: [] };
+  if (plan.seat === "dream")
+    return {
+      ...options,
+      settingSources: [],
+      ...(options.mcpServers === undefined
+        ? {}
+        : {
+            mcpServers: Object.fromEntries(
+              Object.entries(options.mcpServers).filter(([name]) => name === "t3-code"),
+            ),
+          }),
+    };
   const { settings, env } = options;
   const environment = sessionEnvironment(env ?? session.environment);
   const tools = nativeTools(plan);
@@ -241,7 +252,8 @@ const apply = (
             ],
           }
         : {}),
-    ...(plan.seat !== "delegated" && options.mcpServers !== undefined
+    // T3's server only: one from T3's Tools settings would answer a Kin turn outside Kin's gate.
+    ...(options.mcpServers !== undefined
       ? {
           mcpServers: Object.fromEntries(
             Object.entries(options.mcpServers).filter(([name]) => name === "t3-code"),

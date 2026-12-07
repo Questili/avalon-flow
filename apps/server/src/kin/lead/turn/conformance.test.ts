@@ -531,6 +531,8 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
         for (const capability of kinProviderFacts(driver)?.lacks ?? [])
           assert.include(owner.instructions, KIN_CAPABILITY_WORDS[capability]);
         assert.isTrue(owner.kinToolsMounted);
+        // A server from T3's Tools settings would answer outside Kin's gate.
+        assert.deepStrictEqual(owner.outsideServers, []);
         assert.isTrue(owner.deferredFindable);
         assert.strictEqual(owner.personalConfig, limited(driver, "ownConfigLoads"));
         assert.isTrue(owner.builtins);
@@ -613,6 +615,7 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
         assert.isTrue(shared.changed);
         assert.strictEqual(shared.instructions, kinInstructions("confined", driver).text);
         assert.isTrue(shared.kinToolsMounted);
+        assert.deepStrictEqual(shared.outsideServers, []);
         assert.isTrue(shared.deferredFindable);
         assert.strictEqual(shared.personalConfig, limited(driver, "ownConfigLoads"));
         assert.isFalse(shared.builtins);
@@ -661,6 +664,7 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
         const task = yield* open(fake, "task-from-lead", { cwd: scratch });
         assert.isTrue(task.changed);
         assert.isUndefined(task.instructions);
+        assert.deepStrictEqual(task.outsideServers, []);
         assert.strictEqual(task.shell?.path, signed(stateDir));
         assert.strictEqual(task.shell?.agentName, AGENT);
         assert.strictEqual(
@@ -699,7 +703,10 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
 
   it.effect("any other thread, and every thread with Kin off, is left as T3 made it", () =>
     Effect.gen(function* () {
-      assert.isFalse((yield* open(fake, "thread-1", { cwd: () => "/work/project" })).changed);
+      const own = yield* open(fake, "thread-1", { cwd: () => "/work/project" });
+      assert.isFalse(own.changed);
+      // A person's own thread keeps the servers they set up in T3's Tools settings.
+      assert.deepStrictEqual(own.outsideServers, ["notes"]);
       assert.isFalse((yield* open(fake, "kin:tech", { enabled: false })).changed);
     }).pipe(Effect.provide(layer(`kin-conformance-other-${driver}-`))),
   );

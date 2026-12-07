@@ -42,9 +42,16 @@ export const makeAcpFake = (driver: string, appendAdvertised = false) =>
             ? { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } }
             : {}),
         };
+        // T3's server and one from T3's Tools settings, as the adapter hands them over.
+        const servers = [
+          { name: "t3-code", command: "t3", args: ["acp-mcp-bridge"], env: [] },
+          { name: "notes", command: "notes-mcp", args: [], env: [] },
+        ];
         const original = {
           cwd,
           runtimePolicy: { cwd },
+          mcpServers: servers,
+          acpMcpServers: servers,
           clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
         } as unknown as AcpAdapterV2RuntimeInput;
         let given = original;
@@ -148,6 +155,13 @@ export const makeAcpFake = (driver: string, appendAdvertised = false) =>
                 : preamble,
           wire: { append, prompt: sent },
           kinToolsMounted: true,
+          outsideServers: [
+            ...new Set(
+              [...(given.mcpServers ?? []), ...(given.acpMcpServers ?? [])]
+                .map((server) => String(server.name))
+                .filter((name) => name !== "t3-code"),
+            ),
+          ],
           holdsBack: true,
           deferredFindable: true,
           // The agent's own skills and settings load as it decides (`ownConfigLoads`).

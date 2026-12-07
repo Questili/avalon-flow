@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off -- the raw route inventory reads the server sources.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
 import { assert, it } from "@effect/vitest";
 import {
   type KinChatError,
@@ -86,6 +90,16 @@ import * as TasksKeys from "./TasksKeys.ts";
 import { KIN_GITHUB_HOOK_ROUTE } from "../github/appHook.ts";
 import * as KinGitHubHookHttp from "../github/hookHttp.ts";
 import { KinServer } from "../KinServer.ts";
+import { EnvironmentId } from "@t3tools/contracts";
+import { HttpServer } from "effect/http";
+import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
+import * as McpClientOAuth from "../../mcp/McpClientOAuth.ts";
+import * as McpGateway from "../../mcp/McpGateway.ts";
+import * as McpGatewayHttp from "../../mcp/McpGatewayHttp.ts";
+import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as McpSignInNotices from "../../mcp/McpSignInNotices.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 
 const reason = <A, E extends { readonly reason?: string }, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
@@ -1700,3 +1714,112 @@ it.effect("a key stays no credential when the same database restarts with Kin of
     }).pipe(Effect.provide(layerAuthTest(dir, "off")));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+/** What the MCP gateway's relay answers a bearer, before any upstream is looked up. */
+const gatewayStatus = Effect.fn("test.gatewayStatus")(function* (token: string) {
+  const registry = McpSessionRegistry.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        NodeCrypto.layer,
+        Layer.mock(ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-gateway")),
+        }),
+        Layer.mock(HttpServer.HttpServer)({ address: {} as never }),
+      ),
+    ),
+  );
+  const http = yield* HttpRouter.toHttpEffect(
+    McpGatewayHttp.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          registry,
+          Layer.mock(ServerSettingsService)({ streamChanges: Stream.never }),
+          Layer.mock(McpGateway.McpGateway)({ policyChanged: Effect.void }),
+          Layer.mock(McpClientOAuth.McpClientOAuth)({}),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+          Layer.mock(McpSignInNotices.McpSignInNotices)({}),
+        ),
+      ),
+    ),
+  );
+  const sent = yield* Deferred.make<HttpServerResponse.HttpServerResponse>();
+  yield* HttpEffect.toHandled(http, (_request, response) => Deferred.succeed(sent, response)).pipe(
+    Effect.provideService(
+      HttpServerRequest.HttpServerRequest,
+      HttpServerRequest.fromWeb(
+        new Request(`http://127.0.0.1${McpGateway.MCP_GATEWAY_PATH_PREFIX}notes`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        }),
+      ),
+    ),
+    Effect.exit,
+  );
+  return (yield* Deferred.await(sent)).status;
+});
+
+it.effect("a key or a person's session reaches no outside MCP server through /mcp/up", () =>
+  Effect.gen(function* () {
+    const { orgId, zoya } = yield* team;
+    const { secret } = yield* TasksKeys.issue(zoya.app, { orgId });
+    const script = (yield* (yield* EnvironmentAuth).issueSession({ subject: "script" })).token;
+    // Only a provider session's own MCP credential opens a relay; a key or session is none.
+    for (const token of [secret, script]) assert.strictEqual(yield* gatewayStatus(token), 401);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+/**
+ * Routes added straight to the router, outside `EnvironmentHttpApi`, so the route table above
+ * can't see them: each file's count, with the credential that guards them. A new raw route fails
+ * here until someone decides how a key and a chat session are kept out of it.
+ */
+const RAW_ROUTES: Record<string, readonly [count: number, credential: string]> = {
+  "ws.ts": [1, "EnvironmentAuth.authenticateWebSocketUpgrade, which refuses a key"],
+  "http.ts": [
+    5,
+    "readiness proof and OTLP proxy are local-only; assets and uploads are signed URLs; the rest is the static app",
+  ],
+  "speech/synthesisStreams.ts": [
+    1,
+    "/api/voice/synthesis/audio: a one-time stream token minted by an orchestration:operate route",
+  ],
+  "speech/stream.ts": [1, "a one-time stream token minted by an orchestration:operate route"],
+  "preview/PreviewTunnel.ts": [1, "a preview tunnel token"],
+  "guest/http.ts": [10, "a guest share token; guest sharing is locked off on a Kin host"],
+  "cloud/CliTokenManager.ts": [1, "a loopback sign-in callback with its own one-time state"],
+  "peer/linkThreadHttp.ts": [
+    3,
+    "a peer link token; linked environments are locked off on a Kin host",
+  ],
+  "mcp/McpGatewayHttp.ts": [
+    1,
+    "/mcp/up/*: a provider session's MCP credential only; Kin's company turns are refused there",
+  ],
+  "device/DeviceHubProxy.ts": [1, "an authenticated session with device access"],
+  "kin/github/appSetupHttp.ts": [2, "the GitHub App setup's own one-time state"],
+  "kin/chat/attachmentServePolicy.ts": [1, "public visual libraries, no data"],
+  "kin/visualFonts.ts": [1, "public fonts, no data"],
+  "kin/work/exportHttp.ts": [1, "Kin's own export authorization"],
+  "kin/files/http.ts": [1, "Kin's own file authorization"],
+};
+
+it("every raw route is one someone reviewed for keys and chat sessions", () => {
+  const root = NodePath.join(import.meta.dirname, "../..");
+  const found: Record<string, number> = {};
+  const walk = (dir: string) => {
+    for (const entry of NodeFS.readdirSync(dir, { withFileTypes: true })) {
+      const path = NodePath.join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (/\.tsx?$/.test(entry.name) && !/\.(test|testkit)\.tsx?$/.test(entry.name)) {
+        const count = NodeFS.readFileSync(path, "utf8").match(/HttpRouter\.add\(/g)?.length ?? 0;
+        if (count > 0) found[NodePath.relative(root, path)] = count;
+      }
+    }
+  };
+  walk(root);
+  assert.deepStrictEqual(
+    found,
+    Object.fromEntries(Object.entries(RAW_ROUTES).map(([file, [count]]) => [file, count])),
+  );
+});

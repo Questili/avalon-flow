@@ -84,12 +84,22 @@ const kinServersOnly = (params: Params, userServers: ReadonlyArray<string>) => {
       omit_tools_from: ["code_mode", "deferred"],
       default_tools_approval_mode: "approve",
     };
-  delete config["mcp_servers.t3-code-direct"];
+  // A user's MCP server from T3's settings would answer a lead outside Kin's gate.
+  for (const key of Object.keys(config))
+    if (key.startsWith("mcp_servers.") && key.split(".")[1] !== KIN_SERVER) delete config[key];
   const disabled = [...new Set([...userServers, "t3-code-direct"])]
     .filter((name) => name !== KIN_SERVER)
     .map((name) => [`mcp_servers.${name}.enabled`, false] as const);
   return { ...config, ...Object.fromEntries(disabled) };
 };
+
+/** T3's servers only: one from T3's Tools settings would answer a Kin turn outside Kin's gate. */
+const withoutSettingsServers = (config: Readonly<Record<string, Json>> | null | undefined) =>
+  Object.fromEntries(
+    Object.entries(config ?? {}).filter(
+      ([key]) => !key.startsWith("mcp_servers.") || key.split(".")[1]!.startsWith(KIN_SERVER),
+    ),
+  );
 
 type UserConfig = {
   readonly servers: ReadonlyArray<string>;
@@ -135,8 +145,10 @@ const ASKING = { approvalPolicy: "untrusted", approvalsReviewer: "user" } as con
  * `delegated`: T3's own task session, asking Kin per command as a Claude task's hook does.
  */
 const threadParams = (params: Params, plan: KinSessionPlan, user: UserConfig) => {
-  const config = params.config as Readonly<Record<string, Json>> | null | undefined;
-  if (plan.seat === "dream") return params;
+  const config = withoutSettingsServers(
+    params.config as Readonly<Record<string, Json>> | null | undefined,
+  );
+  if (plan.seat === "dream") return { ...params, config };
   // T3's own sandbox stays: Kin only adds its per-command check and the signing shell.
   if (plan.seat === "delegated")
     return {

@@ -19,6 +19,8 @@ export interface Observed {
   readonly holdsBack: boolean;
   /** The held-back tools are ones the model in use can find and call. */
   readonly deferredFindable: boolean;
+  /** MCP servers from T3's settings the session starts beside Kin's, by name. */
+  readonly outsideServers: ReadonlyArray<string>;
   /** Any of the user's own skills, settings, plugins or MCP servers can reach the session. */
   readonly personalConfig: boolean;
   /** The provider's own shell, file and web-fetch tools exist in the session at all. */

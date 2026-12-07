@@ -1,5 +1,8 @@
 import { kinProviderFacts, ThreadId } from "@t3tools/contracts";
-import { AcpSessionShaper } from "@t3tools/provider-acp/server/adapter";
+import {
+  type AcpAdapterV2RuntimeInput,
+  AcpSessionShaper,
+} from "@t3tools/provider-acp/server/adapter";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { AgentScopeThreadId } from "@t3tools/shared/AgentScope";
@@ -242,10 +245,12 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                         }),
                       ),
                     );
-            if (plan === undefined || plan.seat === "dream") return yield* make(input);
+            if (plan === undefined) return yield* make(input);
+            if (plan.seat === "dream") return yield* make({ ...input, ...t3ServerOnly(input) });
             const confined = plan.seat === "confined";
             const runtime = yield* make({
               ...input,
+              ...t3ServerOnly(input),
               ...(isAntigravity && plan.instructions !== undefined
                 ? { sessionSystemPromptAppend: plan.instructions.text }
                 : {}),
@@ -273,6 +278,17 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
       };
     }),
   ).pipe(Layer.provide(Layer.merge(base, KinSessions.layer)));
+
+/** T3's server alone: a user's MCP server from settings would answer a lead outside Kin's gate. */
+const t3ServerOnly = (input: AcpAdapterV2RuntimeInput) => {
+  const own = (servers: ReadonlyArray<AcpSchema.McpServer>) =>
+    servers.filter((server) => server.name === "t3-code");
+  return {
+    mcpServers: own(input.mcpServers ?? []),
+    ...(input.acpMcpServers === undefined ? {} : { acpMcpServers: own(input.acpMcpServers) }),
+    ...(input.httpMcpServers === undefined ? {} : { httpMcpServers: own(input.httpMcpServers) }),
+  };
+};
 
 /** ACP agents bring their own tools; Kin reaches only what they ask for and what T3 serves them. */
 export const acp = {
