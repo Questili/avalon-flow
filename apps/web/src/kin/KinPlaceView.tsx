@@ -252,6 +252,7 @@ export function KinPlacesRoute() {
       environmentId={environmentId as EnvironmentId}
       orgId={KinOrgId.make(orgId)}
       place={place}
+      space={search.space === true}
       record={record}
       onGo={(to, next, stack) => {
         const overDialog = search.open !== undefined;
@@ -422,9 +423,12 @@ export function KinPlaceView({
   view = "list",
   onView,
   invalidLink = null,
+  space = false,
   ...props
 }: KinWorkTarget & {
   readonly place: KinPlace;
+  /** Dev builds only: Money's home drawn from its stored space. */
+  readonly space?: boolean;
   /** Docs as its list or as the map. */
   readonly view?: "list" | "map";
   readonly onView?: (view: "list" | "map") => void;
@@ -787,6 +791,7 @@ export function KinPlaceView({
       return (
         <KinWorkMoney
           {...props}
+          space={space}
           live={state.live}
           stale={state.stale}
           directory={directory}

@@ -711,6 +711,9 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.work.setCompanyProfile": "stays in the app: 5 (host, company sections and settings)",
   "kin.work.answerCountryCard": "stays in the app: 5 (company country is an owner-level setting)",
   "kin.shell.set": "stays in the app: 5 (host, company sections and settings)",
+  "kin.space.subscribe": "not a person action (screens only: a space drawn from its definition)",
+  "kin.space.set":
+    "stays in the app: 5 (host, company sections and settings) (a space's definition)",
   "kin.work.issue":
     "stays in the app: 2 (money or mail leaving, money paid/received) (numbering and issuing)",
   "kin.work.nextNumber": "not a person action (screens only: next number preview)",

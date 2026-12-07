@@ -176,6 +176,7 @@ const cases = (
     },
     member: false,
   },
+  "kin.space.subscribe": { payload: { orgId, space: "money" }, member: true },
   "kin.work.money": { payload: { orgId, upcomingRows: false }, member: false },
   "kin.work.cash": { payload: { orgId }, member: false },
   "kin.work.outlook": { payload: { orgId }, member: false },

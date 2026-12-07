@@ -2130,6 +2130,7 @@ unlisted:
   "web:?tab": Switches the Clients place between its Clients, Deals and Projects lists; not a screen.
   "web:?person": Starts Tasks narrowed to what one person holds, from their page's See all in Tasks; not a screen.
   "web:?section": Scrolls the open doc to a section; not a screen.
+  "web:?space": Dev builds only; draws Money's home from its stored space beside the hand-built one for comparison.
   "web:?from": The base version of the compare view (`?changes`); not a screen.
   "web:?figure": Which partner figure Money's entries page (`?money=entries`) shows; not a screen.
   "web:?invalidLink": Keeps the one-line "doesn't exist or isn't shared with you" notice over the place after a link held a malformed key; not a screen.

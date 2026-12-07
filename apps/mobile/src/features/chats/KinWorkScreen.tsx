@@ -39,6 +39,7 @@ import { KinFilesEntry } from "./KinFilesScreen";
 import { KinTasksList } from "./KinTasksList";
 import { KinClientsList } from "./KinWorkLists";
 import { KinMoneyArea } from "./KinWorkMoney";
+import { KinSpaceArea } from "./KinSpaceArea";
 import { KinListBanner } from "./components/KinListBanner";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
@@ -248,6 +249,7 @@ export function KinWorkScreen({ route }: StaticScreenProps<KinWorkParams>) {
       project={kinWorkRefParam(route.params.project, route.params.projectName)}
       person={Option.getOrNull(decodePerson(route.params.person))}
       view={kinWorkViewParam(route.params.view)}
+      space={__DEV__ && route.params.space === "1"}
     />
   );
 }
@@ -286,6 +288,8 @@ export function KinPlace(
     readonly person?: KinPersonId | null;
     /** Tasks' view to start on. */
     readonly view?: KinWorkViewId | undefined;
+    /** Dev builds only: Money's home drawn from its stored space. */
+    readonly space?: boolean;
   },
 ) {
   const target = { environmentId: props.environmentId, orgId: props.orgId };
@@ -336,7 +340,8 @@ export function KinPlace(
     }
     if (place.place === "clients")
       return <KinClientsList {...shared} projects={place.projects} party={props.party} />;
-    if (place.place === "money") return <KinMoneyArea {...shared} />;
+    if (place.place === "money")
+      return props.space === true ? <KinSpaceArea {...shared} /> : <KinMoneyArea {...shared} />;
     return (
       <KinTasksList
         {...shared}

@@ -191,7 +191,7 @@ export function KinHeroFigure(props: {
   );
 }
 
-function BankHeading(props: { readonly estimate: boolean }) {
+export function KinBankHeading(props: { readonly estimate: boolean }) {
   return (
     <span className="flex items-center gap-2">
       <span className="text-sm text-muted-foreground">{KIN_MONEY_HOME.bank}</span>
@@ -221,7 +221,7 @@ export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => voi
   if (state._tag !== "ready")
     return (
       <section aria-label={KIN_MONEY_HOME.bank} className="flex flex-col gap-2">
-        <BankHeading estimate={false} />
+        <KinBankHeading estimate={false} />
         {state._tag === "loading" ? (
           <div role="status" aria-label={KIN_MONEY_HOME.loading} className="flex flex-col gap-2">
             <Skeleton className="h-9 w-64" />
@@ -246,7 +246,7 @@ export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => voi
     return (
       <section aria-label={KIN_MONEY_HOME.bank} className="flex flex-col items-start gap-3">
         <span className="flex flex-col gap-0.5">
-          <BankHeading estimate={false} />
+          <KinBankHeading estimate={false} />
           <span className="text-2xl font-semibold tracking-tight text-muted-foreground">
             {KIN_MONEY_HOME.notRead}
           </span>
@@ -283,7 +283,7 @@ export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => voi
           OPENS,
         )}
       >
-        <BankHeading estimate={estimate} />
+        <KinBankHeading estimate={estimate} />
         {hero.figures.map((figure, index) => (
           <KinHeroFigure key={figure.id} figure={figure} first={index === 0} />
         ))}

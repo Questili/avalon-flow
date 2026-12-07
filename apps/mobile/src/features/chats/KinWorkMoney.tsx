@@ -88,7 +88,7 @@ export function useKinOpenList(target: KinWorkTarget) {
 }
 
 /** Money's page, with its ways to add and to hand over to an agent in the bar. */
-function AreaFrame(props: {
+export function AreaFrame(props: {
   readonly target: KinWorkTarget;
   readonly stale: boolean;
   readonly onRefresh: () => void;

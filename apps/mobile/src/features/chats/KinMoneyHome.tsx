@@ -400,7 +400,7 @@ export function KinMoneyPartners(props: KinWorkTarget) {
   );
 }
 
-function OpenRow(props: {
+export function KinMoneyOpenRow(props: {
   readonly title: string;
   readonly line: string | null;
   readonly onPress: () => void;
@@ -446,9 +446,9 @@ export function KinMoneyFolds(
   const look = kinToLookLine(props.summary, props.facts);
   return (
     <ListSection>
-      <OpenRow title={month.title} line={month.line} onPress={() => openPage("month")} />
+      <KinMoneyOpenRow title={month.title} line={month.line} onPress={() => openPage("month")} />
       {outlook._tag === "refused" || outlook._tag === "gone" ? null : (
-        <OpenRow
+        <KinMoneyOpenRow
           title={KIN_MONEY_HOME.nextDays}
           line={
             outlook._tag === "ready"
@@ -461,7 +461,11 @@ export function KinMoneyFolds(
         />
       )}
       {look === null ? null : (
-        <OpenRow title={KIN_MONEY_HOME.toLook} line={look} onPress={() => openPage("look")} />
+        <KinMoneyOpenRow
+          title={KIN_MONEY_HOME.toLook}
+          line={look}
+          onPress={() => openPage("look")}
+        />
       )}
     </ListSection>
   );
@@ -472,7 +476,7 @@ export function KinMoneySetupRow(props: KinWorkTarget) {
   const openPage = useKinOpenMoneyPage(props);
   return (
     <ListSection>
-      <OpenRow title={KIN_MONEY_HOME.setup} line={null} onPress={() => openPage("setup")} />
+      <KinMoneyOpenRow title={KIN_MONEY_HOME.setup} line={null} onPress={() => openPage("setup")} />
     </ListSection>
   );
 }

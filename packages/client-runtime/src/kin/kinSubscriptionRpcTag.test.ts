@@ -11,6 +11,7 @@ type ExpectedKinSubscriptionRpcTag =
   | "kin.refreshes.subscribe"
   | "kin.pulse.subscribe"
   | "kin.money.subscribe"
+  | "kin.space.subscribe"
   | "kin.open.subscribe"
   | "kin.files.subscribe"
   | "kin.push.watch"

@@ -5,6 +5,7 @@ import {
   KIN_COMPANY_SETTINGS_RPC_SCOPES,
 } from "./kinCompanySettings.ts";
 import { KinShellRpcs, KIN_SHELL_RPC_SCOPES } from "./kinShell.ts";
+import { KinSpaceRpcs, KIN_SPACE_RPC_SCOPES } from "./kinSpace.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
@@ -225,6 +226,7 @@ export type KinSubscriptionRpcTag =
   | "kin.refreshes.subscribe"
   | "kin.pulse.subscribe"
   | "kin.money.subscribe"
+  | "kin.space.subscribe"
   | "kin.open.subscribe"
   | "kin.files.subscribe"
   | (typeof KIN_PUSH_WS_METHODS)["watch" | "desktopNotices"];
@@ -249,6 +251,7 @@ export const KinRpcs = [
   ...KinPushRpcs,
   ...KinPeopleRpcs,
   ...KinShellRpcs,
+  ...KinSpaceRpcs,
   ...KinTasksKeyRpcs,
   ...KinConnectionRpcs,
   ...KinMailRuleRpcs,
@@ -294,6 +297,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_PUSH_RPC_SCOPES,
   ...KIN_PEOPLE_RPC_SCOPES,
   ...KIN_SHELL_RPC_SCOPES,
+  ...KIN_SPACE_RPC_SCOPES,
   ...KIN_TASKS_KEY_RPC_SCOPES,
   ...KIN_VISUAL_RPC_SCOPES,
   ...KIN_CONNECTION_RPC_SCOPES,
@@ -573,6 +577,8 @@ const KIN_RPC_ACCESS = {
   "kin.work.setCompanyProfile": "owner_level",
   "kin.work.answerCountryCard": "owner_level",
   "kin.shell.set": "owner_level",
+  "kin.space.subscribe": "person",
+  "kin.space.set": "owner_level",
   "kin.work.issue": "owner_level",
   "kin.work.nextNumber": "owner_level",
   "kin.work.void": "owner_level",
@@ -1009,6 +1015,8 @@ export const KIN_RPC_AGGREGATES = {
   "kin.work.setCompanyProfile": "kin-work",
   "kin.work.answerCountryCard": "kin-work",
   "kin.shell.set": "kin-work",
+  "kin.space.subscribe": "kin-work",
+  "kin.space.set": "kin-work",
   "kin.work.issue": "kin-work",
   "kin.work.void": "kin-work",
   "kin.work.unvoid": "kin-work",

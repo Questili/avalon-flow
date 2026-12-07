@@ -16,6 +16,8 @@ const READS = [
   "kin.pulse.read",
   "kin.pulse.subscribe",
   "kin.money.subscribe",
+  // A space and every read its blocks name, built per viewer.
+  "kin.space.subscribe",
   // The Money stream's own builders, asked one at a time.
   "kin.work.money",
   "kin.work.cash",

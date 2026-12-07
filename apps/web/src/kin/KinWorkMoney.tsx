@@ -34,6 +34,7 @@ import {
 } from "./KinMoneyHome";
 import { KinNewExpenseDialog, KinNewInvoiceDialog } from "./KinMoneyForms";
 import { KinNewReceiptDialog } from "./KinReceipts";
+import { KinSpaceHome } from "./KinSpaceHome";
 import { KinGoalSheet, KinGoals } from "./KinGoals";
 import { openKinLeadForm } from "./KinNewLeadButton";
 import { useKinGoals } from "./useKinAttention";
@@ -70,10 +71,10 @@ type MoneyProps = KinWorkTarget & {
  * Money: the bank's own figure first, then what moved, what is owed either way and the partners,
  * each opening its own page. The host adds everything up; this only lays it out.
  */
-export function KinWorkMoney(props: MoneyProps) {
+export function KinWorkMoney(props: MoneyProps & { readonly space?: boolean }) {
   return (
     <KinCountryFirst environmentId={props.environmentId} waiting={<WaitingMoney {...props} />}>
-      <MoneyHome {...props} />
+      {props.space === true ? <KinSpaceHome {...props} /> : <MoneyHome {...props} />}
     </KinCountryFirst>
   );
 }

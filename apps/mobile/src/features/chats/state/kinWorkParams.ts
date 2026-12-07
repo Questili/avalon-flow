@@ -22,6 +22,8 @@ export type KinWorkParams = {
   readonly person?: string;
   /** Tasks starts on this view, such as `waiting` from a project's waiting tasks. */
   readonly view?: string;
+  /** Dev builds only: `1` draws Money's home from its stored space instead of the hand-built one. */
+  readonly space?: string;
 };
 
 const decodeKey = Schema.decodeUnknownOption(KinRecordKey);

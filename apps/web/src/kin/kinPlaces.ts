@@ -124,6 +124,8 @@ export interface KinPlaceSearch {
   person?: KinPersonId;
   /** Docs shown as the map instead of the list. */
   view?: "map";
+  /** Dev builds only: Money's home drawn from its stored space instead of the hand-built one. */
+  space?: true;
   /** Set only when a link param held a malformed non-empty value; never kept on navigation. */
   invalidLink?: KinInvalidLink;
 }
@@ -200,6 +202,7 @@ const PLACE_SEARCH_KEYS: ReadonlyArray<keyof KinPlaceSearch> = [
   "tab",
   "person",
   "view",
+  "space",
   "invalidLink",
 ];
 
@@ -249,6 +252,7 @@ export function validateKinPlaceSearch(raw: Record<string, unknown>): KinPlaceSe
     ...(raw.tab === "projects" || raw.tab === "deals" ? { tab: raw.tab } : {}),
     ...(isPerson(raw.person) ? { person: raw.person } : {}),
     ...(raw.view === "map" ? { view: "map" as const } : {}),
+    ...(import.meta.env.DEV && raw.space === true ? { space: true } : {}),
     ...(invalidLink === undefined ? {} : { invalidLink }),
   });
 }

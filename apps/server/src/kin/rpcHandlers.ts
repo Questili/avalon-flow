@@ -57,6 +57,7 @@ import { makeKinTasksKeyHandlers } from "./tasksKey/rpcHandlers.ts";
 import { makeKinNumbersHandlers } from "./numbers/rpcHandlers.ts";
 import { makeKinCompanySettingsHandlers } from "./companySettings/rpcHandlers.ts";
 import { makeKinShellHandlers } from "./shell/rpcHandlers.ts";
+import { makeKinSpaceHandlers } from "./spaces/rpcHandlers.ts";
 import { makeKinWatchHandlers } from "./watches/rpcHandlers.ts";
 import { makeKinBlocksHandlers } from "./blocks/rpcHandlers.ts";
 import { makeKinWhyHandlers } from "./why/rpcHandlers.ts";
@@ -205,6 +206,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
   const handlers = group.of({
     ...(yield* makeKinPeopleHandlers(session)),
     ...(yield* makeKinShellHandlers(session)),
+    ...(yield* makeKinSpaceHandlers(session)),
     ...(yield* makeKinCompanySettingsHandlers(session)),
     ...(yield* makeKinNumbersHandlers(session)),
     ...(yield* makeKinTasksKeyHandlers(session)),

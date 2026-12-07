@@ -176,6 +176,7 @@ const MEMBER = [
   "kin.scheduled.resume",
   "kin.scheduled.runNow",
   "kin.search",
+  "kin.space.subscribe",
   "kin.tasksKeys.issue",
   "kin.tasksKeys.list",
   "kin.tasksKeys.revoke",
