@@ -114,7 +114,6 @@ export function KinMessageAttachments(props: {
       for (const image of loaders) image.removeAttribute("src");
     };
   }, [preloadKey, clientMessageId]);
-  const url = (id: string) => local.get(id) ?? hostUrlById.get(id);
   const openImage = (id: string) => {
     const images = attachments.flatMap((attachment) => {
       // The dialog outlives the handoff that frees local copies, so it takes the host's when minted.
