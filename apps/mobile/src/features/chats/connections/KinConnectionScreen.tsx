@@ -29,6 +29,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -76,6 +77,8 @@ function ConnectionRecord(props: {
   readonly connectionId: KinConnectionId;
 }) {
   const navigation = useNavigation();
+  const gt = useGT();
+  const notJudgedYet = gt`Not judged yet: each call waits for your tap`;
   const { environmentId, orgId } = props.target;
   const ref = { orgId, connectionId: props.connectionId };
   const detailAtom = kinClient.connection({ environmentId, input: ref });
@@ -310,7 +313,7 @@ function ConnectionRecord(props: {
               rows.map((row) => (
                 <View key={row.name}>
                   <View className="gap-1 bg-grouped-card pb-3">
-                    <ListRowLayout label={row.title} description={toolLine(row)} />
+                    <ListRowLayout label={row.title} description={toolLine(row, notJudgedYet)} />
                     <View className="px-4">
                       <SegmentedControl
                         options={row.modes.map((mode) => ({
@@ -467,9 +470,10 @@ function ConnectionRecord(props: {
   );
 }
 
-const toolLine = (row: KinToolRow) =>
+const toolLine = (row: KinToolRow, notJudgedYet: string) =>
   [
     row.state === "changed" ? COPY.changedTitle : null,
+    row.unsure ? notJudgedYet : null,
     row.alwaysAsk ? COPY.alwaysAsk : null,
     row.change === null ? row.description : null,
     row.openWeb ? COPY.openWeb : null,

@@ -1,5 +1,7 @@
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
@@ -11,6 +13,7 @@ import * as Kin from "../layer.ts";
 import * as ToolBlockStarts from "../reply/ToolBlockStarts.ts";
 import * as ReferenceRates from "../work/referenceRates.ts";
 import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
+import { KinConnections } from "../connections/ConnectionsService.ts";
 import * as Marking from "../connections/marking.ts";
 import { withoutReplayRecovery } from "./runtimeRecovery.ts";
 import * as Seal from "./sealed.ts";
@@ -21,8 +24,17 @@ export { layerRoutes } from "../layer.ts";
 
 export const proofKeySessions = ProofKeySessions.layer;
 export const bankAlertReader = Layer.merge(BankAlertReader.layer, Marking.smallModelLayer);
+const attachDecisionModel = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const kin = yield* Kin.KinServer;
+    const model = yield* Marking.KinDecisionModel;
+    if (Option.isSome(kin.services)) {
+      yield* Context.get(kin.services.value, KinConnections).attachDecisionModel(model);
+    }
+  }),
+);
 export const mcpLayer = (entry: Parameters<typeof Kin.mcpLayer>[0]) =>
-  Kin.mcpLayer(entry).pipe(Layer.provide(bankAlertReader));
+  Layer.merge(Kin.mcpLayer(entry), attachDecisionModel).pipe(Layer.provide(bankAlertReader));
 
 export const registry = <E, R>(settings: Layer.Layer<ServerSettingsService, E, R>) =>
   Kin.mcpRegistryLayer(McpSessionRegistry.layer, settings);

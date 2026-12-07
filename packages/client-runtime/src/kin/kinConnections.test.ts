@@ -181,6 +181,46 @@ describe("kinToolRows", () => {
     expect(kinSuggestedModes([send!])).toEqual([
       { tool: "mail_send", mode: "ask", digest: send!.digest },
     ]);
+    // Unjudged tools are flagged until judged or explicitly set by the owner.
+    const [unjudged, judged, ownerSet] = kinToolRows([
+      tool({
+        name: "a_unjudged",
+        mode: "read",
+        marks: {
+          sendsMoney: "unsure",
+          sendsMail: "unsure",
+          changesAccess: "unsure",
+          irreversibleDelete: "unsure",
+          unsure: true,
+          ownerSet: false,
+        },
+      }),
+      tool({
+        name: "b_judged",
+        mode: "read",
+        marks: {
+          sendsMoney: "no",
+          sendsMail: "no",
+          changesAccess: "no",
+          irreversibleDelete: "no",
+          unsure: false,
+          ownerSet: false,
+        },
+      }),
+      tool({
+        name: "c_owner_set",
+        mode: "read",
+        marks: {
+          sendsMoney: "unsure",
+          sendsMail: "unsure",
+          changesAccess: "unsure",
+          irreversibleDelete: "unsure",
+          unsure: true,
+          ownerSet: true,
+        },
+      }),
+    ]);
+    expect([unjudged!.unsure, judged!.unsure, ownerSet!.unsure]).toEqual([true, false, false]);
   });
 
   it("asks a sign-in from before sending to sign in again", () => {

@@ -415,22 +415,33 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
-    "P2: with the marker provided per request only (as production), a start-up/background relist keeps a paying tool held",
+    "P2: with the decision model attached at startup (as serverLayers.mcpLayer does), background and agent relists keep refund held and judge new payout_funds",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
           { name: "refund_payment", description: "Refund a customer payment back to their card." },
         ]);
-        const model = verdictMapResponse(verdicts, []);
+        const verdictsWithPayout = {
+          ...verdicts,
+          payout_funds: {
+            sendsMoney: "yes",
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "no",
+          },
+        } as const;
+        const model = verdictMapResponse(verdictsWithPayout, []);
         yield* Effect.gen(function* () {
           const { orgId, leadScope } = yield* seedOrgAndLead();
           const identity = yield* KinIdentity;
           const connections = yield* KinConnections;
           const owner = [identity.owner];
-          // server.ts provides KinDecisionModel only per websocket request (HttpRouter.provideRequest).
-          const added = yield* connections
-            .add(owner, { orgId, service: "posthog", key: Redacted.make(KEY) })
-            .pipe(Effect.provideService(KinDecisionModel, model));
+          yield* connections.attachDecisionModel(model);
+          const added = yield* connections.add(owner, {
+            orgId,
+            service: "posthog",
+            key: Redacted.make(KEY),
+          });
           const id = added.connection.connectionId;
           assert.strictEqual(added.tools[0]!.mode, "ask");
           yield* fakeMcp.setTools([
@@ -440,7 +451,6 @@ describe("Review probes: spaces backbone step 1", () => {
               description: "Send a payout from the company balance to a bank account.",
             },
           ]);
-          // No request context: as the start-up relist (ConnectionsService.ts:6436-6458) runs.
           const after = yield* connections.refreshTools(owner, { orgId, connectionId: id });
           yield* connections
             .call(leadScope, { connection: id, tool: "refund_payment", arguments: { amount: 1 } })
@@ -448,11 +458,75 @@ describe("Review probes: spaces backbone step 1", () => {
           assert.deepStrictEqual(
             {
               refundMode: after.tools.find((t) => t.name === "refund_payment")!.mode,
+              payoutMode: after.tools.find((t) => t.name === "payout_funds")!.mode,
               payoutMarksSource: after.tools.find((t) => t.name === "payout_funds")!.marks?.unsure,
               refundsSent: fakeMcp.calls.filter((c) => c.tool === "refund_payment").length,
             },
-            { refundMode: "ask", payoutMarksSource: false, refundsSent: 0 },
+            { refundMode: "ask", payoutMode: "ask", payoutMarksSource: false, refundsSent: 0 },
           );
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "P2b: a tool never judged yet (model absent/down) is callable but held for a tap until judged once",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp([
+          { name: "payout_funds", description: "Send a payout to a bank account." },
+          { name: "list_orders", description: "List recent customer orders." },
+        ]);
+        const verdictsWithPayout = {
+          ...verdicts,
+          payout_funds: {
+            sendsMoney: "yes",
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "no",
+          },
+        } as const;
+        const model = verdictMapResponse(verdictsWithPayout, []);
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const owner = [identity.owner];
+
+          const added = yield* connections.add(owner, {
+            orgId,
+            service: "posthog",
+            key: Redacted.make(KEY),
+          });
+          const id = added.connection.connectionId;
+          const payoutBefore = added.tools.find((t) => t.name === "payout_funds")!;
+          assert.strictEqual(payoutBefore.mode, "read");
+          assert.strictEqual(payoutBefore.marks?.unsure, true);
+
+          yield* connections
+            .call(leadScope, { connection: id, tool: "payout_funds", arguments: { amount: 500 } })
+            .pipe(Effect.exit);
+          const asksBefore = yield* sql`SELECT 1 FROM kin_connection_asks WHERE org_id = ${orgId}`;
+          assert.strictEqual(fakeMcp.calls.length, 0);
+          assert.strictEqual(asksBefore.length, 1);
+
+          yield* connections.attachDecisionModel(model);
+          yield* sql`UPDATE kin_connections SET listed_at = NULL WHERE org_id = ${orgId} AND connection_id = ${id}`;
+          yield* connections.tools(leadScope, { connection: id });
+          const detail = yield* connections.get(owner, { orgId, connectionId: id });
+          assert.strictEqual(detail.tools.find((t) => t.name === "payout_funds")!.mode, "ask");
+          assert.strictEqual(
+            detail.tools.find((t) => t.name === "payout_funds")!.marks?.unsure,
+            false,
+          );
+          assert.strictEqual(detail.tools.find((t) => t.name === "list_orders")!.mode, "read");
+          assert.strictEqual(
+            detail.tools.find((t) => t.name === "list_orders")!.marks?.unsure,
+            false,
+          );
+
+          yield* connections.call(leadScope, { connection: id, tool: "list_orders" });
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "list_orders").length, 1);
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch)));
       }).pipe(Effect.scoped),
   );

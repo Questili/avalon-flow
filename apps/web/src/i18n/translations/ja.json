@@ -8586,6 +8586,7 @@
   "3467c1409ffeabf9": "チャットに戻る",
   "98445e1881643eb7": "以前のアクティビティを読み込む",
   "4eb6c25012d3cca4": "Turn it on to run it now",
+  "983cd9f2795af201": "未判定：各呼び出しはあなたのタップを待ちます",
   "6830e0c8c5f82bd5": "Statement passwords",
   "d1781cf975ee2cf7": "Saved for locked bank statements",
   "5ec6e85f61aa9e4d": "To remove one, use Sharing & access in Settings on a device that can manage access.",
@@ -8621,11 +8622,17 @@
       "v": "v"
     }
   ],
+  "fab5426401966a29": "チャットに戻る",
   "d04daddd8fa18b9a": "チャット",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
   "be773595ce6b17fd": "Loading this question…",
+  "a51910a198939c9e": "チャットから開く場所",
+  "59e07f30e19227d2": "チャットから開いた記録やファイルを表示する場所です。すべてのデバイスで共通です。",
+  "e91808ffe30aa3d4": "開く場所を保存できませんでした。",
+  "8467ff4782eb3d00": "サイドパネル",
+  "2843b5e02c1d158e": "メインビュー",
   "e91952ce5869d80c": "たった今",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
@@ -18327,8 +18334,6 @@
     " を押しながらクリックするか中クリックすると、代わりにサイドパネルで開きます。"
   ],
   "18b71ad624469523": "サブエージェントとサイドチャットを開く場所をデフォルトにリセット",
-  "8467ff4782eb3d00": "サイドパネル",
-  "2843b5e02c1d158e": "メインビュー",
   "67ade6d93560c517": "スクリーンリーダー",
   "f81a46ae2bdf1781": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。",
   "d9507e2ba61f5d8a": "チャット内のツール呼び出しをデフォルトにリセット",
@@ -21617,6 +21622,8 @@
   "eeb1387135b7fac1": "ブートストラップ後、認証済みセッションの待機がタイムアウトしました。",
   "aee0d3fc14ca731a": "続行するにはペアリングトークンを入力してください。",
   "819c3ca502415a0b": "ローカル環境は無効になっています。",
+  "e57c6bcaf24ddcb8": "Avalon Flow の見た目と、チャットから開いたものを表示する場所。",
+  "ca0ca8ef76cb6e40": "このブラウザーのみ。ほかのデバイスはそれぞれの設定を保ちます。",
   "32a8a6575fc8bb32": "Only this machine can connect right now, so this link works only in a browser or app on this machine. To pair a phone or another computer, allow network access first.",
   "3e5e45243ecb88be": "Couldn't load saved passwords.",
   "cf6efdba6cbdf5d6": "Passwords for locked bank statements that Avalon Flow keeps so it can read the next one. The password itself is never shown.",
@@ -21775,11 +21782,5 @@
   "8a7fde7c3ead39fc": "レビューガイドの準備ができました",
   "6d7f7e9d1c304fbf": "レビューガイドの作成に失敗しました",
   "3c0251c48f1b09b1": "ガイドを開く",
-  "f105ebba00bd4f07": "レビューガイドを開始できませんでした",
-  "a51910a198939c9e": "チャットから開く場所",
-  "59e07f30e19227d2": "チャットから開いた記録やファイルを表示する場所です。すべてのデバイスで共通です。",
-  "e91808ffe30aa3d4": "開く場所を保存できませんでした。",
-  "e57c6bcaf24ddcb8": "Avalon Flow の見た目と、チャットから開いたものを表示する場所。",
-  "ca0ca8ef76cb6e40": "このブラウザーのみ。ほかのデバイスはそれぞれの設定を保ちます。",
-  "fab5426401966a29": "チャットに戻る"
+  "f105ebba00bd4f07": "レビューガイドを開始できませんでした"
 }

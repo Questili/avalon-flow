@@ -8287,6 +8287,7 @@
   "3467c1409ffeabf9": "返回聊天",
   "98445e1881643eb7": "加载更早的动态",
   "4eb6c25012d3cca4": "Turn it on to run it now",
+  "983cd9f2795af201": "尚未判定：每次调用都会等待你点按确认",
   "6830e0c8c5f82bd5": "Statement passwords",
   "d1781cf975ee2cf7": "Saved for locked bank statements",
   "5ec6e85f61aa9e4d": "To remove one, use Sharing & access in Settings on a device that can manage access.",
@@ -8322,11 +8323,17 @@
       "v": "v"
     }
   ],
+  "fab5426401966a29": "返回聊天",
   "d04daddd8fa18b9a": "聊天",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
   "be773595ce6b17fd": "Loading this question…",
+  "a51910a198939c9e": "从聊天中打开的位置",
+  "59e07f30e19227d2": "从聊天中打开的记录或文件显示的位置。在你的所有设备上生效。",
+  "e91808ffe30aa3d4": "无法保存打开位置。",
+  "8467ff4782eb3d00": "侧边面板",
+  "2843b5e02c1d158e": "主视图",
   "e91952ce5869d80c": "刚刚",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
@@ -17913,8 +17920,6 @@
     " 单击或中键单击会改为在侧边面板中打开。"
   ],
   "18b71ad624469523": "将子智能体和侧聊的打开位置重置为默认值",
-  "8467ff4782eb3d00": "侧边面板",
-  "2843b5e02c1d158e": "主视图",
   "67ade6d93560c517": "屏幕阅读器",
   "f81a46ae2bdf1781": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。",
   "d9507e2ba61f5d8a": "重置聊天中的工具调用为默认值",
@@ -21085,6 +21090,8 @@
   "eeb1387135b7fac1": "引导完成后等待登录状态超时。",
   "aee0d3fc14ca731a": "请输入配对 token 以继续。",
   "819c3ca502415a0b": "本地环境已停用。",
+  "e57c6bcaf24ddcb8": "Avalon Flow 的外观，以及从聊天中打开的内容显示的位置。",
+  "ca0ca8ef76cb6e40": "仅限此浏览器。你的其他设备保留各自的设置。",
   "32a8a6575fc8bb32": "Only this machine can connect right now, so this link works only in a browser or app on this machine. To pair a phone or another computer, allow network access first.",
   "3e5e45243ecb88be": "Couldn't load saved passwords.",
   "cf6efdba6cbdf5d6": "Passwords for locked bank statements that Avalon Flow keeps so it can read the next one. The password itself is never shown.",
@@ -21245,11 +21252,5 @@
   "8a7fde7c3ead39fc": "审查导览已就绪",
   "6d7f7e9d1c304fbf": "审查导览生成失败",
   "3c0251c48f1b09b1": "打开导览",
-  "f105ebba00bd4f07": "无法开始生成审查导览",
-  "a51910a198939c9e": "从聊天中打开的位置",
-  "59e07f30e19227d2": "从聊天中打开的记录或文件显示的位置。在你的所有设备上生效。",
-  "e91808ffe30aa3d4": "无法保存打开位置。",
-  "e57c6bcaf24ddcb8": "Avalon Flow 的外观，以及从聊天中打开的内容显示的位置。",
-  "ca0ca8ef76cb6e40": "仅限此浏览器。你的其他设备保留各自的设置。",
-  "fab5426401966a29": "返回聊天"
+  "f105ebba00bd4f07": "无法开始生成审查导览"
 }

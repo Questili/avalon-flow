@@ -310,6 +310,8 @@ export interface KinToolRow {
   /** What one tap on "suggested" sets: Read for a tool that only reads, Ask me for sending. */
   readonly suggested: KinConnectionToolMode | null;
   readonly openWeb: boolean;
+  /** True when the tool has not been judged yet (each call waits for a tap until judged or set). */
+  readonly unsure: boolean;
   readonly change: KinToolChange | null;
   readonly digest: string;
 }
@@ -349,6 +351,11 @@ export function kinToolRows(tools: ReadonlyArray<KinConnectionTool>): ReadonlyAr
             ? tool.suggestedMode
             : null,
         openWeb: tool.openWorld,
+        unsure:
+          on &&
+          tool.alwaysAsk !== true &&
+          tool.marks?.unsure === true &&
+          tool.marks.ownerSet !== true,
         change: tool.changed ? toolChange(tool.definition, tool.accepted) : null,
         digest: tool.pinDigest,
       };

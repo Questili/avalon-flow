@@ -258,6 +258,21 @@ export const mergeChangedMarks = (
   };
 };
 
+/** True when a tool has never been judged (or the model was unsure) and the owner has not decided. */
+export const isUnjudgedTool = (
+  marksJson: string | null,
+  ownerMarksJson: string | null,
+  alwaysAsk: boolean,
+): boolean => {
+  if (alwaysAsk) return false;
+  if (ownerMarksJson !== null && Option.isSome(decodeOwnerMarks(ownerMarksJson))) return false;
+  if (marksJson === null) return true;
+  const parsed = decodeStoredMarks(marksJson);
+  if (Option.isNone(parsed)) return true;
+  if (parsed.value.sendsMoney === "yes" || parsed.value.sendsMail === "yes") return false;
+  return parsed.value.sendsMoney === "unsure" || parsed.value.sendsMail === "unsure";
+};
+
 export const operationMarkFromTool = (
   marksJson: string | null,
   ownerMarksJson: string | null,
@@ -273,13 +288,13 @@ export const operationMarkFromTool = (
     }
     return "read";
   }
-  if (Option.isNone(parsed)) return "read";
+  if (Option.isNone(parsed)) return "unknown";
   const m = parsed.value;
   if (m.sendsMail === "yes") return "sendsMail";
   if (m.sendsMoney === "yes") return "sendsMoney";
+  if (m.sendsMoney === "unsure" || m.sendsMail === "unsure") return "unknown";
   if (m.changesAccess === "yes") return "changesAccess";
   if (m.irreversibleDelete === "yes") return "irreversibleDelete";
-  if (m.sendsMoney === "unsure" || m.sendsMail === "unsure") return "unknown";
   return "read";
 };
 

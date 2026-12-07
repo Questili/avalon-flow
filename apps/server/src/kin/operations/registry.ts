@@ -92,9 +92,9 @@ export const OPERATION_REGISTRY = {
 
 export type OperationName = keyof typeof OPERATION_REGISTRY;
 
-/** Only money leaving and mail leaving require a person's tap on a sealed card. */
+/** Money leaving, mail leaving, and unjudged tools wait for a person's tap on a sealed card. */
 export const requiresTap = (mark: OperationMark): boolean =>
-  mark === "sendsMoney" || mark === "sendsMail";
+  mark === "sendsMoney" || mark === "sendsMail" || mark === "unknown";
 
 /** RPC tags whose access check lives in the runner, so the RPC door does not check twice. */
 export const RUNNER_HELD_RPCS: ReadonlySet<string> = new Set(

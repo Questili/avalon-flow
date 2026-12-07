@@ -72,6 +72,7 @@ import * as ConnectionSecrets from "./ConnectionSecrets.ts";
 import { ALWAYS_ASK, ASKED, KinConnections, SHARED_CONNECTIONS } from "./ConnectionsService.ts";
 import { closeSubject } from "../open/closeSubject.ts";
 import * as Connections from "./ConnectionsService.ts";
+import { KinDecisionModel } from "./marking.ts";
 import { guarded } from "./EgressGuard.ts";
 import { type FakeMailProvider, makeFakeMail } from "./FakeMail.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
@@ -425,6 +426,25 @@ const chatKeeping = (cards: Array<Card>) =>
 
 const sqlite = makeMigratedSqliteLayer();
 
+const safeTestDecisionModel: KinDecisionModel["Service"] = {
+  decide: (request) =>
+    Effect.succeed({
+      providerKind: "test",
+      model: "test-small",
+      answers: Object.fromEntries(
+        request.questions.map((q) => [
+          q.id,
+          {
+            _tag: "uncalibrated" as const,
+            questionId: q.id,
+            verdict: "no" as const,
+            probability: null,
+          },
+        ]),
+      ),
+    }),
+};
+
 const layerWithRefreshes = <R>(
   fake: Pick<Fake, "fetch">,
   refreshes: Layer.Layer<R, never, SqlClient.SqlClient>,
@@ -432,6 +452,7 @@ const layerWithRefreshes = <R>(
   hooks: Hooks = {},
 ) =>
   Connections.layer.pipe(
+    Layer.provide(Layer.succeed(KinDecisionModel, safeTestDecisionModel)),
     Layer.provide(gateFor(cards, hooks)),
     Layer.provide(chatKeeping(cards)),
     Layer.provide(secretsFor(hooks)),
@@ -665,7 +686,7 @@ describe("KinConnections", () => {
           const sql = yield* SqlClient.SqlClient;
           const rows = yield* sql<{ status: string; refusedReason: string | null }>`
           SELECT status, error AS "refusedReason" FROM kin_operations
-          WHERE org_id = ${orgId} ORDER BY at, status DESC`;
+          WHERE org_id = ${orgId} AND operation LIKE 'mcp:%' ORDER BY at, status DESC`;
           assert.deepStrictEqual(rows.map((row) => row.status).toSorted(), ["ok", "refused"]);
           assert.lengthOf(
             yield* sql`SELECT 1 FROM kin_connection_calls WHERE org_id = ${orgId}`,
@@ -1599,7 +1620,7 @@ describe("KinConnections", () => {
         const [row] = yield* sql<{
           args: string;
         }>`SELECT args_json AS args FROM kin_operations
-          WHERE status = 'ok'`;
+          WHERE status = 'ok' AND operation LIKE 'mcp:%'`;
         const kept = row!.args.slice(0, row!.args.indexOf("…[cut:"));
         assert.isAtMost(new TextEncoder().encode(kept).length, CONNECTION_LIMITS.argsBytes);
         assert.notInclude(kept, "\uFFFD");

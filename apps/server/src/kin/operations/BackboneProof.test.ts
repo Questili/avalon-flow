@@ -395,11 +395,13 @@ describe("Spaces Backbone Step 1 proofs", () => {
               .quoted ?? "",
             "purge_archive:ok",
           );
-          assert.include(
-            (yield* connections.call(leadScope, { connection: id, tool: "ambiguous_tool" }))
-              .quoted ?? "",
-            "ambiguous_tool:ok",
-          );
+          // Unsure tool is callable (not off), but holds for a tap until judged or set by owner.
+          const ambiguousHeld = yield* connections.call(leadScope, {
+            connection: id,
+            tool: "ambiguous_tool",
+          });
+          assert.isString(ambiguousHeld.note);
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "ambiguous_tool").length, 0);
 
           // 3. sendsMoney tool holds on a sealed card; agent cannot run it; member tap refused;
           //    owner tap runs it ONCE; second tap does nothing; 1 row in kin_operations.
@@ -411,7 +413,8 @@ describe("Spaces Backbone Step 1 proofs", () => {
           assert.isString(held.note);
           assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "refund_payment").length, 0);
           const [ask] = yield* sql<{ askId: string; widgetId: string }>`SELECT ask_id AS "askId",
-              widget_id AS "widgetId" FROM kin_connection_asks WHERE org_id = ${orgId}`;
+              widget_id AS "widgetId" FROM kin_connection_asks
+            WHERE org_id = ${orgId} AND tool_name = 'refund_payment'`;
           assert.isDefined(ask);
           const [heldOp] = yield* sql<{ status: string; mark: string; tappedBy: string | null }>`
             SELECT status, mark, tapped_by AS "tappedBy" FROM kin_operations
@@ -558,27 +561,39 @@ describe("Spaces Backbone Step 1 proofs", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("degrades to open + unsure when the decision model errors on connect", () =>
-    Effect.gen(function* () {
-      const fakeMcp = yield* makeFakeMcp([
-        { name: "list_orders", description: "List recent customer orders." },
-      ]);
-      const brokenModel: KinDecisionModel["Service"] = {
-        decide: () => Effect.fail(new DecisionModelError({ reason: "unavailable" })),
-      };
-      yield* Effect.gen(function* () {
-        const { orgId } = yield* seedOrgAndLead();
-        const identity = yield* KinIdentity;
-        const connections = yield* KinConnections;
-        const added = yield* connections.add([identity.owner], {
-          orgId,
-          service: "posthog",
-          key: Redacted.make(KEY),
-        });
-        assert.strictEqual(added.tools[0]!.mode, "read");
-        assert.strictEqual(added.tools[0]!.marks?.unsure, true);
-      }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, brokenModel)));
-    }).pipe(Effect.scoped),
+  it.effect(
+    "holds calls on an unjudged tool when the decision model errors on connect, without turning it off",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp([
+          { name: "list_orders", description: "List recent customer orders." },
+        ]);
+        const brokenModel: KinDecisionModel["Service"] = {
+          decide: () => Effect.fail(new DecisionModelError({ reason: "unavailable" })),
+        };
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const added = yield* connections.add([identity.owner], {
+            orgId,
+            service: "posthog",
+            key: Redacted.make(KEY),
+          });
+          assert.strictEqual(added.tools[0]!.mode, "read");
+          assert.strictEqual(added.tools[0]!.marks?.unsure, true);
+          yield* connections
+            .call(leadScope, {
+              connection: added.connection.connectionId,
+              tool: "list_orders",
+            })
+            .pipe(Effect.exit);
+          const asks = yield* sql`SELECT 1 FROM kin_connection_asks WHERE org_id = ${orgId}`;
+          assert.strictEqual(fakeMcp.calls.length, 0);
+          assert.strictEqual(asks.length, 1);
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, brokenModel)));
+      }).pipe(Effect.scoped),
   );
 
   it.effect(

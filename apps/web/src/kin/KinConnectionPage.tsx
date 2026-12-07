@@ -39,6 +39,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../components/ui/alert";
@@ -91,6 +92,8 @@ export function KinConnectionPage(props: {
   readonly onOpenRule?: (ruleId: string, removed: boolean) => void;
 }) {
   const { environmentId, orgId } = props;
+  const gt = useGT();
+  const notJudgedYet = gt`Not judged yet: each call waits for your tap`;
   const ref = { orgId, connectionId: props.connection.connectionId };
   const detailAtom = kinClient.connection({ environmentId, input: ref });
   const detail = Option.getOrNull(AsyncResult.value(useAtomValue(detailAtom)));
@@ -195,7 +198,9 @@ export function KinConnectionPage(props: {
         detail={
           row.change !== null
             ? COPY.changedDetail
-            : (copy.line ?? (row.openWeb ? COPY.openWeb : undefined))
+            : row.unsure
+              ? notJudgedYet
+              : (copy.line ?? (row.openWeb ? COPY.openWeb : undefined))
         }
         status={
           row.state === "changed" ? (

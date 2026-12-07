@@ -7,6 +7,7 @@ import {
   classifyConnectionTools,
   encodeOwnerMarks,
   encodeStoredMarks,
+  isUnjudgedTool,
   mergeChangedMarks,
   operationMarkFromTool,
   strictestMode,
@@ -1113,6 +1114,8 @@ export class KinConnections extends Context.Service<
       orgId: KinOrgId,
       before: number,
     ) => Effect.Effect<ReadonlyArray<AskOutcome & { readonly widgetId: string }>, KinChatError>;
+    /** Attaches the host's decision model once available (startup) and runs the initial relist. */
+    readonly attachDecisionModel: (model: KinDecisionModel["Service"]) => Effect.Effect<void>;
   }
 >()("t3/kin/connections/ConnectionsService/KinConnections") {}
 
@@ -1167,7 +1170,9 @@ const firstLine = (text: string | null) => capText((text ?? "").split("\n")[0]!.
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const ops = yield* Operations.resolve();
-  const defaultModel = yield* Effect.serviceOption(KinDecisionModel);
+  let attachedModel = yield* Effect.serviceOption(KinDecisionModel);
+  let startupRelistedWithModel = Option.isSome(attachedModel);
+  const serviceScope = yield* Effect.scope;
   const identity = yield* KinIdentity;
   const refresh = yield* KinRefreshObserver;
   const secrets = yield* KinConnectionSecrets;
@@ -1643,7 +1648,7 @@ const make = Effect.gen(function* () {
     const marksByName = yield* classifyConnectionTools({
       isBuiltinMail,
       tools: prepared.map(({ tool, digest }) => ({ tool, digest })),
-      fallbackModel: defaultModel,
+      fallbackModel: attachedModel,
     });
     yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -1743,16 +1748,27 @@ const make = Effect.gen(function* () {
         )
       : null;
     const storedBefore = yield* toolsOf(orgId, row.connectionId).pipe(provideSql);
+    const prevByName = new Map(storedBefore.map((candidate) => [candidate.name, candidate]));
     const initialChanges = reconcile(storedBefore, tools);
-    const toMark = initialChanges.flatMap((change) =>
-      change._tag === "added" || change._tag === "changed"
-        ? [{ tool: change.tool, digest: pinDigest(change.tool.definition) }]
-        : [],
-    );
+    const toMark = initialChanges.flatMap((change) => {
+      if (change._tag === "added" || change._tag === "changed") {
+        return [{ tool: change.tool, digest: pinDigest(change.tool.definition) }];
+      }
+      if (change._tag === "same") {
+        const prev = prevByName.get(change.tool.name);
+        if (
+          prev !== undefined &&
+          isUnjudgedTool(prev.marksJson, prev.ownerMarksJson, alwaysAsk(row, prev.name))
+        ) {
+          return [{ tool: change.tool, digest: pinDigest(change.tool.definition) }];
+        }
+      }
+      return [];
+    });
     const marksByName = yield* classifyConnectionTools({
       isBuiltinMail: ours,
       tools: toMark,
-      fallbackModel: defaultModel,
+      fallbackModel: attachedModel,
     });
     yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -1807,10 +1823,25 @@ const make = Effect.gen(function* () {
               WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
                 AND tool_name = ${tool.name}`;
           } else {
-            yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
-                open_world = ${open}, removed_at = NULL
-              WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
-                AND tool_name = ${tool.name}`;
+            const prev = stored.find((candidate) => candidate.name === tool.name);
+            const rawMarks = marksByName.get(tool.name);
+            if (rawMarks !== undefined && rawMarks.source !== "fallback") {
+              const marks = mergeChangedMarks(prev?.marksJson ?? null, rawMarks);
+              const suggested = suggestedModeFromMarks(marks, alwaysAsk(row, tool.name));
+              const nextMode = prev === undefined ? suggested : strictestMode(prev.mode, suggested);
+              yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
+                  marks_json = ${encodeStoredMarks(marks)},
+                  suggested_mode = ${suggested},
+                  mode = CASE WHEN owner_marks_json IS NOT NULL THEN mode ELSE ${nextMode} END,
+                  open_world = ${open}, removed_at = NULL
+                WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
+                  AND tool_name = ${tool.name}`;
+            } else {
+              yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
+                  open_world = ${open}, removed_at = NULL
+                WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
+                  AND tool_name = ${tool.name}`;
+            }
           }
         }
         yield* sql`UPDATE kin_connections SET protocol_version = ${protocolVersion},
@@ -3607,7 +3638,10 @@ const make = Effect.gen(function* () {
           row.personId == null
             ? " [asks the owner to confirm each call]"
             : " [asks them to confirm each call]";
-        return `${tool.name}${typeof title === "string" ? ` (${title})` : ""}${tool.mode === "ask" ? asks : ""}: ${firstLine(typeof description === "string" ? description : null)}`;
+        const held =
+          tool.mode === "ask" ||
+          isUnjudgedTool(tool.marksJson, tool.ownerMarksJson, alwaysAsk(row, tool.name));
+        return `${tool.name}${typeof title === "string" ? ` (${title})` : ""}${held ? asks : ""}: ${firstLine(typeof description === "string" ? description : null)}`;
       });
       yield* mark;
       const voice = read.length === 0 ? undefined : (yield* voices([row])).get(connectionId);
@@ -6477,28 +6511,39 @@ const make = Effect.gen(function* () {
     yield* Effect.forkScoped(prune.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
   // Once at start, for every org: a listing changed while the server was down shows now.
-  if (!sealed)
-    yield* Effect.forkScoped(
-      Effect.gen(function* () {
-        const rows = yield* sql<{ orgId: KinOrgId; connectionId: string }>`SELECT org_id AS "orgId",
-          connection_id AS "connectionId" FROM kin_connections WHERE removed_at IS NULL
-        ORDER BY org_id, connection_id`;
-        yield* Effect.forEach(
-          rows,
-          ({ orgId, connectionId }) =>
-            connectionById(orgId, connectionId).pipe(
-              provideSql,
-              Effect.flatMap((row) => (row === undefined ? Effect.void : relist(orgId, row))),
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Kin couldn't relist a connection at start", { cause }),
-              ),
-            ),
-          { discard: true },
-        );
-      }).pipe(
-        Effect.catchCause((cause) => Effect.logWarning("Kin connection relist failed", { cause })),
-      ),
+  const relistAll = Effect.gen(function* () {
+    const rows = yield* sql<{ orgId: KinOrgId; connectionId: string }>`SELECT org_id AS "orgId",
+      connection_id AS "connectionId" FROM kin_connections WHERE removed_at IS NULL
+    ORDER BY org_id, connection_id`;
+    yield* Effect.forEach(
+      rows,
+      ({ orgId, connectionId }) =>
+        connectionById(orgId, connectionId).pipe(
+          provideSql,
+          Effect.flatMap((row) => (row === undefined ? Effect.void : relist(orgId, row))),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin couldn't relist a connection at start", { cause }),
+          ),
+        ),
+      { discard: true },
     );
+  }).pipe(
+    Effect.catchCause((cause) => Effect.logWarning("Kin connection relist failed", { cause })),
+  );
+
+  if (!sealed && Option.isSome(attachedModel)) {
+    yield* Effect.forkIn(relistAll, serviceScope);
+  }
+
+  const attachDecisionModel = Effect.fn("KinConnections.attachDecisionModel")(function* (
+    model: KinDecisionModel["Service"],
+  ) {
+    attachedModel = Option.some(model);
+    if (!sealed && !startupRelistedWithModel) {
+      startupRelistedWithModel = true;
+      yield* Effect.forkIn(relistAll, serviceScope);
+    }
+  });
 
   return KinConnections.of({
     list: ownerOp("list", (input: KinConnectionsInput) => view(input.orgId)),
@@ -6550,6 +6595,7 @@ const make = Effect.gen(function* () {
     redrawWarning,
     lookInSent,
     interruptedSends,
+    attachDecisionModel,
   });
 });
 
