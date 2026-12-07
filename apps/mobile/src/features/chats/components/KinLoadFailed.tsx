@@ -1,5 +1,8 @@
 import { KIN_RETRY, kinFailure, kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
 
+import { View } from "react-native";
+
+import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -17,9 +20,27 @@ export function KinLoadFailed(props: {
   readonly variant?: "card" | "plain";
 }) {
   const failure = kinFailure(props.cause, "");
+  // In a half-height sheet the card keeps Try again right under its heading, so the first view
+  // holds it whatever the reason's length and text size.
+  if (props.variant === "card")
+    return (
+      <View className="gap-3 rounded-[22px] border border-border bg-card p-5">
+        <Text textRole="headline" className="font-t3-bold text-foreground">
+          {props.title}
+        </Text>
+        {failure.retry ? (
+          <View className="self-start">
+            <Button tone="secondary" label={KIN_RETRY} onPress={props.onRetry} />
+          </View>
+        ) : null}
+        <Text textRole="footnote" className="font-sans leading-relaxed text-foreground-muted">
+          {failure.text.trim()}
+        </Text>
+      </View>
+    );
   return (
     <EmptyState
-      variant={props.variant ?? "plain"}
+      variant="plain"
       title={props.title}
       detail={failure.text.trim()}
       {...(failure.retry

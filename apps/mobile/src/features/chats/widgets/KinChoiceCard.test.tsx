@@ -157,6 +157,9 @@ vi.mock("../../../components/ui/Button", () => ({
     </button>
   ),
 }));
+vi.mock("../../../components/ui/ScreenScrollView", () => ({
+  ScreenScrollView: ({ children }: Props) => <div>{children}</div>,
+}));
 vi.mock("../../../components/ui/Sheet", () => ({
   Sheet: ({ title, children }: Props) => (
     <section role="dialog" aria-label={title as string}>
@@ -391,21 +394,15 @@ it("a protected ask draws its facts line above one primary button", async () => 
   ]);
 });
 
-it("set larger, an ask says its question again right above its answers", () => {
+it("in a chat, set larger, an ask says its question once: the ask sheet pins it instead", () => {
   using screen = setup();
   const question = "Correct the Juniper Cold Chain payment?";
-  const said = () =>
-    [...screen.container.querySelectorAll("span")].filter((one) => one.textContent === question);
-  screen.render(card(oneAsk(paymentBlocks)));
-  expect(said()).toHaveLength(1);
   harness.grows = true;
   try {
-    screen.render(card(oneAsk(paymentBlocks, { revision: 2 })));
-    expect(said()).toHaveLength(2);
-    const again = said()[1]!;
-    const answers = screen.buttons();
-    expect(answers.every((answer) => before(again, answer))).toBe(true);
-    expect(before(screen.text(PAYMENT_LINE)!, again)).toBe(false);
+    screen.render(card(oneAsk(paymentBlocks)));
+    expect(
+      [...screen.container.querySelectorAll("span")].filter((one) => one.textContent === question),
+    ).toHaveLength(1);
   } finally {
     harness.grows = false;
   }

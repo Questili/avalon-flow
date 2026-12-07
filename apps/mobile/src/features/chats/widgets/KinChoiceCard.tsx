@@ -1068,7 +1068,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
               />
               <KinAskButtons
                 buttons={blocks.buttons}
-                question={choice.question}
                 pending={pending}
                 disabled={false}
                 opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
