@@ -1472,12 +1472,12 @@ leaks:
       leak: scheme-name
       text: "^t3code$"
       files:
-        - apps/web/src/components/settings/sidebarRowPreviewThreads.ts
+        - packages/client-runtime/src/threadRowPreviewThreads.ts
         - apps/mobile/src/features/settings/SettingsThreadRowsRouteScreen.tsx
     - reason: The same demo rows' pull request and issue links.
       leak: expo-owner
       text: "pingdotgg/t3code"
-      files: [apps/web/src/components/settings/sidebarRowPreviewThreads.ts]
+      files: [packages/client-runtime/src/threadRowPreviewThreads.ts]
     - reason: >-
         `t3 update` messages about upstream's preview releases; the cli.update.run guard
         (kinBrandGuards.ts) stops the command before either can show.
@@ -1563,8 +1563,26 @@ leaks:
       text: "^https://github\\.com/pingdotgg/t3code/blob/main/docs/user/"
       files:
         - apps/web/src/components/settings/MultipleAccountsNote.tsx
-        - apps/web/src/components/workflows/WorkflowRunsView.tsx
+        - apps/web/src/components/workflows/WorkflowInbox.tsx
         - packages/contracts/src/environmentHttp.ts
+    - reason: >-
+        Upstream's published audio.cpp runtime, which the server downloads for optional read-aloud
+        and local speech; Avalon Flow publishes no build of its own.
+      leak: expo-owner
+      text: "pingdotgg/audio\\.cpp"
+      files: [apps/server/src/speech/LocalSpeechSynthesis.ts, packages/audio-cpp/src/runtime.ts]
+    - reason: >-
+        Intent and saved-state keys private to the Android app's own activity; the native module
+        and the config plugin must keep the same name, and no other app reads them.
+      leak: bundle-id
+      text: "com\\.t3tools\\.t3code\\.(STATE_)?LAUNCH_INTENT_CONSUMED"
+      files:
+        - apps/mobile/modules/t3-native-controls/android/src/main/java/expo/modules/t3nativecontrols/T3NativeControlsModule.kt
+        - apps/mobile/plugins/withAndroidFreshLaunchIntent.cjs
+    - reason: >-
+        Upstream's trial React Nitro phone app. Avalon Flow neither builds nor ships it; the phone
+        app it ships is apps/mobile.
+      files: [apps/mobile-nitro/**]
     - reason: >-
         The provider model manifest the server reads from upstream's main branch; Kin uses the
         same providers and models.
