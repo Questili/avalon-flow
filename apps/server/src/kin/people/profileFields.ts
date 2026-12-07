@@ -26,6 +26,7 @@ export type ProfileFields = Pick<
   | "holdOutsideHours"
   | "answersRing"
   | "chatsSettleAfterHours"
+  | "chatOpensIn"
   | "awayUntil"
 >;
 
@@ -64,6 +65,7 @@ export const profileSets = Effect.fn("KinPeople.profileSets")(function* (
     fields.chatsSettleAfterHours === undefined
       ? null
       : sql`chats_settle_after_hours = ${fields.chatsSettleAfterHours}`,
+    fields.chatOpensIn === undefined ? null : sql`chat_opens_in = ${fields.chatOpensIn}`,
     fields.awayUntil === undefined ? null : sql`away_until = ${fields.awayUntil}`,
     sql`profile_updated_at = ${now}`,
   ].filter((part) => part !== null);

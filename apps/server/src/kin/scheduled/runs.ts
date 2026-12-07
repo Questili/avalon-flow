@@ -24,12 +24,17 @@ import { pausedCard, updateScheduleCard } from "./cardState.ts";
 import { notice } from "./notice.ts";
 import { clearWait, scheduledMoved, targetOf } from "./wait.ts";
 import { personAccess, scheduleRows, type SourceRow } from "./rows.ts";
+import {
+  HANDED_OFF,
+  NOTHING_TO_REPORT,
+  OVERLAPPING_RUN,
+  type ScheduledRunMark,
+} from "./runMark.ts";
 
-export const OVERLAPPING_RUN = "The last run was still going.";
-export const HANDED_OFF = "handed to agent";
+export { NOTHING_TO_REPORT, OVERLAPPING_RUN };
+
 export const ALLOWANCE_WAIT =
   "Today's scheduled-run allowance is used up. This run will wait until it resets.";
-export const NOTHING_TO_REPORT = "Nothing new to report";
 const nothingToReport = (reason: string | null) =>
   reason === NOTHING_TO_REPORT || reason === "nothing to report.";
 export const failurePause = "Paused after 3 failed runs";
@@ -207,10 +212,18 @@ export const recordRun = Effect.fn("KinScheduled.recordRun")(function* (
   id: string,
   fireId: string,
   at: number,
-  reason: string | null,
-  countsAsFailure = reason !== null && !nothingToReport(reason) && reason !== HANDED_OFF,
+  mark: ScheduledRunMark,
 ) {
-  if (reason === OVERLAPPING_RUN) return;
+  if (mark.kind === "overlap" || mark.kind === "omit") return;
+  const reason =
+    mark.kind === "posted"
+      ? null
+      : mark.kind === "nothing_new"
+        ? NOTHING_TO_REPORT
+        : mark.kind === "handed_off"
+          ? HANDED_OFF
+          : mark.reason;
+  const countsAsFailure = mark.kind === "failed";
   const { sql } = deps;
   const [row] = yield* scheduleRows(sql, orgId, { id });
   if (row === undefined) return;

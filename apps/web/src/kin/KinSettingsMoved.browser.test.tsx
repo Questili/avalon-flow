@@ -32,6 +32,7 @@ const ROUTE_PAGE: Partial<Record<SettingsPath, KinSettingsPage>> = {
 // The page of Kin's Settings that draws each Kin setting the app's search offers.
 const HOLDS: Readonly<Record<string, KinSettingsPage>> = {
   "kin-check-ins": "check-ins",
+  "kin-my-check-ins": "profile",
   "kin-deals": "deals",
   "kin-sections": "sections",
   "company-details": "company",
@@ -51,6 +52,7 @@ const HOLDS: Readonly<Record<string, KinSettingsPage>> = {
   "kin-github-username": "profile",
   "kin-notifications": "notifications",
   "kin-settle-read-chats": "notifications",
+  "kin-chat-opens-in": "appearance",
 };
 
 const kinEntries = () => KIN_SETTINGS_SEARCH_ITEMS;

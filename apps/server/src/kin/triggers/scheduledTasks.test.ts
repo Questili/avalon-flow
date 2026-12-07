@@ -1,4 +1,5 @@
 import * as NodeUtil from "node:util";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as Handler from "../handler/KinHandler.ts";
 import * as DeferralFlow from "./deferralFlow.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -362,9 +363,9 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "a fire held by retirement past the lateness limit is skipped on restore, with one notice in its chat",
-  () =>
+it.effect.each([true, false])(
+  "a fire held by retirement past the lateness limit is skipped only when work limits are on (enabled = %s)",
+  (limited) =>
     Effect.gen(function* () {
       yield* setup();
       const sql = yield* SqlClient.SqlClient;
@@ -377,35 +378,45 @@ it.effect(
       yield* retirement("lead-a", tuesday + 3 * 60 * 60_000, false);
       yield* tasks.drain(orgId);
       yield* tasks.drain(orgId);
-      assert.lengthOf(yield* runs(), 0);
       const notices = yield* sql<{ chatId: string; body: string }>`SELECT chat_id AS "chatId", body
         FROM kin_messages WHERE org_id = ${orgId} AND kind = 'system' AND body LIKE 'Skipped %'
         ORDER BY seq`;
-      assert.deepStrictEqual(notices, [
-        {
-          chatId: "chat-a",
-          body: 'Skipped "Open PRs digest": it was due too long ago to run now.',
-        },
-      ]);
-      assert.equal((yield* card()).state.lastRun?.status, "skipped");
-      assert.deepStrictEqual(
-        yield* sql`SELECT 1 FROM kin_trigger_inbox WHERE org_id = ${orgId} AND consumed_at IS NULL`,
-        [],
-      );
-      const [fire] = yield* sql<{ fireId: string }>`SELECT fire_id AS "fireId"
-        FROM kin_trigger_inbox WHERE org_id = ${orgId} ORDER BY fire_id`;
-      assert.deepStrictEqual(
-        yield* sql`SELECT kind, ref, reason, at FROM kin_offline_skips ORDER BY ref`,
-        [
+      if (limited) {
+        assert.lengthOf(yield* runs(), 0);
+        assert.deepStrictEqual(notices, [
           {
-            kind: "scheduled",
-            ref: fire?.fireId,
-            reason: "time_passed",
-            at: Number(fire?.fireId.split(":").at(-1)),
+            chatId: "chat-a",
+            body: 'Skipped "Open PRs digest": it was due too long ago to run now.',
           },
-        ],
-      );
-    }).pipe(Effect.provide(layer)),
+        ]);
+        assert.equal((yield* card()).state.lastRun?.status, "skipped");
+        assert.deepStrictEqual(
+          yield* sql`SELECT 1 FROM kin_trigger_inbox WHERE org_id = ${orgId} AND consumed_at IS NULL`,
+          [],
+        );
+        const [fire] = yield* sql<{ fireId: string }>`SELECT fire_id AS "fireId"
+          FROM kin_trigger_inbox WHERE org_id = ${orgId} ORDER BY fire_id`;
+        assert.deepStrictEqual(
+          yield* sql`SELECT kind, ref, reason, at FROM kin_offline_skips ORDER BY ref`,
+          [
+            {
+              kind: "scheduled",
+              ref: fire?.fireId,
+              reason: "time_passed",
+              at: Number(fire?.fireId.split(":").at(-1)),
+            },
+          ],
+        );
+      } else {
+        assert.lengthOf(yield* runs(), 1);
+        assert.deepStrictEqual(notices, []);
+        assert.equal((yield* card()).state.lastRun?.status, "running");
+        assert.deepStrictEqual(
+          yield* sql`SELECT kind, ref, reason, at FROM kin_offline_skips ORDER BY ref`,
+          [],
+        );
+      }
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );
 
 // Native schedules: the task is T3's, its kin_schedules row the authority for each run.

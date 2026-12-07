@@ -2018,6 +2018,24 @@ export const KIN_PLACES = [
     "form": true
   },
   {
+    "id": "statement-passwords",
+    "name": "Saved statement passwords, and forgetting one",
+    "web": [
+      "settings",
+      "section:Connections",
+      "button:Statement passwords"
+    ],
+    "phone": [],
+    "roles": {
+      "owner": "web",
+      "co_owner": "web",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Lists each bank account whose statement password Avalon Flow keeps, with when it was saved and never the password, each with Forget; the confirmation says the password is asked for again with the next statement. Only the owner or a co-owner sees the row; the phone has no screen for it yet.",
+    "form": false
+  },
+  {
     "id": "developer-panel",
     "name": "Developer mode, what Avalon Flow's rules stopped and why a reply, notification or scheduled run didn't happen",
     "web": [
@@ -2163,12 +2181,12 @@ export const KIN_PLACES = [
     "name": "Your briefs, when the morning brief, afternoon check-in and evening summary come",
     "web": [
       "settings",
-      "section:Briefs",
-      "dialog:Morning brief"
+      "section:Your check-ins",
+      "dialog:Morning check-in"
     ],
     "phone": [
       "SettingsKin",
-      "section:Briefs",
+      "section:Your check-ins",
       "KinBriefForm"
     ],
     "roles": {
@@ -2240,7 +2258,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "A lead proposes a rule as a card in the asker's direct chat; only that person's Turn on makes it. Its runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
+    "note": "A lead proposes a rule as a card in the asker's direct chat; only that person's Turn on makes it. New rule on either Rules list makes one from the same fields, run by the chosen lead. Its runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
     "form": false
   },
   {
