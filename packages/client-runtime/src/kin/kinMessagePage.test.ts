@@ -303,6 +303,27 @@ describe("kinLinkedMarkdown", () => {
     expect(kinLinkOf("kin-link:0", links)?.text).toBe("Finance");
   });
 
+  it("leaves a name in an indented code block as code, never as raw link text", () => {
+    const body = "Chase it Monday.\n\n    Ref: INV-1\n    Orbit Dental\n\nThen tell Finance.";
+    expect(kinLinkedMarkdown(body, links)).toBe(
+      "Chase it Monday.\n\n    Ref: INV-1\n    Orbit Dental\n\nThen tell [Finance](t3-context://v1/kin-link/0).",
+    );
+    expect(kinLinkedMarkdown("    INV-1 at the start", links, "plain")).toBe(
+      "    INV-1 at the start",
+    );
+    // Four spaces that continue a paragraph are not code: the name there still links.
+    expect(kinLinkedMarkdown("See\n    INV-1 here.", links, "plain")).toBe(
+      "See\n    [INV-1](kin-link:3) here.",
+    );
+    // Straight after a heading or a rule it is code too; the heading's own words still link.
+    expect(kinLinkedMarkdown("## Finance\n    Ref: INV-1", links, "plain")).toBe(
+      "## [Finance](kin-link:0)\n    Ref: INV-1",
+    );
+    expect(kinLinkedMarkdown("Paid.\n\n---\n    Ref: INV-1", links, "plain")).toBe(
+      "Paid.\n\n---\n    Ref: INV-1",
+    );
+  });
+
   it("writes a key as the name its link carries, shortened, and a key without one as written", () => {
     const named: ReadonlyArray<KinMessageLink> = [
       { ...links[3]!, name: "INV/26-27/004" as never },
