@@ -39,7 +39,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -75,7 +75,7 @@ export function KinGroupFormScreen({ route }: StaticScreenProps<KinGroupFormPara
       <View collapsable={false} className="flex-1 bg-screen">
         <AppBar title="Group" onClose={() => navigation.goBack()} />
         <ScreenContent surface="screen">
-          <ScreenScrollView
+          <KinScrollView
             className="flex-1"
             contentInsetAdjustmentBehavior="automatic"
             contentContainerStyle={{ padding: 16 }}
@@ -85,7 +85,7 @@ export function KinGroupFormScreen({ route }: StaticScreenProps<KinGroupFormPara
               title="This link doesn't name a group"
               detail="Open a group from your chats."
             />
-          </ScreenScrollView>
+          </KinScrollView>
         </ScreenContent>
       </View>
     );
@@ -246,7 +246,7 @@ function GroupForm(props: {
         }}
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -374,7 +374,7 @@ function GroupForm(props: {
               ) : null}
             </>
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

@@ -15,7 +15,9 @@ export function KinDocRefs(props: {
 }) {
   const navigation = useNavigation();
   return (
-    <View className={cn("max-w-[85%] flex-row flex-wrap gap-1", props.own && "justify-end")}>
+    <View
+      className={cn("max-w-[85%] flex-row flex-wrap gap-x-1 gap-y-5.5", props.own && "justify-end")}
+    >
       {props.refs.map((ref) => {
         const label = kinDocRefLabel(ref);
         return (

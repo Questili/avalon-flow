@@ -85,7 +85,8 @@ export function Chip(props: {
       accessibilityState={{ selected: props.selected, disabled: Boolean(props.disabled) }}
       disabled={props.disabled}
       onPress={props.onPress}
-      hitSlop={6}
+      // A small chip draws about 24 tall: the slop makes its touch area 44.
+      hitSlop={small ? { top: 11, bottom: 11, left: 6, right: 6 } : 6}
       className={props.disabled ? "opacity-45" : "active:opacity-70"}
     >
       {body}

@@ -33,7 +33,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { NavigationRow } from "../../components/ui/NavigationRow";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinDealRowButton } from "./KinDealsList";
@@ -80,7 +80,7 @@ export function KinMarketingListScreen({ route }: StaticScreenProps<KinMarketing
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={params.title} onClose={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -121,7 +121,7 @@ export function KinMarketingListScreen({ route }: StaticScreenProps<KinMarketing
               }
             />
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

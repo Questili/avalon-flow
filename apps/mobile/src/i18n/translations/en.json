@@ -3015,6 +3015,8 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "That link starts with http://, so it isn't safe to sign in with. Ask whoever sent it for a link that starts with https://.",
   "3ba70ed9c790993c": "This link is cut short or has been changed. Open the whole link your team sent you, or ask them for a new one.",
+  "7b7b7987fa461b91": "Limits are switched off on Avalon Flow's computer.",
+  "71ee2239a2ea8eb0": "Turn them on in that computer's settings file.",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",

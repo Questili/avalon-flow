@@ -81,6 +81,8 @@ const reactTests = [
   "src/features/chats/components/KinAttachmentImage.test.tsx",
   "src/features/chats/components/KinAvatar.test.tsx",
   "src/features/chats/KinScheduledScreen.test.tsx",
+  "src/features/chats/connections/KinMailRules.test.tsx",
+  "src/features/chats/connections/KinPicturesConnect.test.tsx",
   "src/features/chats/widgets/KinSocialCards.test.tsx",
   "src/features/chats/widgets/KinVisualHostAsk.test.tsx",
   "src/features/chats/KinGroupScreen.test.tsx",

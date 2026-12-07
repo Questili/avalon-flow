@@ -27,7 +27,7 @@ import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { KinScrollView } from "../components/KinScrollView";
 import { kinClient } from "../state/kinClient";
 import {
   decodeConnectionsTarget,
@@ -112,7 +112,7 @@ function ConnectionsList(props: {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={COPY.title} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -188,7 +188,7 @@ function ConnectionsList(props: {
           )}
           <KinOtherConnections params={props.params} target={target} />
           <KinVisualHosts environmentId={target.environmentId} orgId={target.orgId} />
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

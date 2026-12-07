@@ -384,7 +384,9 @@ it.effect.each([true, false])("mail rule cap enabled = %s", (limited) =>
     });
     yield* claim(KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80JD4"));
     const firstRanAt = iso(yield* Clock.currentTimeMillis);
-    assert.strictEqual((yield* rules.list(owners, { orgId })).rules[0]?.lastRanAt, firstRanAt);
+    const listed = yield* rules.list(owners, { orgId });
+    assert.strictEqual(listed.rules[0]?.lastRanAt, firstRanAt);
+    assert.strictEqual(listed.limitsOn, limited);
     yield* feed("held");
     if (!limited) {
       const event = yield* claim(KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80JD5"));

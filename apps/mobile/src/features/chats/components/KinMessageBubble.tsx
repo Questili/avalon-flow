@@ -611,7 +611,9 @@ function KinMessageBubbleRow(props: {
         <KinReplyFooter message={message} onOpenReceipt={props.onOpenReceipt} />
       )}
       {props.reactions.length > 0 ? (
-        <View className={cn("flex-row flex-wrap gap-1.5 px-1", row.own && "justify-end")}>
+        <View
+          className={cn("flex-row flex-wrap gap-x-1.5 gap-y-5.5 px-1", row.own && "justify-end")}
+        >
           {props.reactions.map((chip) => (
             <Chip
               key={chip.emoji}

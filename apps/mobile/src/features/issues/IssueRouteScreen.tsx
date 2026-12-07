@@ -196,7 +196,7 @@ function IssueIdentity(props: {
         </Text>
       </View>
       {issue.labels.length || canLabel ? (
-        <View className="flex-row flex-wrap gap-2">
+        <View className="flex-row flex-wrap gap-x-2 gap-y-5.5">
           {issue.labels.map((label) => (
             <IssueLabelPill key={label.name} label={label} />
           ))}

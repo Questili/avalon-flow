@@ -154,7 +154,11 @@ const run = <A, E, R>(
     Effect.provide(
       Kin.layer.pipe(
         Layer.provide(kinSecretsTest),
-        Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({ KIN_ENABLED: true, KIN_AGENT_WORK_LIMITS: true }),
+          ),
+        ),
         // These cases drive recommendation sweeps; the server's five-second scheduler stays parked.
         Layer.provide(Layer.succeed(ServerActivation, Effect.never)),
         Layer.provideMerge(environment),
@@ -862,6 +866,14 @@ it.effect(
         assert.strictEqual(reasonOf(yield* dailyLimit(newYork)), fewer);
         yield* limitDay(ctx, "2026-03-03", USUAL);
         assert.strictEqual(reasonOf(yield* dailyLimit(newYork)), "fires");
+        // Those used-up days don't count while the host switches limits off: raising does nothing.
+        const off = ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ KIN_AGENT_WORK_LIMITS: false }),
+        );
+        assert.strictEqual(
+          reasonOf(yield* dailyLimit(newYork).pipe(Effect.provide(off))),
+          "limits are switched off on this host",
+        );
       }),
     ),
 );

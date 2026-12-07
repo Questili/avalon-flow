@@ -658,7 +658,7 @@ describe("kinMailRulesRead: loading, empty, error and an older server", () => {
     ["unknown", AsyncResult.initial(), { _tag: "loading" }],
     ["granted", AsyncResult.initial(), { _tag: "loading" }],
     ["granted", AsyncResult.success({ rules: [] }), { _tag: "empty" }],
-    ["granted", AsyncResult.success(rules), { _tag: "ready", rules: rules.rules }],
+    ["granted", AsyncResult.success(rules), { _tag: "ready", rules: rules.rules, limitsOn: true }],
     [
       "granted",
       AsyncResult.failure(Cause.die("Unknown request tag: kin.mailRules.list")),
@@ -714,7 +714,66 @@ describe("kinMailRulesRead: loading, empty, error and an older server", () => {
     expect(kinMailRulesRead("granted", AsyncResult.success(rules, { waiting: true }))).toEqual({
       _tag: "ready",
       rules: rules.rules,
+      limitsOn: true,
     });
+  });
+
+  it("says when the host switches limits off, and an older host that doesn't say still has them", () => {
+    const read = (limitsOn?: boolean) =>
+      kinMailRulesRead(
+        "granted",
+        AsyncResult.success(limitsOn === undefined ? rules : { ...rules, limitsOn }),
+      );
+    expect(
+      [read(false), read(true), read()].map((block) => "limitsOn" in block && block.limitsOn),
+    ).toEqual([false, true, true]);
+  });
+});
+
+describe("a rule while the host switches limits off", () => {
+  const off = ["Limits are switched off on Avalon Flow's computer."];
+  const all = {
+    create: true,
+    pause: true,
+    resume: true,
+    remove: true,
+    history: true,
+    preview: true,
+    runNow: true,
+    setLimit: true,
+  };
+  const granted = kinMailRulePermissions({ list: "granted", ...all });
+  const options = {
+    leads: LEADS,
+    mailbox: "bills@juniper.example",
+    now: NOV_26_1042,
+    words: WORDS,
+  };
+  const limitFact = (view: ReturnType<typeof kinMailRulePageView>) =>
+    view.facts.find((fact) => fact.label === KIN_MAIL_RULES.facts.limit)?.value;
+
+  it("offers no limit to change, though one would be offered with limits on", () => {
+    expect(kinMailRuleActions(makeRule(), granted, false).setLimit).toBe(false);
+    expect(kinMailRuleActions(makeRule({ state: "paused" }), granted, false).setLimit).toBe(false);
+    expect(kinMailRuleActions(makeRule(), granted, true).setLimit).toBe(true);
+    expect(kinMailRuleActions(makeRule(), granted).setLimit).toBe(true);
+  });
+
+  it("shows this month's count and the line in the limit's place", () => {
+    expect(limitFact(kinMailRulePageView(makeRule(), { ...options, limitsOff: off }))).toBe(
+      "12 this month\nLimits are switched off on Avalon Flow's computer.",
+    );
+    expect(limitFact(kinMailRulePageView(makeRule(), options))).toBe(
+      "Runs at most 30 times a month · 12 this month",
+    );
+  });
+
+  it("counts a row's runs without a limit beside them", () => {
+    const counts = (limitsOn?: boolean) =>
+      kinMailRuleRowView(makeRule(), { leads: LEADS, now: NOW, words: WORDS, limitsOn }).counts;
+    expect(counts(false)).toMatch(/^12 this month · /);
+    expect(counts(true)).toMatch(/^12 of 30 this month · /);
+    expect(counts()).toMatch(/^12 of 30 this month · /);
   });
 });
 
@@ -1347,6 +1406,19 @@ describe("kinMailRuleCardView: a lead's proposal card in chat", () => {
     { id: "turn_on", label: "Turn on" },
     { id: "not_now", label: "Not now" },
   ];
+
+  it("names no cap on a card proposed while the host switched limits off, and the cap otherwise", () => {
+    const off = view(cardWidget(cardState({ limitsOn: false })));
+    expect(off?.facts).toEqual([
+      { label: "Mailbox", value: "Accounts" },
+      { label: "Lead", value: "Finance" },
+    ]);
+    for (const on of [{}, { limitsOn: true }])
+      expect(view(cardWidget(cardState(on)))?.facts.at(-1)).toEqual({
+        label: "Monthly limit",
+        value: "Runs at most 30 times a month",
+      });
+  });
 
   it("shows the mailbox, the match in plain words, the lead, the limit and the words whole", () => {
     expect(view(cardWidget())).toEqual({

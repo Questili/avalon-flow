@@ -31,7 +31,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { KinAvatar } from "./components/KinAvatar";
 import { KinListBanner } from "./components/KinListBanner";
 import { useKinOpenCounts } from "./state/useKinProfiles";
@@ -77,7 +77,7 @@ export function KinTeamScreen({ route }: StaticScreenProps<KinTeamParams>) {
       <View collapsable={false} className="flex-1 bg-screen">
         <AppBar title={KIN_TEAM_TITLE} onBack={() => navigation.goBack()} />
         <ScreenContent surface="screen">
-          <ScreenScrollView
+          <KinScrollView
             className="flex-1"
             contentInsetAdjustmentBehavior="automatic"
             contentContainerStyle={{ padding: 16 }}
@@ -87,7 +87,7 @@ export function KinTeamScreen({ route }: StaticScreenProps<KinTeamParams>) {
               title="This link doesn't open anything"
               detail="Open Team from your Avalon Flow chats."
             />
-          </ScreenScrollView>
+          </KinScrollView>
         </ScreenContent>
       </View>
     );
@@ -153,7 +153,7 @@ function KinTeamBody(target: KinTeamTarget) {
           : {})}
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -227,7 +227,7 @@ function KinTeamBody(target: KinTeamTarget) {
               <KinReachListSection environmentId={environmentId} orgId={orgId} />
             </>
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );
