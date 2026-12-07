@@ -82,7 +82,7 @@ describe("a message's long-press sheet", () => {
     expect(sheet("")).toContain(">Close</button>");
   });
 
-  it("keeps the whole sheet, its top row too, within seven tenths of a large-text screen, and Close closes it", async () => {
+  it("keeps the whole sheet, its top row and Android's padding too, within seven tenths of a large-text screen, and Close closes it", async () => {
     laidOut.top = 160;
     laidOut.content = 2400;
     let closed = 0;
@@ -103,7 +103,10 @@ describe("a message's long-press sheet", () => {
     );
     const list = Number(host.querySelector("section")!.dataset.height);
     expect(list).toBeGreaterThan(0);
-    expect(list + laidOut.top).toBeLessThanOrEqual(844 * 0.7);
+    // The top row as measured, and on Android the 16 pt its plain sheet pads above it
+    // (`Platform.OS` is fixed per test run: T3_MOBILE_TEST_PLATFORM=android runs it as Android).
+    const padding = process.env.T3_MOBILE_TEST_PLATFORM === "android" ? 16 : 0;
+    expect(list + laidOut.top + padding).toBeLessThanOrEqual(844 * 0.7);
     await act(async () =>
       [...host.querySelectorAll("button")].find((each) => each.textContent === "Close")!.click(),
     );
