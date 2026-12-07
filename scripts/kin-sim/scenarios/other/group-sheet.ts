@@ -127,7 +127,9 @@ export const groupRenameFailure = {
   ],
   rules: [readFault(rename, "busy")],
   steps: renameSteps,
-  settle: { text: "Avalon Flow is unavailable." },
+  settle: {
+    text: "Couldn't rename this group. Avalon Flow isn't answering right now. Try again in a moment.",
+  },
 } satisfies SimScenario;
 
 export const groupRemoveConfirm = {
@@ -173,5 +175,7 @@ export const pinFailure = {
   title: "Group details: unpin fails and the previous value is retained",
   covers: ["web.pin-switch.failed-asyncresult-isfailure-result"],
   rules: [readFault(pin, "busy")],
-  settle: { text: "Avalon Flow is unavailable." },
+  settle: {
+    text: "Couldn't change that. Avalon Flow isn't answering right now. Try again in a moment.",
+  },
 } satisfies SimScenario;

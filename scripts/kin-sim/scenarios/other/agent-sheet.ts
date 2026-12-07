@@ -5,7 +5,6 @@ import type { SimScenario } from "./types.local.ts";
 const name = "Chief of staff";
 const mute = "kin.chats.mute";
 const clear = "kin.chats.clear";
-const problem = "Avalon Flow is unavailable.";
 
 export const agentSheetReady = {
   id: "other.agent-sheet.ready",
@@ -52,7 +51,9 @@ export const agentSheetMuteRefused = {
   ],
   rules: [readFault(mute, "busy")],
   steps: muteSteps,
-  settle: { text: problem },
+  settle: {
+    text: "Couldn't change that. Avalon Flow isn't answering right now. Try again in a moment.",
+  },
 } satisfies SimScenario;
 
 const confirmTitle = "Clear this chat?";
@@ -72,5 +73,7 @@ export const agentSheetClearRefused = {
   covers: ["web.agent-sheet.failed-clearstate-failed"],
   rules: [readFault(clear, "busy")],
   steps: [...agentSheetClearConfirm.steps, { do: "tap", target: `${confirmTitle} › Clear chat` }],
-  settle: { text: problem },
+  settle: {
+    text: "Couldn't clear this chat. Avalon Flow isn't answering right now. Try again in a moment.",
+  },
 } satisfies SimScenario;
