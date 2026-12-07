@@ -333,6 +333,13 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
         Effect.mapError(mapError),
         Effect.catchDefect(defect),
       ),
+    "kin.chat.typing": (input) =>
+      viewer.pipe(
+        Effect.flatMap(({ chat, people }) => chat.typing(people, input).pipe(Effect.as({}))),
+        Effect.tapError(logInfra),
+        Effect.mapError(mapError),
+        Effect.catchDefect(defect),
+      ),
     "kin.groups.create": (input) => group((groups, people) => groups.create(people, input)),
     "kin.chats.withPerson": (input) => group((groups, people) => groups.withPerson(people, input)),
     "kin.groups.addMember": (input) => group((groups, people) => groups.addMember(people, input)),

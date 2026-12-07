@@ -88,6 +88,7 @@ const MEMBER = [
   "kin.chat.pins",
   "kin.chat.stopAll",
   "kin.chat.subscribe",
+  "kin.chat.typing",
   "kin.chat.unpin",
   "kin.chat.working",
   "kin.chats.clear",

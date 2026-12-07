@@ -1029,6 +1029,22 @@ export const KinChatListEvent = Schema.Union([
 ]);
 export type KinChatListEvent = typeof KinChatListEvent.Type;
 
+export const KinChatReadMark = Schema.Struct({
+  memberId: KinMemberId,
+  seq: NonNegativeInt,
+});
+export type KinChatReadMark = typeof KinChatReadMark.Type;
+
+export const KinChatTypingInput = Schema.Struct({
+  chatId: KinChatId,
+  /** Defaults to true; pass false on send or blur to clear. */
+  typing: Schema.optional(Schema.Boolean),
+});
+export type KinChatTypingInput = typeof KinChatTypingInput.Type;
+
+export const KinChatTypingResult = Schema.Struct({});
+export type KinChatTypingResult = typeof KinChatTypingResult.Type;
+
 export const KinChatStreamEvent = Schema.Union([
   Schema.TaggedStruct("backlog", {
     messages: Schema.Array(KinMessage),
@@ -1047,6 +1063,8 @@ export const KinChatStreamEvent = Schema.Union([
      * their member move. Never another member's. Absent from servers without it.
      */
     readSeq: Schema.optional(NonNegativeInt),
+    /** On a stream's first backlog: each person's read mark (people only). Absent from older hosts. */
+    reads: Schema.optional(Schema.Array(KinChatReadMark)),
     /** On a stream's first backlog: changes when what this reader may open as a link may have changed, so a client drops its cached links for the chat. Absent from older hosts. */
     accessStamp: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
     /** The host's setting: a turn's progress updates leave the feed once its reply is posted. Absent from older hosts. */
@@ -1065,6 +1083,10 @@ export const KinChatStreamEvent = Schema.Union([
   Schema.TaggedStruct("widget", { widget: KinWidget }),
   Schema.TaggedStruct("member", { member: KinChatMember }),
   Schema.TaggedStruct("read", { memberId: KinMemberId, seq: NonNegativeInt }),
+  // Batched live read marks for other people in the chat (at most one batch every 2 s per stream).
+  Schema.TaggedStruct("reads", { marks: Schema.Array(KinChatReadMark) }),
+  // Ephemeral typing indicator for another person in the chat; never persisted or pushed.
+  Schema.TaggedStruct("typing", { memberId: KinMemberId, typing: Schema.Boolean }),
   // Appends `text` at `offset`. A client whose draft length isn't `offset` ignores the
   // deltas until `end`, the durable message, or the next backlog.
   Schema.TaggedStruct("draft", {
@@ -1458,6 +1480,7 @@ export const KIN_CHAT_WS_METHODS = {
   chatMembers: "kin.chat.members",
   chatWorking: "kin.chat.working",
   chatStopAll: "kin.chat.stopAll",
+  chatTyping: "kin.chat.typing",
   chatSubscribe: "kin.chat.subscribe",
   chatHistory: "kin.chat.history",
   chatPins: "kin.chat.pins",
@@ -1528,6 +1551,11 @@ export const KinChatRpcs = [
   Rpc.make(KIN_CHAT_WS_METHODS.chatStopAll, {
     payload: KinChatStopAllInput,
     success: KinChatStopAllResult,
+    error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(KIN_CHAT_WS_METHODS.chatTyping, {
+    payload: KinChatTypingInput,
+    success: KinChatTypingResult,
     error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
   }),
   Rpc.make(KIN_CHAT_WS_METHODS.chatSubscribe, {
@@ -1602,6 +1630,8 @@ export const KIN_CHAT_RPC_SCOPES = {
   [KIN_CHAT_WS_METHODS.chatWorking]: AuthKinChatScope,
   // Stops running turns and queued events in a chat the caller is in.
   [KIN_CHAT_WS_METHODS.chatStopAll]: AuthKinChatScope,
+  // Ephemeral typing indicator in a chat the caller is in.
+  [KIN_CHAT_WS_METHODS.chatTyping]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.chatSubscribe]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.chatHistory]: AuthKinChatScope,
   // Membership and visibility are checked per chat.

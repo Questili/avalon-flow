@@ -71,6 +71,8 @@ import {
   type KinPresenceState,
   type KinChatHistoryInput,
   type KinChatHistoryResult,
+  type KinChatReadMark,
+  type KinChatTypingInput,
   type KinChatMember,
   type KinChatsCreateDirectInput,
   type KinAttachment,
@@ -110,6 +112,7 @@ import type * as Scope from "effect/Scope";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
@@ -149,6 +152,7 @@ import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
 import { makeInboxResume } from "./inboxResume.ts";
 import * as Hub from "./KinChatHub.ts";
+import { makeTypingTracker, READS_BATCH_MS } from "./typing.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import { KinStop } from "../lead/KinStop.ts";
@@ -428,6 +432,10 @@ export type KinChatServiceShape = {
   readonly markRead: (
     identity: Caller,
     input: KinMessagesMarkReadInput,
+  ) => Effect.Effect<void, ServiceError>;
+  readonly typing: (
+    identity: Caller,
+    input: KinChatTypingInput,
   ) => Effect.Effect<void, ServiceError>;
   readonly upsertWidget: (
     identity: Identity,
@@ -915,6 +923,7 @@ const make = Effect.gen(function* () {
   const hub = yield* Hub.KinChatHub;
   const presence = yield* Effect.serviceOption(KinPresence);
   const settings = yield* Effect.serviceOption(ServerSettingsService);
+  const typingTracker = makeTypingTracker();
   const clearUpdates = Option.match(settings, {
     onNone: () => Effect.succeed(false),
     onSome: (service) =>
@@ -3715,6 +3724,19 @@ const make = Effect.gen(function* () {
               includeAccessStamp: true,
             }),
           );
+          const initialReads: ReadonlyArray<KinChatReadMark> =
+            resumed.reset || identity._tag !== "person"
+              ? []
+              : yield* sql<{ memberId: KinMemberId; seq: number }>`
+                  SELECT r.member_id AS "memberId", r.last_read_seq AS seq
+                  FROM kin_read_state r
+                  JOIN kin_chat_members m ON m.org_id = r.org_id AND m.chat_id = r.chat_id
+                    AND m.member_id = r.member_id
+                  WHERE r.org_id = ${identity.orgId} AND r.chat_id = ${input.chatId}
+                    AND m.principal_kind = 'person' AND m.left_at IS NULL AND r.last_read_seq > 0
+                  ORDER BY r.member_id`.pipe(
+                  Effect.mapError(toPersistenceSqlError("KinChatService.subscribeReads")),
+                );
           const backlog: KinChatStreamEvent = resumed.reset
             ? {
                 _tag: "reset",
@@ -3749,6 +3771,7 @@ const make = Effect.gen(function* () {
                   onNone: () => 0,
                   onSome: (read) => read.lastReadSeq,
                 }),
+                ...(initialReads.length === 0 ? {} : { reads: initialReads }),
               };
           const messageChanges = new Map<string, number>();
           const revisions = new Map(
@@ -3810,148 +3833,192 @@ const make = Effect.gen(function* () {
                 ),
               )
             : live;
+          const streamScope = yield* Effect.scope;
+          const readBatches = yield* Queue.unbounded<KinChatStreamEvent>();
+          yield* Effect.addFinalizer(() => Queue.shutdown(readBatches));
+          const pendingReads = new Map<KinMemberId, number>();
+          let flushingReads = false;
+          const queueOtherRead = Effect.fn("KinChatService.queueOtherRead")(function* (
+            memberId: KinMemberId,
+            seq: number,
+          ) {
+            const prev = pendingReads.get(memberId) ?? 0;
+            if (seq > prev) pendingReads.set(memberId, seq);
+            if (flushingReads) return;
+            flushingReads = true;
+            yield* Effect.sleep(READS_BATCH_MS).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  flushingReads = false;
+                  const marks = [...pendingReads.entries()].map(([id, s]) => ({
+                    memberId: id,
+                    seq: s,
+                  }));
+                  pendingReads.clear();
+                  return marks;
+                }),
+              ),
+              Effect.flatMap((marks) =>
+                marks.length === 0
+                  ? Effect.void
+                  : Queue.offer(readBatches, { _tag: "reads", marks }).pipe(Effect.asVoid),
+              ),
+              Effect.forkIn(streamScope),
+            );
+          });
+          const liveMapped = events.pipe(
+            // Notifications queued during a snapshot can be older than the setting it read.
+            Stream.mapEffect((event) =>
+              event.type === "settings.clearUpdates" && event.value !== lastClearUpdates
+                ? clearUpdates.pipe(Effect.map((value) => ({ ...event, value })))
+                : event.type === "read.updated" &&
+                    event.chatId === input.chatId &&
+                    event.memberId !== member.memberId
+                  ? queueOtherRead(event.memberId, event.seq).pipe(Effect.as(event))
+                  : Effect.succeed(event),
+            ),
+            Stream.map((event) => {
+              switch (event.type) {
+                case "settings.clearUpdates":
+                  if (event.value === lastClearUpdates) return Option.none();
+                  lastClearUpdates = event.value;
+                  return Option.some<KinChatStreamEvent>({
+                    _tag: "backlog",
+                    ...cursor,
+                    messages: [],
+                    widgets: [],
+                    clearUpdates: lastClearUpdates,
+                  });
+                case "message.posted":
+                case "message.changed": {
+                  const change = event.message.changeSeq ?? event.message.seq;
+                  if (
+                    event.message.chatId !== input.chatId ||
+                    change <= cursor.lastChangeSeq ||
+                    change <= (messageChanges.get(event.message.messageId) ?? 0)
+                  )
+                    return Option.none();
+                  messageChanges.set(event.message.messageId, change);
+                  return Option.some<KinChatStreamEvent>({
+                    _tag: "message",
+                    message: event.message,
+                  });
+                }
+                case "widget.updated": {
+                  if (
+                    event.widget.chatId !== input.chatId ||
+                    event.widget.revision <= (revisions.get(event.widget.widgetId) ?? 0)
+                  )
+                    return Option.none();
+                  revisions.set(event.widget.widgetId, event.widget.revision);
+                  return Option.some<KinChatStreamEvent>({
+                    _tag: "widget",
+                    widget: event.widget,
+                  });
+                }
+                case "chat.cleared": {
+                  // One already behind this stream's start was answered by its first event.
+                  if (event.chatId !== input.chatId || event.lastChangeSeq <= cursor.lastChangeSeq)
+                    return Option.none();
+                  cursor = { lastSeq: event.lastSeq, lastChangeSeq: event.lastChangeSeq };
+                  delivered = 0;
+                  messageChanges.clear();
+                  revisions.clear();
+                  return Option.some<KinChatStreamEvent>({
+                    _tag: "reset",
+                    ...cursor,
+                    cleared: true,
+                    ...clearedAt(event.lastSeq),
+                  });
+                }
+                case "member.removed":
+                case "member.updated":
+                  return event.member.chatId === input.chatId
+                    ? Option.some<KinChatStreamEvent>({ _tag: "member", member: event.member })
+                    : Option.none();
+                case "presence.updated":
+                  return event.chatId === input.chatId
+                    ? Option.some<KinChatStreamEvent>({
+                        _tag: "presence",
+                        agentId: event.agentId,
+                        presence: event.presence,
+                      })
+                    : Option.none();
+                case "typing.updated":
+                  return event.chatId === input.chatId
+                    ? Option.some<KinChatStreamEvent>({
+                        _tag: "typing",
+                        memberId: event.memberId,
+                        typing: event.typing,
+                      })
+                    : Option.none();
+                case "draft.updated":
+                  return event.chatId === input.chatId
+                    ? Option.some<KinChatStreamEvent>({ _tag: "draft", ...event.draft })
+                    : Option.none();
+                case "reaction.updated":
+                  return event.chatId === input.chatId
+                    ? Option.some<KinChatStreamEvent>({
+                        _tag: "reaction",
+                        reaction: event.reaction,
+                      })
+                    : Option.none();
+                case "read.updated":
+                  // Viewer's own read mark arrives immediately; other people's marks were queued above.
+                  return event.chatId === input.chatId && event.memberId === member.memberId
+                    ? Option.some<KinChatStreamEvent>({
+                        _tag: "read",
+                        memberId: event.memberId,
+                        seq: event.seq,
+                      })
+                    : Option.none();
+                default:
+                  return Option.none();
+              }
+            }),
+            Stream.filter(Option.isSome),
+            Stream.map((event) => event.value),
+            Stream.mapEffect((event) =>
+              event._tag === "message" || event._tag === "widget"
+                ? viewed({
+                    messages: event._tag === "message" ? [event.message] : [],
+                    widgets: event._tag === "widget" ? [event.widget] : [],
+                  }).pipe(
+                    Effect.map((page): KinChatStreamEvent =>
+                      event._tag === "message"
+                        ? { ...event, message: page.messages[0]! }
+                        : { ...event, widget: page.widgets[0]! },
+                    ),
+                  )
+                : Effect.succeed(event),
+            ),
+            // Widget writes bump their anchor's change_seq, so they count toward the refresh too.
+            // The dedupe state above is updated per event; the hub delivers one event per chunk.
+            Stream.mapEffect((event) =>
+              (event._tag === "message" || event._tag === "widget") &&
+              ++delivered >= checkpointEvery
+                ? checkpoint().pipe(
+                    Effect.map((next) => [event, next]),
+                    // A member who just left gets not_found; the member event that follows ends the stream.
+                    Effect.catchIf(
+                      (error) => isKinChatError(error) && error.reason === "not_found",
+                      () => Effect.succeed([event]),
+                    ),
+                  )
+                : Effect.succeed([event]),
+            ),
+            Stream.flattenIterable,
+            // Only the viewer's own leaving ends their stream; the others stay in the chat.
+            Stream.takeUntil(
+              (event) =>
+                event._tag === "member" &&
+                event.member.leftAt !== null &&
+                event.member.memberId === member.memberId,
+            ),
+          );
           return Stream.concat(
             Stream.succeed(backlog),
-            events.pipe(
-              // Notifications queued during a snapshot can be older than the setting it read.
-              Stream.mapEffect((event) =>
-                event.type === "settings.clearUpdates" && event.value !== lastClearUpdates
-                  ? clearUpdates.pipe(Effect.map((value) => ({ ...event, value })))
-                  : Effect.succeed(event),
-              ),
-              Stream.map((event) => {
-                switch (event.type) {
-                  case "settings.clearUpdates":
-                    if (event.value === lastClearUpdates) return Option.none();
-                    lastClearUpdates = event.value;
-                    return Option.some<KinChatStreamEvent>({
-                      _tag: "backlog",
-                      ...cursor,
-                      messages: [],
-                      widgets: [],
-                      clearUpdates: lastClearUpdates,
-                    });
-                  case "message.posted":
-                  case "message.changed": {
-                    const change = event.message.changeSeq ?? event.message.seq;
-                    if (
-                      event.message.chatId !== input.chatId ||
-                      change <= cursor.lastChangeSeq ||
-                      change <= (messageChanges.get(event.message.messageId) ?? 0)
-                    )
-                      return Option.none();
-                    messageChanges.set(event.message.messageId, change);
-                    return Option.some<KinChatStreamEvent>({
-                      _tag: "message",
-                      message: event.message,
-                    });
-                  }
-                  case "widget.updated": {
-                    if (
-                      event.widget.chatId !== input.chatId ||
-                      event.widget.revision <= (revisions.get(event.widget.widgetId) ?? 0)
-                    )
-                      return Option.none();
-                    revisions.set(event.widget.widgetId, event.widget.revision);
-                    return Option.some<KinChatStreamEvent>({
-                      _tag: "widget",
-                      widget: event.widget,
-                    });
-                  }
-                  case "chat.cleared": {
-                    // One already behind this stream's start was answered by its first event.
-                    if (
-                      event.chatId !== input.chatId ||
-                      event.lastChangeSeq <= cursor.lastChangeSeq
-                    )
-                      return Option.none();
-                    cursor = { lastSeq: event.lastSeq, lastChangeSeq: event.lastChangeSeq };
-                    delivered = 0;
-                    messageChanges.clear();
-                    revisions.clear();
-                    return Option.some<KinChatStreamEvent>({
-                      _tag: "reset",
-                      ...cursor,
-                      cleared: true,
-                      ...clearedAt(event.lastSeq),
-                    });
-                  }
-                  case "member.removed":
-                  case "member.updated":
-                    return event.member.chatId === input.chatId
-                      ? Option.some<KinChatStreamEvent>({ _tag: "member", member: event.member })
-                      : Option.none();
-                  case "presence.updated":
-                    return event.chatId === input.chatId
-                      ? Option.some<KinChatStreamEvent>({
-                          _tag: "presence",
-                          agentId: event.agentId,
-                          presence: event.presence,
-                        })
-                      : Option.none();
-                  case "draft.updated":
-                    return event.chatId === input.chatId
-                      ? Option.some<KinChatStreamEvent>({ _tag: "draft", ...event.draft })
-                      : Option.none();
-                  case "reaction.updated":
-                    return event.chatId === input.chatId
-                      ? Option.some<KinChatStreamEvent>({
-                          _tag: "reaction",
-                          reaction: event.reaction,
-                        })
-                      : Option.none();
-                  case "read.updated":
-                    return event.chatId === input.chatId
-                      ? Option.some<KinChatStreamEvent>({
-                          _tag: "read",
-                          memberId: event.memberId,
-                          seq: event.seq,
-                        })
-                      : Option.none();
-                  default:
-                    return Option.none();
-                }
-              }),
-              Stream.filter(Option.isSome),
-              Stream.map((event) => event.value),
-              Stream.mapEffect((event) =>
-                event._tag === "message" || event._tag === "widget"
-                  ? viewed({
-                      messages: event._tag === "message" ? [event.message] : [],
-                      widgets: event._tag === "widget" ? [event.widget] : [],
-                    }).pipe(
-                      Effect.map((page): KinChatStreamEvent =>
-                        event._tag === "message"
-                          ? { ...event, message: page.messages[0]! }
-                          : { ...event, widget: page.widgets[0]! },
-                      ),
-                    )
-                  : Effect.succeed(event),
-              ),
-              // Widget writes bump their anchor's change_seq, so they count toward the refresh too.
-              // The dedupe state above is updated per event; the hub delivers one event per chunk.
-              Stream.mapEffect((event) =>
-                (event._tag === "message" || event._tag === "widget") &&
-                ++delivered >= checkpointEvery
-                  ? checkpoint().pipe(
-                      Effect.map((next) => [event, next]),
-                      // A member who just left gets not_found; the member event that follows ends the stream.
-                      Effect.catchIf(
-                        (error) => isKinChatError(error) && error.reason === "not_found",
-                        () => Effect.succeed([event]),
-                      ),
-                    )
-                  : Effect.succeed([event]),
-              ),
-              Stream.flattenIterable,
-              // Only the viewer's own leaving ends their stream; the others stay in the chat.
-              Stream.takeUntil(
-                (event) =>
-                  event._tag === "member" &&
-                  event.member.leftAt !== null &&
-                  event.member.memberId === member.memberId,
-              ),
-            ),
+            liveMapped.pipe(Stream.merge(Stream.fromQueue(readBatches), { haltStrategy: "left" })),
           );
         }),
       ),
@@ -4540,6 +4607,31 @@ const make = Effect.gen(function* () {
       const member = yield* memberFor(identity, input.chatId);
       yield* moveMarks(member, input.seq, false);
     }, transaction),
+    typing: Effect.fn("KinChatService.typing")(function* (identity, input) {
+      identity = yield* identityFor(identity, input);
+      if (identity._tag !== "person") return;
+      const member = yield* memberFor(identity, input.chatId);
+      const now = yield* Clock.currentTimeMillis;
+      const active = input.typing !== false;
+      if (
+        typingTracker.record({
+          orgId: identity.orgId,
+          chatId: input.chatId,
+          memberId: member.memberId,
+          typing: active,
+          now,
+        })
+      ) {
+        yield* hub.publish({
+          type: "typing.updated",
+          orgId: identity.orgId,
+          chatId: input.chatId,
+          memberId: member.memberId,
+          personId: identity.personId,
+          typing: active,
+        });
+      }
+    }),
     createTaskCard: Effect.fn("KinChatService.createTaskCard")(function* (input) {
       if (input.orgId !== "kin-default") return yield* notFound;
       const environment = yield* ServerEnvironment;

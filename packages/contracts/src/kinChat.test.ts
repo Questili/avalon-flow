@@ -416,6 +416,8 @@ const samples = {
     { _tag: "widget", widget },
     { _tag: "member", member },
     { _tag: "read", memberId: "member-1", seq: 1 },
+    { _tag: "reads", marks: [{ memberId: "member-2", seq: 3 }] },
+    { _tag: "typing", memberId: "member-2", typing: true },
     {
       _tag: "backlog",
       messages: [message],
@@ -596,6 +598,9 @@ const samples = {
   KinLeadInterruptResult: [{ interrupted: true }, { interrupted: false }],
   KinChatStopAllInput: [{ chatId: "chat-1" }, { chatId: "chat-1", messageId: "msg-1" }],
   KinChatStopAllResult: [{ interrupted: 2, cancelled: 1 }],
+  KinChatReadMark: [{ memberId: "member-1", seq: 3 }],
+  KinChatTypingInput: [{ chatId: "chat-1" }, { chatId: "chat-1", typing: false }],
+  KinChatTypingResult: [{}],
   KinChatWorkingResult: [
     { handoffs: [] },
     {

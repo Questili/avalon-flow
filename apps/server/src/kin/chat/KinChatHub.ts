@@ -74,6 +74,14 @@ type ChatEvent =
       readonly agentId: KinAgentId;
       readonly presence: KinPresence | null;
     }
+  // Ephemeral typing indicator: never persisted, never in chat list or push, never wakes agents.
+  | {
+      readonly type: "typing.updated";
+      readonly chatId: KinChatId;
+      readonly memberId: KinMemberId;
+      readonly personId: KinPersonId;
+      readonly typing: boolean;
+    }
   | {
       readonly type: "draft.updated";
       readonly chatId: KinChatId;
@@ -157,7 +165,10 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const queues = screens.get(event.orgId);
           if (queues !== undefined) for (const queue of queues) yield* offer(queues, queue, event);
-          if (all !== undefined) yield* PubSub.publish(all, event);
+          // Ephemeral typing never reaches server consumers (ChatWake, push, agents).
+          if (all !== undefined && event.type !== "typing.updated") {
+            yield* PubSub.publish(all, event);
+          }
         }),
       );
     }),
@@ -224,6 +235,12 @@ const make = Effect.gen(function* () {
         const canDeliver = Effect.fn("KinChatHub.canDeliver")(function* (event: KinChatHubEvent) {
           const chatId = chatOf(event);
           if (only !== undefined && chatId !== only) return false;
+          // Typing travels only on open chat streams, never on chat-list streams, never to agents,
+          // and never back to the typist's own devices.
+          if (event.type === "typing.updated") {
+            if (only === undefined || identity._tag !== "person") return false;
+            if (identity.personId === event.personId) return false;
+          }
           if (event.type === "member.removed")
             return identity._tag === "person"
               ? event.member.principal._tag === "person" &&
