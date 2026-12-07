@@ -9,6 +9,7 @@ import * as HttpClient from "effect/http/HttpClient";
 
 import { ServerConfig } from "../../config.ts";
 import { KinConnections } from "./ConnectionsService.ts";
+import { devFakeTools } from "./DevFakeTools.ts";
 import * as EgressGuard from "./EgressGuard.ts";
 import { type FakeMailProvider, fileStore, makeFakeMail } from "./FakeMail.ts";
 
@@ -34,13 +35,18 @@ const devFakeMail = Effect.gen(function* () {
   return { fake, accounts, path };
 });
 
-/** The connections' way out: the egress guard, in front of the fake mailbox when it is on. */
+/** The connections' way out: the egress guard, in front of the fake mailbox and tools when on. */
 export const egress = Layer.unwrap(
   Effect.gen(function* () {
     const dev = yield* devFakeMail;
-    if (dev === undefined) return EgressGuard.layer;
-    yield* Effect.logWarning(`Kin mail goes to the fake mailbox at ${dev.path}`);
-    const fetch = dev.fake.handle(globalThis.fetch);
+    const tools = yield* devFakeTools;
+    if (dev === undefined && tools === undefined) return EgressGuard.layer;
+    if (dev !== undefined)
+      yield* Effect.logWarning(`Kin mail goes to the fake mailbox at ${dev.path}`);
+    if (tools !== undefined)
+      yield* Effect.logWarning(`Kin's connected tools include the fake vendor at ${tools.path}`);
+    const mail = dev === undefined ? globalThis.fetch : dev.fake.handle(globalThis.fetch);
+    const fetch = tools === undefined ? mail : tools.fake.handle(mail);
     // `Fetch` is read from each request's own fiber, so it is set per request, not on the layer.
     const fake = Layer.effect(
       HttpClient.HttpClient,

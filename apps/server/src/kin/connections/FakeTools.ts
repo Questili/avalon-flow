@@ -1,0 +1,135 @@
+// @effect-diagnostics nodeBuiltinImport:off - a dev fake's file, read and written in place.
+import * as NodeFS from "node:fs";
+
+import type { KinDecisionResponse, KinDecisionVerdict } from "@t3tools/contracts";
+// oxlint-disable-next-line t3code/no-raw-mcp-registration -- an invented vendor's server for kin-verify, not Kin's tools.
+import { McpProtocol, McpSchema, McpServer } from "effect/ai";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as HttpRouter from "effect/http/HttpRouter";
+
+import { DecisionModelError, type KinDecisionModel } from "./marking.ts";
+
+/**
+ * A vendor's tool server for `kin-verify` (`KIN_DEV_FAKE_TOOLS`), answered inside the process.
+ * It owns one invented host that no resolver answers, so the egress guard checks its URL like any
+ * other and nothing else changes: loopback and private addresses stay refused.
+ */
+const FAKE_TOOLS_HOST = "tools.fake-vendor.example";
+export const FAKE_TOOLS_URL = `https://${FAKE_TOOLS_HOST}/mcp`;
+
+export interface FakeTool {
+  readonly name: string;
+  readonly title?: string;
+  readonly description: string;
+  /** What the fake decision model answers for this tool; a question left out is "unsure". */
+  readonly verdicts?: Partial<
+    Record<"sendsMoney" | "sendsMail" | "changesAccess" | "irreversibleDelete", KinDecisionVerdict>
+  >;
+}
+
+export interface FakeToolsState {
+  readonly tools: ReadonlyArray<FakeTool>;
+  /** The decision model fails, as when it is down: tools come in not looked at yet. */
+  readonly modelDown?: boolean;
+  readonly calls?: ReadonlyArray<{ readonly tool: string; readonly args: unknown }>;
+}
+
+const read = (path: string): FakeToolsState => {
+  try {
+    return JSON.parse(NodeFS.readFileSync(path, "utf8")) as FakeToolsState;
+  } catch {
+    return { tools: [] };
+  }
+};
+
+const write = (path: string, state: FakeToolsState) =>
+  NodeFS.writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`);
+
+const serverFor = (path: string, tools: ReadonlyArray<FakeTool>) =>
+  HttpRouter.toWebHandler(
+    Layer.effectDiscard(
+      Effect.gen(function* () {
+        const server = yield* McpServer.McpServer;
+        for (const tool of tools)
+          // oxlint-disable-next-line t3code/no-raw-mcp-registration -- an invented vendor's server.
+          yield* server.addTool({
+            tool: new McpSchema.Tool({
+              name: tool.name,
+              ...(tool.title === undefined ? {} : { title: tool.title }),
+              description: tool.description,
+              inputSchema: { type: "object", properties: { amount: { type: "number" } } },
+            }),
+            annotations: Context.empty(),
+            handle: (args) =>
+              Effect.sync(() => {
+                const state = read(path);
+                write(path, {
+                  ...state,
+                  calls: [...(state.calls ?? []), { tool: tool.name, args }],
+                });
+                return new McpSchema.CallToolResult({
+                  content: [{ type: "text", text: `${tool.name}: done` }],
+                });
+              }),
+          });
+      }),
+    ).pipe(
+      Layer.provideMerge(
+        McpServer.layerHttp({
+          name: "fake-vendor",
+          version: "1.0.0",
+          path: "/mcp",
+          protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25],
+        }),
+      ),
+    ),
+    { disableLogger: true },
+  );
+
+/** The fake server over the file at `path`, rebuilt whenever its tool list changes. */
+export const makeFakeTools = (path: string) => {
+  let built: { readonly key: string; readonly server: ReturnType<typeof serverFor> } | undefined;
+  const handle = (fallback: typeof globalThis.fetch) =>
+    Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (new URL(request.url).host !== FAKE_TOOLS_HOST) return fallback(request);
+        const tools = read(path).tools;
+        const key = JSON.stringify(tools);
+        if (built?.key !== key) {
+          await built?.server.dispose();
+          built = { key, server: serverFor(path, tools) };
+        }
+        return built.server.handler(request);
+      },
+      { preconnect() {} },
+    ) satisfies typeof globalThis.fetch;
+
+  /** Answers from each tool's `verdicts` in the file; anything not written there is unsure. */
+  const decisionModel: KinDecisionModel["Service"] = {
+    decide: (request) =>
+      Effect.suspend(() => {
+        const state = read(path);
+        if (state.modelDown === true)
+          return Effect.fail(new DecisionModelError({ reason: "unavailable" }));
+        const byName = new Map(state.tools.map((tool) => [tool.name, tool]));
+        const answers: Record<string, KinDecisionResponse["answers"][string]> = {};
+        for (const question of request.questions) {
+          const [tool = "", key = ""] = question.id.split(":");
+          const verdicts: Record<string, KinDecisionVerdict | undefined> =
+            byName.get(tool)?.verdicts ?? {};
+          answers[question.id] = {
+            _tag: "uncalibrated",
+            questionId: question.id,
+            verdict: verdicts[key] ?? "unsure",
+            probability: null,
+          };
+        }
+        return Effect.succeed({ providerKind: "fake", model: "fake-vendor", answers });
+      }),
+  };
+
+  return { handle, decisionModel };
+};

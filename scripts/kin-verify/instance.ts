@@ -276,6 +276,8 @@ export async function startServer(
     KIN_VERIFY_DIR: instance.meta,
     KIN_DEV_FAKE_GITHUB: fakeGitHub,
     KIN_DEV_FAKE_SOCIAL: "1",
+    // A vendor's tool server answered in-process at an invented host (kin-fake-tools.ts).
+    KIN_DEV_FAKE_TOOLS: "1",
     // Kin's now follows `kv clock` (see apps/server/src/kin/DevClock.ts).
     KIN_DEV_CLOCK: "true",
     // Ports hash from this, not the checkout path, so instances of one checkout can run side by side.

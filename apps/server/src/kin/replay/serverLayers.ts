@@ -14,6 +14,7 @@ import * as ToolBlockStarts from "../reply/ToolBlockStarts.ts";
 import * as ReferenceRates from "../work/referenceRates.ts";
 import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
+import * as DevFakeTools from "../connections/DevFakeTools.ts";
 import * as Marking from "../connections/marking.ts";
 import { withoutReplayRecovery } from "./runtimeRecovery.ts";
 import * as Seal from "./sealed.ts";
@@ -23,7 +24,7 @@ export { offlineInstallers } from "./providerInstallers.ts";
 export { layerRoutes } from "../layer.ts";
 
 export const proofKeySessions = ProofKeySessions.layer;
-export const bankAlertReader = Layer.merge(BankAlertReader.layer, Marking.smallModelLayer);
+export const bankAlertReader = Layer.merge(BankAlertReader.layer, DevFakeTools.decisionModel);
 const attachDecisionModel = Layer.effectDiscard(
   Effect.gen(function* () {
     const kin = yield* Kin.KinServer;
