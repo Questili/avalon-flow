@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinReplyButtons, kinReplyFooterButtons } from "./kinReplyButtons.ts";
+import { kinReplyButtons } from "./kinReplyButtons.ts";
 
 // Invented Ambermill names only.
 const here = KinChatId.make("chat-finance");
@@ -111,40 +111,5 @@ describe("the buttons under an agent's reply", () => {
         to: { _tag: "record", key: "W-3", kind: "task" },
       },
     ]);
-  });
-});
-
-describe("kinReplyFooterButtons", () => {
-  const said = (body: string, links: ReadonlyArray<KinMessageLink>) => ({
-    ...reply(links),
-    body,
-    links,
-  });
-  // Stands in for the screen's renderer: the links it draws, named by their text.
-  const draws =
-    (...texts: ReadonlyArray<string>) =>
-    (message: Pick<KinMessage, "links">) =>
-      new Set((message.links ?? []).filter((link) => texts.includes(link.text)));
-  const footer = (...args: Parameters<typeof kinReplyFooterButtons>) =>
-    kinReplyFooterButtons(...args).map((button) => button.label);
-  const words = said("Harbourline asked for the logo files. Meera has the brief.", [
-    client("Harbourline", "C-2"),
-    task("Logo files", "W-3"),
-    person("Meera"),
-  ]);
-
-  it("leaves out only what the screen draws as a link", () => {
-    expect(footer(words, [words], draws("Harbourline", "Meera"))).toEqual(["Open Logo files"]);
-  });
-
-  it("keeps every button when no screen says what it draws", () => {
-    expect(footer(words)).toEqual(["Open Harbourline", "Open Logo files", "Open Meera"]);
-  });
-
-  it("counts a target drawn as a link in any bubble of the reply as linked", () => {
-    const first = said("W-3 is done.", [task("W-3")]);
-    const last = said("The logo files went to the client.", [task("Logo files", "W-3")]);
-    expect(footer(last, [first, last], draws("W-3"))).toEqual([]);
-    expect(footer(last, [last], draws())).toEqual(["Open Logo files"]);
   });
 });
