@@ -14,6 +14,7 @@ import {
   kinMailModes,
   kinSuggestedModes,
   kinToolCopy,
+  kinToolHoldCopy,
   kinToolMark,
   kinMailToolOrder,
   kinToolRows,
@@ -93,7 +94,7 @@ export function KinConnectionPage(props: {
 }) {
   const { environmentId, orgId } = props;
   const m = useMessages();
-  const notJudgedYet = m(COPY.notJudgedYet);
+  const waitsForTap = m(COPY.modeWaitsForTap);
   const ref = { orgId, connectionId: props.connection.connectionId };
   const detailAtom = kinClient.connection({ environmentId, input: ref });
   const detail = Option.getOrNull(AsyncResult.value(useAtomValue(detailAtom)));
@@ -190,17 +191,32 @@ export function KinConnectionPage(props: {
 
   const toolRows = rows.map((row) => {
     const copy = mail ? kinToolCopy(row) : { title: row.title, line: null };
+    const description = mail ? copy.line : row.description;
+    const holdCopy = kinToolHoldCopy(row);
+    const reasonLine = holdCopy === null ? null : m(holdCopy);
+    const secondLine = row.change !== null ? COPY.changedDetail : reasonLine;
+    const openWebLine = row.openWeb ? COPY.openWeb : null;
+    const hasDetail =
+      (description !== null && description !== "") || secondLine !== null || openWebLine !== null;
     return (
       <KinSettingsRow
         key={row.name}
         title={copy.title}
         wrap
+        stack={!mail}
         detail={
-          row.change !== null
-            ? COPY.changedDetail
-            : row.unsure
-              ? notJudgedYet
-              : (copy.line ?? (row.openWeb ? COPY.openWeb : undefined))
+          hasDetail ? (
+            <span className="flex flex-col gap-0.5">
+              {description !== null && description !== "" ? (
+                // A vendor's description can run long; the reason under it always shows.
+                <span className="line-clamp-2">{description}</span>
+              ) : null}
+              {secondLine !== null ? (
+                <span className="text-foreground/80">{secondLine}</span>
+              ) : null}
+              {openWebLine !== null ? <span>{openWebLine}</span> : null}
+            </span>
+          ) : undefined
         }
         status={
           row.state === "changed" ? (
@@ -215,7 +231,7 @@ export function KinConnectionPage(props: {
                   value={row.mode}
                   options={row.modes.map((mode) => ({
                     value: mode,
-                    label: kinMailModeLabel(mode),
+                    label: !mail && mode === "ask" ? waitsForTap : kinMailModeLabel(mode),
                   }))}
                   disabled={save.busy !== null}
                   onChange={(mode) => void markTool(row, mode)}

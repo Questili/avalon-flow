@@ -14,8 +14,10 @@ import {
   kinConnectionStatus,
   kinIsMailConnection,
   kinSuggestedModes,
+  kinToolHoldCopy,
   kinToolRows,
   kinToolMark,
+  kinMailModeLabel,
   kinToolModeLabel,
   type KinToolRow,
 } from "@t3tools/client-runtime/kin/kinConnections";
@@ -78,7 +80,7 @@ function ConnectionRecord(props: {
 }) {
   const navigation = useNavigation();
   const m = useMessages();
-  const notJudgedYet = m(COPY.notJudgedYet);
+  const waitsForTap = m(COPY.modeWaitsForTap);
   const { environmentId, orgId } = props.target;
   const ref = { orgId, connectionId: props.connectionId };
   const detailAtom = kinClient.connection({ environmentId, input: ref });
@@ -278,7 +280,10 @@ function ConnectionRecord(props: {
             />
           ) : null}
 
-          <ListSection title={COPY.toolsTitle} footer={COPY.toolsDetail}>
+          <ListSection
+            title={COPY.toolsTitle}
+            footer={kinIsMailConnection(connection) ? COPY.toolsDetail : m(COPY.toolsDetailHeld)}
+          >
             {changed.length > 1 ? (
               <ListActionRow
                 tone="accent"
@@ -310,65 +315,77 @@ function ConnectionRecord(props: {
                 <ListRowLayout label={COPY.noTools} />
               </View>
             ) : (
-              rows.map((row) => (
-                <View key={row.name}>
-                  <View className="gap-1 bg-grouped-card pb-3">
-                    <ListRowLayout label={row.title} description={toolLine(row, notJudgedYet)} />
-                    <View className="px-4">
-                      <SegmentedControl
-                        options={row.modes.map((mode) => ({
-                          value: mode,
-                          label: kinToolModeLabel(mode),
-                          accessibilityLabel: `${row.title}: ${kinToolModeLabel(mode)}`,
-                        }))}
-                        selected={row.mode}
-                        onSelect={(mode) => markTool(row, mode)}
-                        size="compact"
-                        variant="card"
-                      />
-                    </View>
-                  </View>
-                  {row.change === null ? null : (
-                    <>
-                      <View className="gap-2 bg-grouped-card px-4 pb-3">
-                        <Text textRole="footnote" className="text-foreground-muted">
-                          {COPY.changedDetail}
-                        </Text>
-                        <Text textRole="footnote" className="text-foreground-muted">
-                          Before: {row.change.before ?? "No description."}
-                        </Text>
-                        <Text textRole="footnote" className="text-foreground">
-                          Now: {row.change.after ?? "No description."}
-                        </Text>
-                        {row.change.inputsChanged ? (
-                          <Text textRole="footnote" className="text-foreground">
-                            {COPY.inputsChanged}
-                          </Text>
-                        ) : null}
-                        {row.change.labelsChanged ? (
-                          <Text textRole="footnote" className="text-foreground">
-                            {COPY.describedChanged}
-                          </Text>
-                        ) : null}
+              rows.map((row) => {
+                const isMail = kinIsMailConnection(connection);
+                const holdCopy = kinToolHoldCopy(row);
+                const reasonLine = holdCopy === null ? null : m(holdCopy);
+                return (
+                  <View key={row.name}>
+                    <View className="gap-1 bg-grouped-card pb-3">
+                      <ListRowLayout label={row.title} description={toolLine(row, reasonLine)} />
+                      <View className="px-4">
+                        <SegmentedControl
+                          options={row.modes.map((mode) => {
+                            const label = isMail
+                              ? kinToolModeLabel(mode)
+                              : mode === "ask"
+                                ? waitsForTap
+                                : kinMailModeLabel(mode);
+                            return {
+                              value: mode,
+                              label,
+                              accessibilityLabel: `${row.title}: ${label}`,
+                            };
+                          })}
+                          selected={row.mode}
+                          onSelect={(mode) => markTool(row, mode)}
+                          size="compact"
+                          variant="card"
+                        />
                       </View>
-                      <ListActionRow
-                        tone="accent"
-                        label={COPY.accept}
-                        loading={busy === `accept:${row.name}`}
-                        disabled={busy !== null}
-                        onPress={() =>
-                          void run(`accept:${row.name}`, "allow the new version", () =>
-                            accept({
-                              environmentId,
-                              input: { ...ref, tools: [{ tool: row.name, digest: row.digest }] },
-                            }),
-                          )
-                        }
-                      />
-                    </>
-                  )}
-                </View>
-              ))
+                    </View>
+                    {row.change === null ? null : (
+                      <>
+                        <View className="gap-2 bg-grouped-card px-4 pb-3">
+                          <Text textRole="footnote" className="text-foreground-muted">
+                            {COPY.changedDetail}
+                          </Text>
+                          <Text textRole="footnote" className="text-foreground-muted">
+                            Before: {row.change.before ?? "No description."}
+                          </Text>
+                          <Text textRole="footnote" className="text-foreground">
+                            Now: {row.change.after ?? "No description."}
+                          </Text>
+                          {row.change.inputsChanged ? (
+                            <Text textRole="footnote" className="text-foreground">
+                              {COPY.inputsChanged}
+                            </Text>
+                          ) : null}
+                          {row.change.labelsChanged ? (
+                            <Text textRole="footnote" className="text-foreground">
+                              {COPY.describedChanged}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <ListActionRow
+                          tone="accent"
+                          label={COPY.accept}
+                          loading={busy === `accept:${row.name}`}
+                          disabled={busy !== null}
+                          onPress={() =>
+                            void run(`accept:${row.name}`, "allow the new version", () =>
+                              accept({
+                                environmentId,
+                                input: { ...ref, tools: [{ tool: row.name, digest: row.digest }] },
+                              }),
+                            )
+                          }
+                        />
+                      </>
+                    )}
+                  </View>
+                );
+              })
             )}
             <ListActionRow
               tone="accent"
@@ -470,16 +487,16 @@ function ConnectionRecord(props: {
   );
 }
 
-const toolLine = (row: KinToolRow, notJudgedYet: string) =>
+const toolLine = (row: KinToolRow, holdReasonLine: string | null) =>
   [
-    row.state === "changed" ? COPY.changedTitle : null,
-    row.unsure ? notJudgedYet : null,
-    row.alwaysAsk ? COPY.alwaysAsk : null,
     row.change === null ? row.description : null,
+    row.state === "changed" ? COPY.changedTitle : null,
+    holdReasonLine,
+    row.alwaysAsk ? COPY.alwaysAsk : null,
     row.openWeb ? COPY.openWeb : null,
   ]
     .filter((part): part is string => part !== null && part !== "")
-    .join(" · ") || undefined;
+    .join("\n") || undefined;
 
 /**
  * One page of recent use, then the next one chained off this page's own `next`: a refresh that
