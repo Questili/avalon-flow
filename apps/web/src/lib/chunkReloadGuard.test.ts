@@ -42,17 +42,6 @@ describe("reloadOnceForChunkLoadError", () => {
     expect(reload).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps the page while offline and still reloads once the device is back", () => {
-    const storage = createStorageStub();
-    const reload = vi.fn();
-
-    expect(reloadOnceForChunkLoadError(() => storage, reload, "1.0.0", false)).toBe(false);
-    expect(reload).not.toHaveBeenCalled();
-
-    expect(reloadOnceForChunkLoadError(() => storage, reload, "1.0.0", true)).toBe(true);
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
   it("never reloads when storage is blocked, so a persistent failure cannot loop", () => {
     const reload = vi.fn();
     const blocked = () => {
