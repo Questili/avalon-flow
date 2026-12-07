@@ -35,54 +35,6 @@ Motion output adds `video.mp4`, `recording.json`, `motion.json`, a timeline and 
 
 Run the CLI tests with `vp test run scripts/kin-sim/kit/phone/measure.test.ts`. Run the pure screen and motion tests with `python3 -B scripts/kin-sim/kit/phone/analysis_checks.py`. The analyzer needs system Python with Pillow and NumPy, and FFmpeg/ffprobe for recordings. No app or workspace dependencies change.
 
-## Design runs and paired poses
-
-Each complete measurement includes a `design` object. The offline run command accepts a
-directory of nested web `kit.json` and/or phone `phone-measurement.json` files. It visits every
-pose, reports frequencies by surface/theme/scale and screen, and keeps palette, radius, elevation,
-type, icon size/weight, and spacing inventories distinct. A legacy kit is included as a partial
-census, not as evidence that the newer checks found nothing. Use a new output directory:
-
-```sh
-node scripts/kin-sim/kit/web/design-run.ts /tmp/recorded-run --out /tmp/design-report --plan /tmp/pairs.json
-```
-
-The optional plan names verified poses relative to the run directory. Use the same screen,
-data, role, viewport, scroll position, and app build for each comparison. It does not verify
-scenario witnesses on your behalf.
-
-```json
-{
-  "theme": [
-    { "id": "inbox", "before": "inbox/phone-light-normal", "after": "inbox/phone-dark-normal" }
-  ],
-  "skeleton": [
-    {
-      "id": "inbox",
-      "before": "loading/phone-light-normal",
-      "after": "inbox/phone-light-normal",
-      "regions": [{ "before": "loading-avatar-0", "after": "ready-avatar-0" }]
-    }
-  ],
-  "ladders": [{ "id": "inbox", "surface": "phone", "poses": { "L": "inbox/phone-light-normal" } }]
-}
-```
-
-Use the exact region keys from each capture, not the example keys above. Skeleton comparisons
-require explicit region correspondence. Add `--overlays` to save the loading/ready pixel overlay
-(red dashed loading outline, green ready outline) after a local-host OCR check. Keep evidence from
-the same witnessed state; absence of a key is not proof that a view vanished. Only explicit
-expected-key absence is reported as a review candidate, not as a fact.
-
-For the iOS ladder, capture every on-device text category in the operating system's text settings:
-`XS, S, M, L, XL, XXL, XXXL, AX1, AX2, AX3, AX4, AX5`. Measure the same witnessed screen after
-each change, restore the device's original setting, and map each capture in the plan. Measured
-`fontScale` must increase; a missing, repeated, or incomparable step does not complete the ladder.
-This is a capture protocol, not an OS-setting driver. On web, capture seven root-text-size steps
-from 100% to 200% with `node scripts/kin-sim/kit/web/design-ladder.ts tasks --instance design
---out /tmp/web-ladder --expect Tasks`. The web driver writes its own `ladder-plan.json`.
-CSS text size is not browser page zoom.
-
 Read `measured-fact` (inventory counts, boxes, numeric differences) separately from
 `review-candidate` (meaning, quality, collisions, poor contrast or a bad layout). Fabric controls
 are modeled and AX-only rectangles are not hit tests; native character lines are estimates for

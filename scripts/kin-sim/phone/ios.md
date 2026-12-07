@@ -99,7 +99,6 @@ Metro server.
 node scripts/kin-sim.ts capture phone connect --name simbrand --cold
 node scripts/kin-sim.ts capture --surface phone --reuse-instance simbrand \
   --only settings.phone-about --resume --audit-host --out /absolute/external/run
-node scripts/kin-sim.ts coverage /absolute/external/run
 node scripts/kin-sim.ts capture phone disconnect --name simbrand
 node scripts/kin-sim.ts --instance simbrand down
 ```

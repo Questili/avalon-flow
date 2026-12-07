@@ -124,7 +124,7 @@ In a second terminal, use the same environment and a JSON array for `KIN_SIM_AGE
 export KIN_SIM_AGENT_DEVICE='["/absolute/bound/agent-device"]'
 node scripts/kin-sim.ts capture phone connect --name simandroid --cold
 node scripts/kin-sim.ts capture --surface phone --reuse-instance simandroid \
-  --out /absolute/external/captures --resume --audit-host --no-gallery \
+  --out /absolute/external/captures --resume --audit-host \
   --poses light-normal,dark-normal --only chat-messages.attachments-documents
 node scripts/kin-sim.ts capture phone disconnect --name simandroid
 ```

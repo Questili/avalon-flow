@@ -62,7 +62,7 @@ A fixture only proves the state that was rendered, not that production naturally
 
 ## First-time worker
 
-Use the real app and an invented, isolated seed. The boss checks that each job's starting condition is true, then gives the worker the goal in plain language. Give the worker **only** the sandboxed `hands box` prompt and a read-only picture viewer scoped to the PNGs it returns. Do not give it terminal tools, the checkout, session-file access, the simulator controls, or the sibling `truth/` directory. `hands box` runs the restricted prompt inside an OS sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) that blocks repo/truth/DB reads, writes, and arbitrary exec; real isolation of a model worker still depends on the worker harness restricting its own tools to `hands box` and worker PNGs.
+Use the real app and an invented, isolated seed. The boss checks that each job's starting condition is true, then gives the worker the goal in plain language. Give the worker **only** the sandboxed `hands box` prompt and a read-only picture viewer scoped to the PNGs it returns. Do not give it terminal tools, the checkout, session-file access, the simulator controls, or the sibling `truth/` directory. `hands box` runs the restricted prompt inside an OS sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) that blocks repo/truth/DB reads, writes and the network. On macOS it also blocks running other programs; on Linux system programs can still run, confined by the same box; real isolation of a model worker still depends on the worker harness restricting its own tools to `hands box` and worker PNGs.
 
 From the repository root, the boss starts a named simulator and a new session under an existing disposable directory. The browser is always headless.
 

@@ -57,7 +57,7 @@ controls are reproducible. The
 synthetic connection diagnosis runs at 390 only; the wide client's saved row
 did not expose the same Details control.
 
-Legacy entries without provenance show “Brand unknown” in the gallery; phone
+Legacy entries without provenance are marked “Brand unknown”; phone
 entries only claim a JS brand when Metro provenance is known.
 
 ## Desktop and phone
