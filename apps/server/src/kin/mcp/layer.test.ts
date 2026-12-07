@@ -121,6 +121,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import { MinimumLogLevel } from "effect/References";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Clock from "effect/Clock";
@@ -1908,7 +1909,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           social: yield* seatList("social"),
           support: yield* seatList("support"),
         };
-        assert.deepStrictEqual(engineering.t3, LEAD_T3_TOOLS);
+        assert.deepStrictEqual(engineering.t3, [...LEAD_T3_TOOLS]);
         // Host features narrow the role's roster on real discovery requests.
         assert.isFalse(yield* discoverable("t3_environment_links"));
         assert.deepStrictEqual((yield* seatList("tech-lead")).t3, engineering.t3);
@@ -2235,7 +2236,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             start,
             full: kinCore.length,
             namedMax: leadToolNames.length,
-          });
+          }).pipe(Effect.provideService(MinimumLogLevel, "Info"));
         }
 
         // A thread no lead's tree holds gets T3's endpoint exactly, with what T3 adds later: the
