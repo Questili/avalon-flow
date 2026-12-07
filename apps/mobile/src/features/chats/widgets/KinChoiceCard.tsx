@@ -16,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Alert, AppState, Pressable, TextInput, View } from "react-native";
 
@@ -96,8 +97,6 @@ import {
   uploadKinAskFiles,
   useKinAskUploading,
 } from "./KinAskBlocks";
-
-const KIN_ASK_UPLOADING = "Uploading the file. You can answer once it's done.";
 
 // A mid grey: a white logo and a black one both stand out on it, in light and dark themes.
 const IMAGE_GROUND = "#8c8c8c";
@@ -585,6 +584,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
   readonly direct?: boolean;
 }) {
+  const gt = useGT();
   const { choice, environmentId } = props;
   const blocks = props.ask?.kind === "blocks" && choice.send === null ? props.ask : null;
   const [filled, setFilled] = useState<KinAskFilled>({});
@@ -1081,7 +1081,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                   accessibilityLiveRegion="polite"
                   className="px-1 text-foreground-muted"
                 >
-                  {KIN_ASK_UPLOADING}
+                  {gt`Uploading the file. You can answer once it's done.`}
                 </Text>
               ) : null}
               <KinAskButtons
