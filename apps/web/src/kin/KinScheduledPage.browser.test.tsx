@@ -307,13 +307,20 @@ describe("Scheduled, an item", () => {
     await userEvent.click(page.getByRole("button", { name: "Run now" }));
     await expect.element(page.getByText("No runs yet.")).toBeVisible();
     await expect.element(page.getByText("It runs in a moment")).toBeVisible();
+    state.detail = { item: { ...item, runState: "starting" }, words: "w", runs: [] };
+    hostSays({ scheduled: 5, boot: "run-a" });
+    const sheet = page.getByRole("dialog");
+    await expect.element(sheet.getByText("Starting")).toBeVisible();
+    await expect.element(sheet.getByRole("button", { name: "Run now" })).toBeDisabled();
+    state.detail = { item: { ...item, runState: "running" }, words: "w", runs: [] };
+    hostSays({ scheduled: 6, boot: "run-a" });
+    await expect.element(sheet.getByText("Working")).toBeVisible();
     const ran = { at: "2026-12-06T09:00:00.000Z", outcome: "nothing_new" as const };
     state.detail = { item: { ...item, lastRun: ran }, words: "w", runs: [ran] };
     // Another topic moving reads nothing again.
-    hostSays({ scheduled: 4, watches: 1, boot: "run-a" });
+    hostSays({ scheduled: 6, watches: 1, boot: "run-a" });
     await expect.element(page.getByText("No runs yet.")).toBeVisible();
-    hostSays({ scheduled: 5, watches: 1, boot: "run-a" });
-    const sheet = page.getByRole("dialog");
+    hostSays({ scheduled: 7, watches: 1, boot: "run-a" });
     await expect.element(sheet.getByText("Nothing new to report")).toBeVisible();
     await expect.element(sheet.getByText("No runs yet.")).not.toBeInTheDocument();
     await expect.element(sheet.getByText("It runs in a moment")).not.toBeInTheDocument();

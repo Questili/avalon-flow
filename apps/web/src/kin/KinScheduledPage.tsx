@@ -243,7 +243,7 @@ function ScheduledRow(props: {
 }) {
   const m = useMessages();
   const { row } = props;
-  const status = kinScheduledStatus(row);
+  const status = kinScheduledStatus(row, m);
   const when = kinScheduledWhen(row, props.now, m);
   const inner = (
     <>
@@ -306,7 +306,7 @@ function ScheduledItemSheet(
   };
   const [asking, setAsking] = useState<Asking>(null);
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"change" | "run" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<KinScheduledSaid | null>(null);
 
@@ -317,7 +317,7 @@ function ScheduledItemSheet(
     gone = false,
     paused: boolean | null = null,
   ) => {
-    setBusy(false);
+    setBusy(null);
     props.onChanged();
     if (!AsyncResult.isSuccess(answer)) {
       appAtomRegistry.refresh(itemAtom);
@@ -340,7 +340,7 @@ function ScheduledItemSheet(
     gone = false,
     paused: boolean | null = null,
   ): Promise<boolean> => {
-    setBusy(true);
+    setBusy(command === run.runNow ? "run" : "change");
     setProblem(null);
     setSaid(null);
     return settle(await command({ environmentId, input: { orgId, id } }), done, gone, paused);
@@ -368,9 +368,10 @@ function ScheduledItemSheet(
       <ItemDetail
         detail={detail}
         now={props.now}
-        busy={busy}
+        busy={busy !== null}
+        starting={busy === "run"}
         problem={problem}
-        said={kinScheduledSaidShown(said, detail.item)}
+        said={detail.item.runState === undefined ? kinScheduledSaidShown(said, detail.item) : null}
         onPause={() => {
           setNote("");
           setAsking("pause");
@@ -420,7 +421,7 @@ function ScheduledItemSheet(
         onConfirm={() => {
           if (asking === "delete") void act(run.delete, m(KIN_SCHEDULED.deleted), true);
           else {
-            setBusy(true);
+            setBusy("change");
             setProblem(null);
             setSaid(null);
             void run
@@ -473,6 +474,7 @@ function ItemDetail(props: {
   readonly detail: KinScheduledDetail;
   readonly now: number;
   readonly busy: boolean;
+  readonly starting: boolean;
   readonly problem: string | null;
   readonly said: string | null;
   readonly onPause: () => void;
@@ -483,7 +485,10 @@ function ItemDetail(props: {
 }) {
   const m = useMessages();
   const { item, words, runs } = props.detail;
-  const status = kinScheduledStatus(item);
+  const status = kinScheduledStatus(
+    props.starting && item.runState === undefined ? { ...item, runState: "starting" } : item,
+    m,
+  );
   const when = kinScheduledWhen(item, props.now, m);
   const { can } = item;
   const canEdit = can.edit && kinScheduledDraft(item, words) !== null;
@@ -527,7 +532,12 @@ function ItemDetail(props: {
             </Button>
           ) : null}
           {can.runNow ? (
-            <Button size="sm" variant="outline" disabled={props.busy} onClick={props.onRunNow}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={props.busy || item.runState !== undefined}
+              onClick={props.onRunNow}
+            >
               {m(KIN_SCHEDULED.runNow)}
             </Button>
           ) : null}

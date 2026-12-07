@@ -87,7 +87,7 @@ function permissions(viewer: Viewer, row: SourceRow, sealed: boolean) {
       !row.completed &&
       !row.ownerLeft &&
       !locked &&
-      (row.kind !== "native" || row.on === 1),
+      (!paused(row) || (row.kind === "once" && row.agentRuns === 0)),
     edit:
       own &&
       !row.setupMissing &&
@@ -252,6 +252,7 @@ const make = Effect.gen(function* () {
               : (row.note ?? (row.ownerLeft === 1 ? "The person who set it has left." : null)),
           },
       lastRun,
+      ...(row.runState === null ? {} : { runState: row.runState }),
       can: {
         ...permissions(viewer, row, sealed),
         edit:
@@ -408,13 +409,13 @@ const make = Effect.gen(function* () {
               ? "Only the person who set it can run it now."
               : row.pausedByOwner === 1
                 ? "Only the owner or a co-owner can lift this pause before you can run it."
-                : row.kind === "native" && row.on === 0
+                : paused(row)
                   ? "Resume this item before running it now."
                   : "This item has already finished.",
         );
       const now = yield* Clock.currentTimeMillis;
       const { orgId } = input;
-      if (row.waitingUntil !== null) return;
+      if (row.waitingUntil !== null || row.runState !== null) return;
       if (row.kind === "native") {
         yield* sql`UPDATE kin_schedules SET run_now_at = COALESCE(run_now_at, ${now})
         WHERE org_id = ${orgId} AND schedule_id = ${row.itemId}`;
@@ -427,10 +428,6 @@ const make = Effect.gen(function* () {
         const dueAt = row.dueState === "snoozed" ? row.snoozedUntil : row.dueAt;
         if (dueAt === null || !Number.isSafeInteger(dueAt))
           return yield* invalid("This item doesn't have a due time.");
-        const [pending] = yield* sql`SELECT 1 FROM kin_trigger_inbox WHERE org_id = ${orgId}
-        AND consumed_at IS NULL AND fire_id LIKE 'scheduled-now:%'
-        AND json_extract(payload_json, '$.payload.triggerId') = ${row.id} ORDER BY fire_id LIMIT 1`;
-        if (pending !== undefined) return;
         const fireId = KinTriggerFireId.make(`scheduled-now:${SecureRandom.uuidV4Unsafe()}`);
         const json = yield* encodeFire({
           orgId,
@@ -451,6 +448,7 @@ const make = Effect.gen(function* () {
         yield* sql`INSERT INTO kin_trigger_inbox (org_id, fire_id, payload_json, received_at)
         VALUES (${orgId}, ${fireId}, ${json}, ${now})`;
       }
+      yield* scheduledMoved(orgId);
     },
     sql.withTransaction,
     Effect.catch(asChatError),

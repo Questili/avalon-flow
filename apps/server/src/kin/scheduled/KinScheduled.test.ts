@@ -49,6 +49,7 @@ import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as Inbox from "../triggers/KinTriggerInbox.ts";
 import * as DeferralFlow from "../triggers/deferralFlow.ts";
+import { makeNativeTap } from "../triggers/nativeTap.ts";
 import * as NativeTasks from "../triggers/scheduledTasks.ts";
 import * as TriggerScheduler from "../triggers/KinTriggerScheduler.ts";
 import * as TriggerService from "../triggers/KinTriggerService.ts";
@@ -258,6 +259,35 @@ it.effect("lists a sealed native slot but refuses Run now and leaves due fires u
       yield* sql`SELECT 1 FROM kin_schedules WHERE org_id = ${orgId} AND run_now_at IS NOT NULL`,
     );
   }).pipe(Effect.provide(layer), Effect.provideService(KinSealed, { takenAt: at })),
+);
+
+it.effect("Run now refuses a paused task and keeps one active native run", () =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const item = key(nativeId);
+    yield* service.pause(owner, item);
+    assert.include(yield* service.runNow(owner, item).pipe(Effect.flip), {
+      reason: "not_allowed",
+      message: "Resume this item before running it now.",
+    });
+    yield* service.resume(owner, item);
+
+    yield* service.runNow(owner, item);
+    assert.strictEqual((yield* service.get(owner, item)).item.runState, "starting");
+    yield* service.runNow(owner, item);
+    yield* (yield* makeNativeTap())(orgId);
+    yield* service.runNow(owner, item);
+    yield* (yield* Handler.KinHandler).drainNative(orgId);
+    assert.strictEqual((yield* service.get(owner, item)).item.runState, "running");
+    yield* service.runNow(owner, item);
+    yield* (yield* makeNativeTap())(orgId);
+    assert.lengthOf(
+      yield* sql`SELECT fire_id FROM kin_trigger_inbox WHERE org_id = ${orgId}
+        AND fire_id LIKE 'ns:%:tap:%:manual' ORDER BY fire_id`,
+      1,
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
