@@ -3,19 +3,20 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 /** Code a first screen loads on its first tap, by what that tap opens. */
-type KinNextCode = "task" | "settings" | "newChat" | "newTask";
+type KinNextCode = "task" | "settings" | "newChat" | "newTask" | "palette";
 
 const loaders: Record<KinNextCode, () => Promise<unknown>> = {
   task: () => import("./KinWorkItemSheet"),
   settings: () => import("./KinSettingsView"),
   newChat: () => import("./KinLeadDialog"),
   newTask: () => import("./KinWorkNewDialog"),
+  palette: () => import("../components/CommandPalette"),
 };
 
 // Most likely first, from each first screen. A chat needs none: its code comes with the lists.
 const NEXT: Record<"chats" | "tasks", ReadonlyArray<KinNextCode>> = {
-  chats: ["task", "settings", "newChat"],
-  tasks: ["task", "newTask", "settings"],
+  chats: ["task", "settings", "newChat", "palette"],
+  tasks: ["task", "newTask", "settings", "palette"],
 };
 
 const loading = new Map<KinNextCode, Promise<unknown>>();

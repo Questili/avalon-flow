@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 
 import {
@@ -9,13 +10,31 @@ import { ComposerHandleContext } from "../composerHandleContext";
 import type { ChatComposerHandle } from "../components/chat/ChatComposer";
 import type { CommandPaletteReturnContext } from "../components/CommandPalette.logic";
 import { ThreadContextDragGhost } from "../components/chat/ThreadContextDragGhost";
-import { CommandDialog } from "../components/ui/command";
+import { Command, CommandDialog, CommandDialogPopup, CommandInput } from "../components/ui/command";
 
 const CommandPaletteDialog = lazy(() =>
   import("../components/CommandPalette").then((module) => ({
     default: module.CommandPaletteDialog,
   })),
 );
+
+/**
+ * The palette's search box while its code is still arriving, so the keys typed right after
+ * Cmd+K land somewhere and carry into the palette when it draws.
+ */
+function CommandPaletteOpening(props: {
+  readonly query: string;
+  readonly onQuery: (query: string) => void;
+}) {
+  const gt = useGT();
+  return (
+    <CommandDialogPopup aria-label={gt`Command palette`} data-command-palette="true">
+      <Command items={[]} value={props.query} onValueChange={props.onQuery}>
+        <CommandInput placeholder={gt`Search commands, projects, and threads...`} />
+      </Command>
+    </CommandDialogPopup>
+  );
+}
 
 /**
  * T3's command palette around the app. Its shortcuts are live from the start; the palette's own
@@ -26,6 +45,15 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   const state = useCommandPaletteStore();
   const [opened, setOpened] = useState(state.open);
   if (state.open && !opened) setOpened(true);
+  // Typed into the opening frame; only the palette session it was typed in starts from it.
+  const [early, setEarly] = useState<{ readonly session: number; readonly query: string }>({
+    session: -1,
+    query: "",
+  });
+  const typedEarly =
+    early.session === state.session && early.query !== ""
+      ? { query: early.query, linkedThreadSearch: null }
+      : undefined;
   const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
   const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
     dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
@@ -54,14 +82,23 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           {children}
         </div>
         {opened ? (
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={
+              state.mode === "command" && state.openIntent === null ? (
+                <CommandPaletteOpening
+                  query={early.session === state.session ? early.query : ""}
+                  onQuery={(query) => setEarly({ session: state.session, query })}
+                />
+              ) : null
+            }
+          >
             <CommandPaletteDialog
               mode={state.mode}
               session={state.session}
               openIntent={state.openIntent}
               setOpen={setOpen}
               openChildSearch={openChildSearch}
-              initialContext={state.restoredSearch}
+              initialContext={state.restoredSearch ?? typedEarly}
             />
           </Suspense>
         ) : null}
