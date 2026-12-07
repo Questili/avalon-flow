@@ -1303,3 +1303,15 @@ describe("T3's secret request in a company chat", () => {
     expect(answered.container.querySelector("input")).toBeNull();
   });
 });
+
+describe("an ask card in a chat others read", () => {
+  it("says before anyone answers that everyone in the chat will see the answer", async () => {
+    setup();
+    const line = "Everyone in this chat will see your answer.";
+    await using screen = await render(view(oneAsk(paymentBlocks), false));
+    await expect.element(screen.getByText(line)).toBeVisible();
+    // In the person's own chat with the agent, no one else reads it.
+    await screen.rerender(view(oneAsk(paymentBlocks), true));
+    await expect.element(screen.getByText(line)).not.toBeInTheDocument();
+  });
+});

@@ -102,7 +102,7 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
           environmentId={props.environmentId}
           viewerPersonId={props.viewerPersonId}
           ownerLevel={access === null ? undefined : kinOwnerLevel(access)}
-          direct={props.direct === true}
+          direct={props.direct}
           {...(props.onTapped === undefined ? {} : { onTapped: props.onTapped })}
         />
       );

@@ -75,6 +75,8 @@ import {
   kinAskEnded,
   kinAskEndedLong,
   kinAskForShown,
+  KIN_ASK_SHARED_COPY,
+  kinAskSharedShown,
   kinAskTapInput,
   kinAskWordsOnTap,
   kinAskWidgetView,
@@ -289,7 +291,7 @@ export const KinCard = memo(function KinCard(props: {
           viewerPersonId={props.viewerPersonId}
           ownerLevel={ownerLevel}
           onTapped={props.onTapped}
-          direct={props.direct === true}
+          direct={props.direct}
         />
       );
     case "country":
@@ -1212,6 +1214,9 @@ function KinChoiceCard(props: {
           )}
           {blocks.status === null ? null : (
             <p className="text-xs text-muted-foreground">{blocks.status}</p>
+          )}
+          {status?.behind === true || !kinAskSharedShown(props.direct, blocks.mayTap) ? null : (
+            <p className="text-xs text-muted-foreground">{m(KIN_ASK_SHARED_COPY)}</p>
           )}
         </>
       ) : (

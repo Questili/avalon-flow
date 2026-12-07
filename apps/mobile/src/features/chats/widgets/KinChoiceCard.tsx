@@ -9,6 +9,8 @@ import {
   kinAskEnded,
   kinAskEndedLong,
   kinAskForShown,
+  KIN_ASK_SHARED_COPY,
+  kinAskSharedShown,
   kinAskTapInput,
   kinAskWordsOnTap,
   type KinAskButtonView,
@@ -1114,6 +1116,11 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                   {files === "uploading"
                     ? messages(KIN_ASK_FILE_UPLOADING)
                     : gt`The file didn't upload: ${{ reason: files.failed }} Answering tries it again.`}
+                </Text>
+              )}
+              {!kinAskSharedShown(props.direct, blocks.mayTap) ? null : (
+                <Text textRole="footnote" className="px-1 text-foreground-muted">
+                  {messages(KIN_ASK_SHARED_COPY)}
                 </Text>
               )}
               <KinAskButtons

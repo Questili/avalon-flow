@@ -247,6 +247,13 @@ export function kinAskForShown(
   );
 }
 
+/** Said on an ask card in a chat others read, before anyone answers: the card shows its answer. */
+export const KIN_ASK_SHARED_COPY = msg("Everyone in this chat will see your answer.");
+
+/** Only where the chat is known not to be one person's own (`direct` false), to one who may answer. */
+export const kinAskSharedShown = (direct: boolean | undefined, mayTap: boolean) =>
+  direct === false && mayTap;
+
 export const KIN_ASK_WORDS_COPY = {
   send: "Send",
   cancel: "Cancel",

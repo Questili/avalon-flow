@@ -1041,3 +1041,13 @@ it("a company chat draws T3's own secret card, waiting or answered, from what it
   const drawn = screen.container.querySelector("[data-secret-request]");
   expect(JSON.parse(drawn?.textContent ?? "null")).toEqual({ item: asked, visibility: "local" });
 });
+
+it("an ask card in a chat others read says everyone there will see the answer", () => {
+  using screen = setup();
+  const line = "Everyone in this chat will see your answer.";
+  screen.render(card(oneAsk(paymentBlocks), "rhea", false));
+  expect(screen.container.textContent).toContain(line);
+  // In the person's own chat with the agent, no one else reads it.
+  screen.render(card(oneAsk(paymentBlocks), "rhea", true));
+  expect(screen.container.textContent).not.toContain(line);
+});
