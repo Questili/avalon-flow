@@ -12,6 +12,7 @@ import { type EnvironmentId, KinRecordKey } from "@t3tools/contracts";
 import { memo, useState } from "react";
 import { Pressable, View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Chip } from "../../../components/ui/Chip";
 import { useNowMinuteMs } from "../../../lib/clock";
@@ -123,15 +124,26 @@ export const KinDocCard = memo(function KinDocCard(props: {
       {...(props.onLongPress === undefined ? {} : { onLongPress: props.onLongPress })}
       className="gap-2 rounded-[20px] border border-border bg-card-alt p-4 active:opacity-70"
     >
-      <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-        {eyebrow}
-      </Text>
-      <Text textRole="body" className="font-t3-bold text-foreground">
-        {doc.title}
-      </Text>
-      <Text textRole="footnote" className="text-foreground-muted">
-        {line.text}
-      </Text>
+      <View className="flex-row items-center gap-3">
+        <View className="min-w-0 flex-1 gap-2">
+          <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+            {eyebrow}
+          </Text>
+          <Text textRole="body" className="font-t3-bold text-foreground">
+            {doc.title}
+          </Text>
+          <Text textRole="footnote" className="text-foreground-muted">
+            {line.text}
+          </Text>
+        </View>
+        {/* The card opens the doc: the chevron says so, as on the app's other tappable cards. */}
+        <SymbolView
+          name="chevron.right"
+          size={13}
+          tintColorClassName="accent-icon-muted"
+          type="monochrome"
+        />
+      </View>
       {draft?.noAccount == null ? null : (
         <Text textRole="footnote" className="text-foreground-muted">
           {draft.noAccount}

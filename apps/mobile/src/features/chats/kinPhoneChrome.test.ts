@@ -112,4 +112,13 @@ describe("Kin phone chrome", () => {
     );
     expect(openButtons).toEqual([]);
   });
+  it("shows a chevron on a chat card that opens on a tap, now that it has no Open button", () => {
+    const silent = sources
+      .filter(({ name }) => name.startsWith("widgets/"))
+      .filter(
+        ({ text }) => /accessibilityHint="Opens /.test(text) && !text.includes('"chevron.right"'),
+      )
+      .map(({ name }) => name);
+    expect(silent).toEqual([]);
+  });
 });
