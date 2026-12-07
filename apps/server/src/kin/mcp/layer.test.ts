@@ -3362,6 +3362,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             contentSha256: expectedSeal,
             decision: { status: "proposed" },
           });
+          // With limits on, the card keeps the state it had before limits could be switched off.
+          expect.soft(state).not.toHaveProperty("limitsOn");
           expect
             .soft(yield* propose({ ...proposal, sourceEventId: undefined }))
             .toContain(card.widgetId);

@@ -1,4 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { makeKinLimitsOffHooks } from "@t3tools/client-runtime/kin/react/kinLimitsOffHooks";
+import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
@@ -59,6 +61,8 @@ import {
   type KinConnectionsParams,
 } from "./kinConnectionTarget";
 
+const { useKinLimitsOffLines } = makeKinLimitsOffHooks(kinHookApp);
+
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId };
 export type KinMailRuleParams = KinConnectionsParams & {
   readonly connectionId: string;
@@ -106,13 +110,15 @@ function RuleRows(props: {
   readonly removed?: boolean;
   /** Every mailbox's rules in one list say whose each is. */
   readonly mailboxName?: (connectionId: string) => string;
+  /** False while the host switches limits off. */
+  readonly limitsOn?: boolean;
 }) {
   const navigation = useNavigation();
   const now = useNowMinuteMs();
   return (
     <>
       {props.rules.map((rule) => {
-        const row = kinMailRuleRowView(rule, { leads: props.leads, now });
+        const row = kinMailRuleRowView(rule, { leads: props.leads, now, limitsOn: props.limitsOn });
         return (
           <ListRow
             key={rule.ruleId}
@@ -162,7 +168,7 @@ export function KinMailRulesSection(props: Target & { readonly connectionId: str
             <ListRowLayout label={COPY.emptyTitle} />
           </View>
         ) : (
-          <RuleRows target={props} rules={block.rules} leads={leads} />
+          <RuleRows target={props} rules={block.rules} leads={leads} limitsOn={block.limitsOn} />
         )}
         {listed ? (
           <ListActionRow
@@ -237,13 +243,20 @@ function AllRules(props: { readonly target: Target }) {
   const [query, setQuery] = useState("");
   const [pausedOpen, setPausedOpen] = useState(false);
   const total = block._tag === "ready" ? block.rules.length : 0;
+  const limitsOn = block._tag !== "ready" || block.limitsOn;
   const list =
     block._tag === "ready" ? kinMailRuleList(block.rules, { query, leads, mailboxName }) : null;
   const searching = query.trim() !== "";
   const group = (title: string, rules: ReadonlyArray<KinMailRule>) =>
     rules.length === 0 ? null : (
       <ListSection title={`${title} · ${rules.length}`}>
-        <RuleRows target={target} rules={rules} leads={leads} mailboxName={mailboxName} />
+        <RuleRows
+          target={target}
+          rules={rules}
+          leads={leads}
+          mailboxName={mailboxName}
+          limitsOn={limitsOn}
+        />
       </ListSection>
     );
   return (
@@ -311,6 +324,7 @@ function AllRules(props: { readonly target: Target }) {
                     rules={list.paused}
                     leads={leads}
                     mailboxName={mailboxName}
+                    limitsOn={limitsOn}
                   />
                 </KinFoldSection>
               )}
@@ -391,7 +405,9 @@ function RulePage(props: {
         ? saved
         : listed
       : listed;
-  const actions = rule === null ? null : kinMailRuleActions(rule, can);
+  const limitsOn = block._tag !== "ready" || block.limitsOn;
+  const offLines = useKinLimitsOffLines(environmentId, useMessages());
+  const actions = rule === null ? null : kinMailRuleActions(rule, can, limitsOn);
   const historyAtom = kinClient.mailRuleHistory({ environmentId, input: { orgId, ruleId } });
   const history = useAtomValue(
     actions?.history === true ? historyAtom : KIN_MAIL_RULE_HISTORY_IDLE,
@@ -452,7 +468,12 @@ function RulePage(props: {
     connection === null
       ? COPY.goneMailbox
       : (connection.connection.accountLabel ?? connection.connection.label);
-  const view = kinMailRulePageView(rule, { leads, mailbox, now });
+  const view = kinMailRulePageView(rule, {
+    leads,
+    mailbox,
+    now,
+    limitsOff: limitsOn ? undefined : offLines,
+  });
   const active = leads.filter((lead) => lead.retired === undefined);
   const mustChoose = view.state.needsLead;
   const lead = mustChoose
@@ -584,7 +605,9 @@ function RulePage(props: {
               ? ran.value
               : ran._tag === "failed"
                 ? ran.text
-                : COPY.runNowDescription
+                : limitsOn
+                  ? COPY.runNowDescription
+                  : COPY.runNowDescriptionLimitsOff
           }
         >
           <ListActionRow

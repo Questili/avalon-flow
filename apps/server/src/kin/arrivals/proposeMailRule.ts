@@ -32,6 +32,7 @@ import {
   prepareMailRule,
 } from "./ruleDraft.ts";
 import { mailRuleFilter } from "./ruleMatch.ts";
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { resolveConnection } from "../connections/ConnectionRows.ts";
 
 export const MailRuleProposal = Schema.Struct({
@@ -183,6 +184,7 @@ export const proposeMailRule = Effect.fn("KinMailRules.propose")(function* (
         match: input.match,
         fromAscii: input.match.from.flatMap((sender) => mailRuleFilter(sender).spelling ?? []),
         what: input.what,
+        ...((yield* agentWorkLimits) ? {} : { limitsOn: false }),
         decision: { status: "proposed" },
       };
       const card = yield* chat.showMailRule(
