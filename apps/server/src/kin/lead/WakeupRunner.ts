@@ -79,6 +79,9 @@ import { draftWakeGone, isDraftWake } from "../pulse/draftWake.ts";
 import { feedOf } from "../numbers/numberRows.ts";
 import { askTurnText } from "../questions/KinAsks.ts";
 import { dueTurnText } from "../questions/openQuestions.ts";
+import { chatShared } from "../chat/sharing.ts";
+import { privateDirectChat } from "../scheduled/personal.ts";
+import { askerOf, directChatWith } from "../triggers/deferralOrigin.ts";
 import { dismissalGone } from "../questions/dismissed.ts";
 import { writeQueuedApproval } from "../questions/sentUpDraft.ts";
 import * as Bills from "../work/bills.ts";
@@ -757,6 +760,45 @@ const make = Effect.gen(function* () {
     );
     return true;
   });
+  const routePrivateReminder = Effect.fn("WakeupRunner.routePrivateReminder")(function* (
+    event: Extract<KinEvent, { readonly _tag: "deferral.due" }>,
+    itemId: KinMemoryItemId,
+    wakeupId: KinWakeupId,
+  ) {
+    if (Option.isNone(deliveries)) return false;
+    const { orgId, agentId, eventId } = event;
+    const [pending] = yield* sql<{ chatId: KinChatId; ownerId: KinPersonId }>`
+      SELECT d.chat_id AS "chatId", a.owner_person_id AS "ownerId"
+      FROM kin_lead_deliveries d JOIN kin_agents a ON a.org_id = d.org_id AND a.agent_id = d.agent_id
+      WHERE d.org_id = ${orgId} AND d.event_id = ${eventId} AND d.agent_id = ${agentId}
+        AND d.status = 'pending' AND d.kind = 'reminder' AND json_type(d.state_json, '$.askedBy') IS NULL`;
+    if (pending === undefined || !(yield* chatShared(sql, { orgId, chatId: pending.chatId })))
+      return false;
+    const read = yield* memory.readItemQuietly(orgId, itemId, "triggers").pipe(Effect.option);
+    if (Option.isNone(read) || read.value.head.for_chat === true) return false;
+    const author = yield* askerOf(sql, orgId, read.value.head.said_by);
+    if (author?.personId !== pending.ownerId || author.left === true) return false;
+    const chatId = yield* directChatWith(sql, orgId, pending.ownerId, agentId);
+    if (chatId === undefined || chatId === pending.chatId) return false;
+
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        if (
+          !(yield* privateDirectChat(sql, orgId, chatId, pending.ownerId, agentId)) ||
+          (yield* chatShared(sql, { orgId, chatId }))
+        )
+          return false;
+        // The delivery sweep posts the stored fallback once the wake-up settles.
+        const moved = yield* sql`UPDATE kin_lead_deliveries SET chat_id = ${chatId}
+          WHERE org_id = ${orgId} AND event_id = ${eventId}
+            AND status = 'pending' AND chat_id = ${pending.chatId}
+            AND EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = ${orgId} AND e.event_id = ${eventId}
+              AND e.wakeup_id = ${wakeupId} AND e.state = 'claimed')
+          RETURNING event_id`;
+        return moved.length > 0;
+      }),
+    );
+  });
   /**
    * A due run of a scheduled task that no longer exists, a question with nothing left to take, or
    * a task an agent was put on and is off now or closed: no prompt shows it (`KinLeadPrompt`), so
@@ -803,6 +845,8 @@ const make = Effect.gen(function* () {
           })) === undefined
         );
       if (subject.type === "deferral") return yield* staleStart(orgId, subject.itemId);
+      if (subject.type === "reminder")
+        return yield* routePrivateReminder(event, subject.itemId, wakeupId);
       if (subject.type === "scheduled_task") {
         const schedule = yield* KinSchedules.readSchedule(sql, orgId, subject.itemId);
         const manual = manualScheduledFire(subject.runId);
@@ -846,8 +890,10 @@ const make = Effect.gen(function* () {
       )
         return false;
       if (subject.dismissed === true) return yield* dismissalGone(orgId, subject);
-      const due = yield* dueTurnText(orgId, subject.questionId, yield* Clock.currentTimeMillis);
-      return due === undefined;
+      return yield* dueTurnText(orgId, subject.questionId, yield* Clock.currentTimeMillis).pipe(
+        Effect.map((due) => due === undefined),
+        Effect.catchTags({ SqlError: () => Effect.succeed("retry_read" as const) }),
+      );
     },
     (effect) =>
       effect.pipe(
@@ -2329,13 +2375,26 @@ const make = Effect.gen(function* () {
                   )
                 : Effect.succeed(true),
             );
-            events = yield* Effect.filter(events, (event) =>
-              event._tag === "github" && event.askedBy !== undefined
-                ? askedReviewMayStart(event, wakeupId).pipe(
+            events = yield* Effect.filter(
+              events,
+              Effect.fnUntraced(function* (event: (typeof events)[number]) {
+                if (event._tag === "github" && event.askedBy !== undefined)
+                  return yield* askedReviewMayStart(event, wakeupId).pipe(
                     provideSql,
                     Effect.provideService(KinGitHubApi, github),
-                  )
-                : goneBeforeTurn(orgId, wakeupId, event).pipe(Effect.map((gone) => !gone)),
+                  );
+                const gone = yield* goneBeforeTurn(orgId, wakeupId, event);
+                if (gone !== "retry_read") return !gone;
+                yield* queue.release({
+                  orgId,
+                  wakeupId,
+                  eventIds: [event.eventId],
+                  countAttempt: true,
+                  attemptLimit: "read",
+                  notBefore: (yield* Clock.currentTimeMillis) + KinEventQueue.FIRST_RETRY_MS,
+                });
+                return false;
+              }),
             );
             if (
               Option.isSome(billFiles) &&
