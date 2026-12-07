@@ -1864,7 +1864,8 @@ function KinWorkHistory({ view }: { readonly view: KinWorkItemView }) {
       </Text>
       {view.history.map((line) => (
         <View key={line.key} className="flex-row gap-3">
-          <Text textRole="footnote" className="w-16 text-foreground-muted">
+          {/* A time keeps its width: "12:30 AM" never breaks before its M. */}
+          <Text textRole="footnote" className="max-w-[50%] min-w-16 text-foreground-muted">
             {line.when}
           </Text>
           <Text textRole="footnote" className="min-w-0 flex-1 text-foreground">

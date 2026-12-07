@@ -127,4 +127,11 @@ describe("Kin phone chrome", () => {
     const tasks = sources.find(({ name }) => name === "KinTasksList.tsx")?.text ?? "";
     expect(tasks).toMatch(/paddingBottom: Platform\.OS === "android" \? 8 : 0/);
   });
+  it("never squeezes a History time into a column too narrow for it", () => {
+    // A fixed 56dp column broke "12:30 AM" into "12:30 A" over "M".
+    const squeezed = sources
+      .filter(({ text }) => /className="w-16[^"]*"[^>]*>\s*\{line\.when\}/.test(text))
+      .map(({ name }) => name);
+    expect(squeezed).toEqual([]);
+  });
 });

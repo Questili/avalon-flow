@@ -762,7 +762,7 @@ export function KinWorkTimelineLines(props: {
         const { task } = line;
         const body = (
           <>
-            <Text textRole="footnote" className="w-16 text-foreground-muted">
+            <Text textRole="footnote" className="max-w-[50%] min-w-16 text-foreground-muted">
               {line.when}
             </Text>
             <Text textRole="footnote" className="min-w-0 flex-1 text-foreground">
