@@ -1,4 +1,6 @@
-import type { KinMessage, KinMessageLinkTarget } from "@t3tools/contracts";
+import type { KinMessage, KinMessageLink, KinMessageLinkTarget } from "@t3tools/contracts";
+
+import { kinUnplacedLinks } from "./kinMessagePage.ts";
 
 const KIN_REPLY_BUTTONS_MAX = 3;
 
@@ -76,4 +78,25 @@ export function kinReplyButtons(
     .sort((a, b) => a.rank - b.rank)
     .slice(0, KIN_REPLY_BUTTONS_MAX)
     .map(({ rank: _rank, ...button }) => button);
+}
+
+type Reply = Parameters<typeof kinReplyButtons>[0] & Pick<KinMessage, "body">;
+
+/**
+ * The buttons a reply still needs under it on the web, where its words are links: only for what no
+ * bubble of the reply links in place. `words` is the reply's bubbles, by default just this one.
+ */
+export function kinReplyFooterButtons(
+  message: Reply,
+  words: ReadonlyArray<Pick<KinMessage, "body" | "links">> = [message],
+): ReadonlyArray<KinReplyButton> {
+  const inline = new Set<string>();
+  const rest: Array<KinMessageLink> = [];
+  for (const one of words) {
+    const unplaced = new Set(kinUnplacedLinks(one.body, one.links));
+    for (const link of one.links ?? [])
+      if (unplaced.has(link)) rest.push(link);
+      else inline.add(idOf(link.to));
+  }
+  return kinReplyButtons({ ...message, links: rest.filter((link) => !inline.has(idOf(link.to))) });
 }

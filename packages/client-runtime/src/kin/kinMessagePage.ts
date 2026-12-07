@@ -119,8 +119,43 @@ export function kinLinkedMarkdown(
   href: KinLinkHref = "context",
 ) {
   if (links === undefined || links.length === 0) return body;
+  let out = "";
+  let from = 0;
+  for (const one of placeLinks(body, links)) {
+    const target =
+      href === "plain"
+        ? `${LINK_KIND}:${one.index}`
+        : formatComposerContextHref(LINK_KIND, ComposerContextId.make(String(one.index)));
+    const written = body.slice(one.at, one.end);
+    out += `${body.slice(from, one.at)}[${linkLabel(links[one.index]!, written)}](${target})`;
+    from = one.end;
+  }
+  return out + body.slice(from);
+}
+
+const HEADING = /^[ \t]{0,3}#{1,6}\s[^\n]*$/gm;
+
+/**
+ * The links `kinLinkedMarkdown` cannot place in the body's words, so nothing in the text opens
+ * them. A heading counts as no place: a page draws its headings as plain titles.
+ */
+export function kinUnplacedLinks(
+  body: string,
+  links: ReadonlyArray<KinMessageLink> | undefined,
+): ReadonlyArray<KinMessageLink> {
+  if (links === undefined || links.length === 0) return [];
+  const placed = new Set(placeLinks(body, links, [HEADING]).map((one) => one.index));
+  return links.filter((_, index) => !placed.has(index));
+}
+
+/** Where each link goes: the first place its text is written outside code, links and `skip`. */
+function placeLinks(
+  body: string,
+  links: ReadonlyArray<KinMessageLink>,
+  skip: ReadonlyArray<RegExp> = [],
+) {
   const taken: Array<{ at: number; end: number; index: number }> = [];
-  for (const pattern of [FENCED, INLINE_CODE, MARKDOWN_LINK, BARE_URL])
+  for (const pattern of [FENCED, INLINE_CODE, MARKDOWN_LINK, BARE_URL, ...skip])
     for (const match of body.matchAll(pattern))
       taken.push({ at: match.index, end: match.index + match[0].length, index: -1 });
   const free = (at: number, end: number) => taken.every((one) => end <= one.at || at >= one.end);
@@ -137,18 +172,7 @@ export function kinLinkedMarkdown(
       break;
     }
   }
-  let out = "";
-  let from = 0;
-  for (const one of taken.filter((t) => t.index >= 0).sort((a, b) => a.at - b.at)) {
-    const target =
-      href === "plain"
-        ? `${LINK_KIND}:${one.index}`
-        : formatComposerContextHref(LINK_KIND, ComposerContextId.make(String(one.index)));
-    const written = body.slice(one.at, one.end);
-    out += `${body.slice(from, one.at)}[${linkLabel(links[one.index]!, written)}](${target})`;
-    from = one.end;
-  }
-  return out + body.slice(from);
+  return taken.filter((one) => one.index >= 0).sort((a, b) => a.at - b.at);
 }
 
 /** The link an in-app href made by `kinLinkedMarkdown` stands for, or null for any other href. */

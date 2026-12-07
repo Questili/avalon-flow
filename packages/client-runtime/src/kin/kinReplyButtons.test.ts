@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinReplyButtons } from "./kinReplyButtons.ts";
+import { kinReplyButtons, kinReplyFooterButtons } from "./kinReplyButtons.ts";
 
 // Invented Ambermill names only.
 const here = KinChatId.make("chat-finance");
@@ -111,5 +111,46 @@ describe("the buttons under an agent's reply", () => {
         to: { _tag: "record", key: "W-3", kind: "task" },
       },
     ]);
+  });
+});
+
+describe("kinReplyFooterButtons", () => {
+  const said = (body: string, links: ReadonlyArray<KinMessageLink>) => ({
+    ...reply(links),
+    body,
+    links,
+  });
+  const footer = (...args: Parameters<typeof kinReplyFooterButtons>) =>
+    kinReplyFooterButtons(...args).map((button) => button.label);
+
+  it("leaves out what the words already link, and keeps what they could not place", () => {
+    expect(
+      footer(
+        said("Harbourline asked for the logo files. Meera has the brief.", [
+          client("Harbourline", "C-2"),
+          task("Logo files", "W-3"),
+          person("Meera"),
+        ]),
+      ),
+    ).toEqual(["Open Logo files"]);
+  });
+
+  it("keeps a button for a name written only in code, a heading or an existing link", () => {
+    expect(
+      footer(
+        said("## Harbourline\n\nSee `W-3` and [Meera](https://example.invalid/meera).", [
+          client("Harbourline", "C-2"),
+          task("W-3"),
+          person("Meera"),
+        ]),
+      ),
+    ).toEqual(["Open Harbourline", "Open W-3", "Open Meera"]);
+  });
+
+  it("counts a target linked in any bubble of the reply as linked", () => {
+    const first = said("W-3 is done.", [task("W-3")]);
+    const last = said("The logo files went to the client.", [task("Logo files", "W-3")]);
+    expect(footer(last, [first, last])).toEqual([]);
+    expect(footer(last)).toEqual(["Open Logo files"]);
   });
 });

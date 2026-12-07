@@ -1149,10 +1149,8 @@ describe("streaming replies", () => {
         type: "footer",
         key: `footer:${third.messageId}`,
         message: third,
-        buttons: [
-          { id: "record:W-2", label: "Open Patient onboarding copy and walkthrough" },
-          { id: "record:C-1", label: "Open Lumen Grove Clinics" },
-        ],
+        // Bubble 2 links the clinic in its words; only W-2, never written out, keeps a button.
+        buttons: [{ id: "record:W-2", label: "Open Patient onboarding copy and walkthrough" }],
       };
       const group = [first, second, third].map((message) => ({
         type: "message",
@@ -1196,12 +1194,11 @@ describe("streaming replies", () => {
         type: "footer",
         key: `footer:${b2.messageId}`,
         message: b2,
-        buttons: [
-          { id: "record:C-1", label: "Open Lumen Grove Clinics" },
-          { id: "record:INV-4", label: "Open INV/26-27/004" },
-        ],
+        buttons: [{ id: "record:C-1", label: "Open Lumen Grove Clinics" }],
       },
     ]);
+    // A reply whose every name is a link in its words needs nothing under it.
+    expect(draw([b2]).map((row) => row.type)).toEqual(["message"]);
   });
 
   it("keeps a draft's key and author line when its message lands, so the bubble stays put", () => {

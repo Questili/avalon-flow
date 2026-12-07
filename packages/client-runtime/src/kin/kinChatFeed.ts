@@ -37,7 +37,7 @@ import {
 } from "./kinInboxModel.ts";
 import { kinLinkLabel, kinSafeWebUrl } from "./kinLinks.ts";
 import { kinAskTurnKey, kinPostedReplyWakeup, kinReplyKey, type KinHeldDraft } from "./kinLive.ts";
-import { kinReplyButtons, type KinReplyButton } from "./kinReplyButtons.ts";
+import { kinReplyFooterButtons, type KinReplyButton } from "./kinReplyButtons.ts";
 import { kinPlainTables, kinSentences } from "./kinScreenState.ts";
 import type { KinSynced } from "./kinStreams.ts";
 
@@ -758,8 +758,8 @@ function cardFooterAnchors(rows: ReadonlyArray<KinFeedRow>) {
 
 // Do this after folding: neither a collapsed discussion nor an intervening row lends out footers.
 function placeReplyFooters(rows: ReadonlyArray<KinFeedRow>, buttonsInMenu: boolean) {
-  const replyButtons = (message: Parameters<typeof kinReplyButtons>[0]) =>
-    buttonsInMenu ? [] : kinReplyButtons(message);
+  const replyButtons = (message: KinMessage, words?: ReadonlyArray<KinMessage>) =>
+    buttonsInMenu ? [] : kinReplyFooterButtons(message, words);
   const anchors = cardFooterAnchors(rows);
   const footers = new Map<number, ReplyFooterRow[]>();
   const out: KinFeedRow[] = [];
@@ -778,10 +778,10 @@ function placeReplyFooters(rows: ReadonlyArray<KinFeedRow>, buttonsInMenu: boole
       const anchor = anchors.get(index);
       if (group !== undefined) {
         for (const row of group) out.push(deferredFooter(row).body);
-        const buttons = replyButtons({
-          ...last.message,
-          links: group.flatMap((row) => row.message.links ?? []),
-        });
+        const buttons = replyButtons(
+          last.message,
+          group.map((row) => row.message),
+        );
         if (buttons.length > 0 || (last.message.turnChanges?.count ?? 0) > 0) {
           const footer: ReplyFooterRow = {
             ...deferredFooter(last).footer,

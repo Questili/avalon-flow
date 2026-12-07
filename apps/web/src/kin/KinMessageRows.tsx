@@ -15,7 +15,7 @@ import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
 import { kinTurnReceiptLine } from "@t3tools/client-runtime/kin/kinTurnReceipt";
 import {
   KIN_REPLY_BUTTONS,
-  kinReplyButtons,
+  kinReplyFooterButtons,
   type KinReplyButton,
 } from "@t3tools/client-runtime/kin/kinReplyButtons";
 import { kinCardDraws, KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
@@ -472,7 +472,7 @@ export function KinReplyFooter(props: {
 }) {
   const { message } = props;
   const receipt = message.status === "deleted" ? null : kinTurnReceiptLine(message.turnChanges);
-  const buttons = props.buttons ?? kinReplyButtons(message);
+  const buttons = props.buttons ?? kinReplyFooterButtons(message);
   if (buttons.length === 0 && receipt === null) return null;
   const content = (
     <>
