@@ -226,6 +226,7 @@ vi.mock("../../../state/use-composer-drafts", () => ({
   scheduleUnusedComposerAttachmentCleanup: () => {},
 }));
 vi.mock("../components/KinLoadFailed", () => ({ KinLoadFailed: () => null }));
+vi.mock("../components/KinAttachmentImage", () => ({ KinAttachmentImage: () => null }));
 vi.mock("../state/kinAttachmentFailure", () => ({ kinAttachmentFailure: () => ({ message: "" }) }));
 vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("@react-navigation/native", () => ({
