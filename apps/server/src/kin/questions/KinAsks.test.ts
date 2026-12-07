@@ -1373,66 +1373,60 @@ it.effect("a card with several fields settles as each field's label and value", 
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a field that names a secret is never on the settled card, nor in any chat", () =>
-  Effect.gen(function* () {
-    const { chat, open, asks, sql } = yield* seed();
-    const secret = "Invented-Pa55-7731";
-    const field = (id: string, label: string) =>
-      ({ type: "value", id, label, fallback: label }) as const;
-    const ask = (clientId: string, fields: ReadonlyArray<ReturnType<typeof field>>) =>
-      open({
-        clientId,
-        question: `Unlock the statement? (${clientId})`,
-        options: [{ label: "Send" }],
-        blocks: {
-          v: 1,
-          show: [],
-          ask: fields,
-          buttons: [{ id: "submit", label: "Send", does: "submit" }],
-        },
-      });
-    const answer = Effect.fn("test.answerSecret")(function* (
-      askId: KinAskId,
-      values: Record<string, string>,
-    ) {
-      const { widget, chatId } = yield* asks.read(askId, [zoya]);
-      // Asked from the group, the card is in Zoya's own chat: the group holds only a pointer.
-      assert.notStrictEqual(chatId, groupId);
-      yield* chat.act([zoya], {
-        ...tap(widget),
-        actionId: KIN_ASK_SUBMIT_ACTION,
-        value: { button: "submit", values },
-      });
-      return (yield* asks.read(askId, [zoya])).widget;
+const field = (id: string, label: string) =>
+  ({ type: "value", id, label, fallback: label }) as const;
+/** A card asked from the group to Zoya, answered by her on the card. */
+const fieldCards = Effect.fn("test.fieldCards")(function* () {
+  const { chat, open, asks, sql } = yield* seed();
+  const answer = Effect.fn("test.answerCard")(function* (
+    clientId: string,
+    fields: ReadonlyArray<ReturnType<typeof field>>,
+    values: Record<string, string>,
+  ) {
+    const opened = yield* open({
+      clientId,
+      question: `Confirm the details? (${clientId})`,
+      options: [{ label: "Send" }],
+      blocks: {
+        v: 1,
+        show: [],
+        ask: fields,
+        buttons: [{ id: "submit", label: "Send", does: "submit" }],
+      },
     });
+    const { widget, chatId } = yield* asks.read(opened.askId, [zoya]);
+    // Asked from the group, the card is in Zoya's own chat: the group holds only a pointer.
+    assert.notStrictEqual(chatId, groupId);
+    const tapped = yield* chat.act([zoya], {
+      ...tap(widget),
+      actionId: KIN_ASK_SUBMIT_ACTION,
+      value: { button: "submit", values },
+    });
+    const settled = (yield* asks.read(opened.askId, [zoya])).widget;
+    return { settled, line: decode(settled.state).answerWords, tap: JSON.parse(tapped.body) };
+  });
+  return { answer, sql };
+});
 
-    const both = yield* ask("request-1", [
-      field("value-1", "Account"),
-      field("value-2", "Statement password"),
-    ]);
-    const settled = yield* answer(both.askId, { "value-1": "NW-2231", "value-2": secret });
-    assert.strictEqual(decode(settled.state).answerWords, "Account: NW-2231");
-    assert.notInclude(cardText(settled).text, secret);
-
-    for (const [n, label] of ["PIN", "One-time code", "API key", "CVV", "Passcode"].entries()) {
-      const only = yield* ask(`request-${n + 2}`, [field("value-1", label)]);
-      const card = decode((yield* answer(only.askId, { "value-1": secret })).state);
-      // It says it was answered, not what.
-      assert.isUndefined(card.answerWords, label);
-      assert.strictEqual(card.decidedBy?.personId, zoya.personId);
+it.effect("an ordinary card shows every answer as typed, in its own chat, never the group's", () =>
+  Effect.gen(function* () {
+    const { answer, sql } = yield* fieldCards();
+    // No label is guessed at: a private value is the agent's to ask through request_secret.
+    for (const [n, label] of ["Statement password", "Bank login", "API_KEY", "Notes"].entries()) {
+      const typed = `Invented-${n}-7731`;
+      const { settled, line, tap } = yield* answer(`label-${n}`, [field("value-1", label)], {
+        "value-1": typed,
+      });
+      assert.strictEqual(line, typed, label);
+      // The tap's record, which the chat list previews, says what the card says.
+      assert.strictEqual(tap.answer, typed, label);
+      assert.include(cardText(settled).text, typed, label);
     }
-    // Web, phone, previews, search, push and key reads all draw from stored cards and messages.
-    const stored = yield* sql<{ text: string }>`SELECT state_json AS text FROM kin_widgets
-      WHERE org_id = ${orgId}
-      UNION ALL SELECT body AS text FROM kin_messages WHERE org_id = ${orgId}`;
-    assert.isAbove(stored.length, 0);
-    assert.isFalse(stored.some(({ text }) => text.includes(secret)));
-    // What the agent is told is unchanged: it asked, so its turn in her chat hears the answer;
-    // the group's turn hears only that the private ask was answered.
-    const told = (chatId: KinChatId) =>
-      askTurnText({ orgId, agentId, askId: both.askId, chatId, ending: "answered" });
-    assert.include((yield* told(settled.chatId)) ?? "", secret);
-    assert.notInclude((yield* told(groupId)) ?? "", secret);
+    // The group's messages hold none of it: only that the card was asked and ended.
+    const group = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+      WHERE org_id = ${orgId} AND chat_id = ${groupId}`;
+    assert.isAbove(group.length, 0);
+    assert.isFalse(group.some(({ body }) => body.includes("Invented-")));
   }).pipe(Effect.provide(layer)),
 );
 

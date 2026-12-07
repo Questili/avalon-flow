@@ -235,9 +235,6 @@ const answerTyped = (answer: {
   readonly words?: string | undefined;
   readonly values?: Readonly<Record<string, string>> | undefined;
 }) => answer.words?.trim() || Object.values(answer.values ?? {}).join(", ");
-/** A field asking for one of these is never on the settled card: it says it was answered, not what. */
-const SECRET_FIELD =
-  /\b(pass(word|code|phrase)?s?|pins?|otps?|one[- ]time|cvv|cvc|secrets?|tokens?|api[- ]?keys?)\b/i;
 /**
  * The settled card's answered line: the person's words, else the card's
  * fields in order, as "Label: value" when there are several (an amount's own commas stay clear).
@@ -256,10 +253,9 @@ const answerLine = (
     const value = answer.values?.[block.id]?.trim();
     return value ? [{ label: block.label, value }] : [];
   });
-  const shown = fields.filter(({ label }) => !SECRET_FIELD.test(label));
   return fields.length === 1
-    ? (shown[0]?.value ?? "")
-    : shown.map(({ label, value }) => `${label}: ${value}`).join(" · ");
+    ? (fields[0]?.value ?? "")
+    : fields.map(({ label, value }) => `${label}: ${value}`).join(" · ");
 };
 const encodePlan = Schema.encodeEffect(CardPlan);
 const AnswerJson = Schema.fromJsonString(StoredAnswer);
