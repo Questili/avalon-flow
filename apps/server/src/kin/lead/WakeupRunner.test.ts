@@ -16,6 +16,7 @@ import {
   EventId,
   MessageId,
   KinWakeupId,
+  KinWidgetId,
   KinEvent,
   KinAgentId,
   KinAskId,
@@ -112,6 +113,7 @@ import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
 import { BILLS_THREAD_PREFIX } from "./billsOnly.ts";
 import { REVIEW_THREAD_PREFIX } from "./outsideReview.ts";
 import * as DevClock from "../DevClock.ts";
+import * as LeadDelivery from "./LeadDelivery.ts";
 import * as WakeupRunner from "./WakeupRunner.ts";
 import { cappedOutput, KinGitHubLogin } from "../connections/GitHubLogin.ts";
 import { emptyWorld, FakeGitHub, runGh } from "../github/fakeGitHub.ts";
@@ -1558,7 +1560,8 @@ describe("WakeupRunner", () => {
     ["private reminder in a shared chat", "withheld-reminder", true],
     ["answered default", "question", true],
     ["default still to take", "question", false],
-    ["unreadable default", "unreadable", true],
+    ["default whose first read failed", "unreadable", false],
+    ["default whose read keeps failing", "unreadable-twice", true],
     ["dismissal that lost its question", "missing-dismissal", true],
     ["unavailable answer batched with work", "mixed", false],
     ["reopened question", "reopened", true],
@@ -1623,6 +1626,7 @@ describe("WakeupRunner", () => {
         });
       if (
         kind === "question" ||
+        kind === "unreadable-twice" ||
         kind === "dismissed" ||
         kind === "reopened" ||
         kind === "unreadable" ||
@@ -1738,7 +1742,9 @@ describe("WakeupRunner", () => {
                           : {
                               type: "question",
                               questionId: "question",
-                              ...(kind === "question" || kind === "unreadable"
+                              ...(kind === "question" ||
+                              kind === "unreadable" ||
+                              kind === "unreadable-twice"
                                 ? {}
                                 : kind === "reopened"
                                   ? { dismissed: true, reopened: true }
@@ -1787,16 +1793,36 @@ describe("WakeupRunner", () => {
             : statement,
         );
       yield* (
-        kind === "unreadable"
+        kind === "unreadable" || kind === "unreadable-twice"
           ? run().pipe(Effect.provideService(Statement.CurrentTransformer, failQuestion))
           : run()
       ).pipe(Effect.flatMap(Fiber.join));
+      if (kind === "unreadable" || kind === "unreadable-twice") {
+        const now = yield* Clock.currentTimeMillis;
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, attempts, not_before FROM kin_events WHERE event_id = 'due'`,
+          [{ state: "queued", attempts: 1, not_before: now + KinEventQueue.FIRST_RETRY_MS }],
+        );
+        assert.deepStrictEqual(yield* sql`SELECT run_id FROM orchestration_v2_projection_runs`, []);
+        if (kind === "unreadable-twice") {
+          yield* run().pipe(
+            Effect.provideService(Statement.CurrentTransformer, failQuestion),
+            Effect.flatMap(Fiber.join),
+          );
+          assert.deepStrictEqual(
+            yield* sql`SELECT state, attempts FROM kin_events WHERE event_id = 'due'`,
+            [{ state: "failed", attempts: 2 }],
+          );
+          return;
+        }
+        yield* Fiber.join(yield* run());
+      }
       assert.deepEqual(
         yield* sql`SELECT state, attempts, replied_at FROM kin_events
         WHERE org_id = ${orgId} ORDER BY event_id`,
         Array.from({ length: kind === "mixed" || guard === "brief" ? 2 : 1 }, () => ({
           state: "done",
-          attempts: 0,
+          attempts: kind === "unreadable" ? 1 : 0,
           replied_at: null,
         })),
       );
@@ -1886,6 +1912,78 @@ describe("WakeupRunner", () => {
       provideDeterministicTestRuntime,
     );
   });
+  it.effect(
+    "delivers an owner's private reminder in their direct chat when it queued into a group",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const chat = yield* ChatService.KinChatService;
+        const deliveries = yield* LeadDelivery.KinLeadDelivery;
+        const title = "Pick up the studio keys";
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', '2026-11-08T00:00:00.000Z', 'member')`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('teammate-in-group', ${orgId}, 'owner-chat', 'person', 'teammate', 'member', '2026-11-08T00:00:00.000Z')`;
+        const direct = yield* chat.createDirect(
+          { _tag: "person", orgId, personId: KinPersonId.make("owner") },
+          { orgId, agentId },
+        );
+        const due = decodeEvent({
+          ...event("private-reminder"),
+          _tag: "deferral.due",
+          receivedAt: "2026-11-08T00:00:00.000Z",
+          chatId: "owner-chat",
+          origin: { agentId, chatId: "owner-chat" },
+          subject: { type: "reminder", itemId: "reminder" },
+          lateByMs: 0,
+        });
+        const eventId = due.eventId;
+        const fallbackBody = `Reminder: ${title}.`;
+        yield* deliveries.handOff(due, {
+          orgId,
+          eventId,
+          kind: "reminder",
+          agentId,
+          chatId: KinChatId.make("owner-chat"),
+          widget: {
+            widgetId: KinWidgetId.make("private-reminder"),
+            type: "reminder",
+            state: { itemId: "reminder", title, dueAt: "2026-11-08T00:00:00.000Z", status: "due" },
+          },
+          fallbackBody,
+          deadlineAt: 10 * 60_000,
+        });
+        yield* Fiber.join(yield* run());
+        const delivered = yield* Effect.result(deliveries.settle(orgId));
+        assert.deepStrictEqual(
+          yield* sql`SELECT chat_id, body FROM kin_messages WHERE author_kind = 'system'`,
+          [{ chat_id: direct.chatId, body: fallbackBody }],
+        );
+        assert.strictEqual(delivered._tag, "Success");
+        assert.deepStrictEqual(
+          yield* sql`SELECT state FROM kin_events WHERE event_id = ${eventId}`,
+          [{ state: "done" }],
+        );
+      }).pipe(
+        Effect.provide(
+          harnessWith(
+            {
+              readItem: (orgId, id) =>
+                Effect.succeed({
+                  head: fixtureHead(orgId, id, "Pick up the studio keys"),
+                  body: "Fixture",
+                }),
+            },
+            Layer.mergeAll(KinLeadPrompt.layer, LeadDelivery.serviceLayer).pipe(
+              Layer.provideMerge(chatLayers),
+            ),
+          ),
+        ),
+        provideDeterministicTestRuntime,
+      ),
+  );
+
   it.effect("discards a failed commit session so the next wake-up can stage", () =>
     Effect.gen(function* () {
       let owner: string | undefined;
