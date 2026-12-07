@@ -122,7 +122,7 @@ export function KinTagFields(props: {
   return (
     <ListSection title={KIN_MARKETING.tags} footer={KIN_MARKETING.tagsHint}>
       {props.tags.length === 0 ? null : (
-        <View className="flex-row flex-wrap gap-2 px-4 pt-3">
+        <View className="flex-row flex-wrap gap-x-2 gap-y-5.5 px-4 pt-3">
           {props.tags.map((tag) => (
             <Chip
               key={tag}
@@ -153,7 +153,7 @@ export function KinTagFields(props: {
           {full}
         </Text>
       )}
-      <View className="flex-row flex-wrap items-center gap-2 px-4 pb-3">
+      <View className="flex-row flex-wrap items-center gap-x-2 gap-y-5.5 px-4 pb-3">
         <Button
           label={KIN_MARKETING.addTag}
           disabled={props.disabled || typed.trim() === ""}
@@ -212,7 +212,7 @@ export function KinCameFromFields(props: {
         onChangeText={props.onChange}
       />
       {campaigns.length === 0 ? null : (
-        <View className="flex-row flex-wrap items-center gap-2 px-4 pb-3">
+        <View className="flex-row flex-wrap items-center gap-x-2 gap-y-5.5 px-4 pb-3">
           <Text className="text-sm text-foreground-muted">{KIN_MARKETING.cameFromCampaigns}</Text>
           {campaigns.map((one) => (
             <Chip

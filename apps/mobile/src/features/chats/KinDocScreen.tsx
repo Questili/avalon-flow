@@ -75,7 +75,7 @@ import { Menu } from "../../components/ui/Menu";
 import { Chip } from "../../components/ui/Chip";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../lib/clock";
 import { uuidv4 } from "../../lib/uuid";
@@ -390,7 +390,7 @@ function KinDocBody(
   const canRender = useAtomValue(kinClient.docRender.permissionAtom(environmentId));
   const render = useAtomCommand(kinClient.docRender, { reportFailure: false });
   const [making, setMaking] = useState(false);
-  const scroll = useRef<ComponentRef<typeof ScreenScrollView>>(null);
+  const scroll = useRef<ComponentRef<typeof KinScrollView>>(null);
   // On iOS the page scrolls under the bar, so a section's top sits that far down the screen.
   const bar = useContentTopInset();
   const offsets = useRef(new Map<string, number>());
@@ -695,7 +695,7 @@ function KinDocBody(
         menus={menus}
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           ref={scroll}
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
@@ -729,7 +729,7 @@ function KinDocBody(
               }}
             />
             {
-              <View className="flex-row flex-wrap gap-2">
+              <View className="flex-row flex-wrap gap-x-2 gap-y-5.5">
                 <Chip
                   size="small"
                   icon="doc.text"
@@ -992,7 +992,7 @@ function KinDocBody(
             {/* The chips above name the doc's client and project already. */}
             <KinLinkedSection item={doc} parentsShown onOpen={openLinked} />
           </View>
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
     </View>

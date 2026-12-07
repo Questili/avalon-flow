@@ -34,6 +34,7 @@ import {
   useKinPins,
   useKinPinZones,
 } from "../state/useKinPins";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 const LARGE_TEXT_SCALE = 1.5;
 const noPlacesAtom = Atom.make<KinPlaces>({ destinations: [], answered: false });
@@ -223,6 +224,7 @@ export function KinChatPinsStrip(props: { readonly pins: KinChatPinsController }
 }
 
 function KinChatPinsSheet(props: { readonly pins: KinChatPinsController }) {
+  const bottomInset = useUnadjustedBottomInset();
   const { pins } = props;
   return (
     <Sheet
@@ -230,7 +232,11 @@ function KinChatPinsSheet(props: { readonly pins: KinChatPinsController }) {
       dismissDisabled={pins.unpinning !== null}
       onClose={() => pins.setOpen(false)}
     >
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerClassName="px-5 pb-10">
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="px-5"
+        contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
+      >
         {pins.strip.items.map((item) => (
           <KinPinSheetRow
             key={item.pin.pinId}

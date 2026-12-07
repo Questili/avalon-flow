@@ -418,7 +418,7 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
           <ListSection title={gt`API key`} footer={keyFooter}>
             <View className="gap-3 px-4 py-3">
               {sources.length > 0 && (
-                <View className="flex-row flex-wrap gap-2">
+                <View className="flex-row flex-wrap gap-x-2 gap-y-5.5">
                   <Chip
                     label={gt({ context: "enter the secret value directly" })`Value`}
                     size="small"

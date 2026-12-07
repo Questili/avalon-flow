@@ -210,22 +210,16 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
       }
       embedded={props.sheet}
       hideBottomBorder={props.hideBottomBorder}
-      actions={
+      search={
         search && !inline
-          ? [
-              {
-                accessibilityLabel: searchLabel,
-                icon: "magnifyingglass",
-                onPress: openSearch,
-              },
-              ...(actions ?? []),
-            ]
-          : actions
+          ? { accessibilityLabel: searchLabel, icon: "magnifyingglass", onPress: openSearch }
+          : undefined
       }
+      actions={actions}
+      menus={props.menus}
       trailing={
-        menuView?.length || props.trailing || props.confirm || closeInspector ? (
+        props.trailing || props.confirm || closeInspector ? (
           <>
-            {menuView}
             {props.trailing}
             {confirmButton}
             {closeInspector ? (

@@ -32,7 +32,7 @@ import { AppBar } from "../../components/ui/AppBar";
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinDocsList } from "./KinDocsList";
 import { KinFilesEntry } from "./KinFilesScreen";
@@ -43,7 +43,7 @@ import { KinListBanner } from "./components/KinListBanner";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinLoading } from "./components/KinScreenState";
 import { KinMissingLink } from "./components/KinWorkPieces";
-import { useKinTab, kinTabFoot } from "./components/KinTab";
+import { kinTabActions, useKinTab, kinTabFoot } from "./components/KinTab";
 import { useKinIsOwnerLevel, useKinViewerScope } from "./state/kinChatOnly";
 import { retryKinAccess } from "./state/kinClient";
 import { useKinOpenPlace } from "./state/kinHomeTab";
@@ -258,9 +258,12 @@ function KinWorkMessage(props: { readonly title: string; readonly children: Reac
   const tab = useKinTab();
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar title={props.title} {...(tab ? {} : { onBack: () => navigation.goBack() })} />
+      <AppBar
+        title={props.title}
+        {...(tab ? { actions: kinTabActions(tab, []) } : { onBack: () => navigation.goBack() })}
+      />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{
@@ -270,7 +273,7 @@ function KinWorkMessage(props: { readonly title: string; readonly children: Reac
           }}
         >
           {props.children}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

@@ -61,7 +61,8 @@ import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
+import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
+import { useKinBottomInset } from "./components/KinScrollView";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import {
   KinFoldSection,
@@ -241,6 +242,7 @@ export function KinDealsView(
   const clientsTitle = named(KIN_CLIENTS.title);
   const navigation = useNavigation();
   const tab = useKinTab();
+  const bottomInset = useKinBottomInset();
   const { environmentId, orgId } = props;
   const { names } = props.directory;
   const ownerLevel = useKinIsOwnerLevel(environmentId);
@@ -354,12 +356,19 @@ export function KinDealsView(
         // The place's own name, as on its Clients and Projects tabs.
         title={clientsTitle}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
-        actions={[
+        actions={kinTabActions(tab, [
           ...(props.ask === null ? [] : [props.ask]),
           ...(add === null
             ? []
-            : [{ accessibilityLabel: KIN_DEALS.newDeal, icon: "plus" as const, onPress: add }]),
-        ]}
+            : [
+                {
+                  accessibilityLabel: KIN_DEALS.newDeal,
+                  icon: "plus" as const,
+                  primary: true,
+                  onPress: add,
+                },
+              ]),
+        ])}
         menus={[dealsMenu(filter, setFilter)]}
         {...kinTabBar(tab, {
           onBack: () => navigation.goBack(),
@@ -399,7 +408,7 @@ export function KinDealsView(
           keyboardShouldPersistTaps="handled"
           // The search field, or the dock, floats over the foot of the list.
           contentContainerStyle={{
-            paddingBottom: tab === null ? 96 : kinTabFoot(tab.bottomClearance),
+            paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}
           data={items}
           keyExtractor={(item) => item.id}

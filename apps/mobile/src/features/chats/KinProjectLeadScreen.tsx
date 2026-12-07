@@ -19,7 +19,7 @@ import { KinLoadFailed } from "./components/KinLoadFailed";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinMissingLink, KinWorkProblemNotice } from "./components/KinWorkPieces";
@@ -49,7 +49,7 @@ export function KinProjectLeadScreen({ route }: StaticScreenProps<KinProjectLead
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={KIN_PROJECT_LEAD.title} onClose={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -64,7 +64,7 @@ export function KinProjectLeadScreen({ route }: StaticScreenProps<KinProjectLead
           ) : (
             <KinProjectLeadChoices environmentId={environmentId} orgId={orgId} projectKey={key} />
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

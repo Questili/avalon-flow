@@ -175,7 +175,7 @@ function PendingSecretRequestForm(props: {
         </View>
       ) : null}
       {sources.length > 0 ? (
-        <View className="flex-row flex-wrap gap-2">
+        <View className="flex-row flex-wrap gap-x-2 gap-y-5.5">
           <Chip
             label={gt({ context: "noun, enter the secret value directly" })`Value`}
             size="small"

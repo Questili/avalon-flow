@@ -7,6 +7,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { kinMigrations } from "../persistence/KinMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as KinWhy from "./KinWhy.ts";
 import { whyHealthState } from "./healthState.ts";
 
@@ -79,5 +80,14 @@ it.effect(
       );
       assert.notInclude(JSON.stringify(entries), "Private invented trouble details");
       assert.isFalse(entries.some((one) => one.id === "elsewhere"));
-    }).pipe(Effect.provide(database)),
+      // While the host switches limits off, each allowance shows its count and no limit.
+      const off = yield* diagnostics.health({ orgId }).pipe(withWorkLimitsForTest(false));
+      for (const kind of ["shared_memory_writes", "shared_memory_bytes", "scheduled_runs"])
+        for (const one of off.entries.filter((entry) => entry.kind === kind))
+          assert.include(one, { code: "allowance", limit: null });
+      assert.include(
+        off.entries.find((one) => one.kind === "scheduled_runs" && one.id === "pat"),
+        { used: 1 },
+      );
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(database)),
 );
