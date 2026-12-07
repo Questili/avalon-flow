@@ -49,7 +49,7 @@ import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import * as Operations from "./Operations.ts";
 import { RUNNER_HELD_RPCS } from "./registry.ts";
-import K270Operations from "../persistence/migrations/K270_Operations.ts";
+import K268Operations from "../persistence/migrations/K268_Operations.ts";
 
 const at = "2026-11-15T09:00:00.000Z";
 const KEY = "phx_INVENTED_backbone_key_9f2a";
@@ -538,7 +538,7 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
-    "P3: a tool the owner turned off before K270 stays off after the vendor changes it",
+    "P3: a tool the owner turned off before K268 stays off after the vendor changes it",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -557,7 +557,7 @@ describe("Review probes: spaces backbone step 1", () => {
             key: Redacted.make(KEY),
           });
           const id = added.connection.connectionId;
-          // A row as it stands on the live host after K270: the owner's Off, no owner_marks_json.
+          // A row as it stands on the live host after K268: the owner's Off, no owner_marks_json.
           yield* sql`UPDATE kin_connection_tools SET mode = 'off', owner_marks_json = NULL
           WHERE org_id = ${orgId} AND connection_id = ${id} AND tool_name = 'list_orders'`;
           yield* fakeMcp.setTools([
@@ -579,7 +579,7 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
-    "P3b: K270 backfills pre-existing off and ask choices into owner_marks_json so vendor edits cannot loosen them",
+    "P3b: K268 backfills pre-existing off and ask choices into owner_marks_json so vendor edits cannot loosen them",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -610,12 +610,12 @@ describe("Review probes: spaces backbone step 1", () => {
             key: Redacted.make(KEY),
           });
           const id = added.connection.connectionId;
-          // Simulate pre-K270 rows: owner chose off and ask before owner_marks_json existed.
+          // Simulate pre-K268 rows: owner chose off and ask before owner_marks_json existed.
           yield* sql`UPDATE kin_connection_tools SET mode = 'off', owner_marks_json = NULL, marks_json = NULL
             WHERE org_id = ${orgId} AND connection_id = ${id} AND tool_name = 'list_orders'`;
           yield* sql`UPDATE kin_connection_tools SET mode = 'ask', owner_marks_json = NULL, marks_json = NULL
             WHERE org_id = ${orgId} AND connection_id = ${id} AND tool_name = 'manual_export'`;
-          yield* K270Operations;
+          yield* K268Operations;
           const rows = yield* sql<{ toolName: string; ownerMarksJson: string | null }>`
             SELECT tool_name AS "toolName", owner_marks_json AS "ownerMarksJson"
             FROM kin_connection_tools
@@ -1158,13 +1158,13 @@ describe("Review probes: spaces backbone step 1", () => {
           });
           const id = added.connection.connectionId;
 
-          // Simulate a pre-K270 database row: owner had enabled `read`, no marks_json or owner_marks_json.
+          // Simulate a pre-K268 database row: owner had enabled `read`, no marks_json or owner_marks_json.
           yield* sql`UPDATE kin_connection_tools
             SET marks_json = NULL, owner_marks_json = NULL, mode = 'read'
             WHERE org_id = ${orgId} AND connection_id = ${id} AND tool_name = 'list_orders'`;
 
           // Run migration backfill.
-          yield* K270Operations.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          yield* K268Operations.pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
           // Start-up relist with model down must keep it open.
           yield* connections.refreshTools(owner, { orgId, connectionId: id });
@@ -1572,7 +1572,7 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
-    "R8: a tool frozen before the upgrade (changed since its Allowed) is not opened by the K270 carry; it waits and says it changed",
+    "R8: a tool frozen before the upgrade (changed since its Allowed) is not opened by the K268 carry; it waits and says it changed",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -1596,7 +1596,7 @@ describe("Review probes: spaces backbone step 1", () => {
             SET marks_json = NULL, owner_marks_json = NULL, mode = 'read',
               accepted_digest = CASE WHEN tool_name = 'export_csv' THEN 'sha256:before' ELSE pin_digest END
             WHERE org_id = ${orgId} AND connection_id = ${id}`;
-          yield* K270Operations.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          yield* K268Operations.pipe(Effect.provideService(SqlClient.SqlClient, sql));
           const detail = yield* connections.get(owner, { orgId, connectionId: id });
           const byName = new Map(detail.tools.map((t) => [t.name, t]));
           yield* connections.call(leadScope, {

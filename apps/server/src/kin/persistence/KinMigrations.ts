@@ -228,7 +228,7 @@ import WorkerEnvironment from "./migrations/K032_WorkerEnvironment.ts";
 import ApproverKeyConfirmations from "./migrations/K033_ApproverKeyConfirmations.ts";
 import PerLeadWakeups from "./migrations/K034_PerLeadWakeups.ts";
 import RetireLevelCards from "./migrations/K035_RetireLevelCards.ts";
-import Operations from "./migrations/K270_Operations.ts";
+import Operations from "./migrations/K268_Operations.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -458,7 +458,7 @@ const migrations = {
   "265_ReactionSource": ReactionSource,
   "266_ChatOpensIn": ChatOpensIn,
   "267_GroupDefaultAnswerer": GroupDefaultAnswerer,
-  "270_Operations": Operations,
+  "268_Operations": Operations,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

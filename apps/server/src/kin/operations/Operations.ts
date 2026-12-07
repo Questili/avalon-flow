@@ -619,7 +619,7 @@ export const syncAskOperations = Effect.fnUntraced(function* (
 /**
  * Copies a held `kin_operations` row onto a derived ask (edited send or retry card) inside the
  * same SQLite transaction as `INSERT INTO kin_connection_asks`, falling back to the ask row itself
- * for pre-K270 asks.
+ * for pre-K268 asks.
  */
 export const copyAskOperation = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
@@ -710,7 +710,7 @@ export const pruneOldOperations = Effect.fn("Operations.pruneOldOperations")(fun
 
 /**
  * Atomically settles an ask's `kin_operations` row when sending finishes; inserts the settled row
- * from `kin_connection_asks` if the ask predated K270 so no send ever completes unrecorded.
+ * from `kin_connection_asks` if the ask predated K268 so no send ever completes unrecorded.
  */
 export const settleOrInsertAskOperation = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
