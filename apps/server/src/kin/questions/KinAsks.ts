@@ -210,6 +210,14 @@ const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const day = (ms: number) => iso(ms).slice(0, 10);
 const decodeCard = Schema.decodeUnknownEffect(KinChoiceCardState);
 const decodeBlocks = Schema.decodeUnknownEffect(KinAskBlocks);
+const wordsOnly = (blocks: KinAskBlocks) =>
+  blocks.wordsOnly === true &&
+  blocks.ask.length === 1 &&
+  blocks.ask[0]?.type === "words" &&
+  blocks.buttons.length === 1 &&
+  blocks.buttons[0]?.does === "submit";
+const buttonsShown = (state: KinChoiceCardState, blocks: KinAskBlocks) =>
+  (wordsOnly(blocks) ? blocks.buttons : state.options).map((one) => one.label);
 const StringList = Schema.fromJsonString(Schema.Array(Schema.String));
 const decodeButtons = Schema.decodeUnknownEffect(StringList);
 const encodeStrings = Schema.encodeEffect(StringList);
@@ -617,6 +625,7 @@ const make = Effect.gen(function* () {
     });
     const blocks = yield* decodeBlocks({
       v: KIN_ASK_BLOCKS_VERSION,
+      ...(card.blocks?.wordsOnly === true ? { wordsOnly: true as const } : {}),
       show: card.blocks?.show ?? [],
       ask: card.blocks?.ask ?? [],
       // Default and explicit buttons alike state the sealed action a tap runs, before the tap.
@@ -913,7 +922,7 @@ const make = Effect.gen(function* () {
         ...(kin ? { silent: true as const } : {}),
       },
     );
-    const buttons = state.options.map((one) => one.label);
+    const buttons = buttonsShown(state, blocks);
     const [row] = yield* sql<AskRow>`INSERT INTO kin_asks (org_id, ask_id, serial, agent_id,
       asker_chat_id, person_id, recipient, chat_id, widget_id, request_key, about_json, question,
       due_at, expires_at, asked_at, agent_name, person_name, chat_name, buttons_json, protected)
@@ -1029,7 +1038,7 @@ const make = Effect.gen(function* () {
       ),
     });
     yield* sql`UPDATE kin_asks SET question = ${state.question},
-      buttons_json = ${yield* encodeStrings(state.options.map((one) => one.label))}
+      buttons_json = ${yield* encodeStrings(buttonsShown(state, blocks))}
       WHERE org_id = ${row.orgId} AND ask_id = ${row.askId}`;
     yield* sql.afterCommit(
       hub.publish({ type: "widget.updated", orgId: row.orgId, widget: updated }),
@@ -1213,6 +1222,13 @@ const make = Effect.gen(function* () {
       return yield* notAllowed;
     if (input.via === "tap" && input.checkedSent !== undefined && sealed === undefined)
       return yield* invalid("Those answers aren't on this card.");
+    if (
+      input.via === "tap" &&
+      !dismissed &&
+      wordsOnly(blocks) &&
+      (index !== 0 || !input.words?.trim())
+    )
+      return yield* invalid("Write a reply first.");
     let values = input.values;
     if (input.via === "tap" && index >= 0 && blocks.buttons[index]?.does === "submit") {
       const fields = blocks.ask.flatMap((block) =>
@@ -1280,12 +1296,12 @@ const make = Effect.gen(function* () {
       ...(input.attachmentId === undefined ? {} : { attachmentId: input.attachmentId }),
       ...(ran === undefined ? {} : { outcome: ran.text }),
     };
-    yield* finishEnding(row, "answered", now, ran ?? { title: "Answered", text: option.label }, {
-      ...(plan?.kind === "mail_send" &&
+    const awaitEditedSend =
+      plan?.kind === "mail_send" &&
       card.send?.edited !== undefined &&
-      (yield* editedMailOutcome(row.orgId, row.widgetId))?.state === "sending"
-        ? { awaitEditedSend: true as const }
-        : {}),
+      (yield* editedMailOutcome(row.orgId, row.widgetId))?.state === "sending";
+    yield* finishEnding(row, "answered", now, ran ?? { title: "Answered", text: option.label }, {
+      ...(awaitEditedSend ? { awaitEditedSend: true as const } : {}),
       answer: {
         saved,
         button: option.optionId,

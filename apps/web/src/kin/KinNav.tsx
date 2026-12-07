@@ -105,7 +105,7 @@ function KinNavList(props: KinWorkTarget) {
                   aria-current={active ? "page" : undefined}
                   data-kin-destination={destination}
                   onClick={close}
-                  render={<Link {...kinDestinationLink(destination, props, isMobile)} />}
+                  render={<Link {...kinDestinationLink(destination, props, isMobile, pathname)} />}
                 >
                   <Icon />
                   <span className="min-w-0 flex-1 truncate">
