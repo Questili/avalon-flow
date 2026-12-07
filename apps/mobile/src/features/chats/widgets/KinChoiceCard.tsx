@@ -16,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Alert, AppState, Pressable, TextInput, View } from "react-native";
 
@@ -363,6 +364,7 @@ function SendEditor(props: {
   readonly onSend: () => void;
   readonly onDiscard: () => void;
 }) {
+  const gt = useGT();
   const { send, draft, busy, controls } = props;
   const line = (name: "to" | "cc" | "subject", label: string, address: boolean) => (
     <View className="gap-1 rounded-xl bg-subtle px-3 py-2">
@@ -443,8 +445,10 @@ function SendEditor(props: {
         <SendLines
           lines={[
             ...send.from,
-            { label: "To", value: draft.to.trim() },
-            ...(draft.subject.trim() === "" ? [] : [{ label: "Subject", value: draft.subject }]),
+            { label: gt({ context: "email recipient field" })`To`, value: draft.to.trim() },
+            ...(draft.subject.trim() === ""
+              ? []
+              : [{ label: gt({ context: "email subject field" })`Subject`, value: draft.subject }]),
           ]}
         />
       </View>
