@@ -19,10 +19,11 @@ import {
   KinWidgetId,
   ThreadId,
   type KinChatHistoryInput,
-  type KinChatId,
+  KinChatId,
   type KinChatListEvent,
   type KinChatStreamEvent,
   type KinChatSubscribeInput,
+  type KinChatsSubscribeInput,
   type KinChatSummary,
   type KinMessage,
   type KinPulseEvent,
@@ -31,6 +32,7 @@ import {
   type KinWaitingItem,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -138,13 +140,16 @@ function fakeCache(rows: Map<string, string>) {
 
 function fakeSession(streams: {
   readonly chat: (input: KinChatSubscribeInput) => Stream.Stream<KinChatStreamEvent, KinChatError>;
-  readonly inbox: Stream.Stream<KinChatListEvent, KinChatError>;
+  readonly inbox:
+    | Stream.Stream<KinChatListEvent, KinChatError>
+    | ((input: KinChatsSubscribeInput) => Stream.Stream<KinChatListEvent, KinChatError>);
   readonly pulse?: (input: KinPulseSubscribeInput) => Stream.Stream<KinPulseEvent, KinChatError>;
 }): RpcSession {
   return {
     client: {
       [KIN_CHAT_WS_METHODS.chatSubscribe]: streams.chat,
-      [KIN_CHAT_WS_METHODS.chatsSubscribe]: () => streams.inbox,
+      [KIN_CHAT_WS_METHODS.chatsSubscribe]:
+        typeof streams.inbox === "function" ? streams.inbox : () => streams.inbox,
       "kin.pulse.subscribe": streams.pulse ?? (() => Stream.never),
     },
     initialConfig: Effect.never,
@@ -436,6 +441,97 @@ describe("Kin streams", () => {
       );
       expect(views.at(-1)?.value.closed).toBe(reason);
       expect(rows.has(chatRowKey)).toBe(kept);
+    }),
+  );
+
+  it.effect("drops buffered inbox events from before the cursor was requested", () =>
+    Effect.gen(function* () {
+      const output = yield* Queue.unbounded<KinSynced<KinInboxState>>();
+      const release = yield* Deferred.make<void>();
+      const buffer = yield* Deferred.make<void>();
+      const subscribed = yield* Deferred.make<KinChatsSubscribeInput>();
+      const oldInbox = Stream.succeed<KinChatListEvent>({
+        _tag: "snapshot",
+        chats: [summary("held")],
+        waiting: [],
+        cursor: "held",
+      }).pipe(
+        Stream.concat(
+          Stream.succeed<KinChatListEvent>({
+            _tag: "chat",
+            chat: summary("old-socket"),
+            cursor: "old",
+          }),
+        ),
+        Stream.onEnd(Deferred.succeed(buffer, undefined)),
+      );
+      const activeSession = yield* SubscriptionRef.make<Option.Option<RpcSession>>(
+        Option.some(fakeSession({ chat: () => Stream.never, inbox: oldInbox })),
+      );
+      const provide = yield* provider(activeSession, new Map());
+      const fiber = yield* kinInboxStream({}).pipe(
+        Stream.runForEach((view) =>
+          Queue.offer(output, view).pipe(
+            Effect.andThen(view.value.chats.length === 1 ? Deferred.await(release) : Effect.void),
+          ),
+        ),
+        provide,
+        Effect.forkChild,
+      );
+      expect((yield* Queue.take(output)).value.chats.map((chat) => chat.chatId)).toEqual(["held"]);
+      yield* Deferred.await(buffer);
+      yield* SubscriptionRef.set(
+        activeSession,
+        Option.some(
+          fakeSession({
+            chat: () => Stream.never,
+            inbox: (input) =>
+              Stream.fromEffect(Deferred.succeed(subscribed, input)).pipe(
+                Stream.drain,
+                Stream.concat(
+                  Stream.succeed<KinChatListEvent>({
+                    _tag: "resumed",
+                    chats: [],
+                    groups: [
+                      {
+                        orgId: summary("held").orgId,
+                        personId: KinPersonId.make("reader"),
+                        role: "member",
+                        kind: "team_group",
+                        since: 0,
+                        rows: [
+                          [
+                            KinChatId.make("new-socket"),
+                            KinMemberId.make("reader"),
+                            "An updated group",
+                            0,
+                            1,
+                            2,
+                            1,
+                            "The rendered preview",
+                          ],
+                        ],
+                      },
+                    ],
+                    waiting: [],
+                    removedWaiting: [],
+                    cursor: "fresh",
+                  }),
+                ),
+                Stream.concat(Stream.never),
+              ),
+          }),
+        ),
+      );
+      expect(yield* Deferred.await(subscribed)).toMatchObject({
+        resumeFrom: "held",
+        acceptGroupRows: true,
+      });
+      yield* Deferred.succeed(release, undefined);
+      const chats = (yield* Queue.take(output)).value.chats;
+      expect(chats.map((chat) => chat.chatId)).toEqual(["held", "new-socket"]);
+      expect(chats[1]?.lastLine?.text).toBe("The rendered preview");
+      yield* Fiber.interrupt(fiber);
     }),
   );
 

@@ -16,6 +16,7 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
   KinChatError,
+  type KinChatsSubscribeInput,
   kinAccessAllows,
   kinRpcAccess,
   KinMemberId,
@@ -1073,6 +1074,332 @@ it.effect("resets large backlogs and bounds a resume to the current snapshot", (
       ),
     );
     assert.strictEqual(widgetReconnect._tag, "backlog");
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+);
+
+it.effect("resumes the inbox over a new socket and resets it after a membership loss", () =>
+  Effect.gen(function* () {
+    const { direct, person, chat, repo } = yield* seed;
+    const member = Option.getOrThrow(yield* repo.activeMember({ ...direct, principal: person }));
+    yield* chat.send(person, {
+      chatId: direct.chatId,
+      body: "Private rehearsal notes",
+      clientMessageId: "inbox-initial",
+    });
+    const handlers = yield* makeKinHandlers(session);
+    const firstEvent = (input: KinChatsSubscribeInput) =>
+      Effect.gen(function* () {
+        const client = yield* serveRaw(handlers);
+        return Option.getOrThrow(yield* Stream.runHead(client["kin.chats.subscribe"](input)));
+      }).pipe(Effect.scoped);
+
+    const first = yield* firstEvent({ resumeFrom: null });
+    if (first._tag !== "snapshot" || typeof first.cursor !== "string")
+      return assert.fail("Expected a full inbox with a checkpoint");
+    const same = yield* firstEvent({ resumeFrom: first.cursor });
+    if (same._tag !== "resumed") return assert.fail("Expected an inbox delta");
+    assert.deepStrictEqual(same.chats, []);
+    assert.deepStrictEqual(same.waiting, []);
+    assert.isBelow(Buffer.byteLength(JSON.stringify(same)), 200);
+
+    yield* chat.send(person, {
+      chatId: direct.chatId,
+      body: "One newer line",
+      clientMessageId: "inbox-offline",
+    });
+    const changed = yield* firstEvent({ resumeFrom: same.cursor });
+    if (changed._tag !== "resumed") return assert.fail("Expected an inbox delta");
+    assert.deepStrictEqual(
+      changed.chats.map((row) => row.lastMessage?.body),
+      ["One newer line"],
+    );
+    assert.deepStrictEqual(changed.waiting, []);
+    const legacy = yield* firstEvent({});
+    assert.strictEqual(legacy._tag, "snapshot");
+    assert.notProperty(legacy, "cursor");
+    if (legacy._tag === "snapshot") assert.lengthOf(legacy.chats, 1);
+
+    yield* repo.leaveChat({ ...member, leftAt: direct.createdAt });
+    const lost = yield* firstEvent({ resumeFrom: changed.cursor });
+    if (lost._tag !== "snapshot") return assert.fail("Expected a full inbox after revocation");
+    assert.deepStrictEqual(lost.chats, []);
+    assert.deepStrictEqual(lost.waiting, []);
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+);
+
+it.effect("sends a group preview at inbox open and reads the original when the chat opens", () =>
+  Effect.gen(function* () {
+    const { person } = yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('preview-member', ${person.orgId}, 'reader', 'Reader', '1970-01-01T00:00:00.000Z', 'member')`;
+    const client = yield* serveRaw(yield* makeKinHandlers(session));
+    const chat = yield* client["kin.groups.create"]({
+      orgId: person.orgId,
+      title: "Rehearsal group",
+      agentIds: [],
+      personIds: [KinPersonId.make("preview-member")],
+    });
+    const body = "**Rehearsal**  \n\nStarts at noon.";
+    yield* client["kin.messages.send"]({ chatId: chat.chatId, body, clientMessageId: "test-line" });
+
+    const open = Option.getOrThrow(
+      yield* Stream.runHead(client["kin.chats.subscribe"]({ acceptGroupRows: true })),
+    );
+    if (open._tag !== "snapshot") return assert.fail("Expected the first inbox view");
+    assert.notInclude(
+      open.chats.map((row) => row.chatId),
+      chat.chatId,
+    );
+    assert.deepStrictEqual(
+      open.groups?.flatMap((group) =>
+        group.rows
+          .filter(([chatId]) => chatId === chat.chatId)
+          .map(([, , title, , , , , line]) => ({ title, line })),
+      ),
+      [{ title: "Rehearsal group", line: "Rehearsal Starts at noon." }],
+    );
+    assert.notInclude(JSON.stringify(open), "test-line");
+    const history = yield* client["kin.chat.history"]({
+      chatId: chat.chatId,
+      beforeSeq: 2,
+      limit: 5,
+    });
+    assert.include(history.messages[0], { body, clientMessageId: "test-line" });
+
+    const legacy = Option.getOrThrow(yield* Stream.runHead(client["kin.chats.subscribe"]({})));
+    if (legacy._tag !== "snapshot") return assert.fail("Expected the legacy inbox snapshot");
+    assert.isUndefined(legacy.groups);
+    assert.isUndefined(legacy.cursor);
+    assert.equal(legacy.chats.find((row) => row.chatId === chat.chatId)?.lastMessage?.body, body);
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+);
+
+const compactInboxRequest = { acceptGroupRows: true, acceptPreview: true } as const;
+
+it.effect(
+  "resumes compact inbox rows when what they show changes, not when only markdown changes",
+  () =>
+    Effect.gen(function* () {
+      const { person, chat, repo } = yield* seed;
+      const reader = { ...person, personId: KinPersonId.make("compact-reader") };
+      const sql = yield* SqlClient.SqlClient;
+      yield* repo.insertPerson({
+        ...reader,
+        handle: "reader",
+        displayName: "Reader",
+        githubLogin: null,
+        createdAt: "1970-01-01T00:00:00.000Z",
+      });
+      const client = yield* serveRaw(yield* makeKinHandlers(session));
+      const group = yield* client["kin.groups.create"]({
+        orgId: person.orgId,
+        title: "Rehearsal group",
+        agentIds: [],
+        personIds: [reader.personId],
+      });
+      const member = Option.getOrThrow(yield* repo.activeMember({ ...group, principal: person }));
+      const send = (body: string, id: string) =>
+        chat.send(reader, { chatId: group.chatId, body, clientMessageId: id });
+      const initial = yield* send("Initial line", "compact-1");
+      const handlers = yield* makeKinHandlers(session);
+      const firstEvent = (resumeFrom: string | null) =>
+        Effect.gen(function* () {
+          const socket = yield* serveRaw(handlers);
+          return Option.getOrThrow(
+            yield* Stream.runHead(
+              socket["kin.chats.subscribe"]({ ...compactInboxRequest, resumeFrom }),
+            ),
+          );
+        }).pipe(Effect.scoped);
+      let cursor: string | null = null;
+      const connect = () =>
+        Effect.gen(function* () {
+          const event = yield* firstEvent(cursor);
+          if (event._tag !== "snapshot" && event._tag !== "resumed")
+            return assert.fail("Expected initial inbox event");
+          assert.isString(event.cursor);
+          cursor = event.cursor ?? null;
+          return {
+            event,
+            compact: event.groups
+              ?.flatMap((value) => value.rows)
+              .find(([id]) => id === group.chatId),
+            full: event.chats.find((row) => row.chatId === group.chatId),
+          };
+        });
+      assert.strictEqual((yield* connect()).compact?.[7], "Initial line");
+      const unchanged = yield* connect();
+      assert.strictEqual(unchanged.event._tag, "resumed");
+      assert.isUndefined(unchanged.compact);
+      assert.isUndefined(unchanged.full);
+      assert.isBelow(Buffer.byteLength(JSON.stringify(unchanged.event)), 200);
+
+      yield* sql`UPDATE kin_messages SET body = '**Initial** line' WHERE message_id = ${initial.messageId}`;
+      assert.isUndefined((yield* connect()).compact, "Same rendered line needs no delta");
+
+      yield* sql`UPDATE kin_messages SET body = 'Edited line' WHERE message_id = ${initial.messageId}`;
+      assert.strictEqual((yield* connect()).compact?.[7], "Edited line");
+
+      const posted = yield* send("New message", "compact-2");
+      const newRow = (yield* connect()).compact;
+      assert.strictEqual(newRow?.[7], "New message");
+      assert.strictEqual(newRow?.[6], 2);
+      yield* chat.markRead(person, { chatId: group.chatId, seq: posted.seq });
+      assert.strictEqual((yield* connect()).compact?.[6], 0);
+
+      const scope = { orgId: group.orgId, chatId: group.chatId };
+      yield* repo.updateChat({ ...scope, title: "Renamed group" });
+      assert.strictEqual((yield* connect()).compact?.[2], "Renamed group");
+      yield* chat.mute(person, { chatId: group.chatId, muted: true });
+      assert.isString((yield* connect()).full?.members[0]?.mutedUntil);
+      yield* chat.mute(person, { chatId: group.chatId, muted: false });
+      assert.strictEqual((yield* connect()).compact?.[7], "New message");
+
+      yield* sql`UPDATE kin_chat_members SET role = 'member' WHERE member_id = ${member.memberId}`;
+      const memberChange = yield* connect();
+      assert.strictEqual(memberChange.event._tag, "snapshot");
+      assert.strictEqual(
+        memberChange.event.groups?.find((value) => value.rows.some(([id]) => id === group.chatId))
+          ?.role,
+        "member",
+      );
+      yield* repo.updateChat({ ...scope, archivedAt: group.createdAt });
+      const archived = yield* connect();
+      assert.strictEqual(archived.event._tag, "snapshot");
+      assert.isUndefined(archived.compact);
+      assert.strictEqual(archived.full?.archivedAt, group.createdAt);
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+);
+
+it.effect(
+  "a compact inbox checkpoint never resumes under a fresh server, another company or another person",
+  () =>
+    Effect.gen(function* () {
+      const { chat, context, person, repo, direct } = yield* seed;
+      const fresh = yield* KinChatService.pipe(
+        Effect.provide(
+          Layer.fresh(Service.layer).pipe(
+            Layer.provide(Layer.succeed(Repository.KinChatRepository, repo)),
+            Layer.provide(Layer.succeed(Hub.KinChatHub, Context.get(context, Hub.KinChatHub))),
+          ),
+        ),
+      );
+      const otherCompany = {
+        ...person,
+        orgId: KinOrgId.make("other-company"),
+        personId: KinPersonId.make("other-company-reader"),
+      };
+      const otherReader = { ...person, personId: KinPersonId.make("other-reader") };
+      yield* repo.insertOrg({ ...otherCompany, name: "Other", createdAt: direct.createdAt });
+      yield* repo.insertPerson({
+        ...otherCompany,
+        handle: "other-company",
+        displayName: "Other",
+        githubLogin: null,
+        createdAt: direct.createdAt,
+      });
+      yield* repo.insertPerson({
+        ...otherReader,
+        handle: "other-reader",
+        displayName: "Reader",
+        githubLogin: null,
+        createdAt: direct.createdAt,
+      });
+      const open = (service: typeof chat, viewer: typeof person, resumeFrom: string | null) =>
+        service
+          .subscribeChats([viewer], { ...compactInboxRequest, resumeFrom })
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      const first = yield* open(chat, otherReader, null);
+      if (first._tag !== "snapshot" || typeof first.cursor !== "string")
+        return assert.fail("Expected a compact inbox checkpoint");
+      assert.deepStrictEqual(first.chats, []);
+      assert.strictEqual((yield* open(chat, otherReader, first.cursor))._tag, "resumed");
+      assert.strictEqual(
+        (yield* open(fresh, otherReader, first.cursor))._tag,
+        "snapshot",
+        "fresh server",
+      );
+      assert.strictEqual(
+        (yield* open(chat, otherCompany, first.cursor))._tag,
+        "snapshot",
+        "another company",
+      );
+      const anotherReader = yield* open(chat, person, first.cursor);
+      if (anotherReader._tag !== "snapshot")
+        return assert.fail("Expected another person's full list");
+      assert.deepStrictEqual(
+        anotherReader.chats.map((row) => row.chatId),
+        [direct.chatId],
+      );
+    }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+);
+
+it.effect("a compact inbox never reveals sealed group history or a removed reader's row", () =>
+  Effect.gen(function* () {
+    const { chat, person, repo } = yield* seed;
+    const reader = { ...person, personId: KinPersonId.make("late-reader") };
+    yield* repo.insertPerson({
+      ...reader,
+      handle: "reader",
+      displayName: "Reader",
+      githubLogin: null,
+      createdAt: "1970-01-01T00:00:00.000Z",
+    });
+    const group = { orgId: person.orgId, chatId: KinChatId.make("sealed-group") };
+    const createdAt = "1970-01-01T00:00:00.000Z";
+    yield* repo.createChat({
+      ...group,
+      kind: "project_group",
+      title: "Rehearsal group",
+      directKey: null,
+      teamId: null,
+      lastMessageAt: null,
+      createdAt,
+      archivedAt: null,
+    });
+    yield* repo.addMember({
+      ...group,
+      memberId: KinMemberId.make("sealed-owner"),
+      principal: person,
+      role: "owner",
+      joinedAt: createdAt,
+      leftAt: null,
+      mutedUntil: null,
+    });
+    const open = (viewer: typeof person, resumeFrom: string | null = null) =>
+      chat
+        .subscribeChats([viewer], { ...compactInboxRequest, resumeFrom })
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+    yield* chat.send(person, { ...group, body: "Sealed words", clientMessageId: "sealed" });
+    const owner = yield* open(person);
+    if (owner._tag !== "snapshot") return assert.fail("Expected owner's inbox");
+    assert.strictEqual(owner.groups?.[0]?.rows[0]?.[7], "Sealed words");
+    assert.notInclude(JSON.stringify(yield* open(reader)), group.chatId);
+    const joined = yield* repo.addMember({
+      ...group,
+      memberId: KinMemberId.make("sealed-reader"),
+      principal: reader,
+      role: "member",
+      joinedAt: createdAt,
+      leftAt: null,
+      mutedUntil: null,
+    });
+    const late = yield* open(reader);
+    if (late._tag !== "snapshot") return assert.fail("Expected late reader's inbox");
+    assert.isNull(late.chats.find((row) => row.chatId === group.chatId)?.lastMessage);
+    assert.notInclude(JSON.stringify(late), "Sealed words");
+
+    yield* chat.send(person, { ...group, body: "Shared words", clientMessageId: "shared" });
+    const shared = yield* open(reader);
+    if (shared._tag !== "snapshot" || typeof shared.cursor !== "string")
+      return assert.fail("Expected a snapshot with shared preview");
+    assert.strictEqual(shared.groups?.[0]?.rows[0]?.[7], "Shared words");
+    yield* repo.leaveChat({ ...joined, leftAt: createdAt });
+    const revoked = yield* open(reader, shared.cursor);
+    assert.strictEqual(revoked._tag, "snapshot");
+    assert.notInclude(JSON.stringify(revoked), group.chatId);
+    assert.notInclude(JSON.stringify(revoked), "Shared words");
   }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
 );
 
