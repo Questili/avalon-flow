@@ -5,9 +5,8 @@ import { kinProviderOf } from "../providers.ts";
 
 /**
  * Everything a provider contributes to Kin: its driver, its names for the built-ins Kin relies on
- * (one it lacks is left out, and `KIN_PROVIDER_FACTS` says so), and `install`, which tells
- * `KinSessions` whether the model in use can look a tool up and applies its plan to the T3 seam
- * its adapter runs sessions through. All else is shared.
+ * (one it lacks is left out, and `KIN_PROVIDER_FACTS` says so), and `install`, which applies
+ * the shared session plan at the adapter’s T3 seam.
  */
 export interface KinProvider<Seam, CacheFrame = never> {
   readonly driver: string;

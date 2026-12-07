@@ -11,7 +11,6 @@ import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { withAlwaysLoaded } from "../lead/deferredTools.ts";
 import { Memory } from "../memory/Memory.ts";
 import {
   KinConnectionCallInput,
@@ -105,7 +104,7 @@ const handlers = (memory?: Pick<Memory["Service"], "items">) =>
   });
 
 const register = (memory?: Pick<Memory["Service"], "items">) =>
-  registerLeadToolkit(withAlwaysLoaded(KinConnectionsToolkit), handlers(memory));
+  registerLeadToolkit(KinConnectionsToolkit, handlers(memory));
 
 export const registration = register();
 export const registrationWithMemory = Layer.unwrap(Effect.map(Memory, register));

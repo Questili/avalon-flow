@@ -2,21 +2,17 @@
   "mcpToolListJsonBytes": 69656,
   "kinToolListJsonBytes": 3127,
   "kinInstructionsBytes": {
-    "owner": 34108,
-    "confined": 34048
+    "owner": 8113,
+    "confined": 8102
   },
-  "kinSharedInstructionsHash": "1ab0f95a5c46e6b9c33b312a4982bf3040f146f0331a0e0bdcc676e88f2d2d65",
-  "kinLeadToolListJsonBytes": {
-    "engineering": 148147,
-    "engineeringBesideFinanceAndSales": 127961,
-    "finance": 127337,
-    "shared": 73583,
-    "social": 129955,
-    "socialBesideFinanceAndSales": 109769,
-    "support": 127337
-  },
-  "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
-  "kinLeadAlwaysLoadedToolBytes": 28765,
+  "kinSharedInstructionsHash": "6fc732d6d85b6219ceeae3f3d1dae1ae082246190e9c1754838831321c5278de",
+  "kinLeadOwnerNativeTools": [
+    "Bash",
+    "Read",
+    "Edit",
+    "Write",
+    "WebSearch"
+  ],
   "kinLeadToolBytes": {
     "agent_update": {
       "desc": 91,
@@ -247,11 +243,11 @@
       "schema": 907
     },
     "kin_send": {
-      "desc": 462,
+      "desc": 93,
       "schema": 882
     },
     "kin_skip": {
-      "desc": 400,
+      "desc": 94,
       "schema": 57
     },
     "kin_take_private": {
@@ -371,7 +367,7 @@
       "schema": 4416
     },
     "record_get": {
-      "desc": 1000,
+      "desc": 93,
       "schema": 183
     },
     "record_hand_back": {
@@ -444,5 +440,6 @@
     "reminder": 3635,
     "groupReply": 3108,
     "teamRoom": 2761
-  }
+  },
+  "kinToolIndexBytes": 5349
 }

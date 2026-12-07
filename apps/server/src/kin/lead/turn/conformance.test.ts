@@ -1,5 +1,3 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- hashes pin rendered fixture bytes.
-import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -157,7 +155,7 @@ it.effect.each([false, true, "defect"] as const)(
       );
       const plan = yield* Effect.gen(function* () {
         const sessions = yield* KinSessions;
-        const inputs = { driver: "codex", path: "/usr/bin", toolLookup: true };
+        const inputs = { driver: "codex", path: "/usr/bin" };
         const unrelated = yield* sessions.plan({
           ...inputs,
           threadId: ThreadId.make("unrelated"),
@@ -215,23 +213,6 @@ it.effect.each([false, true, "defect"] as const)(
       }
     }).pipe(Effect.provide(layer("kin-conformance-gh-guard-"))),
 );
-
-it.each([
-  ["codex", "19f1c810571ca930b523286ff22e018a0451529d29504c8e66690fd202d4a69f"],
-  ["acpRegistry", "290e886c2383178c55e07dc05517336d3fb99e227378f452c6c6ebfd5a43fab8"],
-  ["antigravity", "290e886c2383178c55e07dc05517336d3fb99e227378f452c6c6ebfd5a43fab8"],
-])("renders both %s seats byte-for-byte apart from the version line", (driver, expected) => {
-  const pair = [kinInstructions("owner", driver), kinInstructions("confined", driver)];
-  assert.deepStrictEqual(
-    pair.map(({ placement }) => placement),
-    ["system", "system"],
-  );
-  assert.isTrue(pair.every(({ text }) => text.startsWith("instructions-version: 128\n")));
-  const wire = JSON.stringify(
-    pair.map(({ text }) => text.replace(/^instructions-version: 128/, "instructions-version: 121")),
-  );
-  assert.strictEqual(NodeCrypto.createHash("sha256").update(wire).digest("hex"), expected);
-});
 
 it("places instructions first only when the provider and host allow a leading block", () => {
   assert.strictEqual(
@@ -304,10 +285,10 @@ it("providers declare deferred tool lookup and beside-message context support", 
       turnContextBeside,
     ]),
     [
-      ["claudeAgent", "provider", true],
-      ["codex", "provider", false],
-      ["acpRegistry", "none", false],
-      ["antigravity", "none", false],
+      ["claudeAgent", "kin", true],
+      ["codex", "kin", false],
+      ["acpRegistry", "kin", false],
+      ["antigravity", "kin", false],
     ],
   );
 });
@@ -482,6 +463,36 @@ const limited = (driver: string, limit: KinProviderLimit) =>
   kinProviderFacts(driver)?.limits.includes(limit) ?? false;
 
 describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (driver, fake) => {
+  it.effect("keeps the instruction prefix byte-identical and below 12 KB", () =>
+    Effect.gen(function* () {
+      for (const model of fake.models) {
+        for (const thread of ["kin:tech", "kin-shared:tech"]) {
+          const first = yield* open(fake, thread, { model });
+          const next = yield* open(fake, thread, { model });
+          assert.isDefined(first.instructions);
+          assert.deepStrictEqual(
+            Buffer.from(next.instructions ?? ""),
+            Buffer.from(first.instructions ?? ""),
+          );
+          const body = first.instructions ?? "";
+          const largest = body
+            .split(/\n(?=# )/)
+            .map((part) => ({
+              heading: part.trim().split("\n", 1)[0],
+              bytes: Buffer.byteLength(part),
+            }))
+            .toSorted((a, b) => b.bytes - a.bytes)
+            .slice(0, 4);
+          assert.isAtMost(
+            Buffer.byteLength(body),
+            12_000,
+            `${driver} ${thread}; top contributors: ${JSON.stringify(largest)}`,
+          );
+        }
+      }
+    }).pipe(Effect.provide(layer("kin-turn-budget-"))),
+  );
+
   it.effect(
     "the owner's chat: Kin's instructions, Kin's tools mounted and deferred ones findable, none of the user's own config, the provider's built-ins, each shell step checked, and a shell that signs as the agent and carries no Kin secret",
     () =>

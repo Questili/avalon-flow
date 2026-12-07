@@ -133,9 +133,9 @@ export const claudeFake: ProviderFake = {
       const settings = typeof options.settings === "object" ? options.settings : undefined;
       // A preset (or no list) is Claude Code's whole tool set, ToolSearch with it.
       const listed = Array.isArray(options.tools) ? options.tools : undefined;
-      const searchable =
-        options.env?.ENABLE_TOOL_SEARCH === "true" &&
-        (listed === undefined || listed.includes("ToolSearch"));
+      const proxy =
+        options.env?.ENABLE_TOOL_SEARCH === "false" &&
+        options.mcpServers?.["t3-code"] !== undefined;
       const servers = Object.values(options.mcpServers ?? {});
       const prompt = options.systemPrompt;
       return {
@@ -146,10 +146,8 @@ export const claudeFake: ProviderFake = {
             ? String(prompt.prompt)
             : undefined),
         kinToolsMounted: servers.length > 0,
-        // Claude Code holds back every other MCP tool only while ToolSearch is on, and turns that
-        // off itself for a model without it.
-        holdsBack: searchable,
-        deferredFindable: searchable,
+        holdsBack: proxy,
+        deferredFindable: proxy,
         personalConfig: !(
           options.settingSources?.length === 0 &&
           options.strictMcpConfig === true &&

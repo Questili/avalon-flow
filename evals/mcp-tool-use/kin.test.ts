@@ -493,8 +493,10 @@ it("gives a Kin lead Claude Code's tools and T3's lead tools only in a turn with
   assert.notInclude(before, "mcp__t3-code__delegate_task");
   // Only Kin's core loads up front; T3's tools wait to be searched for.
   const upFront = base(true).nativeTools.map((tool) => tool.name);
-  assert.include(upFront, "mcp__t3-code__records_query");
-  assert.include(upFront, "mcp__t3-code__record_create");
+  assert.notInclude(upFront, "mcp__t3-code__records_query");
+  assert.notInclude(upFront, "mcp__t3-code__record_create");
+  assert.include(upFront, "mcp__t3-code__tool_search");
+  assert.include(upFront, "mcp__t3-code__tool_call");
   assert.include(upFront, "mcp__t3-code__kin_skip");
   assert.include(upFront, "mcp__t3-code__kin_send");
   assert.notInclude(upFront, "mcp__t3-code__delegate_task");
@@ -510,7 +512,7 @@ it("gives a Kin lead Claude Code's tools and T3's lead tools only in a turn with
   // Claude Code's own deferred tools wait behind ToolSearch, named in the list, as a real turn sends them.
   assert.isFalse(base(true).nativeTools.some((tool) => tool.name === "Monitor"));
   assert.notInclude(after, "Monitor");
-  assert.notInclude(String(base(true).deferredAnnouncement), "\nMonitor\n");
+  assert.notInclude(String(base(true).leadingInstructions), "\nMonitor\n");
   // A lead case has the owner's seat, as production gives a thread nobody else reads, unless it says not.
   const lead = (prompt: string, kinSession?: boolean) =>
     kinSessionOf({
@@ -1564,71 +1566,31 @@ it("answers the helper-model cases as T3's tools and Kin's gate really do", () =
   }
 });
 
-it.effect("ranks deferred tools like Claude ToolSearch and keeps select order", () =>
+it.effect("finds a deferred schema without changing the request's tool list", () =>
   Effect.gen(function* () {
     const base = kinBase();
-    const tool = (name: string, description = "", hint?: string) => ({
-      name: `mcp__t3-code__${name}`,
-      description,
-      ...(hint === undefined ? {} : { _meta: { "anthropic/searchHint": hint } }),
-    });
-    const deferred = [
-      tool("kin_defer", "Send a message later."),
-      tool("kin_picture", "Send the result as a picture."),
-      tool("kin_relay", "Send it to a teammate."),
-      tool("kin_connection_call", "Use a connected account."),
-      tool("mailbox_open"),
-      tool("message_send"),
-      tool("note", "", "dispatch"),
-      tool("draft", "dispatch"),
-      tool("not_a_match", "dispatching"),
-    ];
-    const sample = makeSample(kinCase(), { ...base, deferred });
-    const config = {
-      apiKey: "key",
-      model: "claude-sonnet-5-5",
-      effort: "high",
-      maxSteps: 0,
-      shellModel: "claude-haiku-5-5",
-    } as const;
-    const searchName = base.nativeTools.find((tool) => tool.name.endsWith("ToolSearch"))!.name;
-    const cases = [
-      ["send", ["message_send", "kin_connection_call", "kin_defer", "kin_picture", "kin_relay"]],
-      ["mailbox", ["mailbox_open"]],
-      ["dispatch", ["note", "draft"]],
-      ["mcp__t3-code__kin_picture", ["kin_picture"]],
-      ["select:kin_relay,kin_defer", ["kin_defer", "kin_relay"]],
-    ] as const;
-    for (const [query, names] of cases) {
-      const result = yield* answerToolCall(sample, config, {
+    const sample = makeSample(kinCase(), base);
+    const before = JSON.stringify(sample.tools);
+    const result = yield* answerToolCall(
+      sample,
+      {
+        apiKey: "fixture",
+        model: "claude-sonnet-5-5",
+        effort: "high",
+        maxSteps: 0,
+        shellModel: "claude-haiku-5-5",
+      },
+      {
         type: "tool_use",
         id: "search",
-        name: searchName,
-        input: { query },
-      });
-      assert.deepEqual(
-        result.content,
-        names.map((name) => ({
-          type: "tool_reference",
-          tool_name: `mcp__t3-code__${name}`,
-        })),
-        query,
-      );
-    }
-    const mail = makeSample(kinCase(), { ...base, deferred: deferred.slice(0, 4) });
-    const result = yield* answerToolCall(mail, config, {
-      type: "tool_use",
-      id: "search",
-      name: searchName,
-      input: { query: "mail send" },
-    });
-    assert.deepEqual(
-      result.content,
-      ["kin_connection_call", "kin_defer", "kin_picture", "kin_relay"].map((name) => ({
-        type: "tool_reference",
-        tool_name: `mcp__t3-code__${name}`,
-      })),
+        name: "mcp__t3-code__tool_search",
+        input: { query: "docs_search" },
+      },
     );
+    const replied = JSON.parse(String(result.content));
+    assert.equal(replied.tools[0].name, "docs_search");
+    assert.property(replied.tools[0], "inputSchema");
+    assert.equal(JSON.stringify(sample.tools), before);
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, noNetwork))),
 );
 
@@ -1647,7 +1609,7 @@ it.effect("reports a deferred name differently from a name that does not exist",
     for (const [name, error] of [
       [
         deferred,
-        `This tool's schema was not sent to the API. To use it, call ToolSearch with query "select:${deferred}", then retry.`,
+        "kin_github_comment is deferred. Find it with tool_search and run it with tool_call.",
       ],
       ["Absent", "No such tool available: Absent"],
     ] as const) {

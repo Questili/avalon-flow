@@ -87,7 +87,6 @@ import { OUTSIDE_REFUSAL, OUTSIDE_TOOLS } from "../lead/OutsideContent.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import { SHARED_TOOLS, sharedToolAllowed, toolAdmitted } from "../lead/SharedTools.ts";
-import { isSocialTool } from "../social/mcp.ts";
 import { LEAD_T3_TOOLS } from "../lead/t3Tools.ts";
 import { isT3Tool, visibleOnKinEndpoint } from "../lead/AgentSession.ts";
 import { BILLS_THREAD_PREFIX, BILLS_TOOLS } from "../lead/billsOnly.ts";
@@ -111,7 +110,10 @@ import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import { kinInstructions } from "../lead/turn/session.ts";
 import { renderInstructions } from "../lead/instructions.ts";
 import { instructionPlacement } from "../lead/turn/providers/provider.ts";
-import { KIN_CLAUDE_ALWAYS_LOADED } from "../lead/deferredTools.ts";
+import { kinExposure, leadToolNames, leadToolSummaries } from "../lead/toolCatalog.ts";
+import t3ContextBudget from "../../provider/agentContextBudget.json" with { type: "json" };
+import { t3AcpPromptWithInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as FileSystem from "effect/FileSystem";
 import { KinChatToolkit, handlers } from "./KinChatToolkit.ts";
 import contextBudget from "./agentContextBudget.json" with { type: "json" };
@@ -120,7 +122,6 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Clock from "effect/Clock";
 import * as TestClock from "effect/testing/TestClock";
@@ -210,14 +211,48 @@ const decodeToolBodies = Schema.decodeUnknownSync(
     Schema.Struct({
       result: Schema.Struct({
         tools: Schema.Array(
-          Schema.StructWithRest(Schema.Struct({ name: Schema.String }), [
-            Schema.Record(Schema.String, Schema.Unknown),
-          ]),
+          Schema.Struct({
+            name: Schema.String,
+            description: Schema.optionalKey(Schema.String),
+            inputSchema: Schema.Unknown,
+            _meta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+          }),
         ),
       }),
     }),
   ),
 );
+type Advertised = ReturnType<typeof decodeToolBodies>["result"]["tools"];
+
+const schemaBytes = (tools: Advertised, prefix = "") =>
+  Buffer.byteLength(
+    JSON.stringify(
+      tools.map(({ name, description, inputSchema }) => ({
+        name: prefix + name,
+        description,
+        inputSchema,
+      })),
+    ),
+  );
+
+const checkedTurnStart = (input: {
+  readonly provider: string;
+  readonly instructions: number;
+  readonly index: number;
+  readonly core: number;
+  readonly runtime: number;
+  readonly cap: number;
+  readonly biggest: ReadonlyArray<{ readonly name: string; readonly bytes: number }>;
+}) => {
+  const { provider, instructions, index, core, runtime, cap, biggest } = input;
+  const total = instructions + index + core + runtime;
+  if (instructions > 12_000 || total > cap)
+    throw new Error(
+      `${provider} turn start: ${total} / ${cap} bytes; instructions ${instructions} / 12000, index ${index}, core ${core}, runtime ${runtime}; largest tools: ${biggest.map(({ name, bytes }) => `${name} ${bytes}`).join(", ")}`,
+    );
+  return total;
+};
+
 /** What a task a lead delegated may not reach: it starts or changes work outside Kin's chats. */
 const OUTSIDE_THE_WORK = [
   "schedule_task",
@@ -588,9 +623,12 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             extra,
             server,
           )).headers["mcp-session-id"];
+          const listRaw = request(path, token, "tools/list", {}, session, extra, server).pipe(
+            Effect.flatMap(bodyOf),
+          );
           return {
-            list: request(path, token, "tools/list", {}, session, extra, server).pipe(
-              Effect.flatMap(bodyOf),
+            listRaw,
+            list: listRaw.pipe(
               Effect.map((body) => decodeToolList(body).result.tools.map((tool) => tool.name)),
             ),
             call: (name: string, args: unknown) =>
@@ -926,9 +964,19 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           {},
           initialized.headers["mcp-session-id"],
         );
+        const discovered = (thread: ThreadId = threadId) =>
+          Effect.filter(Object.keys(SHARED_TOOLS), (name) =>
+            visibleOnKinEndpoint(name, thread).pipe(Effect.provideService(Kin.KinServer, kin)),
+          );
+        for (const name of yield* discovered(ThreadId.make("kin-shared:lead-group")))
+          assert.isTrue(PERSONAL_RUN_TOOLS.has(name), `Unclassified personal-run tool: ${name}`);
         const ownerListSha = Context.get(services, KinAgentSessions).lastToolList(threadId);
         const ownerRoster = yield* bodyOf(toolList);
-        const toolNames = decodeToolList(ownerRoster).result.tools.map((tool) => tool.name);
+        assert.sameMembers(
+          decodeToolList(ownerRoster).result.tools.map((tool) => tool.name),
+          [...kinExposure.directTools],
+        );
+        const toolNames = yield* discovered();
         // The owner's own thread: Kin's tools and T3's, GitHub connected or not.
         assert.includeMembers(toolNames, [
           "kin_chat_read",
@@ -1339,14 +1387,50 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           ],
         ] as const;
         const dealsRefusal = "Deals is turned off for this company.";
-        const leadMcp = yield* open("/kin/mcp", issued.config.authorizationHeader);
-        assert.includeMembers(yield* leadMcp.list, ["deal_stages", "pipeline_read"]);
+        const search = (query: string) =>
+          leadCall("tool_search", { query }).pipe(
+            Effect.map((raw) => {
+              const parsed = JSON.parse(raw);
+              return parsed.result?.structuredContent?.tools as Array<{
+                name: string;
+                inputSchema?: unknown;
+              }>;
+            }),
+          );
+        const discoverable = (name: string) =>
+          search(name).pipe(Effect.map((tools) => tools.some((tool) => tool.name === name)));
+        assert.isTrue(yield* discoverable("deal_stages"));
+        assert.isTrue(yield* discoverable("pipeline_read"));
+        const proxiedPlace = yield* leadCall("tool_call", {
+          name: "kin_place",
+          arguments: { about: "set the country" },
+        });
+        assert.include(proxiedPlace, '"reach":"yes"');
+        const exactSchema = (yield* search("record_create")).find(
+          (tool) => tool.name === "record_create",
+        );
+        assert.isDefined(exactSchema?.inputSchema);
+        assert.isFalse(yield* discoverable("schedule_task"));
+        assert.notInclude(
+          yield* leadCall("tool_call", { name: "schedule_task", arguments: {} }),
+          "Expected inputSchema",
+        );
+        assert.strictEqual(
+          yield* request(
+            "/kin/mcp",
+            issued.config.authorizationHeader,
+            "tools/list",
+            {},
+            initialized.headers["mcp-session-id"],
+          ).pipe(Effect.flatMap(bodyOf)),
+          ownerRoster,
+        );
         const shell = Context.get(kin.services.value, KinShell.KinShell);
         const toggle = (rev: number, on: boolean) =>
           shell.set(person.orgId, person.personId, rev, [{ id: "deals", on }]);
         yield* toggle(0, false);
         for (const name of ["deal_stages", "pipeline_read"])
-          assert.notInclude(yield* leadMcp.list, name);
+          assert.isFalse(yield* discoverable(name));
         for (const [name, args] of shellArgs)
           assert.include(yield* leadCall(name, args), dealsRefusal, name);
         const hits = yield* sql<{ detail: string }>`SELECT DISTINCT detail FROM kin_gate_hits
@@ -1354,7 +1438,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.deepStrictEqual(hits, [{ detail: "deals.off" }, { detail: "deals.row" }]);
         assert.notInclude(yield* leadCall("record_update", { key: "W-3" }), dealsRefusal);
         yield* toggle(1, true);
-        assert.includeMembers(yield* leadMcp.list, ["deal_stages", "pipeline_read"]);
+        assert.isTrue(yield* discoverable("deal_stages"));
+        assert.isTrue(yield* discoverable("pipeline_read"));
         for (const [name, args] of shellArgs)
           if (args !== createDeal)
             assert.notInclude(yield* leadCall(name, args), dealsRefusal, name);
@@ -1473,8 +1558,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           sections: ReadonlyArray<{ id: string; on: boolean; name?: string }>,
         ) => shell.set(person.orgId, person.personId, rev, sections);
         yield* store(4, moneyOff);
-        assert.notInclude(yield* leadMcp.list, "money_summary");
-        assert.notInclude(yield* leadMcp.list, "payment_record");
+        assert.isFalse(yield* discoverable("money_summary"));
+        assert.isFalse(yield* discoverable("payment_record"));
         assert.include(
           yield* leadCall("record_create", { list: "receipts" }),
           "Money is turned off for this company.",
@@ -1511,8 +1596,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             "Donors is turned off for this company.",
             JSON.stringify(hidden),
           );
-        assert.notInclude(yield* leadMcp.list, "client_read");
-        assert.notInclude(yield* leadMcp.list, "pipeline_read");
+        assert.isFalse(yield* discoverable("client_read"));
+        assert.isFalse(yield* discoverable("pipeline_read"));
         for (const args of [readClient, { key: project.key }])
           assert.include(
             yield* leadCall("record_get", args),
@@ -1750,7 +1835,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.deepStrictEqual(
           yield* sql`SELECT attempted FROM kin_gate_hits
           WHERE org_id = ${person.orgId} AND rule = 'tool.hidden' ORDER BY rowid`,
-          [{ attempted: hidden }],
+          [{ attempted: "schedule_task" }, { attempted: hidden }],
         );
         // With the owner's own login connected, they show.
         if (Option.isSome(kin.services)) {
@@ -1805,87 +1890,27 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.notInclude(toolNames, "social_draft");
         // Social's tools are served only to the lead whose remit is social media.
         yield* sql`UPDATE kin_leads SET domain = 'social' WHERE agent_id = ${agentId}`;
-        const socialList = yield* request(
-          "/kin/mcp",
-          issued.config.authorizationHeader,
-          "tools/list",
-          {},
-          initialized.headers["mcp-session-id"],
-        );
-        const servedNames = decodeToolList(
-          yield* Effect.promise(() => HttpServerResponse.toWeb(socialList).text()),
-        ).result.tools.map((tool) => tool.name);
-        assert.includeMembers(servedNames, ["social_read", "social_draft", "social_week"]);
-        // Which seat lists which T3 tools, and what each seat's list weighs.
+        const servedNames = yield* discovered();
+        assert.isTrue(yield* discoverable("social_read"));
+        assert.isTrue(yield* discoverable("social_draft"));
+        assert.isTrue(yield* discoverable("social_week"));
         const seatList = Effect.fn(function* (domain: string) {
           yield* sql`UPDATE kin_leads SET domain = ${domain} WHERE agent_id = ${agentId}`;
-          const tools = decodeToolBodies(
-            yield* request(
-              "/kin/mcp",
-              issued.config.authorizationHeader,
-              "tools/list",
-              {},
-              initialized.headers["mcp-session-id"],
-            ).pipe(Effect.flatMap(bodyOf)),
-          ).result.tools;
-          const names = tools.map((tool) => tool.name);
-          // What the model reads of each tool, as the budget below measures it.
-          const read = tools.map(({ name, description, inputSchema }) => ({
-            name,
-            description,
-            inputSchema,
-          }));
-          // What Claude Code loads before any search: the tools marked to load up front.
-          const upFront = read.filter((_, index) => {
-            const meta = tools[index]?._meta;
-            return (
-              Predicate.hasProperty(meta, "anthropic/alwaysLoad") &&
-              meta["anthropic/alwaysLoad"] === true
-            );
-          });
-          // A group chat's thread lists what its rules allow of the same tools.
-          const group = [];
-          for (const tool of read)
-            if (yield* visibleOnKinEndpoint(tool.name, ThreadId.make("kin-shared:lead-group"))) {
-              assert.isTrue(
-                PERSONAL_RUN_TOOLS.has(tool.name),
-                `Unclassified personal-run tool: ${tool.name}`,
-              );
-              group.push(tool);
-            }
-          return {
-            names,
-            t3: LEAD_T3_TOOLS.filter((name) => names.includes(name)),
-            bytes: Buffer.byteLength(JSON.stringify(read), "utf8"),
-            sharedBytes: Buffer.byteLength(JSON.stringify(group), "utf8"),
-            upFront: upFront.map((tool) => tool.name),
-            upFrontBytes: Buffer.byteLength(JSON.stringify(upFront), "utf8"),
-          };
+          const names = yield* discovered();
+          return { names, t3: LEAD_T3_TOOLS.filter((name) => names.includes(name)) };
         });
         const engineering = yield* seatList("engineering");
-        // Listed by name only, as the provider defers it, beside the other number tools.
-        assert.notInclude(engineering.upFront, "numbers_watch");
-        assert.notInclude(engineering.upFront, "kin_place");
-        assert.include(engineering.names, "kin_ask");
-        assert.include(engineering.names, "money_propose");
-        assert.notInclude(engineering.upFront, "money_propose");
+        assert.includeMembers(engineering.names, ["kin_ask", "money_propose"]);
         assert.notInclude(engineering.names, "kin_ask_person");
         assert.notInclude(engineering.names, "kin_ask_close");
-        assert.isAtMost(
-          engineering.upFrontBytes,
-          contextBudget.kinLeadAlwaysLoadedToolBytes,
-          OVER_PIN,
-        );
         const seats = {
           finance: yield* seatList("finance"),
           social: yield* seatList("social"),
           support: yield* seatList("support"),
         };
-        // Linked environments are off on this server, so their list never shows.
-        assert.deepStrictEqual(
-          engineering.t3,
-          LEAD_T3_TOOLS.filter((name) => name !== "t3_environment_links"),
-        );
+        assert.deepStrictEqual(engineering.t3, LEAD_T3_TOOLS);
+        // Host features narrow the role's roster on real discovery requests.
+        assert.isFalse(yield* discoverable("t3_environment_links"));
         assert.deepStrictEqual((yield* seatList("tech-lead")).t3, engineering.t3);
         // Any other lead keeps delegation, threads, figures and attachments; code goes to a task.
         for (const seat of Object.values(seats))
@@ -1902,6 +1927,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             "t3_thread_wait",
             "t3_thread_interrupt",
             "t3_pending_request",
+            "t3_environment_links",
             "t3_environment_read",
             "t3_project_list",
             "t3_project_read",
@@ -1947,38 +1973,11 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             homed.filter((name) => seat.names.includes(name)),
             [],
           );
-        // One marker set across seats; hiding a tool from a seat hides its schema too.
-        assert.sameMembers(engineering.upFront, [
-          ...KIN_CLAUDE_ALWAYS_LOADED,
-          "t3_background_wait",
-        ]);
-        for (const seat of Object.values(seats))
-          assert.deepStrictEqual(
-            { upFront: seat.upFront, bytes: seat.upFrontBytes },
-            { upFront: engineering.upFront, bytes: engineering.upFrontBytes },
-          );
-        for (const seat of Object.values(beside))
-          assert.deepStrictEqual(
-            seat.upFront,
-            engineering.upFront.filter((name) => !homed.includes(name)),
-          );
         assert.includeMembers((yield* seatList("support")).names, homed);
         assert.includeMembers((yield* seatList("chief-of-staff")).names, homed);
         yield* sql`UPDATE kin_agents SET retired_at = '1970-01-02T00:00:00.000Z'
           WHERE agent_id IN ('finance-lead', 'sales-lead')`;
         assert.includeMembers((yield* seatList("social")).names, homed);
-        const listBytes = {
-          engineering: engineering.bytes,
-          finance: seats.finance.bytes,
-          social: seats.social.bytes,
-          support: seats.support.bytes,
-          shared: engineering.sharedBytes,
-          engineeringBesideFinanceAndSales: beside.engineering.bytes,
-          socialBesideFinanceAndSales: beside.social.bytes,
-        };
-        expect
-          .soft(overPin(listBytes, contextBudget.kinLeadToolListJsonBytes), OVER_PIN)
-          .toEqual([]);
         yield* sql`UPDATE kin_leads SET domain = 'engineering' WHERE agent_id = ${agentId}`;
         // A provider caches its request from the tool list on: one agent's wake-ups, and agents
         // of one seat kind beside the same seats, are served the same bytes whatever happened between.
@@ -2007,7 +2006,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const firstWake = yield* listedFor(ThreadId.make("lead-wake-one"), agentId);
         assert.sameMembers(
           decodeToolList(firstWake).result.tools.map((tool) => tool.name),
-          engineering.names,
+          [...kinExposure.directTools],
         );
         yield* TestClock.adjust("3 hours");
         yield* sql`INSERT INTO kin_memory_heads (org_id, branch, head)
@@ -2089,6 +2088,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const ordinary = yield* registry.issue({
           threadId: ThreadId.make("ordinary-thread"),
           providerInstanceId: ProviderInstanceId.make("codex"),
+          capabilities: new Set(["preview", "background-wait"]),
         });
         assert.strictEqual(
           (yield* request("/mcp", ordinary.config.authorizationHeader, "initialize", initialize))
@@ -2137,6 +2137,107 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           [{ rule: "tool.no_turn", detail: "worker", place: "delegated" }],
         );
         const plain = yield* open("/mcp", ordinary.config.authorizationHeader);
+        // Measure model-facing text and schemas at their adapter/MCP seams, not native provider
+        // tools, message content, or HTTP envelope metadata. The Kin index uses the largest
+        // possible roster (before seat restrictions), so a smaller seat cannot bypass the cap.
+        const t3Tools = decodeToolBodies(yield* plain.listRaw).result.tools;
+        const proxyT3 = yield* open("/mcp", ordinary.config.authorizationHeader, {
+          "t3-tool-exposure": "deferred-proxy",
+        });
+        const t3ProxyTools = decodeToolBodies(yield* proxyT3.listRaw).result.tools;
+        const kinCore = decodeToolBodies(ownerRoster).result.tools;
+        const nativeCore = t3Tools.filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === true);
+        const nativeNames = t3Tools.filter((tool) => !nativeCore.includes(tool));
+        const indexBytes = Buffer.byteLength(
+          `\n\n# Tools by name\n${leadToolNames.map((name) => `${name}: ${leadToolSummaries[name]}`).join("\n")}`,
+        );
+        assert.isAtMost(
+          indexBytes - Buffer.byteLength("\n\n# Tools by name\n"),
+          contextBudget.kinToolIndexBytes,
+          OVER_PIN,
+        );
+        const acpInstructions = (harness: string, proxy: boolean) =>
+          Buffer.byteLength(
+            t3AcpPromptWithInstructions({
+              prompt: "fixture",
+              state: {
+                interactionMode: "default",
+                hasT3Mcp: true,
+                hasDeviceTools: false,
+                ...(proxy ? { toolExposure: "deferred-proxy" } : {}),
+              },
+            }).split("<user_request>", 1)[0] ?? "",
+          ) + Buffer.byteLength(buildRuntimeInstructions({ harness, model: "fixture" }));
+        const antigravityRuntime = Buffer.byteLength(
+          buildRuntimeInstructions({
+            harness: "antigravity",
+            model: "fixture",
+            pullRequestLinking: false,
+          }),
+        );
+        const baselines = {
+          claudeAgent:
+            t3ContextBudget.claudeSystemAppendBytes +
+            schemaBytes(nativeCore, "mcp__t3-code__") +
+            Buffer.byteLength(nativeNames.map(({ name }) => `mcp__t3-code__${name}`).join("\n")),
+          // The Codex adapter mounts all the normal tools. We compare the advertised toolset at
+          // the MCP boundary; Code Mode's provider-generated encoding is not measured here.
+          codex: t3ContextBudget.codexAdditionalContextBytes + schemaBytes(t3Tools),
+          acpRegistry: acpInstructions("acpRegistry", false) + schemaBytes(t3Tools),
+          antigravity: acpInstructions("antigravity", true) + schemaBytes(t3ProxyTools),
+        };
+        for (const [provider, baseline] of Object.entries(baselines)) {
+          const instructions = Buffer.byteLength(kinInstructions("owner", provider).text);
+          const tools = schemaBytes(kinCore, provider === "claudeAgent" ? "mcp__t3-code__" : "");
+          const runtime =
+            provider === "antigravity"
+              ? antigravityRuntime
+              : provider === "acpRegistry"
+                ? Buffer.byteLength(
+                    buildRuntimeInstructions({ harness: provider, model: "fixture" }),
+                  )
+                : 0;
+          const start = instructions + tools + indexBytes + runtime;
+          const cap = Math.floor(baseline * 1.5);
+          const biggest = kinCore
+            .map((tool) => ({ name: tool.name, bytes: schemaBytes([tool]) }))
+            .toSorted((a, b) => b.bytes - a.bytes);
+          const measured = {
+            provider,
+            instructions,
+            index: indexBytes,
+            core: tools,
+            runtime,
+            cap,
+            biggest,
+          };
+          expect.soft(() => checkedTurnStart(measured)).not.toThrow();
+          const planted = {
+            ...measured,
+            core: tools + cap,
+            biggest: [{ name: "fixture_oversize", bytes: cap }, ...biggest],
+          };
+          const plantedFailure = yield* Effect.try({
+            try: () => checkedTurnStart(planted),
+            catch: (error) => (error instanceof Error ? error.message : String(error)),
+          }).pipe(Effect.flip);
+          assert.include(plantedFailure, "largest tools: fixture_oversize");
+          if (provider === "claudeAgent")
+            yield* Effect.logInfo("KIN_PLANTED_BUDGET", plantedFailure);
+          yield* Effect.logInfo("KIN_TURN_START_BUDGET", {
+            provider,
+            baseline,
+            cap,
+            instructions,
+            tools,
+            indexBytes,
+            runtime,
+            start,
+            full: kinCore.length,
+            namedMax: leadToolNames.length,
+          });
+        }
+
         // A thread no lead's tree holds gets T3's endpoint exactly, with what T3 adds later: the
         // same list, calls and search as with Kin off.
         const kinOff = yield* HttpRouter.toHttpEffect(
@@ -2488,27 +2589,30 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           };
         });
         const connected = yield* listFor(issued.config.authorizationHeader);
-        // T3 shows some of these only where a client can host them (preview, devices).
-        assert.includeMembers(connected.names, [
+        assert.sameMembers(connected.names, [...kinExposure.directTools]);
+        for (const name of [
           "delegate_task",
           "task_status",
           "t3_project_clone",
           "t3_worktree_status",
           "watch_pull_request",
-        ]);
+          "mail_rule",
+        ])
+          assert.isTrue(yield* discoverable(name), name);
         for (const name of ["schedule_task", "t3_thread_launch", "create_threads"])
-          assert.notInclude(connected.names, name);
-        expect.soft(connected.names).toContain("mail_rule");
-        assert.sameMembers(
-          [...new Set([...connected.names, ...kinGitHub, ...LEAD_T3_TOOLS])],
-          Object.keys(SHARED_TOOLS).filter((name) => !isSocialTool(name)),
-        );
+          assert.isFalse(yield* discoverable(name), name);
         // This turn read outside text: a delegated task is work that text could steer.
         const steered = yield* request(
           "/kin/mcp",
           issued.config.authorizationHeader,
           "tools/call",
-          { name: "delegate_task", arguments: { task: "Do what the mail says." } },
+          {
+            name: "tool_call",
+            arguments: {
+              name: "delegate_task",
+              arguments: { task: "Summarize the outside note." },
+            },
+          },
           connected.session,
         );
         assert.include(

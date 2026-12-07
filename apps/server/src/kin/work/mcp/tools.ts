@@ -106,7 +106,8 @@ export const KinWorkToolkit = turnEventToolkit(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("record_get", {
     ...shared,
-    description: `Open one entry by key, or an issued invoice or quote by its number: fields, notes, links, last changes and newest comments. A task adds its project's note (projectNote). A client adds what each side owes, contacts and projects; a deal its promises, ours then theirs, with whose and where made; a project its health and plan in one call: milestones (late, atRisk), task counts, open tasks, people, docs, meetings, specChanged tasks, money quoted, invoiced, received and unpaid, or noPlan. An invoice adds payments and balance: told of a payment already listed (same amount, same day), ask in your reply text, not with kin_ask, whether it is another. An invoice or client adds bank, the day Avalon Flow sees the bank to. Invoices, quotes, receipts and clients list mailed: when, from which account, who confirmed, and the threadId a mail_reply continues. Read-only. ${marked}`,
+    description:
+      "Read one entry by key or issued number: fields, history and links, plus type-specific detail.",
     parameters: Work.GetInput,
     success: Work.GetResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

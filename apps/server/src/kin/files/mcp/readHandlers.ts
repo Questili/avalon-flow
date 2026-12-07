@@ -4,7 +4,6 @@ import * as Schema from "effect/Schema";
 
 import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
-import { withAlwaysLoaded } from "../../lead/deferredTools.ts";
 import { registerLeadToolkit } from "../../mcp/registerToolkit.ts";
 import * as Reads from "../agentReads.ts";
 import { KinFilesReadToolkit } from "./readTools.ts";
@@ -31,4 +30,4 @@ const handlers = McpToolAccess.toLayer(KinFilesReadToolkit, {
   ),
 });
 
-export const registration = registerLeadToolkit(withAlwaysLoaded(KinFilesReadToolkit), handlers);
+export const registration = registerLeadToolkit(KinFilesReadToolkit, handlers);

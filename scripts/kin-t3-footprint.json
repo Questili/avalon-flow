@@ -375,6 +375,7 @@
     "apps/server/src/mcp/McpToolAccess.test.ts",
     "apps/server/src/mcp/McpToolAccess.ts",
     "apps/server/src/mcp/McpToolExposure.ts",
+    "apps/server/src/mcp/McpToolPolicy.ts",
     "apps/server/src/mcp/OrchestratorMcpService.ts",
     "apps/server/src/mcp/advertisedJsonSchema.ts",
     "apps/server/src/mcp/toolkits/attachment/handlers.ts",

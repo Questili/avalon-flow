@@ -98,7 +98,6 @@ import * as TaskWake from "./TaskWake.ts";
 import * as DelegatedTasks from "./DelegatedTasks.ts";
 import * as ChatWake from "./ChatWake.ts";
 import { archiveEarlierKinProjects } from "./leadProject.ts";
-import { withAlwaysLoaded } from "./deferredTools.ts";
 
 export class KinLeadStartupError extends Schema.TaggedError<KinLeadStartupError>()(
   "KinLeadStartupError",
@@ -381,15 +380,15 @@ const memoryPullRequests = Layer.unwrap(
 const registration = Layer.mergeAll(
   SocialMcp.registration,
   SalesMcp.registration,
-  registerLeadToolkit(withAlwaysLoaded(KinLeadToolkit), handlers),
-  registerLeadToolkit(withAlwaysLoaded(KinWorkToolkit), workHandlers),
-  registerLeadToolkit(withAlwaysLoaded(KinPlaceToolkit), placeHandlers),
-  registerLeadToolkit(withAlwaysLoaded(KinDocsToolkit), docHandlers),
+  registerLeadToolkit(KinLeadToolkit, handlers),
+  registerLeadToolkit(KinWorkToolkit, workHandlers),
+  registerLeadToolkit(KinPlaceToolkit, placeHandlers),
+  registerLeadToolkit(KinDocsToolkit, docHandlers),
   registerLeadToolkit(KinStatementToolkit, statementHandlers),
   registerLeadToolkit(KinBillToolkit, billHandlers).pipe(Layer.provide(KinAttachmentStore.layer)),
-  registerLeadToolkit(withAlwaysLoaded(KinDocumentToolkit), documentHandlers),
-  registerLeadToolkit(withAlwaysLoaded(KinPictureToolkit), pictureHandlers),
-  registerLeadToolkit(withAlwaysLoaded(KinPulseToolkit), pulseHandlers),
+  registerLeadToolkit(KinDocumentToolkit, documentHandlers),
+  registerLeadToolkit(KinPictureToolkit, pictureHandlers),
+  registerLeadToolkit(KinPulseToolkit, pulseHandlers),
 );
 const toolkit = LeadMemory.layer.pipe(
   Layer.provideMerge(KinSchedules.layer),
