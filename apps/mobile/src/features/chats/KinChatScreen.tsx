@@ -2107,9 +2107,11 @@ function KinChatFeed(props: {
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={header}
-        ListEmptyComponent={empty}
+        // The list measures its footer but not an empty component, so a tall empty state (large
+        // text) only scrolls clear of the composer from here.
         ListFooterComponent={
           <View style={{ paddingBottom: endCoverage }}>
+            {empty}
             <KinPresenceLines
               environmentId={props.environmentId}
               presence={props.presence}
