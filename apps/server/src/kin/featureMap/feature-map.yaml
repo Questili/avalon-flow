@@ -193,11 +193,11 @@ features:
   - id: open-questions
     name: An agent's question with its default and day, asked once
     tab: chats
-    web: [home, section:Waiting on you, chat, card:Choice]
+    web: [home, section:Waiting on you, section:Needs attention, chat, card:Choice]
     phone: [tab:chats, KinWaiting, card:Choice]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools: [kin_ask]
-    rpcs: [kin.asks.get]
+    rpcs: [kin.asks.get, kin.asks.dismissAll]
     note: >-
       Stored only for a direct chat with one person. A repeat (same intent about a shared record)
       is refused; at its day Avalon Flow takes the default once, or raises a question with no safe default
@@ -206,6 +206,8 @@ features:
       note's Undo reopens the question. kin_ask_person puts a card with no default in someone
       else's chat with the agent, saying who asks; their answer comes back to the asking chat as
       Avalon Flow's line and one turn there, and at its day the asker is told once that it is still open.
+      On the web, Needs attention's "Dismiss all questions" dismisses what waits on the person
+      (kin.asks.dismissAll); the phone has no such action yet.
     proof:
       - apps/server/src/kin/questions/openQuestions.test.ts
       - apps/server/src/kin/questions/rules.test.ts
@@ -2096,7 +2098,6 @@ features:
       - apps/server/src/kin/numbers/KinNumbers.test.ts
 
 unlisted:
-  "rpc:kin.asks.dismissAll": Served; the bulk dismiss control is not wired in either client yet.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
   "phone:KinCompanyChats": Landing for a retired approval notification; opens Chats for that company.
   "web:numbers": Old address; Numbers left the app, and it opens Avalon Flow's home.

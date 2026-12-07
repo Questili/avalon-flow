@@ -82,7 +82,8 @@ export function createKinOutboxDelivery<R, ER>(platform: {
 
   const retry = createKinOutboxRetry({
     isForeground: platform.isForeground,
-    deliver: () => kinOutbox.deliverConnected(() => registry.get(connectedEnvironments)),
+    deliver: (fresh) =>
+      kinOutbox.deliverConnected(() => registry.get(connectedEnvironments), fresh),
   });
 
   return {

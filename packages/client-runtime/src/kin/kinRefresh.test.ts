@@ -109,4 +109,25 @@ describe("kinRefreshTriggers", () => {
     expect(registry.get(pulse)).toBe(false);
     unmount();
   });
+
+  it("asks the host again when a read that waits on whether it streams is tried again", () => {
+    let asked = 0;
+    const revisions = Atom.make((): AsyncResult.AsyncResult<KinRefreshes, unknown> => {
+      asked += 1;
+      return AsyncResult.initial();
+    });
+    const triggers = kinRefreshTriggers(
+      () => revisions,
+      () => Atom.make(1),
+    );
+    const registry = AtomRegistry.make();
+    const pulse = triggers.serves("pulse")(target);
+    const unmount = registry.mount(pulse);
+    expect(registry.get(pulse)).toBeNull();
+    expect(asked).toBe(1);
+    registry.refresh(pulse);
+    registry.get(pulse);
+    expect(asked).toBe(2);
+    unmount();
+  });
 });

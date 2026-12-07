@@ -68,6 +68,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -957,10 +958,11 @@ export function KinPendingRow(props: {
   readonly onDiscard: () => void;
 }) {
   const { entry } = props;
+  const m = useMessages();
   const failed = entry.state === "failed";
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
-  const pending = kinPendingStatus(entry, props.connected, now);
+  const pending = kinPendingStatus(entry, props.connected, now, m);
   const status = pending.text;
   const stuck = pending.kind === "stuck";
   const turnsIn = pending.kind === "failed" || stuck ? null : (pending.stuckInMs ?? null);
@@ -1023,7 +1025,7 @@ export function KinPendingRow(props: {
                   void navigator.clipboard.writeText(entry.body).then(() => setCopied(true))
                 }
               >
-                {copied ? KIN_OUTBOX_STATUS.copied : KIN_OUTBOX_STATUS.copy}
+                {m(copied ? KIN_OUTBOX_STATUS.copied : KIN_OUTBOX_STATUS.copy)}
               </Button>
             ) : null}
             <Button

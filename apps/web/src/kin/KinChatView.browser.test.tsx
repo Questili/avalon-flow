@@ -1,5 +1,5 @@
 import { KIN_SEND_HOLD_MS, KIN_STOP_PENDING_MAX_MS } from "@t3tools/client-runtime/kin/kinLive";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, KinChatId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -259,7 +259,8 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 
 import "~/index.css";
 import { act, fakeTimers, render } from "../../test/render";
-import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { kinOutbox } from "./kinOutbox";
 import { KinChatView } from "./KinChatView";
 
 function setup(refuse: string | null, stopFails = false) {
@@ -459,13 +460,33 @@ describe("Stop sits where Send is", () => {
     const box = page.getByRole("textbox");
     await userEvent.type(box, "Invented: and bring the ladder");
     using _timers = fakeTimers();
-    await userEvent.keyboard("{Enter}");
-    await expect.element(box).toHaveValue("");
+    // Wait for enqueue's atom milestone and cross-tab write without moving fake time.
+    const queued = Promise.withResolvers<void>();
+    const stopWatching = appAtomRegistry.subscribe(
+      kinOutbox.chatAtom(EnvironmentId.make("env-1"), KinChatId.make("chat-hold")),
+      (rows) => {
+        if (rows.length > 0) queued.resolve();
+      },
+    );
+    try {
+      await act(async () => {
+        box
+          .element()
+          .dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+          );
+        await queued.promise;
+        await kinOutbox.flushWrites();
+      });
+    } finally {
+      stopWatching();
+    }
+    expect(box.element()).toHaveValue("");
 
     const stop = page.getByRole("button", { name: "Stop Ada" });
     await act(() => vi.advanceTimersByTime(KIN_SEND_HOLD_MS - 1));
-    await expect.element(stop).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Submit message" })).toBeVisible();
+    expect(stop.query()).toBeNull();
+    expect(page.getByRole("button", { name: "Submit message" }).query()).not.toBeNull();
 
     await act(() => vi.advanceTimersByTime(1));
     await expect.element(stop).toBeVisible();
