@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- synchronous hashing and constant-time invite verification.
 import * as NodeCrypto from "node:crypto";
 import {
+  AuthAccessWriteScope,
   AuthKinChatScope,
   AuthStandardClientScopes,
   KIN_DEVICE_LIMIT,
@@ -1035,27 +1036,35 @@ export const make = Effect.gen(function* () {
     session: AuthenticatedSession,
     orgId: KinOrgId,
   ) {
+    if (!session.scopes.includes(AuthAccessWriteScope))
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "This session cannot manage the owner's devices.",
+      });
     const active = yield* sessions
       .listActive()
       .pipe(Effect.mapError(sqlError("KinPeople.ownerDevices")));
-    const standard = active.filter((device) => {
+    const candidates = active.filter((device) => {
+      if (device.sessionId === session.sessionId) return true;
       const granted = device.permissions ?? device.scopes;
       return (
         !granted.includes(AuthKinChatScope) &&
         AuthStandardClientScopes.every((scope) => granted.includes(scope))
       );
     });
-    if (standard.length === 0) return [];
+    if (candidates.length === 0) return [];
     const now = yield* Clock.currentTimeMillis;
     const rows = yield* sql<{ sessionId: AuthSessionId; keysMade: number }>`
-      SELECT p.session_id AS "sessionId", (SELECT COUNT(*) FROM kin_tasks_keys k
+      SELECT a.session_id AS "sessionId", (SELECT COUNT(*) FROM kin_tasks_keys k
         WHERE k.org_id = ${orgId} AND k.person_id = ${identity.owner.personId}
-          AND k.made_by_session_id = p.session_id AND ${liveKey(sql, now)}) AS "keysMade"
-      FROM kin_auth_paired_sessions p
-      WHERE p.session_id IN ${sql.in(standard.map((device) => device.sessionId))}
+          AND k.made_by_session_id = a.session_id AND ${liveKey(sql, now)}) AS "keysMade"
+      FROM auth_sessions a
+      LEFT JOIN kin_auth_paired_sessions p ON p.session_id = a.session_id
+      WHERE a.session_id IN ${sql.in(candidates.map((device) => device.sessionId))}
+        AND (a.session_id = ${session.sessionId} OR p.session_id IS NOT NULL)
     `.pipe(Effect.mapError(sqlError("KinPeople.ownerDevices")));
     const paired = new Map(rows.map((row) => [row.sessionId, row.keysMade]));
-    return standard.flatMap((device) => {
+    return candidates.flatMap((device) => {
       const keysMade = paired.get(device.sessionId);
       if (keysMade === undefined) return [];
       const current = device.sessionId === session.sessionId;
@@ -1130,7 +1139,16 @@ export const make = Effect.gen(function* () {
         });
       const revoked = yield* auth.value
         .revokeClientSession(session.sessionId, input.sessionId)
-        .pipe(Effect.mapError(sqlError("KinPeople.revokeOwnerDevice")));
+        .pipe(
+          Effect.mapError((cause) =>
+            cause._tag === "ServerAuthForbiddenOperationError"
+              ? new KinChatError({
+                  reason: "not_allowed",
+                  message: "You cannot remove the device you are using.",
+                })
+              : toPersistenceSqlError("KinPeople.revokeOwnerDevice")(cause),
+          ),
+        );
       if (revoked) yield* refresh.touch(input.orgId, "people");
       return { revoked };
     }
