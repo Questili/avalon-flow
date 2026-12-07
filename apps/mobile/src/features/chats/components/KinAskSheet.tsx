@@ -135,7 +135,7 @@ function KinPinnedQuestion(props: {
       accessibilityHint={whole ? gt`Shows two lines of the question` : gt`Shows the whole question`}
       accessibilityState={{ expanded: whole }}
       onPress={() => setWhole(!whole)}
-      className="-mx-4 min-h-11 flex-row items-start gap-2 border-b border-border-subtle bg-sheet px-5 py-2"
+      className="-mx-4 min-h-11 flex-row items-start gap-2 border-b border-border-subtle bg-sheet-solid px-5 py-2"
     >
       {whole ? (
         <ScrollView className="min-w-0 flex-1" style={{ maxHeight: height / 3 }}>
