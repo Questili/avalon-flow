@@ -38,7 +38,7 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -102,7 +102,7 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
         {...(made === null ? {} : { confirm: { label: "Done", onPress: () => setMade(null) } })}
       />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -136,7 +136,7 @@ export function KinDevicesScreen({ route }: StaticScreenProps<KinDevicesParams>)
               <KinDeviceList target={target} self />
             </>
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

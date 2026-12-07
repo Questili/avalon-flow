@@ -259,7 +259,7 @@ export function KinChatsCatalog() {
   return (
     <View className="gap-3">
       <AppText className="text-lg font-t3-semibold">Avalon Flow chat list</AppText>
-      <View className="flex-row flex-wrap gap-2">
+      <View className="flex-row flex-wrap gap-x-2 gap-y-5.5">
         {FIXTURES.map((item, index) => (
           <Chip
             key={item.label}

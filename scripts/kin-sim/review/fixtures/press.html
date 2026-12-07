@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Press raster control</title>
+  <style>
+    button {
+      margin: 20px;
+      width: 180px;
+      height: 70px;
+      background: #14532d;
+      color: white;
+    }
+    button:active,
+    button[data-held] {
+      background: #e91e63;
+    }
+  </style>
+  <button>Verify press</button>
+  <script>
+    const button = document.querySelector("button");
+    button.addEventListener("pointerdown", (event) => {
+      if (event.isTrusted && event.pointerType === "touch") button.dataset.held = "";
+    });
+    for (const type of ["pointerup", "pointercancel"])
+      button.addEventListener(type, () => delete button.dataset.held);
+  </script>
+</html>

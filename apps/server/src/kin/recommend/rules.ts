@@ -17,6 +17,7 @@ import { callable, pausedRefusal, toolsOf } from "../connections/ConnectionRows.
 import { teamAgent } from "../lead/LeadAccess.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { USUAL_LIMITS } from "../lead/KinBudget.ts";
+import { agentWorkLimits } from "../agentWorkLimits.ts";
 import * as Reach from "../lead/Reach.ts";
 import type { RecommendPlan } from "../widgets/cardPlans.ts";
 import { candidateGate } from "../work/statements/bankAlertCandidates.ts";
@@ -171,6 +172,8 @@ export const dailyLimit = Effect.fn("KinRecommendRules.dailyLimit")(function* (c
   const sql = yield* SqlClient.SqlClient;
   const subject = "org";
   const silent = (reason: string): Verdict => ({ _tag: "silent", subject, reason });
+  // Days used up before the host switched limits off would still count, for a limit that holds nothing.
+  if (!(yield* agentWorkLimits)) return [silent("limits are switched off on this host")];
   const limit = yield* limitNow(ctx.orgId);
   if (limit.leadUnits === null && limit.workerUnits === null)
     return [silent("there is no daily limit")];

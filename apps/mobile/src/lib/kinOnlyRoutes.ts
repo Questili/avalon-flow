@@ -9,6 +9,8 @@ export const KIN_ONLY_SHARED_ROUTES = [
   "Home",
   "Settings",
   "SettingsAppearance",
+  // Settings → Language, from Kin's own Settings.
+  "SettingsLanguage",
   "SettingsAbout",
   "SettingsOpenSourceLicenses",
   "SettingsOpenSourceLicense",

@@ -1,0 +1,34 @@
+{
+  "viewport": {
+    "width": 402,
+    "height": 874
+  },
+  "nodes": [
+    {
+      "type": "Application",
+      "label": "Avalon Flow Dev",
+      "enabled": true,
+      "hittable": false,
+      "ref": "e1",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 402,
+        "height": 874
+      }
+    },
+    {
+      "type": "Button",
+      "label": "Chats",
+      "enabled": true,
+      "hittable": true,
+      "ref": "e16",
+      "rect": {
+        "x": 33,
+        "y": 795,
+        "width": 82.39999999999999,
+        "height": 54
+      }
+    }
+  ]
+}

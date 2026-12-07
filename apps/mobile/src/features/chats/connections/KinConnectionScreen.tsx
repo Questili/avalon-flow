@@ -43,7 +43,7 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { SegmentedControl } from "../../../components/ui/SegmentedControl";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { KinScrollView } from "../components/KinScrollView";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -222,7 +222,7 @@ function ConnectionRecord(props: {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={connection.label} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -464,7 +464,7 @@ function ConnectionRecord(props: {
               onPress={confirmRemove}
             />
           </ListSection>
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );
