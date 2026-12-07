@@ -260,6 +260,93 @@ it.effect("lists a sealed native slot but refuses Run now and leaves due fires u
   }).pipe(Effect.provide(layer), Effect.provideService(KinSealed, { takenAt: at })),
 );
 
+it.effect.each([
+  { kind: "schedule", caller: "creator", allowed: true },
+  { kind: "reminder", caller: "creator", allowed: true },
+  { kind: "schedule", caller: "owner’s agent", allowed: true },
+  { kind: "schedule", caller: "other agent", allowed: false },
+  { kind: "reminder", caller: "other person", allowed: false },
+  { kind: "schedule", caller: "person created", allowed: false },
+  { kind: "reminder", caller: "missing receipt", allowed: false },
+])("agent withdrawal of a $kind by $caller", ({ kind, caller: role, allowed }) =>
+  Effect.gen(function* () {
+    const service = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const agentId = KinAgentId.make("lead-a");
+    const manual = role === "person created";
+    const person = manual || role === "owner’s agent" ? owner : member;
+    const chatId = person === owner ? KinChatId.make("chat-a") : office;
+    const wakeupId = "agent-withdrawal-current";
+    const createdBy = "agent-withdrawal-creation";
+    const sourceEvent = manual
+      ? `kin-settings:scheduled:${orgId}:sch-native`
+      : "agent-setup-source";
+    const scheduleId = KinMemoryItemId.make("sch-native");
+    const id = kind === "schedule" ? nativeId : reminderId;
+    const itemId = kind === "schedule" ? scheduleId : reminder.id;
+    const human = (personId: KinPersonId) =>
+      JSON.stringify({
+        chatId,
+        provenance: { _tag: "human", personId },
+      });
+    yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, event_ids, model, status, started_at, audience)
+      VALUES (${orgId}, ${createdBy}, ${agentId}, '[]', 'fixture', 'completed', ${at}, 'owner_only'),
+        (${orgId}, ${wakeupId}, ${agentId}, '[]', 'fixture', 'running', ${at}, 'owner_only')`;
+    yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, json,
+      received_at, queued_at, state, wakeup_id) VALUES
+      (${orgId}, 'agent-setup-source', ${agentId}, 'chat.message', 'P0',
+        ${human(person.personId)}, ${at}, ${at}, 'done', ${createdBy}),
+      (${orgId}, 'agent-withdrawal-ask', ${agentId}, 'chat.message', 'P0',
+        ${human(person.personId)}, ${at}, ${at}, 'claimed', ${wakeupId})`;
+    if (kind === "schedule") {
+      yield* sql`UPDATE kin_schedules SET source_event = ${sourceEvent}, said_by = ${person.personId},
+        chat_id = ${chatId} WHERE org_id = ${orgId} AND schedule_id = ${scheduleId}`;
+    } else {
+      yield* sql`UPDATE kin_deferral_runs SET snapshot_json = json_set(snapshot_json, '$.source',
+        json_object('chat', ${chatId}, 'sourceEvent', ${sourceEvent}))
+        WHERE org_id = ${orgId} AND item_id = ${reminder.id}`;
+    }
+    const setupKind = kind === "schedule" ? "schedule" : "deferral";
+    if (!manual)
+      yield* recordPersonalSetup(
+        sql,
+        { orgId, wakeupId: createdBy },
+        itemId,
+        setupKind,
+        sourceEvent,
+        person.personId,
+      );
+    if (role !== "missing receipt" && !manual)
+      yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${orgId}, ${createdBy}, ${`setup:${itemId}`}, ${setupKind})`;
+
+    const request = service.withdrawOwn({
+      orgId,
+      id,
+      agentId: role === "other agent" ? KinAgentId.make("other-agent") : agentId,
+      personId: role === "other person" ? coOwner.personId : person.personId,
+      chatId,
+      wakeupId,
+    });
+    if (allowed) {
+      yield* request;
+      yield* request;
+      assert.strictEqual(
+        (yield* service.get(person, key(id)).pipe(Effect.flip)).reason,
+        "not_found",
+      );
+    } else {
+      assert.strictEqual((yield* request.pipe(Effect.flip)).reason, "not_allowed");
+      assert.strictEqual((yield* service.get(person, key(id))).item.id, id);
+    }
+    assert.lengthOf(
+      yield* sql`SELECT 1 FROM kin_lead_tool_calls WHERE org_id = ${orgId}
+        AND wakeup_id = ${wakeupId} AND call_key = ${`withdraw:${id}`}`,
+      allowed ? 1 : 0,
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "lists mine for a member and everyone's for either owner; hides foreign and private IDs",
   () =>

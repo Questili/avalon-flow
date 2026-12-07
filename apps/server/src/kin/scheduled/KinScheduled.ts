@@ -1,5 +1,5 @@
 import { isSealed } from "../replay/sealed.ts";
-import { LOST_SETUP } from "./personal.ts";
+import { LOST_SETUP, privateDirectChat } from "./personal.ts";
 import {
   kinOwnerLevel,
   type KinPersonAccess,
@@ -68,6 +68,13 @@ const asChatError = (error: unknown) =>
           ),
         ),
       );
+
+type AgentWithdrawal = KinScheduledKey & {
+  readonly agentId: KinAgentId;
+  readonly personId: KinPersonId;
+  readonly chatId: KinChatId;
+  readonly wakeupId: string;
+};
 
 type Viewer = { readonly personId: string; readonly access: KinPersonAccess };
 
@@ -146,6 +153,7 @@ export class KinScheduled extends Context.Service<
       actor: PersonIdentity,
       input: KinScheduledKey,
     ) => Effect.Effect<void, KinChatError>;
+    readonly withdrawOwn: (input: AgentWithdrawal) => Effect.Effect<void, KinChatError>;
     readonly runNow: (
       actor: PersonIdentity,
       input: KinScheduledKey,
@@ -362,6 +370,32 @@ const make = Effect.gen(function* () {
     Effect.catch(asChatError),
   );
 
+  const removeRow = Effect.fn("KinScheduled.removeRow")(function* (
+    orgId: KinScheduledKey["orgId"],
+    row: SourceRow,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql`INSERT INTO kin_scheduled_control (org_id, id, deleted_at)
+      VALUES (${orgId}, ${row.id}, ${now}) ON CONFLICT (org_id, id) DO UPDATE SET deleted_at = excluded.deleted_at`;
+    if (row.kind === "native")
+      yield* sql`UPDATE kin_schedules SET deleted_at = ${now}, updated_at = ${now}, run_now_at = NULL
+        WHERE org_id = ${orgId} AND schedule_id = ${row.itemId}`;
+    if (row.kind === "memory")
+      yield* sql`UPDATE kin_scheduled_tasks SET state = 'deleted', run_now_at = NULL, updated_at = ${now}
+        WHERE org_id = ${orgId} AND item_id = ${row.itemId}`;
+    if (row.kind === "once")
+      yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${now}
+        WHERE org_id = ${orgId} AND item_id = ${row.itemId}`;
+    const triggers = row.kind === "once" ? [row.id, `deferral:${row.itemId}:heads_up`] : [row.id];
+    yield* pauseTriggers(orgId, triggers, now).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    yield* sql`UPDATE kin_trigger_inbox SET consumed_at = ${now}, retry_at = NULL
+      WHERE org_id = ${orgId} AND consumed_at IS NULL AND json_valid(payload_json)
+        AND json_extract(payload_json, '$.payload.triggerId') IN ${sql.in(triggers)}`;
+    yield* scheduledMoved(orgId);
+  });
+
   const remove = Effect.fn("KinScheduled.delete")(
     function* (actor: PersonIdentity, input: KinScheduledKey) {
       if (sealed) return yield* replayReadOnly;
@@ -370,27 +404,64 @@ const make = Effect.gen(function* () {
         return yield* refused(
           "Only the person who set it, the owner, or a co-owner can delete it.",
         );
-      const now = yield* Clock.currentTimeMillis;
-      const { orgId } = input;
-      yield* sql`INSERT INTO kin_scheduled_control (org_id, id, deleted_at)
-      VALUES (${orgId}, ${row.id}, ${now}) ON CONFLICT (org_id, id) DO UPDATE SET deleted_at = excluded.deleted_at`;
-      if (row.kind === "native")
-        yield* sql`UPDATE kin_schedules SET deleted_at = ${now}, updated_at = ${now}, run_now_at = NULL
-        WHERE org_id = ${orgId} AND schedule_id = ${row.itemId}`;
-      if (row.kind === "memory")
-        yield* sql`UPDATE kin_scheduled_tasks SET state = 'deleted', run_now_at = NULL, updated_at = ${now}
-        WHERE org_id = ${orgId} AND item_id = ${row.itemId}`;
-      if (row.kind === "once")
-        yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${now}
-        WHERE org_id = ${orgId} AND item_id = ${row.itemId}`;
-      const triggers = row.kind === "once" ? [row.id, `deferral:${row.itemId}:heads_up`] : [row.id];
-      yield* pauseTriggers(orgId, triggers, now).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
+      yield* removeRow(input.orgId, row);
+    },
+    sql.withTransaction,
+    Effect.catch(asChatError),
+  );
+
+  const withdrawOwn = Effect.fn("KinScheduled.withdrawOwn")(
+    function* ({ orgId, id, agentId, personId, chatId, wakeupId }: AgentWithdrawal) {
+      if (sealed) return yield* replayReadOnly;
+      const denied = refused(
+        "This agent can only withdraw an item it set up for you in this chat.",
       );
-      yield* sql`UPDATE kin_trigger_inbox SET consumed_at = ${now}, retry_at = NULL
-      WHERE org_id = ${orgId} AND consumed_at IS NULL AND json_valid(payload_json)
-        AND json_extract(payload_json, '$.payload.triggerId') IN ${sql.in(triggers)}`;
-      yield* scheduledMoved(orgId);
+      const humanInChat = sql`e.tag = 'chat.message'
+        AND CASE WHEN json_valid(e.json) THEN
+          json_extract(e.json, '$.provenance._tag') = 'human'
+          AND json_extract(e.json, '$.provenance.personId') = ${personId}
+          AND json_extract(e.json, '$.chatId') = ${chatId} END`;
+      const [caller] = yield* sql`SELECT 1 FROM kin_wakeups w JOIN kin_events e
+        ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id AND e.agent_id = w.agent_id
+        WHERE w.org_id = ${orgId} AND w.wakeup_id = ${wakeupId} AND w.agent_id = ${agentId}
+          AND w.status = 'running' AND e.state = 'claimed' AND ${humanInChat} LIMIT 1`;
+      if (!caller || !(yield* privateDirectChat(sql, orgId, chatId, personId, agentId)))
+        return yield* denied;
+      const callKey = `withdraw:${id}`;
+      const [prior] = yield* sql`SELECT 1 FROM kin_lead_tool_calls WHERE org_id = ${orgId}
+        AND wakeup_id = ${wakeupId} AND call_key = ${callKey} AND request_hash = ${personId}`;
+      if (prior !== undefined) return;
+      const [row] = yield* scheduleRows(sql, orgId, { id, owner: personId });
+      if (
+        row === undefined ||
+        row.kind === "memory" ||
+        row.completed ||
+        row.setupMissing ||
+        row.chatId !== chatId ||
+        row.agentId !== agentId
+      )
+        return yield* denied;
+      const [source] =
+        row.kind === "native"
+          ? yield* sql<{
+              sourceEvent: string;
+            }>`SELECT source_event AS "sourceEvent" FROM kin_schedules
+            WHERE org_id = ${orgId} AND schedule_id = ${row.itemId} AND audience = 'owner_only'`
+          : yield* sql<{ sourceEvent: string | null }>`SELECT
+            CASE WHEN json_valid(snapshot_json) THEN json_extract(snapshot_json, '$.source.sourceEvent')
+              END AS "sourceEvent"
+            FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = ${row.itemId} AND on_due = 'remind'`;
+      if (!source?.sourceEvent) return yield* denied;
+      const [creation] = yield* sql`SELECT 1 FROM kin_events e JOIN kin_lead_tool_calls c
+        ON c.org_id = e.org_id AND c.wakeup_id = e.wakeup_id
+        WHERE e.org_id = ${orgId} AND e.event_id = ${source.sourceEvent} AND e.agent_id = ${agentId}
+          AND c.call_key = ${`setup:${row.itemId}`}
+          AND c.request_hash = ${row.kind === "native" ? "schedule" : "deferral"}
+          AND ${humanInChat} LIMIT 1`;
+      if (!creation) return yield* denied;
+      yield* removeRow(orgId, row);
+      yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${orgId}, ${wakeupId}, ${callKey}, ${personId})`;
     },
     sql.withTransaction,
     Effect.catch(asChatError),
@@ -513,7 +584,17 @@ const make = Effect.gen(function* () {
         }),
     );
   });
-  return KinScheduled.of({ attach, list, get, pause, resume, delete: remove, runNow, edit });
+  return KinScheduled.of({
+    attach,
+    list,
+    get,
+    pause,
+    resume,
+    delete: remove,
+    withdrawOwn,
+    runNow,
+    edit,
+  });
 });
 
 export const layer = Layer.effect(KinScheduled, make);
