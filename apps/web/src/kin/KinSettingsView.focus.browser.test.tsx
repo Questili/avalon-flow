@@ -53,7 +53,7 @@ vi.mock("./settings/KinRulesPage", () => ({
 
 import { render } from "../../test/render";
 import { SidebarProvider } from "../components/ui/sidebar";
-import { KinSettingsModalHost } from "./KinSettingsView";
+import { KinSettingsModalHost } from "./settings/KinSettingsModalFrame";
 
 /** Outline, ring and border of the element and its ::after/::before, which is how focus shows here. */
 function look(element: Element) {
@@ -116,6 +116,9 @@ describe("Settings for keyboard and eyes", () => {
     );
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect.element(dialog).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Notifications", exact: true }))
+      .toBeVisible();
     const seen = new Set<Element>();
     const bare: string[] = [];
     for (let step = 0; step < 80; step += 1) {
