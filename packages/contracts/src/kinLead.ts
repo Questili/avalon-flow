@@ -1074,21 +1074,6 @@ export const KinEvent = Schema.Union([
       Schema.isMaxLength(KIN_BILLS_PER_TURN),
     ),
   }),
-  Schema.TaggedStruct("resume", {
-    ...EventBase,
-    pausedAt: CanonicalUtcTimestamp,
-    // Events queued more than 24 hours before the resume are expired, not replayed.
-    expired: Schema.Struct({
-      count: NonNegativeInt,
-      events: Schema.Array(
-        Schema.Struct({
-          eventId: KinEventId,
-          tag: TrimmedNonEmptyString,
-          receivedAt: CanonicalUtcTimestamp,
-        }),
-      ).check(Schema.isMaxLength(50)),
-    }),
-  }),
 ]);
 export type KinEvent = typeof KinEvent.Type;
 

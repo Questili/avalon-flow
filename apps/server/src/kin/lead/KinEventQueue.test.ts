@@ -82,8 +82,6 @@ const event = Effect.fn("test.event")(function* (
     finding: "Check",
     itemIds: [],
     routine: "owner_check",
-    pausedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
-    expired: { count: 0, events: [] },
     subject: { type: "reminder", itemId: "reminder" },
     lateByMs: 0,
     recordId: id,
@@ -289,7 +287,7 @@ describe("KinEventQueue", () => {
         yield* TestClock.adjust("1 second");
         yield* queue.enqueue(yield* event("chat.message", "chat.message"));
         yield* TestClock.adjust("200 millis");
-        for (const tag of ["widget.action", "resume"]) yield* queue.enqueue(yield* event(tag, tag));
+        yield* queue.enqueue(yield* event("widget.action", "widget.action"));
         yield* TestClock.adjust("200 millis");
         yield* queue.enqueue(yield* event("noisy"));
         // An owner message waits only until its burst has been quiet for 300 ms.
@@ -306,7 +304,6 @@ describe("KinEventQueue", () => {
           events.map((entry) => entry.eventId),
           [
             "chat.message",
-            "resume",
             "widget.action",
             "due",
             "resolved",

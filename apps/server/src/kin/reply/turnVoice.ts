@@ -24,7 +24,6 @@ export const TRIGGER_TAGS = {
   "task.finished": true,
   "action.resolved": true,
   "bills.read": true,
-  resume: true,
 } satisfies Record<Exclude<EventTag, PersonTag>, true>;
 
 export const isPersonTag = (tag: string): tag is PersonTag =>
@@ -119,8 +118,6 @@ const startedWords = (event: StartedBy): string | undefined => {
       return "an approval's outcome";
     case "bills.read":
       return "bills to read";
-    case "resume":
-      return "Avalon Flow resuming after a pause";
     default:
       return undefined;
   }

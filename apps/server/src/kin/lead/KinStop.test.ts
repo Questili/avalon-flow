@@ -3,6 +3,7 @@ import {
   CommandId,
   EventId,
   KinAgentId,
+  KinAskId,
   KinChatId,
   KinMemberId,
   KinMessageId,
@@ -720,7 +721,7 @@ describe("KinStop", () => {
     }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect("resumes once with one resume event and expires events queued over a day ago", () =>
+  it.effect("resume preserves people’s old events without waking agents to announce it", () =>
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
@@ -771,6 +772,26 @@ describe("KinStop", () => {
           messageId,
         });
       }
+      yield* queue.enqueue({
+        ...event("old-tap"),
+        _tag: "widget.action",
+        provenance: {
+          _tag: "human",
+          personId: meera,
+          memberId: KinMemberId.make("member-old-group"),
+        },
+        chatId: groupChat,
+        messageId: KinMessageId.make("message-old-group"),
+        actionId: "choice",
+      });
+      yield* queue.enqueue({
+        ...event("old-ask-outcome"),
+        _tag: "deferral.due",
+        provenance: { _tag: "system" },
+        chatId: directChat,
+        subject: { type: "ask", askId: KinAskId.make("mail-outcome"), ending: "answered" },
+        lateByMs: 0,
+      });
       for (let n = 0; n < 10; n++)
         yield* queue.enqueue({
           ...event(`routine-${n}`),
@@ -791,53 +812,16 @@ describe("KinStop", () => {
       assert.deepStrictEqual(touched, [`${orgId}:stop`, `${orgId}:stop`]);
       assert.isFalse(yield* stop.isPaused(orgId));
       assert.deepStrictEqual(
-        yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND author_kind = 'system' ORDER BY seq`,
-        [
-          { body: KinStop.PAUSED_NOTICE },
-          {
-            body: [
-              "Avalon Flow resumed. 11 queued events expired.",
-              "Renewals (from Meera)",
-              ...Array.from({ length: 9 }, () => "Chief of staff (from Avalon Flow)"),
-              "and 1 more",
-            ].join("\n"),
-          },
-        ],
+        yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId} AND state = 'queued' ORDER BY event_id`,
+        ["fresh", "old-ask-outcome", "old-direct", "old-group", "old-tap"].map((id) => ({
+          event_id: id,
+        })),
       );
       assert.deepStrictEqual(
-        yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId} AND state = 'queued'
-          AND tag != 'resume' ORDER BY event_id`,
-        [{ event_id: "fresh" }, { event_id: "old-direct" }],
+        yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId} AND state = 'expired' ORDER BY event_id`,
+        Array.from({ length: 10 }, (_, n) => ({ event_id: `routine-${n}` })),
       );
-      const resumes = yield* sql<{
-        json: string;
-        priority: string;
-      }>`SELECT json, priority FROM kin_events WHERE org_id = ${orgId} AND tag = 'resume' ORDER BY event_id`;
-      assert.lengthOf(resumes, 1);
-      assert.strictEqual(resumes[0]!.priority, "P0");
-      assert.match(JSON.parse(resumes[0]!.json).eventId, /^resume-[a-f0-9]{32}$/);
       assert.isTrue(paused.paused);
-      assert.include(JSON.parse(resumes[0]!.json), {
-        _tag: "resume",
-        pausedAt: paused.pausedAt === null ? null : DateTime.formatIso(paused.pausedAt),
-      });
-      const expired = JSON.parse(resumes[0]!.json).expired;
-      assert.strictEqual(expired.count, 11);
-      assert.deepStrictEqual(expired.events[0], {
-        eventId: "old-group",
-        tag: "chat.message",
-        receivedAt: createdAt,
-      });
-      assert.lengthOf(expired.events, 11);
-
-      yield* TestClock.adjust("2 seconds");
-      const batch = yield* Effect.scoped(
-        queue.claim({ orgId, agentId, wakeupId: KinWakeupId.make("resumed"), model: "test" }),
-      );
-      assert.deepStrictEqual(
-        batch.map((item) => item._tag),
-        ["resume", "routine"],
-      );
     }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
   it.effect(

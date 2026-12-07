@@ -588,9 +588,6 @@ const make = Effect.gen(function* () {
           const event = input._tag === "github" ? { ...input, dedupeKey: input.deliveryId } : input;
           let priority: "P0" | "P1" | "P2" | "P3" = "P2";
           switch (event._tag) {
-            case "resume":
-              priority = "P0";
-              break;
             case "deferral.due":
             case "action.resolved":
             case "task.finished":

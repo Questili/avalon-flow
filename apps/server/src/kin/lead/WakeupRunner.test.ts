@@ -2108,12 +2108,7 @@ describe("WakeupRunner", () => {
           orgId,
           limits: { leadUnits: 0, workerUnits: 0 },
         });
-        yield* queue.enqueue({
-          ...event("urgent"),
-          _tag: "resume",
-          pausedAt: DateTime.makeUnsafe(0),
-          expired: { count: 0, events: [] },
-        });
+        yield* queue.enqueue(yield* ownerSays("urgent"));
         yield* queue.enqueue(event("routine"));
         yield* Fiber.join(yield* run());
         assert.deepStrictEqual(
@@ -2196,15 +2191,10 @@ describe("WakeupRunner", () => {
           });
         const pending = watchdog("deferred");
         yield* queue.enqueue(pending);
-        yield* queue.enqueue(
-          decodeEvent({
-            ...event("urgent"),
-            receivedAt: "1970-01-01T00:00:00.000Z",
-            _tag: "resume",
-            pausedAt: "1970-01-01T00:00:00.000Z",
-            expired: { count: 0, events: [] },
-          }),
-        );
+        yield* queue.enqueue({
+          ...(yield* ownerSays("urgent")),
+          receivedAt: DateTime.makeUnsafe(0),
+        });
         yield* Fiber.join(yield* run());
         assert.deepStrictEqual(
           yield* sql`SELECT state, not_before, attempts FROM kin_events WHERE org_id = ${orgId} AND event_id = 'deferred' ORDER BY event_id`,

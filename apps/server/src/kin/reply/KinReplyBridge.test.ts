@@ -622,11 +622,7 @@ it.effect.each(["person asks", "person asks live", "person reads", "trigger asks
   (scenario) =>
     Effect.gen(function* () {
       const { fake, runId, complete, posted, chats, identity, owner, wakeupId, chatId, services } =
-        yield* setup(
-          scenario === "trigger asks"
-            ? { event: WAKE_KINDS.resume.event! }
-            : { ask: "Are we ready to ship?" },
-        );
+        yield* setup(scenario === "trigger asks" ? {} : { ask: "Are we ready to ship?" });
       const lead = Option.getOrThrow(
         yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
       );
@@ -3478,17 +3474,6 @@ const WAKE_KINDS: Record<KinEvent["_tag"] | "hand-over", WakeCase> = {
         chatId: direct,
         batchId: "b-1",
         bills: ["a".repeat(64)],
-      })),
-  },
-  resume: {
-    owed: false,
-    event: () =>
-      Effect.succeed((base) => ({
-        ...base,
-        _tag: "resume",
-        provenance: { _tag: "system" },
-        pausedAt: base.receivedAt,
-        expired: { count: 0, events: [] },
       })),
   },
 };
