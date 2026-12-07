@@ -33,6 +33,9 @@
       "entry": [
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
+        "kin-sim/panel/static/main.js",
+        // The simulator loads scenario files by glob.
+        "kin-sim/scenarios/**/*.ts",
         "kin-bench.ts",
         "kin-lookbook.ts",
         "kin-lookbook/preload.ts",

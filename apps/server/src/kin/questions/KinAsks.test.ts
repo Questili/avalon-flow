@@ -337,10 +337,12 @@ it.effect("a confined ask replaces only a card in its own chat, as if no other e
 );
 
 it.effect(
-  "posts in Zoya's own chat, only references it in the asking chat and refuses other members",
+  "posts in Zoya's own chat when she is outside the group, only references it in the asking chat and refuses other members",
   () =>
     Effect.gen(function* () {
       const { chat, asks, open, queue, sql } = yield* seed();
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at}
+        WHERE org_id = ${orgId} AND chat_id = ${groupId} AND person_id = ${zoya.personId}`;
       const live = yield* Stream.toQueue(chat.subscribe([arjun], { chatId: groupId }), {
         capacity: "unbounded",
       });
@@ -535,7 +537,7 @@ it.effect("an ask to Rhea at 23:00 posts its card now, and says she is off with 
         WHERE org_id = ${orgId} AND person_id = ${rhea.personId}`;
     const night = Date.parse("2026-11-27T23:00:00.000Z");
     yield* TestClock.setTime(night);
-    const result = yield* open({ to: rhea.personId });
+    const result = yield* open({ to: rhea.personId, askerChatId: direct.chatId });
     // Posted quiet while she is off; nothing rings for it later. No time, to anyone.
     assert.strictEqual(result.state, "posted_while_off");
     assert.notProperty(result, "toldAt");
@@ -550,9 +552,12 @@ it.effect("an ask to Rhea at 23:00 posts its card now, and says she is off with 
     assert.include(row, { askId: result.askId, status: "Waiting" });
     assert.notProperty(row, "toldAt");
     // A retry reads the same, marked as one; an ask in her day is simply posted and holds no ring.
-    assert.deepStrictEqual(yield* open({ to: rhea.personId }), { ...result, retry: true });
+    assert.deepStrictEqual(yield* open({ to: rhea.personId, askerChatId: direct.chatId }), {
+      ...result,
+      retry: true,
+    });
     yield* TestClock.setTime(Date.parse("2026-11-28T12:00:00.000Z"));
-    const day = yield* open({ to: rhea.personId, clientId: "daytime" });
+    const day = yield* open({ to: rhea.personId, askerChatId: direct.chatId, clientId: "daytime" });
     assert.strictEqual(day.state, "posted");
     // Zoya, away until the 10th: her ask's day and end count from when it was asked, as any.
     yield* sql`UPDATE kin_people SET away_until = '2026-12-10'
@@ -654,8 +659,11 @@ it.effect("refuses an agent turn after it reads outside text, even on a retry", 
 it.effect("clearing the asking chat preserves the private ask until the home chat is cleared", () =>
   Effect.gen(function* () {
     const { open, asks, chat, sql } = yield* seed();
+    yield* sql`UPDATE kin_chat_members SET left_at = ${at}
+      WHERE org_id = ${orgId} AND chat_id = ${groupId} AND person_id = ${zoya.personId}`;
     const ask = yield* open();
     const { chatId } = yield* asks.read(ask.askId, [zoya]);
+    assert.notStrictEqual(chatId, groupId);
     yield* chat.clear(rhea, { chatId: groupId });
     assert.isNull((yield* asks.read(ask.askId, [zoya])).widget.closedAt);
     yield* chat.clear(zoya, { chatId });
@@ -735,6 +743,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { open, asks, sql } = yield* seed();
+      yield* sql`UPDATE kin_chat_members SET left_at = ${at}
+        WHERE org_id = ${orgId} AND chat_id = ${groupId} AND person_id = ${zoya.personId}`;
       const first = yield* open();
       const { chatId } = yield* asks.read(first.askId, [zoya]);
       const [saved] = yield* sql<{
@@ -918,7 +928,7 @@ it.effect(
           beforeSeq: 99,
           limit: 10,
         })).messages.map((message) => message.body),
-        ["Finance asked the owners a question."],
+        ["Finance asked the owners to decide a payment."],
       );
       yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${meera.personId}`;
       // The underlying records are intentionally absent here. This checks the tap boundary,
@@ -1375,7 +1385,7 @@ it.effect("a card with several fields settles as each field's label and value", 
 
 const field = (id: string, label: string) =>
   ({ type: "value", id, label, fallback: label }) as const;
-/** A card asked from the group to Zoya, answered by her on the card. */
+/** A card asked in the group to Zoya, answered by her on the card in the group. */
 const fieldCards = Effect.fn("test.fieldCards")(function* () {
   const { chat, open, asks, sql } = yield* seed();
   const answer = Effect.fn("test.answerCard")(function* (
@@ -1395,8 +1405,8 @@ const fieldCards = Effect.fn("test.fieldCards")(function* () {
       },
     });
     const { widget, chatId } = yield* asks.read(opened.askId, [zoya]);
-    // Asked from the group, the card is in Zoya's own chat: the group holds only a pointer.
-    assert.notStrictEqual(chatId, groupId);
+    // Asked in the group, an ordinary card is in the group, where every member reads it.
+    assert.strictEqual(chatId, groupId);
     const tapped = yield* chat.act([zoya], {
       ...tap(widget),
       actionId: KIN_ASK_SUBMIT_ACTION,
@@ -1408,7 +1418,7 @@ const fieldCards = Effect.fn("test.fieldCards")(function* () {
   return { answer, sql };
 });
 
-it.effect("an ordinary card shows every answer as typed, in its own chat, never the group's", () =>
+it.effect("an ordinary card shows every answer as typed, to everyone in the chat it is in", () =>
   Effect.gen(function* () {
     const { answer, sql } = yield* fieldCards();
     // No label is guessed at: a private value is the agent's to ask through request_secret.
@@ -1422,11 +1432,10 @@ it.effect("an ordinary card shows every answer as typed, in its own chat, never 
       assert.strictEqual(tap.answer, typed, label);
       assert.include(cardText(settled).text, typed, label);
     }
-    // The group's messages hold none of it: only that the card was asked and ended.
+    // The group is where the card is, so its record of the tap shows the answer, as the card does.
     const group = yield* sql<{ body: string }>`SELECT body FROM kin_messages
-      WHERE org_id = ${orgId} AND chat_id = ${groupId}`;
-    assert.isAbove(group.length, 0);
-    assert.isFalse(group.some(({ body }) => body.includes("Invented-")));
+      WHERE org_id = ${orgId} AND chat_id = ${groupId} AND kind = 'widget_action'`;
+    assert.isTrue(group.some(({ body }) => body.includes("Invented-0-7731")));
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2526,13 +2535,14 @@ it.effect(
         });
       const { row: harbor } = yield* task("Book the Harbor Ice Works pickup");
       const { row: juniper } = yield* task("Book the Juniper pickup");
-      // Asked from the team chat for Rhea, so the asking chat has a line and the agent a lane.
+      // Asked from Zoya's chat for Rhea, so the asking chat has a line and the agent a lane.
+      const askingChat = yield* chat.createDirect(zoya, { orgId, agentId });
       const card = (row: typeof harbor, about: ReadonlyArray<string>, clientId: string) =>
         asks.open({
           source: "host",
           orgId,
           agentId,
-          askerChatId: groupId,
+          askerChatId: askingChat.chatId,
           to: rhea.personId,
           about,
           clientId,
@@ -2577,7 +2587,7 @@ it.effect(
       // The asking chat's line: a stale tap is marked as such; a moot is not.
       const ended = (askId: string) =>
         sql<{ ended: string | null }>`SELECT json_extract(ask_ref_json, '$.ended') AS ended
-          FROM kin_messages WHERE chat_id = ${groupId}
+          FROM kin_messages WHERE chat_id = ${askingChat.chatId}
             AND message_id = ${`kin-ask-ref:${orgId}:${askId}`}`.pipe(
           Effect.map((rows) => JSON.parse(rows[0]!.ended!) as Record<string, unknown>),
         );
@@ -2600,8 +2610,8 @@ it.effect(
         yield* words(mooted.askId, home, "moot"),
       );
       assert.notStrictEqual(
-        yield* words(stale.askId, groupId, "stale"),
-        yield* words(mooted.askId, groupId, "moot"),
+        yield* words(stale.askId, askingChat.chatId, "stale"),
+        yield* words(mooted.askId, askingChat.chatId, "moot"),
       );
       assert.include(
         (yield* words(stale.askId, home, "stale")) ?? "",
@@ -2654,7 +2664,7 @@ it.effect(
       WHERE org_id = ${orgId} AND dedupe_key LIKE ${`ask:${asked.askId}:%`} ORDER BY rowid`;
       assert.deepStrictEqual(
         { ending: ask?.ending, told: told.map((one) => one.key.split(":").slice(2).join(":")) },
-        { ending: "moot", told: ["moot", "moot:receipt"] },
+        { ending: "moot", told: ["moot"] },
       );
     }).pipe(Effect.provide(layer)),
 );
@@ -2731,4 +2741,208 @@ it.effect("an ask without choices can be answered in the person's own words", ()
       "Thursday morning.",
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "work approval from a group posts in the group, accepts only the named person, and rejects words for actions",
+  () =>
+    Effect.gen(function* () {
+      const { chat, asks, open, records, queue, sql } = yield* seed();
+      // 1. Plain work approval via kin_ask with `to` omitted defaults to the asker (Zoya) and lands in the group.
+      const lead = yield* askTurn("Can we ship this banner?", groupId, zoya);
+      const input = {
+        question: "Approve launch banner?",
+        answers: [{ label: "Approve" }, { label: "Request changes" }],
+      };
+      const opened = yield* inAskTurn(lead, "kin_ask", input, (turn, chatId) =>
+        askQuestion(turn, chatId, input),
+      );
+      assert.strictEqual(opened.to, "Zoya");
+      assert.strictEqual(opened.where, "Team chat");
+      assert.include(opened.note, "posted in Team chat");
+      const history = yield* chat.history([arjun], { chatId: groupId, beforeSeq: 100, limit: 20 });
+      const groupWidget = history.widgets.find((w) => decode(w.state).askId === opened.askId);
+      assert.isDefined(groupWidget);
+      assert.strictEqual(groupWidget!.chatId, groupId);
+      assert.deepStrictEqual(decode(groupWidget!.state).addressedTo, {
+        kind: "person",
+        personId: zoya.personId,
+      });
+      // openAskLines shows the group card's question in the group.
+      const openLines = yield* openAskLines({ orgId, agentId, chatId: groupId });
+      assert.isTrue(
+        openLines.some(
+          (line) => line.includes(opened.askId) && line.includes("Approve launch banner"),
+        ),
+      );
+      // Another member in the group cannot tap Zoya's card.
+      assert.propertyVal(
+        yield* Effect.flip(chat.act([arjun], tap(groupWidget!))),
+        "reason",
+        "not_allowed",
+      );
+      // Zoya's tap succeeds and wakes the agent in the group with her answer.
+      yield* chat.act([zoya], tap(groupWidget!));
+      const text = yield* askTurnText({
+        orgId,
+        agentId,
+        askId: opened.askId,
+        chatId: groupId,
+        ending: "answered",
+      });
+      assert.include(text ?? "", 'Zoya answered "Approve launch banner?": Approve.');
+      yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
+
+      // 2. A task.done work approval from the group also lands in the group, executes on tap, and refuses words.
+      const { row: task } = yield* records.create(orgId, writer, {
+        title: "Ship launch banner",
+        originKey: "s12-banner-done",
+        owner: { _tag: "person", personId: rhea.personId },
+      });
+      const doneAsk = yield* open({
+        clientId: "s12-group-done",
+        askerChatId: groupId,
+        to: rhea.personId,
+        about: [task.key],
+        question: "Mark Ship launch banner done?",
+        options: [{ label: "Done" }, { label: "Not yet" }],
+        plans: [
+          {
+            plan: {
+              kind: "done" as const,
+              draw,
+              recordId: task.recordId,
+              key: task.key,
+              title: task.title,
+              rev: task.rev,
+            },
+            label: "Done",
+            line: `Mark ${task.key} done`,
+          },
+        ],
+      });
+      const doneCard = yield* asks.read(doneAsk.askId, [rhea]);
+      assert.strictEqual(doneCard.chatId, groupId);
+      assert.propertyVal(
+        yield* Effect.flip(chat.act([arjun], tap(doneCard.widget))),
+        "reason",
+        "not_allowed",
+      );
+      assert.propertyVal(
+        yield* Effect.flip(
+          asks.answer({
+            orgId,
+            agentId,
+            askId: doneAsk.askId,
+            personId: rhea.personId,
+            button: "option-1",
+            via: "words",
+            wakeupId,
+            words: "Done",
+          }),
+        ),
+        "reason",
+        "not_allowed",
+      );
+      yield* chat.act([rhea], tap(doneCard.widget));
+      const [record] = yield* sql<{ state: string }>`SELECT state FROM kin_records
+        WHERE org_id = ${orgId} AND key = ${task.key}`;
+      assert.strictEqual(record?.state, "done");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "two owners on a group owners card: first tap wins and the second sees Already answered by <name>",
+  () =>
+    Effect.gen(function* () {
+      const { chat, asks } = yield* seed();
+      const opened = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: groupId,
+        to: { level: "owner" },
+        about: [],
+        clientId: "s12-owners-group",
+        render: () => ({
+          question: "Approve the Q4 release checklist?",
+          options: [{ label: "Approve" }, { label: "Needs work" }],
+        }),
+      });
+      const history = yield* chat.history([arjun], { chatId: groupId, beforeSeq: 100, limit: 20 });
+      const widget = history.widgets.find((w) => decode(w.state).askId === opened.askId);
+      assert.isDefined(widget);
+      assert.strictEqual(widget!.chatId, groupId);
+      assert.deepStrictEqual(decode(widget!.state).addressedTo, { kind: "owner_level" });
+      // Teammate in the group cannot tap an owners card.
+      assert.propertyVal(
+        yield* Effect.flip(chat.act([arjun], tap(widget!))),
+        "reason",
+        "not_found",
+      );
+      // Meera taps first and wins.
+      yield* chat.act([meera], tap(widget!));
+      assert.deepStrictEqual(
+        decode((yield* asks.read(opened.askId, [rhea])).widget.state).decidedBy,
+        {
+          personId: meera.personId,
+          name: "Meera",
+        },
+      );
+      // Rhea taps second on the stale revision and sees who answered.
+      const second = yield* Effect.flip(chat.act([rhea], tap(widget!)));
+      assert.propertyVal(second, "reason", "widget_changed");
+      assert.propertyVal(second, "message", "Already answered by Meera.");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a payment card from group work goes to the owner's private chat and the group line carries no amount",
+  () =>
+    Effect.gen(function* () {
+      const { chat, asks, open, direct } = yield* seed();
+      const opened = yield* open({
+        clientId: "s12-group-payment",
+        askerChatId: groupId,
+        to: { level: "owner" },
+        question: "Record 400 USD payment to Juniper?",
+        plans: [
+          {
+            plan: { ...payment, amountMinor: 40_000, currency: "USD" },
+            label: "Record payment",
+            line: "Record 400.00 USD",
+          },
+        ],
+      });
+      const { chatId, widget } = yield* asks.read(opened.askId, [rhea]);
+      assert.strictEqual(chatId, direct.chatId);
+      assert.notStrictEqual(chatId, groupId);
+      // Group has no payment widget — only a reference line naming the decision with no amount.
+      const history = yield* chat.history([arjun], { chatId: groupId, beforeSeq: 100, limit: 20 });
+      assert.isEmpty(history.widgets);
+      assert.deepStrictEqual(
+        history.messages.map((m) => m.body),
+        ["Finance asked the owners to decide a payment."],
+      );
+      for (const secret of ["400", "40000", "USD", "Juniper"])
+        assert.notInclude(JSON.stringify(history.messages), secret);
+      // Words never answer a payment card.
+      assert.propertyVal(
+        yield* Effect.flip(
+          asks.answer({
+            orgId,
+            agentId,
+            askId: opened.askId,
+            personId: rhea.personId,
+            button: "option-1",
+            via: "words",
+            wakeupId,
+            words: "Record payment",
+          }),
+        ),
+        "reason",
+        "not_allowed",
+      );
+      assert.isNull(widget.closedAt);
+    }).pipe(Effect.provide(layer)),
 );

@@ -601,6 +601,11 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(KinWatchdogs, make).pipe(
-  Layer.provide(Layer.mergeAll(Pings.layer, KinTriggerService.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      Pings.layer,
+      Layer.suspend(() => KinTriggerService.layer),
+    ),
+  ),
   Layer.provide(MemoryCache.layer),
 );

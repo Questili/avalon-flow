@@ -43,3 +43,28 @@ it.effect.each([false, true])("binds boolean flags as SQLite integers (workers=%
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("loads initialBytes into isolated in-memory databases without mutating the source", () =>
+  Effect.gen(function* () {
+    const template = new NodeSqlite.DatabaseSync(":memory:") as NodeSqlite.DatabaseSync & {
+      serialize(): Uint8Array;
+    };
+    template.exec("CREATE TABLE items(id INTEGER PRIMARY KEY, label TEXT NOT NULL);");
+    const bytes = template.serialize();
+    template.close();
+
+    const snapshot = Buffer.from(bytes);
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO items VALUES (1, 'first')`;
+      assert.deepEqual(yield* sql`SELECT id, label FROM items`, [{ id: 1, label: "first" }]);
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:", initialBytes: bytes })));
+
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(yield* sql`SELECT id, label FROM items`, []);
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:", initialBytes: bytes })));
+
+    assert.equal(Buffer.compare(snapshot, Buffer.from(bytes)), 0);
+  }),
+);

@@ -5,13 +5,13 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Reach from "./Reach.ts";
 
 const at = "2026-11-20T00:00:00.000Z";
 const orgId = KinOrgId.make("ambermill");
-const layer = Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory);
+const layer = Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer());
 const p = (id: string) => Reach.person(KinPersonId.make(id));
 const a = (id: string) => Reach.agent(KinAgentId.make(id));
 

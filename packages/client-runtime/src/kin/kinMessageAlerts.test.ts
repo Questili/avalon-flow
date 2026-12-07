@@ -6,12 +6,10 @@ import {
   KIN_MESSAGE_ALERTS,
   kinAlertNoticeShows,
   kinAlertSettingsNotice,
-  kinArrivalNotices,
   kinDefaultNotificationMode,
   kinDesktopNoticeShows,
-  kinNewArrivals,
+  kinNoticeAction,
   kinSettledAlertChats,
-  kinUnreadSeen,
 } from "./kinMessageAlerts.ts";
 
 const row = (chatId: string, unread: number, muted = false) =>
@@ -22,29 +20,37 @@ const row = (chatId: string, unread: number, muted = false) =>
     preview: "Invented line",
   }) as unknown as KinChatListRow;
 
-describe("kinNewArrivals", () => {
-  it("alerts for a rise in unread, never on the first look or for a muted chat", () => {
-    const before = [row("a", 1), row("b", 0), row("c", 0, true)];
-    expect(kinNewArrivals(null, before)).toEqual([]);
-    const after = [row("a", 1), row("b", 2), row("c", 3, true), row("d", 1)];
-    expect(kinNewArrivals(kinUnreadSeen(before), after).map((one) => one.chat.chatId)).toEqual([
-      "b",
-      "d",
-    ]);
-  });
-});
-
-describe("kinArrivalNotices", () => {
-  it("tells the system in another window, else the app, never for the chat on screen", () => {
-    const arrivals = [row("a", 1), row("b", 2)];
-    const ids = (rows: ReadonlyArray<KinChatListRow>) => rows.map((one) => one.chat.chatId);
-    const away = kinArrivalNotices(arrivals, { looking: false, onScreenChatId: "a" });
-    expect([ids(away.system), ids(away.inApp)]).toEqual([["a", "b"], []]);
-    // Looking at chat "a" in Kin: "b" arrives as an in-app notice, "a" is already in view.
-    const here = kinArrivalNotices(arrivals, { looking: true, onScreenChatId: "a" });
-    expect([ids(here.system), ids(here.inApp)]).toEqual([[], ["b"]]);
-    const elsewhere = kinArrivalNotices(arrivals, { looking: true, onScreenChatId: null });
-    expect(ids(elsewhere.inApp)).toEqual(["a", "b"]);
+describe("kinNoticeAction", () => {
+  it("routes server-filtered notices to OS alerts when away, in-app toasts on another chat, and silent on screen or off", () => {
+    const notice = (chatId: string, ring = true) => ({ ring, data: { chatId } });
+    expect(
+      kinNoticeAction(notice("a"), {
+        looking: false,
+        mode: "notifications-and-sound",
+        onScreenChatId: "a",
+      }),
+    ).toEqual({ kind: "system", banner: true, sound: true });
+    expect(
+      kinNoticeAction(notice("a"), {
+        looking: true,
+        mode: "notifications-and-sound",
+        onScreenChatId: "a",
+      }),
+    ).toEqual({ kind: "none" });
+    expect(
+      kinNoticeAction(notice("b"), {
+        looking: true,
+        mode: "notifications-and-sound",
+        onScreenChatId: "a",
+      }),
+    ).toEqual({ kind: "inApp" });
+    expect(
+      kinNoticeAction(notice("b"), {
+        looking: false,
+        mode: "off",
+        onScreenChatId: null,
+      }),
+    ).toEqual({ kind: "none" });
     const desktopCases = {
       off: [null, null],
       notifications: [

@@ -306,6 +306,8 @@ export function layerWithRegistry<Error>(
      * directory, and reports each resolved directory.
      */
     readonly projectCwd?: (cwd: string | null) => Effect.Effect<void>;
+    readonly checkpointStoreLayer?: Layer.Layer<CheckpointStore.CheckpointStore>;
+    readonly workspacePolicyLayer?: Layer.Layer<RuntimePolicy.RuntimePolicyV2>;
     /** The instances the ingestor reads snapshots from, such as an endpoint behind a hub. */
     readonly providerInstances?: Partial<
       ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
@@ -412,7 +414,7 @@ export function layerWithRegistry<Error>(
             ),
           ),
         )
-      : layerScenarioWorkspacePolicy;
+      : (options.workspacePolicyLayer ?? layerScenarioWorkspacePolicy);
   const layerRuntimeBase =
     scenario.runtimePolicyOverride === undefined
       ? layerPolicy
@@ -451,8 +453,9 @@ export function layerWithRegistry<Error>(
     Layer.provide(layerVcsDriverRegistry),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
+  const checkpoints = options.checkpointStoreLayer ?? layerCheckpointStore;
   const layerCheckpointServiceProvided = CheckpointService.layer.pipe(
-    Layer.provide(Layer.mergeAll(layerCheckpointStore, IdAllocator.layer, layerWorkspaceFolders)),
+    Layer.provide(Layer.mergeAll(checkpoints, IdAllocator.layer, layerWorkspaceFolders)),
   );
   const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
     Layer.provide(IdAllocator.layer),

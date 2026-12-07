@@ -38,6 +38,7 @@ import { KinGroups } from "../chat/KinGroups.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Kin from "../layer.ts";
 import { agentServices } from "../mcp/KinChatToolkit.ts";
 import * as KinToolGate from "../mcp/KinToolGate.ts";
@@ -124,6 +125,7 @@ const layer = Layer.mergeAll(
   ),
   Layer.provideMerge(authorityLayer),
   Layer.provideMerge(kinSecretsTest),
+  Layer.provide(withoutBackgroundLoops),
 );
 
 /** A tool call exactly as an agent's provider sends it: its JSON answer, or its refusal. */
@@ -566,7 +568,10 @@ it.effect.each(["admission", "promotion"] as const)(
       assert.deepStrictEqual(yield* readWake, [{ status: "running", aborted: 0, audience }]);
       assert.isTrue(identity.isLeadThread(threadId));
 
-      const failure = "What was sent just before someone joined went unanswered. Send it again.";
+      const failure =
+        "Your message in Team room went unanswered because someone joined. Send it again.";
+      const [ownerDirect] = yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
+        FROM kin_leads WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
       yield* sql.withTransaction(
         Effect.gen(function* () {
           if (road === "admission") {
@@ -577,6 +582,10 @@ it.effect.each(["admission", "promotion"] as const)(
           }
           assert.deepStrictEqual(
             yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${room.chatId} AND kind = 'system'`,
+            [],
+          );
+          assert.deepStrictEqual(
+            yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${ownerDirect!.chatId} AND kind = 'system'`,
             [{ body: failure }],
           );
         }),
@@ -599,8 +608,8 @@ it.effect.each(["admission", "promotion"] as const)(
         chats.history(reader, { chatId: room.chatId, beforeSeq: 1_000, limit: 20 });
       const owned = (yield* history(owner)).messages.map(({ body }) => body);
       const admitted = (yield* history(person("meera"))).messages.map(({ body }) => body);
-      assert.sameMembers(owned, [ask.body, failure]);
-      assert.deepStrictEqual(admitted, [failure]);
+      assert.sameMembers(owned, [ask.body]);
+      assert.deepStrictEqual(admitted, []);
     }).pipe(Effect.provide(layer)),
 );
 

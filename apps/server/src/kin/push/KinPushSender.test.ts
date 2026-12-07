@@ -37,7 +37,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as SessionStore from "../../auth/SessionStore.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { layerKinAuthTest, repairProofKey } from "../auth/ProofKeySessions.testkit.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
@@ -145,7 +145,7 @@ const buildOn = <A, E, R>(
     ),
   );
 const build = (apns: ReturnType<typeof makeApns>, fcm?: ReturnType<typeof makeFcm>) =>
-  buildOn(apns, Sqlite.layerMemory, fcm);
+  buildOn(apns, makeMigratedSqliteLayer(), fcm);
 // Real T3 auth with Kin's proof key hooks, so revocations write what #54 writes.
 const buildRelay = (apns: ReturnType<typeof makeApns>) =>
   buildOn(apns, layerKinAuthTest("kin-push-"));
@@ -4426,6 +4426,128 @@ it.effect(
       assert.strictEqual(next.sent, 1);
       yield* sender.drainDecisions;
       assert.strictEqual(yield* sender.lostDecisions, 1);
+    }).pipe(Effect.provide(build(apns)));
+  },
+);
+
+it.effect(
+  "one ring rule across phone and browser: unnamed group is silent, mentions and two parallel answers ring once each, muted is silent, and a browser listener on another chat never suppresses the phone",
+  () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, notify } = yield* seed;
+      const desktop = yield* DesktopNotices.KinDesktopNotices;
+      const presence = yield* KinPushPresence;
+      const browserSession = AuthSessionId.make("sess-priya-browser");
+      const browserNotices = yield* desktop.listen(orgId, member, browserSession);
+      // Priya has a browser tab open on another chat (not chat_team).
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+        VALUES ('chat_other', 'org_01', 'project_group', 'Other group', 0, ${T})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('m_priya_other', 'org_01', 'chat_other', 'person', ${member}, 'member', ${T})`;
+      yield* presence
+        .watch(caller("sess-priya-browser", member), KinChatId.make("chat_other"))
+        .pipe(
+          Stream.runForEach(() => Effect.never),
+          Effect.forkChild({ startImmediately: true }),
+        );
+
+      const memberRings = () =>
+        apns.sent.filter(
+          (push) =>
+            push.token === memberPhone &&
+            !push.background &&
+            (push.payload as { aps?: { sound?: string } }).aps?.sound !== undefined,
+        );
+
+      // 1. Unnamed group message -> neither phone ring nor browser notice.
+      const unnamed = yield* postMessage(sql, { personId: owner, memberId: "m_owner" }, "posted", {
+        chatId: "chat_team",
+        body: "General update for the room",
+      });
+      yield* notify({ _tag: "message", orgId, messageId: unnamed });
+      assert.lengthOf(memberRings(), 0);
+      assert.deepStrictEqual(yield* Queue.clear(browserNotices), []);
+
+      // 2. Mention in group -> rings phone AND delivers to browser notice stream, even with browser open on another chat.
+      apns.sent.length = 0;
+      const mentioned = yield* postMessage(
+        sql,
+        { personId: owner, memberId: "m_owner" },
+        "posted",
+        { chatId: "chat_team", body: "@priya can you check?", mentions: ["m_priya"] },
+      );
+      yield* notify({ _tag: "message", orgId, messageId: mentioned });
+      assert.lengthOf(memberRings(), 1);
+      const mentionDesktop = yield* Queue.clear(browserNotices);
+      assert.lengthOf(mentionDesktop, 1);
+      assert.isTrue(mentionDesktop[0]!.ring);
+
+      // 3. Two agents answering Priya's group message -> rings once each on phone AND browser.
+      apns.sent.length = 0;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('lead_ops', 'org_01', 'Ops', 'lead', ${owner}, ${T})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('chat_dm_ops', 'org_01', 'direct', 'h_owner:lead_ops', 0, ${T})`;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('lead_fin', 'org_01', 'Finance', 0, '[]', '[]', 'chat_dm'),
+               ('lead_ops', 'org_01', 'Ops', 0, '[]', '[]', 'chat_dm_ops')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('m_ops', 'org_01', 'chat_team', 'agent', 'lead_ops', 'member', ${T})`;
+      const priyaAsked = yield* postMessage(
+        sql,
+        { personId: member, memberId: "m_priya" },
+        "posted",
+        { chatId: "chat_team", body: "@Finance @Ops status?" },
+      );
+      for (const [agentId, wakeupId, memberId, body] of [
+        ["lead_fin", "wake-fin", "m_fin", "Finance is clear."],
+        ["lead_ops", "wake-ops", "m_ops", "Ops is clear."],
+      ] as const) {
+        const eventId = `ev-${agentId}`;
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids)
+          VALUES (${wakeupId}, 'org_01', ${agentId}, ${`${agentId}-thread`}, 'test', ${NOW}, 'running', ${JSON.stringify([eventId])})`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES (${eventId}, 'org_01', ${agentId}, 'chat.message', 'P0', ${JSON.stringify({
+            _tag: "chat.message",
+            orgId: "org_01",
+            agentId,
+            eventId,
+            chatId: "chat_team",
+            messageId: priyaAsked,
+            provenance: { _tag: "human", personId: member },
+          })}, ${NOW}, ${NOW}, 'claimed', ${wakeupId})`;
+        const replyId = yield* postMessage(sql, { agentMemberId: memberId }, "posted", {
+          chatId: "chat_team",
+          body,
+        });
+        yield* sql`UPDATE kin_messages SET author_agent_id = ${agentId}, source_wakeup_id = ${wakeupId}
+          WHERE message_id = ${replyId}`;
+        yield* notify({ _tag: "message", orgId, messageId: replyId });
+      }
+      assert.lengthOf(memberRings(), 2);
+      const parallelDesktop = yield* Queue.clear(browserNotices);
+      assert.deepStrictEqual(
+        parallelDesktop.map((n) => [n.body, n.ring]),
+        [
+          ["Finance is clear.", true],
+          ["Ops is clear.", true],
+        ],
+      );
+
+      // 4. Muted group chat -> never alerts on phone or browser even on direct mention.
+      apns.sent.length = 0;
+      yield* sql`UPDATE kin_chat_members SET muted_until = '2099-01-01T00:00:00.000Z'
+        WHERE org_id = 'org_01' AND chat_id = 'chat_team' AND member_id = 'm_priya'`;
+      const mutedMention = yield* postMessage(
+        sql,
+        { personId: owner, memberId: "m_owner" },
+        "posted",
+        { chatId: "chat_team", body: "@priya ping while muted", mentions: ["m_priya"] },
+      );
+      yield* notify({ _tag: "message", orgId, messageId: mutedMention });
+      assert.lengthOf(memberRings(), 0);
+      assert.deepStrictEqual(yield* Queue.clear(browserNotices), []);
     }).pipe(Effect.provide(build(apns)));
   },
 );

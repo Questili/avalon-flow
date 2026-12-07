@@ -17,7 +17,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
-import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as Chat from "../chat/layer.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
@@ -28,13 +27,14 @@ import { environment } from "../chat/TaskCard.testkit.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { run } from "../widgets/cardActions.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { KinAsks } from "./KinAsks.ts";
 
 export const started = Date.parse("2026-11-27T12:00:00.000Z");
 export const layer = Chat.layerWithWork.pipe(
-  Layer.provideMerge(KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+  Layer.provideMerge(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
   Layer.provideMerge(environment),
   withFixtureClock(started),
 );
