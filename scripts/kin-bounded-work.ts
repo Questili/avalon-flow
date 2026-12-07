@@ -202,6 +202,7 @@ function run(base: string | undefined) {
   ) as { kinOwned: string[] };
   const files = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0");
   const counts: Counts = {};
+  const copySuppressions: string[] = [];
   const inScope = ownedSource(config.kinOwned);
   for (const file of [...new Set(files)].sort()) {
     if (!inScope(file)) continue;
@@ -209,6 +210,18 @@ function run(base: string | undefined) {
     if (!NodeFS.existsSync(absolute)) continue;
     const source = NodeFS.readFileSync(absolute, "utf8");
     const violations = scanBoundedWork(file, source);
+    if (
+      /^(?:apps\/(?:web\/src\/kin|mobile\/src\/features\/chats)|packages\/client-runtime\/src\/kin)\//.test(
+        file,
+      )
+    ) {
+      for (const [, rules] of source.matchAll(
+        /(?:\/\/|\/\*)\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?[ \t]*([^\r\n*]*)/g,
+      )) {
+        const ruleList = rules?.split("--")[0]?.trim();
+        if (!ruleList || ruleList.includes("kin-untranslated-copy")) copySuppressions.push(file);
+      }
+    }
     if (violations.length) counts[file] = violations.length;
   }
   if (base === "--counts") {
@@ -227,6 +240,27 @@ function run(base: string | undefined) {
     `Bounded work baseline: ${size(baseline)} violations across ${Object.keys(baseline).length} files.`,
   );
   const problems = baselineProblems(counts, baseline, previousCounts(baselinePath));
+  for (const file of new Set(copySuppressions)) {
+    problems.push(
+      `${file}: Suppressing untranslated-copy lint hides strings from the catalogs. Translate the visible copy rather than disabling the rule.`,
+    );
+  }
+  const copyPath = "scripts/kin-untranslated-copy-baseline.json";
+  if (NodeFS.existsSync(NodePath.join(root, copyPath))) {
+    const copy = workingCounts(copyPath);
+    for (const file of Object.keys(copy)) {
+      if (!NodeFS.existsSync(NodePath.join(root, file))) {
+        problems.push(
+          `${file}: This file no longer exists. Remove its entry from the untranslated-copy baseline.`,
+        );
+      }
+    }
+    const previous = previousCounts(copyPath);
+    console.log(
+      `Untranslated copy baseline: ${size(copy)} violations across ${Object.keys(copy).length} files.`,
+    );
+    if (previous) problems.push(...risingCounts(copy, previous, "untranslated copy"));
+  }
   if (problems.length) {
     console.error(problems.join("\n"));
     process.exitCode = 1;
