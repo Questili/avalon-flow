@@ -29,7 +29,13 @@ export function onReachableChunkLoadFailure(
 
   window.addEventListener("vite:preloadError", (event) => {
     if (pendingProbe || globalThis.navigator?.onLine === false) return;
-    const url = URL.parse("/favicon-16x16.png", window.location.href);
+    // Not URL.parse: Safari before 18 lacks it, and a throw here would leave no reload at all.
+    let url: URL | undefined;
+    try {
+      url = new URL("/favicon-16x16.png", window.location.href);
+    } catch {
+      url = undefined;
+    }
     if (!url || typeof globalThis.fetch !== "function") {
       // No probe can be sent; this is not evidence that the origin is unreachable.
       if (reload()) {
