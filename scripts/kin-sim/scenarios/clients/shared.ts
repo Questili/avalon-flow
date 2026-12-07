@@ -7,9 +7,9 @@ export const dealRoute = `${dealsRoute}&task=${dealKey}`;
 export const clientRoute = "clients?client=C-1";
 export const stagesRoute = "settings/deals";
 export const phoneDeals = "Home → Clients → Deals";
-export const phoneDeal = `kin/:environmentId/:orgId/deals/${dealKey}`;
-export const phoneClient = "kin/:environmentId/:orgId/clients/C-1";
-export const phoneStages = "kin/:environmentId/:orgId/settings/deals";
+export const phoneDeal = `kin/{environmentId}/{orgId}/deals/${dealKey}`;
+export const phoneClient = "kin/{environmentId}/{orgId}/clients/C-1";
+export const phoneStages = "kin/{environmentId}/{orgId}/settings/deals";
 export const concern = "Paper samples";
 export const phoneConcern = `${phoneDeals} → What we hear → ${concern}`;
 

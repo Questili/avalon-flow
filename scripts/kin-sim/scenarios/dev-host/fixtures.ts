@@ -4,9 +4,9 @@ import type { SimRule, SimScenario, WebProof } from "../../types.ts";
 
 export const hostRoute = "/kin?settings=host";
 export const memoryRoute = "/kin?settings=memory";
-export const phoneHost = "kin/:environmentId/:orgId/host";
-export const phoneMemory = "kin/:environmentId/:orgId/memory";
-export const phoneDeveloper = "kin/:environmentId/:orgId/developer";
+export const phoneHost = "kin/{environmentId}/{orgId}/host";
+export const phoneMemory = "kin/{environmentId}/{orgId}/memory";
+export const phoneDeveloper = "kin/{environmentId}/{orgId}/developer";
 export const at = "2026-12-06T09:00:00.000Z";
 
 type Steps = NonNullable<SimScenario["steps"]>;

@@ -20,7 +20,7 @@ export const malformedClient = scene("phone-client-bad-link", {
 export const malformedDeal = scene("phone-deal-bad-link", {
   title: "A deal link with an invalid deal key",
   covers: ["phone.deal.bad-link"],
-  open: { phone: "kin/:environmentId/:orgId/deals/missing-deal" },
+  open: { phone: "kin/{environmentId}/{orgId}/deals/missing-deal" },
   settle: "idle",
 });
 

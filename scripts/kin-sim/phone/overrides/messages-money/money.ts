@@ -227,7 +227,11 @@ const exactViews: Readonly<Record<string, RecipeView>> = {
     expanded: true,
   }),
   "home.not-read": onMoney(money),
-  "home.nothing-owed": onMoney([...money, seek("Nothing owed either way")]),
+  "home.nothing-owed": onMoney(money, {
+    text: "Nothing owed either way",
+    exact: true,
+    scroll: "down",
+  }),
   "home.partners-many": onMoney([...money, seek("Meera Iyer holds")]),
   "home.recent": onMoney([...money, seek("North Orchard sample deposit")]),
   "invoice.credit-applying": on(invoice, [tap("Apply"), tap("Apply")], held("Apply")),

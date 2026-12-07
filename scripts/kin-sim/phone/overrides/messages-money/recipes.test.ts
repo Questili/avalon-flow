@@ -49,6 +49,20 @@ describe("native chat and money recipes", () => {
     });
   });
 
+  it("scrolls for the visible empty balance witness without resolving it as a control", async () => {
+    const scenarios = await listScenarios("scripts/kin-sim/scenarios/money");
+    const row = scenarios.find(({ scenario }) => scenario.id === "money.home.nothing-owed");
+    const plan = planPhone(row!.scenario, "kin-dev");
+
+    expect(plan.steps).toEqual([{ do: "tap", target: 'label="Money"' }]);
+    expect(plan.witness).toEqual({
+      text: "Nothing owed either way",
+      exact: true,
+      inViewport: true,
+      scroll: "down",
+    });
+  });
+
   it("binds the no-spinner quote pending controls to the held action, not a disabled sibling", async () => {
     const scenarios = await listScenarios("scripts/kin-sim/scenarios/money");
     for (const [id, text, rule] of [
