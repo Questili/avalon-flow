@@ -467,11 +467,9 @@
     ["number"],
     " wymaga ścieżki w sekcji body, headers lub query oraz wartości."
   ],
-  "56bee13ecd65205d": "Przechowywane bezpiecznie, nigdy niewidoczne dla agenta",
   "8e204ff0a93b163a": "Przechowywane poza czatem, w prywatnym pliku, który polecenia tego agenta mogą odczytać przez 24 godziny",
   "a378af4be3c2c500": "Przechowywane poza czatem, w prywatnych plikach, które polecenia tego agenta mogą odczytać przez 24 godziny",
   "a5d0450a81e31cfa": "Wklej sekret",
-  "5b9acf8a434c232e": "Zapisane bezpiecznie i zachowane w prywatności",
   "383ec0d25615ca90": ["Użyj odwołania 1Password, na przykład ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -24349,5 +24347,9 @@
   "e57c6bcaf24ddcb8": "Jak wygląda Avalon Flow i gdzie pojawia się to, co otwierasz z czatu.",
   "ca0ca8ef76cb6e40": "Tylko w tej przeglądarce. Twoje inne urządzenia zachowują własne ustawienie.",
   "fab5426401966a29": "Wróć do czatu",
-  "2428f72fe953e28e": "Wszyscy na tym czacie zobaczą twoją odpowiedź."
+  "2428f72fe953e28e": "Wszyscy na tym czacie zobaczą twoją odpowiedź.",
+  "1b3c687b6d1c3986": "W pliku, który agent może czytać przez 24 godziny. Niewidoczne na czacie.",
+  "aab7149f8865b2e9": "W plikach, które agent może czytać przez 24 godziny. Niewidoczne na czacie.",
+  "65fab2f9707ac1f1": "Zachowane do jednorazowego użycia. Niewidoczne na czacie.",
+  "60391c44bc941271": "Zachowane do jednorazowego użycia, nigdy niepokazywane agentowi"
 }

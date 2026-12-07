@@ -452,11 +452,9 @@
     ["number"],
     " necesita una ruta dentro de body, headers o query, y un valor."
   ],
-  "56bee13ecd65205d": "Guardado de forma segura, nunca se muestra al agente",
   "8e204ff0a93b163a": "Fuera del chat, en un archivo privado que los comandos de este agente pueden leer durante 24 horas",
   "a378af4be3c2c500": "Fuera del chat, en archivos privados que los comandos de este agente pueden leer durante 24 horas",
   "a5d0450a81e31cfa": "Pega el secreto",
-  "5b9acf8a434c232e": "Guardado de forma segura y privada",
   "383ec0d25615ca90": ["Usa una referencia de 1Password como ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -22741,5 +22739,9 @@
   "e57c6bcaf24ddcb8": "Cómo se ve Avalon Flow y dónde se muestra lo que abres desde un chat.",
   "ca0ca8ef76cb6e40": "Solo en este navegador. Tus otros dispositivos mantienen la suya.",
   "fab5426401966a29": "Volver al chat",
-  "2428f72fe953e28e": "Todos en este chat verán tu respuesta."
+  "2428f72fe953e28e": "Todos en este chat verán tu respuesta.",
+  "1b3c687b6d1c3986": "En un archivo que el agente puede leer durante 24 horas. No se muestra en el chat.",
+  "aab7149f8865b2e9": "En archivos que el agente puede leer durante 24 horas. No se muestran en el chat.",
+  "65fab2f9707ac1f1": "Guardado para un solo uso. No se muestra en el chat.",
+  "60391c44bc941271": "Guardado para un solo uso, nunca se muestra al agente"
 }

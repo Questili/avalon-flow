@@ -40,7 +40,7 @@ export const secretRequestPrivacyNote = (
   resolve: M = mFallback,
 ) =>
   item.delivery !== "file"
-    ? resolve(msg("Stored securely, never shown to the agent"))
+    ? resolve(msg("Kept for one use, never shown to the agent"))
     : item.fields === undefined
       ? resolve(
           msg("Kept out of chat, in a private file this agent's commands can read for 24 hours"),
@@ -150,7 +150,7 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
-  item: Pick<SecretRequestItem, "secretStatus">,
+  item: Pick<SecretRequestItem, "secretStatus" | "delivery" | "fields">,
   visibility: "local" | "inherited" | "synthetic",
   resolve: M = mFallback,
 ): SecretRequestDisplay {
@@ -166,7 +166,13 @@ export function secretRequestDisplay(
       return {
         kind: "answered",
         outcome: "saved",
-        label: resolve(msg("Saved securely and kept private")),
+        // Says what happened to the value, as the pending note does, and nothing more.
+        label:
+          item.delivery !== "file"
+            ? resolve(msg("Kept for one use. Not shown in chat."))
+            : item.fields === undefined
+              ? resolve(msg("In a file the agent can read for 24 hours. Not shown in chat."))
+              : resolve(msg("In files the agent can read for 24 hours. Not shown in chat.")),
       };
     case "declined":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };

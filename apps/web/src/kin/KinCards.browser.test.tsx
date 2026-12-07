@@ -1285,6 +1285,7 @@ describe("T3's secret request in a company chat", () => {
         id: "secret-1",
         label: "GST portal password",
         reason: "To file this month's return.",
+        delivery: "file",
         secretStatus,
       },
       closedAt: secretStatus === "pending" ? null : "2026-11-19T09:05:00.000Z",
@@ -1296,10 +1297,15 @@ describe("T3's secret request in a company chat", () => {
     await expect.element(page.getByRole("button", { name: "Save securely" })).toBeInTheDocument();
     await screen.unmount();
 
+    // Answered, it says where the value went, in full even on a phone-wide screen.
+    await page.viewport(390, 700);
     await using answered = await render(view(asked("saved"), true));
-    await expect
-      .element(answered.getByText("GST portal password · Saved securely and kept private"))
-      .toBeVisible();
+    const line = answered.getByText(
+      "GST portal password · In a file the agent can read for 24 hours. Not shown in chat.",
+    );
+    await expect.element(line).toBeVisible();
+    const shown = line.element() as HTMLElement;
+    expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth + 1);
     expect(answered.container.querySelector("input")).toBeNull();
   });
 });

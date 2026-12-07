@@ -447,11 +447,9 @@
     ["number"],
     " behöver en sökväg under body, headers eller query och ett värde."
   ],
-  "56bee13ecd65205d": "Lagras säkert, visas aldrig för agenten",
   "8e204ff0a93b163a": "Hålls utanför chatten, i en privat fil som den här agentens kommandon kan läsa i 24 timmar",
   "a378af4be3c2c500": "Hålls utanför chatten, i privata filer som den här agentens kommandon kan läsa i 24 timmar",
   "a5d0450a81e31cfa": "Klistra in hemligheten",
-  "5b9acf8a434c232e": "Sparad säkert och hålls privat",
   "383ec0d25615ca90": ["Använd en 1Password-referens som ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -22605,5 +22603,9 @@
   "e57c6bcaf24ddcb8": "Hur Avalon Flow ser ut och var det du öppnar från en chatt visas.",
   "ca0ca8ef76cb6e40": "Bara i den här webbläsaren. Dina andra enheter behåller sin egen.",
   "fab5426401966a29": "Tillbaka till chatten",
-  "2428f72fe953e28e": "Alla i den här chatten ser ditt svar."
+  "2428f72fe953e28e": "Alla i den här chatten ser ditt svar.",
+  "1b3c687b6d1c3986": "I en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
+  "aab7149f8865b2e9": "I filer som agenten kan läsa i 24 timmar. Visas inte i chatten.",
+  "65fab2f9707ac1f1": "Sparas för en enda användning. Visas inte i chatten.",
+  "60391c44bc941271": "Sparas för en enda användning och visas aldrig för agenten"
 }
