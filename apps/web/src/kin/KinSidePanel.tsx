@@ -7,10 +7,13 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { useSyncExternalStore, type MouseEvent } from "react";
+import { ArrowLeftIcon } from "lucide-react";
+import { useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 
 import { AttachmentFilePreview } from "../components/files/AttachmentFilePreview";
 import { RightPanelTabs } from "../components/RightPanelTabs";
+import { Button } from "../components/ui/button";
+import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { isElectron } from "../env";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { isTerminalFocused } from "../lib/terminalFocus";
@@ -18,6 +21,7 @@ import type { RightPanelSurface } from "../rightPanelStore";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { KinDocPage } from "./KinDocPage";
 import { KinOpenHereProvider, openKinDoc, type KinPreviewFile } from "./KinFilePreview";
+import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { focusAfterPageLine } from "./KinPageLine";
 import { KIN_PLACE_PATH, kinRecordPlace } from "./kinPlaces";
 import { KinWorkItemSheet } from "./KinWorkItemSheet";
@@ -33,6 +37,7 @@ import {
   type KinSideItem,
   type KinSideState,
 } from "./kinSidePanelState";
+import { useKinChatOpensIn } from "./useKinChatOpensIn";
 import {
   useKinWork,
   useKinWorkChanges,
@@ -69,13 +74,38 @@ const closeKinSide = (ids: ReadonlySet<string>) => {
 /** Whether a window is wide enough to keep a record beside the chat. */
 const useKinSideRoom = () => useMediaQuery("lg");
 
+const useKinSideShown = (here: Here) =>
+  kinSideShown(
+    useSyncExternalStore(subscribe, () => state),
+    kinSideScope(here.environmentId, here.orgId),
+  );
+
 /**
- * How a chat opens a record it names, for its inline links and its reply buttons alike: on a wide
- * window a task, money entry, doc or made file sits beside the chat; otherwise a made file opens
- * over the page and the rest go where they live. A modified click keeps the browser's own.
+ * A chat and what it opened. In the main view that covers the chat, which stays mounted and laid
+ * out underneath (inert), so Back finds its scroll position and draft as the person left them.
+ */
+export function KinChatWithPanel(props: Here & { readonly children: ReactNode }) {
+  const shown = useKinSideShown(props);
+  const covered = useKinChatOpensIn(props) === "main" && kinSideActive(shown) !== null;
+  return (
+    <div className="relative flex min-h-0 min-w-0 flex-1">
+      <div className="contents" inert={covered}>
+        {props.children}
+      </div>
+      <KinSidePanel environmentId={props.environmentId} orgId={props.orgId} />
+    </div>
+  );
+}
+
+/**
+ * How a chat opens a record it names from its words: a task, money entry, doc or made file opens
+ * in the main view in the chat's place where the person chose that, else beside the chat on a wide
+ * window; otherwise a made file opens over the page and the rest go where they live. A modified
+ * click keeps the browser's own.
  */
 export function useKinChatOpen(here: Here) {
-  const room = useKinSideRoom();
+  const wide = useKinSideRoom();
+  const room = useKinChatOpensIn(here) === "main" || wide;
   const router = useRouter();
   return (
     to: Pick<Extract<KinMessageLinkTarget, { readonly _tag: "record" }>, "kind" | "key">,
@@ -128,27 +158,27 @@ const NO_LABELS = new Map<string, string>();
 const none = () => undefined;
 
 /**
- * The panel beside a chat on a wide window, in T3's right-panel frame: what the chat opened stays
- * in tabs while the conversation stays put. A narrow window never shows it; links navigate there.
+ * What the chat opened, in T3's right-panel frame: beside the chat on a wide window, where the
+ * conversation stays put; or, for a person who keeps it in the main view, over the chat at any
+ * width with a way back. The chat stays mounted under it, so its scroll and draft are as left.
  */
 export function KinSidePanel(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
 }) {
-  const scope = kinSideScope(props.environmentId, props.orgId);
-  const shown = kinSideShown(
-    useSyncExternalStore(subscribe, () => state),
-    scope,
-  );
+  const gt = useGT();
+  const shown = useKinSideShown(props);
   const room = useKinSideRoom();
+  const main = useKinChatOpensIn(props) === "main";
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const active = kinSideActive(shown);
-  if (!room || active === null) return null;
+  if (active === null || (!room && !main)) return null;
   const surfaces = shown.items.map(kinSideSurface);
   const ids = (list: readonly RightPanelSurface[]) => new Set(list.map(kinSideIdOf));
-  return (
+  const closeAll = () => closeKinSide(new Set(surfaces.map(kinSideIdOf)));
+  const tabs = (
     <RightPanelTabs
-      mode="inline"
+      mode={main ? "embedded" : "inline"}
       open
       keybindings={keybindings}
       getShortcutContext={shortcutContext}
@@ -171,7 +201,7 @@ export function KinSidePanel(props: {
         const at = surfaces.findIndex((one) => one.id === surface.id);
         closeKinSide(ids(surfaces.slice(at + 1)));
       }}
-      onCloseAllSurfaces={() => closeKinSide(new Set(surfaces.map(kinSideIdOf)))}
+      onCloseAllSurfaces={closeAll}
       onCopyFilePath={none}
       onAddBrowser={none}
       onAddBrowserInProfile={none}
@@ -196,6 +226,29 @@ export function KinSidePanel(props: {
         item={active}
       />
     </RightPanelTabs>
+  );
+  if (!main) return tabs;
+  const back = gt`Back to the chat`;
+  return (
+    <div
+      data-kin-main-view
+      className="absolute inset-0 z-50 flex min-h-0 min-w-0 flex-col bg-background"
+    >
+      <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border">
+        <Button
+          size="sm"
+          variant="ghost"
+          // The chat this covers went inert, so focus follows the person here.
+          autoFocus
+          className="[-webkit-app-region:no-drag]"
+          onClick={closeAll}
+        >
+          <ArrowLeftIcon />
+          {back}
+        </Button>
+      </WorkspacePageHeader>
+      <div className="flex min-h-0 flex-1">{tabs}</div>
+    </div>
   );
 }
 

@@ -2,7 +2,6 @@ import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { KinComposerNotice } from "./KinComposerNotice";
 import { openKinProfile } from "./KinProfileSheet";
-import { kinLinkedInWords } from "./kinLinkedInWords";
 import { KIN_HOST_OFFLINE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinOwnsDirectChat } from "@t3tools/client-runtime/kin/kinClearChat";
 import { useAtomValue } from "@effect/atom-react";
@@ -804,7 +803,6 @@ function KinChatFeed(props: {
     readOnly: props.readOnly !== null,
     newLine,
     waiting: props.waiting,
-    linkedInWords: kinLinkedInWords,
     recentSince: allHeld ? null : (recentCut?.since ?? null),
     recentUpTo: recentCut?.upTo ?? null,
   });
@@ -1198,7 +1196,6 @@ function KinChatFeed(props: {
           <KinReplyFooter
             standalone
             message={item.message}
-            buttons={item.buttons}
             environmentId={props.environmentId}
             orgId={props.orgId}
             connected={props.connected}
