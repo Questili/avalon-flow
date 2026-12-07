@@ -84,7 +84,7 @@ import {
 import { Spinner } from "../components/ui/spinner";
 import { cn, randomUUID } from "../lib/utils";
 import { KinConfirm } from "./KinConfirm";
-import { kinDocPreviewFile, openKinFilePreview } from "./KinFilePreview";
+import { kinDocPreviewFile, useKinOpenHere } from "./KinFilePreview";
 import { useKinInvoicePdf } from "./useKinInvoicePdf";
 import { KinWorkSection as Section } from "./KinWorkParts";
 import { kinClient } from "./kinClient";
@@ -1025,6 +1025,7 @@ function KinPdfButtons(props: {
 }) {
   const { file } = props;
   const gt = useGT();
+  const here = useKinOpenHere();
   const [url] = useAssetUrls(props.environmentId, [
     {
       _tag: "attachment",
@@ -1038,7 +1039,7 @@ function KinPdfButtons(props: {
       <Button
         size="sm"
         variant="outline"
-        onClick={() => openKinFilePreview(kinDocPreviewFile(props.environmentId, file))}
+        onClick={() => here.file(kinDocPreviewFile(props.environmentId, file))}
       >
         <EyeIcon />
         {file.mimeType === "application/pdf"

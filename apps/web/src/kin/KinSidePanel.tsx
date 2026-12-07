@@ -1,8 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
-import { KinOrgId, type EnvironmentId, type KinRecordKey } from "@t3tools/contracts";
+import {
+  KinOrgId,
+  KinRecordKey,
+  type EnvironmentId,
+  type KinMessageLinkTarget,
+} from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useSyncExternalStore } from "react";
+import { useGT } from "gt-react";
+import { useSyncExternalStore, type MouseEvent } from "react";
 
+import { AttachmentFilePreview } from "../components/files/AttachmentFilePreview";
 import { RightPanelTabs } from "../components/RightPanelTabs";
 import { isElectron } from "../env";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -10,14 +17,17 @@ import { isTerminalFocused } from "../lib/terminalFocus";
 import type { RightPanelSurface } from "../rightPanelStore";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { KinDocPage } from "./KinDocPage";
-import { openKinDoc } from "./KinFilePreview";
+import { KinOpenHereProvider, openKinDoc, type KinPreviewFile } from "./KinFilePreview";
 import { KIN_PLACE_PATH, kinRecordPlace } from "./kinPlaces";
 import { KinWorkItemSheet } from "./KinWorkItemSheet";
 import {
   KIN_SIDE_EMPTY,
+  kinSideActive,
   kinSideClose,
-  kinSideKeyOf,
+  kinSideIdOf,
   kinSideOpen,
+  kinSideScope,
+  kinSideShown,
   kinSideSurface,
   type KinSideItem,
   type KinSideState,
@@ -41,12 +51,59 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-/** Opens the item beside the chat as the front tab; one already open comes to the front. */
-export const openKinSide = (item: KinSideItem) => set(kinSideOpen(state, item));
-const closeKinSide = (keys: ReadonlySet<string>) => set(kinSideClose(state, keys));
+type Here = { readonly environmentId: EnvironmentId; readonly orgId: string };
+
+/** Opens the item beside this host's and company's chat as the front tab. */
+export const openKinSide = (here: Here, item: KinSideItem) =>
+  set(kinSideOpen(state, kinSideScope(here.environmentId, here.orgId), item));
+const closeKinSide = (ids: ReadonlySet<string>) => set(kinSideClose(state, ids));
 
 /** Whether a window is wide enough to keep a record beside the chat. */
-export const useKinSideRoom = () => useMediaQuery("lg");
+const useKinSideRoom = () => useMediaQuery("lg");
+
+/**
+ * How a chat opens a record it names, for its inline links and its reply buttons alike: on a wide
+ * window a task, money entry, doc or made file sits beside the chat; otherwise a made file opens
+ * over the page and the rest go where they live. A modified click keeps the browser's own.
+ */
+export function useKinChatOpen(here: Here) {
+  const room = useKinSideRoom();
+  const router = useRouter();
+  return (
+    to: Pick<Extract<KinMessageLinkTarget, { readonly _tag: "record" }>, "kind" | "key">,
+    title: string,
+    event: MouseEvent,
+  ) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+    const key = KinRecordKey.make(to.key);
+    const place = kinRecordPlace({ kind: to.kind, key });
+    const params = { environmentId: here.environmentId, orgId: here.orgId };
+    const beside = place.to === KIN_PLACE_PATH.tasks || place.to === KIN_PLACE_PATH.money;
+    if (room && beside) {
+      event.preventDefault();
+      openKinSide(here, { kind: "record", key, title });
+      return;
+    }
+    if (to.kind !== "doc") return;
+    event.preventDefault();
+    void openKinDoc(
+      here,
+      key,
+      room
+        ? () => openKinSide(here, { kind: "doc", key, title, where: { doc: key } })
+        : () => void router.navigate({ to: place.to, params, search: place.search }),
+      room ? (file) => openKinSide(here, fileTab(file)) : undefined,
+    );
+  };
+}
+
+// One tab per file, whichever link or record opened it.
+const fileTab = (file: KinPreviewFile): KinSideItem => ({
+  kind: "file",
+  key: file.attachmentId,
+  title: file.name,
+  file,
+});
 
 const shortcutContext = () => ({
   terminalFocus: isTerminalFocused(),
@@ -70,13 +127,17 @@ export function KinSidePanel(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
 }) {
-  const shown = useSyncExternalStore(subscribe, () => state);
+  const scope = kinSideScope(props.environmentId, props.orgId);
+  const shown = kinSideShown(
+    useSyncExternalStore(subscribe, () => state),
+    scope,
+  );
   const room = useKinSideRoom();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const active = shown.items.find((one) => one.key === shown.active) ?? null;
+  const active = kinSideActive(shown);
   if (!room || active === null) return null;
   const surfaces = shown.items.map(kinSideSurface);
-  const keys = (list: readonly RightPanelSurface[]) => new Set(list.map(kinSideKeyOf));
+  const ids = (list: readonly RightPanelSurface[]) => new Set(list.map(kinSideIdOf));
   return (
     <RightPanelTabs
       mode="inline"
@@ -92,17 +153,15 @@ export function KinSidePanel(props: {
       previewSessions={NO_RECORD}
       desktopByTabId={NO_RECORD}
       terminalLabelsById={NO_LABELS}
-      onActivate={(surface) => set({ ...state, active: kinSideKeyOf(surface) as KinRecordKey })}
-      onCloseSurface={(surface) => closeKinSide(keys([surface]))}
-      onCloseSelectedSurfaces={(list) => closeKinSide(keys(list))}
+      onActivate={(surface) => set({ ...state, active: kinSideIdOf(surface) })}
+      onCloseSurface={(surface) => closeKinSide(ids([surface]))}
+      onCloseSelectedSurfaces={(list) => closeKinSide(ids(list))}
       onCloseOtherSurfaces={(surface) =>
-        closeKinSide(
-          new Set(state.items.map((one) => one.key).filter((key) => key !== kinSideKeyOf(surface))),
-        )
+        closeKinSide(ids(surfaces.filter((one) => one.id !== surface.id)))
       }
       onCloseSurfacesToRight={(surface) => {
-        const at = state.items.findIndex((one) => one.key === kinSideKeyOf(surface));
-        closeKinSide(new Set(state.items.slice(at + 1).map((one) => one.key)));
+        const at = surfaces.findIndex((one) => one.id === surface.id);
+        closeKinSide(ids(surfaces.slice(at + 1)));
       }}
       onCloseAllSurfaces={() => set(KIN_SIDE_EMPTY)}
       onCopyFilePath={none}
@@ -123,7 +182,7 @@ export function KinSidePanel(props: {
       deviceAvailable={false}
     >
       <KinSideBody
-        key={active.key}
+        key={kinSideSurface(active).id}
         environmentId={props.environmentId}
         orgId={KinOrgId.make(props.orgId)}
         item={active}
@@ -132,10 +191,27 @@ export function KinSidePanel(props: {
   );
 }
 
-/** A tab's body: the same panes the Tasks, Money and Docs places show beside their lists. */
+/** A tab's body: a made file in T3's previewer, or the panes the Tasks, Money and Docs places show. */
 function KinSideBody(props: KinWorkTarget & { readonly item: KinSideItem }) {
   const { item } = props;
+  if (item.kind !== "file") return <KinSideWork {...props} item={item} />;
+  return (
+    <AttachmentFilePreview
+      name={item.file.name}
+      mimeType={item.file.mimeType}
+      sizeBytes={item.file.sizeBytes}
+      asset={{ environmentId: item.file.environmentId, attachmentId: item.file.attachmentId }}
+      onClose={() => closeKinSide(new Set([kinSideIdOf(kinSideSurface(item))]))}
+    />
+  );
+}
+
+function KinSideWork(
+  props: KinWorkTarget & { readonly item: Exclude<KinSideItem, { kind: "file" }> },
+) {
+  const { item } = props;
   const target = { environmentId: props.environmentId, orgId: props.orgId };
+  const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();
   const ready = useKinWork(target)._tag === "ready";
@@ -143,60 +219,76 @@ function KinSideBody(props: KinWorkTarget & { readonly item: KinSideItem }) {
   const choices = useKinWorkChoices(target, ready);
   const changes = useKinWorkChanges(target);
   const params = { environmentId: props.environmentId, orgId: props.orgId };
+  const docTab = (key: KinRecordKey) =>
+    openKinSide(target, { kind: "doc", key, title: key, where: { doc: key } });
+  // What a tab opens stays in the panel: a made file or a doc as a tab of its own.
+  const inPanel = {
+    file: (file: KinPreviewFile) => openKinSide(target, fileTab(file)),
+    doc: docTab,
+  };
   const go = {
-    key: (key: KinRecordKey) => openKinSide({ kind: "record", key, title: key }),
+    key: (key: KinRecordKey) => openKinSide(target, { kind: "record", key, title: key }),
     party: (key: KinRecordKey) =>
       void navigate({ ...kinRecordPlace({ kind: "client", key }), params }),
     project: (key: KinRecordKey) =>
       void navigate({ ...kinRecordPlace({ kind: "project", key }), params }),
-    doc: (key: KinRecordKey) =>
-      void openKinDoc(target, key, () => openKinSide({ kind: "doc", key, title: key })),
+    doc: (key: KinRecordKey) => void openKinDoc(target, key, () => docTab(key), inPanel.file),
   };
-  const close = () => closeKinSide(new Set([item.key]));
+  const close = () => closeKinSide(new Set([kinSideIdOf(kinSideSurface(item))]));
   if (item.kind === "record")
     return (
-      <KinWorkItemSheet
+      <KinOpenHereProvider value={inPanel}>
+        <KinWorkItemSheet
+          {...target}
+          itemKey={KinRecordKey.make(item.key)}
+          frame="pane"
+          entryInPane
+          directory={directory}
+          changes={changes}
+          choices={choices}
+          onOpenKey={go.key}
+          onOpenClient={go.party}
+          onOpenProject={go.project}
+          onOpenDoc={go.doc}
+          onClose={close}
+        />
+      </KinOpenHereProvider>
+    );
+  return (
+    <KinOpenHereProvider value={inPanel}>
+      <KinDocPage
         {...target}
-        itemKey={item.key}
-        frame="pane"
-        entryInPane
+        where={item.where}
         directory={directory}
-        changes={changes}
-        choices={choices}
+        placeTitle={gt({ context: "the chat a panel sits beside" })`Chat`}
+        inPane
+        onGo={(where) =>
+          where === null
+            ? close()
+            : // History, changes and another doc stay in this tab, where the chat left them.
+              openKinSide(target, {
+                ...item,
+                key: where.doc,
+                title: where.doc === item.key ? item.title : where.doc,
+                where,
+              })
+        }
+        linkTo={(section) =>
+          new URL(
+            router.history.createHref(
+              router.buildLocation({
+                to: KIN_PLACE_PATH.docs,
+                params,
+                search: { doc: item.key, ...(section === null ? {} : { section }) },
+              }).href,
+            ),
+            window.location.href,
+          ).toString()
+        }
         onOpenKey={go.key}
         onOpenClient={go.party}
         onOpenProject={go.project}
-        onOpenDoc={go.doc}
-        onClose={close}
       />
-    );
-  return (
-    <KinDocPage
-      {...target}
-      where={{ doc: item.key }}
-      directory={directory}
-      placeTitle="Chat"
-      inPane
-      onGo={(where) =>
-        where === null
-          ? close()
-          : void navigate({ to: KIN_PLACE_PATH.docs, params, search: { doc: where.doc } })
-      }
-      linkTo={(section) =>
-        new URL(
-          router.history.createHref(
-            router.buildLocation({
-              to: KIN_PLACE_PATH.docs,
-              params,
-              search: { doc: item.key, ...(section === null ? {} : { section }) },
-            }).href,
-          ),
-          window.location.href,
-        ).toString()
-      }
-      onOpenKey={go.key}
-      onOpenClient={go.party}
-      onOpenProject={go.project}
-    />
+    </KinOpenHereProvider>
   );
 }

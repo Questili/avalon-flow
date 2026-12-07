@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { AtomRegistry } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useSyncExternalStore } from "react";
+import { createContext, use, useSyncExternalStore } from "react";
 
 import { AttachmentFilePreview } from "../components/files/AttachmentFilePreview";
 import { Button } from "../components/ui/button";
@@ -118,6 +118,8 @@ export async function openKinDoc(
   target: { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId | string },
   key: KinRecordKey,
   elsewhere: () => void,
+  /** Where a made file opens; over the page by default. */
+  onFile: (file: KinPreviewFile) => void = openKinFilePreview,
 ) {
   request += 1;
   const mine = request;
@@ -128,9 +130,10 @@ export async function openKinDoc(
   const read = await readKinDoc(target, key);
   clearTimeout(slow);
   if (request !== mine || window.location.href !== from) return;
-  if (read._tag === "file")
-    show({ _tag: "file", file: kinDocPreviewFile(target.environmentId, read.file) });
-  else if (read._tag === "words") {
+  if (read._tag === "file") {
+    if (shown?._tag === "opening") show(null);
+    onFile(kinDocPreviewFile(target.environmentId, read.file));
+  } else if (read._tag === "words") {
     show(null);
     elsewhere();
   } else
@@ -141,11 +144,22 @@ export async function openKinDoc(
         ? () => {
             // The failed read is kept; Try again asks the host afresh.
             appAtomRegistry.refresh(docAtom(target, key));
-            void openKinDoc(target, key, elsewhere);
+            void openKinDoc(target, key, elsewhere, onFile);
           }
         : null,
     });
 }
+
+/** How what's inside opens a made file, and a doc of words; null keeps the doc's own place. */
+export interface KinOpenHere {
+  readonly file: (file: KinPreviewFile) => void;
+  readonly doc: ((key: KinRecordKey) => void) | null;
+}
+const KinOpenHereContext = createContext<KinOpenHere>({ file: openKinFilePreview, doc: null });
+
+/** The panel beside a chat opens both as its own tabs. */
+export const KinOpenHereProvider = KinOpenHereContext.Provider;
+export const useKinOpenHere = () => use(KinOpenHereContext);
 
 /** The one previewer for Kin's pages; Escape, its Close and a click outside put it away. */
 export function KinFilePreviewHost() {
