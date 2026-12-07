@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- a fixture file's hash.
 import * as NodeCrypto from "node:crypto";
+import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
 import { assert, describe, it } from "@effect/vitest";
@@ -1358,66 +1359,88 @@ it.effect("pausing releases both queued and batched mail to the playbook", () =>
   ),
 );
 
-it.effect("the cap holds the next arrivals, tells once, and resets on the company's first", () =>
-  setUp((fake) =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const before = Date.parse("2026-11-30T18:00:00Z");
-      yield* TestClock.setTime(before);
-      yield* setRuleClock("Asia/Kolkata", '{"from":"01:00","to":"02:00"}');
-      const mailbox = yield* connect(fake, "google", ACCOUNTS);
-      yield* readMail(mailbox);
-      yield* turnOnRule(mailbox, { cap: 1 });
-      const heard: Array<boolean> = [];
-      for (const number of [1, 2, 3]) {
-        ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, number);
-        heard.push((yield* readTouches(readMail(mailbox))).includes("connections"));
-        yield* TestClock.adjust("10 minutes");
-      }
-      // The run and each held mail show in the rule's history on every open screen.
-      assert.deepStrictEqual(heard, [true, true, true]);
-      assert.notInclude(yield* readTouches(readMail(mailbox)), "connections");
-      assert.lengthOf(
-        (yield* storedRuleEvents).filter(
-          ({ event }) => event._tag === "pulse" && event.rule !== undefined,
-        ),
-        1,
-      );
-      assert.deepStrictEqual(
-        (yield* storedRuleMail).map((row) => row.state),
-        ["woke", "held_cap", "held_cap"],
-      );
-      assert.lengthOf(
-        (yield* storedRuleEvents).filter(
-          ({ event }) => event._tag === "pulse" && event.rule === undefined,
-        ),
-        2,
-      );
-      assert.deepStrictEqual(
-        (yield* storedRuleMail).map(({ reason }) => reason),
-        [null, "monthly_limit", "monthly_limit"],
-      );
-      const notices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
-      WHERE org_id = ${orgId} AND chat_id = 'fin-owner' AND author_kind = 'system'`;
-      // Named as the Settings list names the rule, so one of several on a mailbox is clear.
-      assert.deepStrictEqual(notices, [
-        {
-          body: "Any mail to this mailbox: this mail rule on accounts@invented-co.example reached its limit of 1 run and is held until Tuesday, 1 December. Matched mail stays in the rule’s history in Settings → Connections.",
-        },
-      ]);
-      ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, 4);
-      yield* readMail(mailbox);
-      assert.lengthOf(
-        (yield* storedRuleEvents).filter(
-          ({ event }) => event._tag === "pulse" && event.rule !== undefined,
-        ),
-        2,
-      );
-      assert.deepStrictEqual(yield* sql`SELECT month, fired, cap_told FROM kin_mail_rules`, [
-        { month: "2026-12", fired: 1, cap_told: null },
-      ]);
-    }),
-  ),
+it.effect.each([true, false])(
+  "the cap holds the next arrivals only when work limits are on, tells once, and resets on the company's first (enabled = %s)",
+  (limited) =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const before = Date.parse("2026-11-30T18:00:00Z");
+        yield* TestClock.setTime(before);
+        yield* setRuleClock("Asia/Kolkata", '{"from":"01:00","to":"02:00"}');
+        const mailbox = yield* connect(fake, "google", ACCOUNTS);
+        yield* readMail(mailbox);
+        yield* turnOnRule(mailbox, { cap: 1 });
+        const heard: Array<boolean> = [];
+        for (const number of [1, 2, 3]) {
+          ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, number);
+          heard.push((yield* readTouches(readMail(mailbox))).includes("connections"));
+          yield* TestClock.adjust("10 minutes");
+        }
+        // The run and each held mail show in the rule's history on every open screen.
+        assert.deepStrictEqual(heard, [true, true, true]);
+        assert.notInclude(yield* readTouches(readMail(mailbox)), "connections");
+        const notices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = 'fin-owner' AND author_kind = 'system'`;
+        if (limited) {
+          assert.lengthOf(
+            (yield* storedRuleEvents).filter(
+              ({ event }) => event._tag === "pulse" && event.rule !== undefined,
+            ),
+            1,
+          );
+          assert.deepStrictEqual(
+            (yield* storedRuleMail).map((row) => row.state),
+            ["woke", "held_cap", "held_cap"],
+          );
+          assert.lengthOf(
+            (yield* storedRuleEvents).filter(
+              ({ event }) => event._tag === "pulse" && event.rule === undefined,
+            ),
+            2,
+          );
+          assert.deepStrictEqual(
+            (yield* storedRuleMail).map(({ reason }) => reason),
+            [null, "monthly_limit", "monthly_limit"],
+          );
+          // Named as the Settings list names the rule, so one of several on a mailbox is clear.
+          assert.deepStrictEqual(notices, [
+            {
+              body: "Any mail to this mailbox: this mail rule on accounts@invented-co.example reached its limit of 1 run and is held until Tuesday, 1 December. Matched mail stays in the rule’s history in Settings → Connections.",
+            },
+          ]);
+        } else {
+          assert.lengthOf(
+            (yield* storedRuleEvents).filter(
+              ({ event }) => event._tag === "pulse" && event.rule !== undefined,
+            ),
+            3,
+          );
+          assert.deepStrictEqual(
+            (yield* storedRuleMail).map((row) => row.state),
+            ["woke", "woke", "woke"],
+          );
+          assert.lengthOf(
+            (yield* storedRuleEvents).filter(
+              ({ event }) => event._tag === "pulse" && event.rule === undefined,
+            ),
+            0,
+          );
+          assert.deepStrictEqual(notices, []);
+        }
+        ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, 4);
+        yield* readMail(mailbox);
+        assert.lengthOf(
+          (yield* storedRuleEvents).filter(
+            ({ event }) => event._tag === "pulse" && event.rule !== undefined,
+          ),
+          limited ? 2 : 4,
+        );
+        assert.deepStrictEqual(yield* sql`SELECT month, fired, cap_told FROM kin_mail_rules`, [
+          { month: "2026-12", fired: 1, cap_told: null },
+        ]);
+      }).pipe(withWorkLimitsForTest(limited)),
+    ),
 );
 
 it.effect("quiet hours hold a rule's wake for the setter in the setter's own chat", () =>
@@ -2771,39 +2794,48 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     ),
   );
 
-  it.effect("four new senders are recorded, while the watch keeps its three-wake limit", () =>
-    setUp((fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const hello = yield* connect(fake, "microsoft", HELLO);
-        yield* readMail(hello);
-        yield* TestClock.adjust("2 minutes");
-        for (const [index, name] of ["Meera", "Dev", "Zoya", "Arjun"].entries())
-          fake.deliver({
-            to: HELLO,
-            from: `${name} <${name.toLowerCase()}@ambermill-leads.example>`,
-            subject: `A question from ${name}`,
-            body: "Do you take on small studios?",
-            at: NOW + 60_000 + index * 1_000,
-          });
-        assert.lengthOf((yield* readMail(hello)).recorded, 4);
-        yield* watchMail();
-        yield* TestClock.adjust("1 minute");
-        assert.lengthOf((yield* readMail(hello)).recorded, 0);
-        yield* watchMail();
-        const woken = yield* sql<{ who: string }>`SELECT
-            json_extract(json, '$.outside[0].who') AS who FROM kin_events
-          WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY who`;
-        assert.deepStrictEqual(
-          woken.map((one) => one.who),
-          [
-            "Arjun <arjun@ambermill-leads.example>",
-            "Dev <dev@ambermill-leads.example>",
-            "Zoya <zoya@ambermill-leads.example>",
-          ],
-        );
-      }),
-    ),
+  it.effect.each([true, false])(
+    "four new senders are recorded; the watch caps wakes at three only when work limits are on (enabled = %s)",
+    (limited) =>
+      setUp((fake) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const hello = yield* connect(fake, "microsoft", HELLO);
+          yield* readMail(hello);
+          yield* TestClock.adjust("2 minutes");
+          for (const [index, name] of ["Meera", "Dev", "Zoya", "Arjun"].entries())
+            fake.deliver({
+              to: HELLO,
+              from: `${name} <${name.toLowerCase()}@ambermill-leads.example>`,
+              subject: `A question from ${name}`,
+              body: "Do you take on small studios?",
+              at: NOW + 60_000 + index * 1_000,
+            });
+          assert.lengthOf((yield* readMail(hello)).recorded, 4);
+          yield* watchMail();
+          yield* TestClock.adjust("1 minute");
+          assert.lengthOf((yield* readMail(hello)).recorded, 0);
+          yield* watchMail();
+          const woken = yield* sql<{ who: string }>`SELECT
+              json_extract(json, '$.outside[0].who') AS who FROM kin_events
+            WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY who`;
+          assert.deepStrictEqual(
+            woken.map((one) => one.who),
+            limited
+              ? [
+                  "Arjun <arjun@ambermill-leads.example>",
+                  "Dev <dev@ambermill-leads.example>",
+                  "Zoya <zoya@ambermill-leads.example>",
+                ]
+              : [
+                  "Arjun <arjun@ambermill-leads.example>",
+                  "Dev <dev@ambermill-leads.example>",
+                  "Meera <meera@ambermill-leads.example>",
+                  "Zoya <zoya@ambermill-leads.example>",
+                ],
+          );
+        }).pipe(withWorkLimitsForTest(limited)),
+      ),
   );
 
   it.effect.each([
@@ -2981,9 +3013,9 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     );
   });
 
-  it.effect(
-    "wakes once for an automated notice with the same outside mark as an unknown sender",
-    () =>
+  it.effect.each([true, false])(
+    "wakes once for an automated notice with the same outside mark as an unknown sender (limits = %s)",
+    (limited) =>
       setUp((fake) =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -3057,15 +3089,16 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             (yield* arrivalRows).find(({ messageId }) => messageId === digest.id),
             { class: "automated_notice", state: "settled" },
           );
-          assert.lengthOf(yield* pulseEvents, 7);
-          assert.deepInclude(
-            (yield* arrivalRows).find(({ messageId }) => messageId === extra.id),
-            {
-              class: "automated_notice",
-              state: "new",
-              agentId: null,
-            },
-          );
+          assert.lengthOf(yield* pulseEvents, limited ? 7 : 9);
+          if (limited)
+            assert.deepInclude(
+              (yield* arrivalRows).find(({ messageId }) => messageId === extra.id),
+              {
+                class: "automated_notice",
+                state: "new",
+                agentId: null,
+              },
+            );
           yield* TestClock.adjust("1 minute");
           assert.lengthOf((yield* readMail(hello)).recorded, 0);
           assert.lengthOf((yield* readMail(accounts)).recorded, 0);
@@ -3076,20 +3109,22 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             ({ json }) => decodeStoredEvent(json),
           );
           const pulses = events.filter((event) => event._tag === "pulse");
-          assert.lengthOf(pulses, 7);
+          assert.lengthOf(pulses, limited ? 7 : 9);
           assert.isTrue(pulses.every((event) => event.arrivalId !== undefined));
           assert.isFalse(pulses.some((event) => event.outside?.[0]?.subject === "Weekly digest"));
+          const expectedAutomated = [
+            ["Final notice: disconnection of service", lead],
+            [subject, finance],
+            ["Payment failed for your subscription", lead],
+            [taxSubject.slice(0, 299), finance],
+            ...(limited ? [] : [["Invoice overdue again", finance]]),
+          ].sort();
           assert.deepStrictEqual(
             pulses
               .filter((event) => event.outside?.[0]?.matched?.startsWith("automated mail"))
               .map((event) => [event.outside?.[0]?.subject, event.agentId])
               .sort(),
-            [
-              ["Final notice: disconnection of service", lead],
-              [subject, finance],
-              ["Payment failed for your subscription", lead],
-              [taxSubject.slice(0, 299), finance],
-            ].sort(),
+            expectedAutomated,
           );
           const event = pulses.find((pulse) => pulse.outside?.[0]?.subject === subject)!;
           const unknown = pulses.find((pulse) =>
@@ -3147,7 +3182,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             financeScope,
           );
           assert.include(thread.quoted ?? "", body);
-        }),
+        }).pipe(withWorkLimitsForTest(limited)),
       ),
   );
 

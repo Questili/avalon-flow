@@ -464,8 +464,16 @@ describe("a chat's Send keeps the box until the outbox has the message on disk",
     // The chat's stream already carried the older message, so the loop moves on to the new one.
     outbox.forgetEchoed(new Set(["client-1"]));
     olderReply.resolve();
-    await newTaken.promise;
+    // deliverOne claims client-2 behind the outbox write lock, so release the failing save after
+    // the delivery loop queues its claim onto the write chain.
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
     newSaveFails.resolve();
+    await newTaken.promise;
     expect(await sending).toBe("sent");
     await delivering;
     expect(posted).toEqual(["client-1", "client-2"]);
