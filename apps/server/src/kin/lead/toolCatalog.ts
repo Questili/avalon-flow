@@ -69,7 +69,7 @@ const summaries = {
   memory_write: "Save lasting knowledge",
   message_replace: "Correct sent words",
   message_withdraw: "Recall a sent message",
-  money_query: "Cash, outlook, budgets",
+  money_query: "Cash, runway, budgets",
   money_propose: "Draft money action",
   money_in_check: "Reconcile bank credits",
   money_summary: "Owed, received, spent",

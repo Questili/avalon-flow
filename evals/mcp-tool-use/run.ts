@@ -5,11 +5,6 @@
  * harness capture supplies the prompt and native tools; a cheap model plays the shell. See
  * README.md for how to run it and add cases.
  */
-import {
-  make as toolExposure,
-  TOOL_CALL,
-  TOOL_SEARCH,
-} from "../../apps/server/src/mcp/McpToolExposure.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
@@ -1159,9 +1154,7 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   return {
     testCase,
     base,
-    tools: base.kinProxy
-      ? [...base.nativeTools]
-      : [...base.nativeTools, ...Kin.kinLoadedBefore(base.deferred, priorCalls)],
+    tools: [...base.nativeTools, ...Kin.kinLoadedBefore(base.deferred, priorCalls, base.kinProxy)],
     repo: testCase.setup.world?.repo ?? "acme/app",
     shell,
     shellUsage: emptyUsage(),
@@ -1380,17 +1373,7 @@ export const buildMessages = (sample: Sample, layout: KinLayout = "legacy", appS
     }
     // One call per step, as most real turns run them.
     for (const { id, name, input, result, tool, prior } of calls) {
-      push(
-        "assistant",
-        base.kinProxy && !hasTool(tools, name)
-          ? {
-              type: "tool_use",
-              id,
-              name: `${T3_PREFIX}${TOOL_CALL}`,
-              input: { name: normalizeToolName(name), arguments: input },
-            }
-          : { type: "tool_use", id, name, input },
-      );
+      push("assistant", Kin.priorToolUse(base.kinProxy, hasTool(tools, name), id, name, input));
       if (normalizeToolName(name) === "kin_place") {
         push("user", Kin.placeResult(testCase, id, input, toolResult));
         continue;
@@ -2441,42 +2424,26 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         : input;
   }
   const failed = (error: string): Block => ({ ...toolResult(call.id, error), is_error: true });
-  const wrapped = base.kinProxy ? Kin.proxiedTool(call.name, call.input) : undefined;
-  if (base.kinProxy && name === TOOL_SEARCH) {
-    const search = toolExposure(
-      () =>
-        Effect.succeed(
-          base.t3.map((tool) => ({
-            name: normalizeToolName(tool.name),
-            description: valueText(tool.description),
-            inputSchema: tool.input_schema,
-          })),
-        ),
-      () => Effect.void,
-    );
-    return toolResult(call.id, {
-      tools: yield* search.search("eval", valueText(input.query), { mode: "deferred-proxy" }),
-    });
-  }
-  if (base.kinProxy && name === TOOL_CALL) {
-    if (wrapped === undefined) return failed("Unknown or unavailable tool");
-    name = normalizeToolName(wrapped.name);
-    const seatRefusal = Kin.kinSeatRefusal(testCase, name);
-    if (seatRefusal !== undefined) return failed(seatRefusal);
-    if (!hasTool(base.t3, wrapped.name)) return failed("Unknown or unavailable tool");
-    input = isRecord(wrapped.input) ? wrapped.input : {};
-  }
+  const proxied = base.kinProxy
+    ? yield* Kin.resolveProxyCall({
+        testCase,
+        t3: base.t3,
+        call,
+        name,
+        args: input,
+        reply: toolResult,
+        fail: failed,
+      })
+    : undefined;
+  if (proxied && "reply" in proxied) return proxied.reply;
+  if (proxied) ({ name, input } = proxied);
   const refusal = Kin.kinSeatRefusal(testCase, name);
   if (refusal !== undefined) return failed(refusal);
   if (!base.codex && !hasTool(tools, call.name)) {
-    if (base.kinProxy && hasTool(base.deferred, call.name))
-      return failed(
-        "<tool_use_error>" +
-          name +
-          " is deferred. Find it with tool_search and run it with tool_call.</tool_use_error>",
-      );
     if (base.kinClaude)
-      return failed(Kin.unloadedToolError(call.name, hasTool(base.deferred, call.name)));
+      return failed(
+        Kin.unloadedToolError(call.name, hasTool(base.deferred, call.name), base.kinProxy),
+      );
     const error = `InputValidationError: ${call.name} is deferred. Load it with ToolSearch first.`;
     return failed(`<tool_use_error>${error}</tool_use_error>`);
   }

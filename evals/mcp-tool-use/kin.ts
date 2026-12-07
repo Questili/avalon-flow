@@ -20,7 +20,12 @@ import {
   leadToolSummaries,
   withCatalog,
 } from "../../apps/server/src/kin/lead/toolCatalog.ts";
-import { TOOL_CALL, TOOL_SEARCH, proxyTool } from "../../apps/server/src/mcp/McpToolExposure.ts";
+import {
+  make as toolExposure,
+  TOOL_CALL,
+  TOOL_SEARCH,
+  proxyTool,
+} from "../../apps/server/src/mcp/McpToolExposure.ts";
 import { ToolSearchToolkit } from "../../apps/server/src/mcp/toolkits/toolSearch/tools.ts";
 import { REVIEW_REFUSAL } from "../../apps/server/src/kin/lead/outsideReview.ts";
 import * as Result from "effect/Result";
@@ -463,6 +468,66 @@ export const proxiedTool = (name: string, input: unknown) =>
     ? { name: `${T3_PREFIX}${input.name.trim()}`, input: input.arguments ?? {} }
     : undefined;
 
+export const priorToolUse = (
+  kinProxy: boolean | undefined,
+  loaded: boolean,
+  id: string,
+  name: string,
+  input: unknown,
+) =>
+  kinProxy && !loaded
+    ? {
+        type: "tool_use" as const,
+        id,
+        name: `${T3_PREFIX}${TOOL_CALL}`,
+        input: { name: name.replace(T3_PREFIX, ""), arguments: input },
+      }
+    : { type: "tool_use" as const, id, name, input };
+
+export const resolveProxyCall = Effect.fn("kinEval.resolveProxyCall")(function* <R>(input: {
+  readonly testCase: McpToolUseCase;
+  readonly t3: ReadonlyArray<ApiTool>;
+  readonly call: { readonly id: string; readonly name: string; readonly input: unknown };
+  readonly name: string;
+  readonly args: Record<string, unknown>;
+  readonly reply: (id: string, body: unknown) => R;
+  readonly fail: (error: string) => R;
+}) {
+  if (input.name === TOOL_SEARCH) {
+    const search = toolExposure(
+      () =>
+        Effect.succeed(
+          input.t3.map((tool) => ({
+            name: tool.name.replace(T3_PREFIX, ""),
+            description: typeof tool.description === "string" ? tool.description : "",
+            inputSchema: tool.input_schema,
+          })),
+        ),
+      () => Effect.void,
+    );
+    const query = typeof input.args.query === "string" ? input.args.query : "";
+    return {
+      reply: input.reply(input.call.id, {
+        tools: yield* search.search("eval", query, { mode: "deferred-proxy" }),
+      }),
+    } as const;
+  }
+  if (input.name === TOOL_CALL) {
+    const wrapped = proxiedTool(input.call.name, input.call.input);
+    if (wrapped === undefined) return { reply: input.fail("Unknown or unavailable tool") } as const;
+    const bare = wrapped.name.replace(T3_PREFIX, "");
+    const seatRefusal = kinSeatRefusal(input.testCase, bare);
+    if (seatRefusal !== undefined) return { reply: input.fail(seatRefusal) } as const;
+    if (!input.t3.some((tool) => tool.name === wrapped.name))
+      return { reply: input.fail("Unknown or unavailable tool") } as const;
+    return {
+      name: bare,
+      input: isRecord(wrapped.input) ? wrapped.input : {},
+    } as const;
+  }
+  return undefined;
+});
+
 export const proxyTools = (t3: ReadonlyArray<ApiTool>): ReadonlyArray<ApiTool> => [
   ...t3.filter((tool) => isCore(tool.name.slice(T3_PREFIX.length))),
   {
@@ -740,11 +805,14 @@ const kinKeyed = <
 export const kinLoadedBefore = <T extends ApiTool>(
   deferred: ReadonlyArray<T>,
   priorCalls: ReadonlyArray<{ readonly tool: string }>,
+  kinProxy?: boolean,
 ) =>
-  deferred.filter((tool) => {
-    const bare = tool.name.replace(T3_PREFIX, "");
-    return !isCore(bare) && priorCalls.some((call) => call.tool === bare);
-  });
+  kinProxy
+    ? []
+    : deferred.filter((tool) => {
+        const bare = tool.name.replace(T3_PREFIX, "");
+        return !isCore(bare) && priorCalls.some((call) => call.tool === bare);
+      });
 
 // Decoding wraps secrets such as a statement password in Redacted; grade the value the agent sent.
 export const unredact = (value: unknown): unknown =>
@@ -2804,10 +2872,13 @@ export const replyMock = (
   return { mock, error };
 };
 
-export const unloadedToolError = (name: string, deferred: boolean) => {
-  const error = deferred
-    ? `This tool's schema was not sent to the API. To use it, call ToolSearch with query "select:${name}", then retry.`
-    : `No such tool available: ${name}`;
+export const unloadedToolError = (name: string, deferred: boolean, kinProxy?: boolean) => {
+  const error =
+    kinProxy && deferred
+      ? `${name.replace(T3_PREFIX, "")} is deferred. Find it with tool_search and run it with tool_call.`
+      : deferred
+        ? `This tool's schema was not sent to the API. To use it, call ToolSearch with query "select:${name}", then retry.`
+        : `No such tool available: ${name}`;
   return `<tool_use_error>${error}</tool_use_error>`;
 };
 

@@ -1822,39 +1822,36 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
                 McpSchema.CallToolResult,
                 McpSchema.InternalError | McpSchema.InvalidParams
               > => {
-                if (!isMcpInvalidParams(error))
-                  return Effect.fail(
-                    isMcpInternalError(error)
-                      ? error
-                      : new McpSchema.InternalError({ message: error.message }),
+                if (isMcpInvalidParams(error)) {
+                  const entry = server.tools.find(
+                    (candidate) =>
+                      candidate.tool.name === name &&
+                      isToolRegistrationEnabled(candidate.annotations, client.initializePayload),
                   );
-                // Do not reveal the schema of a tool hidden by the endpoint’s discovery policy.
-                return (policy?.visible(name) ?? Effect.succeed(true)).pipe(
-                  Effect.flatMap((visible) => {
-                    const entry = visible
-                      ? server.tools.find(
-                          (candidate) =>
-                            candidate.tool.name === name &&
-                            isToolRegistrationEnabled(
-                              candidate.annotations,
-                              client.initializePayload,
-                            ),
-                        )
-                      : undefined;
-                    return entry === undefined
-                      ? Effect.fail(error)
-                      : Effect.succeed(
-                          new McpSchema.CallToolResult({
-                            isError: true,
-                            content: [
-                              {
-                                type: "text",
-                                text: `${error.message}\nExpected inputSchema: ${encodeJsonText(entry.tool.inputSchema)}`,
-                              },
-                            ],
-                          }),
-                        );
-                  }),
+                  if (entry !== undefined) {
+                    // Do not reveal the schema of a tool hidden by the endpoint’s discovery policy.
+                    return Effect.flatMap(policy?.visible(name) ?? Effect.succeed(true), (ok) =>
+                      ok
+                        ? Effect.succeed(
+                            new McpSchema.CallToolResult({
+                              isError: true,
+                              content: [
+                                {
+                                  type: "text",
+                                  text: `${error.message}\nExpected inputSchema: ${encodeJsonText(entry.tool.inputSchema)}`,
+                                },
+                              ],
+                            }),
+                          )
+                        : Effect.fail(error),
+                    );
+                  }
+                  return Effect.fail(error);
+                }
+                return Effect.fail(
+                  isMcpInternalError(error)
+                    ? error
+                    : new McpSchema.InternalError({ message: error.message }),
                 );
               },
             ),

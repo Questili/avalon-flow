@@ -1394,6 +1394,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
               const parsed = JSON.parse(raw);
               return parsed.result?.structuredContent?.tools as Array<{
                 name: string;
+                description?: string;
                 inputSchema?: unknown;
               }>;
             }),
@@ -1415,6 +1416,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           (tool) => tool.name === "record_create",
         );
         assert.isDefined(exactSchema?.inputSchema);
+        assert.isString(exactSchema?.description);
+        assert.isAbove(Buffer.byteLength(exactSchema!.description!), 500);
         assert.strictEqual(yield* readIndex, indexBeforeLookup);
         assert.isFalse(yield* discoverable("schedule_task"));
         assert.notInclude(
@@ -1444,10 +1447,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.deepStrictEqual(hits, [{ detail: "deals.off" }, { detail: "deals.row" }]);
         assert.notInclude(yield* leadCall("record_update", { key: "W-3" }), dealsRefusal);
         yield* toggle(1, true);
-        const readIndex = leadCatalog(threadId).pipe(Effect.provideService(Kin.KinServer, kin));
-        const indexBeforeLookup = yield* readIndex;
-        assert.include(indexBeforeLookup, "record_create: ");
-        assert.notInclude(indexBeforeLookup, "schedule_task:");
         assert.isTrue(yield* discoverable("deal_stages"));
         assert.isTrue(yield* discoverable("pipeline_read"));
         for (const [name, args] of shellArgs)
