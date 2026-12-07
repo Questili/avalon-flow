@@ -5496,6 +5496,14 @@ const make = Effect.gen(function* () {
     };
   }, settle);
 
+  const tellEditedSend = (orgId: KinOrgId, widgetId: string, now: number) =>
+    asks.tellEditedSend(orgId, widgetId, now).pipe(
+      sql.withTransaction,
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin couldn't tell the agent about an edited send", { cause }),
+      ),
+    );
+
   /**
    * Sends what a confirmed ask holds, once: only an ask the owner's tap moved to sending. Every
    * check and the claim are one transaction, and only the claimant finishes it. A repeat returns
@@ -5514,13 +5522,18 @@ const make = Effect.gen(function* () {
       settled: Effect.Effect<void> = Effect.void,
     ) {
       const now = yield* Clock.currentTimeMillis;
-      const wrote = yield* sql`UPDATE kin_connection_asks SET state = ${state}, reason = ${reason},
-          result_json = ${result === null ? null : toJson(result)}, done_at = ${now},
+      const wrote = yield* sql<{ widgetId: string | null; edited: string | null }>`UPDATE
+          kin_connection_asks SET state = ${state}, reason = ${reason}, result_json = ${result === null ? null : toJson(result)}, done_at = ${now},
           owes_card = ${owes ? 1 : 0}
         WHERE org_id = ${orgId} AND ask_id = ${askId} AND state = 'sending'
           AND (dispatched_at IS NOT NULL) = ${claimed ? 1 : 0}
-        RETURNING 1`;
-      if (wrote.length > 0) yield* settled;
+        RETURNING widget_id AS "widgetId", json_type(payload_json, '$.confirmed') AS edited`;
+      if (wrote.length > 0) {
+        yield* settled;
+        const [row] = wrote;
+        if (row?.widgetId != null && row.edited === "object")
+          yield* tellEditedSend(orgId, row.widgetId, now);
+      }
       yield* touched(orgId);
       return { state, reason } satisfies AskOutcome;
     });
@@ -6035,11 +6048,19 @@ const make = Effect.gen(function* () {
               : email
                 ? `Avalon Flow restarted while sending this. ${UNKNOWN_DELIVERY} Check the account's sent mail before you confirm the same mail below.`
                 : `Avalon Flow restarted while sending this. ${UNKNOWN_DELIVERY} Check before sending again.`;
-        const [moved] = yield* sql<{ askId: string }>`UPDATE kin_connection_asks
+        const [moved] = yield* sql.withTransaction(
+          sql<{ edited: string | null }>`UPDATE kin_connection_asks
             SET state = 'failed', reason = ${reason}, done_at = ${now}, owes_card = ${email ? 1 : 0},
               result_json = ${row.dispatchedAt === null ? null : toJson(MAY_HAVE_GONE)}
           WHERE org_id = ${orgId} AND ask_id = ${row.askId} AND state = 'sending'
-          RETURNING ask_id AS "askId"`;
+          RETURNING json_type(payload_json, '$.confirmed') AS edited`.pipe(
+            Effect.tap(([moved]) =>
+              moved?.edited === "object" && row.widgetId !== null
+                ? tellEditedSend(orgId, row.widgetId, now)
+                : Effect.void,
+            ),
+          ),
+        );
         if (moved === undefined || row.widgetId === null) continue;
         outcomes.push({
           widgetId: row.widgetId,
