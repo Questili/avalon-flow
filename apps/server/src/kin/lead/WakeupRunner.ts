@@ -1510,6 +1510,8 @@ const make = Effect.gen(function* () {
         });
         // A steer that may have landed is never re-sent; one that did not goes back to the queue.
         yield* deliver.pipe(
+          // Give a steer already in progress a short grace period, not an unbounded lock hold.
+          Effect.timeout(Math.max(0, deadline + 1_000 - (yield* Clock.currentTimeMillis))),
           Effect.catch((error) =>
             Effect.gen(function* () {
               const landed =
@@ -1604,7 +1606,7 @@ const make = Effect.gen(function* () {
             asked,
           );
           if (result.timedOut) {
-            // Under the steer lock: a steer already being delivered finishes before the run is stopped.
+            // Under the steer lock: an in-flight steer settles or returns its messages before stopping.
             yield* steering.lock.withPermits(1)(
               Effect.sync(() => {
                 steering.open = false;

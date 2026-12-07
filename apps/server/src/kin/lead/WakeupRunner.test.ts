@@ -9235,9 +9235,9 @@ describe("WakeupRunner", () => {
     }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect(
-    "returns an undelivered steer to the queue when the run times out during its send",
-    () =>
+  it.effect.each(["fails across the deadline", "never returns"] as const)(
+    "returns an undelivered steer to the queue when its send %s",
+    (sendOutcome) =>
       Effect.gen(function* () {
         const sending = yield* Deferred.make<void>();
         const failSend = yield* Deferred.make<void>();
@@ -9272,12 +9272,18 @@ describe("WakeupRunner", () => {
           SELECT started_at AS "startedAt" FROM kin_wakeups`;
           const steer = sql`SELECT state, attempts, wakeup_id FROM kin_events WHERE event_id = 'pending-steer'`;
           yield* TestClock.setTime(wake!.startedAt + 20 * 60_000);
-          yield* Deferred.succeed(failSend, undefined);
-          yield* Fiber.join(fiber);
+          if (sendOutcome === "fails across the deadline") {
+            assert.isUndefined(fiber.pollUnsafe());
+            yield* Deferred.succeed(failSend, undefined);
+            yield* Fiber.join(fiber);
+          } else {
+            yield* TestClock.adjust("1 second");
+          }
           assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups`, [
             { status: "timed_out" },
           ]);
           assert.deepStrictEqual(yield* steer, [{ state: "queued", attempts: 0, wakeup_id: null }]);
+          yield* Fiber.join(fiber);
           yield* Fiber.join(yield* run());
           assert.deepStrictEqual(
             yield* sql`SELECT state FROM kin_events WHERE event_id = 'pending-steer'`,
