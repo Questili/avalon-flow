@@ -154,7 +154,90 @@ const seriesToday = Effect.fn("KinNumbers.seriesToday")(function* (
   // A receipt number the old system issued may still sit only in a payment's note: past it.
   const floor =
     registerId === "receipts" ? yield* notedFloor(orgId, rule, year, series, startMonth) : 0;
-  return { now, zone, day, year, series, floor };
+  return { now, zone, day, year, series, floor, startMonth };
+});
+
+const printedNumber = (number: string) => {
+  if (number.length > MAX_NUMBER_LENGTH || !/^[A-Za-z0-9/-]+$/.test(number)) return undefined;
+  const match = /^(.*?)([0-9]+)$/.exec(number);
+  if (match === null || match[2]!.length > 9) return undefined;
+  return { stem: match[1]!, width: match[2]!.length };
+};
+
+const rebasedStem = (stem: string, previousDay: string, day: string, startMonth: number) => {
+  const match = /^(.*?)([0-9]{4}-[0-9]{2}|[0-9]{2}-[0-9]{2}|[0-9]{4})([-/])$/.exec(stem);
+  if (match === null) return stem;
+  const [, prefix, token, separator] = match;
+  if (token!.length === 4 && token === previousDay.slice(0, 4))
+    return `${prefix}${day.slice(0, 4)}${separator}`;
+  if (startMonth === 1) return stem;
+  const year = (value: string) =>
+    financialYearOf(value, startMonth).slice(token!.length === 7 ? 2 : 4);
+  return token === year(previousDay) ? `${prefix}${year(day)}${separator}` : stem;
+};
+
+const planNumber = Effect.fn("KinNumbers.plan")(function* (
+  orgId: KinOrgId,
+  registerId: string,
+  rule: KinNumberingRule,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const today = yield* seriesToday(orgId, registerId, rule);
+  const sequence = (series: string) =>
+    sql<{ seq: number }>`SELECT last_seq AS seq FROM kin_number_series
+      WHERE org_id = ${orgId} AND register_id = ${registerId} AND series = ${series}`.pipe(
+      Effect.map((rows) => rows[0]?.seq ?? 0),
+    );
+  const configuredAt = (seq: number) => ({
+    series: today.series,
+    seq,
+    number: formatNumber(rule, today.year, seq),
+  });
+  const counted = Math.max(yield* sequence(today.series), today.floor);
+  let configured = configuredAt(counted + 1);
+  if (registerId !== "invoices")
+    return { today, configured, chosen: configured, warning: undefined };
+
+  const previous = sql`FROM kin_records r LEFT JOIN kin_issued_numbers n
+    ON n.org_id = r.org_id AND n.record_id = r.record_id
+    WHERE r.org_id = ${orgId} AND r.register_id = ${registerId} AND r.confirmed = 1`;
+  const number = sql`COALESCE(n.number, CASE WHEN json_type(r.fields_json, '$.number') = 'text'
+    THEN NULLIF(TRIM(json_extract(r.fields_json, '$.number')), '') END)`;
+  const printedFloor = Effect.fnUntraced(function* (stem: string) {
+    const start = stem.length + 1;
+    const [old] = yield* sql<{ seq: number | null }>`SELECT
+      MAX(CAST(SUBSTR(${number}, ${start}) AS INTEGER)) AS seq
+      ${previous} AND ${number} GLOB ${stem + "[0-9]*"}
+        AND LENGTH(SUBSTR(${number}, ${start})) BETWEEN 1 AND 9
+        AND SUBSTR(${number}, ${start}) NOT GLOB '*[^0-9]*'`;
+    return old?.seq ?? 0;
+  });
+  const configuredStem = printedNumber(formatNumber(rule, today.year, 1))?.stem;
+  if (configuredStem !== undefined)
+    configured = configuredAt(Math.max(counted, yield* printedFloor(configuredStem)) + 1);
+  const useConfigured = { today, configured, chosen: configured, warning: undefined };
+
+  const [last] = yield* sql<{ number: string; date: number }>`SELECT ${number} AS number,
+      COALESCE(n.issued_at, r.date_at, r.created_at) AS date
+    ${previous} AND ${number} IS NOT NULL ORDER BY date DESC, n.seq DESC, r.record_id DESC LIMIT 1`;
+  if (last === undefined) return useConfigured;
+  const pattern = printedNumber(last.number);
+  if (pattern === undefined) return useConfigured;
+  const stem = rebasedStem(pattern.stem, dayIn(last.date, today.zone), today.day, today.startMonth);
+  const format = (seq: number) => stem + String(seq).padStart(pattern.width, "0");
+  const parsed = seriesOf(rule, format(1), today.startMonth);
+  const series = parsed.series === today.series ? today.series : `history|${stem}`;
+  const seq =
+    Math.max(
+      yield* printedFloor(stem),
+      series === today.series ? configured.seq - 1 : yield* sequence(series),
+    ) + 1;
+  const chosen = { series, seq, number: format(seq) };
+  const warning =
+    chosen.number === configured.number
+      ? undefined
+      : { configuredNumber: configured.number, lastNumber: last.number };
+  return { today, configured, chosen, warning };
 });
 
 /**
@@ -187,19 +270,24 @@ const issuedOwes = (def: ListDef) => def.states.includes("waiting") && def.id !=
  * The number issuing the entry `key` would give it now, read without taking it: `null` when it
  * has one, is void, or its list doesn't number its entries.
  */
-export const nextNumber = Effect.fn("KinNumbers.next")(function* (orgId: KinOrgId, key: string) {
-  const sql = yield* SqlClient.SqlClient;
+export const numberPreview = Effect.fn("KinNumbers.preview")(function* (
+  orgId: KinOrgId,
+  key: string,
+) {
   const row = yield* (yield* KinRecords).get(orgId, key);
   if (row === undefined) return yield* notFound(key);
   const def = yield* listDef(orgId, row.registerId);
   const rule = def === undefined ? undefined : numberingOf(def);
-  if (def === undefined || rule === undefined || row.state === "dropped") return null;
-  if (yield* alreadyIssued(orgId, row)) return null;
-  const { year, series, floor } = yield* seriesToday(orgId, def.id, rule);
-  const [last] = yield* sql<{ seq: number }>`SELECT last_seq AS seq FROM kin_number_series
-      WHERE org_id = ${orgId} AND register_id = ${def.id} AND series = ${series}`;
-  const number = formatNumber(rule, year, Math.max(last?.seq ?? 0, floor) + 1);
-  return number.length > MAX_NUMBER_LENGTH ? null : number;
+  if (
+    def === undefined ||
+    rule === undefined ||
+    row.state === "dropped" ||
+    (yield* alreadyIssued(orgId, row))
+  )
+    return { number: null };
+  const { chosen, warning } = yield* planNumber(orgId, def.id, rule);
+  if (chosen.number.length > MAX_NUMBER_LENGTH) return { number: null };
+  return { number: chosen.number, ...(warning === undefined ? {} : { warning }) };
 }, workFailure);
 
 /**
@@ -213,6 +301,7 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
   key: string,
   /** What the entry's documents come to (`amounts.ts`): the amount and tax it is issued with. */
   documented?: Documented,
+  confirmedNumber?: string,
 ) {
   yield* byAPerson(orgId, writer);
   const sql = yield* SqlClient.SqlClient;
@@ -247,23 +336,32 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
         );
       const priced = pricedBy(row, def, documented);
       if (isChatError(priced)) return yield* priced;
-      const { now, zone, day, year, series, floor } = yield* seriesToday(orgId, def.id, rule);
-      if (floor > 0)
-        yield* sql`INSERT INTO kin_number_series (org_id, register_id, series, last_seq)
-          VALUES (${orgId}, ${def.id}, ${series}, ${floor})
-          ON CONFLICT (org_id, register_id, series) DO UPDATE
-            SET last_seq = MAX(kin_number_series.last_seq, excluded.last_seq)`;
-      const [next] = yield* sql<{ seq: number }>`INSERT INTO kin_number_series
-            (org_id, register_id, series, last_seq)
-          VALUES (${orgId}, ${def.id}, ${series}, 1)
-          ON CONFLICT (org_id, register_id, series) DO UPDATE SET last_seq = last_seq + 1
-          RETURNING last_seq AS seq`;
-      if (next === undefined) return yield* invalid("Avalon Flow couldn't issue a number.");
-      const number = formatNumber(rule, year, next.seq);
+      const {
+        today: { now, zone, day },
+        configured,
+        chosen,
+        warning,
+      } = yield* planNumber(orgId, def.id, rule);
+      if (warning !== undefined && writer.actor._tag !== "person")
+        return yield* invalid(
+          `This number, ${warning.configuredNumber}, doesn't follow your earlier invoices (last: ${warning.lastNumber}). Use ${chosen.number} instead? Open ${row.key} and confirm Issue to use it. Nothing was issued.`,
+        );
+      if (
+        confirmedNumber !== undefined &&
+        (writer.actor._tag !== "person" ||
+          (confirmedNumber !== chosen.number && confirmedNumber !== configured.number))
+      )
+        return yield* invalid(
+          "The next number changed. Open Issue to review it again. Nothing was issued.",
+        );
+      const { series, seq, number } = confirmedNumber === configured.number ? configured : chosen;
       if (number.length > MAX_NUMBER_LENGTH)
         return yield* invalid(
           `${def.name}'s next number, ${number}, is over ${MAX_NUMBER_LENGTH} characters; the owner can widen or shorten its numbering.`,
         );
+      yield* sql`INSERT INTO kin_number_series (org_id, register_id, series, last_seq)
+        VALUES (${orgId}, ${def.id}, ${series}, ${seq})
+        ON CONFLICT (org_id, register_id, series) DO UPDATE SET last_seq = excluded.last_seq`;
       const by =
         writer.actor._tag === "person"
           ? { kind: "person", id: writer.actor.personId }
@@ -280,7 +378,7 @@ export const issue = Effect.fn("KinNumbers.issue")(function* (
         client !== undefined && accountsForTax(parseFields(client.fieldsJson)) ? 1 : null;
       yield* sql`INSERT INTO kin_issued_numbers (org_id, register_id, series, seq, number,
             record_id, issued_at, issued_by_kind, issued_by_id, tax_by_customer)
-          VALUES (${orgId}, ${def.id}, ${series}, ${next.seq}, ${number}, ${row.recordId}, ${now},
+          VALUES (${orgId}, ${def.id}, ${series}, ${seq}, ${number}, ${row.recordId}, ${now},
             ${by.kind}, ${by.id}, ${taxByCustomer})`;
       if (def.fields.some((field) => field.key === "number"))
         yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.number', ${number})

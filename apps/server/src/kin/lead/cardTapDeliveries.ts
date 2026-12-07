@@ -1,4 +1,10 @@
-import { KinMessageId, KinPersonId, type KinEventId, type KinOrgId } from "@t3tools/contracts";
+import {
+  KinMessageId,
+  KinPersonId,
+  type KinEventId,
+  type KinOrgId,
+  type KinWidgetId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -26,4 +32,24 @@ export const trackedCardTapIds = Effect.fn("KinLeadDelivery.trackedCardTapIds")(
   }>`SELECT event_id AS "eventId" FROM kin_lead_deliveries
     WHERE org_id = ${orgId} AND kind = 'card_tap' AND event_id IN ${sql.in(eventIds)}`;
   return rows.map((row) => row.eventId);
+});
+
+export const editedMailOutcome = Effect.fn("KinLeadDelivery.editedMailOutcome")(function* (
+  orgId: KinOrgId,
+  widgetId: KinWidgetId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [mail] = yield* sql<{
+    state: "sending" | "sent" | "failed";
+    subject: string;
+    body: string;
+    reason: string | null;
+  }>`SELECT state, json_extract(payload_json, '$.confirmed.subject') AS subject,
+      json_extract(payload_json, '$.confirmed.body') AS body, reason
+    FROM kin_connection_asks
+    WHERE org_id = ${orgId} AND widget_id = ${widgetId}
+      AND state IN ('sending', 'sent', 'failed')
+      AND json_type(payload_json, '$.confirmed.subject') = 'text'
+      AND json_type(payload_json, '$.confirmed.body') = 'text'`;
+  return mail;
 });

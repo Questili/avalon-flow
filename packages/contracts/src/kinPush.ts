@@ -6,18 +6,19 @@ import {
   EnvironmentAuthorizationError,
   type AuthEnvironmentScope,
 } from "./auth.ts";
-import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { AuthSessionId, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinActionId } from "./kinApprovals.ts";
 import {
   KinChatId,
   KinChoiceOption,
   KinMessageId,
   KinOrgId,
+  KinPersonId,
   KinTrimmedText,
   KinWidgetId,
   type KinMessageLink,
 } from "./kinChat.ts";
-import { KinRecordKey } from "./kinWork.ts";
+import { KinRecordComment, KinRecordKey } from "./kinWork.ts";
 
 /**
  * A native APNs device token in lowercase hex (Apple says not to fix the length; today it is 32
@@ -81,6 +82,50 @@ export const KinPushSubject = Schema.Union([
 ]);
 export type KinPushSubject = typeof KinPushSubject.Type;
 
+const landingRecord = {
+  recordKind: Schema.Literals(["task", "client", "project", "doc", "deal", "entry"]),
+  key: KinRecordKey,
+  commentIds: Schema.optional(Schema.Array(KinRecordComment.fields.commentId)),
+};
+
+const noticeAnchor = { chatId: KinChatId, messageId: KinMessageId };
+
+/** The destination a tap opens. If it is absent, clients use the existing
+ * subject and deep link behavior.
+ */
+export const KinPushLanding = Schema.Union([
+  Schema.TaggedStruct("chat", {
+    chatId: KinChatId,
+    messageId: Schema.optional(KinMessageId),
+  }),
+  Schema.TaggedStruct("record", {
+    ...landingRecord,
+    // The source a client can open if the record or comment is no longer readable.
+    fallback: Schema.optional(Schema.Struct(noticeAnchor)),
+  }),
+  Schema.TaggedStruct("set", {
+    records: Schema.Array(Schema.Struct(landingRecord)).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(50),
+    ),
+    title: KinTrimmedText,
+  }),
+  Schema.TaggedStruct("device", { personId: KinPersonId, deviceId: AuthSessionId }),
+  Schema.TaggedStruct("notice", noticeAnchor),
+]);
+export type KinPushLanding = typeof KinPushLanding.Type;
+
+/** The linked session named by Kin's own device warning, in its original chat. */
+export function kinDeviceNoticeSession(messageId: KinMessageId, chatId: KinChatId) {
+  const prefix = "device-linked:";
+  const suffix = `:${chatId}`;
+  if (!messageId.startsWith(prefix) || !messageId.endsWith(suffix)) return undefined;
+  const sessionId = messageId.slice(prefix.length, -suffix.length);
+  return isSessionId(sessionId) ? sessionId : undefined;
+}
+
+const isSessionId = Schema.is(AuthSessionId);
+
 /**
  * What a message is about for the reader its `links` were worked out for: its card, else the one
  * entry it names. Null when it names none or several. The push and the web's notice both use it.
@@ -130,7 +175,7 @@ export type KinPushWithdrawn = typeof KinPushWithdrawn.Type;
 
 /**
  * What a Kin push carries besides `aps`, under the payload's `body` key, which is what
- * expo-notifications exposes as `content.data` for a remote push. Ids and a `/kin/` link only.
+ * expo-notifications exposes as `content.data` for a remote push.
  */
 export const KinPushData = Schema.Struct({
   kin: Schema.Literal(1),
@@ -148,6 +193,7 @@ export const KinPushData = Schema.Struct({
   cleared: Schema.optional(Schema.Literal(true)),
   /** Worked out for the person it is sent to, from what they may open. */
   subject: Schema.optional(KinPushSubject),
+  landing: Schema.optional(KinPushLanding),
   /** What it is about, to a build that registered `withdraws`. */
   topic: Schema.optional(KinPushTopic),
   /** With `topic`: which push about it this is, for this person (`KinPushWithdrawn`). */
