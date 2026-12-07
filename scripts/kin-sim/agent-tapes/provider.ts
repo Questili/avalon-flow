@@ -5,6 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
+import { afterBounded } from "../core/delay.ts";
 import { chartTool, fixtureTools, instructions, type Prompt } from "./prompts.ts";
 
 export const hostedModel = "openrouter/particle-ai/particle-1";
@@ -116,9 +117,11 @@ async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<NativeE
   const decoder = new TextDecoder();
   let buffer = "";
   try {
-    for (;;) {
+    let done = false;
+    while (!done) {
       const next = await reader.read();
-      if (next.done) break;
+      done = next.done;
+      if (done) break;
       buffer += decoder.decode(next.value, { stream: true });
       let end: RegExpExecArray | null;
       while ((end = /\r?\n\r?\n/.exec(buffer)) !== null) {
@@ -187,11 +190,11 @@ async function close(child: NodeChildProcess.ChildProcess) {
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   const done = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   child.kill();
-  const kill = setTimeout(() => child.kill("SIGKILL"), 4_000);
+  const cancelKill = afterBounded(4_000, () => child.kill("SIGKILL"));
   try {
     await done;
   } finally {
-    clearTimeout(kill);
+    cancelKill();
   }
 }
 
@@ -207,16 +210,15 @@ export async function openRecorder() {
   );
   try {
     const origin = await new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new ProviderFailure("private server startup timeout")),
-        15_000,
+      const cancelTimer = afterBounded(15_000, () =>
+        reject(new ProviderFailure("private server startup timeout")),
       );
       server.once("error", () => {
-        clearTimeout(timer);
+        cancelTimer();
         reject(new ProviderFailure("client not installed"));
       });
       server.once("exit", () => {
-        clearTimeout(timer);
+        cancelTimer();
         reject(new ProviderFailure("private server exited"));
       });
       let buffer = "";
@@ -224,7 +226,7 @@ export async function openRecorder() {
         buffer = (buffer + chunk.toString()).slice(-4096);
         const match = /server listening on (http:\/\/127\.0\.0\.1:\d+)\s/i.exec(buffer);
         if (match?.[1] !== undefined) {
-          clearTimeout(timer);
+          cancelTimer();
           resolve(match[1]);
         }
       });
@@ -235,7 +237,9 @@ export async function openRecorder() {
         if (running) throw new ProviderFailure("parallel generation prohibited");
         running = true;
         const abort = new AbortController();
-        const timer = setTimeout(() => abort.abort(new ProviderFailure("turn timeout")), 120_000);
+        const cancelTimer = afterBounded(120_000, () =>
+          abort.abort(new ProviderFailure("turn timeout")),
+        );
         let child: NodeChildProcess.ChildProcess | undefined;
         try {
           const reply = await fetch(`${origin}/api/event`, {
@@ -352,7 +356,7 @@ export async function openRecorder() {
           };
         } finally {
           abort.abort();
-          clearTimeout(timer);
+          cancelTimer();
           if (child !== undefined) await close(child);
           running = false;
         }

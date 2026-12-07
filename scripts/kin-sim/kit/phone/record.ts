@@ -3,7 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeTimersPromises from "node:timers/promises";
+import { sleepBounded } from "../../core/delay.ts";
 
 type Viewport = {
   screen?: { width: number; height: number };
@@ -78,11 +78,11 @@ export async function record(
     afterAction = 0;
   let action: { gestureStartUptimeMs?: number; currentUptimeMs?: number } | undefined;
   try {
-    await NodeTimersPromises.setTimeout(850);
+    await sleepBounded(850);
     beforeAction = clock();
     action = jsonResult(run([...args, "--json"]));
     afterAction = clock();
-    await NodeTimersPromises.setTimeout(tailMs);
+    await sleepBounded(tailMs);
   } finally {
     stopped = jsonResult(run(["record", "stop", "--json"]));
   }

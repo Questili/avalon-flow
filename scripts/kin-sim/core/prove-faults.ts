@@ -12,6 +12,7 @@ import { chromium, type Page } from "playwright-core";
 import { mintPairing, ORG, readSeed, type Instance } from "../../kin-verify/instance.ts";
 import { chromePath } from "../../kin-verify/web.ts";
 import type { SimRule, SimState } from "../types.ts";
+import { afterBounded } from "./delay.ts";
 import { addresses, controlEvents, controlRequest } from "./instance.ts";
 import { proveHttp } from "./prove-http.ts";
 
@@ -59,13 +60,13 @@ async function observe(page: Page, tag: string, payload: unknown, chunkLimit = 0
         const connection = new WebSocket(ws);
         let start = 0;
         const finish = () => {
-          clearTimeout(timer);
+          cancelTimer();
           connection.close();
           resolve(frames);
         };
-        const timer = setTimeout(finish, 4_500);
+        const cancelTimer = afterBounded(4_500, finish);
         connection.onerror = () => {
-          clearTimeout(timer);
+          cancelTimer();
           connection.close();
           reject(new Error("Probe socket failed"));
         };

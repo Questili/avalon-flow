@@ -21,19 +21,22 @@ export const writeJson = (path: string, value: unknown) =>
 export async function ensureOutsideProtected(path: string) {
   const target = NodePath.resolve(path);
   let ancestor = target;
-  while (true) {
+  for (let depth = 0; depth < 128; depth++) {
     let resolved: string;
     try {
       resolved = await NodeFSP.realpath(ancestor);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      ancestor = NodePath.resolve(ancestor, "..");
+      const parent = NodePath.resolve(ancestor, "..");
+      if (parent === ancestor) throw error;
+      ancestor = parent;
       continue;
     }
     if (isInside(resolved, LIVE_T3) || isInside(resolved, ROOT))
       throw new Error(`Capture artifacts must stay outside ${ROOT} and ${LIVE_T3}: ${target}`);
     return target;
   }
+  throw new Error(`Path resolution exceeded depth limit: ${target}`);
 }
 
 export async function writeManifest(out: string, manifest: CaptureManifest) {

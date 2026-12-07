@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { afterBounded } from "../core/delay.ts";
 import { withCleanup } from "./lifecycle.ts";
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -73,7 +74,9 @@ export async function withDesktopDisplay<A>(
       process.once("exit", stop);
       const exited = new Promise<void>((resolve) => xvfb.once("close", () => resolve()));
       const ready = new Promise<string>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("Xvfb did not report a display")), 8_000);
+        const cancelTimer = afterBounded(8_000, () =>
+          reject(new Error("Xvfb did not report a display")),
+        );
         xvfb.once("error", reject);
         xvfb.once("close", (code) =>
           reject(new Error(`Xvfb exited before capture (${code}): ${diagnostic.trim()}`)),
@@ -84,7 +87,7 @@ export async function withDesktopDisplay<A>(
           if (/^\d+$/.test(number)) resolve(`:${number}`);
           else reject(new Error("Xvfb returned an invalid display number"));
         });
-        void exited.then(() => clearTimeout(timer));
+        void exited.then(() => cancelTimer());
       });
       return withCleanup(
         async () => {

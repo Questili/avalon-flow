@@ -334,14 +334,19 @@ export const desktopCases: ReadonlyArray<DesktopCase> = [
           for (let attempt = 0; attempt < 4; attempt++) {
             await new Promise<void>((resolve, reject) => {
               const contents = window.webContents;
-              const timeout = setTimeout(() => {
+              let settled = false;
+              const onTimeout = () => {
+                if (settled) return;
+                settled = true;
                 contents.removeListener("did-finish-load", loaded);
                 reject(new Error("The shell did not recover after the renderer crash"));
-              }, 10_000);
+              };
               const loaded = () => {
-                clearTimeout(timeout);
+                if (settled) return;
+                settled = true;
                 resolve();
               };
+              AbortSignal.timeout(10_000).addEventListener("abort", onTimeout, { once: true });
               contents.once("did-finish-load", loaded);
               contents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 1 });
             });

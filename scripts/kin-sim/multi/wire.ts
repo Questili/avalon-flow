@@ -1,5 +1,6 @@
 // @effect-diagnostics globalTimers:off -- the timer is an upper bound on waiting for an observed wire event.
 import type { Page } from "playwright-core";
+import { afterBounded } from "../core/delay.ts";
 
 interface Request {
   readonly tag: string;
@@ -107,14 +108,14 @@ export async function trackWire(page: Page, gateEnabled: boolean) {
 
   function until<T>(label: string, find: () => T | undefined) {
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const cancelTimer = afterBounded(12_000, () => {
         listeners.delete(check);
         reject(new Error(`Wire did not observe ${label}`));
-      }, 12_000);
+      });
       function check() {
         const result = find();
         if (result === undefined) return;
-        clearTimeout(timer);
+        cancelTimer();
         listeners.delete(check);
         resolve(result);
       }

@@ -137,7 +137,7 @@ const reviewedBranchMethods: Readonly<Record<string, string>> = {
   "apps/web/src/kin/KinRecommendations.tsx:69": "kin.recommendations.list",
   "apps/web/src/kin/KinDocsList.tsx:257": "kin.search",
   "apps/web/src/kin/KinCountryCard.tsx:97": "kin.work.answerCountryCard",
-  "apps/web/src/kin/KinCheckIns.tsx:105": "kin.checkIns.list",
+  "apps/web/src/kin/KinCheckIns.tsx:133": "kin.checkIns.list",
   "apps/web/src/kin/KinChatList.tsx:118": "kin.chats.subscribe",
   "apps/web/src/kin/KinChatList.tsx:132": "kin.chats.subscribe",
   "apps/web/src/kin/KinConnectionPage.tsx:308": "kin.connections.get",

@@ -75,7 +75,7 @@ export const inspect = (metroPort: number, expression: string, targetId?: string
       const writer = yield* socket.writer;
       const reader = yield* socket.reader;
       yield* writer.write(request);
-      while (true) {
+      for (let reads = 0; reads < 1_000; reads++) {
         for (const frame of yield* reader.pull) {
           const reply = yield* parseReply(
             typeof frame === "string" ? frame : new TextDecoder().decode(frame),
@@ -93,6 +93,7 @@ export const inspect = (metroPort: number, expression: string, targetId?: string
           return reply.result?.result?.value;
         }
       }
+      return yield* new InspectorError({ message: "Runtime.evaluate exceeded frame limit" });
     }).pipe(
       Effect.scoped,
       Effect.provide(NodeWS.layerWebSocketConstructor),

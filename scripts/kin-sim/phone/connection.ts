@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- drives the caller's isolated development client.
-import * as NodeTimersPromises from "node:timers/promises";
+import { sleepBounded } from "../core/delay.ts";
 import { KinOrgsListResult } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { ORG, readSeed, readState } from "../../kin-verify/instance.ts";
@@ -118,7 +118,7 @@ export async function phoneConnection(
     );
     if (connection) return connection;
     if (performance.now() >= deadline) break;
-    await NodeTimersPromises.setTimeout(200);
+    await sleepBounded(200);
   } while (performance.now() < deadline);
   throw new Error(`Isolated simulator did not see a phone socket for ${role}`);
 }

@@ -27,11 +27,12 @@ export async function proveWire(instance: Instance) {
     );
   const live = await rpcAs(instance, "owner");
   const nextEvent = async (matches: (event: SimEvent) => boolean) => {
-    for (;;) {
+    for (let seen = 0; seen < 10_000; seen++) {
       const event = await events.next();
       if (event.done) throw new Error("Simulator event source closed");
       if (matches(event.value)) return event.value;
     }
+    throw new Error("Simulator event limit exceeded");
   };
   const find = (kind: SimEvent["kind"], method: string, conn: string | undefined) =>
     nextEvent((event) => event.kind === kind && event.method === method && event.conn === conn);

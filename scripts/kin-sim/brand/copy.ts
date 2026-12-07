@@ -145,10 +145,11 @@ export function brandCopy(profile: BrandProfile, unbranded = false) {
     throw new Error("Refusing to copy tracked .env files into the simulator brand cache");
   const lock = `${root}.building`;
   const deadline = performance.now() + 10 * 60_000;
-  while (true) {
+  let locked = false;
+  while (!locked) {
     try {
       NodeFS.mkdirSync(lock, { mode: 0o700 });
-      break;
+      locked = true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       if (NodeFS.existsSync(NodePath.join(root, marker))) return { root, brand };

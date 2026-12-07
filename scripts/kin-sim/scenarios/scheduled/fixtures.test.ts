@@ -8,6 +8,7 @@ import {
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 import phoneCatalogue from "../../catalogue/phone.json" with { type: "json" };
+import webKinCatalogue from "../../catalogue/web-kin.json" with { type: "json" };
 import webCatalogue from "../../catalogue/web.json" with { type: "json" };
 import { makeCard } from "./cards.ts";
 import { listScenarios } from "../../core/scenarios.ts";
@@ -18,7 +19,9 @@ const replacementDecoders = new Map<string, (value: unknown) => unknown>([
   ["kin.checkIns.list", Schema.decodeUnknownSync(KinCheckInsResult)] as const,
 ]);
 
-const catalogue = new Map([...webCatalogue, ...phoneCatalogue].map((entry) => [entry.id, entry]));
+const catalogue = new Map(
+  [...webCatalogue, ...webKinCatalogue, ...phoneCatalogue].map((entry) => [entry.id, entry]),
+);
 
 describe("Scheduled scenario fixtures", () => {
   it("loads through CORE, with a route for each claimed surface and unique rule ids", async () => {

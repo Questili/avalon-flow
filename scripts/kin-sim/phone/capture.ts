@@ -2,7 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeTimersPromises from "node:timers/promises";
+import { sleepBounded } from "../core/delay.ts";
 import { type Host } from "../capture/host.ts";
 import { withCleanup } from "../capture/lifecycle.ts";
 import { writeJson } from "../capture/manifest.ts";
@@ -98,7 +98,7 @@ export async function capturePhonePose(input: {
               if (result.error) throw result.error;
               if (result.status === 0) found = result.stdout.trim().match(/^(\d+) (\d+)$/);
               if (found || performance.now() >= deadline) break;
-              await NodeTimersPromises.setTimeout(200);
+              await sleepBounded(200);
             } while (performance.now() < deadline);
             if (found) break;
           }

@@ -191,9 +191,11 @@ async function* readEvents(body: ReadableStream<Uint8Array>) {
   const decoder = new TextDecoder();
   let buffer = "";
   try {
-    for (;;) {
+    let done = false;
+    while (!done) {
       const chunk = await reader.read();
-      if (chunk.done) return;
+      done = chunk.done;
+      if (done) return;
       buffer += decoder.decode(chunk.value, { stream: true });
       let end = buffer.indexOf("\n\n");
       while (end >= 0) {

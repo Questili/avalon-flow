@@ -151,7 +151,15 @@ export function createTraffic({ onPick }) {
     meta.textContent = parts.join(" · ");
   }
 
-  setInterval(updateMeta, 500);
+  let lastMeta = 0;
+  const tickMeta = (now) => {
+    if (now - lastMeta >= 500) {
+      lastMeta = now;
+      updateMeta();
+    }
+    requestAnimationFrame(tickMeta);
+  };
+  requestAnimationFrame(tickMeta);
 
   return {
     push(batch) {

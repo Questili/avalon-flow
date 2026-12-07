@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
-import * as NodeTimersPromises from "node:timers/promises";
+import { sleepBounded } from "../core/delay.ts";
 import { createScriptAgent } from "../../kin-verify/script-agent.ts";
 import type { Chunk } from "./provider.ts";
 
@@ -29,7 +29,7 @@ export function bridge(send: (message: Message) => void, directory: string) {
   ) => {
     for (const chunk of chunks) {
       const gap = chunk.atMs - previous;
-      if (gap > 0) await NodeTimersPromises.setTimeout(gap, undefined, { signal });
+      if (gap > 0) await sleepBounded(gap, signal);
       signal.throwIfAborted();
       send({
         method: "session/update",
@@ -81,7 +81,7 @@ export function bridge(send: (message: Message) => void, directory: string) {
     void (async () => {
       try {
         // Let the real ACP adapter mark the turn started before its first draft or tool update.
-        await NodeTimersPromises.setTimeout(120, undefined, { signal: controller.signal });
+        await sleepBounded(120, controller.signal);
         await emit(sessionId, timeline.beforeTools, controller.signal);
         const reply = await waitForTools();
         if (reply.error !== undefined) return send(reply);
@@ -91,7 +91,7 @@ export function bridge(send: (message: Message) => void, directory: string) {
           controller.signal,
           timeline.beforeTools.at(-1)?.atMs,
         );
-        await NodeTimersPromises.setTimeout(650, undefined, { signal: controller.signal });
+        await sleepBounded(650, controller.signal);
         send(reply);
       } catch {
         send(

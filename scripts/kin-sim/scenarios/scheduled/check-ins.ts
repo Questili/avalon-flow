@@ -99,8 +99,8 @@ export function rowMenu(pending: boolean) {
       "web.settings-check-ins.menu",
       ...(pending
         ? [
-            "web.settings-check-ins.loading-checkin-runnowpending",
-            "web.settings-check-ins.pending-kin-check-ins-runnowpending",
+            "web.settings-check-ins.loading-checkin-runnowpending-starting-checkin-scheduleid",
+            "web.settings-check-ins.pending-kin-scheduled-starting",
           ]
         : []),
     ],

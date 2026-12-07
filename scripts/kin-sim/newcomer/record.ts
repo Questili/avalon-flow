@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off -- records wall time and screenshots of a disposable browser.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeTimersPromises from "node:timers/promises";
+import { sleepBounded } from "../core/delay.ts";
 import { closerPicture, glancePicture, workerPictures } from "./pictures.ts";
 import { resolveTemperament, type Temperament } from "./temperament.ts";
 import { frameChange, isControl, sameControlState } from "./frame-change.ts";
@@ -41,7 +41,7 @@ const pixels = (frame: Frame) => frame.comparisonPng ?? frame.png;
 
 const realClock = {
   now: () => performance.now(),
-  pause: (ms: number) => NodeTimersPromises.setTimeout(ms),
+  pause: (ms: number) => sleepBounded(ms),
 };
 
 async function observe(

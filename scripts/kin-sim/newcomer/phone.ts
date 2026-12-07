@@ -3,7 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeTimersPromises from "node:timers/promises";
+import { sleepBounded } from "../core/delay.ts";
 import sharp from "sharp";
 import * as Schema from "effect/Schema";
 import { instanceOf, ORG, readSeed } from "../../kin-verify/instance.ts";
@@ -208,7 +208,7 @@ async function waitForApp(run: Run) {
       )
     )
       return;
-    await NodeTimersPromises.setTimeout(250);
+    await sleepBounded(250);
   }
   throw new Error("Avalon Flow controls did not render");
 }
@@ -369,7 +369,7 @@ export const phoneSurface: SurfaceFactory = {
         },
         act: async (input, point, timeout) => {
           if (input.command === "wait") {
-            await NodeTimersPromises.setTimeout(Number(input.args[0]));
+            await sleepBounded(Number(input.args[0]));
             return;
           }
           const deadline = performance.now() + timeout;

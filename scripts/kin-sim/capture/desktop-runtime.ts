@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { _electron, type ElectronApplication, type Page } from "playwright-core";
 import { isInside, LIVE_T3, ROOT } from "../../kin-verify/instance.ts";
+import { afterBounded } from "../core/delay.ts";
 import { desktopInput, type DesktopDisplay } from "./desktop-display.ts";
 import type { Theme } from "../types.ts";
 import { ensureOutsideProtected } from "./manifest.ts";
@@ -189,12 +190,12 @@ const launchCheckoutElectron: Launch = async (options) => {
 async function stopDesktop(app: ElectronApplication) {
   const child = app.process();
   if (child.exitCode !== null || child.signalCode !== null) return;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelTimer: (() => void) | undefined;
   try {
     await Promise.race([
       app.close(),
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("Electron shutdown timed out")), 5_000);
+        cancelTimer = afterBounded(5_000, () => reject(new Error("Electron shutdown timed out")));
       }),
     ]);
   } catch {
@@ -204,7 +205,7 @@ async function stopDesktop(app: ElectronApplication) {
       await exited;
     }
   } finally {
-    clearTimeout(timer);
+    cancelTimer?.();
   }
 }
 

@@ -20609,7 +20609,7 @@
     "state": "failed",
     "roles": ["owner", "co-owner"],
     "source": "apps/web/src/kin/KinCheckIns.tsx:134",
-    "cause": "Rendered when AsyncResult.isFailure(result).",
+    "cause": "kin.checkIns.list → Rendered when AsyncResult.isFailure(result).",
     "builds": ["web-kin-only", "web-full", "desktop"],
     "product": "avalon-flow",
     "roleEvidence": "Render gate: client scopes and kinRpcAccess (kin.checkIns.save). Record and place grants still apply.",

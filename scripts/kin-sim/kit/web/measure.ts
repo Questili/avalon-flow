@@ -36,7 +36,7 @@ export async function measure(
   options: { readonly shot?: Buffer; readonly focusLimit?: number } = {},
 ) {
   let parent = NodePath.resolve(out);
-  for (;;) {
+  for (let depth = 0; depth < 128; depth++) {
     if (isInside(parent, LIVE_T3))
       throw new Error("Web kit output must be outside the live install");
     const next = NodePath.dirname(parent);

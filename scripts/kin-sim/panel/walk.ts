@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import { chromium, type Page } from "playwright-core";
+import { sleepBounded } from "../core/delay.ts";
 
 import { instanceOf, ORG } from "../../kin-verify/instance.ts";
 import { rpcAs } from "../../kin-verify/actors.ts";
@@ -32,7 +33,7 @@ const until = async (what: string, check: () => boolean | Promise<boolean>, ms =
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await sleepBounded(50);
   }
   throw new Error(`timed out waiting for ${what}`);
 };

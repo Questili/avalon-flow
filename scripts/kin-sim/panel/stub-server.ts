@@ -5,6 +5,7 @@ import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
+import { intervalBounded } from "../core/delay.ts";
 import { allowedOrigin, panelAsset } from "./serve.ts";
 import { methodsWithFaults } from "../core/methods.ts";
 import type {
@@ -285,7 +286,7 @@ export async function startStub(options: StubOptions = {}): Promise<Stub> {
     }
   };
 
-  const ticker = setInterval(() => {
+  const stopTicker = intervalBounded(50, 1_728_000, () => {
     if (offlineUntil !== null && Date.now() >= offlineUntil) goOnline();
     reconnectDue();
     if (tape?.playing === true && scale > 0) advanceTape(50 * scale);
@@ -295,7 +296,7 @@ export async function startStub(options: StubOptions = {}): Promise<Stub> {
       carry -= 1;
       fakeCall();
     }
-  }, 50);
+  });
 
   const closeConnection = (conn: SimConnection, reconnectAfter: number | null) => {
     connections = connections.filter((one) => one.conn !== conn.conn);
@@ -582,7 +583,7 @@ export async function startStub(options: StubOptions = {}): Promise<Stub> {
       for (let index = 0; index < calls; index++) fakeCall();
     },
     close: async () => {
-      clearInterval(ticker);
+      stopTicker();
       for (const listener of listeners) listener.end();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },

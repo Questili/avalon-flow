@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodePerfHooks from "node:perf_hooks";
-import * as NodeTimersPromises from "node:timers/promises";
+import { sleepBounded } from "../core/delay.ts";
 import { withCleanup } from "./lifecycle.ts";
 import { writeJson } from "./manifest.ts";
 import type { PhoneStep } from "../phone/overrides/chat-shell.ts";
@@ -101,7 +101,7 @@ export async function runPhone(input: {
             break;
           case "wait":
             if (step.target !== undefined) await device.settle({ text: step.target });
-            else if (step.ms !== undefined) await NodeTimersPromises.setTimeout(step.ms);
+            else if (step.ms !== undefined) await sleepBounded(step.ms);
             else await device.settle("idle");
             break;
           case "scroll": {

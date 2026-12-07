@@ -6,6 +6,7 @@ import { SIZES } from "../../../kin-lookbook/manifest.ts";
 import { deviceInvite } from "../../../kin-verify/actors.ts";
 import { instanceOf, isInside, LIVE_T3, mintPairing } from "../../../kin-verify/instance.ts";
 import { openWeb } from "../../../kin-verify/web.ts";
+import { sleepBounded } from "../../core/delay.ts";
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
 import { measure } from "../../kit/web/measure.ts";
@@ -119,7 +120,7 @@ export async function proveWeb(
             }
             if (step.do === "wait") {
               if (locator) await locator.waitFor({ timeout: step.ms ?? 10000 });
-              else if (step.ms) await new Promise((done) => setTimeout(done, step.ms));
+              else if (step.ms) await sleepBounded(step.ms);
             }
           }
           await proof.afterSteps?.(sim);

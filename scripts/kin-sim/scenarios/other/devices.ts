@@ -17,10 +17,7 @@ const as = "teammate";
 export const devicesFailed = {
   id: "other.devices.read-failed",
   title: "Your devices: first read failed",
-  covers: [
-    "web.your-devices.failed-failed-held-null-asyncresult-isfailure-result",
-    "web.your-devices.failed-removal-failed",
-  ],
+  covers: ["web.your-devices.failed-removal-failure-null"],
   as,
   open,
   rules: [readFault(method, "offline")],
@@ -126,7 +123,7 @@ export const devicesRemovable = {
   ...devicesEmpty,
   id: "other.devices.removable",
   title: "Your devices: a signed-in browser can be removed",
-  covers: ["web.your-devices.variant-kindeviceremovable-device"],
+  covers: ["web.your-devices.role-props-readonly-device-current-true-kindeviceremovable-d"],
   rules: [replace(method, decodeDevices({ devices: [reviewBrowser] }))],
   settle: { text: `Remove ${linked}` },
 } satisfies SimScenario;

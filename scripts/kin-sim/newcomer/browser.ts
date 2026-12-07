@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalTimers:off -- drives a disposable browser and uses its loopback controls and renderer timers.
-import * as NodeTimersPromises from "node:timers/promises";
+import { sleepBounded } from "../core/delay.ts";
 import { chromium, type Page } from "playwright-core";
 import { chromePath } from "../../kin-verify/web.ts";
 import { instanceOf } from "../../kin-verify/instance.ts";
@@ -166,7 +166,7 @@ async function act(
       await page.goto(firstAddress, { waitUntil: "commit", timeout });
       return;
     case "wait":
-      await NodeTimersPromises.setTimeout(Number(args[0]));
+      await sleepBounded(Number(args[0]));
       return;
   }
 }
@@ -198,16 +198,20 @@ async function geometry(this: Element): Promise<Geometry> {
   }
   const { x, y, width, height } = this.getBoundingClientRect();
   const visibleSize = await new Promise<Target["visibleSize"]>((resolve) => {
+    let settled = false;
+    const done = (size: Target["visibleSize"]) => {
+      if (settled) return;
+      settled = true;
+      observer.disconnect();
+      resolve(size);
+    };
     const observer = new IntersectionObserver(([entry]) => {
-      clearTimeout(timeout);
-      observer.disconnect();
       const rect = entry?.intersectionRect;
-      resolve({ width: rect?.width ?? 0, height: rect?.height ?? 0 });
+      done({ width: rect?.width ?? 0, height: rect?.height ?? 0 });
     });
-    const timeout = setTimeout(() => {
-      observer.disconnect();
-      resolve({ width: 0, height: 0 });
-    }, 250);
+    AbortSignal.timeout(250).addEventListener("abort", () => done({ width: 0, height: 0 }), {
+      once: true,
+    });
     observer.observe(this);
   });
   return {

@@ -45,14 +45,20 @@ const people = new Set();
 
 /* Feedback */
 
-let toastTimer = 0;
+let toastSeq = 0;
 function toast(message, isError = false) {
   const element = $("toast");
   element.textContent = message;
   element.classList.toggle("error", isError);
   element.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => element.classList.remove("show"), isError ? 5000 : 1800);
+  const seq = ++toastSeq;
+  AbortSignal.timeout(isError ? 5000 : 1800).addEventListener(
+    "abort",
+    () => {
+      if (seq === toastSeq) element.classList.remove("show");
+    },
+    { once: true },
+  );
 }
 
 async function act(promise, message) {
@@ -978,26 +984,31 @@ $("address-form").addEventListener("submit", (event) => {
   connect();
 });
 
-setInterval(async () => {
-  if (reachable === false) {
-    const left = Math.ceil((retryAt - Date.now()) / 1000);
-    $("retry-in").textContent = left > 0 ? `Trying again in ${left} s.` : "Trying now…";
-    if (left <= 0) {
-      retryAt = Date.now() + 3000;
-      await connect();
+void (async () => {
+  for (let tick = 0; tick < 86_400; tick++) {
+    await new Promise((resolve) =>
+      AbortSignal.timeout(1000).addEventListener("abort", resolve, { once: true }),
+    );
+    if (reachable === false) {
+      const left = Math.ceil((retryAt - Date.now()) / 1000);
+      $("retry-in").textContent = left > 0 ? `Trying again in ${left} s.` : "Trying now…";
+      if (left <= 0) {
+        retryAt = Date.now() + 3000;
+        await connect();
+      }
+      continue;
     }
-    return;
-  }
-  if (reachable !== true) return;
-  try {
-    setState(await api.state());
-  } catch (error) {
-    if (error.unreachable) {
-      setReachable(false);
-      retryAt = Date.now() + 3000;
+    if (reachable !== true) continue;
+    try {
+      setState(await api.state());
+    } catch (error) {
+      if (error.unreachable) {
+        setReachable(false);
+        retryAt = Date.now() + 3000;
+      }
     }
   }
-}, 1000);
+})();
 
 /* Keyboard */
 

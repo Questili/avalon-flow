@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off - isolated Node HTTP transport faults.
 import * as NodeHttp from "node:http";
-import * as NodeTimersPromises from "node:timers/promises";
+import { sleepBounded } from "./delay.ts";
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 import * as Schema from "effect/Schema";
 import { Count, methodMatches, Millis, Text } from "./rules.ts";
@@ -163,8 +163,7 @@ export function installHttpFaults(sim: Simulator, serverPort: number) {
       const close = () => abort.abort();
       res.once("close", close);
       try {
-        if (action.delayMs)
-          await NodeTimersPromises.setTimeout(action.delayMs, undefined, { signal: abort.signal });
+        if (action.delayMs) await sleepBounded(action.delayMs, abort.signal);
         if (res.destroyed) return;
         if (sim.offlineUntil !== null) {
           rejectOffline(req, res);

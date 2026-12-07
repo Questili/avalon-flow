@@ -7,6 +7,7 @@ import { SIZES } from "../../../kin-lookbook/manifest.ts";
 import { agentOf, deviceInvite, directChat, rpcAs } from "../../../kin-verify/actors.ts";
 import { instanceOf, mintPairing, readState } from "../../../kin-verify/instance.ts";
 import * as Web from "../../../kin-verify/web.ts";
+import { sleepBounded } from "../../core/delay.ts";
 import { simHandle } from "../../core/handle.ts";
 import { applyScenario, listScenarios } from "../../core/scenarios.ts";
 import type { SimScenario } from "../../types.ts";
@@ -74,7 +75,7 @@ async function steps(session: Web.WebSession, scenario: SimScenario) {
     } else if (step.do === "scroll" && step.target !== undefined) {
       await witness(session.page, step.target).scrollIntoViewIfNeeded();
     } else if (step.do === "wait" && step.ms !== undefined) {
-      await new Promise((resolve) => setTimeout(resolve, step.ms));
+      await sleepBounded(step.ms);
     } else {
       throw new Error(`Unsupported step: ${JSON.stringify(step)}`);
     }
@@ -127,7 +128,7 @@ async function main() {
         await steps(session, scenario);
         if (scenario.settle !== "idle" && "ms" in scenario.settle) {
           const { ms } = scenario.settle;
-          await new Promise((resolve) => setTimeout(resolve, ms));
+          await sleepBounded(ms);
         }
         if (scenario.settle !== "idle" && "text" in scenario.settle) {
           const anchor = witness(page, scenario.settle.text);

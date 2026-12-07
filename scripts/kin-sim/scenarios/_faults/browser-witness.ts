@@ -1,5 +1,6 @@
 // @effect-diagnostics globalTimers:off globalDate:off -- monotonic receipt times from the isolated browser's wire.
 import type { Page } from "playwright-core";
+import { afterBounded } from "../../core/delay.ts";
 import type { WebProof } from "../../types.ts";
 
 type Frame = {
@@ -39,7 +40,7 @@ function proof(
       const observed = receipts.get(page);
       if (!observed) throw new Error(`Missing observer: ${label}`);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeout);
+      const cancelTimer = afterBounded(timeout, () => controller.abort());
       try {
         const outcome = await Promise.race([
           observed,
@@ -51,7 +52,7 @@ function proof(
         ]);
         if (outcome !== null) throw new Error(`Fault witness: ${outcome}`);
       } finally {
-        clearTimeout(timer);
+        cancelTimer();
       }
     },
   };

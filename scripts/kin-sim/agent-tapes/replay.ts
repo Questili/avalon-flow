@@ -10,6 +10,7 @@ import { rejectBaseWitness } from "../capture/web.ts";
 import { startAgentArrival } from "../review/agent-arrival.ts";
 import type { WebAnchor } from "../types.ts";
 import { routeUrl, snapshot } from "../../kin-verify/web.ts";
+import { afterBounded } from "../core/delay.ts";
 import { DEFAULT_SIM_HOST_LABEL } from "../core/host-label.ts";
 import { simHandle } from "../core/handle.ts";
 import { captureHostLabel } from "../core/instance.ts";
@@ -76,13 +77,12 @@ function chatItems(page: Page, chatId: string) {
     async waitFor(length: number, wait: number) {
       if (items.length >= length) return;
       await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(
-          () => reject(new Error(`Browser received ${items.length}/${length} taped chat items`)),
-          wait,
+        const cancelTimeout = afterBounded(wait, () =>
+          reject(new Error(`Browser received ${items.length}/${length} taped chat items`)),
         );
         onItems = () => {
           if (items.length < length) return;
-          clearTimeout(timeout);
+          cancelTimeout();
           resolve();
         };
       });

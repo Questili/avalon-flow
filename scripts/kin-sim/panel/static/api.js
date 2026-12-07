@@ -92,10 +92,10 @@ export function subscribeEvents(base, onBatch, onStatus, key) {
     } catch {
       return;
     }
-    if (frame === 0) frame = setTimeout(flush, 100);
+    if (frame === 0) frame = requestAnimationFrame(flush);
   };
   return () => {
     source.close();
-    if (frame !== 0) clearTimeout(frame);
+    if (frame !== 0) cancelAnimationFrame(frame);
   };
 }

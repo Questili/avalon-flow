@@ -77,7 +77,8 @@
       "**/testUtils/**",
       "**/testing/**",
       "**/translations/**",
-      "**/verification/**"
+      "**/verification/**",
+      "scripts/kin-sim/**"
     ],
     "vendorExempt": [
       "apps/server/src/kin/connections/Google.ts",
