@@ -5,6 +5,7 @@ import type {
   KinPersonId,
   KinRecordState,
   KinTaskDiscussion,
+  KinTaskDiscussionMember,
 } from "@t3tools/contracts";
 
 import { kinPinView, type KinPinView, type KinPinZones } from "./kinPins.ts";
@@ -48,18 +49,26 @@ export function kinTaskDiscussCard(input: {
   const { discussion, me } = input;
   if (discussion === undefined) return null;
   const dropped = input.state === "dropped";
-  const mine = (principal: KinTaskDiscussion["members"][number]["principal"]) =>
+  const mine = (principal: KinTaskDiscussionMember["principal"]) =>
     principal._tag === "person" && principal.personId === me;
   const chatId = discussion.chatId;
   // A chat is made for people; an agent on the task joins only when someone names it.
-  const others = discussion.members
+  // Members come with one task's read; without them, who is on it is the host's to say on tap.
+  const members = discussion.members;
+  const others = (members ?? [])
     .filter((one) => !mine(one.principal) && (chatId !== null || one.principal._tag === "person"))
     .map((one) => one.name);
-  const inChat = discussion.members.some((one) => mine(one.principal));
+  const inChat = members === undefined || members.some((one) => mine(one.principal));
   if (chatId === null && (dropped || !input.canDiscuss)) return null;
   if (chatId !== null && !inChat && !input.canDiscuss) return null;
   const kind =
-    chatId === null ? (others.length === 0 ? "solo" : "start") : inChat ? "chat" : "join";
+    chatId === null
+      ? others.length === 0 && members !== undefined
+        ? "solo"
+        : "start"
+      : inChat
+        ? "chat"
+        : "join";
   const last = discussion.lastMessage;
   return {
     kind,

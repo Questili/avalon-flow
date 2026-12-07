@@ -117,6 +117,17 @@ describe("kinTaskDiscussCard", () => {
     expect(card({ state: "dropped" })).toMatchObject({ kind: "chat", note: "dropped" });
   });
 
+  it("without the people a task read sends, never claims the reader is alone or outside", () => {
+    expect(card({ discussion: discussion({ members: undefined }) })).toMatchObject({
+      kind: "chat",
+      others: [],
+      note: null,
+    });
+    expect(
+      card({ discussion: discussion({ chatId: null, lastMessage: null, members: undefined }) }),
+    ).toMatchObject({ kind: "start", note: null });
+  });
+
   it("offers nothing where there is nothing to open", () => {
     // An older host, with no discussion on the task.
     expect(card({ discussion: undefined })).toBeNull();
