@@ -384,7 +384,7 @@ describe("brandMobileConfig", () => {
     ["no certificate", projectId, undefined, undefined, undefined, undefined],
     ["explicitly off", projectId, certificate, "0", undefined, undefined],
     [
-      "self-hosted with no project",
+      "self-hosted updates off in development without a project",
       undefined,
       certificate,
       undefined,
