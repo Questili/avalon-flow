@@ -32,6 +32,7 @@ const ROUTE_PAGE: Partial<Record<SettingsPath, KinSettingsPage>> = {
 // The page of Kin's Settings that draws each Kin setting the app's search offers.
 const HOLDS: Readonly<Record<string, KinSettingsPage>> = {
   "kin-check-ins": "check-ins",
+  "kin-my-check-ins": "profile",
   "kin-deals": "deals",
   "kin-sections": "sections",
   "company-details": "company",

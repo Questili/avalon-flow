@@ -7862,6 +7862,33 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     ),
   );
 
+  it.effect(
+    "an invoice from a teammate's own mailbox that names nobody looks up no client's contacts",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+          yield* connectOwn(fake, member, MEERA);
+          // Lumen Studio's only contact has no email: a lookup would name the client to say so.
+          yield* sql`UPDATE kin_records SET fields_json = '{"billing":"true"}'
+            WHERE record_id = 'rec_ravi'`;
+          yield* wake({ person: member });
+          const refused = yield* callTool(MEERA, "mail_send", {
+            subject: "The invoice",
+            body: "x",
+            attachments: ["INV-1"],
+          }).pipe(Effect.flip);
+          assert.notInclude(refused.message, "Lumen Studio");
+          assert.notInclude(refused.message, "billing contact");
+          // The plain refusal any mail with nobody to send to gets, not a reason from a lookup.
+          assert.notInclude(refused.message, "needs to:");
+          assert.lengthOf(cards, 0);
+          assert.lengthOf(fake.sent(), 0);
+        }),
+      ),
+  );
+
   it.effect("a file the person can't read never goes from their own mailbox", () =>
     setUp((fake, cards) =>
       Effect.gen(function* () {
