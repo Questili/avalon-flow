@@ -65,7 +65,7 @@ import { useKinShell } from "../state/useKinShell";
 import { KinLoadFailed } from "./KinLoadFailed";
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateSymbol } from "./KinWorkStateSymbol";
-import { kinLines, useKinTextGrows } from "./kinTextGrows";
+import { kinLines, useKinTextGrows, useKinTimeStacks } from "./kinTextGrows";
 
 type Bar = React.ComponentProps<typeof AppBar>;
 
@@ -756,16 +756,23 @@ export function KinWorkTimelineLines(props: {
   readonly lines: ReadonlyArray<KinWorkTimelineLine>;
   readonly onOpenTask: (key: KinRecordKey) => void;
 }) {
+  const stacked = useKinTimeStacks();
   return (
     <>
       {props.lines.map((line) => {
         const { task } = line;
         const body = (
           <>
-            <Text textRole="footnote" className="max-w-[50%] min-w-16 text-foreground-muted">
+            <Text
+              textRole="footnote"
+              className={cn("text-foreground-muted", !stacked && "max-w-[50%] min-w-16")}
+            >
               {line.when}
             </Text>
-            <Text textRole="footnote" className="min-w-0 flex-1 text-foreground">
+            <Text
+              textRole="footnote"
+              className={cn("text-foreground", !stacked && "min-w-0 flex-1")}
+            >
               {line.text}
               {line.about === null ? null : (
                 <Text textRole="footnote" className="text-foreground-muted">
@@ -776,7 +783,7 @@ export function KinWorkTimelineLines(props: {
           </>
         );
         return task === null ? (
-          <View key={line.key} className="flex-row gap-3">
+          <View key={line.key} className={stacked ? "gap-0.5" : "flex-row gap-3"}>
             {body}
           </View>
         ) : (
@@ -785,7 +792,7 @@ export function KinWorkTimelineLines(props: {
             accessibilityRole="button"
             accessibilityHint="Opens the task"
             onPress={() => props.onOpenTask(task)}
-            className="flex-row gap-3 active:opacity-60"
+            className={cn(stacked ? "gap-0.5" : "flex-row gap-3", "active:opacity-60")}
           >
             {body}
           </Pressable>

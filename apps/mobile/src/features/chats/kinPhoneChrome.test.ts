@@ -133,5 +133,10 @@ describe("Kin phone chrome", () => {
       .filter(({ text }) => /className="w-16[^"]*"[^>]*>\s*\{line\.when\}/.test(text))
       .map(({ name }) => name);
     expect(squeezed).toEqual([]);
+    // At the largest sizes the time goes above its line instead.
+    const unstacked = sources
+      .filter(({ text }) => text.includes("{line.when}") && !text.includes("useKinTimeStacks()"))
+      .map(({ name }) => name);
+    expect(unstacked).toEqual([]);
   });
 });
