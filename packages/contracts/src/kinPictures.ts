@@ -46,6 +46,8 @@ export const KinPicturesView = Schema.Struct({
   unclearThisMonth: NonNegativeInt,
   /** The first day of next month, in the company's time zone. */
   resetsOn: KinDay,
+  /** False when the host switches limits off: the monthly limit stops nothing. Absent from an older host. */
+  limitsOn: Schema.optional(Schema.Boolean),
 });
 export type KinPicturesView = typeof KinPicturesView.Type;
 

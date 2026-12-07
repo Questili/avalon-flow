@@ -3091,6 +3091,8 @@
   "e3c238346b7042ce": "There is more than one link here. Paste just the join link.",
   "68e6cd40ceef9501": "Dieser Link beginnt mit http:// und ist deshalb nicht sicher für die Anmeldung. Bitte die Person, die ihn geschickt hat, um einen Link, der mit https:// beginnt.",
   "3ba70ed9c790993c": "Dieser Link ist abgeschnitten oder wurde verändert. Öffne den vollständigen Link, den dein Team dir geschickt hat, oder bitte um einen neuen.",
+  "7b7b7987fa461b91": "Limits sind auf dem Computer von Avalon Flow ausgeschaltet.",
+  "71ee2239a2ea8eb0": "Schalte sie in der Einstellungsdatei dieses Computers ein.",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
