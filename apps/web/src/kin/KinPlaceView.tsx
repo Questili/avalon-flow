@@ -109,6 +109,8 @@ import { kinListsOf, useKinAskAgent, useKinLists } from "./useKinMoney";
 import { useKinDestinations } from "./useKinPlaces";
 import { useKinMoneyPageTitle } from "./useKinMoneyPageTitle";
 import { KinLoadingLine } from "./KinPageLine";
+import { useKinNextCode } from "./kinNextCode";
+import { KinTaskOpening } from "./KinTaskOpening";
 import {
   KinDocPage,
   KinDocsList,
@@ -465,6 +467,7 @@ export function KinPlaceView({
   const canAddProject = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
   const canChangeTasks = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const ready = state._tag === "ready";
+  useKinNextCode("tasks", ready && place === "tasks");
   const summary = ready ? state.live.summary : null;
   const hostClients = kinWorkHostClients(summary);
   // With Clients off, its pickers and ways in leave every form; its records still open by link.
@@ -1151,7 +1154,7 @@ export function KinPlaceView({
                   {kinIsDealKey(openKey) ? null : (
                     <KinSectionOffNote line={offLine(kinSectionOf({ key: openKey }))} />
                   )}
-                  <Suspense fallback={<KinWorkRowSkeletons />}>
+                  <Suspense fallback={<KinTaskOpening itemKey={openKey} />}>
                     {task(openKey, wide ? "pane" : "page", fromRecord, () => setOpenKey(null))}
                   </Suspense>
                 </>

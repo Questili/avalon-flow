@@ -121,6 +121,7 @@ import { KinAttentionItem } from "./KinAttention";
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinClient } from "./kinClient";
+import { pressKinTask } from "./kinNextCode";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinAttention, useKinAttentionHandle } from "./useKinAttention";
 import { useKinTaskSteps, type KinTaskStepStatus } from "./useKinTaskSteps";
@@ -716,7 +717,11 @@ function KinTaskRow(props: {
           aria-current={props.selected ? true : undefined}
           // Where focus goes back to when the task it opened closes.
           data-kin-row={row.key}
-          onClick={props.onOpen}
+          onPointerDown={() => pressKinTask(row.key, row.title)}
+          onClick={() => {
+            pressKinTask(row.key, row.title);
+            props.onOpen();
+          }}
           className="flex min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
         >
           <span
@@ -1211,7 +1216,11 @@ export function KinWorkRow(props: {
         aria-current={props.selected === true ? true : undefined}
         // Where focus goes back to when the task it opened closes.
         data-kin-row={row.key}
-        onClick={props.onOpen}
+        onPointerDown={() => pressKinTask(row.key, row.title)}
+        onClick={() => {
+          pressKinTask(row.key, row.title);
+          props.onOpen();
+        }}
         className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">

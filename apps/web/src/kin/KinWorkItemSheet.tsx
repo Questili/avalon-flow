@@ -181,6 +181,7 @@ import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { KinAskRecord } from "./KinAskRecord";
 import { KinPinToChatDialog } from "./KinPinToChatDialog";
 import { kinClient } from "./kinClient";
+import { kinOpeningTitle } from "./kinNextCode";
 import { openDestination } from "./KinNotifications";
 import { KinWatchLine } from "./KinWatchLine";
 import {
@@ -403,7 +404,7 @@ export function KinWorkItemSheet(
               ? goneCopy.title
               : state._tag === "failed"
                 ? failedCopy.title
-                : itemKey}
+                : (kinOpeningTitle(itemKey) ?? itemKey)}
           </Frame.Title>
           <Frame.Description>
             {state._tag === "gone"
