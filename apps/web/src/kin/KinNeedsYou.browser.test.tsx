@@ -70,6 +70,8 @@ const fixture = vi.hoisted(() => {
     },
     /** What the host answers each read of your tasks due today, in turn. */
     dueAnswers: [] as Array<unknown>,
+    /** The owner or a co-owner; else a teammate, whose pane is what's on them. */
+    ownerLevel: true,
     dueReads: 0,
     accessRetries: 0,
     /** Money kept from this viewer by default: no row, and no gap. */
@@ -274,7 +276,7 @@ vi.mock(import("./useKinAttention"), async (importOriginal) => ({
 }));
 vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinOwnerLevel: () => true,
+  useKinOwnerLevel: () => fixture.ownerLevel,
 }));
 
 import "~/index.css";
@@ -299,6 +301,7 @@ const setup = (change: Partial<typeof fixture> = {}) => {
     fullRetries: 0,
     accessRetries: 0,
     outline: undefined,
+    ownerLevel: true,
     ...change,
   });
 };
@@ -687,6 +690,19 @@ describe("Needs you when only part of it is in", () => {
     setup({ waiting: [] });
     await using _screen = await render(needsYou());
     await expect.element(page.getByText("Nothing needs attention right now.")).toBeVisible();
+  });
+});
+
+describe("A teammate's pane", () => {
+  it("is never blank: it says it is loading under On me, then that nothing is on them", async () => {
+    setup({ ownerLevel: false, waiting: [] });
+    await using screen = await render(
+      needsYou({ records: null, state: { _tag: "loading" }, retry: () => {} } as never),
+    );
+    await expect.element(page.getByRole("heading", { name: "On me" })).toBeVisible();
+    await expect.element(page.getByRole("status")).toBeInTheDocument();
+    await screen.rerender(needsYou());
+    await expect.element(page.getByText("Nothing on you needs action today.")).toBeVisible();
   });
 });
 
