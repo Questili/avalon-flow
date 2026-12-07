@@ -1604,7 +1604,11 @@ const make = Effect.gen(function* () {
             asked,
           );
           if (result.timedOut) {
-            steering.open = false;
+            yield* steering.lock.withPermits(1)(
+              Effect.sync(() => {
+                steering.open = false;
+              }),
+            );
             return result;
           }
           // Under the steer lock, so no steer lands once the wake-up stops waiting.

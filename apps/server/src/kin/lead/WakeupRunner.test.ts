@@ -9235,6 +9235,60 @@ describe("WakeupRunner", () => {
     }).pipe(provideDeterministicTestRuntime),
   );
 
+  it.effect(
+    "returns an undelivered steer to the queue when the run times out during its send",
+    () =>
+      Effect.gen(function* () {
+        const sending = yield* Deferred.make<void>();
+        const failSend = yield* Deferred.make<void>();
+        const heldSender = Layer.effect(
+          ThreadManagement.ThreadManagementService,
+          Effect.map(ThreadManagement.ThreadManagementService, (threads) => ({
+            ...threads,
+            sendToThread: (input: Parameters<typeof threads.sendToThread>[0]) =>
+              input.mode === "steer"
+                ? Deferred.succeed(sending, undefined).pipe(
+                    Effect.andThen(Deferred.await(failSend)),
+                    Effect.andThen(
+                      Effect.fail(
+                        new ThreadManagement.ThreadManagementThreadArchivedError({
+                          threadId: input.threadId,
+                        }),
+                      ),
+                    ),
+                  )
+                : threads.sendToThread(input),
+          })),
+        );
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const queue = yield* KinEventQueue.KinEventQueue;
+          const sql = yield* SqlClient.SqlClient;
+          yield* queue.enqueue(yield* ownerSays("ask"));
+          const fiber = yield* run();
+          yield* queue.enqueue(yield* ownerSays("pending-steer"));
+          yield* Deferred.await(sending);
+          const [wake] = yield* sql<{ startedAt: number }>`
+          SELECT started_at AS "startedAt" FROM kin_wakeups`;
+          const steer = sql`SELECT state, attempts, wakeup_id FROM kin_events WHERE event_id = 'pending-steer'`;
+          yield* TestClock.setTime(wake!.startedAt + 20 * 60_000);
+          yield* Deferred.succeed(failSend, undefined);
+          yield* Fiber.join(fiber);
+          assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups`, [
+            { status: "timed_out" },
+          ]);
+          assert.deepStrictEqual(yield* steer, [{ state: "queued", attempts: 0, wakeup_id: null }]);
+          yield* Fiber.join(yield* run());
+          assert.deepStrictEqual(
+            yield* sql`SELECT state FROM kin_events WHERE event_id = 'pending-steer'`,
+            [{ state: "done" }],
+          );
+        }).pipe(
+          Effect.provide(harnessWith({ untilInterrupted: (ordinal) => ordinal === 1 }, heldSender)),
+        );
+      }).pipe(provideDeterministicTestRuntime),
+  );
+
   it.effect("keeps working after ten steers and answers later messages in the next turn", () =>
     Effect.gen(function* () {
       const holdRunning = yield* Deferred.make<void>();
