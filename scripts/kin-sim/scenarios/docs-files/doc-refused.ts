@@ -11,5 +11,5 @@ export default scenario({
   open: { web: "docs", phone: "Docs → Lumen Grove booking app: brief" },
   rules: [failure("kin.docs.get", "refused", { key: "D-10" })],
   steps: [tap("text:Lumen Grove booking app: brief")],
-  settle: { text: "Docs aren't available to you yet" },
+  settle: { text: "Only the owner or a co-owner can open Docs for you." },
 });
