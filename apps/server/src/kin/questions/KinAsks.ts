@@ -193,7 +193,7 @@ const notFound = new KinChatError({
   message: "Avalon Flow record not found.",
 });
 const OUTSIDE_ESCALATION =
-  "This came from a turn that read outside text, so it goes only to someone already in the chat it came from. Nothing was asked.";
+  "Ask someone in this chat, then have them tap their answer on the card. No question was sent.";
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const notAllowed = new KinChatError({ reason: "not_allowed", message: "This ask is not for you." });
 const changed = new KinChatError({ reason: "widget_changed", message: REFUSAL_WORDS.cardChanged });

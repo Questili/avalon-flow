@@ -206,7 +206,7 @@ it.effect(
       // Her words answer it in a turn of hers, never in this one that read outside text.
       assert.strictEqual(
         (yield* call(close).pipe(Effect.flip)).message,
-        "This turn read outside text, so it can't take an answer from words: leave the card for them to tap.",
+        "Ask them to tap their answer on the card. Their reply in chat did not settle it.",
       );
       assert.isNull((yield* chat.readAsk([rhea], fill.askId)).widget.closedAt);
       yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
@@ -1895,7 +1895,7 @@ it.effect(
         assert.propertyVal(
           yield* Effect.flip(raised(to, `refused-${typeof to === "string" ? to : "owners"}`)),
           "message",
-          "This came from a turn that read outside text, so it goes only to someone already in the chat it came from. Nothing was asked.",
+          "Ask someone in this chat, then have them tap their answer on the card. No question was sent.",
         );
       // Kin's own card comes from no turn and no chat: a stamp on one is refused, not unchecked.
       assert.propertyVal(
@@ -1915,7 +1915,7 @@ it.effect(
           }),
         ),
         "message",
-        "This came from a turn that read outside text, so it goes only to someone already in the chat it came from. Nothing was asked.",
+        "Ask someone in this chat, then have them tap their answer on the card. No question was sent.",
       );
       assert.deepStrictEqual(yield* sql`SELECT ask_id AS "askId" FROM kin_asks ORDER BY serial`, [
         { askId: kept.askId },
