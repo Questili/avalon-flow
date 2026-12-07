@@ -88,6 +88,7 @@ const TAP: Record<string, { text: string; opened: string }> = {
 const tap = flag("tap");
 // With --e2e: wait this long after the list shows before tapping (0: tap as soon as it can).
 const tapAfterMs = Number(arg("tap-after", "0"));
+const touch = flag("touch");
 const TASK_TITLE = /^[A-Z][a-z]+ the .+ \(\d+\)$/;
 
 // With --e2e: tap the row the moment the list shows it; done when what it opens shows these texts.
@@ -525,7 +526,9 @@ async function measureE2e(
     );
     await page.waitForTimeout(tapAfterMs);
   }
-  await page.getByText(target.text, { exact: true }).first().click({ timeout: 300_000 });
+  // --touch taps as a finger does: no hover first, so nothing preloads before the press.
+  const row = page.getByText(target.text, { exact: true }).first();
+  await (touch ? row.tap({ timeout: 300_000 }) : row.click({ timeout: 300_000 }));
   if (shot !== undefined && tapAfterMs > 0) {
     await page.waitForTimeout(400);
     await page.screenshot({ path: shot.replace(/\.png$/, "-400ms-after-tap.png") });
@@ -611,7 +614,11 @@ async function checks(
     check: string,
     path: string,
     body: (page: Page, context: BrowserContext) => Promise<string>,
-    options: { readonly viewport?: { width: number; height: number } } = {},
+    options: {
+      readonly viewport?: { width: number; height: number };
+      /** Runs before the page opens, as a socket route must. */
+      readonly before?: (context: BrowserContext) => Promise<void>;
+    } = {},
   ) => {
     if (only !== undefined && !only.includes(check)) return;
     const context = await browser.newContext({
@@ -621,6 +628,7 @@ async function checks(
         : { viewport: options.viewport, isMobile: false, hasTouch: false, deviceScaleFactor: 1 }),
       storageState: storage,
     });
+    await options.before?.(context);
     const page = await context.newPage();
     try {
       await page.goto(`${origin}${path}`);
@@ -764,6 +772,98 @@ async function checks(
       return "command palette opened over Chats";
     },
     wide,
+  );
+  await run(
+    "theme-editor-on-chats",
+    "/kin",
+    async (page) => {
+      await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
+      await settle(page);
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.keyboard.type("theme editor");
+      await page
+        .getByRole("option", { name: /Toggle theme editor/ })
+        .first()
+        .click();
+      await page
+        .getByRole("button", { name: "Close the theme editor" })
+        .waitFor({ timeout: 60_000 });
+      return "theme editor opened from the palette over Chats";
+    },
+    wide,
+  );
+  // T3 Connect devices need a relay to exist for real; the socket hands the page an access
+  // snapshot holding them instead, as the server would, so the always-mounted prompts can show.
+  const deviceSnapshot = (approval: boolean) => async (context: BrowserContext) => {
+    const now = new Date().toISOString();
+    const later = new Date(Date.now() + 600_000).toISOString();
+    const device = { deviceType: "mobile", os: "Android", browser: "Chrome" };
+    const edit = (line: string) => {
+      if (line.includes('"requireConnectDeviceApproval":'))
+        return line.replace(
+          /"requireConnectDeviceApproval":(true|false)/g,
+          `"requireConnectDeviceApproval":${approval}`,
+        );
+      if (!line.includes('"type":"snapshot","payload":{"pairingLinks"')) return line;
+      const frame = JSON.parse(line);
+      for (const value of frame.values ?? []) {
+        if (value?.type !== "snapshot" || !Array.isArray(value.payload?.pairingLinks)) continue;
+        if (approval)
+          value.payload.pairingLinks.push({
+            id: "invented-link",
+            scopes: ["orchestration:read"],
+            permissions: ["orchestration:read"],
+            subject: "connect-device",
+            createdAt: now,
+            expiresAt: later,
+            connectDeviceRequest: { verificationCode: "ABCD-EFGH", client: device },
+          });
+        else
+          value.payload.connectDevices = [
+            {
+              proofKeyThumbprint: "invented-thumbprint",
+              verificationCode: "ABCD-EFGH",
+              client: device,
+              approvedAt: now,
+            },
+          ];
+      }
+      return JSON.stringify(frame);
+    };
+    await context.routeWebSocket(/\/ws(\?|$)/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => server.send(message));
+      server.onMessage((message) =>
+        socket.send(
+          typeof message === "string" ? message.split("\n").map(edit).join("\n") : message,
+        ),
+      );
+    });
+  };
+  await run(
+    "device-approval-on-chats",
+    "/kin",
+    async (page) => {
+      await page
+        .getByText(/A device wants to connect to/)
+        .first()
+        .waitFor({ timeout: 60_000 });
+      await page.getByRole("button", { name: "Approve" }).first().waitFor({ timeout: 10_000 });
+      return "the device-approval prompt showed over Chats, with Approve";
+    },
+    { ...wide, before: deviceSnapshot(true) },
+  );
+  await run(
+    "new-device-notice-on-chats",
+    "/kin",
+    async (page) => {
+      await page
+        .getByText(/New device signed in to/)
+        .first()
+        .waitFor({ timeout: 60_000 });
+      return "the device-signed-in-without-approval notice showed over Chats";
+    },
+    { ...wide, before: deviceSnapshot(false) },
   );
   await run(
     "coding-thread",
