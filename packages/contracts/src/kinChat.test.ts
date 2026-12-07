@@ -636,6 +636,19 @@ const samples = {
       message: "Tick first",
       mayHaveGone: { tryId: "ask-1", at },
     }),
+  KinChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
+  KinChatTaskRef: [
+    {
+      key: "W-12",
+      title: "Fix deploy",
+      state: "open",
+      dueAt: at,
+      dueAllDay: false,
+      late: false,
+      closedAt: null,
+      steps: { done: 1, total: 3 },
+    },
+  ],
 } satisfies Record<SchemaName, ReadonlyArray<unknown>>;
 
 const decodeSend = Schema.decodeUnknownSync(Kin.KinMessagesSendInput);

@@ -167,7 +167,7 @@ const catchUpOrg = Effect.fn("KinChatWake.catchUpOrg")(
         WHERE live.org_id = c.org_id AND live.chat_id = c.chat_id AND live.left_at IS NULL))
       AND (c.kind = 'direct'
         OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) j WHERE j.value = am.member_id)
-        OR (COALESCE(c.lead_agent_id, l.agent_id) = l.agent_id AND NOT EXISTS (
+        OR (c.task_record_id IS NULL AND COALESCE(c.lead_agent_id, l.agent_id) = l.agent_id AND NOT EXISTS (
           SELECT 1 FROM json_each(m.mentions_json) j
           JOIN kin_chat_members x ON x.org_id = m.org_id AND x.chat_id = m.chat_id
             AND x.member_id = j.value AND x.principal_kind = 'agent' AND x.left_at IS NULL)))
@@ -621,9 +621,11 @@ const make = Effect.gen(function* () {
         name: string;
         ownerPersonId: string;
         kind: string;
+        taskRecordId: string | null;
       }>`
         SELECT l.agent_id AS "agentId", m.member_id AS "memberId", l.name,
-          a.owner_person_id AS "ownerPersonId", c.kind FROM kin_leads l
+          a.owner_person_id AS "ownerPersonId", c.kind, c.task_record_id AS "taskRecordId"
+        FROM kin_leads l
         JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id AND a.retired_at IS NULL
         JOIN kin_chats c ON c.org_id = l.org_id AND c.chat_id = ${message.chatId}
           AND c.archived_at IS NULL
@@ -636,8 +638,12 @@ const make = Effect.gen(function* () {
       const mentioned = leads.filter((lead) =>
         message.mentions.some((memberId) => memberId === lead.memberId),
       );
-      const targets = mentioned.length > 0 ? mentioned : leads.slice(0, 1);
-      if (targets.length === 0) return yield* retiredNotice(message, catchingUp);
+      const isTaskChat = leads[0]?.taskRecordId != null;
+      const targets = mentioned.length > 0 ? mentioned : isTaskChat ? [] : leads.slice(0, 1);
+      if (targets.length === 0) {
+        if (isTaskChat) return;
+        return yield* retiredNotice(message, catchingUp);
+      }
       for (const target of targets) {
         const agentId = KinAgentId.make(target.agentId);
         const event = wakeEvent(message, agentId, Option.getOrUndefined(actionId));

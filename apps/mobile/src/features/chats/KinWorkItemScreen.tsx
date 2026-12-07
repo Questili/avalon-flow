@@ -316,15 +316,14 @@ function KinWorkItemBody(props: ItemTarget) {
   const listName = kinListsOf(lists).find((def) => def.list === entryOf)?.name ?? "";
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
-  const canComment = useAtomValue(kinClient.workComment.permissionAtom(environmentId));
+  const canComment = useAtomValue(kinClient.workDiscuss.permissionAtom(environmentId));
   const host = useKinHostAt(environmentId);
   const insets = useSafeAreaInsets();
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
-  // Pages of comments older than the sheet's, read on asking; a newer sheet keeps them.
+  // Pages of changes older than the sheet's, read on asking; a newer sheet keeps them.
   const [older, setOlder] = useState<KinTaskEarlier | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
-  const readOlder = useAtomCommand(kinClient.workComments, { reportFailure: false });
-  const removeComment = useAtomCommand(kinClient.workCommentRemove, { reportFailure: false });
+  const readOlder = useAtomCommand(kinClient.workGet, { reportFailure: false });
   const addLink = useAtomCommand(kinClient.workLinkAdd, { reportFailure: false });
   const removeLink = useAtomCommand(kinClient.workLinkRemove, { reportFailure: false });
   const canLink = useAtomValue(kinClient.workLinkAdd.permissionAtom(environmentId));
@@ -732,32 +731,44 @@ function KinWorkItemBody(props: ItemTarget) {
     step.words === view.reason ? null : view.reason,
   );
   const notesFold = kinTaskActivityFold(activity, { open: notesOpen, older: pages.older });
-  // One page back of both its notes and its changes, so neither is left out of the thread.
+  // Stopgap: pages older task history via `kin.work.get` (`changesBeforeSeq`) until mobile Discuss UI lands.
   const loadOlder = async () => {
+    const req = pages.read(pages.comments);
     const outcome = await readOlder({
       environmentId,
-      input: { orgId, key: itemKey, ...pages.read(pages.comments) },
+      input: {
+        orgId,
+        key: itemKey,
+        ...(req.changesBeforeSeq === undefined ? {} : { changesBeforeSeq: req.changesBeforeSeq }),
+      },
     });
     if (AsyncResult.isFailure(outcome)) return;
-    setOlder(pages.next(pages.comments, outcome.value));
+    setOlder(
+      pages.next(pages.comments, {
+        comments: [],
+        older: false,
+        olderCount: 0,
+        changes: outcome.value.changes,
+        ...(outcome.value.olderChanges === undefined
+          ? {}
+          : { olderChanges: outcome.value.olderChanges }),
+      }),
+    );
   };
   const showEarlier = () => {
     if (notesFold.earlier?.loads === true) void loadOlder();
     setNotesOpen(true);
   };
-  const askRemove = (commentId: string) =>
+  const askRemove = (_commentId: string) =>
     Dialog.confirm({
       title: KIN_TASK_NOTE_COPY.removeTitle,
       message: KIN_TASK_RECORD.removeDetail,
       confirmText: KIN_TASK_NOTE_COPY.remove,
       destructive: true,
-      onConfirm: () =>
-        void removeComment({ environmentId, input: { orgId, key: itemKey, commentId } }).then(
-          () => {
-            setOlder(null);
-            appAtomRegistry.refresh(itemAtom);
-          },
-        ),
+      onConfirm: () => {
+        setOlder(null);
+        appAtomRegistry.refresh(itemAtom);
+      },
     });
   const connected = host._tag === "host" && host.connected;
   // A change with a way back, such as Mark done or a new due date, offers it in a toast.

@@ -22,8 +22,10 @@ import {
 import {
   KinAgentId,
   KinAttachment,
+  KinChat,
   KinChatError,
   KinChatId,
+  KinChatTaskRef,
   KinChoiceOption,
   KinMessageId,
   KinOrgId,
@@ -188,6 +190,36 @@ export const KinWorkAlsoOn = Schema.Array(KinWorkPrincipal).check(
   Schema.isMaxLength(KIN_WORK_ALSO_ON_MAX),
 );
 
+/** Who is in (or would be in) a task's discussion chat. */
+export const KinTaskDiscussionMember = Schema.Struct({
+  principal: KinWorkPrincipal,
+  name: KinTrimmedText,
+});
+export type KinTaskDiscussionMember = typeof KinTaskDiscussionMember.Type;
+
+/** Summary of a task's linked discussion chat, shown on task detail and task list rows. */
+export const KinTaskDiscussion = Schema.Struct({
+  /** Null when nobody has opened Discuss yet. */
+  chatId: Schema.NullOr(KinChatId),
+  /** Unread messages for the viewer in the linked task chat; 0 when no chat exists yet. */
+  unread: NonNegativeInt,
+  /** Latest non-deleted message in the task chat, if one exists. */
+  lastMessage: Schema.NullOr(
+    Schema.Struct({
+      body: KinText,
+      author: KinWorkActor,
+      authorName: KinTrimmedText,
+      at: IsoDateTime,
+      attachmentCount: NonNegativeInt,
+      attachmentName: Schema.optional(KinTrimmedText),
+      codingAgent: Schema.optional(Schema.String),
+    }),
+  ),
+  /** Active chat members when a chat exists, or the task's current people before one is created. */
+  members: Schema.Array(KinTaskDiscussionMember),
+});
+export type KinTaskDiscussion = typeof KinTaskDiscussion.Type;
+
 /** One slim list row, about 150 bytes: what a list, the profile and the prompt show. */
 export const KinRecord = Schema.Struct({
   recordId: KinRecordId,
@@ -262,6 +294,8 @@ export const KinRecord = Schema.Struct({
   urgent: Schema.optional(Schema.Literal(true)),
   /** A task's people and agents besides its holder; absent with none, and from older hosts. */
   alsoOn: Schema.optional(Schema.Array(KinWorkPrincipal)),
+  /** Linked task discussion summary: on task detail always, and on list rows when a chat exists. */
+  discussion: Schema.optional(KinTaskDiscussion),
 });
 export type KinRecord = typeof KinRecord.Type;
 
@@ -383,8 +417,6 @@ export const KIN_DEAL_STEP_FIELD = "kin:step";
 
 export const KIN_RECORD_COMMENT_MAX = 4_000;
 export const KIN_RECORD_COMMENT_FILES_MAX = 8;
-/** How many comments a record's sheet carries, newest; `kin.work.comments` pages older ones. */
-export const KIN_RECORD_COMMENTS_PAGE = 50;
 /**
  * A note on an entry from anyone who sees it, a person or an agent. It never changes the entry.
  * A removed one keeps its place with no words or files.
@@ -785,8 +817,16 @@ export type KinWorkNudgeResult = typeof KinWorkNudgeResult.Type;
 
 /** By key, or by record id as a `record` link names it. */
 export const KinWorkGetInput = Schema.Union([
-  Schema.Struct({ orgId: KinOrgId, key: KinRecordKey }),
-  Schema.Struct({ orgId: KinOrgId, recordId: KinRecordId }),
+  Schema.Struct({
+    orgId: KinOrgId,
+    key: KinRecordKey,
+    changesBeforeSeq: Schema.optional(NonNegativeInt),
+  }),
+  Schema.Struct({
+    orgId: KinOrgId,
+    recordId: KinRecordId,
+    changesBeforeSeq: Schema.optional(NonNegativeInt),
+  }),
 ]);
 export type KinWorkGetInput = typeof KinWorkGetInput.Type;
 
@@ -1072,37 +1112,30 @@ export const KinWorkHandBackResult = Schema.Struct({ key: KinRecordKey, to: KinW
 export type KinWorkHandBackResult = typeof KinWorkHandBackResult.Type;
 
 /**
- * Anyone who sees an entry says something on it, with files they just uploaded. The holder is
- * told; nothing on the entry changes. A retry with the same `clientRequestId` returns the comment.
+ * Open or lazily create a task's discussion chat. A task with only one person never creates a
+ * one-member group; it returns `solo` so the client can open their existing agent chat or let them
+ * pick a teammate (`withPersonId`) to start the task chat with.
  */
-export const KinWorkCommentInput = Schema.Struct({
+export const KinWorkDiscussInput = Schema.Struct({
   orgId: KinOrgId,
   key: KinRecordKey,
-  clientRequestId: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
-  body: KinText.check(Schema.isMaxLength(KIN_RECORD_COMMENT_MAX)),
-  attachments: Schema.optional(
-    Schema.Array(KinAttachment).check(Schema.isMaxLength(KIN_RECORD_COMMENT_FILES_MAX)),
-  ),
+  /** Optional teammate to discuss a solo task with (adds them and creates the 2-person task chat). */
+  withPersonId: Schema.optional(KinPersonId),
 });
-export type KinWorkCommentInput = typeof KinWorkCommentInput.Type;
-export const KinWorkCommentResult = Schema.Struct({ comment: KinRecordComment });
-export type KinWorkCommentResult = typeof KinWorkCommentResult.Type;
-/** Its author takes a comment back, or the owner level any; it stays in place as removed. */
-export const KinWorkCommentRemoveInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  commentId: TrimmedNonEmptyString,
-});
-export type KinWorkCommentRemoveInput = typeof KinWorkCommentRemoveInput.Type;
-/** The page of an entry's comments before `beforeSeq`, oldest first. */
-export const KinWorkCommentsInput = Schema.Struct({
-  orgId: KinOrgId,
-  key: KinRecordKey,
-  beforeSeq: NonNegativeInt,
-  /** Also the page of its changes before this one, as its sheet shows them to this reader. */
-  changesBeforeSeq: Schema.optional(NonNegativeInt),
-});
-export type KinWorkCommentsInput = typeof KinWorkCommentsInput.Type;
+export type KinWorkDiscussInput = typeof KinWorkDiscussInput.Type;
+
+export const KinWorkDiscussResult = Schema.Union([
+  Schema.TaggedStruct("chat", {
+    chat: KinChat,
+    created: Schema.Boolean,
+  }),
+  Schema.TaggedStruct("solo", {
+    agentChatId: Schema.NullOr(KinChatId),
+    agentId: Schema.NullOr(KinAgentId),
+    task: KinChatTaskRef,
+  }),
+]);
+export type KinWorkDiscussResult = typeof KinWorkDiscussResult.Type;
 
 const KIN_RECORD_URL_MAX = 2_000;
 /** "Add a link" on an entry: a web page, kept as a `url` link that relates to it. */
@@ -1988,9 +2021,7 @@ export const KIN_WORK_WS_METHODS = {
   projectPeople: "kin.work.projectPeople",
   logTouch: "kin.work.logTouch",
   removeTouch: "kin.work.removeTouch",
-  comment: "kin.work.comment",
-  commentRemove: "kin.work.commentRemove",
-  comments: "kin.work.comments",
+  discuss: "kin.work.discuss",
   linkAdd: "kin.work.linkAdd",
   linkRemove: "kin.work.linkRemove",
   projectNote: "kin.work.projectNote",
@@ -2045,19 +2076,9 @@ export const KinWorkRpcs = [
     success: KinWorkNudgeResult,
     error,
   }),
-  Rpc.make(KIN_WORK_WS_METHODS.comment, {
-    payload: KinWorkCommentInput,
-    success: KinWorkCommentResult,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.commentRemove, {
-    payload: KinWorkCommentRemoveInput,
-    success: KinWorkCommentResult,
-    error,
-  }),
-  Rpc.make(KIN_WORK_WS_METHODS.comments, {
-    payload: KinWorkCommentsInput,
-    success: KinWorkCommentsResult,
+  Rpc.make(KIN_WORK_WS_METHODS.discuss, {
+    payload: KinWorkDiscussInput,
+    success: KinWorkDiscussResult,
     error,
   }),
   Rpc.make(KIN_WORK_WS_METHODS.linkAdd, {
@@ -2202,9 +2223,7 @@ export const KIN_WORK_RPC_SCOPES = {
   [KIN_WORK_WS_METHODS.handBack]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.nudge]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.handOver]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.comment]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.commentRemove]: AuthKinChatScope,
-  [KIN_WORK_WS_METHODS.comments]: AuthKinChatScope,
+  [KIN_WORK_WS_METHODS.discuss]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.linkAdd]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.linkRemove]: AuthKinChatScope,
   [KIN_WORK_WS_METHODS.projectNote]: AuthKinChatScope,

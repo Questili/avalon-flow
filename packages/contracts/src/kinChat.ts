@@ -157,6 +157,22 @@ export const KinAgentRole = Schema.Literals([
 ]);
 export type KinAgentRole = typeof KinAgentRole.Type;
 
+export const KinChatTaskState = Schema.Literals(["open", "doing", "waiting", "done", "dropped"]);
+export type KinChatTaskState = typeof KinChatTaskState.Type;
+
+/** Live reference to the task a task-discussion chat belongs to, for pinning on top and settling. */
+export const KinChatTaskRef = Schema.Struct({
+  key: KinRefKey,
+  title: Schema.String,
+  state: KinChatTaskState,
+  dueAt: Schema.NullOr(IsoDateTime),
+  dueAllDay: Schema.Boolean,
+  late: Schema.Boolean,
+  closedAt: Schema.NullOr(IsoDateTime),
+  steps: Schema.optionalKey(Schema.Struct({ done: NonNegativeInt, total: PositiveInt })),
+});
+export type KinChatTaskRef = typeof KinChatTaskRef.Type;
+
 export const KinChat = Schema.Struct({
   orgId: KinOrgId,
   chatId: KinChatId,
@@ -170,6 +186,8 @@ export const KinChat = Schema.Struct({
   archivedAt: Schema.NullOr(IsoDateTime),
   // A group's lead, who answers a message that names nobody. Absent from servers without groups.
   leadAgentId: Schema.optional(Schema.NullOr(KinAgentId)),
+  /** The task this group chat discusses, when it is a task discussion chat; absent on ordinary chats. */
+  task: Schema.optional(KinChatTaskRef),
 });
 export type KinChat = typeof KinChat.Type;
 
@@ -1075,6 +1093,8 @@ export const KinChatStreamEvent = Schema.Union([
   // Sent on state change only; null clears the agent's line.
   Schema.TaggedStruct("presence", { agentId: KinAgentId, presence: Schema.NullOr(KinPresence) }),
   Schema.TaggedStruct("reaction", { reaction: KinReaction }),
+  /** Live update to a task chat's pinned task reference when the task changes. */
+  Schema.TaggedStruct("task", { task: KinChatTaskRef }),
 ]);
 export type KinChatStreamEvent = typeof KinChatStreamEvent.Type;
 
@@ -1369,7 +1389,7 @@ export type KinChatPinId = typeof KinChatPinId.Type;
 
 export const KIN_CHAT_PINS_MAX = 3;
 
-const KinChatPinState = Schema.Literals(["open", "doing", "waiting", "done", "dropped"]);
+const KinChatPinState = KinChatTaskState;
 const KinChatPinMeta = {
   pinId: KinChatPinId,
   pinnedAt: IsoDateTime,

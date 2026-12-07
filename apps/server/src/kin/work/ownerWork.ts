@@ -3,7 +3,6 @@ import {
   KIN_RECORD_CHANGES_CAP,
   KinChatError,
   type KinOrgId,
-  type KinRecordKey,
   type KinRecord,
   type KinRecordCan,
   type KinRecordDetail,
@@ -59,6 +58,7 @@ import { fieldList, LISTS, type ListName, parseFields, TEAM_LIST_RESERVED } from
 import * as Looks from "./looks.ts";
 import { milestoneLinks, principalText } from "./projectSpine.ts";
 import { keyNamedFor, personSeesRecord, sheetExtras } from "./recordComments.ts";
+import { syncTaskChatAfterRecordChange, taskDiscussionSummaries } from "./taskDiscuss.ts";
 import { movePage, nudge as nudgeHolder } from "./workMoves.ts";
 import { bankMatches } from "./bankMatches.ts";
 import { dayIn, monthOf, shiftMonth } from "./money.ts";
@@ -898,10 +898,18 @@ export const shownRecords = Effect.fn("KinWork.shownRecords")(function* (
       ),
     ),
   );
+  const discussions = yield* taskDiscussionSummaries(orgId, viewer.person.personId, rows, {
+    includeEmpty: false,
+  }).pipe(workFailure);
   return shown.map(({ row, record: whole }): KinRecord => {
     // Only the task's own sheet sets a repeat or links, so its rows don't carry the answers.
     const { repeat: _repeat, links: _links, ...rowCan } = can(whole.recordId);
-    const record = { ...whole, can: rowCan };
+    const discussion = discussions.get(whole.recordId);
+    const record = {
+      ...whole,
+      can: rowCan,
+      ...(discussion === undefined ? {} : { discussion }),
+    };
     if (clientsOff && row.registerId === "work") {
       const { party: _party, project: _project, ...task } = record;
       if (viewer.teammate && plainTask(row, led)) return teamRecordIn(task, projects, clients);
@@ -997,28 +1005,20 @@ const changesPageOf = <A extends Pick<KinRecordDetail, "changes">>(
   return { ...read, changes, ...(older === 0 ? {} : { olderChanges: older }) };
 };
 
-/** The page of an entry's changes before `beforeSeq`, as its sheet shows them to this person. */
-export const changesPage = Effect.fn("KinWork.changesPage")(function* (
-  people: ReadonlyArray<PersonIdentity>,
-  input: { readonly orgId: KinOrgId; readonly key: KinRecordKey; readonly beforeSeq: number },
-) {
-  const sheet = yield* getAs(
-    yield* viewerOf(people, input.orgId),
-    { orgId: input.orgId, key: input.key },
-    undefined,
-    input.beforeSeq,
-  );
-  return { changes: sheet.changes, older: sheet.olderChanges ?? 0 };
-});
-
 export const get = Effect.fn("KinWork.get")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinWorkGetInput,
   connection?: CodingAgentConnection,
 ) {
-  if (connection === undefined) return yield* getAs(yield* viewerOf(people, input.orgId), input);
+  if (connection === undefined)
+    return yield* getAs(
+      yield* viewerOf(people, input.orgId),
+      input,
+      undefined,
+      input.changesBeforeSeq,
+    );
   return yield* throughConnection(people, connection, input.orgId, (viewer) =>
-    getAs(viewer, input, connection),
+    getAs(viewer, input, connection, input.changesBeforeSeq),
   );
 });
 
@@ -1176,7 +1176,14 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
     row.registerId === "work"
       ? yield* toldWhenBack(detail.orgId, detail.recordId, detail.owner).pipe(workFailure)
       : undefined;
+  const discussion =
+    row.registerId === "work"
+      ? (yield* taskDiscussionSummaries(detail.orgId, viewer.person.personId, [row], {
+          includeEmpty: true,
+        }).pipe(workFailure)).get(detail.recordId)
+      : undefined;
   const extras = {
+    ...(discussion === undefined ? {} : { discussion }),
     ...(back === undefined ? {} : { toldWhenBack: back }),
     ...(yield* sheetExtras(detail.orgId, viewer, detail).pipe(workFailure)),
     ...(yield* linkedFromOf(
@@ -1511,10 +1518,12 @@ export const handBack = Effect.fn("KinWork.handBack")(function* (
   const viewer = yield* viewerOf(people, input.orgId);
   const records = yield* KinRecords;
   const holder: KinWorkPrincipal = { _tag: "person", personId: viewer.person.personId };
+  const before = yield* records.get(input.orgId, input.key);
   const row = yield* asViewer(
     viewer,
     records.handBack(input.orgId, writerOf(viewer), input.key, holder, input.note ?? null),
   );
+  yield* syncTaskChatAfterRecordChange(input.orgId, before, row);
   const to = toRecord(row, yield* Clock.currentTimeMillis).owner;
   // An agent it goes back to is woken by the write; a person sees it on Tasks.
   if (to._tag === "person" && !isSuggestion(row))
@@ -1939,7 +1948,7 @@ const change = Effect.fn("KinWork.change")(function* (
   connection?: CodingAgentConnection,
 ) {
   const records = yield* KinRecords;
-  return yield* keyedWrite(viewer, connection, (viewer) =>
+  const { beforeRow, afterRow, shown } = yield* keyedWrite(viewer, connection, (viewer) =>
     Effect.gen(function* () {
       if (connection !== undefined) {
         const held = yield* records.get(orgId, key);
@@ -1949,8 +1958,7 @@ const change = Effect.fn("KinWork.change")(function* (
         )
           return yield* notFound(key);
       }
-      const before =
-        viewer.teammate && patch.fields !== undefined ? yield* records.get(orgId, key) : undefined;
+      const before = yield* records.get(orgId, key);
       const writer = writerOf(viewer);
       const row = yield* records.update(
         orgId,
@@ -1959,12 +1967,17 @@ const change = Effect.fn("KinWork.change")(function* (
         patch,
         rev,
       );
-      if (before !== undefined && patch.fields !== undefined && !isBuiltIn(before.registerId))
+      if (
+        viewer.teammate &&
+        before !== undefined &&
+        patch.fields !== undefined &&
+        !isBuiltIn(before.registerId)
+      )
         yield* ownFiles(viewer.person, before.fieldsJson, patch.fields).pipe(workFailure);
       const detail = yield* records.detail(row, KIN_RECORD_CHANGES_CAP);
       // A lead may make something of their project private (`teamGuard`), even out of their view,
       // and anyone on a task may take themselves off it.
-      return yield* shownTo(
+      const shown = yield* shownTo(
         viewer,
         detail,
         row,
@@ -1972,8 +1985,11 @@ const change = Effect.fn("KinWork.change")(function* (
         undefined,
         patch.sensitive === true || patch.fields?.alsoOn !== undefined,
       );
+      return { beforeRow: before, afterRow: row, shown };
     }),
   );
+  yield* syncTaskChatAfterRecordChange(orgId, beforeRow, afterRow);
+  return shown;
 });
 
 /** Clients, contacts and projects are seen by place and by lead; a milestone by its project. */
@@ -2016,6 +2032,9 @@ export const share = Effect.fn("KinWork.share")(function* (
       ),
     )
     .pipe(workFailure);
+  for (const row of rows) {
+    yield* syncTaskChatAfterRecordChange(input.orgId, undefined, row);
+  }
   const now = yield* Clock.currentTimeMillis;
   return { records: rows.map((row) => toRecord(row, now)) };
 });

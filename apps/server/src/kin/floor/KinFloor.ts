@@ -217,9 +217,11 @@ const make = Effect.gen(function* () {
       const asked =
         lead === undefined
           ? []
-          : chat.kind === "direct" || mentions.length === 0
-            ? [lead.agent_id]
-            : mentions;
+          : chat.task !== undefined
+            ? mentions
+            : chat.kind === "direct" || mentions.length === 0
+              ? [lead.agent_id]
+              : mentions;
       const speakers = [
         ...new Set([
           ...asked,
@@ -374,6 +376,12 @@ const make = Effect.gen(function* () {
           owed: notice.owed || continuation,
         });
         return { runId: null, owed: notice.owed };
+      }
+      // In a task's discussion chat, a company agent may post an explicit notice (evidence,
+      // decision, question) via kin_chat_post(task) from any turn, subject to the notice cap.
+      if (chat.task !== undefined && noticeIntentAllowed(intent) && token === undefined) {
+        yield* admitNotice(identity, { chatId: chat.chatId, intent, owed: continuation });
+        return { runId: null };
       }
       const now = yield* Clock.currentTimeMillis;
       const runs = yield* sql`

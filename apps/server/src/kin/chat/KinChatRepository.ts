@@ -22,6 +22,8 @@ import {
   KinChat,
   KinChatId,
   KinChatMember,
+  KinChatTaskRef,
+  KinChatTaskState,
   KinMemberId,
   KinDiscussionId,
   KinMessage,
@@ -51,7 +53,9 @@ import {
 } from "@t3tools/contracts";
 import { kinDocBlocks } from "@t3tools/shared/kinDocBlocks";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -214,8 +218,12 @@ const AgentActivityRow = Schema.Struct({
   pausedAt: Schema.NullOr(IsoDateTime),
 });
 const agentColumns = `agent_id AS "agentId", org_id AS "orgId", display_name AS "displayName", role AS "role", owner_person_id AS "ownerPersonId"`;
-const ChatRow = KinChat;
-const chatColumns = `org_id AS "orgId", chat_id AS "chatId", kind AS "kind", title AS "title", team_id AS "teamId", last_seq AS "lastSeq", last_message_at AS "lastMessageAt", created_at AS "createdAt", archived_at AS "archivedAt", lead_agent_id AS "leadAgentId"`;
+const ChatRow = Schema.Struct({
+  ...KinChat.fields,
+  taskRecordId: Schema.NullOr(Schema.String),
+});
+type ChatRow = typeof ChatRow.Type;
+const chatColumns = `org_id AS "orgId", chat_id AS "chatId", kind AS "kind", title AS "title", team_id AS "teamId", last_seq AS "lastSeq", last_message_at AS "lastMessageAt", created_at AS "createdAt", archived_at AS "archivedAt", lead_agent_id AS "leadAgentId", task_record_id AS "taskRecordId"`;
 const PreviewCandidate = Schema.Struct({
   chatId: KinChatId,
   messageId: KinMessageId,
@@ -605,6 +613,9 @@ export class KinChatRepository extends Context.Service<
     readonly getChat: (
       input: Scope & { readonly chatId: KinChatId },
     ) => Effect.Effect<Option.Option<KinChat>, RepositoryError>;
+    readonly getChatByTask: (
+      input: Scope & { readonly taskRecordId: string },
+    ) => Effect.Effect<Option.Option<KinChat>, RepositoryError>;
     readonly getMember: (
       input: Scope & { readonly memberId: KinMemberId },
     ) => Effect.Effect<Option.Option<KinChatMember>, RepositoryError>;
@@ -780,7 +791,9 @@ export class KinChatRepository extends Context.Service<
     readonly insertAgent: (
       input: KinAgent & { readonly createdAt: IsoDateTime },
     ) => Effect.Effect<void, RepositoryError>;
-    readonly addMember: (input: KinChatMember) => Effect.Effect<KinChatMember, RepositoryError>;
+    readonly addMember: (
+      input: KinChatMember & { readonly preserveHistory?: true },
+    ) => Effect.Effect<KinChatMember, RepositoryError>;
     /** Sets an active member's mute; `null` unmutes. None when the member isn't active. */
     readonly setMute: (
       input: MemberScope & { readonly mutedUntil: IsoDateTime | null },
@@ -804,8 +817,9 @@ export class KinChatRepository extends Context.Service<
       input: KinAgentThread & { readonly chatId?: string | undefined },
     ) => Effect.Effect<KinAgentThread, RepositoryError>;
     readonly createChat: (
-      input: Omit<KinChat, "lastSeq"> & {
+      input: Omit<KinChat, "lastSeq" | "task"> & {
         readonly directKey: typeof TrimmedNonEmptyString.Type | null;
+        readonly taskRecordId?: string | null;
       },
     ) => Effect.Effect<KinChat, RepositoryError>;
     /** Changes a group's name, lead or archived time; fields left out stay as they are. */
@@ -1093,16 +1107,101 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toRepositoryError("KinChatRepository.getAgent")),
   );
+  const hydrateTasks = Effect.fnUntraced(function* (
+    orgId: KinOrgId,
+    rows: ReadonlyArray<ChatRow>,
+  ): Effect.fn.Return<ReadonlyArray<KinChat>, RepositoryError> {
+    const taskIds = [
+      ...new Set(rows.flatMap((row) => (row.taskRecordId === null ? [] : [row.taskRecordId]))),
+    ];
+    if (taskIds.length === 0) {
+      return rows.map(({ taskRecordId: _id, ...chat }) => chat);
+    }
+    const nowMs = yield* Clock.currentTimeMillis;
+    const tasks = yield* sql<{
+      recordId: string;
+      key: string;
+      title: string;
+      state: KinChatTaskState;
+      dueAt: number | null;
+      dueAllDay: number;
+      closedAt: number | null;
+      fieldsJson: string;
+    }>`SELECT record_id AS "recordId", key, title, state,
+        due_at AS "dueAt", due_all_day AS "dueAllDay",
+        closed_at AS "closedAt", fields_json AS "fieldsJson"
+      FROM kin_records
+      WHERE org_id = ${orgId} AND record_id IN ${idsIn(taskIds)}`.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError(toRepositoryError("KinChatRepository.hydrateTasks")),
+    );
+    const decodeTaskFields = Schema.decodeUnknownOption(
+      Schema.fromJsonString(
+        Schema.Struct({
+          steps: Schema.optional(
+            Schema.Array(Schema.Struct({ done: Schema.optional(Schema.Boolean) })),
+          ),
+        }),
+      ),
+    );
+    const byId = new Map<string, KinChatTaskRef>();
+    for (const row of tasks) {
+      let steps: { readonly done: number; readonly total: number } | undefined;
+      const parsed = decodeTaskFields(row.fieldsJson);
+      if (
+        Option.isSome(parsed) &&
+        parsed.value.steps !== undefined &&
+        parsed.value.steps.length > 0
+      ) {
+        const done = parsed.value.steps.filter((s) => s.done === true).length;
+        steps = { done, total: parsed.value.steps.length };
+      }
+      const closed = row.state === "done" || row.state === "dropped";
+      byId.set(row.recordId, {
+        key: row.key,
+        title: row.title,
+        state: row.state,
+        dueAt: row.dueAt === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.dueAt)),
+        dueAllDay: row.dueAllDay === 1,
+        late: !closed && row.dueAt !== null && row.dueAt < nowMs,
+        closedAt:
+          row.closedAt === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.closedAt)),
+        ...(steps === undefined ? {} : { steps }),
+      });
+    }
+    return rows.map(({ taskRecordId, ...chat }) => {
+      const task = taskRecordId === null ? undefined : byId.get(taskRecordId);
+      return task === undefined ? chat : { ...chat, task };
+    });
+  });
+
   const chatOne = Effect.fn("KinChatRepository.getChat")(
-    function (input: Scope & { readonly chatId: KinChatId }) {
-      return SqlSchema.findOneOption({
+    function* (input: Scope & { readonly chatId: KinChatId }) {
+      const found = yield* SqlSchema.findOneOption({
         Request: Schema.Unknown,
         Result: ChatRow,
         execute: () =>
           sql`SELECT ${sql.literal(chatColumns)} FROM kin_chats WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`,
       })(input).pipe(NodeSqliteClient.readOnly);
+      if (Option.isNone(found)) return Option.none<KinChat>();
+      const [hydrated] = yield* hydrateTasks(input.orgId, [found.value]);
+      return Option.some(hydrated!);
     },
     Effect.mapError(toRepositoryError("KinChatRepository.getChat")),
+  );
+  const chatByTask = Effect.fn("KinChatRepository.getChatByTask")(
+    function* (input: Scope & { readonly taskRecordId: string }) {
+      const found = yield* SqlSchema.findOneOption({
+        Request: Schema.Unknown,
+        Result: ChatRow,
+        execute: () =>
+          sql`SELECT ${sql.literal(chatColumns)} FROM kin_chats WHERE org_id = ${input.orgId} AND task_record_id = ${input.taskRecordId}`,
+      })(input).pipe(NodeSqliteClient.readOnly);
+      if (Option.isNone(found)) return Option.none<KinChat>();
+      const [hydrated] = yield* hydrateTasks(input.orgId, [found.value]);
+      return Option.some(hydrated!);
+    },
+    Effect.mapError(toRepositoryError("KinChatRepository.getChatByTask")),
   );
   const memberOne = Effect.fn("KinChatRepository.getMember")(
     function (input: Scope & { readonly memberId: KinMemberId }) {
@@ -1630,6 +1729,7 @@ const make = Effect.gen(function* () {
     getPerson: personOne,
     getAgent: agentOne,
     getChat: chatOne,
+    getChatByTask: chatByTask,
     getMember: memberOne,
     getMessage: messageOne,
     markLapsedQuestion: Effect.fn("KinChatRepository.markLapsedQuestion")(
@@ -1799,7 +1899,7 @@ const make = Effect.gen(function* () {
     ),
     listChats: Effect.fn("KinChatRepository.listChats")(
       function* (input) {
-        return yield* SqlSchema.findAll({
+        const rows = yield* SqlSchema.findAll({
           Request: Schema.Unknown,
           Result: ChatRow,
           execute: () =>
@@ -1807,6 +1907,7 @@ const make = Effect.gen(function* () {
               ${input.chatIds === undefined ? sql`` : sql`AND chat_id IN ${idsIn(input.chatIds)}`}
               ORDER BY last_message_at DESC, chat_id`,
         })(input).pipe(NodeSqliteClient.readOnly);
+        return yield* hydrateTasks(input.orgId, rows);
       },
       Effect.mapError(toRepositoryError("KinChatRepository.listChats")),
     ),
@@ -2347,18 +2448,26 @@ const make = Effect.gen(function* () {
         return yield* sql.withTransaction(
           Effect.gen(function* () {
             yield* requireRecord(orgOne(input));
-            yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, direct_key, last_seq, last_message_at, created_at, archived_at, lead_agent_id)
- VALUES (${input.chatId}, ${input.orgId}, ${input.kind}, ${input.title}, ${input.teamId}, ${input.directKey}, 0, ${input.lastMessageAt}, ${input.createdAt}, ${input.archivedAt}, ${input.leadAgentId ?? null})
+            yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, direct_key, last_seq, last_message_at, created_at, archived_at, lead_agent_id, task_record_id)
+ VALUES (${input.chatId}, ${input.orgId}, ${input.kind}, ${input.title}, ${input.teamId}, ${input.directKey}, 0, ${input.lastMessageAt}, ${input.createdAt}, ${input.archivedAt}, ${input.leadAgentId ?? null}, ${input.taskRecordId ?? null})
  ON CONFLICT DO NOTHING`;
-            return yield* requireRecord(
+            const found = yield* requireRecord(
               SqlSchema.findOneOption({
                 Request: Schema.Unknown,
                 Result: ChatRow,
                 execute:
                   () => sql`SELECT ${sql.literal(chatColumns)} FROM kin_chats WHERE org_id = ${input.orgId}
- AND ${input.kind === "direct" ? sql`kind = 'direct' AND direct_key = ${input.directKey}` : sql`chat_id = ${input.chatId} AND kind = ${input.kind}`}`,
+ AND ${
+   input.kind === "direct"
+     ? sql`kind = 'direct' AND direct_key = ${input.directKey}`
+     : input.taskRecordId != null
+       ? sql`task_record_id = ${input.taskRecordId}`
+       : sql`chat_id = ${input.chatId} AND kind = ${input.kind}`
+ }`,
               })(input),
             );
+            const [hydrated] = yield* hydrateTasks(input.orgId, [found]);
+            return hydrated!;
           }),
         );
       },

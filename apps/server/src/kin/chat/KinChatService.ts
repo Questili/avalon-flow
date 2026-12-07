@@ -198,6 +198,8 @@ type SendInput = KinMessagesSendInput & {
   readonly floorGrant?: string | undefined;
   /** The authenticated session sending, set by the transport; only its own uploads are claimed. */
   readonly uploader?: PendingUploadOwner;
+  /** Already stored in KinAttachmentStore (e.g. coding agent file uploads); never from wire input. */
+  readonly preStoredAttachments?: ReadonlyArray<KinAttachment>;
   /**
    * A message for the one person in this direct chat (`KinLevelGate.postTo`): words checked for
    * them, not the owner's, and admitted outside the chat's floor (`KinFloor.admitToPerson`).
@@ -2943,6 +2945,11 @@ const make = Effect.gen(function* () {
     )
       return yield* notFound;
     const chat = yield* requireRecord(repo.getChat(member));
+    if (chat.task?.state === "dropped")
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message: "This task was dropped, so its discussion chat is read-only.",
+      });
     if (
       input.keyTeamMessage === true &&
       (identity._tag !== "person" ||
@@ -2993,6 +3000,8 @@ const make = Effect.gen(function* () {
       ...(input.replies === false ? { replies: false as const } : {}),
     });
     if (identity._tag === "person") yield* markAnswered(member, message.seq);
+    if (chat.task !== undefined)
+      yield* sql.afterCommit(refreshWork(identity.orgId).pipe(Effect.ignore));
     // A reply someone waits on doesn't use up the hourly room for unprompted notices.
     if (
       Option.isNone(existing) &&
@@ -3903,6 +3912,10 @@ const make = Effect.gen(function* () {
                           seq: event.seq,
                         })
                       : Option.none();
+                  case "chat.updated":
+                    return event.chatId === input.chatId && event.task !== undefined
+                      ? Option.some<KinChatStreamEvent>({ _tag: "task", task: event.task })
+                      : Option.none();
                   default:
                     return Option.none();
                 }
@@ -4432,7 +4445,12 @@ const make = Effect.gen(function* () {
       });
     }, transaction),
     send: Effect.fn("KinChatService.send")(function* (caller, input) {
+      const preStored = input.preStoredAttachments ?? [];
       const requested = input.attachments ?? [];
+      if (preStored.length > 0) {
+        if (requested.length > 0) return yield* invalidState;
+        return yield* sendClaimed(caller, { ...input, attachments: preStored }, preStored);
+      }
       if (requested.length === 0) return yield* sendClaimed(caller, input, []);
       // Files are copied before the message's transaction, never inside it.
       const identity = yield* identityFor(caller, input);
@@ -4534,6 +4552,9 @@ const make = Effect.gen(function* () {
       identity = yield* identityFor(identity, input);
       const member = yield* memberFor(identity, input.chatId);
       yield* moveMarks(member, input.seq, false);
+      const chat = yield* repo.getChat(member);
+      if (Option.isSome(chat) && chat.value.task !== undefined)
+        yield* sql.afterCommit(refreshWork(identity.orgId).pipe(Effect.ignore));
     }, transaction),
     createTaskCard: Effect.fn("KinChatService.createTaskCard")(function* (input) {
       if (input.orgId !== "kin-default") return yield* notFound;

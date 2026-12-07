@@ -61,9 +61,8 @@ import { isHolderNotice } from "../pulse/holderNotice.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
 import { answerRings, personHoldNow, personQuietUntil } from "../triggers/quietHold.ts";
 import { canHearRecord } from "../work/recordComments.ts";
-import { byId } from "../work/recordRows.ts";
 import { aboutOf } from "./pushAbout.ts";
-import { standingNewsComments, taskMoveNews, taskNewsBanner } from "../work/assignNotices.ts";
+import { taskMoveNews, taskNewsBanner } from "../work/assignNotices.ts";
 import { KinApnsTransport } from "./Apns.ts";
 import { KinFcmTransport } from "./Fcm.ts";
 import { KinPushDevices, kinPushDeviceId, type KinPushDevice } from "./KinPushDevices.ts";
@@ -492,9 +491,17 @@ const make = Effect.gen(function* () {
       kind: string;
       team_id: string | null;
       title: string | null;
+      task_record_id: string | null;
+      person_count: number;
       agent: string | null;
     }>`
-      SELECT c.kind, c.team_id, c.title, (
+      SELECT c.kind, c.team_id, c.title, c.task_record_id,
+        (
+          SELECT COUNT(*) FROM kin_chat_members pm
+          WHERE pm.org_id = c.org_id AND pm.chat_id = c.chat_id
+            AND pm.principal_kind = 'person' AND pm.left_at IS NULL
+        ) AS person_count,
+        (
           SELECT a.display_name FROM kin_chat_members m
           JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id
           WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'agent'
@@ -503,10 +510,14 @@ const make = Effect.gen(function* () {
         ) AS agent
       FROM kin_chats c WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId}`;
     const people = row !== undefined && kinIsPeopleChat({ kind: row.kind, teamId: row.team_id });
-    const direct = row?.kind === "direct" || people;
+    const taskChat = row?.task_record_id !== null && row?.task_record_id !== undefined;
+    const twoPersonTask = taskChat && (row?.person_count ?? 0) <= 2;
+    const direct = row?.kind === "direct" || people || twoPersonTask;
     return {
       direct,
       people,
+      taskChat,
+      twoPersonTask,
       name: row?.title ?? (direct ? (row?.agent ?? "Avalon Flow") : "Group"),
     };
   });
@@ -655,33 +666,6 @@ const make = Effect.gen(function* () {
         Effect.provideService(SqlClient.SqlClient, sql),
       );
       const subject = linked === undefined ? undefined : (kinMessageSubject(linked) ?? undefined);
-      if (moves.length === 1 && move?.kind === "commented" && move.commentId !== undefined) {
-        const record = yield* byId(orgId, move.recordId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        );
-        const standing = yield* standingNewsComments(orgId, [move.commentId]).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        );
-        if (
-          record === undefined ||
-          record.state === "dropped" ||
-          standing.get(move.commentId) !== move.recordId ||
-          !(yield* canHearRecord(orgId, personId, move.recordId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ))
-        )
-          return { subject: undefined, landing: notice };
-        return {
-          subject,
-          landing: {
-            _tag: "record",
-            recordKind: "task",
-            key: record.key,
-            commentIds: [move.commentId],
-            fallback,
-          } as const,
-        };
-      }
       if (subject?._tag !== "record") return { subject, landing: undefined };
       const deals =
         subject.kind === "entry"
@@ -879,7 +863,8 @@ const make = Effect.gen(function* () {
           person.memberId !== row.author_member_id &&
           kinPushConcerns({
             // A timed line in a chat with other people is for everyone there (a shared chat's own).
-            direct: chat.direct || ownerTimed,
+            // A two-person task chat rings on every message like a DM.
+            direct: chat.direct || chat.twoPersonTask || ownerTimed,
             mentioned: mentions.has(person.memberId),
             repliesToThem: askedAt(person.personId) !== undefined,
           }),
@@ -905,7 +890,7 @@ const make = Effect.gen(function* () {
       const asked = askedAt(recipient.personId);
       const answers = asked !== undefined;
       answersAnyone ||= answers;
-      const direct = chat.people && row.author_kind === "human";
+      const direct = (chat.people || chat.twoPersonTask) && row.author_kind === "human";
       // In a chat with other people each reader keeps their own quiet hours.
       const hold =
         mode === "urgent" || (ownerTimed && chat.direct)
@@ -913,14 +898,16 @@ const make = Effect.gen(function* () {
           : yield* holdNow(orgId, recipient.personId);
       if (direct && hold === "quiet" && !recipient.muted) later.push(recipient.personId);
       // A brief opens at itself; a reply whose turn left a card waiting on them, at the card.
+      // Task chat messages always land in the task chat at the message itself.
       const card = turnCards.find((one) => one.awaiting.includes(recipient.personId));
       const target:
         | {
             readonly subject?: KinPushSubject | undefined;
             readonly landing?: KinPushLanding | undefined;
           }
-        | undefined =
-        row.is_card === 1 || brief
+        | undefined = chat.taskChat
+        ? undefined
+        : row.is_card === 1 || brief
           ? { subject: { _tag: "message", messageId } as const }
           : card !== undefined
             ? { subject: { _tag: "message", messageId: card.messageId } as const }
@@ -1940,8 +1927,7 @@ const make = Effect.gen(function* () {
       (yield* stillReads(orgId, news.personId, news.notice.chatId, news.notice.messageId))
         ? news.notice
         : undefined;
-    const only =
-      news.count === 1 && !news.taken && !news.missingComment ? news.records[0] : undefined;
+    const only = news.count === 1 && !news.taken ? news.records[0] : undefined;
     const landing: KinPushLanding | undefined =
       only !== undefined
         ? { _tag: "record", ...only, ...(fallback === undefined ? {} : { fallback }) }

@@ -60,6 +60,7 @@ import {
 } from "./ownerWork.ts";
 import { principalOfText, principalText } from "./projectSpine.ts";
 import { keyNamedFor, projectNoteOf } from "./recordComments.ts";
+import { pruneTaskChatsForLostAccess } from "./taskDiscuss.ts";
 import {
   iso,
   notFound,
@@ -1138,6 +1139,12 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
     ),
   );
   yield* tellMoved(viewer.person, before, after);
+  const removedPeople = (input.remove ?? []).flatMap((who) =>
+    who._tag === "person" ? [who.personId] : [],
+  );
+  if (removedPeople.length > 0) {
+    yield* pruneTaskChatsForLostAccess(input.orgId, removedPeople);
+  }
   return {
     key: after.key,
     rev: after.rev,
@@ -1234,6 +1241,9 @@ export const updateProject = Effect.fn("KinWork.updateProject")(function* (
     }),
   );
   yield* tellMoved(person, before, row);
+  if (input.sensitive === true || input.owner !== undefined) {
+    yield* pruneTaskChatsForLostAccess(input.orgId);
+  }
   return yield* projectOut(
     row,
     viewer.teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL,

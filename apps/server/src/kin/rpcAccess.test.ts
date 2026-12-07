@@ -191,9 +191,6 @@ const MEMBER = [
   "kin.watches.stopFollowUp",
   "kin.widgets.act",
   "kin.work.assign",
-  "kin.work.comment",
-  "kin.work.commentRemove",
-  "kin.work.comments",
   // Marketing's reads: `ownerMarketing.ts` shows what they see in Clients and refuses Clients off.
   "kin.work.contactList",
   "kin.work.create",
@@ -209,6 +206,7 @@ const MEMBER = [
   "kin.work.dealStages",
   "kin.work.dealStep",
   "kin.work.deals",
+  "kin.work.discuss",
   "kin.work.exportContacts",
   "kin.work.get",
   "kin.work.handBack",

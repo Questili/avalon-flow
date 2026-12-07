@@ -49,6 +49,16 @@ function row(
     readonly mine?: object;
     /** Overrides the default lastMessageAt timestamp. */
     readonly lastMessageAt?: string | null;
+    /** Linked task reference for a task-discussion chat. */
+    readonly task?: {
+      readonly key: string;
+      readonly title: string;
+      readonly state: "open" | "doing" | "waiting" | "done" | "dropped";
+      readonly dueAt: string | null;
+      readonly dueAllDay: boolean;
+      readonly late: boolean;
+      readonly closedAt: string | null;
+    };
   } = {},
 ): KinInboxRow {
   return {
@@ -79,6 +89,7 @@ function row(
       unread: extra.unread ?? 0,
       ...(extra.working === undefined ? {} : { working: extra.working }),
       ...(extra.fresh === undefined ? {} : { fresh: extra.fresh }),
+      ...(extra.task === undefined ? {} : { task: extra.task }),
     },
     waitingCount: extra.fold === "needsYou" ? 1 : 0,
     fold: extra.fold ?? "rest",
@@ -624,5 +635,95 @@ describe("kinChatListFold", () => {
   it("says a pinned chat is pinned", () => {
     const [pinnedRow] = list([row("sales", said, pinned("2026-11-19T10:00:00.000Z"))]);
     expect(kinChatListRowLabel(pinnedRow!, () => "9:30")).toMatch(/Pinned\.$/);
+  });
+
+  it("settles read and done task chats immediately unless pinned or written to after closing", () => {
+    const recentAt = "2026-11-20T11:55:00.000Z";
+    const closedAt = "2026-11-20T11:30:00.000Z";
+    const beforeCloseAt = "2026-11-20T11:00:00.000Z";
+    const taskRef = (state: "open" | "done" | "dropped", closed: string | null = null) => ({
+      key: "W-12",
+      title: "Fix deploy",
+      state,
+      dueAt: null,
+      dueAllDay: false,
+      late: false,
+      closedAt: closed,
+    });
+    const rows = [
+      chief,
+      row(
+        "task-read-recent",
+        { body: "Done", createdAt: recentAt },
+        {
+          kind: "team_group",
+          lastMessageAt: recentAt,
+          unread: 0,
+          task: taskRef("open"),
+        },
+      ),
+      row(
+        "task-unread-open",
+        { body: "Question?", createdAt: recentAt },
+        {
+          kind: "team_group",
+          lastMessageAt: recentAt,
+          unread: 1,
+          task: taskRef("open"),
+        },
+      ),
+      row(
+        "task-read-pinned",
+        { body: "Pinned", createdAt: recentAt },
+        {
+          kind: "team_group",
+          lastMessageAt: recentAt,
+          unread: 0,
+          ...pinned("2026-11-20T10:00:00.000Z"),
+          task: taskRef("open"),
+        },
+      ),
+      row(
+        "task-done-old-unread",
+        { body: "Earlier", createdAt: beforeCloseAt },
+        {
+          kind: "team_group",
+          lastMessageAt: beforeCloseAt,
+          unread: 1,
+          task: taskRef("done", closedAt),
+        },
+      ),
+      row(
+        "task-done-new-unread",
+        { body: "Wait one more thing", createdAt: recentAt },
+        {
+          kind: "team_group",
+          lastMessageAt: recentAt,
+          unread: 1,
+          task: taskRef("done", closedAt),
+        },
+      ),
+      row(
+        "task-done-pinned",
+        { body: "Keep handy", createdAt: beforeCloseAt },
+        {
+          kind: "team_group",
+          lastMessageAt: beforeCloseAt,
+          unread: 0,
+          ...pinned("2026-11-20T10:05:00.000Z"),
+          task: taskRef("done", closedAt),
+        },
+      ),
+    ];
+    expect(fold(rows, { settleAfterHours: 12 })).toEqual({
+      up: [
+        "chief",
+        "task-read-pinned",
+        "task-done-pinned",
+        "task-unread-open",
+        "task-done-new-unread",
+      ],
+      settled: ["task-read-recent", "task-done-old-unread"],
+    });
   });
 });

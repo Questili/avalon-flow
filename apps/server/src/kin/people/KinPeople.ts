@@ -102,6 +102,7 @@ import { closeHeldQuestions } from "../questions/openQuestions.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
 import { staleAsksStranded } from "../connections/strandedAsks.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
+import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import { personConnections, revokeMailboxes } from "../connections/ConnectionRows.ts";
 import { KinConnections, MAILBOX_GONE } from "../connections/ConnectionsService.ts";
 
@@ -1329,6 +1330,11 @@ export const make = Effect.gen(function* () {
               Effect.provideService(KinChatRepository, repo),
               Effect.provideService(KinChatHub, hub),
               Effect.mapError(sqlError("KinPeople.removeAccessChatOwn")),
+            );
+            yield* pruneTaskChatsForLostAccess(input.orgId, [input.personId]).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(KinChatRepository, repo),
+              Effect.provideService(KinChatHub, hub),
             );
           }
           // An unused link would let them straight back in.

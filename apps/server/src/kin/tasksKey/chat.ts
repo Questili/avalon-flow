@@ -2,9 +2,12 @@ import {
   KinChatError,
   KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_TASKS_KEY_LABEL_MAX_LENGTH,
+  type KinAttachment,
   KinChatId,
   type KinMessage,
   KinMessageId,
+  type KinRecordKey,
+  type KinTasksKeyReach,
   type KinChatSummary,
   type KinChatHistoryResult,
   kinIsPeopleChat,
@@ -17,21 +20,25 @@ import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { keyMessageSourceKey, keySentClientId } from "../chat/keySent.ts";
 import { CATCH_UP_WINDOW, wakeEvent } from "../lead/ChatWake.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
-import { requestHashOf } from "../work/KinRecords.ts";
+import { connectionReaches } from "../work/codingAgent.ts";
+import { KinRecords, requestHashOf } from "../work/KinRecords.ts";
+import { personSeesRecord } from "../work/recordComments.ts";
 import { workFailure } from "../work/recordRows.ts";
+import { ensureTaskChatForKey } from "../work/taskDiscuss.ts";
 import { openWaiting } from "../open/KinOpen.ts";
 
 import { MATERIAL } from "../you/projection.ts";
 import { cardText } from "./cardText.ts";
 import { offsetOf, pageAt } from "./paging.ts";
 import { whoNamed } from "./people.ts";
-import { keyed } from "./tasks.ts";
+import { asPerson, keyed } from "./tasks.ts";
 import type { TasksKeyHolder } from "./TasksKeys.ts";
 
 const notAnAgent = new KinChatError({
@@ -216,33 +223,86 @@ const projectMessage = Effect.fn("KinTasksKeyChat.projectMessage")(function* (
           Effect.catchIf(cannotRead, () => Effect.undefined),
         );
   const shown = privateCard ?? card;
+  const files = (message.attachments ?? []).map((file) => ({
+    id: file.id,
+    name: file.name,
+    mimeType: file.mimeType,
+    sizeBytes: file.sizeBytes,
+  }));
   return {
     message: message.messageId,
     by: yield* speaker(holder, message.author),
     at: message.createdAt,
     text: message.body,
     card: shown === undefined ? null : cardText(shown),
+    ...(files.length === 0 ? {} : { files }),
   };
 });
 
 export const chatHistory = Effect.fn("KinTasksKeyChat.history")(function* (
-  holder: TasksKeyHolder,
+  holder: TasksKeyHolder & { readonly reach?: KinTasksKeyReach | undefined },
   input: {
-    readonly chat: KinChatId;
+    readonly chat?: KinChatId | undefined;
+    readonly task?: KinRecordKey | undefined;
     readonly cursor?: string | undefined;
     readonly limit?: number | undefined;
   },
 ) {
+  if ((input.chat === undefined) === (input.task === undefined)) {
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: "Pass either chat or task, not both (and not neither).",
+    });
+  }
+  if (holder.reach === "tasks" && input.chat !== undefined) return yield* notFound;
   const beforeSeq =
     input.cursor === undefined ? Number.MAX_SAFE_INTEGER : yield* offsetOf(input.cursor);
   const service = yield* KinChatService;
+  const repo = yield* KinChatRepository;
+  const records = yield* KinRecords;
   return yield* keyed(holder, () =>
     Effect.gen(function* () {
-      const page = yield* service.history(personOf(holder), {
-        chatId: input.chat,
-        beforeSeq,
-        limit: input.limit ?? 10,
-      });
+      let chatId = input.chat;
+      let useRepoFallback = false;
+      if (input.task !== undefined) {
+        const key = input.task;
+        const { connection } = asPerson(holder);
+        const row = yield* records.get(holder.orgId, key);
+        if (
+          row === undefined ||
+          row.registerId !== "work" ||
+          !(yield* personSeesRecord(holder.orgId, holder.personId, row.recordId).pipe(
+            workFailure,
+          )) ||
+          !(yield* connectionReaches(connection, row.recordId).pipe(workFailure))
+        )
+          return yield* notFound;
+        const found = yield* repo
+          .getChatByTask({ orgId: holder.orgId, taskRecordId: row.recordId })
+          .pipe(workFailure);
+        if (Option.isNone(found)) {
+          return { messages: [], more: false, next: null, material: MATERIAL };
+        }
+        chatId = found.value.chatId;
+        const active = yield* repo
+          .activeMember({ orgId: holder.orgId, chatId, principal: personOf(holder) })
+          .pipe(workFailure);
+        useRepoFallback = Option.isNone(active);
+      }
+      const page = useRepoFallback
+        ? yield* repo
+            .history({
+              orgId: holder.orgId,
+              chatId: chatId!,
+              beforeSeq,
+              limit: input.limit ?? 10,
+            })
+            .pipe(workFailure)
+        : yield* service.history(personOf(holder), {
+            chatId: chatId!,
+            beforeSeq,
+            limit: input.limit ?? 10,
+          });
       const messages = yield* Effect.forEach(page.messages.toReversed(), (m) =>
         projectMessage(holder, m, page.widgets),
       );
@@ -366,33 +426,143 @@ export const agentReply = Effect.fn("KinTasksKeyChat.agentReply")(function* (
   );
 });
 
+export type KeySendFileInput = {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly dataBase64: string;
+};
+
 export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
-  holder: TasksKeyHolder,
+  holder: TasksKeyHolder & { readonly reach?: KinTasksKeyReach | undefined },
   input: {
-    readonly chat: KinChatId;
-    readonly text: string;
+    readonly chat?: KinChatId | undefined;
+    readonly task?: KinRecordKey | undefined;
+    readonly text?: string | undefined;
+    readonly files?: ReadonlyArray<KeySendFileInput> | undefined;
     readonly requestId?: string | undefined;
   },
 ) {
+  if ((input.chat === undefined) === (input.task === undefined)) {
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: "Pass either chat or task, not both (and not neither).",
+    });
+  }
+  if (holder.reach === "tasks" && input.chat !== undefined) return yield* notFound;
+  const text = input.text?.trim() ?? "";
+  const files = input.files ?? [];
+  if (text.length === 0 && files.length === 0) {
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: "Send words, at least one file, or both.",
+    });
+  }
   const service = yield* KinChatService;
+  const repo = yield* KinChatRepository;
+  const records = yield* KinRecords;
+  const storeOpt = yield* Effect.serviceOption(KinAttachmentStore);
   const label = yield* keyLabel(holder);
+  const me = personOf(holder);
+
+  // Resolve target chat: existing chat id, or lazily create/open the task's discussion chat.
+  let targetChatId: KinChatId;
+  if (input.task !== undefined) {
+    const key = input.task;
+    const { connection, people } = asPerson(holder);
+    const row = yield* keyed(holder, () =>
+      Effect.gen(function* () {
+        const found = yield* records.get(holder.orgId, key);
+        if (
+          found === undefined ||
+          found.registerId !== "work" ||
+          !(yield* connectionReaches(connection, found.recordId).pipe(workFailure))
+        )
+          return yield* notFound;
+        return found;
+      }),
+    );
+    const chat = yield* ensureTaskChatForKey(people, holder.orgId, row.key);
+    targetChatId = chat.chatId;
+  } else {
+    targetChatId = input.chat!;
+  }
+
   const request = {
     clientRequestId: "",
-    kind: "chat",
-    chat: input.chat,
+    kind: input.task !== undefined ? "task-chat" : "chat",
+    target: input.task ?? targetChatId,
     requestId: input.requestId ?? "",
-    text: input.text,
+    text,
+    files: files.map((f) => `${f.name}:${f.mimeType}:${f.dataBase64.length}`),
   };
+  const clientMessageId = keySentClientId(holder.sessionId, requestHashOf(request).slice(0, 40));
+
+  // Decode and store files outside the send transaction, skipping if this retry already committed.
+  let storedAttachments: Array<KinAttachment> = [];
+  if (files.length > 0) {
+    const member = yield* repo
+      .activeMember({ orgId: holder.orgId, chatId: targetChatId, principal: me })
+      .pipe(workFailure);
+    const existing = Option.isSome(member)
+      ? yield* repo
+          .findClientMessage({
+            orgId: holder.orgId,
+            chatId: targetChatId,
+            memberId: member.value.memberId,
+            kind: "send",
+            clientId: clientMessageId,
+          })
+          .pipe(workFailure)
+      : Option.none();
+    if (Option.isNone(existing)) {
+      if (Option.isNone(storeOpt))
+        return yield* new KinChatError({
+          reason: "unavailable",
+          message: "Files can't be kept here right now.",
+        });
+      const store = storeOpt.value;
+      const saved: Array<KinAttachment> = [];
+      for (const file of files) {
+        const cleaned = file.dataBase64.replace(/\s+/g, "");
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned) || cleaned.length % 4 !== 0) {
+          if (saved.length > 0) yield* store.remove(saved.map((a) => a.id));
+          return yield* new KinChatError({
+            reason: "invalid_state",
+            message: `File ${file.name} is not valid base64.`,
+          });
+        }
+        const bytes = new Uint8Array(Buffer.from(cleaned, "base64"));
+        const attachment = yield* store
+          .storeUpload({ bytes, name: file.name, mimeType: file.mimeType })
+          .pipe(
+            Effect.onError(() =>
+              saved.length > 0 ? store.remove(saved.map((a) => a.id)) : Effect.void,
+            ),
+          );
+        saved.push(attachment);
+      }
+      storedAttachments = saved;
+    }
+  }
+
+  const body = text.length > 0 ? keyMessagePrefix(label) + text : keyMessagePrefix(label).trim();
+  const cleanup =
+    storedAttachments.length > 0 && Option.isSome(storeOpt)
+      ? storeOpt.value.remove(storedAttachments.map((a) => a.id))
+      : Effect.void;
+
   return yield* keyed(holder, () =>
     service
-      .send(personOf(holder), {
-        chatId: input.chat,
-        clientMessageId: keySentClientId(holder.sessionId, requestHashOf(request).slice(0, 40)),
-        body: keyMessagePrefix(label) + input.text,
+      .send(me, {
+        chatId: targetChatId,
+        clientMessageId,
+        body,
         replies: false,
         keyTeamMessage: true,
+        ...(storedAttachments.length === 0 ? {} : { preStoredAttachments: storedAttachments }),
       })
       .pipe(
+        Effect.onError(() => cleanup),
         Effect.tap((message) =>
           stampEvent(
             holder.orgId,
@@ -400,11 +570,20 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
             codingAgentSource(label),
           ),
         ),
-        Effect.map((message) => ({
-          sent: true as const,
-          chat: message.chatId,
-          message: message.messageId,
-        })),
+        Effect.map((message) => {
+          const attached = (message.attachments ?? []).map((f) => ({
+            id: f.id,
+            name: f.name,
+            mimeType: f.mimeType,
+            sizeBytes: f.sizeBytes,
+          }));
+          return {
+            sent: true as const,
+            chat: message.chatId,
+            message: message.messageId,
+            ...(attached.length === 0 ? {} : { files: attached }),
+          };
+        }),
       ),
   );
 });

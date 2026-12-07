@@ -2,15 +2,22 @@ import {
   KIN_WAITED_DONE_FIELD,
   KinAgentId,
   KinChatError,
+  KinMessageId,
   type KinChoiceOutcome,
   type KinOrgId,
   KinPersonId,
   type KinPulseSense,
+  KinRecordKey,
   type KinWidget,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { sectionOfKey, sectionOfSense } from "../shell/sections.ts";
@@ -23,8 +30,8 @@ import {
   type StallPlan,
   type WaitedPlan,
 } from "../widgets/cardPlans.ts";
-import type { KinRecords } from "../work/KinRecords.ts";
-import { insertComment, requestHashOf } from "../work/recordComments.ts";
+import { KinRecords } from "../work/KinRecords.ts";
+import { resolveTaskChatForAgent } from "../work/taskDiscuss.ts";
 import { creditMatch, INVOICE_CHOICE_RESOLVED } from "../work/statements/invoiceCredits.ts";
 import { paymentChanged, recordPayment } from "../work/statements/creditPayment.ts";
 import { viewSees } from "../work/teamView.ts";
@@ -216,19 +223,54 @@ const runWaited = Effect.fn("KinFactCards.runWaited")(function* (
       });
       if (held === "gone") return notWaiting;
       if (held === "in_hand") return inHand;
-      // The answer outlasts the hold: the owner reading the task sees who said it isn't theirs.
+      // The answer outlasts the hold: post to the task's discussion chat when reachable.
       const body = `${plan.personName} answered Avalon Flow's card: ${plan.key} doesn't wait on ${plan.personName}.`;
-      yield* insertComment({
-        orgId: tap.orgId,
-        key: plan.key,
-        author: { _tag: "agent", agentId: KinAgentId.make(plan.agentId), askedBy: null },
-        requestId: `fact-card:${tap.widget.widgetId}`,
-        requestHash: requestHashOf(body, []),
-        body,
-        files: [],
-        now: tap.now,
-        sees: () => Effect.succeed(true),
-      });
+      const chatServiceOpt = yield* Effect.serviceOption(KinChatService);
+      const chatRepoOpt = yield* Effect.serviceOption(KinChatRepository);
+      const chatHubOpt = yield* Effect.serviceOption(KinChatHub);
+      if (
+        Option.isSome(chatServiceOpt) &&
+        Option.isSome(chatRepoOpt) &&
+        Option.isSome(chatHubOpt)
+      ) {
+        const [agentRow] = yield* sql<{ ownerPersonId: string; threadId: string | null }>`SELECT
+            a.owner_person_id AS "ownerPersonId",
+            l.thread_id AS "threadId"
+          FROM kin_agents a
+          LEFT JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
+          WHERE a.org_id = ${tap.orgId} AND a.agent_id = ${plan.agentId}
+          LIMIT 1`;
+        if (agentRow !== undefined) {
+          const agent = {
+            _tag: "agent" as const,
+            orgId: tap.orgId,
+            agentId: KinAgentId.make(plan.agentId),
+            ownerPersonId: KinPersonId.make(agentRow.ownerPersonId),
+            threadId: ThreadId.make(agentRow.threadId ?? `agent:${plan.agentId}`),
+          };
+          const taskChatId = yield* resolveTaskChatForAgent(
+            agent,
+            KinRecordKey.make(plan.key),
+            "post",
+          ).pipe(
+            Effect.provideService(KinRecords, records),
+            Effect.provideService(KinChatRepository, chatRepoOpt.value),
+            Effect.provideService(KinChatHub, chatHubOpt.value),
+            Effect.catchTags({ KinChatError: () => Effect.succeed(null) }),
+          );
+          if (taskChatId !== null) {
+            yield* chatServiceOpt.value
+              .notice({
+                orgId: tap.orgId,
+                chatId: taskChatId,
+                messageId: KinMessageId.make(`fact-card-${tap.widget.widgetId}`),
+                audience: "chat",
+                body,
+              })
+              .pipe(Effect.catchTags({ KinChatError: () => Effect.void }));
+          }
+        }
+      }
       const reached = yield* tellHolder(
         tap,
         plan,

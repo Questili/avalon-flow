@@ -460,9 +460,7 @@ const KIN_RPC_ACCESS = {
   "kin.work.nudge": "person",
   "kin.work.handOver": "person",
   // Anyone who sees the entry; its author or the owner level removes one (`recordComments.ts`).
-  "kin.work.comment": "person",
-  "kin.work.commentRemove": "person",
-  "kin.work.comments": "person",
+  "kin.work.discuss": "person",
   // Whoever may edit the entry (`can.edit`); the service checks.
   "kin.work.linkAdd": "person",
   "kin.work.linkRemove": "person",
@@ -957,9 +955,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.work.handBack": "kin-work",
   "kin.work.nudge": "kin-work",
   "kin.work.handOver": "kin-work",
-  "kin.work.comment": "kin-work",
-  "kin.work.commentRemove": "kin-work",
-  "kin.work.comments": "kin-work",
+  "kin.work.discuss": "kin-work",
   "kin.work.linkAdd": "kin-work",
   "kin.work.linkRemove": "kin-work",
   "kin.work.projectNote": "kin-work",

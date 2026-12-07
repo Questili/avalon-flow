@@ -1,7 +1,6 @@
 import { sha256Hex } from "../shortHash.ts";
 import {
   KIN_CODING_AGENT_UNNAMED,
-  KIN_RECORD_COMMENTS_PAGE,
   KinAgentId,
   KinAttachment,
   KinChatError,
@@ -13,7 +12,6 @@ import {
   type KinProjectNote,
   KinRecordId,
   KinRecordKey,
-  type KinRecordComment,
   type KinRecordDetail,
   type KinRecordWaiting,
   KinWidgetId,
@@ -34,11 +32,6 @@ import { PreparedJson, shownMail } from "../connections/Sending.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { teamVisible } from "./teamView.ts";
 import { iso } from "../dayText.ts";
-
-/** Who writes a comment: a person from their own screen, or an agent in a turn for `askedBy`. */
-export type CommentAuthor =
-  | { readonly _tag: "person"; readonly personId: KinPersonId }
-  | { readonly _tag: "agent"; readonly agentId: KinAgentId; readonly askedBy: KinPersonId | null };
 
 type CommentRow = {
   readonly commentId: string;
@@ -63,51 +56,16 @@ const COLUMNS = `comment_id AS "commentId", record_id AS "recordId", seq,
   removed_at AS "removedAt", removed_by_kind AS "removedByKind", removed_by_id AS "removedById",
   ${CODING_AGENT_NAME("kin_record_comments")} AS "codingAgent"`;
 
-const FilesJson = Schema.fromJsonString(Schema.Array(KinAttachment));
-const decodeFiles = Schema.decodeUnknownOption(FilesJson);
-const encodeFiles = Schema.encodeEffect(FilesJson);
 const decodePrepared = Schema.decodeUnknownOption(PreparedJson);
 const hash = (parts: ReadonlyArray<string>) => sha256Hex(parts.join("\n"));
 const principalOf = (kind: "person" | "agent", id: string): KinWorkPrincipal =>
   kind === "agent"
     ? { _tag: "agent", agentId: KinAgentId.make(id) }
     : { _tag: "person", personId: KinPersonId.make(id) };
-const authorId = (author: CommentAuthor) =>
-  author._tag === "agent" ? author.agentId : author.personId;
-const notFound = (key: string) =>
-  new KinChatError({ reason: "not_found", message: `No entry ${key.slice(0, 40)} in Work.` });
-
-/** One author's comment on one entry for one request: its retry finds the same row. */
-export const commentIdFor = (
-  orgId: KinOrgId,
-  recordId: string,
-  author: CommentAuthor,
-  requestId: string,
-) => `cmt_${hash([orgId, recordId, author._tag, authorId(author), requestId]).slice(0, 24)}`;
 
 /** What a retry must repeat exactly: the words, and the files as they were asked for. */
 export const requestHashOf = (body: string, files: ReadonlyArray<KinAttachment>) =>
   hash([body, ...files.map((file) => `${file.id}:${file.name}`)]);
-
-const toComment = (row: CommentRow): KinRecordComment => {
-  const removed = row.removedAt !== null;
-  return {
-    commentId: row.commentId,
-    seq: row.seq,
-    at: iso(row.createdAt),
-    by: principalOf(row.authorKind, row.authorId),
-    ...(row.askedBy === null ? {} : { askedBy: KinPersonId.make(row.askedBy) }),
-    ...(row.codingAgent === null ? {} : { codingAgent: row.codingAgent }),
-    // A removed comment keeps its place, never its words or files.
-    body: removed ? "" : row.body,
-    files: removed ? [] : Option.getOrElse(decodeFiles(row.filesJson), () => []),
-    ...(row.removedAt === null || row.removedByKind === null || row.removedById === null
-      ? {}
-      : {
-          removed: { at: iso(row.removedAt), by: principalOf(row.removedByKind, row.removedById) },
-        }),
-  };
-};
 
 /** The viewer a sheet is drawn for: owner-level unless `teammate`. */
 type SheetViewer = {
@@ -125,18 +83,6 @@ export const keyNamedFor = <A extends Pick<KinRecordChange, "by" | "codingAgent"
   (row.by._tag === "person" && row.by.personId === viewer.person.personId)
     ? row
     : { ...row, codingAgent: KIN_CODING_AGENT_UNNAMED };
-
-/** Whether this viewer may take a comment back: its author, or the owner level any. */
-export const withCanRemove = (
-  viewer: SheetViewer,
-  comment: KinRecordComment,
-): KinRecordComment => ({
-  ...keyNamedFor(viewer, comment),
-  canRemove:
-    comment.removed === undefined &&
-    (!viewer.teammate ||
-      (comment.by._tag === "person" && comment.by.personId === viewer.person.personId)),
-});
 
 /** Whether this person sees the entry: the owner level every one, anyone else by `personSees`. */
 export const personSeesRecord = Effect.fn("KinRecordComments.personSees")(function* (
@@ -157,196 +103,6 @@ export const canHearRecord = Effect.fn("KinRecordComments.canHear")(function* (
   const here = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId}
     AND person_id = ${personId} AND removed_at IS NULL`;
   return here.length > 0 && (yield* personSeesRecord(orgId, personId, recordId));
-});
-
-/** The newest page of an entry's comments before `beforeSeq` (all with none), oldest first. */
-export const commentsPage = Effect.fn("KinRecordComments.page")(function* (
-  orgId: KinOrgId,
-  recordId: string,
-  beforeSeq?: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  // Clear receipts track retries without adding empty entries to Activity.
-  const rows = yield* sql<CommentRow>`SELECT ${sql.literal(COLUMNS)} FROM kin_record_comments
-    WHERE org_id = ${orgId} AND record_id = ${recordId}
-      AND NOT (removed_at IS NOT NULL AND body = '' AND substr(comment_id, 1, ${NOTE_ID.length}) = ${NOTE_ID})
-      AND ${beforeSeq === undefined ? sql`1 = 1` : sql`seq < ${beforeSeq}`}
-    ORDER BY seq DESC LIMIT ${KIN_RECORD_COMMENTS_PAGE + 1}`;
-  const shown = rows.slice(0, KIN_RECORD_COMMENTS_PAGE);
-  const first = shown.at(-1);
-  const older = rows.length > KIN_RECORD_COMMENTS_PAGE && first !== undefined;
-  const [before] = older
-    ? yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_record_comments
-        WHERE org_id = ${orgId} AND record_id = ${recordId} AND seq < ${first.seq}
-          AND NOT (removed_at IS NOT NULL AND body = '' AND substr(comment_id, 1, ${NOTE_ID.length}) = ${NOTE_ID})`
-    : [];
-  return {
-    comments: shown.toReversed().map(toComment),
-    older,
-    olderCount: before?.count ?? 0,
-  };
-});
-
-/** The newest `limit` comments still standing, oldest first, and how many older ones stand. */
-export const latestComments = Effect.fn("KinRecordComments.latest")(function* (
-  orgId: KinOrgId,
-  recordId: string,
-  limit: number,
-  beforeSeq?: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<CommentRow>`SELECT ${sql.literal(COLUMNS)} FROM kin_record_comments
-    WHERE org_id = ${orgId} AND record_id = ${recordId} AND removed_at IS NULL
-    AND ${beforeSeq === undefined ? sql`1 = 1` : sql`seq < ${beforeSeq}`}
-    ORDER BY seq DESC LIMIT ${limit}`;
-  const [standing] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
-    FROM kin_record_comments
-    WHERE org_id = ${orgId} AND record_id = ${recordId} AND removed_at IS NULL
-    AND seq < ${rows.at(-1)?.seq ?? 0}`;
-  return {
-    comments: rows.toReversed().map(toComment),
-    older: Math.max(0, standing?.count ?? 0),
-  };
-});
-
-/** Whether the author is in this org now: a person not removed, an agent not retired. */
-const authorHere = Effect.fn("KinRecordComments.authorHere")(function* (
-  orgId: KinOrgId,
-  author: CommentAuthor,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const person = (personId: KinPersonId) =>
-    sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId}
-      AND removed_at IS NULL`.pipe(Effect.map((rows) => rows.length > 0));
-  if (author._tag === "person") return yield* person(author.personId);
-  const agent = yield* sql`SELECT 1 FROM kin_agents WHERE org_id = ${orgId}
-    AND agent_id = ${author.agentId} AND retired_at IS NULL`;
-  return agent.length > 0 && (author.askedBy === null || (yield* person(author.askedBy)));
-});
-
-/**
- * Writes a comment in the caller's transaction, its author and entry checked against this org's
- * rows there. `sees` is the caller's own visibility check, run in the same transaction. An
- * identical retry returns the stored comment with `created` false; a different one is refused.
- */
-export const insertComment = Effect.fn("KinRecordComments.insert")(function* <E>(input: {
-  readonly orgId: KinOrgId;
-  readonly key: string;
-  readonly author: CommentAuthor;
-  readonly requestId: string;
-  readonly requestHash: string;
-  readonly body: string;
-  readonly files: ReadonlyArray<KinAttachment>;
-  readonly now: number;
-  readonly sees: (recordId: string) => Effect.Effect<boolean, E, SqlClient.SqlClient>;
-  /** The person's own coding agent wrote it, with this key. */
-  readonly codingAgentKey?: string;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  const [record] = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId"
-    FROM kin_records WHERE org_id = ${input.orgId} AND key = ${input.key}`;
-  if (record === undefined || !(yield* input.sees(record.recordId)))
-    return yield* notFound(input.key);
-  if (!(yield* authorHere(input.orgId, input.author)))
-    return yield* new KinChatError({
-      reason: "not_allowed",
-      message: "Only someone in this company can comment.",
-    });
-  const commentId = commentIdFor(input.orgId, record.recordId, input.author, input.requestId);
-  const [stored] = yield* sql<CommentRow>`SELECT ${sql.literal(COLUMNS)} FROM kin_record_comments
-    WHERE org_id = ${input.orgId} AND comment_id = ${commentId}`;
-  if (stored !== undefined) {
-    if (stored.requestHash !== input.requestHash)
-      return yield* new KinChatError({
-        reason: "not_allowed",
-        message: "That retry key already wrote a different comment.",
-      });
-    return { comment: toComment(stored), recordId: record.recordId, created: false };
-  }
-  const blank = input.body.trim() === "" && input.files.length === 0;
-  if (blank)
-    return yield* new KinChatError({
-      reason: "invalid_state",
-      message: "A comment needs words or a file.",
-    });
-  const [inserted] = yield* sql<CommentRow>`INSERT INTO kin_record_comments (org_id, comment_id,
-      record_id, seq, author_kind, author_id, asked_by_person_id, body, files_json, request_hash,
-      created_at, coding_agent_key)
-    VALUES (${input.orgId}, ${commentId}, ${record.recordId},
-      (SELECT COALESCE(MAX(seq), 0) + 1 FROM kin_record_comments
-        WHERE org_id = ${input.orgId} AND record_id = ${record.recordId}),
-      ${input.author._tag}, ${authorId(input.author)},
-      ${input.author._tag === "agent" ? input.author.askedBy : null}, ${input.body},
-      ${yield* encodeFiles(input.files)}, ${input.requestHash}, ${input.now},
-      ${(yield* markedKey(input)) ?? null})
-    ON CONFLICT DO NOTHING
-    RETURNING ${sql.literal(COLUMNS)}`;
-  if (inserted === undefined)
-    return yield* new KinChatError({
-      reason: "unavailable",
-      message: "Someone commented at the same moment; send it again.",
-    });
-  for (const file of input.files)
-    yield* sql`INSERT INTO kin_record_comment_files (org_id, attachment_id, comment_id)
-      VALUES (${input.orgId}, ${file.id.toLowerCase()}, ${commentId})
-      ON CONFLICT DO NOTHING`;
-  return { comment: toComment(inserted), recordId: record.recordId, created: true };
-});
-
-/**
- * Takes a comment back in the caller's transaction: its author, or someone at the owner level.
- * One already removed is returned as it is, so a retry succeeds.
- */
-export const removeComment = Effect.fn("KinRecordComments.remove")(function* (input: {
-  readonly orgId: KinOrgId;
-  readonly key: string;
-  readonly commentId: string;
-  readonly by: KinPersonId;
-  readonly now: number;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<CommentRow>`SELECT ${sql.literal(COLUMNS)} FROM kin_record_comments
-    WHERE org_id = ${input.orgId} AND comment_id = ${input.commentId}
-      AND record_id = (SELECT r.record_id FROM kin_records r
-        WHERE r.org_id = ${input.orgId} AND r.key = ${input.key})`;
-  if (row === undefined || !(yield* personSeesRecord(input.orgId, input.by, row.recordId)))
-    return yield* new KinChatError({ reason: "not_found", message: "No such comment here." });
-  const files = Option.getOrElse(decodeFiles(row.filesJson), () => []);
-  if (row.removedAt !== null) return { comment: toComment(row), files: [] };
-  const own = row.authorKind === "person" && row.authorId === input.by;
-  if (!own && !(yield* ownerLevel(input.orgId, input.by)))
-    return yield* new KinChatError({
-      reason: "not_allowed",
-      message: "Only whoever wrote a comment, or an owner, can remove it.",
-    });
-  const [removed] = yield* sql<CommentRow>`UPDATE kin_record_comments
-    SET removed_at = ${input.now}, removed_by_kind = 'person', removed_by_id = ${input.by}
-    WHERE org_id = ${input.orgId} AND comment_id = ${row.commentId} AND removed_at IS NULL
-    RETURNING ${sql.literal(COLUMNS)}`;
-  yield* sql`DELETE FROM kin_record_comment_files
-    WHERE org_id = ${input.orgId} AND comment_id = ${row.commentId}`;
-  return { comment: toComment(removed ?? row), files };
-});
-
-/** Whether any of these people sees the entry a comment holding this file is on. */
-export const commentFileReadable = Effect.fn("KinRecordComments.fileReadable")(function* (
-  people: ReadonlyArray<{ readonly orgId: KinOrgId; readonly personId: KinPersonId }>,
-  attachmentId: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  for (const person of people) {
-    const [file] = yield* sql<{ recordId: string }>`SELECT c.record_id AS "recordId"
-      FROM kin_record_comment_files f JOIN kin_record_comments c
-        ON c.org_id = f.org_id AND c.comment_id = f.comment_id
-      WHERE f.org_id = ${person.orgId} AND f.attachment_id = ${attachmentId.toLowerCase()}
-        AND c.removed_at IS NULL`;
-    if (
-      file !== undefined &&
-      (yield* personSeesRecord(person.orgId, person.personId, file.recordId))
-    )
-      return true;
-  }
-  return false;
 });
 
 const decodeChoice = Schema.decodeUnknownOption(Schema.fromJsonString(KinChoiceCardState));
@@ -586,10 +342,7 @@ const waitingFor = Effect.fn("KinRecordComments.waiting")(function* (
 export const sheetExtras = Effect.fn("KinRecordComments.sheetExtras")(function* (
   orgId: KinOrgId,
   viewer: SheetViewer,
-  detail: Pick<
-    KinRecordDetail,
-    "recordId" | "key" | "askedBy" | "comments" | "olderComments" | "project"
-  >,
+  detail: Pick<KinRecordDetail, "recordId" | "key" | "askedBy" | "project">,
 ) {
   const waiting = yield* waitingFor(orgId, viewer.person.personId, detail);
   const projectId = detail.project?.recordId;
@@ -600,10 +353,6 @@ export const sheetExtras = Effect.fn("KinRecordComments.sheetExtras")(function* 
       : yield* projectNoteOf(orgId, projectId);
   return {
     ...(detail.askedBy === undefined ? {} : { askedBy: detail.askedBy }),
-    ...(detail.comments === undefined
-      ? {}
-      : { comments: detail.comments.map((one) => withCanRemove(viewer, one)) }),
-    ...(detail.olderComments === undefined ? {} : { olderComments: detail.olderComments }),
     ...(waiting === undefined ? {} : { waiting }),
     ...(projectNote === undefined ? {} : { projectNote: keyNamedFor(viewer, projectNote) }),
   };

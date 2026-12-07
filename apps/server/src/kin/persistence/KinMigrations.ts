@@ -186,6 +186,7 @@ import GateHitDetail from "./migrations/K262_GateHitDetail.ts";
 import HostStatus from "./migrations/K263_HostStatus.ts";
 import ReactionSource from "./migrations/K265_ReactionSource.ts";
 import PersonalScheduleBackfill from "./migrations/K264_PersonalScheduleBackfill.ts";
+import TaskDiscussChats from "./migrations/K266_TaskDiscussChats.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -453,6 +454,7 @@ const migrations = {
   "263_HostStatus": HostStatus,
   "264_PersonalScheduleBackfill": PersonalScheduleBackfill,
   "265_ReactionSource": ReactionSource,
+  "266_TaskDiscussChats": TaskDiscussChats,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

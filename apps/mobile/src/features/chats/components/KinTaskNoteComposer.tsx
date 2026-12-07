@@ -73,7 +73,8 @@ export function KinTaskNoteComposer(props: {
   const draft = useComposerDraft(draftKey);
   useKinDraftFilesBesideText(draftKey, draft);
   const serverConfig = useServerConfigs().get(environmentId) ?? null;
-  const comment = useAtomCommand(kinClient.workComment, { reportFailure: false });
+  const discuss = useAtomCommand(kinClient.workDiscuss, { reportFailure: false });
+  const sendMessage = useAtomCommand(kinClient.send, { reportFailure: false });
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // One id per note until the host takes it, so a retry after a dropped answer posts it once.
@@ -163,12 +164,25 @@ export function KinTaskNoteComposer(props: {
     if (attachments === null) return setSending(false);
     const clientRequestId = requestId.current ?? uuidv4();
     requestId.current = clientRequestId;
-    const outcome = await comment({
+    // Stopgap: opens/creates task chat via `kin.work.discuss` and sends via `kin.messages.send` until mobile Discuss UI lands.
+    const opened = await discuss({
+      environmentId,
+      input: { orgId, key: itemKey },
+    });
+    if (AsyncResult.isFailure(opened) || opened.value._tag !== "chat") {
+      setSending(false);
+      setProblem(
+        AsyncResult.isFailure(opened)
+          ? kinFailureText(squashAtomCommandFailure(opened), KIN_TASK_NOTE_COPY.notAdded)
+          : "Add a teammate to discuss this task in a group chat.",
+      );
+      return;
+    }
+    const outcome = await sendMessage({
       environmentId,
       input: {
-        orgId,
-        key: itemKey,
-        clientRequestId,
+        chatId: opened.value.chat.chatId,
+        clientMessageId: clientRequestId,
         body: snapshot.text.trim(),
         ...(attachments.length === 0 ? {} : { attachments }),
       },

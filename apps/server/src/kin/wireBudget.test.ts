@@ -845,7 +845,7 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
         KinDesktopNotice,
         KinDesktopNotice.make({
           title: "Tasks",
-          body: "A teammate commented on W-1 Sample task",
+          body: "A teammate updated W-1 Sample task",
           ring: true,
           data: {
             kin: 1,
@@ -856,7 +856,6 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
               _tag: "record",
               recordKind: "task",
               key: "W-1",
-              commentIds: [`comment-${"0".repeat(36)}`],
               fallback: {
                 chatId,
                 messageId: KinMessageId.make(`kin-task-move-${"0".repeat(32)}`),

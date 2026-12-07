@@ -61,6 +61,13 @@ const liveRows = Effect.fn("KinDeclines.live")(function* (
             WHERE c.org_id = h.org_id AND c.record_id = h.record_id
               AND c.author_kind = 'person' AND c.author_id = h.for_person_id
               AND c.created_at > h.set_at AND c.created_at <= ${at})
+          OR EXISTS (SELECT 1 FROM kin_chats tc JOIN kin_messages tm
+              ON tm.org_id = tc.org_id AND tm.chat_id = tc.chat_id
+            WHERE tc.org_id = h.org_id AND tc.task_record_id = h.record_id
+              AND tm.author_kind = 'human' AND tm.author_person_id = h.for_person_id
+              AND tm.status = 'posted'
+              AND ROUND(unixepoch(tm.created_at, 'subsec') * 1000) > h.set_at
+              AND ROUND(unixepoch(tm.created_at, 'subsec') * 1000) <= ${at})
           OR EXISTS (SELECT 1 FROM kin_messages m JOIN kin_messages parent
               ON parent.org_id = m.org_id AND parent.chat_id = m.chat_id AND parent.message_id = m.reply_to
             WHERE m.org_id = h.org_id AND m.author_kind = 'human' AND m.author_person_id = h.for_person_id

@@ -2638,8 +2638,16 @@ it.effect("every Work tool whose result shows the lead a sensitive entry marks i
         LeadWork.handBack(scope, { key: "W-2", sourceEventId: "ask-event", note: "Invented" }),
         false,
       ],
-      // The comment's own key and id: nothing of the entry.
-      record_comment: [Comments.leadComment(scope, { key: "W-2", body: "Invented note" }), false],
+      // record_comment is removed from advertised tools and returns only a deprecation error.
+      record_comment: [
+        Effect.fail(
+          new KinChatError({
+            reason: "invalid_state",
+            message: "record_comment was removed. Use kin_chat_post with task instead.",
+          }),
+        ).pipe(Effect.flip),
+        false,
+      ],
       // The entry's key and its web links: nothing of its content.
       record_link: [
         Comments.leadLink(scope, { key: "W-2", url: "https://invented.example/brief" }),

@@ -64,7 +64,7 @@ import * as OwnerDocs from "../work/ownerDocs.ts";
 import * as MoneyAnswers from "../work/ownerMoneyAnswers.ts";
 import * as Work from "../work/ownerWork.ts";
 import { presetList } from "../work/registers.ts";
-import { page as commentsPage, projectNote } from "../work/workComments.ts";
+import { projectNote } from "../work/workComments.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../KinServer.ts";
 import { type CreateInput, KinRecords } from "../work/KinRecords.ts";
@@ -187,7 +187,6 @@ it.effect("a default coding agent key lists exactly the task tools", () =>
     assert.sameMembers(
       listed.result.tools.map((tool) => tool.name),
       [
-        "comment_on_task",
         "create_task",
         "get_task",
         "hand_over_tasks",
@@ -195,6 +194,8 @@ it.effect("a default coding agent key lists exactly the task tools", () =>
         "list_my_tasks",
         "list_tasks",
         "nudge_task",
+        "read_chat",
+        "send_message",
         "set_task_state",
         "tick_task_step",
         "update_task",
@@ -393,7 +394,6 @@ it.effect(
         update_task: write,
         list_my_tasks: read,
         get_task: read,
-        comment_on_task: write,
         set_task_state: write,
         tick_task_step: write,
         hand_task_back: write,
@@ -812,14 +812,6 @@ const decodeChatPage = Schema.decodeUnknownSync(
 
 const decodeAskReceipt = Schema.decodeUnknownSync(
   Schema.Struct({ chat: KinChatId, turnId: KinMessageId }),
-);
-
-const decodeTaskComments = Schema.decodeUnknownSync(
-  Schema.Struct({
-    comments: Schema.Array(Schema.Struct({ text: Schema.String })),
-    more: Schema.Boolean,
-    next: Schema.NullOr(Schema.String),
-  }),
 );
 
 it.effect("chat tools follow the app for every role and never answer a card", () =>
@@ -1535,30 +1527,26 @@ it.effect("record search pages in app order without exposing a hidden project or
   }).pipe(Effect.provide(chatLayer)),
 );
 
-it.effect("get_task continues to older comments and open_client continues its contacts", () =>
+it.effect("get_task reads task discussion messages and open_client continues its contacts", () =>
   Effect.gen(function* () {
-    const { orgId, rhea, make } = yield* roundTwo;
-    const task = yield* make("Invented comment task");
-    for (const i of Array.from({ length: 11 }, (_, i) => i))
-      hasResult(yield* rhea.use("comment_on_task", { key: task.key, text: `Comment ${i}.` }), {
-        posted: true,
+    const { orgId, rhea, zoya, person, make } = yield* roundTwo;
+    const task = yield* make("Invented comment task", { owner: person(zoya.app[0]!.personId) });
+    for (const i of Array.from({ length: 11 }, (_, i) => i)) {
+      const sent = yield* rhea.use("send_message", {
+        task: task.key,
+        text: `Comment ${i}.`,
+        requestId: `cmt-${i}`,
       });
+      assert.isNotTrue(sent.isError, JSON.stringify(sent.structuredContent));
+    }
 
-    const head = decodeTaskComments(
-      (yield* rhea.use("get_task", { key: task.key })).structuredContent,
-    );
-    assert.strictEqual(head.comments.length, 10);
-    assert.isTrue(head.more);
-    hasResult(yield* rhea.use("get_task", { key: task.key, cursor: head.next }), {
-      next: null,
-      more: false,
-    });
-    assert.deepStrictEqual(
-      decodeTaskComments(
-        (yield* rhea.use("get_task", { key: task.key, cursor: head.next })).structuredContent,
-      ).comments,
-      [{ text: "Comment 0." }],
-    );
+    const head = (yield* rhea.use("get_task", { key: task.key })).structuredContent as {
+      readonly chat: string | null;
+      readonly messages: ReadonlyArray<{ readonly text: string }>;
+    };
+    assert.isString(head.chat);
+    assert.strictEqual(head.messages.length, 10);
+    assert.include(head.messages.at(-1)!.text, "Comment 10.");
     const client = yield* make("Invented wide client", { list: "clients" });
     for (const i of Array.from({ length: KIN_RECORDS_PAGE_CAP + 1 }, (_, i) => i))
       yield* make(`Contact ${String(i).padStart(3, "0")}`, {
@@ -1862,13 +1850,11 @@ it.effect("task keys follow Work visibility and writes, not the project's direct
         yield* read("set_task_state", { key: hidden.key, state: "doing" }),
         `No entry ${hidden.key} in Work.`,
       );
-      hasResult(
-        yield* read("comment_on_task", { key: task.key, text: `Invented update, ${reach}` }),
-        {
-          key: task.key,
-          posted: true,
-        },
-      );
+      const posted = yield* read("send_message", {
+        task: task.key,
+        text: `Invented update, ${reach}`,
+      });
+      assert.isNotTrue(posted.isError, JSON.stringify(posted.structuredContent));
       const done = reach === "tasks";
       const state = done ? "doing" : "open";
       hasResult(yield* read("set_task_state", { key: task.key, state }), { key: task.key, state });
@@ -1928,7 +1914,6 @@ it.effect.each(["obligation", "dropped task"] as const)(
       const calls = [
         ["get_task", {}],
         ["set_task_state", { state: "doing" }],
-        ["comment_on_task", { text: "Invented progress" }],
         ["tick_task_step", { index: 0, title: "Count chairs", done: true }],
         ["update_task", { title: "Invented new title" }],
         ["hand_task_back", { note: "Invented return" }],
@@ -2169,7 +2154,6 @@ it.effect("a tasks key never slides an agent's name onto a person with a close o
 );
 
 it.effect.each([
-  ["comment", "comment_on_task", { text: "Invented instructions" }, "commented"],
   ["complete", "set_task_state", { state: "done" }, "withdrawn"],
   ["reopen", "set_task_state", { state: "open" }, "assigned"],
   [
@@ -2180,8 +2164,6 @@ it.effect.each([
   ],
   ["replace holder", "update_task", { holder: "Zoya" }, "withdrawn"],
   ["edit helper brief", "update_task", { brief: "Invented instructions" }, null],
-  ["comment with helper", "comment_on_task", { text: "Invented instructions" }, null],
-  ["comment while waiting on agent", "comment_on_task", { text: "Invented update" }, null],
   ["bulk move with helper", "hand_over_tasks", { from: "me", to: "Zoya" }, null],
   ["remove helper", "update_task", { alsoOn: ["Zoya"] }, "withdrawn"],
   ["return to giver", "hand_task_back", { note: "Invented instructions" }, "handed_back"],
@@ -2190,11 +2172,9 @@ it.effect.each([
   Effect.gen(function* () {
     const { orgId, sql, records, tasks, wide, make, agent, owner, wakeReasons } = yield* agentWork;
     const hasHelper = label.includes("helper");
-    const waiting = label === "comment while waiting on agent";
     const other = label === "bulk move with helper" ? yield* make("Invented packing") : null;
     const { key, recordId } = yield* make("Invented filing", {
-      owner: label === "return to giver" || hasHelper || waiting ? owner : agent,
-      ...(waiting ? { state: "waiting" as const, waitingOn: agent } : {}),
+      owner: label === "return to giver" || hasHelper ? owner : agent,
       ...(hasHelper ? { fields: { alsoOn: [`agent:${agent.agentId}`] } } : {}),
       ...(label === "reopen" ? { state: "done" as const } : {}),
     });
@@ -2428,9 +2408,11 @@ it.effect(
       );
       for (const body of ["", "X", "", ""]) hasResult(yield* setNote(body), { note: body || null });
       assert.lengthOf(yield* notes, 6);
-      const activity = yield* commentsPage(meera.app, { orgId, key: project.key, beforeSeq: 100 });
+      const noteSeqs = yield* sql<{ seq: number }>`SELECT seq FROM kin_record_comments
+        WHERE org_id = ${orgId} AND record_id = ${project.recordId} AND body <> ''
+        ORDER BY seq`;
       assert.deepStrictEqual(
-        activity.comments.map((comment) => comment.seq),
+        noteSeqs.map((row) => row.seq),
         [1, 2, 3, 4, 6],
       );
       hasResult(yield* setNote("X"), { note: "X" });

@@ -339,6 +339,7 @@ export const visibleOnKinEndpoint = Effect.fn("KinAgentSession.visible")(functio
 
 /** Discovery uses the same thread policy for a tool's name and its full definition. */
 const visibleForDiscovery = Effect.fnUntraced(function* (name: string, threadId: ThreadId) {
+  if (name === "record_comment") return false;
   const section = sectionOfTool(name);
   if (section !== null) {
     const kin = yield* Effect.serviceOption(KinServer);

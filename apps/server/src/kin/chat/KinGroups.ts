@@ -359,7 +359,11 @@ const make = Effect.gen(function* () {
         : // Someone who was here before keeps their member id, so their old messages stay theirs.
           yield* repo.addMember({ ...earlier, role: "member", joinedAt, leftAt: null });
     if (principal._tag === "person") yield* shareWith(chat, principal.personId);
-    if (principal._tag === "agent" && (chat.leadAgentId ?? null) === null)
+    if (
+      principal._tag === "agent" &&
+      (chat.leadAgentId ?? null) === null &&
+      chat.task === undefined
+    )
       yield* repo.updateChat({
         orgId: chat.orgId,
         chatId: chat.chatId,
@@ -376,7 +380,7 @@ const make = Effect.gen(function* () {
       yield* hub.publish({ type: "waiting.updated", orgId: chat.orgId, item });
     if (principal._tag === "agent") {
       yield* dropQueued(chat, principal.agentId);
-      if (chat.leadAgentId === principal.agentId) {
+      if (chat.leadAgentId === principal.agentId && chat.task === undefined) {
         // The group still needs someone to answer: the lead who has been in it longest.
         const [next] = yield* query("KinGroups.nextLead")(sql<{ agentId: string }>`
           SELECT m.agent_id AS "agentId" FROM kin_chat_members m
