@@ -30,6 +30,13 @@ export type Guard = {
 
 export const GUARDS: ReadonlyArray<Guard> = [
   {
+    file: "apps/mobile/src/components/RenderErrorBoundary.tsx",
+    reason:
+      "The native crash reporter requires an Expo project ID, which a local Avalon Flow build can omit.",
+    pattern: 'import { Observe } from "expo-observe";',
+    replace: 'import { Observe } from "../features/observability/observe";',
+  },
+  {
     file: "packages/shared/src/providerAuthReturnUrl.ts",
     reason: "Provider sign-in must return to either hosted client, not arbitrary preview origins.",
     pattern: 'url.origin === "https://app.t3.codes"',
