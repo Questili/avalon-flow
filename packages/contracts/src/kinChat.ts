@@ -943,12 +943,19 @@ export const KinChatPreview = Schema.Struct({
   brief: Schema.Boolean,
 });
 export type KinChatPreview = typeof KinChatPreview.Type;
+const KinInboxLine = Schema.Struct({
+  text: KinText,
+  personId: KinPersonId,
+});
+
 export const KinChatSummary = Schema.Struct({
   ...KinChat.fields,
   // A direct chat's two members. A group's row carries only the viewer's own, with `leftAt` set
   // once they are no longer in it; `kin.chat.members` lists the rest.
   members: Schema.Array(KinChatMember),
   lastMessage: Schema.NullOr(KinMessage),
+  /** A lightweight inbox row carries the rendered line in place of a history message. */
+  lastLine: Schema.optional(KinInboxLine),
   /**
    * With `acceptPreview`, when `lastMessage` is a page: its line, and that message then comes with
    * the gist (or a short prefix) as its body, without embeds or turn changes. Absent otherwise.
@@ -966,10 +973,34 @@ export const KinChatSummary = Schema.Struct({
 });
 export type KinChatSummary = typeof KinChatSummary.Type;
 
+// General groups with a plain member message share these fields across the first inbox response.
+export const KinInboxGroup = Schema.Struct({
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  role: KinRole,
+  kind: Schema.Literals(["team_group", "project_group"]),
+  since: Schema.Int,
+  rows: Schema.Array(
+    Schema.Tuple([
+      KinChatId,
+      KinMemberId,
+      KinTrimmedText,
+      Schema.Int, // creation time, relative to since (also when this member joined)
+      Schema.Int, // last message time, relative to since
+      NonNegativeInt, // last seq
+      NonNegativeInt, // unread
+      KinText, // the line shown in the list
+      Schema.optionalKey(Schema.Tuple([KinPersonId, Schema.NullOr(KinTrimmedText)])), // another author
+    ]),
+  ),
+});
+export type KinInboxGroup = typeof KinInboxGroup.Type;
+
 export const KinChatListEvent = Schema.Union([
   Schema.TaggedStruct("snapshot", {
     chats: Schema.Array(KinChatSummary),
     waiting: Schema.Array(KinWaitingItem),
+    groups: Schema.optional(Schema.Array(KinInboxGroup)),
   }),
   Schema.TaggedStruct("chat", { chat: KinChatSummary }),
   Schema.TaggedStruct("waiting", { item: KinWaitingItem }),
@@ -1069,6 +1100,8 @@ export const KinChatsSubscribeInput = Schema.Struct({
   orgId: Schema.optional(KinOrgId),
   /** The client reads `lastPreview`; older servers ignore it and send whole messages. */
   acceptPreview: Schema.optional(Schema.Boolean),
+  /** The client reads compact group rows alongside full chat rows. */
+  acceptGroupRows: Schema.optional(Schema.Boolean),
   /** The client shows `waitsFor` rows read-only; others get none of them. */
   acceptWaitsFor: Schema.optional(Schema.Boolean),
 });
