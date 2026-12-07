@@ -1,6 +1,6 @@
 import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import { KinScheduled } from "../scheduled/KinScheduled.ts";
-import { registerToolkit } from "../mcp/registerToolkit.ts";
+import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
 import * as SocialMcp from "../social/mcp.ts";
 import * as SalesMcp from "../sales/mcp.ts";
 import * as ConnectionsMcp from "../connections/mcp.ts";
@@ -381,15 +381,15 @@ const memoryPullRequests = Layer.unwrap(
 const registration = Layer.mergeAll(
   SocialMcp.registration,
   SalesMcp.registration,
-  registerToolkit(withAlwaysLoaded(KinLeadToolkit), handlers),
-  registerToolkit(withAlwaysLoaded(KinWorkToolkit), workHandlers),
-  registerToolkit(withAlwaysLoaded(KinPlaceToolkit), placeHandlers),
-  registerToolkit(withAlwaysLoaded(KinDocsToolkit), docHandlers),
-  registerToolkit(KinStatementToolkit, statementHandlers),
-  registerToolkit(KinBillToolkit, billHandlers).pipe(Layer.provide(KinAttachmentStore.layer)),
-  registerToolkit(withAlwaysLoaded(KinDocumentToolkit), documentHandlers),
-  registerToolkit(withAlwaysLoaded(KinPictureToolkit), pictureHandlers),
-  registerToolkit(withAlwaysLoaded(KinPulseToolkit), pulseHandlers),
+  registerLeadToolkit(withAlwaysLoaded(KinLeadToolkit), handlers),
+  registerLeadToolkit(withAlwaysLoaded(KinWorkToolkit), workHandlers),
+  registerLeadToolkit(withAlwaysLoaded(KinPlaceToolkit), placeHandlers),
+  registerLeadToolkit(withAlwaysLoaded(KinDocsToolkit), docHandlers),
+  registerLeadToolkit(KinStatementToolkit, statementHandlers),
+  registerLeadToolkit(KinBillToolkit, billHandlers).pipe(Layer.provide(KinAttachmentStore.layer)),
+  registerLeadToolkit(withAlwaysLoaded(KinDocumentToolkit), documentHandlers),
+  registerLeadToolkit(withAlwaysLoaded(KinPictureToolkit), pictureHandlers),
+  registerLeadToolkit(withAlwaysLoaded(KinPulseToolkit), pulseHandlers),
 );
 const toolkit = LeadMemory.layer.pipe(
   Layer.provideMerge(KinSchedules.layer),

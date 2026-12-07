@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { withAlwaysLoaded } from "../../lead/deferredTools.ts";
-import { registerToolkit } from "../../mcp/registerToolkit.ts";
+import { registerLeadToolkit } from "../../mcp/registerToolkit.ts";
 import * as Save from "../agentSave.ts";
 import { KinFilesSaveToolkit } from "./saveTool.ts";
 
@@ -26,4 +26,4 @@ const handlers = McpToolAccess.toLayer(KinFilesSaveToolkit, {
   ),
 });
 
-export const registration = registerToolkit(withAlwaysLoaded(KinFilesSaveToolkit), handlers);
+export const registration = registerLeadToolkit(withAlwaysLoaded(KinFilesSaveToolkit), handlers);

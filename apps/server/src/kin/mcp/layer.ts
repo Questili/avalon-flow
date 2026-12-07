@@ -1,5 +1,5 @@
 import { sha256Hex } from "../shortHash.ts";
-import { registerToolkit } from "./registerToolkit.ts";
+import { registerLeadToolkit } from "./registerToolkit.ts";
 import type { ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -41,7 +41,7 @@ import * as KinToolGate from "./KinToolGate.ts";
 import { KinAgentSessions } from "./KinAgentSessions.ts";
 import { KinBoot } from "../lead/sessionCarry.ts";
 
-const registration = registerToolkit(KinChatToolkit, handlers);
+const registration = registerLeadToolkit(KinChatToolkit, handlers);
 
 const fromJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const toJson = Schema.encodeUnknownOption(Schema.fromJsonString(Schema.Unknown));

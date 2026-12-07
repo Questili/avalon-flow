@@ -1,4 +1,4 @@
-import { registerToolkit } from "../mcp/registerToolkit.ts";
+import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
 import { KinChatError, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Context from "effect/Context";
@@ -105,7 +105,7 @@ const handlers = (memory?: Pick<Memory["Service"], "items">) =>
   });
 
 const register = (memory?: Pick<Memory["Service"], "items">) =>
-  registerToolkit(withAlwaysLoaded(KinConnectionsToolkit), handlers(memory));
+  registerLeadToolkit(withAlwaysLoaded(KinConnectionsToolkit), handlers(memory));
 
 export const registration = register();
 export const registrationWithMemory = Layer.unwrap(Effect.map(Memory, register));
