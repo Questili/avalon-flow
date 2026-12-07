@@ -2977,6 +2977,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Names both",
+  "a6077dae8344d8d2": ["Names all ", ["count"]],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "Refresh",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -3137,6 +3139,21 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Seen by ", ["name"]],
+  "6af136db3c9d994e": ["Seen by ", ["first"], " and ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Seen by ", ["count"]],
+  "8b976303a755b7d8": [["name"], " is typing"],
+  "fc37d58cf28ccb26": [["first"], " and ", ["second"], " are typing"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " person is typing"],
+        "other": [["count"], " people are typing"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "This link will be refused because it starts with http://. Open Avalon Flow at an https:// address, then make the link there.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -8907,6 +8924,8 @@
   "107ff5d9c23c6c12": "Pin",
   "3467c1409ffeabf9": "Back to chats",
   "98445e1881643eb7": "Load earlier activity",
+  "9e79db8d37d87669": "People and agents you can name",
+  "04e275b137d23a5e": "Name an agent with @ to get an answer",
   "4eb6c25012d3cca4": "Turn it on to run it now",
   "6830e0c8c5f82bd5": "Statement passwords",
   "d1781cf975ee2cf7": "Saved for locked bank statements",
@@ -8920,6 +8939,13 @@
   "2d01cb662c30d02e": "Opening the file…",
   "c9c57ada4f259aae": "The file didn't open",
   "54aa046892677e0e": "Try again",
+  "0ef451be9d70b523": "Agents here answer only when a message names them with @.",
+  "48915ca5f246d975": "Only when named",
+  "f6a455cd320d2694": "A message that names no agent gets no answer. Name one with @ to ask it.",
+  "fa21a2239bb4785d": [
+    ["name"],
+    " answers a message that names no agent. Name another with @ to ask it instead."
+  ],
   "ad83b97b10a0e223": "Open PDF",
   "46377bad527326ed": "Download",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
@@ -8943,11 +8969,17 @@
       "v": "v"
     }
   ],
+  "fab5426401966a29": "Back to the chat",
   "d04daddd8fa18b9a": "Chat",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
   "be773595ce6b17fd": "Loading this question…",
+  "a51910a198939c9e": "Open from a chat in",
+  "59e07f30e19227d2": "Where a record or file you open from a chat shows. Follows you on every device.",
+  "e91808ffe30aa3d4": "Couldn't save where things open.",
+  "8467ff4782eb3d00": "Side panel",
+  "2843b5e02c1d158e": "Main view",
   "e91952ce5869d80c": "now",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
@@ -18949,8 +18981,6 @@
     "-click or middle-click opens it in the side panel instead."
   ],
   "18b71ad624469523": "Reset where subagents and side chats open to default",
-  "8467ff4782eb3d00": "Side panel",
-  "2843b5e02c1d158e": "Main view",
   "67ade6d93560c517": "Screen reader",
   "f81a46ae2bdf1781": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
   "d9507e2ba61f5d8a": "Reset tool calls in chat to default",
@@ -22276,6 +22306,8 @@
   "eeb1387135b7fac1": "Timed out waiting for authenticated session after bootstrap.",
   "aee0d3fc14ca731a": "Enter a pairing token to continue.",
   "819c3ca502415a0b": "The local environment is disabled.",
+  "e57c6bcaf24ddcb8": "How Avalon Flow looks, and where what you open from a chat shows.",
+  "ca0ca8ef76cb6e40": "On this browser only. Your other devices keep their own.",
   "32a8a6575fc8bb32": "Only this machine can connect right now, so this link works only in a browser or app on this machine. To pair a phone or another computer, allow network access first.",
   "3e5e45243ecb88be": "Couldn't load saved passwords.",
   "cf6efdba6cbdf5d6": "Passwords for locked bank statements that Avalon Flow keeps so it can read the next one. The password itself is never shown.",
@@ -22440,11 +22472,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "a51910a198939c9e": "Open from a chat in",
-  "59e07f30e19227d2": "Where a record or file you open from a chat shows. Follows you on every device.",
-  "e91808ffe30aa3d4": "Couldn't save where things open.",
-  "e57c6bcaf24ddcb8": "How Avalon Flow looks, and where what you open from a chat shows.",
-  "ca0ca8ef76cb6e40": "On this browser only. Your other devices keep their own.",
-  "fab5426401966a29": "Back to the chat"
+  "f105ebba00bd4f07": "Could not start a review guide"
 }

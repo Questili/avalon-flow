@@ -32,7 +32,7 @@ import {
   KIN_REACTION_NAMES,
   type KinReactionChip,
 } from "@t3tools/client-runtime/kin/kinReactions";
-import { kinAuthorAvatar } from "@t3tools/client-runtime/kin/kinGroups";
+import { kinAuthorAvatar, kinMentionMarkdown } from "@t3tools/client-runtime/kin/kinGroups";
 import {
   kinAgentAvatar,
   kinSentences,
@@ -62,7 +62,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import ChatMarkdown from "../components/ChatMarkdown";
 import { FoldedMessageHeader } from "../components/chat/TimelineUserMessageRow";
@@ -213,6 +213,10 @@ export function KinMessageRow(props: {
     readonly question: KinWidget | undefined;
     readonly tasks: ReadonlyArray<KinWidget | undefined>;
   };
+  /** The names and handles of everyone the host read this message as naming, set in bold. */
+  readonly named?: ReadonlyArray<string>;
+  /** Under the viewer's own latest message in a group: who has read it. */
+  readonly seenBy?: ReactNode;
 }) {
   const { row, onReact } = props;
   const { message } = row;
@@ -355,7 +359,11 @@ export function KinMessageRow(props: {
           >
             {hasBody ? (
               <KinLinkedMarkdown
-                markdown={message.body}
+                markdown={
+                  props.named === undefined
+                    ? message.body
+                    : kinMentionMarkdown(message.body, props.named)
+                }
                 links={message.links}
                 environmentId={props.environmentId}
                 orgId={props.orgId}
@@ -424,6 +432,7 @@ export function KinMessageRow(props: {
           ))}
         </div>
       ) : null}
+      {props.seenBy}
     </div>
   );
 }

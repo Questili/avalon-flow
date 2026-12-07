@@ -346,6 +346,8 @@ export const KinChatState = Schema.Struct({
   memberChanges: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
   /** Ephemeral typing marks (memberId -> expiresAt ms); hub-only, never cached. */
   typing: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
+  /** Other people's read marks for "Seen by", from the backlog and batched `reads`; hub-only, never cached. */
+  seen: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
   /** The host's setting, from its latest backlog: a turn's updates go once its reply is posted. */
   clearUpdates: Schema.optional(Schema.Boolean),
 });
@@ -368,6 +370,8 @@ export const emptyKinChat: KinChatState = {
   memberChanges: 0,
   clearUpdates: false,
 };
+
+const NO_SEEN: Readonly<Record<string, number>> = {};
 
 function mergeReads(
   current: Readonly<Record<string, number>>,
@@ -480,11 +484,11 @@ export function applyKinChatEvent(
       const clearedSeq = event.clearedSeq ?? state.clearedSeq;
       const readSeq =
         event.readSeq === undefined ? state.readSeq : Math.max(event.readSeq, state.readSeq ?? 0);
-      const reads = mergeReads(state.reads, event.reads);
+      const seen = mergeReads(state.seen ?? NO_SEEN, event.reads);
       const clearUpdates = event.clearUpdates ?? state.clearUpdates;
       if (
         readSeq === state.readSeq &&
-        reads === state.reads &&
+        seen === (state.seen ?? NO_SEEN) &&
         clearUpdates === state.clearUpdates &&
         clearedSeq === state.clearedSeq &&
         reactions === state.reactions &&
@@ -505,7 +509,7 @@ export function applyKinChatEvent(
         contiguousSeq,
         changeSeq,
         clearedSeq,
-        reads,
+        ...(seen === NO_SEEN ? {} : { seen }),
         readSeq,
         reactions,
         clearUpdates,
@@ -570,8 +574,9 @@ export function applyKinChatEvent(
       return { ...state, reads: { ...state.reads, [event.memberId]: event.seq } };
     }
     case "reads": {
-      const reads = mergeReads(state.reads, event.marks);
-      return reads === state.reads ? state : { ...state, reads };
+      const held = state.seen ?? NO_SEEN;
+      const seen = mergeReads(held, event.marks);
+      return seen === held ? state : { ...state, seen };
     }
     case "typing": {
       const current = state.typing ?? {};
@@ -649,5 +654,7 @@ export function trimKinChatForCache(state: KinChatState): KinChatState {
     drafts: [],
     presence: [],
     memberChanges: 0,
+    typing: undefined,
+    seen: undefined,
   };
 }

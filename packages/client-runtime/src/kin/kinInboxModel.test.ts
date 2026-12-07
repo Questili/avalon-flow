@@ -511,6 +511,34 @@ describe("kin chat feed", () => {
     expect(state.reads).toEqual({ me: 5 });
   });
 
+  it("keeps other people's read marks and typing apart from the viewer's own mark", () => {
+    let state = applyKinChatEvent(emptyKinChat, {
+      ...backlog([], 4),
+      reads: [{ memberId: "priya" as never, seq: 3 }],
+    });
+    expect(state.seen).toEqual({ priya: 3 });
+    expect(state.reads).toEqual({});
+    const before = state;
+    state = applyKinChatEvent(state, {
+      _tag: "reads",
+      marks: [
+        { memberId: "priya" as never, seq: 2 },
+        { memberId: "sam" as never, seq: 4 },
+      ],
+    });
+    expect(state.seen).toEqual({ priya: 3, sam: 4 });
+    expect(state.messages).toBe(before.messages);
+    expect(applyKinChatEvent(state, { _tag: "reads", marks: [] })).toBe(state);
+    state = applyKinChatEvent(
+      state,
+      { _tag: "typing", memberId: "sam" as never, typing: true },
+      "2026-12-08T10:00:00.000Z",
+    );
+    expect(state.typing).toEqual({ sam: Date.parse("2026-12-08T10:00:06.000Z") });
+    // Neither is kept in the saved copy.
+    expect(trimKinChatForCache(state)).toMatchObject({ typing: undefined, seen: undefined });
+  });
+
   it("holds live reactions and shows one chip per emoji, with the viewer's own toggling off", () => {
     const reaction = (
       memberId: string,

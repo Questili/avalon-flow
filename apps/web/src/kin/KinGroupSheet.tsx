@@ -25,6 +25,7 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react";
 import { useId, useState } from "react";
 
 import {
@@ -67,6 +68,8 @@ function Section(props: { readonly title: string; readonly children: React.React
   );
 }
 
+const ONLY_WHEN_NAMED = "only-when-named";
+
 type Confirm =
   | { readonly kind: "remove"; readonly member: KinGroupMemberView }
   | { readonly kind: "clear" }
@@ -99,9 +102,11 @@ export function KinGroupSheet(props: {
   });
   // The host decides again on every call; this only hides what it would refuse.
   const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && manages;
-  // Where the answerer is chosen, its row needn't say the same words again.
-  const choosesAnswerer =
-    canChange && (answerers.length > 1 || (silent !== null && answerers.length > 0));
+  // Any agent at work, or none: a message that names no one goes to the one chosen.
+  const choosesAnswerer = canChange && answerers.length > 0;
+  const onlyWhenNamed = group.chat.defaultAnswerer === false;
+  const answering = onlyWhenNamed ? null : (answerers.find((lead) => lead.answers) ?? null);
+  const gt = useGT();
   const canMute = useAtomValue(kinClient.mute.permissionAtom(environmentId));
   const mute = useAtomCommand(kinClient.mute, { reportFailure: false });
   const rename = useAtomCommand(kinClient.groupRename, { reportFailure: false });
@@ -228,6 +233,10 @@ export function KinGroupSheet(props: {
             </ul>
             {leads.length === 0 ? (
               <p className="text-xs text-muted-foreground">{KIN_GROUP_FORM.noAgent}</p>
+            ) : onlyWhenNamed && !choosesAnswerer ? (
+              <p className="text-xs text-muted-foreground">
+                {gt`Agents here answer only when a message names them with @.`}
+              </p>
             ) : null}
             {canChange && kinGroupTakesAdds(group.chat) ? (
               <Button
@@ -252,10 +261,16 @@ export function KinGroupSheet(props: {
                 </p>
               )}
               <RadioGroup
-                value={answerers.find((lead) => lead.answers)?.memberId ?? ""}
+                value={onlyWhenNamed ? ONLY_WHEN_NAMED : (answering?.memberId ?? "")}
                 disabled={busy}
-                onValueChange={(memberId) => {
-                  const lead = leads.find((held) => held.memberId === memberId);
+                onValueChange={(value) => {
+                  if (value === ONLY_WHEN_NAMED) {
+                    void change("change who answers", () =>
+                      setLead({ environmentId, input: { chatId, agentId: null } }),
+                    );
+                    return;
+                  }
+                  const lead = leads.find((held) => held.memberId === value);
                   if (lead === undefined || lead.principal._tag !== "agent") return;
                   const { agentId } = lead.principal;
                   void change("change who answers", () =>
@@ -270,8 +285,16 @@ export function KinGroupSheet(props: {
                     <span className="truncate text-sm text-foreground">{lead.name}</span>
                   </label>
                 ))}
+                <label className="flex min-h-7 cursor-pointer items-center gap-3">
+                  <Radio value={ONLY_WHEN_NAMED} />
+                  <span className="truncate text-sm text-foreground">{gt`Only when named`}</span>
+                </label>
               </RadioGroup>
-              <p className="text-xs text-muted-foreground">{KIN_GROUP_FORM.nameAnother}</p>
+              <p className="text-xs text-muted-foreground">
+                {answering === null
+                  ? gt`A message that names no agent gets no answer. Name one with @ to ask it.`
+                  : gt`${{ name: answering.name }} answers a message that names no agent. Name another with @ to ask it instead.`}
+              </p>
             </Section>
           ) : null}
           {canMute ? (
