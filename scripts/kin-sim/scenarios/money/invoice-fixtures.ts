@@ -20,7 +20,7 @@ const encodeList = Schema.encodeSync(KinWorkListResult);
 const dateOfPayment = Schema.decodeUnknownSync(KinPayment.fields.paidOn);
 const decodeRow = Schema.decodeUnknownSync(KinRecord);
 
-async function readInvoice(sim: SimHandle) {
+export async function readInvoice(sim: SimHandle) {
   return decodeDetail(await sim.rpc("owner", getItem, invoiceKey));
 }
 

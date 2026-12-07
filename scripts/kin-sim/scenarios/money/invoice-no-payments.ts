@@ -1,5 +1,5 @@
 import { scene } from "./fixtures.ts";
-import { invoice, phoneInvoice } from "./invoice-fixtures.ts";
+import { invoice, phoneInvoice, readInvoice } from "./invoice-fixtures.ts";
 
 export default scene(
   "invoice.no-payments",
@@ -12,10 +12,13 @@ export default scene(
       kind: "ordinary-state",
       contrast: {
         setup: async (sim) => {
+          const record = await readInvoice(sim);
+          if (record.amount === undefined || record.dateAt === undefined)
+            throw new Error("The seeded invoice needs its billed amount and issue date");
           await sim.rpc("owner", "kin.work.recordPayment", {
-            key: "INV-1",
-            amount: { minor: 10000, currency: "INR" },
-            paidOn: "2026-12-06",
+            key: record.key,
+            amount: { minor: 10_000, currency: record.amount.currency },
+            paidOn: record.dateAt.slice(0, 10),
             note: "Fixture retainer part payment",
             clientRequestId: "sim-proof-invoice-part-payment",
           });
