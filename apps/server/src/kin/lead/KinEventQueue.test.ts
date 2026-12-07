@@ -2284,6 +2284,21 @@ it.effect.each([
   ["a group waits for the owner's direct chat", "owner-dm", "chat-lead-a", "", false],
   ["two direct chats one teammate reads wait in turn", "mate-dm", "mate2-dm", "reads-both", false],
   ["a teammate behind an older group message waits", "owner-dm", "mate-dm", "older-group", false],
+  [
+    "a scheduled run in the owner's chat runs alone",
+    "owner-dm",
+    "mate-dm",
+    "background-running",
+    false,
+  ],
+  [
+    "the owner's background work waits for a teammate",
+    "mate-dm",
+    "owner-dm",
+    "background-next",
+    false,
+  ],
+  ["a message another lead passed on waits", "owner-dm", "mate-dm", "passed-on", false],
 ] as const)("with two turns allowed, %s", ([, running, next, twist, overlaps]) =>
   Effect.gen(function* () {
     yield* seed();
@@ -2322,12 +2337,29 @@ it.effect.each([
           },
         };
       });
-    yield* queue.enqueue(yield* message("first", running));
+    // Background work (a scheduled run) answers the owner's chat.
+    yield* sql`UPDATE kin_leads SET owner_chat_id = 'owner-dm' WHERE agent_id = 'lead-a'`;
+    yield* queue.enqueue(
+      twist === "background-running"
+        ? yield* event("first", "routine")
+        : yield* message("first", running),
+    );
     yield* TestClock.adjust("20 seconds");
     yield* Effect.scoped(queue.claim(input("running")));
     if (twist === "older-group") yield* queue.enqueue(yield* message("group", "chat-lead-a"));
     yield* TestClock.adjust("1 second");
-    yield* queue.enqueue(yield* message("next", next));
+    const asked = yield* message("next", next);
+    const passedOn = {
+      ...asked,
+      origin: { agentId: KinAgentId.make("lead-b"), chatId: KinChatId.make("chat-lead-b") },
+    };
+    yield* queue.enqueue(
+      twist === "background-next"
+        ? yield* event("next", "routine")
+        : twist === "passed-on"
+          ? passedOn
+          : asked,
+    );
     yield* TestClock.adjust("20 seconds");
     const agentId = KinAgentId.make("lead-a");
     assert.strictEqual(

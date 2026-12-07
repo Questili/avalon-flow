@@ -137,6 +137,13 @@ const LANE_OF = `CASE WHEN e.tag = 'bills.read' THEN 'bills:' || e.event_id
 const CHECK_IN_PAGE = `(e.tag = 'pulse'
   AND json_extract(e.json, '$.checkIn.scheduleId') IN ('checkin-morning', 'checkin-weekly', 'checkin-evening'))`;
 
+/** Event `alias` is a person's own message, tap or reaction, not passed on and not background. */
+const personAsked = (
+  alias: string,
+) => `(${alias}.tag IN ('chat.message', 'widget.action', 'chat.reaction')
+  AND json_extract(${alias}.json, '$.provenance._tag') = 'human'
+  AND json_extract(${alias}.json, '$.origin') IS NULL)`;
+
 /** Who asked by event `e`: its stored message (a tap's own tap row) or the server's reaction. */
 const STORED_AUTHOR = `LEFT JOIN kin_messages m ON m.org_id = e.org_id
   AND e.tag IN ('chat.message', 'widget.action') AND m.message_id = json_extract(e.json, '$.messageId')
@@ -895,9 +902,7 @@ const make = Effect.gen(function* () {
           ${sql.literal(passiveAsk("e"))} AS passive,
           ${retryAlone} AS solo, ${sql.literal(CHECK_IN_PAGE)} AS page,
           e.tag IN ('chat.message', 'widget.action', 'chat.reaction') AS asked,
-          (e.tag IN ('chat.message', 'widget.action', 'chat.reaction')
-            AND json_extract(e.json, '$.provenance._tag') = 'human'
-            AND json_extract(e.json, '$.origin') IS NULL) AS person_asked,
+          ${sql.literal(personAsked("e"))} AS person_asked,
           MAX(e.queued_at, e.released_at) AS due
         FROM (${dueEvents(input, now, { limited, includeRelease: true })}) e
         WHERE e.due_at <= ${now}
@@ -952,9 +957,10 @@ const make = Effect.gen(function* () {
             WHERE a.org_id = ${input.orgId} AND a.agent_id = ${input.agentId})
           OR ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))})))`;
   /**
-   * A running turn of the agent the next turn can't run beside. Two turns overlap only when they
-   * answer different direct chats, no person reads both, and at most one is the owner's. The next
-   * turn is always the oldest waiting work's, so work that must run alone is never overtaken.
+   * A running turn of the agent the next turn can't run beside. Two turns overlap only when both
+   * are people's own messages in different direct chats, no person reads both, and at most one is
+   * the owner's: background work in the owner's chat runs alone. The next turn is always the
+   * oldest waiting work's, so work that must run alone is never overtaken.
    */
   const overlapBlocker = (
     input: Pick<ClaimInput, "orgId" | "agentId">,
@@ -973,7 +979,12 @@ const make = Effect.gen(function* () {
           AND ${direct(next)} AND ${direct(running)}
           AND NOT EXISTS (SELECT 1 FROM kin_chat_members a JOIN kin_chat_members b
             ON b.person_id = a.person_id WHERE ${reader(input, "a", next)} AND ${reader(input, "b", running)})
-          AND (${teammateChat(input, next)} OR ${teammateChat(input, running)}))
+          AND (${teammateChat(input, next)} OR ${teammateChat(input, running)})
+          AND NOT EXISTS (SELECT 1 FROM kin_events x WHERE x.org_id = ${input.orgId}
+            AND x.event_id IN (${claimableEvents(input, now, limited)})
+            AND NOT ${sql.literal(personAsked("x"))})
+          AND NOT EXISTS (SELECT 1 FROM kin_events y WHERE y.org_id = w.org_id
+            AND y.wakeup_id = w.wakeup_id AND NOT ${sql.literal(personAsked("y"))}))
       ORDER BY w.started_at, w.wakeup_id LIMIT 1`;
   };
   /** Who the next turn would answer, when it would run beside another of the agent's turns. */
