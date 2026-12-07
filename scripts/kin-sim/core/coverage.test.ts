@@ -192,7 +192,7 @@ it("counts native phone recipes, not prose directions without a native route", a
     cause: "fixture",
   });
   const ids = ["phone.fixture.none", "phone.fixture.prose", "phone.fixture.native"];
-  const { rows } = await coverage(ids.map(mk), {
+  const { rows } = await coverage(ids.map(mk), undefined, {
     scenarios: [
       {
         path: "prose.ts",
