@@ -3203,7 +3203,7 @@ it.effect(
 
 it.effect.each([
   ["lands the reply of a rescue turn that keeps working for ten minutes", true],
-  ["ends a rescue turn silent from its start after the silence window, and says so", false],
+  ["delivers a rescue reply after an hour of silence without interrupting the provider", false],
 ] as const)("%s", ([, working]) =>
   Effect.gen(function* () {
     const { fake, complete, posted, sql } = yield* setup({ ask: "Did the deploy finish?" });
@@ -3222,19 +3222,20 @@ it.effect.each([
           occurredAt: yield* DateTime.now,
         });
       }
-      fake.rescueItems = [text("r", 30, "Sorry, here it is: the deploy is done.", rescueRunId)];
-      yield* Deferred.succeed(fake.rescueRun, undefined);
     } else {
-      yield* TestClock.adjust("14 minutes");
+      yield* TestClock.adjust("61 minutes");
+      assert.isUndefined(fiber.pollUnsafe());
       assert.deepStrictEqual(fake.interrupts, []);
-      yield* TestClock.adjust("1 minute");
+      assert.deepStrictEqual(yield* posted, []);
     }
+    fake.rescueItems = [text("r", 30, "The deploy is done.", rescueRunId)];
+    yield* Deferred.succeed(fake.rescueRun, undefined);
     yield* Fiber.join(fiber);
     assert.strictEqual(fake.rescues, 1);
-    assert.deepStrictEqual(fake.interrupts, working ? [] : [rescueRunId]);
+    assert.deepStrictEqual(fake.interrupts, []);
     assert.deepStrictEqual(
       (yield* posted).map((row) => `${row.authorKind}:${row.body}`),
-      working ? ["agent:Sorry, here it is: the deploy is done."] : ["system:Ada didn't reply."],
+      ["agent:The deploy is done."],
     );
   }).pipe(Effect.provide(layer)),
 );
