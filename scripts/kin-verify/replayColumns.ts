@@ -281,7 +281,10 @@ export const replayColumns = new Map([
     "lifted_at lifted_by_person_id limit_id one_id one_kind org_id other_id other_kind set_at set_by_person_id",
   ],
   ["kin_reaction_wakes", "answer chat_id emoji message_id org_id wakes woke_at"],
-  ["kin_reactions", "chat_id created_at emoji member_id message_id org_id removed_at woke_at"],
+  [
+    "kin_reactions",
+    "chat_id created_at emoji member_id message_id org_id removed_at source_wakeup_id woke_at",
+  ],
   ["kin_read_state", "answered_seq chat_id last_read_seq member_id org_id updated_at"],
   [
     "kin_receipt_proposals",
