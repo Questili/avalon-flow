@@ -5631,6 +5631,8 @@
   "baeb1c0595509188": "Unsupported ZIP64 directory.",
   "fd84b9005becf313": "This ZIP64 directory is too large or damaged.",
   "cc563f6e2a0129a4": "This ZIP directory is damaged.",
+  "735999638a486732": "Couldn't confirm the retry.",
+  "e658f8feac9fd34f": "This reply can no longer be retried.",
   "0bb31efa69b62247": "View environment",
   "f79fceddc0490be3": "Read threads, status, checkpoints, and configuration.",
   "d4d523fadb7d9297": "Operate tasks",

@@ -97,6 +97,8 @@ import { useNativeFontScale } from "../settings/appearance/useScaledTextRole";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AppText } from "../../components/ui/AppText";
+import { useKinReplyRetry } from "@t3tools/client-runtime/kin/react/kinReplyRetryHooks";
+import { m } from "../../i18n/messages";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
@@ -1242,8 +1244,7 @@ function KinChatFeed(props: {
     buttonsInMenu: true,
     waiting: props.waiting,
   });
-  const { streamed, messages, widgets, pending, feedRows, rows, landIndex, openRow, earlierPage } =
-    feed;
+  const { streamed, messages, widgets, feedRows, rows, landIndex, openRow, earlierPage } = feed;
   const { followsEnd, unseen } = kinChatFeedFollow(
     feed.visibleMessages,
     follow,
@@ -1254,6 +1255,12 @@ function KinChatFeed(props: {
   useEffect(() => {
     if (echoedKey !== "") kinOutbox.forgetEchoed(new Set(echoedKey.split("\n")));
   }, [echoedKey]);
+  const replyRetry = useKinReplyRetry(
+    kinClient.retryReply,
+    appAtomRegistry,
+    props.environmentId,
+    m,
+  );
   const canReactHere = useAtomValue(kinClient.react.permissionAtom(props.environmentId));
   const react = useAtomCommand(kinClient.react, "react");
   const canReact =
@@ -1642,7 +1649,6 @@ function KinChatFeed(props: {
         environmentId: props.environmentId,
         chatId: props.chatId,
         body,
-        // A resent message asks the same lead it named the first time.
         mentions: kinMentionsIn(body, props.mentionable ?? []),
       })
       .then((queued) => {
@@ -1744,7 +1750,6 @@ function KinChatFeed(props: {
       case "system": {
         const { retry } = item;
         const room = props.teamRoomId;
-        // An unsent message is already a retry in flight.
         return (
           <KinSystemLine
             row={item}
@@ -1755,7 +1760,19 @@ function KinChatFeed(props: {
                 orgId: props.orgId,
               })
             }
-            onRetry={retry === null || pending.length > 0 ? null : () => sendSample(retry)}
+            retryDisabled={!props.connected || replyRetry.busy}
+            onRetry={
+              retry === null ||
+              !replyRetry.allowed ||
+              props.readOnly !== null ||
+              props.retired !== null
+                ? null
+                : () => {
+                    void replyRetry.run(retry).then((failure) => {
+                      if (failure !== null) Dialog.alert(failure);
+                    });
+                  }
+            }
             onOpen={(open) => {
               const target = { environmentId: props.environmentId, orgId: props.orgId };
               if (open.kind === "project")

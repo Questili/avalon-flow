@@ -1,5 +1,6 @@
 import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import type { EnvironmentId, KinDocFile, KinOrgId, KinRecordKey } from "@t3tools/contracts";
+import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { AtomRegistry } from "effect/reactivity";
@@ -124,11 +125,11 @@ export async function openKinDoc(
   request += 1;
   const mine = request;
   const from = window.location.href;
-  const slow = setTimeout(() => {
+  const cancelSlow = scheduleKinBounded({ delayMs: OPENING_AFTER_MS, maxRuns: 1 }, () => {
     if (request === mine) show({ _tag: "opening" });
-  }, OPENING_AFTER_MS);
+  });
   const read = await readKinDoc(target, key);
-  clearTimeout(slow);
+  cancelSlow();
   if (request !== mine || window.location.href !== from) return;
   if (read._tag === "file") {
     if (shown?._tag === "opening") show(null);
