@@ -23,7 +23,7 @@ import { HttpClient, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../../config.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
@@ -179,7 +179,7 @@ const setup = (
 
 const layer = KinPersistence.layer.pipe(
   Layer.provideMerge(ServerSecretStore.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-github-hook-" })),
   Layer.provideMerge(NodeServices.layer),

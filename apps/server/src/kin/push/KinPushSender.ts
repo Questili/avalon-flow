@@ -2275,6 +2275,8 @@ export const layer = Layer.effect(KinPushSender, make);
 export const recoverLayer = Layer.effectDiscard(
   Effect.gen(function* () {
     if (yield* isSealed) return;
+    // Multi-day TestClock jumps would otherwise replay hundreds of 10-minute recovery passes.
+    if (yield* Clock.clockWith((clock) => Effect.succeed("adjust" in clock))) return;
     const sender = yield* KinPushSender;
     yield* sender.recover.pipe(
       Effect.repeat(Schedule.spaced(KIN_PUSH_RECOVER_EVERY)),

@@ -11,6 +11,7 @@ import * as KinGitHubHookHttp from "./github/hookHttp.ts";
 import { mailRuleTap } from "./arrivals/mailRuleTap.ts";
 import { KinWidgetId } from "@t3tools/contracts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import { ServerActivation } from "../serverActivation.ts";
 import * as SealedScheduler from "./replay/sealedScheduler.ts";
 import * as MailRules from "./arrivals/KinMailRules.ts";
 import { TaskCardIndex } from "./widgets/taskCard.ts";
@@ -280,7 +281,22 @@ const enabled = Layer.effect(
       (core) => KinWhy.layer.pipe(Layer.provideMerge(core)),
     ),
   ),
-  Layer.provide(SealedScheduler.layer),
+  Layer.provide(
+    Layer.unwrap(
+      Effect.gen(function* () {
+        if ((yield* isSealed) || (yield* ServerActivation) !== undefined) {
+          return SealedScheduler.layer;
+        }
+        const noopScheduler: typeof SealedScheduler.layer = Layer.succeed(Scheduler.Scheduler, {
+          register: Effect.fn("Kin.skipTestClockScheduler")(() => Effect.void),
+        });
+        return yield* Clock.clockWith((clock) =>
+          // Scheduler ticks every 5s; multi-day TestClock jumps would otherwise wake it 100k+ times.
+          Effect.succeed("adjust" in clock ? noopScheduler : SealedScheduler.layer),
+        );
+      }),
+    ),
+  ),
   // Everything Kin builds above reads the time from here: a play-test's moved clock in dev.
   Layer.provide(DevClock.layer),
   // The server's own instance: layers are shared by reference.

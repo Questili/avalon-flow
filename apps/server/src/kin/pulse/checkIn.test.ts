@@ -21,7 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import { classify, type ArrivalHeaders } from "../arrivals/classify.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { markOutside, snapshotSource, storedStamp } from "../lead/OutsideContent.ts";
 import { runKinMigrations } from "../persistence/KinMigrations.ts";
@@ -66,7 +66,7 @@ const decodeEventJson = Schema.decodeUnknownSync(Schema.fromJsonString(KinEvent)
 
 const layer = KinEventQueue.layer.pipe(
   Layer.provideMerge(Layer.effectDiscard(runKinMigrations())),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
 );
 
 const seed = Effect.gen(function* () {

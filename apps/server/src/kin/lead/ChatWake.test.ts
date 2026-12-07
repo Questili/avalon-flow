@@ -29,7 +29,7 @@ import * as SqlStatement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as ChatService from "../chat/KinChatService.ts";
@@ -49,7 +49,7 @@ const createdAt = "1970-01-01T00:00:00.000Z";
 // A limit is set: with none, the per-teammate turn cap is lifted.
 const limited = JSON.stringify({ leadUnits: 1000, workerUnits: 1000 });
 
-const database = Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory);
+const database = Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer());
 const services = Layer.mergeAll(KinEventQueue.layer, Presence.layer).pipe(
   Layer.provideMerge(Hub.layer),
   Layer.provideMerge(Repository.layer),

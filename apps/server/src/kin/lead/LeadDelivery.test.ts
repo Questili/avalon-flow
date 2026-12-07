@@ -15,7 +15,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
@@ -37,7 +37,7 @@ const layer = Delivery.layer.pipe(
   Layer.provide(Layer.mock(KinEventQueue)({})),
   Layer.provide(Layer.mock(Scheduler)({ register: () => Effect.void })),
   Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
 );
 
 const deliveryCases = [

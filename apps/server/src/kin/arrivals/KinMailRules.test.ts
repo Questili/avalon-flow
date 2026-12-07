@@ -16,7 +16,6 @@ import {
   KinWakeupId,
   KinWidgetId,
 } from "@t3tools/contracts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -32,7 +31,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as EventQueue from "../lead/KinEventQueue.ts";
 import { turnAudience, turnChat } from "../lead/Audience.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import type { MailAuthResults } from "../connections/MailProvider.ts";
@@ -120,7 +119,7 @@ const verifiedHeaders = Layer.mock(KinConnections)({
   arrivals: (_org, _connection, ids) => Effect.succeed(ids.map((id) => readRuleMail(id))),
 });
 
-const sqlLayer = NodeSqliteClient.layer({ filename: ":memory:" });
+const sqlLayer = makeMigratedSqliteLayer();
 const chats = ChatHub.layer.pipe(Layer.provideMerge(ChatRepository.layer));
 const rulesWithQueue = MailRules.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(verifiedHeaders, EventQueue.layer, chats)),
@@ -390,10 +389,10 @@ it.effect("applies a changed cap to the next matching mail and keeps held mail h
       yield* sql`SELECT content_sha256, said_by, source_event, activation FROM kin_mail_rules`,
       before,
     );
-  }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
-const withChats = rulesWithQueue.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const withChats = rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 
 it.effect("marks the answered rule card removed in open chats only once", () =>
   Effect.gen(function* () {
@@ -1137,7 +1136,7 @@ it.effect("a rule pulse claims alone and keeps the setter's private destination"
     // A wake queued before a pause stays stopped after a resume, even by the same setter.
     yield* rules.resume(owners, { ...ref, agentId, chatId, tapId: "resume-tap" });
     assert.deepStrictEqual(yield* checkRuleWake(event), { held: "paused" });
-  }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
 it.effect("every rule change and run reaches each owner-level screen, and never a teammate's", () =>
@@ -1227,7 +1226,7 @@ it.effect("every rule change and run reaches each owner-level screen, and never 
     assert.isNotNull(entry?.kind === "mail" ? entry.settledAt : null, "read as finished");
     yield* rules.remove(owners, ref);
     yield* settles("removed");
-  }).pipe(Effect.scoped, Effect.provide(Sqlite.layerMemory)),
+  }).pipe(Effect.scoped, Effect.provide(makeMigratedSqliteLayer())),
 );
 
 it.effect(

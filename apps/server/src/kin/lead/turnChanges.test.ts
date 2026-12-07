@@ -4,12 +4,12 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { hasTurnChanges, turnChanges } from "./turnChanges.ts";
 
-const layer = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const layer = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 
 it.effect("uses the same visible changes for reserving a reply and reading its last bubble", () =>
   Effect.gen(function* () {

@@ -4,11 +4,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { listScheduleStates } from "./kinSchedules.ts";
 
-const layer = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const layer = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 const orgId = KinOrgId.make("company");
 const stamp = "2026-11-16T00:00:00.000Z";
 const next = "2026-11-17T09:00:00.000Z";

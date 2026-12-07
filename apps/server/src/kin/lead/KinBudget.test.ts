@@ -27,7 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 import * as Status from "../host/statusRows.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
@@ -38,7 +38,7 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as Budget from "./KinBudget.ts";
 import { seed, orgId, agentId } from "./WakeupRunner.testkit.ts";
 
-const database = Persistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const database = Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 const layer = Budget.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(Queue.layer, Cache.layer, Hub.layer).pipe(Layer.provideMerge(Chat.layer)),

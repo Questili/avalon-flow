@@ -4,11 +4,11 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "./migratedSqlite.testkit.ts";
 import * as KinPersistence from "./KinPersistence.ts";
 import * as KinRetention from "./KinRetention.ts";
 
-const layer = Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory);
+const layer = Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer());
 const timestamp = "2026-11-07T00:00:00.000Z";
 const DAY = 24 * 60 * 60 * 1000;
 const now = Date.parse("2026-11-20T09:00:00.000Z");

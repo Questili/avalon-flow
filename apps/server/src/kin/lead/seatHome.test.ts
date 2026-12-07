@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
 import { leadListsTool } from "./seatHome.ts";
 
@@ -32,5 +32,5 @@ it.effect("an engineering lead leaves bills_add to Finance while Ambermill has o
     assert.deepStrictEqual([yield* lists("finance"), yield* lists("engineering")], [true, false]);
     yield* sql`UPDATE kin_agents SET retired_at = ${at} WHERE agent_id = 'finance'`;
     assert.isTrue(yield* lists("engineering"));
-  }).pipe(Effect.provide(Persistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+  }).pipe(Effect.provide(Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );

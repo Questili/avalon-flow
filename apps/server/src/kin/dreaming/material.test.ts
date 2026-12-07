@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KEY_SENT_STORED } from "../chat/keySent.ts";
 import { fixtureItem } from "../memory/__fixtures__/items.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -14,7 +14,7 @@ import { collectMaterial } from "./material.ts";
 
 const at = "2026-11-10T00:00:00.000Z";
 const orgId = KinOrgId.make("org");
-const layer = Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory);
+const layer = Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer());
 
 it.effect("attributes each journal entry to the lead that wrote it", () =>
   Effect.gen(function* () {

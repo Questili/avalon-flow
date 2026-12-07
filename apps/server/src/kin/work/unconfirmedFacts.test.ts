@@ -24,7 +24,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as ChatHub from "../chat/KinChatHub.ts";
 import * as ChatRepository from "../chat/KinChatRepository.ts";
 import * as ChoiceCard from "../widgets/choiceCard.ts";
@@ -123,7 +123,7 @@ const layer = Layer.mergeAll(
   Layer.provideMerge(ChatHub.layer.pipe(Layer.provideMerge(ChatRepository.layer))),
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-unconfirmed-" })),
   Layer.provideMerge(NodeServices.layer),

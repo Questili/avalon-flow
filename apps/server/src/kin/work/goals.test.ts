@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import {
   countryFirstMessage,
   newCompanyProfileJson,
@@ -14,7 +14,7 @@ import {
 } from "./companyProfile.ts";
 import { goalFields, goalLine, goalsNow } from "./goals.ts";
 
-const layer = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const layer = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 const orgId = KinOrgId.make("org");
 const revenue = { measure: "revenue_received", target: "40000" };
 

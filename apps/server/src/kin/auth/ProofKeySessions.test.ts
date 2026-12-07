@@ -37,6 +37,7 @@ import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import { SessionHooks } from "./sessionHooks.ts";
+import { seedMigratedSqliteFile } from "../persistence/migratedSqlite.testkit.ts";
 import * as ProofKeySessions from "./ProofKeySessions.ts";
 
 class AuthRoutes extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
@@ -51,7 +52,22 @@ const makeLayer = (enabled: boolean, overrides?: Partial<ServerConfig.ServerConf
   layerAuth.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
     Layer.provide(configProvider(enabled)),
-    Layer.provideMerge(Sqlite.layerConfig),
+    Layer.provideMerge(
+      enabled
+        ? Sqlite.layerConfig.pipe(
+            Layer.provide(
+              Layer.effect(
+                ServerConfig.ServerConfig,
+                Effect.gen(function* () {
+                  const config = yield* ServerConfig.ServerConfig;
+                  yield* seedMigratedSqliteFile(config.dbPath);
+                  return config;
+                }),
+              ),
+            ),
+          )
+        : Sqlite.layerConfig,
+    ),
     Layer.provide(
       Layer.effect(
         ServerConfig.ServerConfig,

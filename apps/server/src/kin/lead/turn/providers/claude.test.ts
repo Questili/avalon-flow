@@ -50,7 +50,7 @@ import { KinAgentSessionPolicy } from "../../sessionPolicy.ts";
 import { stampReads } from "../../OutsideContent.ts";
 import { KinServer, type Services as KinServices } from "../../../KinServer.ts";
 import * as KinPersistence from "../../../persistence/KinPersistence.ts";
-import * as Sqlite from "../../../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../../../persistence/migratedSqlite.testkit.ts";
 import { ServerSettingsService } from "../../../../serverSettings.ts";
 
 const dietSettings = {
@@ -327,7 +327,9 @@ it.effect("every seat's options match Kin byte for byte", () =>
         Layer.provideMerge(NodeServices.layer),
         Layer.provideMerge(KinSessionContext.layer),
         Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
-        Layer.provideMerge(KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+        Layer.provideMerge(
+          KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+        ),
       ),
     ),
   ),
@@ -1430,7 +1432,7 @@ it.effect(
       Effect.provide(
         Layer.mergeAll(
           ServerConfig.layerTest(process.cwd(), { prefix: "kin-lead-full-" }),
-          KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)),
+          KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
         ).pipe(Layer.provideMerge(NodeServices.layer)),
       ),
     ),
@@ -1585,7 +1587,7 @@ it.effect(
       Effect.provide(
         Layer.mergeAll(
           ServerConfig.layerTest(process.cwd(), { prefix: "kin-lead-prefix-" }),
-          KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)),
+          KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
         ).pipe(Layer.provideMerge(NodeServices.layer)),
       ),
     ),
@@ -1829,7 +1831,7 @@ it.effect(
       Effect.provide(
         Layer.mergeAll(
           ServerConfig.layerTest(process.cwd(), { prefix: "kin-lead-delegated-" }),
-          KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)),
+          KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
         ).pipe(Layer.provideMerge(NodeServices.layer)),
       ),
     ),

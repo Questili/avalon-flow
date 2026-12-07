@@ -42,7 +42,7 @@ import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 import * as ServerSettings from "../../serverSettings.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Kin from "../layer.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
@@ -974,7 +974,7 @@ it.effect.each([{}, { KIN_ENABLED: false }, { KIN_ENABLED: "maybe" }])(
       Effect.provide(
         registration.pipe(
           Layer.provideMerge(runtime(config)),
-          Layer.provide(Sqlite.layerMemory),
+          Layer.provide(makeMigratedSqliteLayer()),
           Layer.provide(liveThreads),
         ),
       ),

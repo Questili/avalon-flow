@@ -6254,7 +6254,10 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("Kin connection key sweep failed", { cause })),
   );
   const sealed = yield* isSealed;
-  if (!sealed)
+  const isTestClock = yield* Clock.clockWith((clock) => Effect.succeed("adjust" in clock));
+  // A TestClock at epoch 0 replays ~20,700 daily passes when a test jumps to a current date.
+  const skipDailyLoops = sealed || (isTestClock && (yield* Clock.currentTimeMillis) === 0);
+  if (!skipDailyLoops)
     yield* Effect.forkScoped(sweepKeys.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
   // The call log is kept 90 days: pruned at start and daily, a bounded batch at a time.
@@ -6275,7 +6278,7 @@ const make = Effect.gen(function* () {
       Effect.logWarning("Kin connection call log prune failed", { cause }),
     ),
   );
-  if (!sealed)
+  if (!skipDailyLoops)
     yield* Effect.forkScoped(prune.pipe(Effect.repeat(Schedule.spaced(Duration.days(1)))));
 
   // Once at start, for every org: a listing changed while the server was down shows now.

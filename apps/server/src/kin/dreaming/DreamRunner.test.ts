@@ -27,7 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistryMock from "../../provider/testUtils/providerRegistryMock.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
 import * as KinBudget from "../lead/KinBudget.ts";
@@ -426,7 +426,7 @@ const fixture = <A, E>(
       Layer.mergeAll(
         gitLayer,
         NodeServices.layer,
-        Persistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)),
+        Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
       ),
     ),
     Effect.scoped,

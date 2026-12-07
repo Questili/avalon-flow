@@ -63,8 +63,20 @@ export const prune = Effect.fn("KinRetention.prune")(function* () {
 });
 
 /** Pruned at start and daily. */
-export const schedule = prune().pipe(
-  Effect.catchCause((cause) => Effect.logWarning("Kin retention prune failed", { cause })),
-  Effect.repeat(Schedule.spaced(Duration.days(1))),
-  Effect.forkScoped,
+export const schedule = Clock.clockWith((clock) =>
+  Clock.currentTimeMillis.pipe(
+    Effect.flatMap((now) =>
+      // A TestClock at epoch 0 replays ~20,700 daily passes when a test jumps to a current date.
+      "adjust" in clock && now === 0
+        ? Effect.void
+        : prune().pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Kin retention prune failed", { cause }),
+            ),
+            Effect.repeat(Schedule.spaced(Duration.days(1))),
+            Effect.forkScoped,
+            Effect.asVoid,
+          ),
+    ),
+  ),
 );

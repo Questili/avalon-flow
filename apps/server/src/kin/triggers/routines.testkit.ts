@@ -13,6 +13,7 @@ import * as Chat from "../chat/KinChatService.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as EventQueue from "../lead/KinEventQueue.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as TriggerStore from "./KinTriggerStore.ts";
@@ -55,7 +56,9 @@ export function fixture<E = never>(
     memory?: Layer.Layer<Memory.Memory, E, SqlClient.SqlClient | Repository.KinChatRepository>;
   } = {},
 ) {
-  const database = Persistence.layer.pipe(Layer.provideMerge(options.sqlite ?? Sqlite.layerMemory));
+  const database = Persistence.layer.pipe(
+    Layer.provideMerge(options.sqlite ?? makeMigratedSqliteLayer()),
+  );
   const repositories = Layer.mergeAll(
     Repository.layer,
     TriggerStore.layer,

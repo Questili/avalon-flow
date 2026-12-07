@@ -24,7 +24,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import * as Memory from "../memory/Memory.ts";
@@ -168,7 +168,7 @@ const withTeamMemory = (env: Record<string, string>) =>
     ),
     Layer.provide(NodeCrypto.layer),
     Layer.provide(KinChatRepository.layer),
-    Layer.provideMerge(Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory)),
+    Layer.provideMerge(Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer())),
     Layer.merge(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
   );
 const layer = withTeamMemory({ KIN_TEAM_MEMORY: "on" });

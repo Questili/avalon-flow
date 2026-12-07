@@ -34,7 +34,7 @@ import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as Threads from "../../orchestration-v2/ThreadManagementService.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KEY_SENT_STORED } from "../chat/keySent.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
@@ -223,7 +223,7 @@ it.effect("searches memory by words and opens index paths within the turn's audi
     Effect.provide(
       Layer.merge(
         NodeServices.layer,
-        KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)),
+        KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
       ),
     ),
     Effect.scoped,

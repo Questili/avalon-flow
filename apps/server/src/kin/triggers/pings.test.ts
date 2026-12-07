@@ -21,7 +21,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Chat from "../chat/KinChatService.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repo from "../chat/KinChatRepository.ts";
@@ -71,7 +71,7 @@ const head = Schema.decodeSync(MemoryItemHead)({
   links: [],
 });
 const database = Layer.effectDiscard(runKinMigrations()).pipe(
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
 );
 function layer(
   profile?: { tz?: string; quiet_hours?: { from: string; to: string } },
