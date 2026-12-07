@@ -10,6 +10,8 @@ const harness = vi.hoisted(() => ({
   /** Files picked for cards, by draft key, and where each upload stands, by upload key. */
   drafts: {} as Record<string, { readonly attachments: ReadonlyArray<unknown> }>,
   uploads: {} as Record<string, unknown>,
+  /** Text set larger than the default on this phone. */
+  grows: false,
   atoms: {
     drafts: { atom: "drafts" },
     uploads: { atom: "uploads" },
@@ -188,6 +190,9 @@ vi.mock("../../../components/ui/Button", () => ({
     </button>
   ),
 }));
+vi.mock("../../../components/ui/ScreenScrollView", () => ({
+  ScreenScrollView: ({ children }: Props) => <div>{children}</div>,
+}));
 vi.mock("../../../components/ui/Sheet", () => ({
   Sheet: ({ title, children }: Props) => (
     <section role="dialog" aria-label={title as string}>
@@ -280,7 +285,10 @@ vi.mock("uniwind", () => ({ useResolveClassNames: () => ({}) }));
 vi.mock("@legendapp/list/react-native", () => ({ useViewabilityAmount: () => {} }));
 vi.mock("../state/kinOutboxDelivery", () => ({ kinOutbox: { deliver: () => {} } }));
 vi.mock("../components/KinAvatar", () => ({ KinAvatar: () => null }));
-vi.mock("../components/kinTextGrows", () => ({ kinLines: () => 1, useKinTextGrows: () => false }));
+vi.mock("../components/kinTextGrows", () => ({
+  kinLines: (lines: number) => (harness.grows ? undefined : lines),
+  useKinTextGrows: () => harness.grows,
+}));
 vi.mock("../components/KinDocRefs", () => ({ KinDocRefs: () => null }));
 vi.mock("../components/KinMessagePage", () => ({
   KinLinkedText: ({ markdown }: Props) => <span>{markdown as string}</span>,
@@ -431,6 +439,20 @@ it("a fact that changed gives its label a line of its own, not a sliver beside t
     screen.container.querySelector(`[aria-label^="${label}:"]`)?.getAttribute("data-class") ?? "";
   expect(row("Received")).not.toContain("flex-row");
   expect(row("Invoice")).toContain("flex-row");
+});
+
+it("in a chat, set larger, an ask says its question once: the ask sheet pins it instead", () => {
+  using screen = setup();
+  const question = "Correct the Juniper Cold Chain payment?";
+  harness.grows = true;
+  try {
+    screen.render(card(oneAsk(paymentBlocks)));
+    expect(
+      [...screen.container.querySelectorAll("span")].filter((one) => one.textContent === question),
+    ).toHaveLength(1);
+  } finally {
+    harness.grows = false;
+  }
 });
 
 it("a fill ask's amount field opens the number pad and submits the typed value", async () => {

@@ -11514,6 +11514,8 @@
   "ae256243ff39801c": "工作流将智能体、代码、定时计划和向你提出的问题串联成一次重启后仍会继续的运行。请在电脑上进入“工作流”>“定义”编写。",
   "4a5656545d7afcc7": "所有类型",
   "4ac409f8bf70ce6e": "其他",
+  "bcaa1a71523aa5bb": "Shows two lines of the question",
+  "fc07601d9c0cd3a3": "Shows the whole question",
   "f10aa55a563e2dc2": "Message actions",
   "0eb979abe083ba72": ["Message: ", ["excerpt"]],
   "9544fb98cb014a11": "Message text",
