@@ -166,6 +166,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import type { KinFace } from "./KinAgentFace";
 import { KinAvatar } from "./KinAvatar";
+import { useKinChatRail } from "./KinChatRail";
 import { KinChatPinsStrip } from "./KinChatPins";
 import { KinWorkingTimer } from "./KinPresenceControls";
 import {
@@ -896,6 +897,9 @@ function KinChatFeed(props: {
     followRef.current = next;
     setFollow(next);
   };
+  const rail = useKinChatRail(rows, listRef, () =>
+    transition({ type: "navigated", seq: reading.current.latestSeq }),
+  );
 
   const loadEarlier = () => {
     if (!canLoadEarlier || earlierPage === null || loading) return;
@@ -1320,58 +1324,64 @@ function KinChatFeed(props: {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <LegendList<KinChatRow>
-        ref={listRef}
-        data={rows}
-        keyExtractor={(row) => row.key}
-        // A draft recycles into the agent bubble its message will take.
-        getItemType={(row) =>
-          row.type === "message"
-            ? row.own
-              ? "own"
-              : "other"
-            : row.type === "draft"
-              ? "other"
-              : row.type
-        }
-        renderItem={({ item, index }: { readonly item: KinChatRow; readonly index: number }) =>
-          marked && index === landIndex ? (
-            <div className="rounded-lg bg-primary/10">{renderItem({ item })}</div>
-          ) : (
-            renderItem({ item })
-          )
-        }
-        // Both reach rows only through renderItem, which the list doesn't watch.
-        extraData={[marked, streamed.widgets, streamed.reactions, canReact, display, hints]}
-        estimatedItemSize={72}
-        recycleItems={false}
-        alignItemsAtEnd
-        initialScrollAtEnd
-        maintainScrollAtEnd={
-          followsEnd
-            ? { animated: false, on: { dataChange: true, itemLayout: true, layout: true } }
-            : false
-        }
-        maintainVisibleContentPosition={followsEnd ? false : { data: true, size: true }}
-        onScroll={checkEnd}
-        className="scrollbar-gutter-both min-h-0 flex-1 overflow-x-hidden overscroll-y-contain"
-        ListHeaderComponent={header}
-        ListEmptyComponent={empty}
-        ListFooterComponent={
-          <>
-            <KinPresenceLines
-              environmentId={props.environmentId}
-              presence={props.presence}
-              held={props.held}
-              direct={props.direct}
-              messages={props.chat.value.messages}
-              showName={!props.direct}
-              stops={stops}
-              agentNames={props.viewer.agentNames}
-            />
-          </>
-        }
-      />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <LegendList<KinChatRow>
+          ref={listRef}
+          data={rows}
+          keyExtractor={(row) => row.key}
+          // A draft recycles into the agent bubble its message will take.
+          getItemType={(row) =>
+            row.type === "message"
+              ? row.own
+                ? "own"
+                : "other"
+              : row.type === "draft"
+                ? "other"
+                : row.type
+          }
+          renderItem={({ item, index }: { readonly item: KinChatRow; readonly index: number }) =>
+            marked && index === landIndex ? (
+              <div className="rounded-lg bg-primary/10">{renderItem({ item })}</div>
+            ) : (
+              renderItem({ item })
+            )
+          }
+          // Both reach rows only through renderItem, which the list doesn't watch.
+          extraData={[marked, streamed.widgets, streamed.reactions, canReact, display, hints]}
+          estimatedItemSize={72}
+          recycleItems={false}
+          alignItemsAtEnd
+          initialScrollAtEnd
+          maintainScrollAtEnd={
+            followsEnd
+              ? { animated: false, on: { dataChange: true, itemLayout: true, layout: true } }
+              : false
+          }
+          maintainVisibleContentPosition={followsEnd ? false : { data: true, size: true }}
+          onScroll={() => {
+            checkEnd();
+            rail.onScroll();
+          }}
+          className="scrollbar-gutter-both min-h-0 flex-1 overflow-x-hidden overscroll-y-contain"
+          ListHeaderComponent={header}
+          ListEmptyComponent={empty}
+          ListFooterComponent={
+            <>
+              <KinPresenceLines
+                environmentId={props.environmentId}
+                presence={props.presence}
+                held={props.held}
+                direct={props.direct}
+                messages={props.chat.value.messages}
+                showName={!props.direct}
+                stops={stops}
+                agentNames={props.viewer.agentNames}
+              />
+            </>
+          }
+        />
+        {rail.rail}
+      </div>
       <div className="relative mx-auto w-full max-w-3xl px-4 pb-4">
         {unseen > 0 ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-3">
