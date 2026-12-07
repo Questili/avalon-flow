@@ -1,0 +1,454 @@
+import { kinTaskDiscussCard } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
+import {
+  EnvironmentId,
+  KinAgentId,
+  KinChatId,
+  KinOrgId,
+  KinPersonId,
+  KinRecordKey,
+  type KinPerson,
+  type KinTaskDiscussion,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+type Props = { readonly children?: ReactNode } & Record<string, unknown>;
+
+const { nav, rpc, alerts, dims } = vi.hoisted(() => ({
+  nav: {
+    routes: [] as Array<{ name: string; params?: Record<string, unknown> }>,
+    dispatched: [] as Array<unknown>,
+    backs: 0,
+  },
+  rpc: {
+    calls: [] as Array<unknown>,
+    answer: null as unknown,
+  },
+  alerts: [] as Array<string>,
+  dims: { fontScale: 1 },
+}));
+
+vi.mock("react-native", () => ({
+  View: ({ children }: Props) => <div>{children}</div>,
+  ScrollView: ({ children }: Props) => <div>{children}</div>,
+  Pressable: ({ children, onPress, accessibilityLabel, className }: Props) => (
+    <button
+      type="button"
+      aria-label={accessibilityLabel as string}
+      data-class={className as string}
+      onClick={onPress as () => void}
+    >
+      {children}
+    </button>
+  ),
+  useWindowDimensions: () => dims,
+}));
+vi.mock("@react-navigation/native", () => ({
+  StackActions: { push: (name: string, params: unknown) => ({ type: "push", name, params }) },
+  useNavigation: () => ({
+    getState: () => ({ routes: nav.routes }),
+    goBack: () => {
+      nav.backs += 1;
+    },
+    dispatch: (action: unknown) => nav.dispatched.push(action),
+    navigate: (name: string, params: unknown) =>
+      nav.dispatched.push({ type: "navigate", name, params }),
+  }),
+}));
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("../../../state/use-atom-command", () => ({
+  useAtomCommand: () => async (value: unknown) => {
+    rpc.calls.push(value);
+    return rpc.answer;
+  },
+}));
+vi.mock("../state/kinClient", () => ({ kinClient: { workDiscuss: {}, inbox: () => ({}) } }));
+vi.mock("../../../components/ui/Dialog", () => ({
+  alert: (text: string) => alerts.push(text),
+}));
+vi.mock("../../../components/ui/AppText", () => ({
+  AppText: ({ children }: Props) => <span>{children}</span>,
+}));
+vi.mock("../../../components/ui/AppSymbol", () => ({
+  SymbolView: ({ name }: Props) => <i data-symbol={name as string} />,
+}));
+vi.mock("../../../components/ui/AppActivityIndicator", () => ({
+  AppActivityIndicator: () => <i data-busy="true" />,
+}));
+vi.mock("../../../components/ui/ListSection", () => ({
+  ListSection: ({ title, children }: Props) => (
+    <section data-title={title as string}>{children}</section>
+  ),
+}));
+vi.mock("../../../components/ui/RowPressable", () => ({
+  RowPressable: ({ children, onPress, accessibilityLabel, disabled }: Props) => (
+    <button
+      type="button"
+      aria-label={accessibilityLabel as string}
+      disabled={disabled === true}
+      onClick={onPress as () => void}
+    >
+      {children}
+    </button>
+  ),
+}));
+vi.mock("../../../components/ui/ListRow", () => ({
+  ListRow: ({ label, description, onPress }: Props) => (
+    <button type="button" aria-label={label as string} onClick={onPress as () => void}>
+      {label as string}
+      {description === undefined ? null : ` (${description as string})`}
+    </button>
+  ),
+}));
+vi.mock("../../../components/ui/ListRowLayout", () => ({
+  ListRowLayout: ({ label }: Props) => <p>{label as string}</p>,
+}));
+vi.mock("../../../components/ui/Sheet", () => ({
+  Sheet: ({ title, children }: Props) => (
+    <dialog open aria-label={title as string}>
+      {children}
+    </dialog>
+  ),
+}));
+vi.mock("./KinAvatar", () => ({ KinAvatar: () => <i data-avatar="true" /> }));
+vi.mock("../../../lib/clock", () => ({
+  useNowMinuteMs: () => Date.parse("2026-12-08T10:00:00.000Z"),
+}));
+
+import { KinChatTaskPin } from "./KinChatTaskPin";
+import { KinTaskDiscussPicker, KinTaskDiscussRow, useKinTaskDiscuss } from "./KinTaskDiscuss";
+import { KinUnreadButton } from "./KinUnreadPill";
+
+const environmentId = EnvironmentId.make("env-1");
+const orgId = KinOrgId.make("org-1");
+const itemKey = KinRecordKey.make("W-12");
+const me = KinPersonId.make("person-mira");
+const priya = KinPersonId.make("person-priya");
+const daniel = KinPersonId.make("person-daniel");
+const chatId = KinChatId.make("chat-task-1");
+const now = new Date("2026-12-08T10:00:00.000Z");
+const member = (personId: KinPersonId, name: string) => ({
+  principal: { _tag: "person" as const, personId },
+  name,
+});
+const discussion = (over: Partial<KinTaskDiscussion> = {}): KinTaskDiscussion => ({
+  chatId,
+  unread: 2,
+  lastMessage: {
+    body: "Could the summary move above the picker?",
+    author: { _tag: "person", personId: priya },
+    authorName: "Priya Nair",
+    at: "2026-12-08T09:30:00.000Z",
+    attachmentCount: 1,
+    attachmentName: "confirm-step.png",
+  },
+  members: [member(me, "Mira"), member(priya, "Priya"), member(daniel, "Daniel")],
+  ...over,
+});
+const cardOf = (over: Partial<Parameters<typeof kinTaskDiscussCard>[0]> = {}) => {
+  const card = kinTaskDiscussCard({
+    discussion: discussion(),
+    state: "doing",
+    me,
+    canDiscuss: true,
+    now,
+    ...over,
+  });
+  if (card === null) throw new Error("no card");
+  return card;
+};
+const people: ReadonlyArray<KinPerson> = [
+  { personId: me, orgId, handle: "mira", displayName: "Mira Chen", githubLogin: null },
+  { personId: priya, orgId, handle: "priya", displayName: "Priya Nair", githubLogin: null },
+];
+const names = {
+  people: new Map(),
+  agents: new Map([["agent-milo", "Milo"]]),
+  me,
+  zone: "UTC",
+};
+
+let root: Root;
+let host: HTMLDivElement;
+const render = async (node: ReactNode) => {
+  await act(async () => root.render(node));
+  return host;
+};
+const press = async (label: string) => {
+  const button = [...host.querySelectorAll("button")].find((one) =>
+    (one.getAttribute("aria-label") ?? "").startsWith(label),
+  );
+  if (button === undefined) throw new Error(`no button "${label}" in ${host.innerHTML}`);
+  await act(async () => button.click());
+};
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  nav.routes = [{ name: "KinWorkItem", params: { task: "W-12" } }];
+  nav.dispatched = [];
+  nav.backs = 0;
+  rpc.calls = [];
+  rpc.answer = null;
+  alerts.length = 0;
+  dims.fontScale = 1;
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+describe("the Discuss card", () => {
+  it("shows the chat's newest message, its file, who is in it and the unread count", async () => {
+    const html = (
+      await render(<KinTaskDiscussRow card={cardOf()} busy={false} onOpen={() => {}} />)
+    ).innerHTML;
+    expect(html).toContain('data-title="Discuss"');
+    expect(html).toContain("Priya Nair");
+    expect(html).toContain("Could the summary move above the picker?");
+    expect(html).toContain("confirm-step.png");
+    expect(html).toContain("Priya, Daniel");
+    expect(html).toContain(">2<");
+    expect(host.querySelector("button")?.getAttribute("aria-label")).toContain("2 unread messages");
+  });
+
+  it("before anyone discussed the task, names who the chat would be with", async () => {
+    const card = cardOf({ discussion: discussion({ chatId: null, unread: 0, lastMessage: null }) });
+    const html = (await render(<KinTaskDiscussRow card={card} busy={false} onOpen={() => {}} />))
+      .innerHTML;
+    expect(html).toContain("Start a chat with Priya and Daniel");
+    expect(html).not.toContain(">2<");
+  });
+
+  it("on a task with only the reader, says to pick who to talk it over with", async () => {
+    const card = cardOf({
+      discussion: discussion({
+        chatId: null,
+        unread: 0,
+        lastMessage: null,
+        members: [member(me, "Mira")],
+      }),
+    });
+    const html = (await render(<KinTaskDiscussRow card={card} busy={false} onOpen={() => {}} />))
+      .innerHTML;
+    expect(html).toContain("Start a chat");
+    expect(html).toContain("Only you are on this task. Pick who to talk it over with.");
+  });
+
+  it("on a dropped task, keeps the chat to read and says it is read only", async () => {
+    const html = (
+      await render(
+        <KinTaskDiscussRow card={cardOf({ state: "dropped" })} busy={false} onOpen={() => {}} />,
+      )
+    ).innerHTML;
+    expect(html).toContain("This task was dropped, so its chat is read only.");
+  });
+
+  it("for a reader not in the chat, says opening it adds them", async () => {
+    const card = cardOf({ discussion: discussion({ members: [member(priya, "Priya")] }) });
+    const html = (await render(<KinTaskDiscussRow card={card} busy={false} onOpen={() => {}} />))
+      .innerHTML;
+    expect(html).toContain("You're not in this chat yet. Opening it adds you.");
+    expect(html).not.toContain(">2<");
+  });
+});
+
+function Harness(props: {
+  readonly card: ReturnType<typeof cardOf>;
+  readonly onOpened?: () => void;
+}) {
+  const discuss = useKinTaskDiscuss({
+    environmentId,
+    orgId,
+    itemKey,
+    onOpened: props.onOpened ?? (() => {}),
+  });
+  return (
+    <>
+      <KinTaskDiscussRow
+        card={props.card}
+        busy={discuss.busy}
+        onOpen={() => discuss.open(props.card)}
+      />
+      {discuss.solo === null ? null : (
+        <KinTaskDiscussPicker
+          solo={discuss.solo}
+          people={people}
+          names={names}
+          busy={discuss.busy}
+          onAgent={discuss.withAgent}
+          onTeammate={discuss.withTeammate}
+          onClose={discuss.closePicker}
+        />
+      )}
+    </>
+  );
+}
+
+const pushed = () =>
+  nav.dispatched.map((action) => {
+    const { name, params } = action as { name: string; params: { chatId?: string } };
+    return `${name}:${params.chatId ?? ""}`;
+  });
+
+describe("opening a task's chat", () => {
+  it("opens a chat the reader is in at once, asking the host nothing", async () => {
+    await render(<Harness card={cardOf()} />);
+    await press("Priya Nair");
+    expect(rpc.calls).toEqual([]);
+    expect(pushed()).toEqual([`KinChat:${chatId}`]);
+  });
+
+  it("goes back to the chat when the task was opened from that chat, so Back never loops", async () => {
+    nav.routes = [
+      { name: "KinChat", params: { chatId } },
+      { name: "KinWorkItem", params: { task: "W-12" } },
+    ];
+    await render(<Harness card={cardOf()} />);
+    await press("Priya Nair");
+    expect(nav.backs).toBe(1);
+    expect(nav.dispatched).toEqual([]);
+  });
+
+  it("asks the host to make the chat on first use, then opens it", async () => {
+    const opened = vi.fn();
+    rpc.answer = AsyncResult.success({ _tag: "chat", chat: { chatId }, created: true });
+    const card = cardOf({ discussion: discussion({ chatId: null, unread: 0, lastMessage: null }) });
+    await render(<Harness card={card} onOpened={opened} />);
+    await press("Start a chat with");
+    expect(rpc.calls).toEqual([{ environmentId, input: { orgId, key: itemKey } }]);
+    expect(opened).toHaveBeenCalledOnce();
+    expect(pushed()).toEqual([`KinChat:${chatId}`]);
+  });
+
+  it("on a one-person task, offers the reader's agent and teammates, and starts a chat with the one picked", async () => {
+    const agentChat = KinChatId.make("chat-agent");
+    rpc.answer = AsyncResult.success({
+      _tag: "solo",
+      agentChatId: agentChat,
+      agentId: KinAgentId.make("agent-milo"),
+      task: {},
+    });
+    const card = cardOf({
+      discussion: discussion({
+        chatId: null,
+        unread: 0,
+        lastMessage: null,
+        members: [member(me, "Mira")],
+      }),
+    });
+    await render(<Harness card={card} />);
+    await press("Start a chat");
+    const sheet = host.querySelector("dialog");
+    expect(sheet?.getAttribute("aria-label")).toBe("Discuss with");
+    expect(sheet?.innerHTML).toContain("Milo (Your agent)");
+    expect(sheet?.innerHTML).toContain("Priya Nair");
+    // The reader never picks themself.
+    expect(sheet?.innerHTML).not.toContain("Mira Chen");
+    rpc.answer = AsyncResult.success({ _tag: "chat", chat: { chatId }, created: true });
+    await press("Priya Nair");
+    expect(rpc.calls.at(-1)).toEqual({
+      environmentId,
+      input: { orgId, key: itemKey, withPersonId: priya },
+    });
+    expect(pushed()).toEqual([`KinChat:${chatId}`]);
+    expect(host.querySelector("dialog")).toBeNull();
+  });
+
+  it("on a one-person task, picking the agent opens the reader's own chat with it", async () => {
+    const agentChat = KinChatId.make("chat-agent");
+    rpc.answer = AsyncResult.success({
+      _tag: "solo",
+      agentChatId: agentChat,
+      agentId: KinAgentId.make("agent-milo"),
+      task: {},
+    });
+    const card = cardOf({
+      discussion: discussion({
+        chatId: null,
+        unread: 0,
+        lastMessage: null,
+        members: [member(me, "Mira")],
+      }),
+    });
+    await render(<Harness card={card} />);
+    await press("Start a chat");
+    await press("Milo");
+    expect(rpc.calls).toHaveLength(1);
+    expect(pushed()).toEqual([`KinChat:${agentChat}`]);
+  });
+
+  it("says so plainly when the host refuses", async () => {
+    rpc.answer = AsyncResult.failure(Cause.fail(new Error("refused")));
+    const card = cardOf({ discussion: discussion({ chatId: null, unread: 0, lastMessage: null }) });
+    await render(<Harness card={card} />);
+    await press("Start a chat with");
+    expect(alerts).toHaveLength(1);
+    expect(nav.dispatched).toEqual([]);
+  });
+});
+
+describe("the task pinned on top of its chat", () => {
+  const task = {
+    key: itemKey,
+    title: "Finalize the picker screens",
+    state: "doing" as const,
+    dueAt: "2026-12-09T00:00:00.000Z",
+    dueAllDay: true,
+    late: false,
+    closedAt: null,
+    steps: { done: 1, total: 2 },
+  };
+
+  it("shows the task's title and where it stands, and a tap opens the task", async () => {
+    const open = vi.fn();
+    const html = (
+      await render(<KinChatTaskPin task={task} zones={{ zone: "UTC" }} onOpen={open} />)
+    ).innerHTML;
+    expect(html).toContain("Finalize the picker screens");
+    expect(html).toContain("1 of 2 steps · due tomorrow");
+    await press("Finalize the picker screens");
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("keeps to one line at the largest text sizes, so the messages keep their room", async () => {
+    dims.fontScale = 2;
+    const html = (
+      await render(<KinChatTaskPin task={task} zones={{ zone: "UTC" }} onOpen={() => {}} />)
+    ).innerHTML;
+    const shown = [...host.querySelectorAll("span")].map((span) => span.textContent);
+    expect(shown).toEqual(["Finalize the picker screens"]);
+    expect(html).toContain("Finalize the picker screens");
+  });
+
+  it("turns red once the task is late", async () => {
+    const html = (
+      await render(
+        <KinChatTaskPin
+          task={{ ...task, dueAt: "2026-12-05T00:00:00.000Z", late: true }}
+          zones={{ zone: "UTC" }}
+          onOpen={() => {}}
+        />,
+      )
+    ).innerHTML;
+    expect(html).toContain('data-symbol="checkmark.circle"');
+    expect(html).toContain("late");
+  });
+});
+
+describe("a task row's unread pill", () => {
+  it("is its own 44-point target that opens the chat", async () => {
+    const open = vi.fn();
+    await render(<KinUnreadButton count={3} label="3 unread messages" onPress={open} />);
+    const button = host.querySelector("button");
+    expect(button?.getAttribute("data-class")).toContain("min-h-11 min-w-11");
+    expect(button?.textContent).toBe("3");
+    await press("3 unread messages");
+    expect(open).toHaveBeenCalledOnce();
+  });
+});

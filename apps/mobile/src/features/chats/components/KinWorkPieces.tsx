@@ -62,6 +62,7 @@ import { useKinHost, useKinHostAt } from "../state/useKinHost";
 import { useKinShell } from "../state/useKinShell";
 import { KinLoadFailed } from "./KinLoadFailed";
 import { KinAvatar } from "./KinAvatar";
+import { KinUnreadButton } from "./KinUnreadPill";
 import { KinWorkStateSymbol } from "./KinWorkStateSymbol";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
 
@@ -457,8 +458,16 @@ export function KinTaskRow(props: {
   readonly onOpenCard: () => void;
   readonly onNudge: () => void;
   readonly onGive: () => void;
+  /** Its chat has unread messages: the newest under the row, and a pill that opens the chat. */
+  readonly discussion?: {
+    readonly unread: number;
+    readonly preview: string | null;
+    readonly label: string;
+    readonly onOpen: () => void;
+  } | null;
 }) {
   const { row, line, step, status, onAct } = props;
+  const discussion = props.discussion ?? null;
   const tick = onAct === null ? null : row.tick;
   const grows = useKinTextGrows();
   const busy = status?.kind === "busy";
@@ -484,75 +493,87 @@ export function KinTaskRow(props: {
           </Pressable>
         )}
         <View className="min-w-0 flex-1 gap-2 py-3 pr-4">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              line.with === null
-                ? row.accessibilityLabel
-                : `${row.accessibilityLabel}, ${line.with}`
-            }
-            onPress={props.onPress}
-            className="gap-0.5 active:opacity-60"
-          >
-            <Text
-              textRole="body"
-              numberOfLines={kinLines(2, grows)}
-              className={props.ticked ? "text-foreground-muted line-through" : "text-foreground"}
+          <View className="flex-row items-start gap-2">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={[row.accessibilityLabel, line.with, discussion?.preview ?? null]
+                .filter((part) => part !== null)
+                .join(", ")}
+              onPress={props.onPress}
+              className="min-w-0 flex-1 gap-0.5 active:opacity-60"
             >
-              {row.title}
-            </Text>
-            {/* Who has it never gives way: the rest of the line cuts off before it does. */}
-            {!line.urgent &&
-            line.holder === null &&
-            line.with === null &&
-            line.lead === null &&
-            line.rest === "" ? null : (
-              <View className={cn("min-w-0 flex-row items-center gap-1.5", grows && "flex-wrap")}>
-                {line.urgent ? (
-                  <SymbolView
-                    name={KIN_URGENT_SYMBOL}
-                    size={11}
-                    tintColorClassName="accent-warning-foreground"
-                    type="monochrome"
-                  />
-                ) : null}
-                {line.holder === null ? null : (
-                  <>
-                    <KinAvatar avatar={props.avatar} size="mini" />
+              <Text
+                textRole="body"
+                numberOfLines={kinLines(2, grows)}
+                className={props.ticked ? "text-foreground-muted line-through" : "text-foreground"}
+              >
+                {row.title}
+              </Text>
+              {/* Who has it never gives way: the rest of the line cuts off before it does. */}
+              {!line.urgent &&
+              line.holder === null &&
+              line.with === null &&
+              line.lead === null &&
+              line.rest === "" ? null : (
+                <View className={cn("min-w-0 flex-row items-center gap-1.5", grows && "flex-wrap")}>
+                  {line.urgent ? (
+                    <SymbolView
+                      name={KIN_URGENT_SYMBOL}
+                      size={11}
+                      tintColorClassName="accent-warning-foreground"
+                      type="monochrome"
+                    />
+                  ) : null}
+                  {line.holder === null ? null : (
+                    <>
+                      <KinAvatar avatar={props.avatar} size="mini" />
+                      <Text
+                        textRole="footnote"
+                        numberOfLines={kinLines(1, grows)}
+                        className={cn("text-foreground", !grows && "max-w-[50%] shrink-0")}
+                      >
+                        {line.holder}
+                      </Text>
+                    </>
+                  )}
+                  {line.with === null ? null : (
+                    <Text textRole="footnote" className="shrink-0 text-foreground-muted">
+                      {line.holder === null ? null : "· "}
+                      {line.with}
+                    </Text>
+                  )}
+                  {line.lead === null && line.rest === "" ? null : (
                     <Text
                       textRole="footnote"
                       numberOfLines={kinLines(1, grows)}
-                      className={cn("text-foreground", !grows && "max-w-[50%] shrink-0")}
+                      className="min-w-0 shrink text-foreground-muted"
                     >
-                      {line.holder}
+                      {line.holder === null && line.with === null ? null : "· "}
+                      {line.lead === null ? null : (
+                        <Text className={cn("font-t3-medium", LEAD_TONE[line.lead.tone])}>
+                          {line.lead.text}
+                        </Text>
+                      )}
+                      {line.lead !== null && line.rest !== "" ? " · " : null}
+                      {line.rest}
                     </Text>
-                  </>
-                )}
-                {line.with === null ? null : (
-                  <Text textRole="footnote" className="shrink-0 text-foreground-muted">
-                    {line.holder === null ? null : "· "}
-                    {line.with}
-                  </Text>
-                )}
-                {line.lead === null && line.rest === "" ? null : (
-                  <Text
-                    textRole="footnote"
-                    numberOfLines={kinLines(1, grows)}
-                    className="min-w-0 shrink text-foreground-muted"
-                  >
-                    {line.holder === null && line.with === null ? null : "· "}
-                    {line.lead === null ? null : (
-                      <Text className={cn("font-t3-medium", LEAD_TONE[line.lead.tone])}>
-                        {line.lead.text}
-                      </Text>
-                    )}
-                    {line.lead !== null && line.rest !== "" ? " · " : null}
-                    {line.rest}
-                  </Text>
-                )}
-              </View>
+                  )}
+                </View>
+              )}
+              {discussion?.preview == null ? null : (
+                <Text textRole="footnote" numberOfLines={1} className="text-foreground">
+                  {discussion.preview}
+                </Text>
+              )}
+            </Pressable>
+            {discussion === null || discussion.unread === 0 ? null : (
+              <KinUnreadButton
+                count={discussion.unread}
+                label={discussion.label}
+                onPress={discussion.onOpen}
+              />
             )}
-          </Pressable>
+          </View>
           {step === null || step.line === null ? null : (
             <View className="flex-row items-start gap-1.5">
               <SymbolView

@@ -7306,6 +7306,43 @@
     }
   },
   "d3525873a1d4f72a": "Neuer Tab",
+  "84e42e176a756607": "Besprechen",
+  "283df0a47fa13e2b": "Noch keine Nachrichten.",
+  "3072a03c925c9612": "Du bist noch nicht in diesem Chat. Beim Öffnen wirst du hinzugefügt.",
+  "66572d546ffcd6f8": "Diese Aufgabe wurde verworfen, daher ist ihr Chat schreibgeschützt.",
+  "d77dc946d3b31b93": "Nur du bist an dieser Aufgabe. Wähle, mit wem du sie besprechen willst.",
+  "fce238faa7bef902": "Besprechen mit",
+  "ed43484613789db4": "Dein Agent",
+  "5f65c009cc4d3b7b": "Teammitglieder",
+  "48ec7d9a746fbf63": "Noch niemand sonst ist im Team.",
+  "b0ca566b1855e33b": "Der Chat ließ sich nicht öffnen.",
+  "b127ec892326e487": "Aufgaben-Chats",
+  "a665dea0f757d0db": "Aufgaben-Chat",
+  "3e11a40337072e0c": "Öffnet die Aufgabe",
+  "d60d765c10a63646": "Öffnet den Chat",
+  "c25b4efee973f968": "Chat starten",
+  "5af7ede0e9fe1e05": ["Chat mit ", ["first"], " starten"],
+  "b5bb7c0d95b093b4": ["Chat mit ", ["first"], " und ", ["second"], " starten"],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Chat mit ", ["first"], " und ", ["count"], " weiteren Person starten"],
+        "other": ["Chat mit ", ["first"], " und ", ["count"], " weiteren Personen starten"]
+      }
+    ]
+  ],
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ungelesene Nachricht"],
+        "other": [["count"], " ungelesene Nachrichten"]
+      }
+    ]
+  ],
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",

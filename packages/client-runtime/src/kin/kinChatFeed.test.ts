@@ -6,7 +6,7 @@ import type {
   KinPresence,
   KinWidget,
 } from "@t3tools/contracts";
-import { KinMemberId, KinWakeupId, KinWidgetId } from "@t3tools/contracts";
+import { KinChatError, KinMemberId, KinWakeupId, KinWidgetId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -1791,6 +1791,21 @@ describe("kinChatScreenState", () => {
     });
     expect(kinChatScreenState(host(false), failed)).toMatchObject({ _tag: "ready", error: null });
     expect(kinChatScreenState(host(true), synced(feed([])))).toMatchObject({ error: null });
+  });
+
+  it("ends a chat the host no longer finds for the reader as gone, never an error to retry", () => {
+    const lost = new KinChatError({ reason: "not_found", message: "Chat not found." });
+    expect(kinChatScreenState(host(true), AsyncResult.failure(Cause.fail(lost)))).toEqual({
+      _tag: "gone",
+      reason: "not_found",
+    });
+    const loaded = synced(feed(all.slice(0, 3)));
+    expect(
+      kinChatScreenState(
+        host(true),
+        AsyncResult.failure(Cause.fail(lost), { previousSuccess: Option.some(loaded) }),
+      ),
+    ).toEqual({ _tag: "gone", reason: "not_found" });
   });
 });
 

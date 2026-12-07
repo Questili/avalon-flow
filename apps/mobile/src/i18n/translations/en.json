@@ -7113,6 +7113,43 @@
     }
   },
   "d3525873a1d4f72a": "New tab",
+  "84e42e176a756607": "Discuss",
+  "283df0a47fa13e2b": "No messages yet.",
+  "3072a03c925c9612": "You're not in this chat yet. Opening it adds you.",
+  "66572d546ffcd6f8": "This task was dropped, so its chat is read only.",
+  "d77dc946d3b31b93": "Only you are on this task. Pick who to talk it over with.",
+  "fce238faa7bef902": "Discuss with",
+  "ed43484613789db4": "Your agent",
+  "5f65c009cc4d3b7b": "Teammates",
+  "48ec7d9a746fbf63": "Nobody else is on the team yet.",
+  "b0ca566b1855e33b": "The chat didn't open.",
+  "b127ec892326e487": "Task chats",
+  "a665dea0f757d0db": "Task chat",
+  "3e11a40337072e0c": "Opens the task",
+  "d60d765c10a63646": "Opens the chat",
+  "c25b4efee973f968": "Start a chat",
+  "5af7ede0e9fe1e05": ["Start a chat with ", ["first"]],
+  "b5bb7c0d95b093b4": ["Start a chat with ", ["first"], " and ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Start a chat with ", ["first"], " and ", ["count"], " other"],
+        "other": ["Start a chat with ", ["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unread message"],
+        "other": [["count"], " unread messages"]
+      }
+    ]
+  ],
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",

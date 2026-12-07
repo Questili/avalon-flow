@@ -38,6 +38,7 @@ import {
 import { useKinOpenHit } from "./state/kinWorkLink";
 import { KinDocChangesView } from "./KinDocChangesView";
 import { KinSearchHits } from "./KinDocsList";
+import { KinTaskChatHits } from "./components/KinTaskDiscuss";
 import { kinDocVersionParam, useKinDocRestore } from "./KinDocScreen";
 import { kinClient } from "./state/kinClient";
 import { useKinDoc, useKinDocHistory, useKinSearch } from "./state/useKinDocs";
@@ -412,6 +413,9 @@ function KinSearch(props: KinWorkTarget) {
         <EmptyState variant="plain" {...kinSearchHint(scope, shell, seesMoney)} />
       ) : (
         <View className="-mx-4">
+          <View className="px-4 pb-2">
+            <KinTaskChatHits {...props} text={state.text} />
+          </View>
           <KinSearchHits
             state={state}
             scope={scope}

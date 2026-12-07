@@ -7240,6 +7240,43 @@
     }
   },
   "d3525873a1d4f72a": "Nova aba",
+  "84e42e176a756607": "Conversar",
+  "283df0a47fa13e2b": "Ainda não há mensagens.",
+  "3072a03c925c9612": "Você ainda não está neste chat. Ao abrir, você entra nele.",
+  "66572d546ffcd6f8": "Esta tarefa foi descartada, então o chat dela é somente leitura.",
+  "d77dc946d3b31b93": "Só você está nesta tarefa. Escolha com quem conversar sobre ela.",
+  "fce238faa7bef902": "Conversar com",
+  "ed43484613789db4": "Seu agente",
+  "5f65c009cc4d3b7b": "Colegas de equipe",
+  "48ec7d9a746fbf63": "Ainda não há mais ninguém na equipe.",
+  "b0ca566b1855e33b": "O chat não abriu.",
+  "b127ec892326e487": "Chats de tarefas",
+  "a665dea0f757d0db": "Chat de tarefa",
+  "3e11a40337072e0c": "Abre a tarefa",
+  "d60d765c10a63646": "Abre o chat",
+  "c25b4efee973f968": "Iniciar um chat",
+  "5af7ede0e9fe1e05": ["Iniciar um chat com ", ["first"]],
+  "b5bb7c0d95b093b4": ["Iniciar um chat com ", ["first"], " e ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Iniciar um chat com ", ["first"], " e mais ", ["count"], " pessoa"],
+        "other": ["Iniciar um chat com ", ["first"], " e mais ", ["count"], " pessoas"]
+      }
+    ]
+  ],
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensagem não lida"],
+        "other": [["count"], " mensagens não lidas"]
+      }
+    ]
+  ],
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",

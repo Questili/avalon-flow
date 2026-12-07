@@ -24,17 +24,20 @@ import {
   type ViewabilityConfigCallbackPairs,
 } from "@legendapp/list/react-native";
 import {
+  StackActions,
   useIsFocused,
   useNavigation,
   useRoute,
   type StaticScreenProps,
 } from "@react-navigation/native";
+import { useGT } from "gt-react-native";
 import {
   EnvironmentId,
   KinChatId,
   type KinChatHistoryInput,
   type KinChatHistoryResult,
   type KinChatMember,
+  type KinChatTaskRef,
   type KinChatMembersResult,
   type KinLeadsListResult,
   type KinMessage,
@@ -253,6 +256,9 @@ import { kinWaitingWatcher } from "./state/kinWaitingWatcher";
 import { kinWaitingChat, type KinWaitingChat } from "@t3tools/client-runtime/kin/kinWaiting";
 import { useKinWaiting } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
 import { KinChatPinsStrip, useKinChatPins } from "./components/KinChatPins";
+import { KinChatTaskPin } from "./components/KinChatTaskPin";
+import { kinTaskDiscussWords } from "./components/kinTaskDiscussWords";
+import { useKinPinZones } from "./state/useKinPins";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 
@@ -445,6 +451,7 @@ function KinLiveChat(props: {
               }
         }
         agentName={screen.agentName}
+        task={summary?.task ?? null}
         unread={kinUnreadToMark(summary)}
         teamRoomId={teamRoomId}
         mute={
@@ -814,6 +821,8 @@ function KinChatPage(props: {
   readonly canInterrupt?: boolean;
   /** The viewer's chats with an agent at work, from the inbox: a hand-off may have moved. */
   readonly workingChats?: ReadonlyArray<string>;
+  /** A task chat's task, from the inbox until the chat's own stream says more. */
+  readonly task?: KinChatTaskRef | null;
 }) {
   const navigation = useNavigation();
   const lead = props.lead ?? null;
@@ -912,6 +921,7 @@ function KinChatPage(props: {
             mentionable={props.mentionable}
             canInterrupt={props.canInterrupt ?? false}
             workingChats={props.workingChats ?? NO_CHATS}
+            task={props.task ?? null}
           />
         ) : (
           <KinChatStateView
@@ -945,6 +955,14 @@ function KinChatStateView(props: {
   const { state } = props;
   // A teammate doesn't run the host, so a lost session is access that ended, not a pairing to redo.
   const teammate = useKinAppShell() === "chatOnly";
+  const lost = state._tag === "gone" && state.reason === "not_found";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host says this chat is gone for the reader (a task they no longer see): leave for the chat list, as a push into it must land there
+  useEffect(() => {
+    if (lost)
+      resetRootStack(navigation, (stack) =>
+        kinStackWithoutChat(stack, props.chatId, kinListRoute()),
+      );
+  }, [lost, navigation, props.chatId]);
   const body = (() => {
     switch (state._tag) {
       case "loading":
@@ -1090,7 +1108,14 @@ function KinChatFeed(props: {
   readonly mentionable?: ReadonlyArray<KinMentionCandidate>;
   readonly canInterrupt: boolean;
   readonly workingChats: ReadonlyArray<string>;
+  readonly task: KinChatTaskRef | null;
 }) {
+  const gt = useGT();
+  // The chat's own stream carries the task's changes; the inbox's copy stands in until it does.
+  const task = props.chat.value.task ?? props.task;
+  // A dropped task's chat stays to read; the host refuses a new message in it.
+  const readOnly =
+    props.readOnly ?? (task?.state === "dropped" ? kinTaskDiscussWords(gt).dropped : null);
   const listRef = useRef<LegendListRef>(null);
   const editorRef = useRef<ComposerEditorHandle>(null);
   const composerRef = useRef<KinComposerHandle>(null);
@@ -1116,8 +1141,13 @@ function KinChatFeed(props: {
     personId: props.viewer.personId,
     members: props.members,
   });
+  const taskZones = useKinPinZones(
+    { environmentId: props.environmentId, orgId: KinOrgId.make(props.orgId) },
+    props.viewer.personId,
+    task !== null,
+  );
   const barSpace = useContentTopInset();
-  const hasTopSlot = standIn !== null || pins.visible;
+  const hasTopSlot = standIn !== null || pins.visible || task !== null;
   const barOverlap = hasTopSlot ? 0 : barSpace;
   const markdownStyle = useMarkdownPreviewStyles().nativeTextStyle;
   const ownMarkdownStyle = useMarkdownStyleIn(markdownStyle, "text-user-bubble-foreground");
@@ -1239,7 +1269,7 @@ function KinChatFeed(props: {
     ownsLead: props.ownsLead,
     agentName: props.agentName,
     retired: props.retired !== null,
-    readOnly: props.readOnly !== null,
+    readOnly: readOnly !== null,
     newLine,
     buttonsInMenu: true,
     waiting: props.waiting,
@@ -1704,7 +1734,7 @@ function KinChatFeed(props: {
         viewerPersonId={props.viewer.personId}
         firstName={props.viewer.firstName ?? null}
         heldFor={kinHeldCardAgent(message.author, props.viewer, props.retired?.name ?? null)}
-        readOnly={props.readOnly !== null}
+        readOnly={readOnly !== null}
         agentNames={props.viewer.agentNames}
         reactions={chips}
         onReact={
@@ -1762,10 +1792,7 @@ function KinChatFeed(props: {
             }
             retryDisabled={!props.connected || replyRetry.busy}
             onRetry={
-              retry === null ||
-              !replyRetry.allowed ||
-              props.readOnly !== null ||
-              props.retired !== null
+              retry === null || !replyRetry.allowed || readOnly !== null || props.retired !== null
                 ? null
                 : () => {
                     void replyRetry.run(retry).then((failure) => {
@@ -1878,7 +1905,7 @@ function KinChatFeed(props: {
     ) : feed.composer === "read-only" ? (
       <View className="bg-screen px-6 pt-3" style={{ paddingBottom: composerInset + 12 }}>
         <AppText textRole="footnote" className="text-center text-foreground-muted">
-          {props.readOnly}
+          {readOnly}
         </AppText>
       </View>
     ) : (
@@ -2027,6 +2054,21 @@ function KinChatFeed(props: {
             <View className="px-4 pb-1">
               <KinStandInLine line={standIn} />
             </View>
+          )}
+          {task === null ? null : (
+            <KinChatTaskPin
+              task={task}
+              zones={taskZones}
+              onOpen={() =>
+                navigation.dispatch(
+                  StackActions.push("KinWorkItem", {
+                    environmentId: String(props.environmentId),
+                    orgId: props.orgId,
+                    task: task.key,
+                  }),
+                )
+              }
+            />
           )}
           <KinChatPinsStrip pins={pins} />
         </View>

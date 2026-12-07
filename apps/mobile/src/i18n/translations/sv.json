@@ -7200,6 +7200,43 @@
     }
   },
   "d3525873a1d4f72a": "Ny flik",
+  "84e42e176a756607": "Diskutera",
+  "283df0a47fa13e2b": "Inga meddelanden än.",
+  "3072a03c925c9612": "Du är inte med i den här chatten än. Öppnar du den läggs du till.",
+  "66572d546ffcd6f8": "Uppgiften har strukits, så dess chatt går bara att läsa.",
+  "d77dc946d3b31b93": "Bara du är med på den här uppgiften. Välj vem du vill diskutera den med.",
+  "fce238faa7bef902": "Diskutera med",
+  "ed43484613789db4": "Din agent",
+  "5f65c009cc4d3b7b": "Kollegor",
+  "48ec7d9a746fbf63": "Ingen annan är med i teamet än.",
+  "b0ca566b1855e33b": "Chatten öppnades inte.",
+  "b127ec892326e487": "Uppgiftschattar",
+  "a665dea0f757d0db": "Uppgiftschatt",
+  "3e11a40337072e0c": "Öppnar uppgiften",
+  "d60d765c10a63646": "Öppnar chatten",
+  "c25b4efee973f968": "Starta en chatt",
+  "5af7ede0e9fe1e05": ["Starta en chatt med ", ["first"]],
+  "b5bb7c0d95b093b4": ["Starta en chatt med ", ["first"], " och ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Starta en chatt med ", ["first"], " och ", ["count"], " till"],
+        "other": ["Starta en chatt med ", ["first"], " och ", ["count"], " till"]
+      }
+    ]
+  ],
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " oläst meddelande"],
+        "other": [["count"], " olästa meddelanden"]
+      }
+    ]
+  ],
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",

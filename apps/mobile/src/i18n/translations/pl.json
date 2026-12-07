@@ -8101,6 +8101,47 @@
     }
   },
   "d3525873a1d4f72a": "Nowa karta",
+  "84e42e176a756607": "Omów",
+  "283df0a47fa13e2b": "Nie ma jeszcze wiadomości.",
+  "3072a03c925c9612": "Nie jesteś jeszcze w tym czacie. Otwarcie go doda cię.",
+  "66572d546ffcd6f8": "To zadanie zostało porzucone, więc jego czat jest tylko do odczytu.",
+  "d77dc946d3b31b93": "Tylko ty jesteś przy tym zadaniu. Wybierz, z kim je omówić.",
+  "fce238faa7bef902": "Omów z",
+  "ed43484613789db4": "Twój agent",
+  "5f65c009cc4d3b7b": "Członkowie zespołu",
+  "48ec7d9a746fbf63": "W zespole nie ma jeszcze nikogo innego.",
+  "b0ca566b1855e33b": "Nie udało się otworzyć czatu.",
+  "b127ec892326e487": "Czaty zadań",
+  "a665dea0f757d0db": "Czat zadania",
+  "3e11a40337072e0c": "Otwiera zadanie",
+  "d60d765c10a63646": "Otwiera czat",
+  "c25b4efee973f968": "Rozpocznij czat",
+  "5af7ede0e9fe1e05": ["Rozpocznij czat z: ", ["first"]],
+  "b5bb7c0d95b093b4": ["Rozpocznij czat z: ", ["first"], " i ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Rozpocznij czat z: ", ["first"], " i ", ["count"], " inną osobą"],
+        "few": ["Rozpocznij czat z: ", ["first"], " i ", ["count"], " innymi osobami"],
+        "many": ["Rozpocznij czat z: ", ["first"], " i ", ["count"], " innymi osobami"],
+        "other": ["Rozpocznij czat z: ", ["first"], " i ", ["count"], " innymi osobami"]
+      }
+    ]
+  ],
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nieprzeczytana wiadomość"],
+        "few": [["count"], " nieprzeczytane wiadomości"],
+        "many": [["count"], " nieprzeczytanych wiadomości"],
+        "other": [["count"], " nieprzeczytanej wiadomości"]
+      }
+    ]
+  ],
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",

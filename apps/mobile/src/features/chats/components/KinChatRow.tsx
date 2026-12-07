@@ -9,7 +9,9 @@ import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
 import { KIN_RETIRED_LABEL } from "@t3tools/client-runtime/kin/kinAgentRetire";
 import { KIN_CHATS_PIN, type KinChatListRow } from "@t3tools/client-runtime/kin/kinChatListRows";
+import { useGT } from "gt-react-native";
 import { KinAvatar } from "./KinAvatar";
+import { kinTaskDiscussWords } from "./kinTaskDiscussWords";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
 
 // The thread list row's insets (`THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME`).
@@ -37,6 +39,12 @@ export function KinChatRow(props: {
   const { view } = row;
   const unread = view.unread > 0;
   const grows = useKinTextGrows();
+  const gt = useGT();
+  const task = row.chat.task ?? null;
+  const accessibilityLabel =
+    task === null
+      ? props.accessibilityLabel
+      : `${kinTaskDiscussWords(gt).taskChat}, ${props.accessibilityLabel}`;
   const content = (
     <>
       <KinAvatar avatar={view.avatar} />
@@ -75,6 +83,14 @@ export function KinChatRow(props: {
           )}
         </View>
         <View className="flex-row items-center gap-2">
+          {task === null ? null : (
+            <SymbolView
+              name={task.state === "done" ? "checkmark.circle.fill" : "checkmark.circle"}
+              size={13}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+          )}
           {row.retired ? (
             // A retired agent's chat is kept to read; its last line would look like a live one.
             <Text
@@ -148,7 +164,7 @@ export function KinChatRow(props: {
   );
   if (props.onPress === undefined) {
     return (
-      <View accessible accessibilityLabel={props.accessibilityLabel} className={ROW_CLASS_NAME}>
+      <View accessible accessibilityLabel={accessibilityLabel} className={ROW_CLASS_NAME}>
         {content}
       </View>
     );
@@ -156,7 +172,7 @@ export function KinChatRow(props: {
   const { pin } = props;
   const pressable = (
     <KinPressableRow
-      accessibilityLabel={props.accessibilityLabel}
+      accessibilityLabel={accessibilityLabel}
       accessibilityHint="Opens the chat"
       onPress={props.onPress}
       {...(pin === undefined ? {} : { pin })}
