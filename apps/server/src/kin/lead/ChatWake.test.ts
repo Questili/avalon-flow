@@ -1145,6 +1145,80 @@ describe("ChatWake", () => {
       }).pipe(Effect.provide(services)),
   );
 
+  it.effect.each([
+    ["retired agent", "Your message wasn't answered because this chat's agents have been retired."],
+    [
+      "daily limit",
+      "Your message wasn't answered because you've reached your daily limit for agent turns.",
+    ],
+  ] as const)("tells only the author when a group message was skipped (%s)", ([reason, body]) =>
+    Effect.gen(function* () {
+      yield* seed("a", "team_group");
+      yield* lastAliveAt(0);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('mate', 'a', 'mate', 'Teammate', ${createdAt})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('mate-in-group', 'a', 'chat-a', 'person', 'mate', 'member', ${createdAt})`;
+      if (reason === "retired agent") {
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('chat-mate', 'a', 'direct', 'mate:lead-a', 0, ${createdAt})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+          VALUES ('mate-in-direct', 'a', 'chat-mate', 'person', 'mate', NULL, 'member', ${createdAt}),
+            ('lead-in-direct', 'a', 'chat-mate', 'agent', NULL, 'lead-a', 'member', ${createdAt})`;
+        yield* sql`UPDATE kin_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-a'`;
+      } else {
+        yield* sql`INSERT INTO kin_team_agents (org_id, agent_id, set_by, set_at)
+          VALUES ('a', 'lead-a', 'owner-a', 0)`;
+        yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+      }
+      const question = {
+        ...message("a", "group-ask"),
+        author: {
+          _tag: "human" as const,
+          personId: KinPersonId.make("mate"),
+          memberId: KinMemberId.make("mate-in-group"),
+        },
+        authorRole: "member" as const,
+      };
+      yield* storeMessage(question);
+      yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE chat_id = 'chat-a'`;
+      yield* TestClock.setTime(HOUR_MS);
+      for (const _ of [1, 2])
+        yield* Effect.scoped(Effect.flatMap(start(), ({ settle }) => settle)).pipe(
+          Effect.provide(
+            ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 })),
+          ),
+        );
+
+      const orgId = KinOrgId.make("a");
+      const chat = yield* ChatService.KinChatService;
+      const history = (personId: string, chatId: string) =>
+        chat.history(
+          { _tag: "person", orgId, personId: KinPersonId.make(personId) },
+          { chatId: KinChatId.make(chatId), beforeSeq: 10, limit: 10 },
+        );
+      const ownerHistory = yield* history("owner-a", "chat-a");
+      const [privateChat] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+        FROM kin_chats WHERE org_id = ${orgId} AND direct_key = 'mate:lead-a'`;
+      assert.isDefined(privateChat);
+      const mateHistory = yield* history("mate", privateChat!.chatId);
+      const ownerPrivate = yield* Effect.result(history("owner-a", privateChat!.chatId));
+      assert.deepStrictEqual(
+        {
+          group: ownerHistory.messages.map(({ messageId }) => messageId),
+          private: mateHistory.messages.map(({ body }) => body),
+          ownerCanReadPrivate: ownerPrivate._tag === "Success",
+        },
+        {
+          group: ["group-ask"],
+          private: [body],
+          ownerCanReadPrivate: false,
+        },
+      );
+    }).pipe(Effect.provide(ChatService.layer.pipe(Layer.provideMerge(services)))),
+  );
+
   it.effect("tells a teammate once for each message beyond their budget after restart", () =>
     Effect.gen(function* () {
       yield* seed("a");
