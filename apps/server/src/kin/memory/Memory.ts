@@ -179,8 +179,12 @@ export class MemoryRecoveryHooks extends Context.Service<
       branch: string;
       reason: string;
       conflictBranch?: string;
-      /** What the owner reads, in plain words, when they must act or lost something; else only logged. */
+      /** What the owner reads in Host status, in plain words; otherwise only logged. */
       owner?: string;
+      /** Only instructions requiring the owner's action also go to chat. */
+      needsAction?: true;
+      /** Rule review changes can replace or clear a previously pending review. */
+      rules?: true;
       /** The agent whose turn a restart cut, so the owner's line names it. */
       restartOf?: KinAgentId;
     }) => Effect.Effect<void>;

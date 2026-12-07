@@ -1,3 +1,4 @@
+import { TestClock } from "effect/testing";
 import { assert, it } from "@effect/vitest";
 import { KinChatId, KinMemberId, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -15,7 +16,7 @@ const at = "2026-11-11T03:00:00.000Z";
 const database = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
 
 it.effect(
-  "a notice goes to the Chief of staff chat alone, in its plain words, only if it has some",
+  "only the first actionable memory notice reaches chat; the host row reflects the later closure",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -56,13 +57,33 @@ it.effect(
       yield* hooks.notify({ orgId, branch: "main", reason: "Recovered from remote head" });
       assert.deepStrictEqual(yield* rows("chief"), []);
 
+      const action = {
+        orgId,
+        branch: "fixture-rules",
+        reason: "Invented operator reason",
+        owner: "Review the memory repository rules.",
+        needsAction: true as const,
+        rules: true as const,
+      };
+      for (let n = 0; n < 3; n++) yield* hooks.notify(action);
+      assert.lengthOf(yield* rows("chief"), 1);
+
+      yield* TestClock.adjust("31 seconds");
       yield* hooks.notify({
         orgId,
-        branch: "main",
-        reason: "Invented operator reason",
-        owner: "Invented plain words",
+        branch: action.branch,
+        reason: "Review closed",
+        owner: "The memory review was closed.",
+        rules: true,
       });
-      assert.deepStrictEqual(yield* rows("chief"), [{ body: "Invented plain words" }]);
+      assert.deepStrictEqual(yield* rows("chief"), [
+        { body: "Review the memory repository rules." },
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT sentence, action FROM kin_host_status WHERE org_id = ${orgId}
+          AND area = 'memory_online' AND source = 'rules'`,
+        [{ sentence: "The memory review was closed.", action: null }],
+      );
       assert.strictEqual(yield* unread("chief"), 1);
       assert.deepStrictEqual(yield* rows("tech"), []);
       assert.strictEqual(yield* unread("tech"), 0);
