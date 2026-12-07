@@ -575,16 +575,29 @@ it.effect("the owner lists and removes their own paired devices", () =>
       "reason",
       "not_allowed",
     );
+    const codingKey = yield* TasksKeys.issue(yield* sessions.verify(device.token), { orgId });
+    assert.isTrue(Option.isSome(yield* TasksKeys.admit(codingKey.secret)));
+    const pairing = sql`SELECT session_id FROM kin_auth_paired_sessions
+      WHERE session_id = ${device.sessionId}`;
+    assert.lengthOf(yield* pairing, 1);
     const remove = (sessionId: AuthSessionId) =>
       service.revokeDevice(asking, { orgId, personId, sessionId });
     assert.propertyVal(yield* remove(unpaired.sessionId).pipe(Effect.flip), "reason", "not_found");
     assert.propertyVal(yield* remove(browser.sessionId).pipe(Effect.flip), "reason", "not_found");
+    yield* sql`CREATE TEMP TRIGGER fail_pairing_cleanup BEFORE DELETE ON kin_auth_paired_sessions
+      BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`;
+    assert.isTrue((yield* remove(device.sessionId).pipe(Effect.result))._tag === "Failure");
+    assert.strictEqual((yield* sessions.verify(device.token)).sessionId, device.sessionId);
+    assert.isTrue(Option.isSome(yield* TasksKeys.admit(codingKey.secret)));
+    yield* sql`DROP TRIGGER fail_pairing_cleanup`;
     assert.deepStrictEqual(yield* remove(device.sessionId), { revoked: true });
     assert.deepStrictEqual(
       (yield* list).devices.map((row) => row.sessionId),
       [browser.sessionId],
     );
     assert.isTrue((yield* sessions.verify(device.token).pipe(Effect.result))._tag === "Failure");
+    assert.isTrue(Option.isNone(yield* TasksKeys.admit(codingKey.secret)));
+    assert.deepStrictEqual(yield* pairing, []);
     assert.strictEqual((yield* sessions.verify(unpaired.token)).sessionId, unpaired.sessionId);
   }).pipe(Effect.provide(layer)),
 );
