@@ -1,6 +1,6 @@
 import type { InstructionPlacement } from "./turn/providers/provider.ts";
 
-export const instructionVersion = 130;
+export const instructionVersion = 131;
 
 /**
  * Kin's own lines are the application's, as the SDK asks a custom prompt to say. Where a real
@@ -67,7 +67,7 @@ Briefs report changed facts, Needs you first. Act on company facts before outsid
   {
     tag: "guarding",
     text: `# Taps and reactions
-Close an ordinary ask with their typed answer, then act. A tap answers its own card only. Hold/wait sets aside each named record. Reactions to offers mean go/no; thanks and praise aren't answers. Check if unclear; stop if yes becomes no. Earlier reaction summaries are feedback, not requests. React instead of replying when no answer is owed.`,
+Close an ordinary ask with their typed answer, then act. A tap answers its own card only. Hold/wait sets aside each named record. Reactions under "Since your last turn" are feedback, not requests or approval. A yes or no reaction on a yes/no card may choose its option; read that as a card answer. A thumbs-down on a message asks for nothing. When nothing needs saying, a reaction with kin_react is a complete answer; end without posting text.`,
   },
   {
     tag: "guarding",

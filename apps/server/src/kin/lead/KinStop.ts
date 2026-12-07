@@ -3,7 +3,6 @@ import {
   KinAgentId,
   KinChatError,
   KinChatId,
-  KinEvent,
   KinMessageId,
   type KinPersonId,
   KinOrgState,
@@ -48,20 +47,18 @@ import { KinHostCare } from "../host/KinHostCare.ts";
 import { checkLeadNoticeNow } from "../hostBackup.ts";
 import { laneFor, stopStarter } from "../reply/replyLane.ts";
 import * as Queue from "./KinEventQueue.ts";
-import { hashedEventId } from "./eventIds.ts";
 import { isOrgOwner, isOrgPaused, STOP_REASON } from "./orgState.ts";
 import { iso } from "../dayText.ts";
 
 /** A claim that races a pause returns its events for this long, so a paused org does not spin. */
 export const PAUSE_POLL_INTERVAL_MS = 5_000;
-/** Resume expires events queued longer ago than this instead of replaying them. */
+/** Resume expires old automation, not work a person started. */
 const PAUSE_EXPIRY_MS = 24 * 60 * 60 * 1_000;
 export const PAUSED_NOTICE = "Avalon Flow is paused. Nothing runs until you resume.";
 const resumedNotice = (expired: number) =>
   expired === 0
     ? "Avalon Flow resumed."
     : `Avalon Flow resumed. ${expired} queued ${expired === 1 ? "event" : "events"} expired.`;
-const EXPIRED_LISTED = 50;
 const EXPIRED_IN_NOTICE = 10;
 const noticeName = (value: string) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
 
@@ -113,7 +110,6 @@ const mapError = (cause: unknown): StopError =>
       ? cause
       : invalid;
 const decodeState = Schema.decodeUnknownEffect(KinOrgState);
-const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
 
 export class KinStop extends Context.Service<
   KinStop,
@@ -459,64 +455,28 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${input.orgId} AND paused = 1`;
         yield* (yield* KinRefreshObserver).touch(input.orgId, "stop");
         const now = yield* Clock.currentTimeMillis;
-        const expiredRows = yield* sql<{
-          eventId: string;
-          agentId: string;
-          tag: string;
-          receivedAt: number;
-        }>`UPDATE kin_events AS e SET state = 'expired'
-          WHERE org_id = ${input.orgId} AND state = 'queued' AND queued_at <= ${now - PAUSE_EXPIRY_MS}
-            AND NOT (e.tag = 'chat.message' AND EXISTS (
-              SELECT 1 FROM kin_messages m
-              JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
-                AND c.kind = 'direct' AND c.archived_at IS NULL
-              JOIN kin_chat_members cm ON cm.org_id = c.org_id AND cm.chat_id = c.chat_id
-                AND cm.principal_kind = 'agent' AND cm.agent_id = e.agent_id AND cm.left_at IS NULL
-              WHERE m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
-                AND m.chat_id = json_extract(e.json, '$.chatId')
-                AND m.author_kind = 'human' AND m.kind = 'text' AND m.status = 'posted'
-                AND m.origin_json IS NULL
-                AND NOT EXISTS (SELECT 1 FROM kin_messages r
-                  WHERE r.org_id = m.org_id AND r.chat_id = m.chat_id AND r.seq > m.seq
-                    AND r.author_kind = 'agent' AND r.author_agent_id = e.agent_id
-                    AND r.status = 'posted' AND r.relay_json IS NULL
-                    AND (r.reply_to IS NULL OR r.reply_to = m.message_id))))
-          RETURNING event_id AS "eventId", agent_id AS "agentId", tag, received_at AS "receivedAt"`;
-        const expired = expiredRows.toSorted(
+        const expired = (yield* sql<{ eventId: string; receivedAt: number }>`UPDATE kin_events
+          SET state = 'expired'
+          WHERE org_id = ${input.orgId} AND state = 'queued' AND queued_at < ${now - PAUSE_EXPIRY_MS}
+            AND COALESCE(json_extract(json, '$.provenance._tag'), 'system') = 'system'
+            AND tag NOT IN ('chat.message', 'widget.action', 'action.resolved', 'bills.read', 'task.finished')
+            AND NOT COALESCE(tag = 'github' AND json_extract(json, '$.askedBy') IS NOT NULL, 0)
+            AND NOT COALESCE(tag = 'deferral.due' AND (
+              (json_extract(json, '$.subject.type') = 'ask' AND json_extract(json, '$.subject.ending') <> 'due')
+              OR (json_extract(json, '$.subject.type') = 'question' AND (
+                json_extract(json, '$.subject.answered') = 1 OR json_extract(json, '$.subject.undone') = 1
+              ))
+              OR json_extract(json, '$.subject.type') IN ('country', 'reminder', 'followup')
+              OR json_extract(json, '$.subject.runId') LIKE '%:manual'
+            ), 0)
+            AND NOT COALESCE(tag = 'pulse' AND (
+              json_extract(json, '$.rule.manual') = 1 OR json_extract(json, '$.checkIn.slot') LIKE '%:manual'
+            ), 0)
+          RETURNING event_id AS "eventId", received_at AS "receivedAt"`).toSorted(
           (a, b) =>
             a.receivedAt - b.receivedAt ||
             (a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0),
         );
-        const leads = yield* sql<{
-          agentId: string;
-        }>`SELECT l.agent_id AS "agentId" FROM kin_leads l
-          JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-          WHERE l.org_id = ${input.orgId} AND a.retired_at IS NULL ORDER BY l.agent_id`;
-        for (const lead of leads) {
-          const mine = expired.filter((row) => row.agentId === lead.agentId);
-          const dedupeKey = `resume:${cleared.pausedAt}:${lead.agentId}`;
-          const eventId = hashedEventId("resume", dedupeKey);
-          yield* queue.enqueue(
-            yield* decodeEvent({
-              _tag: "resume",
-              orgId: input.orgId,
-              agentId: lead.agentId,
-              eventId,
-              receivedAt: iso(now),
-              dedupeKey,
-              provenance: { _tag: "system" },
-              pausedAt: iso(cleared.pausedAt),
-              expired: {
-                count: mine.length,
-                events: mine.slice(0, EXPIRED_LISTED).map((row) => ({
-                  eventId: row.eventId,
-                  tag: row.tag,
-                  receivedAt: iso(row.receivedAt),
-                })),
-              },
-            }),
-          );
-        }
         const body = resumedNotice(expired.length);
         const names = yield* expiredNames(
           input.orgId,
@@ -556,7 +516,8 @@ const make = Effect.gen(function* () {
       }),
     );
     if (resumed === true) {
-      // Messages the pause expired no longer wait, so their working line goes too.
+      yield* queue.nudge(input.orgId);
+      // Expired work no longer waits, so its working line goes too.
       if (Option.isSome(presence))
         for (const lead of yield* sql<{ agentId: string }>`SELECT agent_id AS "agentId"
           FROM kin_leads WHERE org_id = ${input.orgId} ORDER BY agent_id`)
