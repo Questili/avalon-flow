@@ -29,6 +29,8 @@ export class KinAgentSessionPolicy extends Context.Service<
     readonly fileRead?: (threadId: ThreadId) => Effect.Effect<string | undefined>;
     /** Whether the thread is a task delegated, at any depth, from a lead's thread. */
     readonly delegated: (threadId: ThreadId) => Effect.Effect<boolean>;
+    /** Whether the thread is an agent thread Kin ended, or a task under one: Kin's, wherever it runs. */
+    readonly former?: (threadId: ThreadId) => Effect.Effect<boolean>;
     /** First on the session's PATH: the pinned `gh` and Typst. */
     readonly toolDirectories: ReadonlyArray<string>;
     /**

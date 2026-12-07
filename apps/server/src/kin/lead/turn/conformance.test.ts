@@ -28,7 +28,12 @@ import { kinSecretVariables } from "../../claudeConfinement.testkit.ts";
 import { KinServer, type Services as KinServices } from "../../KinServer.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
-import { delegatedFromLead, fullSessionRefusal, recordRefusal } from "../AgentSession.ts";
+import {
+  delegatedFromLead,
+  formerAgentThread,
+  fullSessionRefusal,
+  recordRefusal,
+} from "../AgentSession.ts";
 import { SESSION_REFUSAL } from "../Audience.ts";
 import { approvedWakeup, ownerOnlyWakeup } from "../Audience.testkit.ts";
 import { APPLICATION_NOTES, instructionVersion, renderInstructions } from "../instructions.ts";
@@ -67,6 +72,7 @@ const kin = (
   record?: KinAgentSessionPolicy["Service"]["recordRefusal"],
   catalog?: string,
   delegated?: KinAgentSessionPolicy["Service"]["delegated"],
+  former?: KinAgentSessionPolicy["Service"]["former"],
 ) =>
   Layer.succeed(KinServer, {
     taskCardUpdater: Layer.empty,
@@ -83,6 +89,7 @@ const kin = (
               onPlan?.();
               return delegated?.(thread) ?? Effect.succeed(thread === "task-from-lead");
             }),
+          ...(former === undefined ? {} : { former }),
           toolDirectories: [PINNED],
           agentName: () => Effect.succeed(AGENT),
         }),
@@ -106,6 +113,7 @@ const open = <Session extends Observed>(
     readonly record?: Parameters<typeof kin>[4];
     readonly catalog?: string;
     readonly delegated?: Parameters<typeof kin>[6];
+    readonly former?: Parameters<typeof kin>[7];
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -128,6 +136,7 @@ const open = <Session extends Observed>(
           options.record,
           options.catalog,
           options.delegated,
+          options.former,
         ),
         ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: options.enabled ?? true })),
       ),
@@ -685,34 +694,44 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
   );
 
   it.effect(
-    "an agent thread Kin ended, opened again anywhere: Kin's own checks keep it company work, a shell step and a read refused",
+    "an agent thread Kin ended, opened again anywhere: Kin's seat for its kind, none of the user's own config, a shell step and a read refused with no turn",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const orgId = KinOrgId.make("org-rotated");
         const agentId = KinAgentId.make("tech");
         yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "wake-rotated" });
-        yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, ended_at)
-          VALUES (${orgId}, 'kin:tech:rotated', ${agentId}, '', '2026-12-08T09:00:00.000Z')`;
+        for (const thread of ["kin:tech:rotated", "kin-shared:tech:rotated"])
+          yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, ended_at)
+            VALUES (${orgId}, ${thread}, ${agentId}, '', '2026-12-08T09:00:00.000Z')`;
         const checked =
           <A>(check: (thread: ThreadId) => Effect.Effect<A, never, SqlClient.SqlClient>) =>
           (thread: ThreadId) =>
             check(thread).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-        for (const cwd of [() => "/work/project", undefined]) {
-          const old = yield* open(fake, "kin:tech:rotated", {
-            ...(cwd === undefined ? {} : { cwd }),
-            policy: checked(fullSessionRefusal),
-            delegated: checked(delegatedFromLead),
-          });
-          assert.isTrue(old.changed);
-          assert.deepStrictEqual(yield* asked(old.askShell), { refused: SESSION_REFUSAL.none });
-          assert.deepStrictEqual(yield* asked(old.askRead), { refused: SESSION_REFUSAL.none });
-        }
+        const kinChecks = {
+          policy: checked(fullSessionRefusal),
+          delegated: checked(delegatedFromLead),
+          former: checked(formerAgentThread),
+        };
+        for (const [thread, seat] of [
+          ["kin:tech:rotated", "owner"],
+          ["kin-shared:tech:rotated", "confined"],
+        ] as const)
+          for (const cwd of [() => "/work/project", undefined]) {
+            const old = yield* open(fake, thread, {
+              ...(cwd === undefined ? {} : { cwd }),
+              ...kinChecks,
+            });
+            assert.isTrue(old.changed, thread);
+            assert.strictEqual(old.instructions, kinInstructions(seat, driver).text, thread);
+            assert.strictEqual(old.personalConfig, limited(driver, "ownConfigLoads"), thread);
+            assert.notStrictEqual(yield* asked(old.askShell), "allowed", thread);
+            assert.notStrictEqual(yield* asked(old.askRead), "allowed", thread);
+          }
         // A person's own thread in the same folder stays as T3 made it.
         const own = yield* open(fake, "rhea-coding-thread", {
           cwd: () => "/work/project",
-          policy: checked(fullSessionRefusal),
-          delegated: checked(delegatedFromLead),
+          ...kinChecks,
         });
         assert.isFalse(own.changed);
       }).pipe(

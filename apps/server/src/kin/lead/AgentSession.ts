@@ -230,11 +230,19 @@ export const delegatedTurn = Effect.fn("KinAgentSession.delegatedTurn")(
   ),
 );
 
-/** Whether a thread is a task delegated, at any depth, from a Kin lead's thread, or an agent thread Kin ended. */
+/** Whether a thread is a task delegated, at any depth, from a Kin lead's thread. */
 export const delegatedFromLead = Effect.fn("KinAgentSession.delegatedFromLead")(function* (
   threadId: ThreadId,
 ) {
-  return (yield* delegatedTurn(threadId)).delegated;
+  const { lineage, delegated } = yield* delegatedTurn(threadId);
+  return delegated && lineage !== "former";
+});
+
+/** Whether a thread is, or descends from, an agent thread Kin ended. */
+export const formerAgentThread = Effect.fn("KinAgentSession.formerAgentThread")(function* (
+  threadId: ThreadId,
+) {
+  return (yield* delegatedTurn(threadId)).lineage === "former";
 });
 
 export const workerToolScope = (name: string) => {
@@ -525,6 +533,9 @@ export const sessionPolicyLayer = Layer.effect(
       ),
       delegated: Effect.fn("KinAgentSessionPolicy.delegated")((threadId: ThreadId) =>
         delegatedFromLead(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      ),
+      former: Effect.fn("KinAgentSessionPolicy.former")((threadId: ThreadId) =>
+        formerAgentThread(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       ),
       toolDirectories: [login.ghDirectory, ...toolDirectories(config.baseDir)],
       agentName: Effect.fn("KinAgentSessionPolicy.agentName")((threadId: ThreadId) =>

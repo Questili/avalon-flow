@@ -289,7 +289,13 @@ export class KinSessions extends Context.Service<
         // A lead's delegated task runs wherever T3 put it, usually a Scratch folder.
         const delegated =
           !isDream && Option.isSome(policy) && (yield* policy.value.delegated(thread));
-        if (!isKin && !delegated) return undefined;
+        // An agent thread Kin ended keeps the seat its prefix gives, with no turn to admit tools.
+        const former =
+          !isKin &&
+          !delegated &&
+          Option.isSome(policy) &&
+          (yield* policy.value.former?.(thread) ?? Effect.succeed(false));
+        if (!isKin && !delegated && !former) return undefined;
         const recorder = Option.getOrUndefined(policy)?.recordRefusal;
         const base = {
           thread,
