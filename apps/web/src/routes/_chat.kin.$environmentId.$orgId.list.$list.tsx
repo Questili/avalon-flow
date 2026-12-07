@@ -2,6 +2,7 @@ import { KinListId, KinOrgId, KinRecordKey, type EnvironmentId } from "@t3tools/
 import { createFileRoute, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 
+import { openKinDoc } from "../kin/KinFilePreview";
 import { KinListSectionPage } from "../kin/KinListSection";
 import { KIN_PLACE_PATH, validatedSearch } from "../kin/kinPlaces";
 import { KinWorkNotice } from "../kin/KinWorkParts";
@@ -50,7 +51,11 @@ function KinListSectionRoute() {
       }}
       onOpenClient={(key) => place("clients", { client: key })}
       onOpenProject={(key) => place("clients", { project: key })}
-      onOpenDoc={(key) => place("docs", { doc: key })}
+      onOpenDoc={(key) =>
+        void openKinDoc({ environmentId: environmentId as EnvironmentId, orgId }, key, () =>
+          place("docs", { doc: key }),
+        )
+      }
       onGone={() => place("docs", {})}
     />
   );

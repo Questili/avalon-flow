@@ -5,6 +5,7 @@ import kinMessagesToPeople from "./rules/kin-messages-to-people.ts";
 import kinOneFormat from "./rules/kin-one-format.ts";
 import kinOwnerLevel from "./rules/kin-owner-level.ts";
 import kinViewerScopedReads from "./rules/kin-viewer-scoped-reads.ts";
+import kinUntranslatedCopy from "./rules/kin-untranslated-copy.ts";
 import kinZonedTime from "./rules/kin-zoned-time.ts";
 import maxSettingsDescriptionLength from "./rules/max-settings-description-length.ts";
 import namespaceNodeImports from "./rules/namespace-node-imports.ts";
@@ -52,6 +53,7 @@ export default definePlugin({
     "kin-failure-words": kinFailureWords,
     "kin-owner-level": kinOwnerLevel,
     "kin-viewer-scoped-reads": kinViewerScopedReads,
+    "kin-untranslated-copy": kinUntranslatedCopy,
     "kin-zoned-time": kinZonedTime,
     "kin-one-format": kinOneFormat,
     "max-settings-description-length": maxSettingsDescriptionLength,

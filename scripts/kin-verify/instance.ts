@@ -61,6 +61,7 @@ const LIVE_USERDATA = NodePath.join(LIVE_T3, "userdata");
 export function instanceOf(name: string): Instance {
   if (!/^[a-z0-9-]{1,32}$/.test(name))
     throw new VerifyError(`instance name "${name}": use lowercase letters, digits and dashes`);
+  if (name === "evidence") throw new VerifyError(`"evidence" holds verify runs; pick another name`);
   const home = NodePath.join(ROOT, ".t3", "kin-verify", name);
   const userdata = NodePath.join(home, "userdata");
   if (isInside(userdata, LIVE_USERDATA) || realOrSelf(home) === realOrSelf(LIVE_T3))
@@ -367,6 +368,7 @@ export function mintPairing(
   instance: Instance,
   label: string,
   replay?: ReplayProcess,
+  scopes: ReadonlyArray<string> = [],
 ): { token: string; url: string } {
   const args = [
     "src/bin.ts",
@@ -377,6 +379,7 @@ export function mintPairing(
     label,
     "--ttl",
     "10m",
+    ...scopes.flatMap((scope) => ["--scope", scope]),
   ];
   const out = NodeChildProcess.spawnSync(
     replay === undefined ? process.execPath : "/usr/bin/sandbox-exec",

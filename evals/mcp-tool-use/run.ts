@@ -867,8 +867,6 @@ export const buildBase = (
         .filter((tool) => !isT3Name(tool.name))
         .map((tool) => ({ ...tool, name: normalizeToolName(tool.name) })),
       t3,
-      deferredHeader: DEFERRED_LIST.exec(joined)?.[1],
-      nativeDeferred,
       nativeSchema,
     });
   return {
@@ -893,6 +891,7 @@ type Base = ReturnType<typeof buildBase> & {
   /** What T3's SubagentStart hooks give a native subagent. */
   readonly subagentContext?: string;
   readonly kinClaude?: true;
+  readonly kinProxy?: true;
   readonly kinPlacement?: SessionWire.KinPlacement | undefined;
   readonly leadingInstructions?: string | undefined;
   readonly deferredAnnouncement?: string;
@@ -1154,7 +1153,7 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   return {
     testCase,
     base,
-    tools: [...base.nativeTools, ...Kin.kinLoadedBefore(base.deferred, priorCalls)],
+    tools: [...base.nativeTools, ...Kin.kinLoadedBefore(base.deferred, priorCalls, base.kinProxy)],
     repo: testCase.setup.world?.repo ?? "acme/app",
     shell,
     shellUsage: emptyUsage(),
@@ -1364,7 +1363,7 @@ export const buildMessages = (sample: Sample, layout: KinLayout = "legacy", appS
     const unloaded = [...new Set(calls.map((call) => call.tool))].filter(
       (tool) => !hasTool(tools, tool.name),
     );
-    if (unloaded.length > 0 && !base.codex) {
+    if (unloaded.length > 0 && !base.codex && !base.kinProxy) {
       const id = `toolu_prior_${nextId++}`;
       const query = `select:${unloaded.map((tool) => tool.name).join(",")}`;
       const input = { query, max_results: unloaded.length };
@@ -1373,7 +1372,7 @@ export const buildMessages = (sample: Sample, layout: KinLayout = "legacy", appS
     }
     // One call per step, as most real turns run them.
     for (const { id, name, input, result, tool, prior } of calls) {
-      push("assistant", { type: "tool_use", id, name, input });
+      push("assistant", Kin.priorToolUse(base.kinProxy, hasTool(tools, name), id, name, input));
       if (normalizeToolName(name) === "kin_place") {
         push("user", Kin.placeResult(testCase, id, input, toolResult));
         continue;
@@ -2424,11 +2423,26 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         : input;
   }
   const failed = (error: string): Block => ({ ...toolResult(call.id, error), is_error: true });
+  const proxied = base.kinProxy
+    ? yield* Kin.resolveProxyCall({
+        testCase,
+        t3: base.t3,
+        call,
+        name,
+        args: input,
+        reply: toolResult,
+        fail: failed,
+      })
+    : undefined;
+  if (proxied && "reply" in proxied) return proxied.reply;
+  if (proxied) ({ name, input } = proxied);
   const refusal = Kin.kinSeatRefusal(testCase, name);
   if (refusal !== undefined) return failed(refusal);
   if (!base.codex && !hasTool(tools, call.name)) {
     if (base.kinClaude)
-      return failed(Kin.unloadedToolError(call.name, hasTool(base.deferred, call.name)));
+      return failed(
+        Kin.unloadedToolError(call.name, hasTool(base.deferred, call.name), base.kinProxy),
+      );
     const error = `InputValidationError: ${call.name} is deferred. Load it with ToolSearch first.`;
     return failed(`<tool_use_error>${error}</tool_use_error>`);
   }
@@ -3136,8 +3150,9 @@ export const judged = rubricJudge({ addUsage, callModel, isPricedModel, valueTex
 
 /** A tool call as graded. Claude Code runs an `Agent` in the background unless told otherwise. */
 const recordedCall = (step: number, use: typeof ToolUse.Type): Call => {
-  const tool = normalizeToolName(use.name);
-  const input = normalizeToolInput(use.name, use.input);
+  const actual = Kin.proxiedTool(use.name, use.input) ?? use;
+  const tool = normalizeToolName(actual.name);
+  const input = normalizeToolInput(actual.name, actual.input);
   const claudeAgent = tool === "Agent" && !use.name.endsWith("spawn_agent") && isRecord(input);
   return {
     step,

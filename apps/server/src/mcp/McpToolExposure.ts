@@ -5,6 +5,19 @@ import * as Effect from "effect/Effect";
 export const TOOL_SEARCH = "tool_search";
 export const TOOL_CALL = "tool_call";
 
+export const proxyTool = {
+  name: TOOL_CALL,
+  description: "Invoke any T3 Code MCP tool by exact name (find schemas with tool_search first).",
+  inputSchema: {
+    type: "object",
+    properties: {
+      name: { type: "string", description: "Exact T3 MCP tool name." },
+      arguments: { type: "object", description: "Arguments object for that tool." },
+    },
+    required: ["name"],
+  },
+};
+
 /** What a deferring client lists before it searches. Pi's extension declares the same three. */
 const DIRECT_TOOLS: ReadonlySet<string> = new Set([
   "orchestrator_capabilities",
@@ -17,7 +30,7 @@ const PROXY_DIRECT_TOOLS: ReadonlySet<string> = new Set([...DIRECT_TOOLS, TOOL_C
 
 const MAX_RESULTS = 10;
 // Antigravity caps inline MCP tool results around 10 KB; stay comfortably under it so JSON schemas never truncate.
-const MAX_PROXY_SCHEMA_BYTES = 8_000;
+export const MAX_PROXY_SCHEMA_BYTES = 8_000;
 // Sessions that ended are never reported here, so keep only the newest.
 const MAX_SESSIONS = 256;
 
@@ -74,9 +87,16 @@ const utf8Bytes = (value: unknown): number => {
   }
 };
 
+export interface ExposureProfile {
+  readonly mode: McpToolExposureMode;
+  readonly directTools: ReadonlySet<string>;
+  readonly searchDescription?: string;
+}
+
 export const make = (
   tools: () => Effect.Effect<ReadonlyArray<SearchableTool>>,
   announceListChanged: () => Effect.Effect<void>,
+  profile?: ExposureProfile,
 ) => {
   const loaded = new Map<string, Set<string>>();
   const load = (providerSessionId: string, names: ReadonlyArray<string>) => {
@@ -91,12 +111,13 @@ export const make = (
   };
   return McpToolExposure.of({
     search: Effect.fn("McpToolExposure.search")(function* (providerSessionId, query, options) {
+      const mode = profile?.mode ?? options?.mode;
       const terms = query
         .toLowerCase()
         .split(/[^a-z0-9_]+/u)
         .filter(Boolean);
       if (
-        options?.mode === "deferred-proxy" &&
+        mode === "deferred-proxy" &&
         terms.some((term) => term === "remind" || term === "reminder" || term === "reminders")
       ) {
         terms.push("schedule_task");
@@ -113,7 +134,7 @@ export const make = (
         .sort((a, b) => b.score - a.score)
         .slice(0, MAX_RESULTS)
         .map((match) => match.tool);
-      if (options?.mode === "deferred-proxy") {
+      if (mode === "deferred-proxy") {
         const results: Array<ListedTool> = [];
         for (const tool of found) {
           const withSchema: ListedTool = {
@@ -150,8 +171,9 @@ export const make = (
       return found.map(({ name, description }) => ({ name, description }));
     }),
     isListed: (providerSessionId, tool, mode = "deferred") =>
-      mode === "deferred-proxy"
-        ? PROXY_DIRECT_TOOLS.has(tool)
-        : DIRECT_TOOLS.has(tool) || loaded.get(providerSessionId)?.has(tool) === true,
+      (profile?.mode ?? mode) === "deferred-proxy"
+        ? (profile?.directTools ?? PROXY_DIRECT_TOOLS).has(tool)
+        : (profile?.directTools ?? DIRECT_TOOLS).has(tool) ||
+          loaded.get(providerSessionId)?.has(tool) === true,
   });
 };

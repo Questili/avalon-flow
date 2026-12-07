@@ -1,5 +1,5 @@
 import { sha256Hex } from "../shortHash.ts";
-import { registerToolkit } from "./registerToolkit.ts";
+import { registerLeadToolkit } from "./registerToolkit.ts";
 import type { ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -13,6 +13,8 @@ import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "e
 import { parseBearerToken } from "../../auth/EnvironmentAuth.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import { layerPolicy } from "./toolPolicy.ts";
+import { McpToolPolicy } from "../../mcp/McpToolPolicy.ts";
+import { kinExposure } from "../lead/toolCatalog.ts";
 import * as ScheduledTaskFence from "./ScheduledTaskFence.ts";
 import {
   type McpThreadInvocationScope,
@@ -23,6 +25,7 @@ import * as DreamSession from "../dreaming/DreamSession.ts";
 import * as AgentSession from "../lead/AgentSession.ts";
 import * as KinLead from "../lead/layer.ts";
 import * as KinFilesReadMcp from "../files/mcp/readHandlers.ts";
+import * as KinFilesSaveMcp from "../files/mcp/saveHandler.ts";
 import { KinFiles } from "../files/KinFiles.ts";
 import * as DevClock from "../DevClock.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
@@ -40,7 +43,7 @@ import * as KinToolGate from "./KinToolGate.ts";
 import { KinAgentSessions } from "./KinAgentSessions.ts";
 import { KinBoot } from "../lead/sessionCarry.ts";
 
-const registration = registerToolkit(KinChatToolkit, handlers);
+const registration = registerLeadToolkit(KinChatToolkit, handlers);
 
 const fromJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const toJson = Schema.encodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
@@ -48,6 +51,7 @@ const toJson = Schema.encodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 const toolList = Effect.fn("KinMcp.toolList")(function* (
   request: HttpServerRequest.HttpServerRequest,
   response: HttpServerResponse.HttpServerResponse,
+  thread: ThreadId,
 ) {
   if (request.method !== "POST" || response.body._tag !== "Uint8Array") return;
   const message = yield* Effect.orElseSucceed(request.json, () => undefined);
@@ -63,8 +67,11 @@ const toolList = Effect.fn("KinMcp.toolList")(function* (
   const encoded = toJson(result);
   if (Option.isNone(encoded)) return;
   const served = encoded.value;
+  const index = yield* AgentSession.leadCatalog(thread);
   return {
-    toolListSha256: sha256Hex(served),
+    // Carry and keep-warm compare the entire stable toolbox, not only its direct schemas.
+    toolListSha256: sha256Hex(`${served}\u0000${index}`),
+    toolIndexBytes: Buffer.byteLength(index),
     toolListBytes: new TextEncoder().encode(served).length,
     tools: result.tools.length,
   };
@@ -73,16 +80,15 @@ const toolList = Effect.fn("KinMcp.toolList")(function* (
 const logToolList = Effect.fn("KinMcp.logToolList")(function* (
   request: HttpServerRequest.HttpServerRequest,
   response: HttpServerResponse.HttpServerResponse,
-  thread: McpThreadCaller | undefined,
+  thread: McpThreadCaller,
   registry: KinAgentSessions["Service"],
 ) {
-  const list = yield* toolList(request, response);
+  const list = yield* toolList(request, response, thread.threadId);
   if (list === undefined) return;
-  if (thread !== undefined)
-    registry.recordToolList(thread.threadId, thread.providerSessionId, list.toolListSha256);
+  registry.recordToolList(thread.threadId, thread.providerSessionId, list.toolListSha256);
   yield* Effect.logInfo("Kin endpoint tool list.", {
-    threadId: thread?.threadId,
-    providerSessionId: thread?.providerSessionId,
+    threadId: thread.threadId,
+    providerSessionId: thread.providerSessionId,
     ...list,
   });
   return list;
@@ -193,7 +199,9 @@ const auth = HttpRouter.middleware<{ provides: KinBearerScope | KinServer | KinI
           );
         }
         yield* Effect.logDebug("kin.session.upkeep.mcp", { method, status: response.status });
-        const list = yield* toolList(request, response);
+        const list = yield* toolList(request, response, scope.thread.threadId).pipe(
+          Effect.provideService(KinServer, kin),
+        );
         if (list !== undefined) {
           const matches = list.toolListSha256 === lease.sha;
           yield* Deferred.succeed(lease.ready, matches);
@@ -201,6 +209,7 @@ const auth = HttpRouter.middleware<{ provides: KinBearerScope | KinServer | KinI
         }
       } else {
         const list = yield* logToolList(request, response, scope.thread, registry).pipe(
+          Effect.provideService(KinServer, kin),
           Effect.catchCause(() =>
             Effect.logWarning("Kin tool list log failed").pipe(Effect.as(undefined)),
           ),
@@ -213,10 +222,25 @@ const auth = HttpRouter.middleware<{ provides: KinBearerScope | KinServer | KinI
   }),
 ).layer;
 
+const leadDiscovery = McpHttpServer.layerToolSearch.pipe(
+  Layer.provide(
+    Layer.succeed(McpToolPolicy, {
+      visible: AgentSession.discovery,
+      exposure: kinExposure,
+      layer: Layer.empty,
+    }),
+  ),
+);
+
 // Whatever is registered here, every tool call passes the gate first.
 export const endpoint = <A, E, R>(registrations: Layer.Layer<A, E, R>) =>
   McpHttpServer.layerMcpTransport(
-    Layer.mergeAll(registrations, KinToolGate.layer, AgentSession.endpointVisibility),
+    Layer.mergeAll(
+      registrations,
+      KinToolGate.layer,
+      AgentSession.endpointVisibility,
+      leadDiscovery,
+    ),
   ).pipe(
     Layer.provide(
       Layer.effect(
@@ -260,7 +284,7 @@ export const transport = (base: typeof McpHttpServer.layer) =>
             fenceT3Schedules(McpHttpServer.layerTools),
             registration,
             Context.get(kin.services.value, KinFiles).on
-              ? KinFilesReadMcp.registration.pipe(
+              ? Layer.mergeAll(KinFilesReadMcp.registration, KinFilesSaveMcp.registration).pipe(
                   Layer.provide(Layer.succeedContext(kin.services.value)),
                 )
               : Layer.empty,

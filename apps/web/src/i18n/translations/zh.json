@@ -21468,5 +21468,99 @@
   "15cf1e5f6faf65ee": "没有匹配的声音。",
   "466fedece1f482ae": "模型",
   "b04d07a7e53f477b": "用于转写你的听写内容的 OpenRouter 模型。",
-  "e7099a2abf7a2773": "tts 文字转语音 朗读 语音 播放 Grok OpenRouter ElevenLabs"
+  "e7099a2abf7a2773": "tts 文字转语音 朗读 语音 播放 Grok OpenRouter ElevenLabs",
+  "198044d135be304f": "Try again",
+  "5f3f041b5aa73893": "This is taking longer than usual.",
+  "f3260d1d1cf0bc2b": [["what"], " Check your connection to the server and try again."],
+  "c8fdb6fa7e83e157": [["what"], " Avalon Flow isn't answering right now. Try again in a moment."],
+  "aef271626ccfc58b": [["what"], " Try again."],
+  "4919bd896676bb77": "You don't have access to this.",
+  "e46b7e0220d226eb": "The owner or a co-owner can change what you see.",
+  "7ddd91ea76a03738": "This device isn't allowed to see this.",
+  "affd2eb00ece338d": "This isn't here any more.",
+  "18d1e93c74541b79": "This comes back when the connection does.",
+  "8824f67a27e92e6e": [["at"], "没有新消息可报告。"],
+  "917c9742b58bda49": "this chat is gone",
+  "fcaab5de6b0bc079": "you can't post here",
+  "11f6c37d3983d033": "Avalon Flow is turned off on this server",
+  "fa4ecb63ad9bb564": "the chat can't take it",
+  "36a016262325ba57": "over the limit",
+  "be48b7ff36324c6c": "this device isn't allowed to post here",
+  "23b5b376a88160d0": "an attachment is no longer available",
+  "95b03400bf1e560d": "Waiting for connection",
+  "1bf895212b86c680": "Not sent yet",
+  "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
+  "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
+  "fa6b163c84186fb6": "Loading the rest…",
+  "7a8f9c6a2754f167": "Some of this didn't load, so items may be missing.",
+  "a24902cec452a4e9": "Still loading some of this…",
+  "255d6e730f0fb6f5": "Nothing needs attention right now.",
+  "57a162b8f79673b9": "Couldn't load what needs attention.",
+  "a8b6729072d06597": "Loading what needs attention…",
+  "2956fe8fadf4f5b6": "On me",
+  "05ed7100b6901ab1": "Nothing on you needs action today.",
+  "4cb58b0c9bd1698e": "Couldn't load what's on you.",
+  "a60e214c0bb82c41": "Loading what's on you…",
+  "f5edee50acc1ce4e": "Dismiss all questions",
+  "f18ddd96e0f3daf2": "Dismiss the questions waiting on you?",
+  "23d8ce34738b3d70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You have ", ["count"], " open question now."],
+        "other": ["You have ", ["count"], " open questions now."]
+      }
+    ]
+  ],
+  "881e84904961863c": "This dismisses what is waiting on you when you confirm, including anything that arrived since. Agents will see you dismissed them. Some cards need their own answer and stay, such as ones that would send money or mail, or that someone else is also waiting on.",
+  "df8e67af7288544d": "Dismiss",
+  "846dcd696f8c7b71": "You can't dismiss these questions.",
+  "50dd8ce8a4323cdc": "This device isn't allowed to dismiss questions.",
+  "8dc74e887e02ab7c": "You're offline. You can dismiss them once you're back online.",
+  "25352995af0ea8ed": "Couldn't dismiss the questions.",
+  "3bea64ffa7992840": [
+    [
+      "dismissed",
+      "plural",
+      {
+        "=0": "No questions dismissed.",
+        "one": ["Dismissed ", ["dismissed"], " question."],
+        "other": ["Dismissed ", ["dismissed"], " questions."]
+      }
+    ]
+  ],
+  "8de7bbc486660f9c": [
+    [
+      "skipped",
+      "plural",
+      {
+        "one": [["skipped"], " stayed for its own answer."],
+        "other": [["skipped"], " stayed for their own answers."]
+      }
+    ]
+  ],
+  "735999638a486732": "未能确认重试。",
+  "e658f8feac9fd34f": "此回复已无法重试。",
+  "460b1dfdbad016eb": "你已退出此团队",
+  "5291116150ebdb1c": ["你对", ["company"], "的访问权限已终止"],
+  "4a9b1e892207d76d": "此浏览器已退出团队的 Avalon Flow。若要重新加入，请联系管理员索要新的邀请链接。打开链接后，你可以重新访问聊天和任务。",
+  "a99a18b3c434a921": "团队的 Avalon Flow 管理员已撤销你的访问权限，或已将此浏览器登出。请向管理员索要新的邀请链接。打开链接后，你可以重新访问聊天和任务。",
+  "de0b308528c96ecf": "改用令牌配对",
+  "2949644fa6eb2a14": "Couldn't load your briefs.",
+  "09dee39aab1ced47": "Loading your briefs…",
+  "c494fde8b0e73a6c": "You can't see your briefs here.",
+  "7a321a89cb6e4084": "You don't get any briefs.",
+  "98445e1881643eb7": "加载更早的动态",
+  "1537f040aad83737": ["返回", ["place"]],
+  "21d3c18fb82f36c0": "返回文档",
+  "2d01cb662c30d02e": "正在打开文件…",
+  "c9c57ada4f259aae": "文件未能打开",
+  "ad83b97b10a0e223": "打开 PDF",
+  "d04daddd8fa18b9a": "聊天",
+  "abc750cf24b670c2": "Checking where this question stands…",
+  "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
+  "437d935b2b76f284": "Couldn't load this question.",
+  "be773595ce6b17fd": "Loading this question…"
 }

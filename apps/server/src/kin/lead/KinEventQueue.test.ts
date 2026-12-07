@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { runKinMigrations } from "../persistence/KinMigrations.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { endOfDay } from "../work/recordRows.ts";
 import * as KinWhy from "../why/KinWhy.ts";
@@ -82,8 +83,6 @@ const event = Effect.fn("test.event")(function* (
     finding: "Check",
     itemIds: [],
     routine: "owner_check",
-    pausedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
-    expired: { count: 0, events: [] },
     subject: { type: "reminder", itemId: "reminder" },
     lateByMs: 0,
     recordId: id,
@@ -210,6 +209,41 @@ const claimAt = Effect.fn("test.claimAt")(function* (wakeupId: string) {
 });
 
 describe("KinEventQueue", () => {
+  it.effect("claims the next event after upgrading old resume rows", () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      const queue = yield* KinEventQueue.KinEventQueue;
+      for (const state of ["queued", "claimed", "done"]) {
+        const id = `resume-${state}`;
+        const legacy = {
+          ...(yield* event(id)),
+          _tag: "resume",
+          pausedAt: "2026-11-08T00:00:00.000Z",
+          expired: { count: 0, events: [] },
+        };
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state)
+          VALUES (${id}, 'a', 'lead-a', 'resume', 'P0', ${JSON.stringify(legacy)}, 0, 0, ${state})`;
+      }
+      yield* queue.enqueue(yield* event("next", "chat.message"));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 265`;
+      yield* runKinMigrations();
+      const claim = yield* Effect.scoped(queue.claim(input("after-upgrade"))).pipe(
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(
+        (yield* Fiber.join(claim)).map((one) => one.eventId),
+        ["next"],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT state FROM kin_events WHERE tag = 'resume' ORDER BY event_id`,
+        [{ state: "expired" }, { state: "done" }, { state: "expired" }],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("coalesces a quiet window and leaves later arrivals for a new batch", () =>
     Effect.gen(function* () {
       yield* seed();
@@ -289,7 +323,7 @@ describe("KinEventQueue", () => {
         yield* TestClock.adjust("1 second");
         yield* queue.enqueue(yield* event("chat.message", "chat.message"));
         yield* TestClock.adjust("200 millis");
-        for (const tag of ["widget.action", "resume"]) yield* queue.enqueue(yield* event(tag, tag));
+        yield* queue.enqueue(yield* event("widget.action", "widget.action"));
         yield* TestClock.adjust("200 millis");
         yield* queue.enqueue(yield* event("noisy"));
         // An owner message waits only until its burst has been quiet for 300 ms.
@@ -306,7 +340,6 @@ describe("KinEventQueue", () => {
           events.map((entry) => entry.eventId),
           [
             "chat.message",
-            "resume",
             "widget.action",
             "due",
             "resolved",

@@ -1,6 +1,6 @@
 import { isSealed, unlessSealed } from "../replay/sealed.ts";
 import { KinScheduled } from "../scheduled/KinScheduled.ts";
-import { registerToolkit } from "../mcp/registerToolkit.ts";
+import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
 import * as SocialMcp from "../social/mcp.ts";
 import * as SalesMcp from "../sales/mcp.ts";
 import * as ConnectionsMcp from "../connections/mcp.ts";
@@ -98,7 +98,6 @@ import * as TaskWake from "./TaskWake.ts";
 import * as DelegatedTasks from "./DelegatedTasks.ts";
 import * as ChatWake from "./ChatWake.ts";
 import { archiveEarlierKinProjects } from "./leadProject.ts";
-import { withAlwaysLoaded } from "./deferredTools.ts";
 
 export class KinLeadStartupError extends Schema.TaggedError<KinLeadStartupError>()(
   "KinLeadStartupError",
@@ -381,15 +380,15 @@ const memoryPullRequests = Layer.unwrap(
 const registration = Layer.mergeAll(
   SocialMcp.registration,
   SalesMcp.registration,
-  registerToolkit(withAlwaysLoaded(KinLeadToolkit), handlers),
-  registerToolkit(withAlwaysLoaded(KinWorkToolkit), workHandlers),
-  registerToolkit(withAlwaysLoaded(KinPlaceToolkit), placeHandlers),
-  registerToolkit(withAlwaysLoaded(KinDocsToolkit), docHandlers),
-  registerToolkit(KinStatementToolkit, statementHandlers),
-  registerToolkit(KinBillToolkit, billHandlers).pipe(Layer.provide(KinAttachmentStore.layer)),
-  registerToolkit(withAlwaysLoaded(KinDocumentToolkit), documentHandlers),
-  registerToolkit(withAlwaysLoaded(KinPictureToolkit), pictureHandlers),
-  registerToolkit(withAlwaysLoaded(KinPulseToolkit), pulseHandlers),
+  registerLeadToolkit(KinLeadToolkit, handlers),
+  registerLeadToolkit(KinWorkToolkit, workHandlers),
+  registerLeadToolkit(KinPlaceToolkit, placeHandlers),
+  registerLeadToolkit(KinDocsToolkit, docHandlers),
+  registerLeadToolkit(KinStatementToolkit, statementHandlers),
+  registerLeadToolkit(KinBillToolkit, billHandlers).pipe(Layer.provide(KinAttachmentStore.layer)),
+  registerLeadToolkit(KinDocumentToolkit, documentHandlers),
+  registerLeadToolkit(KinPictureToolkit, pictureHandlers),
+  registerLeadToolkit(KinPulseToolkit, pulseHandlers),
 );
 const toolkit = LeadMemory.layer.pipe(
   Layer.provideMerge(KinSchedules.layer),

@@ -13045,5 +13045,149 @@
   "56ef974c72b05473": "사진 찍기",
   "b3e9819921187846": "카메라를 열 수 없습니다.",
   "ee904ce2d9eb12e8": "이 이미지를 불러올 수 없습니다.",
-  "3b4425712658dc07": "설정에서 T3 Code가 사진을 추가하도록 허용하세요."
+  "3b4425712658dc07": "설정에서 T3 Code가 사진을 추가하도록 허용하세요.",
+  "198044d135be304f": "Try again",
+  "5f3f041b5aa73893": "This is taking longer than usual.",
+  "f3260d1d1cf0bc2b": [["what"], " Check your connection to the server and try again."],
+  "c8fdb6fa7e83e157": [["what"], " Avalon Flow isn't answering right now. Try again in a moment."],
+  "aef271626ccfc58b": [["what"], " Try again."],
+  "4919bd896676bb77": "You don't have access to this.",
+  "e46b7e0220d226eb": "The owner or a co-owner can change what you see.",
+  "7ddd91ea76a03738": "This device isn't allowed to see this.",
+  "affd2eb00ece338d": "This isn't here any more.",
+  "18d1e93c74541b79": "This comes back when the connection does.",
+  "8824f67a27e92e6e": [["at"], "에 새로 보고할 내용이 없었습니다."],
+  "917c9742b58bda49": "this chat is gone",
+  "fcaab5de6b0bc079": "you can't post here",
+  "11f6c37d3983d033": "Avalon Flow is turned off on this server",
+  "fa4ecb63ad9bb564": "the chat can't take it",
+  "36a016262325ba57": "over the limit",
+  "be48b7ff36324c6c": "this device isn't allowed to post here",
+  "23b5b376a88160d0": "an attachment is no longer available",
+  "95b03400bf1e560d": "Waiting for connection",
+  "1bf895212b86c680": "Not sent yet",
+  "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
+  "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
+  "fa6b163c84186fb6": "Loading the rest…",
+  "7a8f9c6a2754f167": "Some of this didn't load, so items may be missing.",
+  "a24902cec452a4e9": "Still loading some of this…",
+  "255d6e730f0fb6f5": "Nothing needs attention right now.",
+  "57a162b8f79673b9": "Couldn't load what needs attention.",
+  "a8b6729072d06597": "Loading what needs attention…",
+  "2956fe8fadf4f5b6": "On me",
+  "05ed7100b6901ab1": "Nothing on you needs action today.",
+  "4cb58b0c9bd1698e": "Couldn't load what's on you.",
+  "a60e214c0bb82c41": "Loading what's on you…",
+  "f5edee50acc1ce4e": "Dismiss all questions",
+  "f18ddd96e0f3daf2": "Dismiss the questions waiting on you?",
+  "23d8ce34738b3d70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You have ", ["count"], " open question now."],
+        "other": ["You have ", ["count"], " open questions now."]
+      }
+    ]
+  ],
+  "881e84904961863c": "This dismisses what is waiting on you when you confirm, including anything that arrived since. Agents will see you dismissed them. Some cards need their own answer and stay, such as ones that would send money or mail, or that someone else is also waiting on.",
+  "df8e67af7288544d": "Dismiss",
+  "846dcd696f8c7b71": "You can't dismiss these questions.",
+  "50dd8ce8a4323cdc": "This device isn't allowed to dismiss questions.",
+  "8dc74e887e02ab7c": "You're offline. You can dismiss them once you're back online.",
+  "25352995af0ea8ed": "Couldn't dismiss the questions.",
+  "3bea64ffa7992840": [
+    [
+      "dismissed",
+      "plural",
+      {
+        "=0": "No questions dismissed.",
+        "one": ["Dismissed ", ["dismissed"], " question."],
+        "other": ["Dismissed ", ["dismissed"], " questions."]
+      }
+    ]
+  ],
+  "8de7bbc486660f9c": [
+    [
+      "skipped",
+      "plural",
+      {
+        "one": [["skipped"], " stayed for its own answer."],
+        "other": [["skipped"], " stayed for their own answers."]
+      }
+    ]
+  ],
+  "735999638a486732": "재시도 여부를 확인하지 못했습니다.",
+  "e658f8feac9fd34f": "이 답변은 더 이상 다시 시도할 수 없습니다.",
+  "6d960e309516f235": ["Delete ", ["title"], "?"],
+  "271a68d16e86b149": "Delete group",
+  "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
+  "e383e5fef833243b": "Rename group",
+  "b5dd49b8692e9358": "Clear chat",
+  "18b420a023cef256": "Clear this chat?",
+  "f9d861ee7dab486d": "Chat cleared",
+  "02d665deeb3e00d0": [
+    [
+      "keptFiles",
+      "plural",
+      {
+        "one": "1 file stays because a document uses it.",
+        "other": [["keptFiles"], " files stay because documents use them."]
+      }
+    ]
+  ],
+  "14bacddb308af4c9": "This deletes every message here for good, and unpins anything pinned here.",
+  "e83d3ac659e98577": "What the agents remember is kept, except quotes from these messages. Older copies of those quotes stay in your memory repository's history on GitHub.",
+  "0480b6e1d5530d7a": "The group closes for everyone in it. This can't be undone.",
+  "bcaa1a71523aa5bb": "Shows two lines of the question",
+  "fc07601d9c0cd3a3": "Shows the whole question",
+  "d398a7d55db224a7": "Finding who can take these…",
+  "f10aa55a563e2dc2": "Message actions",
+  "0eb979abe083ba72": ["Message: ", ["excerpt"]],
+  "9544fb98cb014a11": "Message text",
+  "ea67eb8259b60ae2": "More reactions",
+  "d67908eed1c5f549": ["Remove ", ["name"]],
+  "e98bfaee08438ec4": ["React ", ["name"]],
+  "745ede6bc758cbf9": "Copy",
+  "4635263e1cc3efbe": "thumbs up",
+  "d7948549698f57de": "check mark",
+  "9455fd9dd0e04b9b": "thumbs down",
+  "fbea122ab4aa67ca": "cross mark",
+  "c5bc2351ebbdc1fc": "heart",
+  "5e33508f845633ac": "eyes",
+  "9f6da9d6456ab176": "laughing",
+  "c1e9457cb8024dc8": "party",
+  "cd1a16c538c9a820": "surprised",
+  "abfe76c31b938a98": "fire",
+  "77c0f5025e961b9d": "thank you",
+  "64daf4dbd4505a49": "sad",
+  "52401eb6e9960c61": "hundred",
+  "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
+  "d80a96f3177d0404": "Separate addresses with commas.",
+  "9840a2444ce2fbbc": "To",
+  "61745ad67186b3c3": "Subject",
+  "24736ae9e53e7626": "From",
+  "9ec7de8de385eb92": "Account",
+  "ab6c8a1285ab07b7": "Cc",
+  "513f7f745e2b1049": "Message",
+  "da58250955b6e17b": "Mail message",
+  "d9d2af6aa5fd4002": "The quoted message goes below yours as it is.",
+  "4986002f46e06b2f": ["Attached: ", ["name"]],
+  "87f4c08e6de780a5": "Attached files go as they are.",
+  "839011bf45b41ac6": ["The file didn't upload: ", ["reason"], " Answering tries it again."],
+  "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
+  "9733eb832d61bbbe": "Allow this host for every visual?",
+  "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
+  "ec137a7ff4ad9eff": "Allow for every visual",
+  "97d2cd12765ccb15": "Allowing…",
+  "c4ea177c81a5cbb1": [
+    "This visual asks to load from",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ]
 }

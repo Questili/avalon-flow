@@ -1,4 +1,4 @@
-import { registerToolkit } from "../mcp/registerToolkit.ts";
+import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
 import { KinChatError, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Context from "effect/Context";
@@ -151,4 +151,4 @@ const handlers = McpToolAccess.toLayer(KinSocialToolkit, {
   ),
 });
 
-export const registration = registerToolkit(KinSocialToolkit, handlers);
+export const registration = registerLeadToolkit(KinSocialToolkit, handlers);

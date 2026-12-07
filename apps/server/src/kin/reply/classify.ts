@@ -1,3 +1,6 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Reuse the HTTP status phrase table; this does not make HTTP calls.
+import * as NodeHttp from "node:http";
+
 import {
   ORCHESTRATION_V2_PROVIDER_PROCESS_START_FAILURE_CODE,
   type OrchestrationV2ProviderFailure,
@@ -25,6 +28,24 @@ export function setupFailure(failure: OrchestrationV2ProviderFailure): SetupFail
     return "model";
   return null;
 }
+/** A harness can write its HTTP diagnostic as assistant text without projecting a failure item. */
+const isProviderHttpDiagnostic = (text: string) => {
+  if (text.length > 600 || /[\r\n\u2028\u2029]/u.test(text)) return false;
+  const match = /^API Error:[ \t]+([45]\d{2})(?:[ \t]+(.+))?$/u.exec(text);
+  if (match === null) return false;
+  const [, code, detail] = match;
+  if (detail === undefined) return true;
+  const phrase = Number(code) === 529 ? "Overloaded" : NodeHttp.STATUS_CODES[Number(code)];
+  if (detail.toLowerCase() === phrase?.toLowerCase()) return true;
+  if (!detail.startsWith("{") && !detail.startsWith("[")) return false;
+  try {
+    JSON.parse(detail);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** Some harnesses also put their terminal diagnostic in the assistant transcript. */
 export function isProviderErrorText(text: string, failure: OrchestrationV2ProviderFailure) {
   const line = normalized(text);
@@ -158,7 +179,7 @@ export const withoutAsked = (text: string, questions: ReadonlyArray<string>) => 
 
 /** What follows a segment in its run. */
 export type SegmentNext = "ask" | "tool" | "text" | "end";
-export type SegmentClass = "post" | "note" | "empty";
+export type SegmentClass = "post" | "note" | "empty" | "dropped";
 
 const isStructured = (text: string) =>
   text.length > NOTE_MAX_CHARS ||
@@ -177,6 +198,7 @@ export function classifySegment(
 ): SegmentClass | null {
   const trimmed = text.trim();
   if (trimmed === "") return "empty";
+  if (isProviderHttpDiagnostic(trimmed)) return "dropped";
   if (isStructured(trimmed)) return "post";
   // Unknown yet: a short segment waits for the next item or the run's end.
   if (next === null) return null;
@@ -203,10 +225,28 @@ export const isToolItem = (item: OrchestrationV2TurnItem) => TOOL_TYPES.has(item
 
 const ASK_TOOL = /(?:^|__|\.)kin_ask$/;
 const SKIP_TOOL = /(?:^|__|\.)kin_skip$/;
+const TOOL_CALL = /(?:^|__|\.)tool_call$/;
+
+/** Unwraps a `tool_call` proxy item to the real tool name and arguments for all Kin readers. */
+export function resolveToolItem(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+  if (item.type !== "dynamic_tool" || !TOOL_CALL.test(item.toolName ?? "")) return item;
+  const input = item.input;
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return item;
+  const name = "name" in input && typeof input.name === "string" ? input.name.trim() : "";
+  if (name === "") return item;
+  return {
+    ...item,
+    toolName: name as typeof item.toolName,
+    input: "arguments" in input ? input.arguments : undefined,
+  };
+}
+
 export const replyNextForTool = (name: string): "ask" | "tool" | "end" =>
   SKIP_TOOL.test(name) ? "end" : ASK_TOOL.test(name) ? "ask" : "tool";
-export const toolNext = (item: OrchestrationV2TurnItem) =>
-  replyNextForTool(item.type === "dynamic_tool" ? (item.toolName ?? "") : "");
+export const toolNext = (item: OrchestrationV2TurnItem) => {
+  const resolved = resolveToolItem(item);
+  return replyNextForTool(resolved.type === "dynamic_tool" ? (resolved.toolName ?? "") : "");
+};
 
 // The presence line's only words, as a colleague would say them: fixed text, never tool
 // arguments or model text, and never a tool's name or how Kin works inside.
@@ -259,7 +299,7 @@ const TOOL_LABELS: ReadonlyArray<readonly [RegExp, string | null]> = [
   [/(?:^|__|\.)kin_github_\w+$/, "Checking GitHub"],
   [/(?:^|__|\.)kin_chat_read$/, "Reading the chat"],
   [/(?:^|__|\.)kin_chat_post$/, "Writing"],
-  [/(?:^|__|\.)(?:kin_react|kin_journal|kin_send|kin_skip)$/, null],
+  [/(?:^|__|\.)(?:kin_react|kin_journal|kin_send|kin_skip|tool_search|tool_call)$/, null],
   [
     /(?:^|__|\.)(?:records_query|record_get|client_read|pipeline_read|deal_stages|dates_query)$/,
     "Reading records",
@@ -321,11 +361,13 @@ const connectionLabel = (input: unknown) => {
   return CONNECTION_LABELS.find(([pattern]) => pattern.test(tool))?.[1] ?? "Using a connected app";
 };
 export function toolLabel(item: OrchestrationV2TurnItem): string | null {
-  const byType = TYPE_LABELS[item.type];
+  const resolved = resolveToolItem(item);
+  const byType = TYPE_LABELS[resolved.type];
   if (byType !== undefined) return byType;
-  const name = item.type === "dynamic_tool" ? (item.toolName ?? "") : (item.title ?? "");
-  if (item.type === "dynamic_tool" && CONNECTION_CALL.test(name))
-    return connectionLabel(item.input);
+  const name =
+    resolved.type === "dynamic_tool" ? (resolved.toolName ?? "") : (resolved.title ?? "");
+  if (resolved.type === "dynamic_tool" && CONNECTION_CALL.test(name))
+    return connectionLabel(resolved.input);
   return listedToolLabel(name);
 }
 

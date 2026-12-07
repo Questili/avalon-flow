@@ -1820,6 +1820,13 @@ describe("reminder and scheduled task cards", () => {
       zone,
     )!;
     expect(posted.lines.at(-1)).toBe("Last run Tue, Nov 10, 8:00 AM: Three PRs are open.");
+    for (const note of ["Nothing new to report", "nothing to report."]) {
+      const quiet = kinScheduledTaskCardView(
+        scheduled({ lastRun: { at: "2026-11-10T02:30:00.000Z", status: "skipped", note } }),
+        zone,
+      )!;
+      expect(quiet.lines.at(-1)).toBe("Nothing new to report at Tue, Nov 10, 8:00 AM.");
+    }
     const running = kinScheduledTaskCardView(
       scheduled({ lastRun: { at: "2026-11-10T02:30:00.000Z", status: "running" } }),
       zone,

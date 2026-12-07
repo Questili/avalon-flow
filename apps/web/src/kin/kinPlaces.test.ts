@@ -191,6 +191,13 @@ describe("place addresses", () => {
     },
   );
 
+  it("opens a retired Docs view link without selecting a view or a record", () => {
+    const search = validateKinPlaceSearch({ view: "map" });
+    expect(search).toEqual({});
+    expect(kinRecordOf(search)).toBeNull();
+    expect(kinPlaceOfWork({ ...search, show: "docs" })).toEqual({ place: "docs", search: {} });
+  });
+
   it("drops what isn't a record key or a version", () => {
     expect(
       validateKinPlaceSearch({

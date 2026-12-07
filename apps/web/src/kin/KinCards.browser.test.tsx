@@ -233,6 +233,25 @@ const view = (widget: KinWidget = mail(), direct = false) => (
   </AppAtomRegistryProvider>
 );
 
+it("uses the chat's language for a scheduled run with nothing new", async () => {
+  setup();
+  const schedule: KinWidget = {
+    ...mail(),
+    type: "scheduled_task",
+    state: {
+      itemId: "inventory",
+      title: "Inventory check",
+      every: { at: "08:00", days: [1, 2, 3, 4, 5] },
+      timeZone: "UTC",
+      status: "active",
+      nextRunAt: null,
+      lastRun: { at: "2026-11-19T09:00:00.000Z", status: "skipped", note: "Nothing new to report" },
+    },
+  };
+  await using screen = await render(view(schedule), { locale: "de" });
+  await expect.element(screen.getByText(/Nichts Neues zu berichten \(/)).toBeVisible();
+});
+
 /** The From line, as the card's term and its value. */
 const fromLine = () => page.getByRole("definition").filter({ hasText: "ambermill.example" });
 

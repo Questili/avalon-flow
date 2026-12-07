@@ -94,6 +94,7 @@ import { useKinDraftFilesBesideText } from "../state/useKinDraftFilesBesideText"
 import { deliverKinOutbox, kinOutbox } from "../state/kinOutboxDelivery";
 import { sendKinDraft } from "../state/kinSendDraft";
 import { kinAttachmentFailure } from "../state/kinAttachmentFailure";
+import { rememberDraftImage, sentImageHandoff } from "../../../lib/sentImageHandoff";
 import { fitKinChatPhotos } from "../kinChatPhotoFit";
 import { kinPickPhotosAtom } from "@t3tools/client-runtime/kin/kinDraft";
 import { KIN_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/kin/kinPhotoFit";
@@ -383,11 +384,17 @@ export function KinComposer({
       return null;
     }
     if (prepared.value.status !== "ready") return null;
-    const references = prepared.value.attachments.flatMap((uploaded): Array<KinAttachment> => {
-      if ("dataUrl" in uploaded) return [];
-      const { id, name, mimeType, sizeBytes } = uploaded;
-      return [{ type: uploaded.type, id, name, mimeType, sizeBytes }];
-    });
+    const references = prepared.value.attachments.flatMap(
+      (uploaded, index): Array<KinAttachment> => {
+        if ("dataUrl" in uploaded) return [];
+        const { id, name, mimeType, sizeBytes } = uploaded;
+        // The pending bubble looks its picture up by the id it is sent with, not the draft's.
+        const draftId = fitted.attachments[index]?.id;
+        const local = draftId === undefined ? undefined : sentImageHandoff("", 0, draftId);
+        if (local !== undefined) rememberDraftImage(id, local);
+        return [{ type: uploaded.type, id, name, mimeType, sizeBytes }];
+      },
+    );
     return references.length === fitted.attachments.length ? references : null;
   };
 

@@ -74,18 +74,20 @@ const request = (fixture = testCase, outside = true) => {
   return requestBody(sample, config.effort, buildMessages(sample));
 };
 
-it("offers exactly the product's triage tools in the Claude request", () => {
+it("offers only the fixed proxy and lists just the triage tools by name", () => {
   assert.deepEqual(
     new Set(request().tools.map(({ name }) => normalizeToolName(name))),
+    new Set(["tool_search", "tool_call"]),
+  );
+  assert.deepEqual(
+    new Set(base().deferred.map(({ name }) => normalizeToolName(name))),
     TRIAGE_TOOLS,
   );
 });
 
-it("uses the product's complete outside-triage system prompt", () => {
-  assert.deepEqual(
-    request().system.map(({ text }) => text),
-    [TRIAGE_SEAT_INSTRUCTIONS],
-  );
+it("uses the product's outside-triage rules before its tool index", () => {
+  assert.isTrue(String(request().system[0]?.text).startsWith(TRIAGE_SEAT_INSTRUCTIONS));
+  assert.include(request().system[0]?.text, "# Tools by name");
 });
 
 it.each(["kinShared", "kinBills"])(
@@ -156,21 +158,25 @@ it.each(["triage", "triage_reply"] as const)(
     assert.match(wake, /"number"\s*:\s*73\b/);
     assert.match(wake, /"inside"\s*:\s*false\b/);
     assert.include(wake, "Yes, every time after refresh.");
-    assert.deepEqual(
-      body.system.map(({ text }) => text),
-      [TRIAGE_SEAT_INSTRUCTIONS],
-    );
+    assert.isTrue(String(body.system[0]?.text).startsWith(TRIAGE_SEAT_INSTRUCTIONS));
   },
 );
 
 const final = "The dispatch status is stale.";
-const forbidden = "mcp__t3-code__memory_read";
+const forbidden = "mcp__t3-code__tool_call";
 
 it.effect("returns the triage refusal to Claude and lets the sample finish", () =>
   Effect.gen(function* () {
     const replies = [
       {
-        content: [{ type: "tool_use", id: "blocked", name: forbidden, input: {} }],
+        content: [
+          {
+            type: "tool_use",
+            id: "blocked",
+            name: forbidden,
+            input: { name: "memory_read", arguments: {} },
+          },
+        ],
         stop_reason: "tool_use",
       },
       { content: [{ type: "text", text: final }], stop_reason: "end_turn" },
@@ -206,15 +212,21 @@ it.effect("uses Codex's confined configuration and keeps going after refusing a 
       knowsModel: async () => true,
       close: () => true,
       runTurn: async (turn) => {
-        assert.equal(turn.baseInstructions, TRIAGE_SEAT_INSTRUCTIONS);
+        assert.isTrue(turn.baseInstructions.startsWith(TRIAGE_SEAT_INSTRUCTIONS));
         assert.deepEqual(turn.config, CONFINED_CONFIG);
         assert.isTrue(turn.disableConfiguredMcpServers);
-        assert.deepEqual(new Set(turn.tools.map(({ name }) => name)), TRIAGE_TOOLS);
+        assert.deepEqual(
+          new Set(turn.tools.map(({ name }) => name)),
+          new Set(["tool_search", "tool_call"]),
+        );
         assert.isTrue(turn.tools.every(({ deferLoading }) => !deferLoading));
-        assert.deepEqual(await turn.onToolCall("memory_read", {}), {
-          text: TRIAGE_REFUSAL,
-          failed: true,
-        });
+        assert.deepEqual(
+          await turn.onToolCall("tool_call", { name: "memory_read", arguments: {} }),
+          {
+            text: TRIAGE_REFUSAL,
+            failed: true,
+          },
+        );
         const reply = { type: "text", text: final, phase: "final_answer" } as const;
         turn.onEvent?.(reply);
         return {

@@ -1,9 +1,7 @@
 import {
   type KinChatError,
   type KinAgentId,
-  type KinAuthor,
   type KinReaction,
-  type KinReactionEmoji,
   type KinChat,
   type KinChatId,
   type KinChatStreamEvent,
@@ -25,8 +23,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { streamBehind } from "../streamBehind.ts";
 import { withLinks } from "./messageLinks.ts";
-import { messageForViewer } from "./messageView.ts";
-import { isDismissedArrival } from "./arrivalNotes.ts";
+import { isDismissedSystemLine, messageForViewer } from "./messageView.ts";
 import { isAgentHandoff, memberReads } from "./sharing.ts";
 import * as Repository from "./KinChatRepository.ts";
 import type { AgentIdentity, PersonIdentity } from "./KinIdentity.ts";
@@ -64,12 +61,6 @@ type ChatEvent =
       readonly type: "reaction.updated";
       readonly chatId: KinChatId;
       readonly reaction: KinReaction;
-      // An owner's soft reply that should wake the lead; `by` is the reacting member. On a removed
-      // reaction, `woke` withdraws a go-ahead; `changedFrom` is the emoji of the wake it reverses.
-      readonly woke: boolean;
-      readonly changedFrom?: KinReactionEmoji;
-      readonly sameAnswerReplacement?: Pick<KinReaction, "emoji" | "createdAt">;
-      readonly by: KinAuthor;
     }
   // Live only: never persisted, never in a checkpoint.
   | {
@@ -310,7 +301,7 @@ const make = Effect.gen(function* () {
             Option.isNone(message) ||
             (identity._tag === "person" &&
               event.type === "message.changed" &&
-              isDismissedArrival(message.value)) ||
+              isDismissedSystemLine(message.value)) ||
             !["suggested", "dismissed"].includes(message.value.status) ||
             member.role === "owner" ||
             (message.value.author._tag !== "system" &&

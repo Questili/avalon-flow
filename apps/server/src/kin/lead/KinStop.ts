@@ -3,7 +3,6 @@ import {
   KinAgentId,
   KinChatError,
   KinChatId,
-  KinEvent,
   KinMessageId,
   type KinPersonId,
   KinOrgState,
@@ -41,27 +40,25 @@ import * as Hub from "../chat/KinChatHub.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { isAdoptedRunMessage, wakeupMessageId, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
-import { chatShared } from "../chat/sharing.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import type * as Routines from "../triggers/routines.ts";
+import { ownerLevelSql } from "../people/KinAccess.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import { checkLeadNoticeNow } from "../hostBackup.ts";
 import { laneFor, stopStarter } from "../reply/replyLane.ts";
 import * as Queue from "./KinEventQueue.ts";
-import { hashedEventId } from "./eventIds.ts";
 import { isOrgOwner, isOrgPaused, STOP_REASON } from "./orgState.ts";
 import { iso } from "../dayText.ts";
 
 /** A claim that races a pause returns its events for this long, so a paused org does not spin. */
 export const PAUSE_POLL_INTERVAL_MS = 5_000;
-/** Resume expires events queued longer ago than this instead of replaying them. */
+/** Resume expires old automation, not work a person started. */
 const PAUSE_EXPIRY_MS = 24 * 60 * 60 * 1_000;
 export const PAUSED_NOTICE = "Avalon Flow is paused. Nothing runs until you resume.";
 const resumedNotice = (expired: number) =>
   expired === 0
     ? "Avalon Flow resumed."
     : `Avalon Flow resumed. ${expired} queued ${expired === 1 ? "event" : "events"} expired.`;
-const EXPIRED_LISTED = 50;
 const EXPIRED_IN_NOTICE = 10;
 const noticeName = (value: string) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
 
@@ -113,7 +110,6 @@ const mapError = (cause: unknown): StopError =>
       ? cause
       : invalid;
 const decodeState = Schema.decodeUnknownEffect(KinOrgState);
-const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
 
 export class KinStop extends Context.Service<
   KinStop,
@@ -224,13 +220,7 @@ const make = Effect.gen(function* () {
     if (!allowed) return yield* notAllowed;
     return person;
   });
-  const notice = Effect.fn("KinStop.notice")(function* (
-    orgId: KinOrgId,
-    now: number,
-    kind: "pause" | "resume",
-    body: string,
-    privateBody = body,
-  ) {
+  const notice = Effect.fn("KinStop.notice")(function* (orgId: KinOrgId, now: number) {
     const chats = yield* sql<{
       chatId: string;
     }>`SELECT DISTINCT l.owner_chat_id AS "chatId" FROM kin_leads l
@@ -239,15 +229,14 @@ const make = Effect.gen(function* () {
     return yield* Effect.forEach(chats, (row) =>
       Effect.gen(function* () {
         const chatId = KinChatId.make(row.chatId);
-        const showNames = body !== privateBody && !(yield* chatShared(sql, { orgId, chatId }));
         return yield* chat.insertMessage({
           orgId,
           chatId,
-          audience: showNames ? "owner" : "chat",
-          messageId: KinMessageId.make(`kin-${kind}:${now}:${row.chatId}`),
+          audience: "chat",
+          messageId: KinMessageId.make(`kin-pause:${now}:${row.chatId}`),
           author: { _tag: "system" },
-          kind: "text",
-          body: showNames ? privateBody : body,
+          kind: "system",
+          body: PAUSED_NOTICE,
           intent: null,
           mentions: [],
           replyTo: null,
@@ -287,7 +276,6 @@ const make = Effect.gen(function* () {
     return names.map((row) => `${noticeName(row.chat)} (from ${noticeName(row.from)})`);
   });
 
-  /** A turn a trouble holds has no running wake-up: its line goes where its first message asked. */
   const heldLane = Effect.fn("KinStop.heldLane")(function* (
     orgId: KinOrgId,
     wakeupId: KinWakeupId,
@@ -433,7 +421,7 @@ const make = Effect.gen(function* () {
           yield* (yield* KinRefreshObserver).touch(input.orgId, "stop");
         }
         const messages: ReadonlyArray<KinMessage> =
-          changed.length === 0 ? [] : yield* notice(input.orgId, now, "pause", PAUSED_NOTICE);
+          changed.length === 0 ? [] : yield* notice(input.orgId, now);
         return { state: yield* state(input.orgId), messages };
       }),
     );
@@ -467,64 +455,28 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${input.orgId} AND paused = 1`;
         yield* (yield* KinRefreshObserver).touch(input.orgId, "stop");
         const now = yield* Clock.currentTimeMillis;
-        const expiredRows = yield* sql<{
-          eventId: string;
-          agentId: string;
-          tag: string;
-          receivedAt: number;
-        }>`UPDATE kin_events AS e SET state = 'expired'
-          WHERE org_id = ${input.orgId} AND state = 'queued' AND queued_at <= ${now - PAUSE_EXPIRY_MS}
-            AND NOT (e.tag = 'chat.message' AND EXISTS (
-              SELECT 1 FROM kin_messages m
-              JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
-                AND c.kind = 'direct' AND c.archived_at IS NULL
-              JOIN kin_chat_members cm ON cm.org_id = c.org_id AND cm.chat_id = c.chat_id
-                AND cm.principal_kind = 'agent' AND cm.agent_id = e.agent_id AND cm.left_at IS NULL
-              WHERE m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
-                AND m.chat_id = json_extract(e.json, '$.chatId')
-                AND m.author_kind = 'human' AND m.kind = 'text' AND m.status = 'posted'
-                AND m.origin_json IS NULL
-                AND NOT EXISTS (SELECT 1 FROM kin_messages r
-                  WHERE r.org_id = m.org_id AND r.chat_id = m.chat_id AND r.seq > m.seq
-                    AND r.author_kind = 'agent' AND r.author_agent_id = e.agent_id
-                    AND r.status = 'posted' AND r.relay_json IS NULL
-                    AND (r.reply_to IS NULL OR r.reply_to = m.message_id))))
-          RETURNING event_id AS "eventId", agent_id AS "agentId", tag, received_at AS "receivedAt"`;
-        const expired = expiredRows.toSorted(
+        const expired = (yield* sql<{ eventId: string; receivedAt: number }>`UPDATE kin_events
+          SET state = 'expired'
+          WHERE org_id = ${input.orgId} AND state = 'queued' AND queued_at < ${now - PAUSE_EXPIRY_MS}
+            AND COALESCE(json_extract(json, '$.provenance._tag'), 'system') = 'system'
+            AND tag NOT IN ('chat.message', 'widget.action', 'action.resolved', 'bills.read', 'task.finished')
+            AND NOT COALESCE(tag = 'github' AND json_extract(json, '$.askedBy') IS NOT NULL, 0)
+            AND NOT COALESCE(tag = 'deferral.due' AND (
+              (json_extract(json, '$.subject.type') = 'ask' AND json_extract(json, '$.subject.ending') <> 'due')
+              OR (json_extract(json, '$.subject.type') = 'question' AND (
+                json_extract(json, '$.subject.answered') = 1 OR json_extract(json, '$.subject.undone') = 1
+              ))
+              OR json_extract(json, '$.subject.type') IN ('country', 'reminder', 'followup')
+              OR json_extract(json, '$.subject.runId') LIKE '%:manual'
+            ), 0)
+            AND NOT COALESCE(tag = 'pulse' AND (
+              json_extract(json, '$.rule.manual') = 1 OR json_extract(json, '$.checkIn.slot') LIKE '%:manual'
+            ), 0)
+          RETURNING event_id AS "eventId", received_at AS "receivedAt"`).toSorted(
           (a, b) =>
             a.receivedAt - b.receivedAt ||
             (a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0),
         );
-        const leads = yield* sql<{
-          agentId: string;
-        }>`SELECT l.agent_id AS "agentId" FROM kin_leads l
-          JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-          WHERE l.org_id = ${input.orgId} AND a.retired_at IS NULL ORDER BY l.agent_id`;
-        for (const lead of leads) {
-          const mine = expired.filter((row) => row.agentId === lead.agentId);
-          const dedupeKey = `resume:${cleared.pausedAt}:${lead.agentId}`;
-          const eventId = hashedEventId("resume", dedupeKey);
-          yield* queue.enqueue(
-            yield* decodeEvent({
-              _tag: "resume",
-              orgId: input.orgId,
-              agentId: lead.agentId,
-              eventId,
-              receivedAt: iso(now),
-              dedupeKey,
-              provenance: { _tag: "system" },
-              pausedAt: iso(cleared.pausedAt),
-              expired: {
-                count: mine.length,
-                events: mine.slice(0, EXPIRED_LISTED).map((row) => ({
-                  eventId: row.eventId,
-                  tag: row.tag,
-                  receivedAt: iso(row.receivedAt),
-                })),
-              },
-            }),
-          );
-        }
         const body = resumedNotice(expired.length);
         const names = yield* expiredNames(
           input.orgId,
@@ -532,12 +484,40 @@ const make = Effect.gen(function* () {
         );
         const more = expired.length - names.length;
         if (more > 0) names.push(`and ${more} more`);
-        return yield* notice(input.orgId, now, "resume", body, [body, ...names].join("\n"));
+        // A pause line can acquire readers before Resume. Never add names to a shared history.
+        const changed = yield* sql<{ messageId: KinMessageId }>`UPDATE kin_messages AS m
+          SET body = CASE WHEN ${names.length > 0} AND EXISTS (
+            SELECT 1 FROM kin_chats c JOIN kin_chat_members reader
+              ON reader.org_id = c.org_id AND reader.chat_id = c.chat_id
+              AND reader.principal_kind = 'person' AND reader.role = 'owner'
+              AND reader.left_at IS NULL AND ${sql.literal(ownerLevelSql("reader.org_id", "reader.person_id"))}
+            WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id
+              AND c.archived_at IS NULL AND c.shared_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM kin_chat_members other
+                WHERE other.org_id = c.org_id AND other.chat_id = c.chat_id
+                  AND other.principal_kind = 'person' AND other.person_id <> reader.person_id)
+          ) THEN ${[body, ...names].join("\n")} ELSE ${body} END, edited_at = ${iso(now)}
+          WHERE org_id = ${input.orgId} AND author_kind = 'system' AND status = 'posted'
+            AND message_id = ${`kin-pause:${cleared.pausedAt}:`} || chat_id
+            AND body = ${PAUSED_NOTICE}
+          RETURNING message_id AS "messageId"`;
+        for (const { messageId } of changed) {
+          const message = yield* chat.getMessage({ orgId: input.orgId, messageId });
+          if (Option.isSome(message))
+            yield* sql.afterCommit(
+              hub.publish({
+                type: "message.changed",
+                orgId: input.orgId,
+                message: message.value,
+              }),
+            );
+        }
+        return true;
       }),
     );
-    if (resumed !== undefined) {
-      yield* publish(input.orgId, resumed);
-      // Messages the pause expired no longer wait, so their working line goes too.
+    if (resumed === true) {
+      yield* queue.nudge(input.orgId);
+      // Expired work no longer waits, so its working line goes too.
       if (Option.isSome(presence))
         for (const lead of yield* sql<{ agentId: string }>`SELECT agent_id AS "agentId"
           FROM kin_leads WHERE org_id = ${input.orgId} ORDER BY agent_id`)

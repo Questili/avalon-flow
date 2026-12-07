@@ -75,6 +75,8 @@ export type RightPanelSurface =
       revealRequestId: number;
       tabMode?: "preview";
       attachment?: ChatFileAttachment;
+      /** The tab's name when it isn't the path's last part, such as a record's own title. */
+      title?: string;
       /** Deepest workspace path retained for navigating back down after moving up. */
       folderTrail?: string;
     }

@@ -519,9 +519,6 @@ function ItemDetail(props: {
           {status.tone === "paused" && pauseNote !== null ? (
             <p className="text-sm text-muted-foreground">“{pauseNote}”</p>
           ) : null}
-          {status.tone === "failed" && item.lastRun?.outcome === "could_not_run" ? (
-            <p className="text-sm text-muted-foreground">{item.lastRun.reason}</p>
-          ) : null}
         </div>
       )}
       {anyAction ? (

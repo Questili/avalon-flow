@@ -1,7 +1,7 @@
 // @effect-diagnostics globalDate:off - Cache records stamp their save time as ISO text.
 import { EnvironmentSupervisor } from "../connection/index.ts";
 import { subscribeKinDynamic } from "./kinSubscription.ts";
-import { subscribe, subscriptionRetryDelay } from "../rpc/index.ts";
+import { subscribeDynamicWithInput, subscriptionRetryDelay } from "../rpc/index.ts";
 import { persistQuery } from "../state/queryPersistence.ts";
 import { queryPersistenceKey } from "../state/runtime.ts";
 import {
@@ -21,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -37,6 +38,8 @@ import {
   type KinChatClosedReason,
   type KinInboxEvent,
 } from "./kinInboxModel.ts";
+import { kinAccessEndSignals, kinEndedView } from "./kinAccessEnded.ts";
+import { kinAccessEnded } from "./kinJoin.ts";
 import { kinHeldAskCards } from "./kinLive.ts";
 
 /**
@@ -49,6 +52,7 @@ export class KinCacheEviction extends Context.Reference<
 
 /** A stream's folded state, seeded from the device cache until the host answers. */
 export interface KinSynced<A> {
+  readonly access?: "ended";
   readonly value: A;
   /** False while only the cache has been read. */
   readonly live: boolean;
@@ -270,12 +274,15 @@ const throttledSave = Effect.fnUntraced(function* <A, R>(
   save: (value: A) => Effect.Effect<void, never, R>,
 ) {
   let pending = Option.none<A>();
-  const flush = Effect.suspend(() => {
-    if (Option.isNone(pending)) return Effect.void;
-    const value = pending.value;
-    pending = Option.none();
-    return save(value);
-  });
+  const lock = yield* Semaphore.make(1);
+  const flush = lock.withPermit(
+    Effect.suspend(() => {
+      if (Option.isNone(pending)) return Effect.void;
+      const value = pending.value;
+      pending = Option.none();
+      return save(value);
+    }),
+  );
   yield* Effect.addFinalizer(() => flush);
   yield* flush.pipe(Effect.delay(KIN_CACHE_SAVE_INTERVAL), Effect.forever, Effect.forkScoped);
   return {
@@ -285,6 +292,13 @@ const throttledSave = Effect.fnUntraced(function* <A, R>(
     discard: () => {
       pending = Option.none();
     },
+    discardAnd: <E, R>(effect: Effect.Effect<void, E, R>) =>
+      lock.withPermit(
+        Effect.suspend(() => {
+          pending = Option.none();
+          return effect;
+        }),
+      ),
   };
 });
 
@@ -325,40 +339,92 @@ export const onKinDirectChatsChange =
       }),
     );
 
-export function kinInboxStream(input: KinChatsSubscribeInput) {
+export function kinInboxStream(input: Omit<KinChatsSubscribeInput, "resumeFrom">) {
   return Stream.unwrap(
     Effect.gen(function* () {
-      const environmentId = yield* currentEnvironmentId;
+      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      const { environmentId } = supervisor.target;
       const key = queryPersistenceKey(KIN_INBOX_LABEL, input);
+      const evict = KinCacheEviction.use((evict) => evict(environmentId, key));
+      if (kinAccessEnded(yield* SubscriptionRef.get(supervisor.state))) {
+        yield* evict;
+        return Stream.succeed(kinEndedView(emptyKinInbox));
+      }
       const cached = Option.map(yield* inboxCache.load(environmentId, key), cacheableInbox);
       let state = Option.match(cached, { onNone: () => emptyKinInbox, onSome: (c) => c.inbox });
+      // The device cache omits live rows; only this stream can hold a resumable inbox.
+      let cursor: string | null = null;
+      let attempt: KinChatsSubscribeInput | undefined;
+      let leftDuringOpen: Set<KinChatId> | undefined;
       let live = false;
       const saver = yield* throttledSave((value: { inbox: KinInboxState; savedAt: string }) =>
         inboxCache.save(environmentId, key, cacheableInbox(value)),
       );
       const events: Stream.Stream<
-        KinInboxEvent,
+        { readonly request: KinChatsSubscribeInput | undefined; readonly event: KinInboxEvent },
         unknown,
         EnvironmentSupervisor.EnvironmentSupervisor
       > = Stream.merge(
         resubscribeWhenKinReturns(
           retryWhileKinUnavailable(
-            subscribe(KIN_CHAT_WS_METHODS.chatsSubscribe, {
-              ...input,
-              acceptPreview: true,
-              acceptWaitsFor: true,
-            }),
+            subscribeDynamicWithInput(KIN_CHAT_WS_METHODS.chatsSubscribe, () =>
+              Effect.sync(() => {
+                attempt = {
+                  ...input,
+                  acceptPreview: true,
+                  acceptWaitsFor: true,
+                  resumeFrom: cursor,
+                };
+                leftDuringOpen = new Set();
+                return attempt;
+              }),
+            ).pipe(Stream.map(([request, event]) => ({ request, event }))),
           ),
           Stream.empty,
           Stream.empty,
         ),
         Stream.fromPubSub(leftChats(environmentId)).pipe(
-          Stream.map((chatId) => ({ _tag: "left", chatId }) as const),
+          Stream.map(
+            (chatId) => ({ request: undefined, event: { _tag: "left", chatId } }) as const,
+          ),
         ),
       );
-      const updates = events.pipe(
-        Stream.map((event): ReadonlyArray<KinSynced<KinInboxState>> => {
-          const next = applyKinInboxEvent(state, event);
+      const accessEnding = kinAccessEndSignals(supervisor.state).pipe(
+        Stream.map((event) => ({ request: undefined, event })),
+      );
+      const updates = Stream.merge(events, accessEnding).pipe(
+        Stream.takeUntil(({ event }) => event._tag === "ended"),
+        Stream.tap(({ event }) => (event._tag === "ended" ? saver.discardAnd(evict) : Effect.void)),
+        Stream.map(({ request, event }): ReadonlyArray<KinSynced<KinInboxState>> => {
+          if (event._tag === "ended") return [kinEndedView(emptyKinInbox)];
+          // An old socket may have queued another event before the new one took its cursor.
+          if (request !== undefined && request !== attempt) return [];
+
+          let next = applyKinInboxEvent(state, event);
+          if (event._tag === "snapshot" || event._tag === "resumed") {
+            if (leftDuringOpen !== undefined && leftDuringOpen.size > 0) {
+              for (const chatId of leftDuringOpen)
+                next = applyKinInboxEvent(next, { _tag: "left", chatId });
+              cursor = null;
+            } else {
+              const heldPreview = event.chats.some(
+                (chat) =>
+                  chat.lastMessage?.progress === true &&
+                  state.chats.some((held) => held.chatId === chat.chatId),
+              );
+              cursor = heldPreview ? null : event.cursor;
+            }
+            leftDuringOpen = undefined;
+          } else if (event._tag === "left") {
+            leftDuringOpen?.add(event.chatId);
+            cursor = null;
+          } else if (cursor !== null) {
+            // A dropped upsert or a held preview diverges from the server's checkpoint.
+            const differs =
+              event._tag === "chat" &&
+              (next === state || event.chat.lastMessage?.progress === true);
+            cursor = differs ? null : event.cursor;
+          }
           if (next === state && live) return [];
           const savedAt = nowIso();
           if (next !== state) saver.offer({ inbox: next, savedAt });

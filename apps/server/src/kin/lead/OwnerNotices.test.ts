@@ -1,11 +1,13 @@
+import { TestClock } from "effect/testing";
 import { assert, it } from "@effect/vitest";
-import { KinChatId, KinMemberId, KinOrgId } from "@t3tools/contracts";
+import { KinAgentId, KinChatId, KinMemberId, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
+import * as Status from "../host/statusRows.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as OwnerNotices from "./OwnerNotices.ts";
@@ -14,9 +16,9 @@ const orgId = KinOrgId.make("org");
 const at = "2026-11-11T03:00:00.000Z";
 const database = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
 
-it.effect(
-  "a notice goes to the Chief of staff chat alone, in its plain words, only if it has some",
-  () =>
+it.effect.each(["burst", "restart", "loss"] as const)(
+  "keeps host and chat notices truthful after memory %s",
+  (scenario) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const repo = yield* KinChatRepository.KinChatRepository;
@@ -31,6 +33,7 @@ it.effect(
       for (const [agent, domain, created] of [
         ["tech", "engineering", "2026-11-01T00:00:00.000Z"],
         ["chief", "chief-of-staff", "2026-11-02T00:00:00.000Z"],
+        ["dispatch", "dispatch", "2026-11-03T00:00:00.000Z"],
       ] as const) {
         yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
         VALUES (${agent}, ${orgId}, ${agent}, 'lead', 'owner', ${created})`;
@@ -52,17 +55,111 @@ it.effect(
           body: string;
         }>`SELECT body FROM kin_messages WHERE chat_id = ${`chat-${agent}`} ORDER BY seq`;
 
+      if (scenario === "restart") {
+        const restart = Effect.fnUntraced(function* (agent: string, name: string, waker: string) {
+          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+            VALUES (${waker}, ${orgId}, ${waker}, ${name}, ${at})`;
+          yield* sql`INSERT INTO kin_wakeups
+            (org_id, agent_id, wakeup_id, model, started_at, status, event_ids)
+            VALUES (${orgId}, ${agent}, ${waker}, 'fixture', 0, 'failed', json_array(${waker}))`;
+          yield* sql`INSERT INTO kin_events
+            (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+            VALUES (${orgId}, ${waker}, ${agent}, 'chat.message', 'P1',
+              json_object('provenance',json_object('_tag','human','personId',${waker})), 0, 0, 'done', ${waker})`;
+          yield* hooks.notify({
+            orgId,
+            branch: `wakeup:${waker}`,
+            reason: "The staged memory update did not finish",
+            owner: "A memory update did not finish.",
+            restartOf: KinAgentId.make(agent),
+            restartWakeupId: waker,
+          });
+        });
+        yield* restart("chief", "Requester A", "relay-a");
+        yield* TestClock.adjust("1 hour");
+        yield* restart("tech", "Requester B", "relay-b");
+        const lines = yield* rows("chief");
+        assert.lengthOf(lines, 1);
+        const status = (yield* Status.list(orgId, 0, [])).find(
+          (row) => row.area === "memory_writes",
+        );
+        for (const name of ["chief", "tech", "Requester A", "Requester B"]) {
+          assert.include(lines[0]?.body, name);
+          assert.include(status?.sentence, name);
+        }
+        yield* TestClock.adjust("2 days");
+        assert.include(
+          (yield* Status.list(orgId, 0, [])).find((row) => row.area === "memory_writes")?.action,
+          "Tell",
+        );
+        yield* restart("dispatch", "Requester C", "relay-c");
+        const recent = (yield* Status.list(orgId, 0, [])).find(
+          (row) => row.area === "memory_writes",
+        );
+        assert.strictEqual(
+          recent?.sentence,
+          "Avalon Flow restarted before dispatch finished saving memory for Requester C.",
+        );
+        assert.strictEqual(recent?.action, "Tell dispatch again if what they noted still matters.");
+        const nextLines = yield* rows("chief");
+        assert.deepStrictEqual(nextLines, [
+          ...lines,
+          { body: `${recent?.sentence} ${recent?.action}` },
+        ]);
+        return;
+      }
+
+      if (scenario === "loss") {
+        for (const owner of ["The saved bench notes were lost.", "The packing list was lost."])
+          yield* hooks.notify({
+            orgId,
+            branch: "fixture",
+            reason: "Unrestored data loss",
+            owner,
+            dataLost: true,
+          });
+        yield* TestClock.adjust("25 hours");
+        const status = (yield* Status.list(orgId, 0, [])).find(
+          (row) => row.area === "memory_online",
+        );
+        assert.notStrictEqual(status?.state, "ok");
+        assert.include(status?.sentence, "The saved bench notes were lost.");
+        assert.include(status?.sentence, "The packing list was lost.");
+        assert.deepStrictEqual(yield* rows("chief"), []);
+        return;
+      }
+
       // QA Q1: operator reasons reached the owner's chat and its preview word for word.
       yield* hooks.notify({ orgId, branch: "main", reason: "Recovered from remote head" });
       assert.deepStrictEqual(yield* rows("chief"), []);
 
+      const action = {
+        orgId,
+        branch: "fixture-rules",
+        reason: "Invented operator reason",
+        owner: "Review the memory repository rules.",
+        needsAction: true as const,
+        rules: true as const,
+      };
+      for (let n = 0; n < 3; n++) yield* hooks.notify(action);
+      assert.lengthOf(yield* rows("chief"), 1);
+
+      yield* TestClock.adjust("31 seconds");
       yield* hooks.notify({
         orgId,
-        branch: "main",
-        reason: "Invented operator reason",
-        owner: "Invented plain words",
+        branch: action.branch,
+        reason: "Review closed",
+        owner: "The memory review was closed.",
+        rules: true,
       });
-      assert.deepStrictEqual(yield* rows("chief"), [{ body: "Invented plain words" }]);
+      assert.deepStrictEqual(yield* rows("chief"), [
+        { body: "Review the memory repository rules." },
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT sentence, action FROM kin_host_status WHERE org_id = ${orgId}
+          AND area = 'memory_online' AND source = 'rules'`,
+        [{ sentence: "The memory review was closed.", action: null }],
+      );
       assert.strictEqual(yield* unread("chief"), 1);
       assert.deepStrictEqual(yield* rows("tech"), []);
       assert.strictEqual(yield* unread("tech"), 0);

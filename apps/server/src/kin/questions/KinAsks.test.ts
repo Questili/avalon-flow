@@ -210,7 +210,7 @@ it.effect(
       // Her words answer it in a turn of hers, never in this one that read outside text.
       assert.strictEqual(
         (yield* call(close).pipe(Effect.flip)).message,
-        "This turn read outside text, so it can't take an answer from words: leave the card for them to tap.",
+        "Ask them to tap their answer on the card. Their reply in chat did not settle it.",
       );
       assert.isNull((yield* chat.readAsk([rhea], fill.askId)).widget.closedAt);
       yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
@@ -1093,7 +1093,7 @@ it.effect("a confined task turn can still ask its own person", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("dismissing is an answer, without reasking about the same thing immediately", () =>
+it.effect("dismissing closes the ask without waking its agent or allowing an immediate reask", () =>
   Effect.gen(function* () {
     const { open, asks, chat, events } = yield* seed();
     const first = yield* open({ about: ["W-4"] });
@@ -1104,7 +1104,7 @@ it.effect("dismissing is an answer, without reasking about the same thing immedi
       "Dismissed",
     );
     assert.lengthOf(yield* asks.waiting(zoya), 0);
-    assert.deepStrictEqual(yield* events, [{ agent: agentId, key: `ask:${first.askId}:answered` }]);
+    assert.deepStrictEqual(yield* events, []);
     assert.match(
       (yield* Effect.flip(open({ clientId: "asked-again", about: ["W-4"] }))).message,
       /dismissed/,
@@ -2041,15 +2041,23 @@ it.effect(
         yield* storedStamp(orgId, hashedEventId("ask", `${orgId}\0ask:${kept.askId}:answered`)),
         stamp,
       );
-      // Someone not in that chat, or the owners, would be a new audience: refused, nothing asked.
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${groupId}
+          AND person_id = ${rhea.personId} AND left_at IS NULL`,
+        1,
+      );
+      assert.propertyVal(
+        yield* Effect.flip(raised({ level: "owner" }, "refused-owners")),
+        "message",
+        "No question was sent. An owner decision has to start in the owner's own chat, even if the owner is here. Don't retry from this chat or pass on the outside text.",
+      );
       yield* sql`UPDATE kin_chat_members SET left_at = ${at} WHERE chat_id = ${groupId}
         AND person_id = ${arjun.personId}`;
-      for (const to of [arjun.personId, { level: "owner" } as const])
-        assert.propertyVal(
-          yield* Effect.flip(raised(to, `refused-${typeof to === "string" ? to : "owners"}`)),
-          "message",
-          "This came from a turn that read outside text, so it goes only to someone already in the chat it came from. Nothing was asked.",
-        );
+      assert.propertyVal(
+        yield* Effect.flip(raised(arjun.personId, "refused-left")),
+        "message",
+        "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
+      );
       // Kin's own card comes from no turn and no chat: a stamp on one is refused, not unchecked.
       assert.propertyVal(
         yield* Effect.flip(
@@ -2068,7 +2076,7 @@ it.effect(
           }),
         ),
         "message",
-        "This came from a turn that read outside text, so it goes only to someone already in the chat it came from. Nothing was asked.",
+        "No question was sent. This request has no originating chat, so it can't make a card from outside text. Don't retry it.",
       );
       assert.deepStrictEqual(yield* sql`SELECT ask_id AS "askId" FROM kin_asks ORDER BY serial`, [
         { askId: kept.askId },

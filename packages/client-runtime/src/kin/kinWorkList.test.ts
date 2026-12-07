@@ -38,6 +38,7 @@ import {
   createKinListKeeper,
   kinListShown,
   createKinWorkList,
+  createKinWorkFollowedRead,
   type KinPage,
   type KinWorkList,
   type KinWorkListState,
@@ -1015,5 +1016,36 @@ describe("a list's pages and their figures", () => {
     await flush();
     expect(waiting).toHaveLength(4);
     expect([entries.getState().seq, took.at(-1)?.[1]]).toEqual([1, 1]);
+  });
+});
+
+describe("createKinWorkFollowedRead", () => {
+  it("says a first read failed instead of showing no tasks, and Try again reads it again", async () => {
+    const refused = new KinChatError({ reason: "unavailable", message: "Down." });
+    const answers: Array<AtomCommandResult<KinWorkListResult, unknown>> = [
+      AsyncResult.failure(Cause.fail(refused)),
+      AsyncResult.success(page(1, 2, 2, 1)),
+    ];
+    const reads = vi.fn(async () => answers.shift()!);
+    const seen: Array<{ records: ReadonlyArray<KinRecord>; failed: unknown }> = [];
+    let settled = Promise.withResolvers<void>();
+    const follower = createKinWorkFollowedRead({
+      read: reads,
+      rows: () => null,
+      onChange: (records, _input, failed) => {
+        seen.push({ records, failed });
+        settled.resolve();
+      },
+    });
+    follower.update({ orgId, owner, open: true, limit: 20 });
+    await settled.promise;
+    expect(seen.at(-1)?.records).toEqual([]);
+    expect(Cause.squash(seen.at(-1)?.failed as Cause.Cause<unknown>)).toBe(refused);
+
+    settled = Promise.withResolvers<void>();
+    follower.retry();
+    await settled.promise;
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(seen.at(-1)).toEqual({ records: [record(1), record(2)], failed: null });
   });
 });

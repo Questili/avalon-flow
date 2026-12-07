@@ -41,6 +41,8 @@
         "kin-release-check.ts",
         "kin-served-brand.ts",
         "kin-verify.ts",
+        "kin-verify/phoneTap.ts",
+        "kin-verify/recorder.ts",
         "kin-verify/script-agent.ts",
         "knip-schemas.ts",
         "linux-after-pack.ts",

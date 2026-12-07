@@ -1491,6 +1491,7 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
   schemaOptions: Parameters<typeof advertisedJsonSchema>[1],
 ) {
   const server = yield* McpServer.McpServer;
+  const searchDescription = (yield* McpToolPolicy)?.exposure?.searchDescription;
   const tools: Record<string, Tool.Any> = toolkit.tools;
   const advertisingServer = McpServer.McpServer.of({
     ...server,
@@ -1504,6 +1505,9 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
               ...options,
               tool: new McpSchema.Tool({
                 ...options.tool,
+                ...(tool.name === McpToolExposure.TOOL_SEARCH && searchDescription !== undefined
+                  ? { description: searchDescription }
+                  : {}),
                 inputSchema: advertisedJsonSchema(tool, schemaOptions),
               }),
               handle:
@@ -1753,6 +1757,7 @@ const layerToolExposure = Layer.effect(
           (tool) => policy?.visible(tool.name) ?? Effect.succeed(true),
         ),
       () => server.notifications["notifications/tools/list_changed"]({}),
+      policy?.exposure,
     );
   }),
 );
@@ -1765,23 +1770,14 @@ const isMcpInternalError = Schema.is(McpSchema.InternalError);
  */
 const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* () {
   const server = yield* McpServer.McpServer;
+  const policy = yield* McpToolPolicy;
   const annotations = Context.make(
     McpSchema.EnabledWhen,
     McpInvocationContext.hiddenFromOutsideClients,
   );
   yield* server.addTool({
     tool: new McpSchema.Tool({
-      name: McpToolExposure.TOOL_CALL,
-      description:
-        "Invoke any T3 Code MCP tool by exact name (find schemas with tool_search first).",
-      inputSchema: {
-        type: "object",
-        properties: {
-          name: { type: "string", description: "Exact T3 MCP tool name." },
-          arguments: { type: "object", description: "Arguments object for that tool." },
-        },
-        required: ["name"],
-      },
+      ...McpToolExposure.proxyTool,
       annotations: {
         readOnlyHint: false,
         openWorldHint: false,
@@ -1860,16 +1856,21 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
                       isToolRegistrationEnabled(candidate.annotations, client.initializePayload),
                   );
                   if (entry !== undefined) {
-                    return Effect.succeed(
-                      new McpSchema.CallToolResult({
-                        isError: true,
-                        content: [
-                          {
-                            type: "text",
-                            text: `${error.message}\nExpected inputSchema: ${encodeJsonText(entry.tool.inputSchema)}`,
-                          },
-                        ],
-                      }),
+                    // Do not reveal the schema of a tool hidden by the endpoint’s discovery policy.
+                    return Effect.flatMap(policy?.visible(name) ?? Effect.succeed(true), (ok) =>
+                      ok
+                        ? Effect.succeed(
+                            new McpSchema.CallToolResult({
+                              isError: true,
+                              content: [
+                                {
+                                  type: "text",
+                                  text: `${error.message}\nExpected inputSchema: ${encodeJsonText(entry.tool.inputSchema)}`,
+                                },
+                              ],
+                            }),
+                          )
+                        : Effect.fail(error),
                     );
                   }
                   return Effect.fail(error);
@@ -1894,6 +1895,7 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
     const exposure = yield* McpToolExposure.McpToolExposure;
+    const policy = yield* McpToolPolicy;
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
       if (method !== "tools/list") return true;
@@ -1906,7 +1908,8 @@ const layerDeferredListing = McpServer.visibility(
       ) {
         return false;
       }
-      const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
+      const mode =
+        policy?.exposure?.mode ?? parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
       if (mode === undefined || providerSessionId === undefined) {
         return target !== McpToolExposure.TOOL_SEARCH && target !== McpToolExposure.TOOL_CALL;
       }

@@ -162,7 +162,7 @@ const make = Effect.gen(function* () {
   const tellOwner = Effect.fn("MemoryLander.tellOwner")(function* (
     orgId: KinOrgId,
     cause: string,
-    notice: { readonly branch: string; readonly reason: string; readonly owner?: string },
+    notice: Omit<Parameters<MemoryRecoveryHooks["Service"]["notify"]>[0], "orgId">,
   ) {
     const key = `${orgId}\u0000${cause}`;
     if (told.has(key)) return;
@@ -472,6 +472,12 @@ const make = Effect.gen(function* () {
         ),
       );
       upgrading.delete(orgId);
+      yield* recovery.notify({
+        orgId,
+        branch: guardRailsBranch(commit),
+        reason: "Memory repository rules updated",
+        rules: true,
+      });
       yield* Effect.logInfo("Kin memory guard rails updated", {
         orgId,
         pullRequest: outcome.url.slice(outcome.url.lastIndexOf("/") + 1),
@@ -484,11 +490,14 @@ const make = Effect.gen(function* () {
       yield* tellOwner(orgId, `guard-rails:${commit}:closed`, {
         branch: guardRailsBranch(commit),
         reason: `Avalon Flow's guard-rails PR was closed without merging (${outcome.url})`,
+        rules: true,
         owner: `The change to the memory repo's rules on GitHub was closed without merging, so some memory stays on this server only. Avalon Flow offers it again after its next restart: ${outcome.url}`,
       });
       return "waiting" as const;
     }
     const askedBefore = outcome.waitsOnOwner && !published.has(commit);
+    const needsAction =
+      outcome.waitsOnOwner || outcome.reason.startsWith("GitHub refused the merge");
     yield* tellOwner(
       orgId,
       `guard-rails:${commit}:${outcome.waitsOnOwner ? "review" : outcome.reason}`,
@@ -499,6 +508,8 @@ const make = Effect.gen(function* () {
         ...(askedBefore
           ? {}
           : {
+              rules: true,
+              ...(needsAction ? { needsAction: true } : {}),
               owner: outcome.waitsOnOwner
                 ? `Approve one change to the memory repo's rules on GitHub: ${outcome.url}. It lets Avalon Flow save every kind of memory there on its own; until then some of it stays on this server only. Avalon Flow merges it itself once you approve.`
                 : outcome.reason.startsWith("GitHub refused the merge")
@@ -654,6 +665,7 @@ const make = Effect.gen(function* () {
           orgId,
           branch: pull.branch,
           reason: `Avalon Flow closed ${pull.url}, an old memory review PR whose commit this server doesn't have`,
+          dataLost: true,
           owner: `Avalon Flow closed an old memory review, ${pull.url}, without keeping its changes: this server no longer has them.`,
         });
     }

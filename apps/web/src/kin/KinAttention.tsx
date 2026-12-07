@@ -40,6 +40,7 @@ import {
   MenuTrigger,
 } from "../components/ui/menu";
 import { cn } from "../lib/utils";
+import { KinPendingLabel } from "./KinPendingLabel";
 import { KinWorkSection } from "./KinWorkParts";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinAskAbout, useKinAttention, useKinAttentionHandle } from "./useKinAttention";
@@ -112,6 +113,12 @@ export function KinAttentionItem(
   const now = new Date(useNowMinuteMs());
   const asker = useKinAskAbout(props)(row.agentId);
   const busy = handler.busy === row.factKey;
+  // Which control started what is saving, so that one says so.
+  const [pressed, setPressed] = useState<"main" | "notNow" | "menu">("main");
+  const run = (from: typeof pressed, call: Parameters<typeof runKinAttentionCall>[1]) => {
+    setPressed(from);
+    runKinAttentionCall(handler, call);
+  };
   const opens = row.open.type !== "none";
   const [asideOpen, setAsideOpen] = useState(false);
   const { zone } = useKinWorkZone(props);
@@ -162,16 +169,19 @@ export function KinAttentionItem(
             size="xs"
             variant="ghost"
             disabled={busy}
-            onClick={() => runKinAttentionCall(handler, kinGotItCall(row))}
+            onClick={() => run("main", kinGotItCall(row))}
           >
-            {KIN_ATTENTION.gotIt}
+            <KinPendingLabel pending={busy && pressed === "main"}>
+              {KIN_ATTENTION.gotIt}
+            </KinPendingLabel>
           </Button>
         ) : (
           <WhatsNext
             row={row}
             deal={row.whatsNext}
             busy={busy}
-            handler={handler}
+            pending={busy && pressed === "notNow"}
+            onNotNow={(call) => run("notNow", call)}
             onOpen={props.onOpen}
           />
         )}
@@ -186,7 +196,11 @@ export function KinAttentionItem(
               />
             }
           >
-            <EllipsisIcon />
+            {busy && pressed === "menu" ? (
+              <KinPendingLabel pending>{null}</KinPendingLabel>
+            ) : (
+              <EllipsisIcon />
+            )}
           </MenuTrigger>
           <MenuPopup align="end">
             <MenuSub>
@@ -197,7 +211,7 @@ export function KinAttentionItem(
                     key={choice.id}
                     onClick={() => {
                       if (choice.id === "pick_day") setAsideOpen(true);
-                      else runKinAttentionCall(handler, choice.call);
+                      else run("menu", choice.call);
                     }}
                   >
                     {choice.label}
@@ -205,7 +219,7 @@ export function KinAttentionItem(
                 ))}
               </MenuSubPopup>
             </MenuSub>
-            <MenuItem onClick={() => runKinAttentionCall(handler, menu.notNeeded.call)}>
+            <MenuItem onClick={() => run("menu", menu.notNeeded.call)}>
               {menu.notNeeded.label}
             </MenuItem>
             {asker === null ? null : (
@@ -225,7 +239,7 @@ export function KinAttentionItem(
         allowUntilLifted={pickDay.allowUntilLifted}
         zone={zone}
         onOpenChange={setAsideOpen}
-        onSave={(until) => runKinAttentionCall(handler, pickDay.callForDay(until))}
+        onSave={(until) => run("menu", pickDay.callForDay(until))}
       />
     </li>
   );
@@ -236,7 +250,9 @@ function WhatsNext(props: {
   readonly row: KinAttentionRow;
   readonly deal: KinRecordKey;
   readonly busy: boolean;
-  readonly handler: Handler;
+  /** Not now is saving. */
+  readonly pending: boolean;
+  readonly onNotNow: (call: ReturnType<typeof kinNotNowCall>) => void;
   readonly onOpen: (open: KinAttentionOpen) => void;
 }) {
   const now = new Date(useNowMinuteMs());
@@ -254,9 +270,9 @@ function WhatsNext(props: {
         size="xs"
         variant="ghost"
         disabled={props.busy}
-        onClick={() => runKinAttentionCall(props.handler, kinNotNowCall(props.row, now))}
+        onClick={() => props.onNotNow(kinNotNowCall(props.row, now))}
       >
-        {KIN_ATTENTION.notNow}
+        <KinPendingLabel pending={props.pending}>{KIN_ATTENTION.notNow}</KinPendingLabel>
       </Button>
     </>
   );
@@ -299,7 +315,9 @@ export function KinAttentionHandled(props: {
                   disabled={props.handler.busy === row.record}
                   onClick={() => void props.handler.aside(row.record, "lift")}
                 >
-                  {KIN_ATTENTION.undo}
+                  <KinPendingLabel pending={props.handler.busy === row.record}>
+                    {KIN_ATTENTION.undo}
+                  </KinPendingLabel>
                 </Button>
               ) : null}
             </li>
@@ -316,7 +334,9 @@ export function KinAttentionHandled(props: {
                 disabled={props.handler.busy === row.factKey}
                 onClick={() => void props.handler.send(row.factKey, "undo")}
               >
-                {KIN_ATTENTION.undo}
+                <KinPendingLabel pending={props.handler.busy === row.factKey}>
+                  {KIN_ATTENTION.undo}
+                </KinPendingLabel>
               </Button>
             </li>
           ))}
@@ -421,7 +441,9 @@ export function KinAsideNote(
           disabled={handler.busy === row.record}
           onClick={() => void handler.aside(row.record, "lift")}
         >
-          {KIN_ATTENTION.undo}
+          <KinPendingLabel pending={handler.busy === row.record}>
+            {KIN_ATTENTION.undo}
+          </KinPendingLabel>
         </Button>
       ) : null}
       {handler.problem === null ? null : (

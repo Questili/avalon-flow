@@ -132,6 +132,7 @@ export class ConnectionBlockedError extends Schema.TaggedError<ConnectionBlocked
     traceId: Schema.optionalKey(Schema.String),
     ...ConnectionFailureFields,
 
+    sessionCredentialRejected: Schema.optionalKey(Schema.Literal(true)),
     serverUpdateRequired: Schema.optionalKey(Schema.Boolean),
   },
 ) {

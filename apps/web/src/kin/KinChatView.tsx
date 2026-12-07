@@ -2,6 +2,7 @@ import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { KinComposerNotice } from "./KinComposerNotice";
 import { openKinProfile } from "./KinProfileSheet";
+import { kinLinkedInWords } from "./kinLinkedInWords";
 import { KIN_HOST_OFFLINE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinOwnsDirectChat } from "@t3tools/client-runtime/kin/kinClearChat";
 import { useAtomValue } from "@effect/atom-react";
@@ -164,9 +165,13 @@ import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { cn } from "../lib/utils";
 import { useKinPageVisible } from "./KinSinceLookedLine";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useKinReplyRetry } from "@t3tools/client-runtime/kin/react/kinReplyRetryHooks";
+import { m } from "../i18n/messages";
+import { toastManager } from "../components/ui/toast";
 import { useAtomCommand } from "../state/use-atom-command";
 import type { KinFace } from "./KinAgentFace";
 import { KinAvatar } from "./KinAvatar";
+import { useKinChatRail } from "./KinChatRail";
 import { KinChatPinsStrip } from "./KinChatPins";
 import { KinWorkingTimer } from "./KinPresenceControls";
 import {
@@ -192,6 +197,8 @@ import {
   KIN_LAND_MARK_MS,
   KIN_SCROLL_TO_END_LABEL,
   kinChatFeedView,
+  kinRecentCut,
+  type KinRecentCut,
   kinChatReads,
   kinChatScreen,
   type KinChatRow,
@@ -742,6 +749,9 @@ function KinChatFeed(props: {
   const previewKey = kinPreviewKey(draftKey);
   const [heldPaging, setPaging] = useState<KinPaging>(initialKinPaging);
   const [expandedRuns, setExpandedRuns] = useState<ReadonlySet<string>>(new Set());
+  // Opens on today's and yesterday's messages; "Load earlier activity" shows the rest held.
+  const [allHeld, setAllHeld] = useState(false);
+  const gt = useGT();
   const [follow, setFollow] = useState(() =>
     initialKinFeedFollow(
       kinLatestReadableSeq(props.chat.value.messages, props.chat.value.presence),
@@ -770,6 +780,9 @@ function KinChatFeed(props: {
     heldLine?.upTo ?? kinLatestReadableSeq(live.messages, live.presence),
   );
   if (newLine !== heldLine) setHeldLine(newLine);
+  const [heldCut, setHeldCut] = useState<KinRecentCut | null>(null);
+  const recentCut = kinRecentCut(heldCut, dayStart, live.messages);
+  if (recentCut !== heldCut) setHeldCut(recentCut);
   const feed = kinChatFeedView({
     chatId: props.chatId,
     live,
@@ -791,14 +804,44 @@ function KinChatFeed(props: {
     readOnly: props.readOnly !== null,
     newLine,
     waiting: props.waiting,
+    linkedInWords: kinLinkedInWords,
+    recentSince: allHeld ? null : (recentCut?.since ?? null),
+    recentUpTo: recentCut?.upTo ?? null,
   });
-  const { streamed, widgets, pending, rows, display, landIndex, openRow, followsEnd, unseen } =
-    feed;
+  const { streamed, widgets, rows, display, landIndex, openRow, followsEnd, unseen } = feed;
   const echoedKey = feed.echoed.join("\n");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- frees outbox entries once the stream carries their message
   useEffect(() => {
     if (echoedKey !== "") kinOutbox.forgetEchoed(new Set(echoedKey.split("\n")));
   }, [echoedKey]);
+  const hasWaitingRefusal = outbox.some(
+    (entry) => entry.state === "waiting" && entry.refusal !== undefined,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles a refused send once a later live stream read doesn't carry it
+  useEffect(() => {
+    if (!props.chat.live || !hasWaitingRefusal || props.chat.savedAt === null) return;
+    const readAt = new Date(props.chat.savedAt);
+    if (Number.isNaN(readAt.getTime())) return;
+    const ids = new Set<string>();
+    for (const message of streamed.messages) {
+      if (message.clientMessageId !== undefined && message.clientMessageId !== null)
+        ids.add(message.clientMessageId);
+    }
+    void kinOutbox.settleUnseen(props.environmentId, props.chatId, ids, readAt);
+  }, [
+    props.environmentId,
+    props.chatId,
+    props.chat.live,
+    props.chat.savedAt,
+    hasWaitingRefusal,
+    streamed.messages,
+  ]);
+  const replyRetry = useKinReplyRetry(
+    kinClient.retryReply,
+    appAtomRegistry,
+    props.environmentId,
+    m,
+  );
   const canReactHere = useAtomValue(kinClient.react.permissionAtom(props.environmentId));
   const react = useAtomCommand(kinClient.react, "react");
   const canReact =
@@ -853,9 +896,14 @@ function KinChatFeed(props: {
           });
         };
 
-  const { earlierPage, latestSeq, showIntro } = feed;
+  const { earlierPage, latestSeq, showIntro, hiddenEarlier } = feed;
   const loading = paging.request !== null;
   const canLoadEarlier = props.connected && earlierPage !== null;
+  const showHeld = () => {
+    transition({ type: "page-start" });
+    setAllHeld(true);
+    transition({ type: "page-settled", added: true });
+  };
 
   const { connected, unread } = props;
   const focused = useKinPageVisible();
@@ -900,6 +948,9 @@ function KinChatFeed(props: {
     followRef.current = next;
     setFollow(next);
   };
+  const rail = useKinChatRail(rows, listRef, () =>
+    transition({ type: "navigated", seq: reading.current.latestSeq }),
+  );
 
   const loadEarlier = () => {
     if (!canLoadEarlier || earlierPage === null || loading) return;
@@ -1055,7 +1106,6 @@ function KinChatFeed(props: {
       chatId: props.chatId,
       body,
       ...(attachments.length > 0 ? { attachments } : {}),
-      // Read from the text, so a resent message asks the lead it named the first time.
       mentions: kinMentionsIn(body, props.mentionable),
       ...(refs.length > 0 ? { refs } : {}),
     });
@@ -1158,13 +1208,24 @@ function KinChatFeed(props: {
         return renderMessage(item.first, item);
       case "system": {
         const { retry } = item;
-        // An unsent message is already a retry in flight.
         return (
           <KinSystemRow
             title={item.title}
             body={item.text}
             onOpenAgents={item.openAgents ? () => openKinSettings(router.history, "agents") : null}
-            onRetry={retry === null || pending.length > 0 ? null : () => void sendText(retry)}
+            retryDisabled={!props.connected || replyRetry.busy}
+            onRetry={
+              retry === null ||
+              !replyRetry.allowed ||
+              props.readOnly !== null ||
+              props.retired !== null
+                ? null
+                : () => {
+                    void replyRetry.run(retry).then((failure) => {
+                      if (failure !== null) toastManager.add({ type: "error", title: failure });
+                    });
+                  }
+            }
             open={
               item.open === null
                 ? null
@@ -1272,7 +1333,12 @@ function KinChatFeed(props: {
           </Button>
         </div>
       )}
-      {canLoadEarlier ? (
+      {hiddenEarlier > 0 ? (
+        <Button size="sm" variant="outline" className="self-center" onClick={showHeld}>
+          <ChevronUpIcon />
+          {gt`Load earlier activity`}
+        </Button>
+      ) : canLoadEarlier ? (
         <Button
           size="sm"
           variant="outline"
@@ -1324,58 +1390,64 @@ function KinChatFeed(props: {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <LegendList<KinChatRow>
-        ref={listRef}
-        data={rows}
-        keyExtractor={(row) => row.key}
-        // A draft recycles into the agent bubble its message will take.
-        getItemType={(row) =>
-          row.type === "message"
-            ? row.own
-              ? "own"
-              : "other"
-            : row.type === "draft"
-              ? "other"
-              : row.type
-        }
-        renderItem={({ item, index }: { readonly item: KinChatRow; readonly index: number }) =>
-          marked && index === landIndex ? (
-            <div className="rounded-lg bg-primary/10">{renderItem({ item })}</div>
-          ) : (
-            renderItem({ item })
-          )
-        }
-        // Both reach rows only through renderItem, which the list doesn't watch.
-        extraData={[marked, streamed.widgets, streamed.reactions, canReact, display, hints]}
-        estimatedItemSize={72}
-        recycleItems={false}
-        alignItemsAtEnd
-        initialScrollAtEnd
-        maintainScrollAtEnd={
-          followsEnd
-            ? { animated: false, on: { dataChange: true, itemLayout: true, layout: true } }
-            : false
-        }
-        maintainVisibleContentPosition={followsEnd ? false : { data: true, size: true }}
-        onScroll={checkEnd}
-        className="scrollbar-gutter-both min-h-0 flex-1 overflow-x-hidden overscroll-y-contain"
-        ListHeaderComponent={header}
-        ListEmptyComponent={empty}
-        ListFooterComponent={
-          <>
-            <KinPresenceLines
-              environmentId={props.environmentId}
-              presence={props.presence}
-              held={props.held}
-              direct={props.direct}
-              messages={props.chat.value.messages}
-              showName={!props.direct}
-              stops={stops}
-              agentNames={props.viewer.agentNames}
-            />
-          </>
-        }
-      />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <LegendList<KinChatRow>
+          ref={listRef}
+          data={rows}
+          keyExtractor={(row) => row.key}
+          // A draft recycles into the agent bubble its message will take.
+          getItemType={(row) =>
+            row.type === "message"
+              ? row.own
+                ? "own"
+                : "other"
+              : row.type === "draft"
+                ? "other"
+                : row.type
+          }
+          renderItem={({ item, index }: { readonly item: KinChatRow; readonly index: number }) =>
+            marked && index === landIndex ? (
+              <div className="rounded-lg bg-primary/10">{renderItem({ item })}</div>
+            ) : (
+              renderItem({ item })
+            )
+          }
+          // Both reach rows only through renderItem, which the list doesn't watch.
+          extraData={[marked, streamed.widgets, streamed.reactions, canReact, display, hints]}
+          estimatedItemSize={72}
+          recycleItems={false}
+          alignItemsAtEnd
+          initialScrollAtEnd
+          maintainScrollAtEnd={
+            followsEnd
+              ? { animated: false, on: { dataChange: true, itemLayout: true, layout: true } }
+              : false
+          }
+          maintainVisibleContentPosition={followsEnd ? false : { data: true, size: true }}
+          onScroll={() => {
+            checkEnd();
+            rail.onScroll();
+          }}
+          className="scrollbar-gutter-both min-h-0 flex-1 overflow-x-hidden overscroll-y-contain"
+          ListHeaderComponent={header}
+          ListEmptyComponent={empty}
+          ListFooterComponent={
+            <>
+              <KinPresenceLines
+                environmentId={props.environmentId}
+                presence={props.presence}
+                held={props.held}
+                direct={props.direct}
+                messages={props.chat.value.messages}
+                showName={!props.direct}
+                stops={stops}
+                agentNames={props.viewer.agentNames}
+              />
+            </>
+          }
+        />
+        {rail.rail}
+      </div>
       <div className="relative mx-auto w-full max-w-3xl px-4 pb-4">
         {unseen > 0 ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-3">

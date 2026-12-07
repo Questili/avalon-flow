@@ -241,6 +241,9 @@ export function mapRemoteEnvironmentError(
         traceId: error.traceId,
         hop: "server",
         via,
+        ...(error.reason === "invalid_credential" && error.dpopFailureReason === undefined
+          ? { sessionCredentialRejected: true as const }
+          : {}),
       });
     case "EnvironmentScopeRequiredError":
     case "EnvironmentOperationForbiddenError":

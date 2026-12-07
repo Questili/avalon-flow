@@ -23026,5 +23026,99 @@
   "15cf1e5f6faf65ee": "Ninguna voz coincide.",
   "466fedece1f482ae": "Modelo",
   "b04d07a7e53f477b": "El modelo de OpenRouter que transcribe tu dictado.",
-  "e7099a2abf7a2773": "tts texto a voz hablar leer en voz alta voz reproducción Grok OpenRouter ElevenLabs"
+  "e7099a2abf7a2773": "tts texto a voz hablar leer en voz alta voz reproducción Grok OpenRouter ElevenLabs",
+  "198044d135be304f": "Try again",
+  "5f3f041b5aa73893": "This is taking longer than usual.",
+  "f3260d1d1cf0bc2b": [["what"], " Check your connection to the server and try again."],
+  "c8fdb6fa7e83e157": [["what"], " Avalon Flow isn't answering right now. Try again in a moment."],
+  "aef271626ccfc58b": [["what"], " Try again."],
+  "4919bd896676bb77": "You don't have access to this.",
+  "e46b7e0220d226eb": "The owner or a co-owner can change what you see.",
+  "7ddd91ea76a03738": "This device isn't allowed to see this.",
+  "affd2eb00ece338d": "This isn't here any more.",
+  "18d1e93c74541b79": "This comes back when the connection does.",
+  "8824f67a27e92e6e": ["No hubo novedades a las ", ["at"], "."],
+  "917c9742b58bda49": "this chat is gone",
+  "fcaab5de6b0bc079": "you can't post here",
+  "11f6c37d3983d033": "Avalon Flow is turned off on this server",
+  "fa4ecb63ad9bb564": "the chat can't take it",
+  "36a016262325ba57": "over the limit",
+  "be48b7ff36324c6c": "this device isn't allowed to post here",
+  "23b5b376a88160d0": "an attachment is no longer available",
+  "95b03400bf1e560d": "Waiting for connection",
+  "1bf895212b86c680": "Not sent yet",
+  "ac5d49f80442fba6": ["Not sent: ", ["reason"]],
+  "d7d0e64aa30cb423": ["Not sent after ", ["count"], " tries"],
+  "164a422d1b83813a": "Only the first few are shown. Couldn't load the rest.",
+  "fa6b163c84186fb6": "Loading the rest…",
+  "7a8f9c6a2754f167": "Some of this didn't load, so items may be missing.",
+  "a24902cec452a4e9": "Still loading some of this…",
+  "255d6e730f0fb6f5": "Nothing needs attention right now.",
+  "57a162b8f79673b9": "Couldn't load what needs attention.",
+  "a8b6729072d06597": "Loading what needs attention…",
+  "2956fe8fadf4f5b6": "On me",
+  "05ed7100b6901ab1": "Nothing on you needs action today.",
+  "4cb58b0c9bd1698e": "Couldn't load what's on you.",
+  "a60e214c0bb82c41": "Loading what's on you…",
+  "f5edee50acc1ce4e": "Dismiss all questions",
+  "f18ddd96e0f3daf2": "Dismiss the questions waiting on you?",
+  "23d8ce34738b3d70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You have ", ["count"], " open question now."],
+        "other": ["You have ", ["count"], " open questions now."]
+      }
+    ]
+  ],
+  "881e84904961863c": "This dismisses what is waiting on you when you confirm, including anything that arrived since. Agents will see you dismissed them. Some cards need their own answer and stay, such as ones that would send money or mail, or that someone else is also waiting on.",
+  "df8e67af7288544d": "Dismiss",
+  "846dcd696f8c7b71": "You can't dismiss these questions.",
+  "50dd8ce8a4323cdc": "This device isn't allowed to dismiss questions.",
+  "8dc74e887e02ab7c": "You're offline. You can dismiss them once you're back online.",
+  "25352995af0ea8ed": "Couldn't dismiss the questions.",
+  "3bea64ffa7992840": [
+    [
+      "dismissed",
+      "plural",
+      {
+        "=0": "No questions dismissed.",
+        "one": ["Dismissed ", ["dismissed"], " question."],
+        "other": ["Dismissed ", ["dismissed"], " questions."]
+      }
+    ]
+  ],
+  "8de7bbc486660f9c": [
+    [
+      "skipped",
+      "plural",
+      {
+        "one": [["skipped"], " stayed for its own answer."],
+        "other": [["skipped"], " stayed for their own answers."]
+      }
+    ]
+  ],
+  "735999638a486732": "No se pudo confirmar el nuevo intento.",
+  "e658f8feac9fd34f": "Ya no se puede volver a intentar esta respuesta.",
+  "460b1dfdbad016eb": "Has salido de este equipo",
+  "5291116150ebdb1c": ["Tu acceso a ", ["company"], " ha terminado"],
+  "4a9b1e892207d76d": "Este navegador ya no tiene una sesión abierta en el Avalon Flow de tu equipo. Para volver, pide un enlace de invitación a quien lo administra. Al abrirlo, recuperarás tus chats y tareas.",
+  "a99a18b3c434a921": "La persona que administra el Avalon Flow de tu equipo te quitó el acceso o cerró la sesión de este navegador. Pídele un enlace de invitación nuevo. Al abrirlo, recuperarás tus chats y tareas.",
+  "de0b308528c96ecf": "Vincular con un token",
+  "2949644fa6eb2a14": "Couldn't load your briefs.",
+  "09dee39aab1ced47": "Loading your briefs…",
+  "c494fde8b0e73a6c": "You can't see your briefs here.",
+  "7a321a89cb6e4084": "You don't get any briefs.",
+  "98445e1881643eb7": "Cargar actividad anterior",
+  "1537f040aad83737": ["Volver a ", ["place"]],
+  "21d3c18fb82f36c0": "Volver al documento",
+  "2d01cb662c30d02e": "Abriendo el archivo…",
+  "c9c57ada4f259aae": "El archivo no se abrió",
+  "ad83b97b10a0e223": "Abrir PDF",
+  "d04daddd8fa18b9a": "Chat",
+  "abc750cf24b670c2": "Checking where this question stands…",
+  "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
+  "437d935b2b76f284": "Couldn't load this question.",
+  "be773595ce6b17fd": "Loading this question…"
 }
