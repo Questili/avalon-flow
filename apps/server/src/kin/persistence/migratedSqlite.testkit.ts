@@ -37,6 +37,7 @@ const SQLITE_HEADER = Buffer.from("SQLite format 3\0", "ascii");
 const MAX_DISK_TEMPLATES = 4;
 const BUILD_LOCK_WAIT_MS = 25;
 const BUILD_LOCK_MAX_WAIT_MS = 10_000;
+const BUILD_LOCK_MAX_ATTEMPTS = Math.ceil(BUILD_LOCK_MAX_WAIT_MS / BUILD_LOCK_WAIT_MS);
 const IMPORT_SPECIFIER_RE = /(?:from\s+|import\s*\(\s*|import\s+)["']([^"'\n]+)["']/g;
 const TEST_FILE_RE = /\.(?:test|spec)\.ts$/;
 
@@ -356,9 +357,8 @@ const acquireCrossWorkerBuildLock = (
   const dir = diskCacheDir();
   const lockPath = diskBuildLockFile(key);
   NodeFS.mkdirSync(dir, { recursive: true });
-  const deadline = Date.now() + BUILD_LOCK_MAX_WAIT_MS;
 
-  for (;;) {
+  for (let attempt = 0; attempt < BUILD_LOCK_MAX_ATTEMPTS; attempt += 1) {
     try {
       const fd = NodeFS.openSync(lockPath, "wx", 0o600);
       try {
@@ -392,13 +392,14 @@ const acquireCrossWorkerBuildLock = (
         NodeFS.rmSync(lockPath, { force: true });
         continue;
       }
-      if (Date.now() >= deadline) {
+      if (attempt === BUILD_LOCK_MAX_ATTEMPTS - 1) {
         NodeFS.rmSync(lockPath, { force: true });
-        continue;
+        break;
       }
       pauseSyncMs(BUILD_LOCK_WAIT_MS);
     }
   }
+  return { release: () => {} };
 };
 
 const tempDir = Effect.acquireRelease(
