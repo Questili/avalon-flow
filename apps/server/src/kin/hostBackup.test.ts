@@ -519,8 +519,9 @@ it.effect.each(["deleted-quotes", "online-copy"] as const)(
       yield* writeEpisode(orgId, operation, refusal);
       assert.deepStrictEqual(
         (yield* rows).map(({ open }) => open),
-        [0, 1],
+        [1],
       );
+      assert.propertyVal(yield* statusFor(area), "state", "failing");
     }).pipe(
       Effect.provide(
         OwnerNotices.layer.pipe(

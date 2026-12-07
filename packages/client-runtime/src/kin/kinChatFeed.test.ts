@@ -1171,6 +1171,31 @@ describe("streaming replies", () => {
         ],
       },
     ]);
+    // With the screen's word of what it draws as links, a target linked in any bubble drops out;
+    // without it, every button stays.
+    const drawsInvoice = (message: Pick<KinMessage, "links">) =>
+      new Set((message.links ?? []).filter((link) => link === inv));
+    const footerOf = (rows: ReadonlyArray<KinFeedRow>) => rows.find((row) => row.type === "footer");
+    expect(
+      footerOf(
+        messageRows(
+          [docCard, b1, b2],
+          viewer,
+          new Set(),
+          undefined,
+          [],
+          false,
+          false,
+          false,
+          drawsInvoice,
+        ),
+      ),
+    ).toMatchObject({ buttons: [{ id: "record:C-1", label: "Open Lumen Grove Clinics" }] });
+    expect(
+      messageRows([b2], viewer, new Set(), undefined, [], false, false, false, drawsInvoice).map(
+        (row) => row.type,
+      ),
+    ).toEqual(["message"]);
   });
 
   it("keeps a draft's key and author line when its message lands, so the bubble stays put", () => {

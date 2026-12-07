@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { kinAskWidgetView, kinHasAskBlocks } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { KinChartView } from "@t3tools/client-runtime/kin/kinChart";
@@ -70,6 +71,7 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
   const modelName = useKinModelName(props.environmentId);
   const ownerLevel = access === null ? undefined : kinOwnerLevel(access);
   // Before the catalog loads, assume the environment is known; the thread screen handles the rest.
+  const m = useMessages();
   const view = kinCardView(
     props.widget,
     props.environmentId,
@@ -78,6 +80,7 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
     ownerLevel,
     modelName,
     props.viewerPersonId,
+    m,
   );
   switch (view.kind) {
     case "task":

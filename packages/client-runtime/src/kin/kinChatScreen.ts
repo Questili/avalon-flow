@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off - A chat's first view cuts at the reader's local midnight.
 import { kinIsChiefOfStaff } from "./kinSetUp.ts";
 import {
   KIN_TEAM_ROOM_TEAM_ID,
@@ -36,6 +37,7 @@ import { kinIntroVisible } from "./kinIntro.ts";
 import { kinChatReadOnly, kinNoticesOnlyChat } from "./kinLeadPresentation.ts";
 import { kinHeldAskCards } from "./kinLive.ts";
 import { splitKinOutbox, type KinOutboxEntry } from "./kinOutbox.ts";
+import type { KinLinkedInWords } from "./kinReplyButtons.ts";
 import { kinPeopleChatWith } from "./kinPeopleChat.ts";
 import {
   kinAvatarView,
@@ -233,9 +235,68 @@ type KinChatFeedInput = {
   readonly newLine?: KinNewLineHold | null;
   /** The client offers a reply's buttons in its message menu, not under the reply. */
   readonly buttonsInMenu?: boolean;
+  /** What a reply's words link as this client draws them; see `buildKinFeedRows`. */
+  readonly linkedInWords?: KinLinkedInWords;
   /** The viewer's open waiting items from the inbox; absent or null until it is read. */
   readonly waiting?: ReadonlyArray<Pick<KinWaitingItem, "messageId">> | null;
+  /**
+   * Where the chat's first view starts (`kinRecentSince`); older messages wait behind "Load
+   * earlier activity". Absent or null shows everything held.
+   */
+  readonly recentSince?: number | null;
+  /** The last seq held when the chat opened (`kinRecentCut`): later messages never move the cut. */
+  readonly recentUpTo?: number | null;
 };
+
+/** Where a chat's first view was cut when it opened. */
+export type KinRecentCut = { readonly since: number; readonly upTo: number };
+
+/**
+ * The cut a chat keeps while it is open: taken once its first messages are held, so a reply in a
+ * quiet chat, or midnight passing, never hides what the reader was looking at.
+ */
+export function kinRecentCut(
+  held: KinRecentCut | null,
+  dayStart: Date,
+  messages: ReadonlyArray<Pick<KinMessage, "seq">>,
+): KinRecentCut | null {
+  if (held !== null) return held;
+  const last = messages.at(-1);
+  return last === undefined ? null : { since: kinRecentSince(dayStart), upTo: last.seq };
+}
+
+/** The start of yesterday, local time: a chat opens on today's and yesterday's messages. */
+export function kinRecentSince(dayStart: Date): number {
+  const since = new Date(dayStart);
+  since.setDate(since.getDate() - 1);
+  return since.getTime();
+}
+
+/**
+ * How many of `messages` (oldest first) wait behind "Load earlier activity": those before
+ * `since`, or, when none is that recent, before the last day that has any, so a quiet chat never
+ * opens empty. The last day is read up to `upTo` (the last seq held at open), so newer messages
+ * don't move it. The first unread message (`keepSeq`) always shows.
+ */
+export function kinRecentHidden(
+  messages: ReadonlyArray<Pick<KinMessage, "seq" | "createdAt">>,
+  since: number,
+  keepSeq: number | null,
+  upTo: number | null = null,
+): number {
+  const last = messages.findLast((message) => upTo === null || message.seq <= upTo);
+  if (last === undefined) return 0;
+  const lastDay = new Date(last.createdAt);
+  lastDay.setHours(0, 0, 0, 0);
+  const from = Math.min(since, lastDay.getTime());
+  let start = messages.findIndex((message) => Date.parse(message.createdAt) >= from);
+  if (start < 0) start = messages.length - 1;
+  if (keepSeq !== null) {
+    const kept = messages.findIndex((message) => message.seq >= keepSeq);
+    if (kept >= 0 && kept < start) start = kept;
+  }
+  return start;
+}
 
 const NEW_LINE_KEY = "new-line";
 const NEW_LINE_LABEL = "New";
@@ -306,8 +367,20 @@ export function kinChatFeedRows(input: KinChatFeedInput) {
       held?.ids.has(message.messageId) !== true && !kinNoAgentNoticeOver(message, waiting),
   );
   const widgets = new Map(streamed.widgets.map((widget) => [widget.widgetId, widget]));
+  // A chat opened on a message shows everything, so paging back can reach it.
+  const hiddenEarlier =
+    input.recentSince == null || input.landOn !== null
+      ? 0
+      : kinRecentHidden(
+          visibleMessages,
+          input.recentSince,
+          kinNewLineSeq(visibleMessages, input.newLine ?? null, input.viewer.personId),
+          input.recentUpTo ?? null,
+        );
+  const recentMessages =
+    hiddenEarlier === 0 ? visibleMessages : visibleMessages.slice(hiddenEarlier);
   const feedRows = buildKinFeedRows(
-    kinFeedMessages(visibleMessages, widgets),
+    kinFeedMessages(recentMessages, widgets),
     input.viewer,
     input.expandedRuns,
     input.dayStart,
@@ -315,6 +388,7 @@ export function kinChatFeedRows(input: KinChatFeedInput) {
     input.chatId === input.teamRoomId,
     live.clearUpdates,
     input.buttonsInMenu === true,
+    input.linkedInWords,
   );
   const display = kinFeedDisplay({
     rows: feedRows,
@@ -387,7 +461,7 @@ export function kinChatFeedRows(input: KinChatFeedInput) {
     viewerPersonId: input.viewer.personId,
     messages,
     pendingCount: pending.length,
-    historyIncomplete: earlierPage !== null || live.needsHistoryReload,
+    historyIncomplete: earlierPage !== null || live.needsHistoryReload || hiddenEarlier > 0,
   });
   const composer: KinComposerState = input.retired
     ? "retired"
@@ -408,6 +482,8 @@ export function kinChatFeedRows(input: KinChatFeedInput) {
     display,
     /** The row to bring into view for `landOn`; -1 until it has loaded. */
     landIndex,
+    /** Messages held but waiting behind "Load earlier activity". */
+    hiddenEarlier,
     /** The page to read next to reach `landOn`; null once it has loaded or nothing is left. */
     landPage,
     /** The row to open the feed on, or null to open at its end. */

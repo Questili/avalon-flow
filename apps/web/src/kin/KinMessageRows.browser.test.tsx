@@ -3,8 +3,11 @@ import { KIN_CARD_REREAD_COPY } from "@t3tools/client-runtime/kin/kinChoicePrese
 import { makeKinFixtureMessages } from "@t3tools/client-runtime/kin/kinChatFixtures";
 import {
   EnvironmentId,
+  KinAgentId,
+  KinMemberId,
   KinMessageId,
   KinPersonId,
+  ThreadId,
   type KinMessage,
   type KinWidget,
   type KinWidgetsActInput,
@@ -17,6 +20,7 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinMessageRow } from "./KinMessageRows";
+import { kinLinkedInWords } from "./kinLinkedInWords";
 
 const state = vi.hoisted(() => ({
   /** What `kin.asks.get` gives this reader, by ask id; any other id is a line. */
@@ -151,6 +155,94 @@ describe("Kin's morning page in a chat", () => {
     expect(text).not.toContain("##");
     expect(text).not.toContain("- Corran");
     expect(text).not.toContain("Clients:");
+  });
+});
+
+// Ambermill, invented: the lead names a task and a client in words the renderer may not link.
+describe("an agent's reply never loses its only way to open what it names", () => {
+  const reply = (seq: number, body: string): KinMessage => ({
+    ...makeKinFixtureMessages(1)[0]!,
+    messageId: KinMessageId.make(`kin-lead-names-${seq}`),
+    seq,
+    author: {
+      _tag: "agent",
+      agentId: KinAgentId.make("lead"),
+      memberId: KinMemberId.make("member-lead"),
+      ownerPersonId: zoya,
+      threadId: ThreadId.make("thread-lead"),
+    },
+    kind: "text",
+    status: "posted",
+    body,
+    links: [
+      { text: "W-3", to: { _tag: "record", key: "W-3", kind: "task" }, note: null },
+      { text: "Harbourline", to: { _tag: "record", key: "C-2", kind: "client" }, note: null },
+    ],
+  });
+  const drawn = async (message: KinMessage) => {
+    const [row] = buildKinFeedRows(
+      [message],
+      { personId: zoya, agentNames: new Map() },
+      new Set(),
+      undefined,
+      [],
+      false,
+      false,
+      false,
+      kinLinkedInWords,
+    ).filter((one) => one.type === "message");
+    if (row?.type !== "message") throw new Error("no message row");
+    return render(
+      <KinMessageRow
+        row={row}
+        head={null}
+        direct
+        widget={undefined}
+        environmentId={EnvironmentId.make("env-1")}
+        orgId="ambermill"
+        viewerPersonId={zoya}
+        heldFor={null}
+        reactions={[]}
+        onReact={null}
+        previewKey="names"
+        firstName="Zoya"
+        connected
+      />,
+    );
+  };
+  const opens = (text: string) => ({
+    inWords: page.getByRole("article").getByRole("link", { name: text, exact: true }),
+    button: page.getByRole("link", { name: `Open ${text}`, exact: true }),
+  });
+
+  it("drops the button for a name its plain words link, and keeps it reachable by keyboard otherwise", async () => {
+    await using _screen = await drawn(reply(1, "W-3 is late; Harbourline asked twice."));
+    await expect.element(opens("W-3").inWords).toBeVisible();
+    await expect.element(opens("Harbourline").inWords).toBeVisible();
+    await expect.element(opens("W-3").button).not.toBeInTheDocument();
+    await expect.element(opens("Harbourline").button).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["indented code", "See below:\n\n    W-3 for Harbourline\n\nDone."],
+    ["a fenced code block", "See below:\n\n```\nW-3 for Harbourline\n```\n\nDone."],
+    ["inline code", "See `W-3` and `Harbourline`."],
+    ["a table", "| Task | Client |\n| --- | --- |\n| W-3 | Harbourline |"],
+    ["a quote", "> W-3 is late for Harbourline."],
+    ["raw HTML", "<b>W-3</b> is late for <i>Harbourline</i>."],
+    ["a page's titles only", "**W-3**\n\nThe launch moved.\n\n## Harbourline\n\nThey agreed."],
+  ] as const)("keeps a working way to open each name written in %s", async (shape, body) => {
+    await using _screen = await drawn(reply(2, body));
+    await expect.element(page.getByRole("article")).toBeVisible();
+    for (const text of ["W-3", "Harbourline"]) {
+      const { inWords, button } = opens(text);
+      const reachable = [...inWords.elements(), ...button.elements()];
+      expect(reachable.length, `${text} in ${shape}`).toBeGreaterThan(0);
+    }
+    // The button is a real link a keyboard reaches.
+    const first = [...opens("W-3").button.elements(), ...opens("W-3").inWords.elements()][0]!;
+    (first as HTMLElement).focus();
+    expect(document.activeElement).toBe(first);
   });
 });
 

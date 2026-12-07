@@ -47,7 +47,6 @@ import { EmptyState } from "../../../components/ui/EmptyState";
 import { RefreshControl } from "../../../components/ui/RefreshControl";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
-import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
@@ -942,22 +941,6 @@ export function KinWorkTextField(props: {
   );
 }
 
-/** A switch row the whole of which flips its switch, not only the switch drawn at its end. */
-export function KinWorkToggleRow(props: React.ComponentProps<typeof ListToggleRow>) {
-  const { value, disabled, onValueChange } = props;
-  return (
-    <Pressable
-      accessible={false}
-      disabled={disabled || value === null}
-      onPress={() => {
-        if (value !== null) onValueChange(!value);
-      }}
-    >
-      <ListToggleRow {...props} />
-    </Pressable>
-  );
-}
-
 /**
  * Rows older than the host's: offline says so; a failed read while connected offers a retry;
  * nothing is said while the first connection attempt is still under way.
@@ -1122,3 +1105,5 @@ export function KinMissingLink(props: {
   );
   return <EmptyState variant="plain" title={props.title} detail={detail} />;
 }
+
+export { KinWorkToggleRow } from "./KinWorkToggleRow";

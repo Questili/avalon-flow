@@ -182,7 +182,8 @@ const KinTaskRow = memo(function KinTaskRow(props: {
           <Text
             key={line.role}
             textRole="footnote"
-            numberOfLines={2}
+            // What went wrong and when to try again is read whole; other details stay short.
+            numberOfLines={task.tone === "attention" ? undefined : 2}
             className="text-foreground-secondary"
           >
             {line.text}

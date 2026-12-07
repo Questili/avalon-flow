@@ -119,6 +119,38 @@ export function kinLinkedMarkdown(
   href: KinLinkHref = "context",
 ) {
   if (links === undefined || links.length === 0) return body;
+  let out = "";
+  let from = 0;
+  for (const one of placeLinks(body, links)) {
+    const target =
+      href === "plain"
+        ? `${LINK_KIND}:${one.index}`
+        : formatComposerContextHref(LINK_KIND, ComposerContextId.make(String(one.index)));
+    const written = body.slice(one.at, one.end);
+    out += `${body.slice(from, one.at)}[${linkLabel(links[one.index]!, written)}](${target})`;
+    from = one.end;
+  }
+  return out + body.slice(from);
+}
+
+/**
+ * The stretches of words a message draws, each linked on its own: a bubble's body, or a page's
+ * lead and sections without their headings and figures, as `KinMessagePage` cuts them.
+ */
+export function kinDrawnWords(
+  message: Shaped & Pick<KinMessage, "progress">,
+): ReadonlyArray<string> {
+  if (message.progress === true || kinMessageLayout(message) === "bubble") return [message.body];
+  const view = kinPageView(message.body, kinIsBrief(message.body, message.form));
+  return [view.lead, ...view.sections.map((section) => section.markdown)].flatMap((text) =>
+    text === null
+      ? []
+      : kinDocParts(text).flatMap((part) => (part.type === "text" ? [part.text] : [])),
+  );
+}
+
+/** Where each link goes: the first place its text is written outside code and links. */
+function placeLinks(body: string, links: ReadonlyArray<KinMessageLink>) {
   const taken: Array<{ at: number; end: number; index: number }> = [];
   for (const pattern of [FENCED, INLINE_CODE, MARKDOWN_LINK, BARE_URL])
     for (const match of body.matchAll(pattern))
@@ -137,18 +169,7 @@ export function kinLinkedMarkdown(
       break;
     }
   }
-  let out = "";
-  let from = 0;
-  for (const one of taken.filter((t) => t.index >= 0).sort((a, b) => a.at - b.at)) {
-    const target =
-      href === "plain"
-        ? `${LINK_KIND}:${one.index}`
-        : formatComposerContextHref(LINK_KIND, ComposerContextId.make(String(one.index)));
-    const written = body.slice(one.at, one.end);
-    out += `${body.slice(from, one.at)}[${linkLabel(links[one.index]!, written)}](${target})`;
-    from = one.end;
-  }
-  return out + body.slice(from);
+  return taken.filter((one) => one.index >= 0).sort((a, b) => a.at - b.at);
 }
 
 /** The link an in-app href made by `kinLinkedMarkdown` stands for, or null for any other href. */
