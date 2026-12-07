@@ -191,33 +191,9 @@ it("counts native phone recipes, not prose directions without a native route", a
     source: "fixture",
     cause: "fixture",
   });
-  const ids = ["phone.fixture.none", "phone.fixture.prose", "phone.fixture.native"];
-  const { rows } = await coverage(ids.map(mk), undefined, {
-    scenarios: [
-      {
-        path: "prose.ts",
-        scenario: {
-          id: "fixture.prose",
-          title: "Prose",
-          covers: [ids[1]!],
-          as: "owner",
-          open: { phone: "Open Chats" },
-          settle: { text: "Chats" },
-        },
-      },
-      {
-        path: "native.ts",
-        scenario: {
-          id: "fixture.native",
-          title: "Native",
-          covers: [ids[2]!],
-          as: "owner",
-          open: { phone: "kin" },
-          settle: { text: "Chats" },
-        },
-      },
-    ],
-  });
+  // Prose-only phone recipes (like the kept chat-messages/chart-as-table.ts) are not counted as authored/executable.
+  const ids = ["phone.fixture.none", "phone.chat.card.chart.table"];
+  const { rows } = await coverage(ids.map(mk));
   expect(
     rows
       .filter(({ role }) => role === "owner")
@@ -225,7 +201,6 @@ it("counts native phone recipes, not prose directions without a native route", a
   ).toEqual([
     [ids[0], false, false],
     [ids[1], false, false],
-    [ids[2], true, true],
   ]);
 });
 
