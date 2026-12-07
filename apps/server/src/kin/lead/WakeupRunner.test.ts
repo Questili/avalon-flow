@@ -128,7 +128,7 @@ import * as SessionCompaction from "../host/sessionCompaction.ts";
 import { WARM_SESSION_MS, KinBoot, carryFacts, decideCarry } from "./sessionCarry.ts";
 import { postQuietRunCard } from "./quietRunCard.ts";
 import * as HostCare from "../host/KinHostCare.ts";
-import { KinRefusedModels } from "./refusedModels.ts";
+import * as RefusedModels from "./refusedModels.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import * as ClaudeAdapter from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { makeFakeClaudeCli } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts";
@@ -2419,12 +2419,73 @@ describe("WakeupRunner", () => {
         );
       }).pipe(provideDeterministicTestRuntime),
   );
+  it.effect.each([["removed from the catalog"], ["still listed after a refusal"]] as const)(
+    "starts on the company default when a model is %s",
+    ([reason]) =>
+      Effect.gen(function* () {
+        const removed = { ...selection, model: "invented-model-no-longer-offered" };
+        const listed = (model: string) => ({
+          slug: model,
+          name: model,
+          isCustom: false,
+          capabilities: null,
+        });
+        const provider = {
+          ...backgroundProvider,
+          models: [
+            listed(selection.model),
+            ...(reason === "still listed after a refusal" ? [listed(removed.model)] : []),
+          ],
+        };
+        const registry = ProviderRegistryMock.layer([provider]);
+        const refusals = RefusedModels.layer.pipe(Layer.provideMerge(chatLayers));
+        yield* Effect.gen(function* () {
+          yield* TestClock.setTime(12 * 60 * 60_000);
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          const queue = yield* KinEventQueue.KinEventQueue;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          yield* sql`UPDATE kin_leads SET models_json = ${JSON.stringify(removed)} WHERE org_id = ${orgId}`;
+          yield* sql`INSERT INTO kin_agent_defaults (org_id, models_json)
+          VALUES (${orgId}, ${JSON.stringify(selection)})`;
+          if (reason === "still listed after a refusal")
+            yield* (yield* RefusedModels.KinRefusedModels).refused({ orgId, selection: removed });
+          for (const id of ["first-model", "second-model"]) {
+            const ask = yield* ownerSays(id);
+            yield* sql`UPDATE kin_chats SET last_seq = (SELECT seq FROM kin_messages
+              WHERE org_id = ${orgId} AND message_id = ${id})
+              WHERE org_id = ${orgId} AND chat_id = 'owner-chat'`;
+            yield* queue.enqueue(ask);
+            yield* Fiber.join(yield* run());
+          }
+          const wakes = yield* sql<{ threadId: ThreadId; status: string }>`
+          SELECT DISTINCT thread_id AS "threadId", status FROM kin_wakeups WHERE org_id = ${orgId}`;
+          assert.strictEqual(wakes[0]?.status, "completed");
+          const { runs } = yield* threads.getThreadRecords(wakes[0]!.threadId, ["runs"]);
+          assert.deepStrictEqual(
+            runs.map((one) => [one.modelSelection.model, one.status]),
+            [
+              [selection.model, "completed"],
+              [selection.model, "completed"],
+            ],
+          );
+          const notices = yield* sql<{
+            body: string;
+          }>`SELECT body FROM kin_messages WHERE org_id = ${orgId}
+          AND chat_id = 'owner-chat' AND message_id LIKE 'kin-refused-model:%'`;
+          assert.lengthOf(notices, 1);
+          assert.include(notices[0]!.body, removed.model);
+        }).pipe(Effect.provide(harnessWith({}, Layer.mergeAll(registry, refusals))));
+      }).pipe(provideDeterministicTestRuntime),
+  );
+
   it.effect(
     "asks Kin to stop offering the model a provider turned an agent's own turn away on",
     () =>
       Effect.gen(function* () {
-        const refused: Array<Parameters<KinRefusedModels["Service"]["refused"]>[0]> = [];
-        const refusals = Layer.succeed(KinRefusedModels, {
+        const refused: Array<Parameters<RefusedModels.KinRefusedModels["Service"]["refused"]>[0]> =
+          [];
+        const refusals = Layer.succeed(RefusedModels.KinRefusedModels, {
           refused: (input) => Effect.sync(() => refused.push(input)).pipe(Effect.as(true)),
         });
         yield* Effect.gen(function* () {

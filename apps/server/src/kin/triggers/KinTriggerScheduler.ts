@@ -21,6 +21,9 @@ import {
 } from "../../persistence/Errors.ts";
 import { isSameSchedule, nextScheduledRunAt } from "../../scheduledTasks/Schedule.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
+import { iso } from "../dayText.ts";
+import { HOUR_MS } from "../durations.ts";
+import { recordSkips, SKIP_KEEP_MS, slotsBetween } from "../host/offlineSkips.ts";
 import * as KinTriggerStore from "./KinTriggerStore.ts";
 
 export class KinTriggerScheduler extends Context.Service<
@@ -69,6 +72,14 @@ function routineSchedule(
   }
 }
 
+// A missed nightly pass is still useful in the morning, before the day's work is underway.
+const MAINTENANCE_CATCH_UP_MS = 6 * HOUR_MS;
+
+const isNightlyMaintenance = (trigger: KinTrigger) =>
+  trigger.subject.type === "routine" &&
+  (trigger.subject.routine === "dream" || trigger.subject.routine === "dream_full") &&
+  trigger.schedule.type === "fixed_time";
+
 const decodeFire = Schema.decodeEffect(KinTriggerFired);
 const decodeSettings = Schema.decodeEffect(KinTriggerSettings);
 const isDecodeError = Schema.is(PersistenceDecodeError);
@@ -93,6 +104,34 @@ const make = Effect.gen(function* () {
       current.schedule.type === "once" ? null : nextRunAt(current, now),
     );
   });
+  const catchUpMaintenance = Effect.fn("KinTriggerScheduler.catchUpMaintenance")(
+    function* (seen: KinTrigger, now: number) {
+      const current = yield* store.get(seen.orgId, seen.id);
+      if (
+        current === undefined ||
+        !current.enabled ||
+        current.nextRunAt === null ||
+        current.nextRunAt !== seen.nextRunAt ||
+        !isNightlyMaintenance(current)
+      )
+        return;
+      const dueAt = Date.parse(current.nextRunAt);
+      const missed = slotsBetween(current.schedule, current.timeZone, dueAt, now + 1);
+      if (now - dueAt < SKIP_KEEP_MS) missed.unshift(dueAt);
+      const latest = missed.at(-1);
+      const catchUp = latest !== undefined && now - latest < MAINTENANCE_CATCH_UP_MS;
+      if (catchUp) missed.pop();
+      const next = catchUp ? iso(latest) : nextRunAt(current, now);
+      if (next !== current.nextRunAt) yield* store.put({ ...current, nextRunAt: next });
+      yield* recordSkips(
+        current.orgId,
+        "scheduled",
+        missed.map((at) => ({ ref: `${current.id}:${at}`, reason: "time_passed", at })),
+      );
+      if (catchUp) yield* fire({ ...current, nextRunAt: next }, now);
+    },
+    (effect) => sql.withTransaction(effect).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+  );
   const runDue = Effect.fn("KinTriggerScheduler.runDue")(
     function* () {
       if (yield* isSealed) return;
@@ -102,7 +141,9 @@ const make = Effect.gen(function* () {
       while (true) {
         const triggers = yield* store.listDue(now, limit, after);
         for (const trigger of triggers) {
-          yield* fire(trigger, now).pipe(
+          yield* (
+            isNightlyMaintenance(trigger) ? catchUpMaintenance(trigger, now) : fire(trigger, now)
+          ).pipe(
             Effect.catchCause((cause) =>
               Cause.hasInterruptsOnly(cause)
                 ? Effect.interrupt

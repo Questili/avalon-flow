@@ -3,12 +3,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-/**
- * Signs out the devices given and every device linked from them, down the line, and ends the links
- * and coding-agent keys any of them made. The walk ignores their own sessions' state and stays with
- * one person in one company. Expiry doesn't cascade: an idle phone never ends the laptop it linked.
- * Returns the sessions it signed out and the companies whose devices or keys it ended.
- */
+/** The device tree stays within one person and company. Explicit sign-out cascades, expiry doesn't. */
 export const revokeLinkedDevices = Effect.fn("KinLinkedDevices.revoke")(function* (
   sql: SqlClient.SqlClient,
   from: ReadonlyArray<string>,
@@ -60,8 +55,12 @@ export const revokeLinkedDevices = Effect.fn("KinLinkedDevices.revoke")(function
     AND (session_id IN (${gone(sql.literal("session_id"))})
       OR session_id IN ${sql.in(keys.map((key) => key.session_id))})
     RETURNING session_id`;
+  const signedOutIds = signedOut.map((row) => row.session_id);
+  yield* sql`DELETE FROM kin_auth_paired_sessions WHERE session_id IN (
+    SELECT session_id FROM auth_sessions WHERE revoked_at IS NOT NULL AND session_id IS NOT ${keep}
+    AND session_id IN ${sql.in([...from, ...signedOutIds])})`;
   return {
-    signedOut: signedOut.map((row) => row.session_id),
+    signedOut: signedOutIds,
     orgs: [...new Set([...devices, ...keys].map((row) => row.org_id))],
   };
 });
