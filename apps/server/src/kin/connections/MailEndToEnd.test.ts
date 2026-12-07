@@ -86,7 +86,7 @@ import { buildPulseSection } from "../pulse/prompt.ts";
 import { fromConnections } from "../pulse/outside.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
-import { KinAsks } from "../questions/KinAsks.ts";
+import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { personSees } from "../work/teamView.ts";
 import { round } from "../watches/KinWatchRounds.ts";
@@ -9830,7 +9830,7 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
               clientActionId: "rhea-edit",
               to: draft.to,
               cc: [],
-              subject: draft.subject,
+              subject: "Thursday slots",
               body: "Held: both slots, Thursday, 9 to 5.",
             },
             {
@@ -9856,6 +9856,21 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
           assert.strictEqual(yield* ended(card.widgetId), "sent");
           assert.lengthOf(fake.sent(), 1);
           assert.include(fake.sent()[0]!.body, "9 to 5");
+          const askId = decodeCard(card.state).askId!;
+          const [delivery] = yield* sql<{ json: string }>`SELECT json FROM kin_events
+            WHERE org_id = ${orgId} AND dedupe_key = ${`ask:${askId}:answered`}`;
+          const wake = yield* decodeStoredEvent(delivery!.json);
+          assert.strictEqual(wake._tag, "deferral.due");
+          const result = yield* askTurnText({
+            orgId,
+            agentId: lead,
+            askId,
+            chatId: KinChatId.make("cos-owner"),
+            ending: "answered",
+          });
+          assert.include(result, "edited by Rhea");
+          assert.include(result, "Thursday slots");
+          assert.include(result, "Held: both slots, Thursday, 9 to 5.");
         }),
       ),
   );

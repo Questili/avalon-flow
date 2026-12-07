@@ -19,7 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { shortHash } from "../shortHash.ts";
 import { withLinks } from "../chat/messageLinks.ts";
-import { memberReads } from "../chat/sharing.ts";
+import { memberReads, readableBy } from "../chat/sharing.ts";
 import { factsStand } from "../pulse/factState.ts";
 import { aboutOf, noteAbout } from "./pushAbout.ts";
 import { canHearRecord } from "../work/recordComments.ts";
@@ -386,7 +386,35 @@ export const makeKinPushTopics = Effect.gen(function* () {
     return memberId === undefined ? 0 : yield* chats.unreadCount({ orgId, chatId, memberId });
   });
 
-  return { reserve, stands, live, withdraw, settledOf, unreadIn, due };
+  const firstUnreadIn = Effect.fn("KinPushTopics.firstUnreadIn")(function* (
+    orgId: KinOrgId,
+    personId: KinPersonId,
+    chatId: KinChatId,
+  ) {
+    const memberId = yield* memberOf(orgId, personId, chatId);
+    if (memberId === undefined) return undefined;
+    // The same unread gates as the chat badge, so a hidden or settled card cannot anchor the recap.
+    const [first] = yield* sql<{ messageId: KinMessageId }>`SELECT
+      kin_messages.message_id AS "messageId" FROM kin_messages
+      JOIN kin_chats c ON c.org_id = kin_messages.org_id AND c.chat_id = kin_messages.chat_id
+      WHERE kin_messages.org_id = ${orgId} AND kin_messages.chat_id = ${chatId}
+        AND kin_messages.status = 'posted' AND kin_messages.silent = 0
+        AND kin_messages.seq > c.cleared_seq
+        AND (kin_messages.author_member_id IS NULL OR kin_messages.author_member_id != ${memberId})
+        AND ${readableBy(sql, orgId, memberId)}
+        AND kin_messages.seq > COALESCE((SELECT last_read_seq FROM kin_read_state
+          WHERE org_id = ${orgId} AND chat_id = ${chatId} AND member_id = ${memberId}), 0)
+        AND NOT (kin_messages.body = '' AND EXISTS (SELECT 1 FROM kin_widgets w
+          WHERE w.org_id = kin_messages.org_id AND w.message_id = kin_messages.message_id
+            AND w.closed_at IS NOT NULL))
+        AND NOT (kin_messages.author_kind = 'system' AND EXISTS (SELECT 1 FROM kin_waiting n
+          WHERE n.org_id = kin_messages.org_id AND n.message_id = kin_messages.message_id
+            AND n.widget_id IS NULL AND n.resolved_at IS NOT NULL))
+      ORDER BY kin_messages.seq LIMIT 1`;
+    return first?.messageId;
+  });
+
+  return { reserve, stands, live, withdraw, settledOf, unreadIn, firstUnreadIn, due };
 });
 
 const decodeIds = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));

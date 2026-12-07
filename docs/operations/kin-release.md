@@ -73,7 +73,18 @@ curl -i -H 'expo-protocol-version: 1' -H 'expo-platform: ios' -H 'expo-channel-n
   -H 'expo-runtime-version: none' "$KIN_UPDATES_URL"
 ```
 
-To roll back, check out the earlier good commit with the same native fingerprint and use the same build and deploy steps, passing the **current** feed to `--previous`. This signs a new update ID with a new timestamp and the old code. Re-deploying an older directory is not a rollback for a phone that already downloaded the bad update; the app prefers the newer timestamp. Confirm the new rollback ID on the phone.
+To switch off over-the-air updates for one installed build, publish a signed rollback-to-embedded directive. Use the latest deployed **local** prebuilt directory (not an HTTPS origin), the affected build's exact channel and runtime, and the same certificate and key as that build. It does not export an app or recompute the installed runtime:
+
+```sh
+KIN_UPDATES_CHANNEL=production ops/kin/phone-update/publish.sh "$(git rev-parse HEAD)" \
+  --build-only --previous "$LAST_FEED_DIR" --platform ios \
+  --rollback-to-embedded "$IOS_BUILD_FINGERPRINT"
+ops/kin/phone-update/publish.sh --deploy "$FEED_DIR"
+```
+
+Set `FEED_DIR` to the new **Prebuilt output**, not `LAST_FEED_DIR`. Check that the expected row in its `index.json` says `"directive": "rollBackToEmbedded"` before deploying. Only the selected channel, runtime and platform stop receiving the current update. For Android, repeat with the Android fingerprint and `--platform android`, using the newly deployed output as `--previous`. Open a matching phone online and let it check, then fully close and reopen it. Confirm **This phone → About → Running update** shows **Built-in**. Phones that cannot reach the feed or check for updates do not switch immediately. To resume updates, publish a good update with this rollback directory as `--previous`.
+
+To roll back to earlier code rather than the installed bundle, check out the earlier good commit with the same native fingerprint and use the same build and deploy steps, passing the **current** feed to `--previous`. This signs a new update ID with a new timestamp and the old code. Re-deploying an older directory is not a rollback for a phone that already downloaded the bad update; the app prefers the newer timestamp. Confirm the new rollback ID on the phone.
 
 **Expo-hosted alternative.** Expo's [code signing documentation](https://docs.expo.dev/eas-update/code-signing/) requires a paid Production or Enterprise plan. With `KIN_UPDATES_URL` unset in the native build, set `KIN_EAS_PROJECT_ID` and the signing certificate instead. Set up the Expo channel to point to the same-named branch. Publish with `--feed expo`, an exported `EXPO_TOKEN`, and the same certificate and key checks. Run with `--print-only` first; removing that flag publishes through EAS rather than staging a Vercel directory.
 
