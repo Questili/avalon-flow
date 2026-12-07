@@ -67,7 +67,7 @@ type SkipCounts = {
   soloDeferred: number;
 };
 
-const migrateCommentsIntoChat = Effect.fn("K267_TaskDiscussChats.migrateTask")(function* (
+const migrateCommentsIntoChat = Effect.fn("K268_TaskDiscussChats.migrateTask")(function* (
   comments: ReadonlyArray<CommentRow>,
   options: {
     readonly existingChatId?: KinChatId;
@@ -144,10 +144,10 @@ const migrateCommentsIntoChat = Effect.fn("K267_TaskDiscussChats.migrateTask")(f
     const title = first.taskTitle.trim().slice(0, 120) || "Task discussion";
     yield* sql`INSERT INTO kin_chats (
         chat_id, org_id, kind, title, team_id, direct_key, last_seq, last_message_at,
-        created_at, archived_at, lead_agent_id, shared_at, shared_from_seq, task_record_id
+        created_at, archived_at, lead_agent_id, default_answerer, shared_at, shared_from_seq, task_record_id
       ) VALUES (
         ${chatId}, ${orgId}, 'team_group', ${title}, NULL, NULL, 0, ${lastAtIso},
-        ${firstAtIso}, NULL, NULL, ${first.createdAt}, 1, ${recordId}
+        ${firstAtIso}, NULL, NULL, 0, ${first.createdAt}, 1, ${recordId}
       ) ON CONFLICT DO NOTHING`;
   }
 
@@ -372,7 +372,7 @@ const migrateCommentsIntoChat = Effect.fn("K267_TaskDiscussChats.migrateTask")(f
  * Moves any deferred standing comments on `recordId` (for example from a task that only had one
  * person at cutover) into its newly created discussion chat. Safe to call repeatedly.
  */
-export const migrateTaskCommentsForRecord = Effect.fn("K267_TaskDiscussChats.migrateRecord")(
+export const migrateTaskCommentsForRecord = Effect.fn("K268_TaskDiscussChats.migrateRecord")(
   function* (orgId: KinOrgId, recordId: string, chatId: KinChatId) {
     const sql = yield* SqlClient.SqlClient;
     const hasCommentsTable = yield* sql`SELECT 1 FROM sqlite_master
@@ -430,7 +430,7 @@ export const migrateTaskCommentsForRecord = Effect.fn("K267_TaskDiscussChats.mig
   },
 );
 
-export const migrateTaskCommentsToChats = Effect.fn("K267_TaskDiscussChats.migrate")(function* () {
+export const migrateTaskCommentsToChats = Effect.fn("K268_TaskDiscussChats.migrate")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const chatColumns = yield* sql<{ name: string }>`PRAGMA table_info(kin_chats)`;
   if (!chatColumns.some(({ name }) => name === "task_record_id"))

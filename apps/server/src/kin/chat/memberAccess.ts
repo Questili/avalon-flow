@@ -12,7 +12,7 @@ import { effectiveAudience, turnPeople } from "../lead/Audience.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { canHearRecord, personSeesRecord } from "../work/recordComments.ts";
 import { teamVisible } from "../work/teamView.ts";
-import type { AgentIdentity, Identity, PersonIdentity } from "./KinIdentity.ts";
+import type { AgentIdentity, PersonIdentity } from "./KinIdentity.ts";
 
 /**
  * The people an agent acts for on this turn: on a shared turn, every non-owner person behind
@@ -55,7 +55,7 @@ export const actingPeopleForAgent = Effect.fn("KinChatMembers.actingPeopleForAge
  * agents must act only for people who all see the task on this turn.
  */
 export const actorCanSeeChat = Effect.fn("KinChatMembers.actorCanSeeChat")(function* (
-  identity: Identity,
+  identity: PersonIdentity | AgentIdentity,
   chat: {
     readonly chatId?: KinChatId;
     readonly teamId: string | null;

@@ -225,11 +225,7 @@ import { useKinReconnect } from "./state/useKinReconnect";
 import { useKinProfiles } from "./state/useKinProfiles";
 import { kinStopNotice } from "@t3tools/client-runtime/kin/kinStop";
 import { useKinStopLine } from "./state/useKinStop";
-import {
-  kinMemberNames,
-  kinMentionsIn,
-  type KinMentionCandidate,
-} from "@t3tools/client-runtime/kin/kinGroups";
+import { kinMemberNames, type KinMentionCandidate } from "@t3tools/client-runtime/kin/kinGroups";
 import {
   kinReactionChips,
   kinReactionToggle,
@@ -1691,7 +1687,6 @@ function KinChatFeed(props: {
         environmentId: props.environmentId,
         chatId: props.chatId,
         body,
-        mentions: kinMentionsIn(body, props.mentionable ?? []),
       })
       .then((queued) => {
         if (queued._tag !== "queued") return;

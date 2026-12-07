@@ -32,7 +32,7 @@ import { actingPeopleForAgent } from "../chat/memberAccess.ts";
 import { readableFrom } from "../chat/sharing.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
-import { migrateTaskCommentsForRecord } from "../persistence/migrations/K267_TaskDiscussChats.ts";
+import { migrateTaskCommentsForRecord } from "../persistence/migrations/K268_TaskDiscussChats.ts";
 import { shortHash } from "../shortHash.ts";
 import { alsoOnPeople } from "./assignNotices.ts";
 import { KinRecords } from "./KinRecords.ts";
@@ -350,6 +350,7 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
               createdAt: nowIso,
               archivedAt: null,
               leadAgentId: null,
+              defaultAnswerer: false,
               taskRecordId: row.recordId,
             });
         const created = Option.isNone(before);
@@ -510,6 +511,7 @@ export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent
                 createdAt: nowIso,
                 archivedAt: null,
                 leadAgentId: null,
+                defaultAnswerer: false,
                 taskRecordId: row.recordId,
               });
           const wasCreated = Option.isNone(before);
