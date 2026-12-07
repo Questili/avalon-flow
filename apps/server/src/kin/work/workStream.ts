@@ -270,14 +270,18 @@ export const makeWorkStream = Effect.fn("KinWorkStream.make")(function* (
     newest = Math.max(newest, tick.seq);
     const base = { list: tick.registerId ?? null, created: tick.created === true, level };
     const mine = tick.people?.includes(viewer.person.personId) === true;
+    const targeted = tick.onlyPeople !== undefined;
+    const forMe = !targeted || tick.onlyPeople.includes(viewer.person.personId);
     if (!viewer.teammate) {
       // A people tick reuses a number, and a whole-view tick needs its snapshot sent first.
       if (tick.people === undefined && tick.key !== undefined) hear(tick.seq);
+      if (targeted && !forMe) return [];
       // Someone else's places don't move what an owner-level viewer sees; their own level may.
       if (tick.people !== undefined)
         return mine ? [{ ...base, sequence: tick.seq, key: RESCAN }] : [];
       return [{ ...base, sequence: tick.seq, key: tick.key ?? GAP }];
     }
+    if (targeted && !forMe) return [];
     if (tick.key === undefined && tick.people === undefined)
       return [{ ...base, sequence: tick.seq, key: GAP }];
     const sequence = tick.team?.get(viewer.person.personId);

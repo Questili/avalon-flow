@@ -11,6 +11,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { effectiveAudience, turnPeople } from "../lead/Audience.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { canHearRecord, personSeesRecord } from "../work/recordComments.ts";
+import { teamVisible } from "../work/teamView.ts";
 import type { AgentIdentity, Identity, PersonIdentity } from "./KinIdentity.ts";
 
 /**
@@ -104,6 +105,43 @@ export const roomReadable = (
     readonly taskRecordId?: string | null;
   },
 ) => actorCanSeeChat(identity, chat);
+
+/** Batched task-record visibility for one person: returns the subset of `recordIds` they see. */
+export const personVisibleTaskRecords = Effect.fn("KinChatMembers.personVisibleTaskRecords")(
+  function* (orgId: KinOrgId, personId: KinPersonId, recordIds: ReadonlyArray<string>) {
+    if (recordIds.length === 0) return new Set<string>();
+    if (yield* ownerLevel(orgId, personId)) return new Set(recordIds);
+    return yield* teamVisible(orgId, personId, recordIds).pipe(
+      Effect.mapError(toPersistenceSqlError("KinChatMembers.personVisibleTaskRecords")),
+    );
+  },
+);
+
+/** Batched task-chat visibility for one person (non-task chats are always kept). */
+export const visibleTaskChatsForPerson = Effect.fn("KinChatMembers.visibleTaskChatsForPerson")(
+  function* (identity: PersonIdentity, chatIds: ReadonlyArray<KinChatId>) {
+    if (chatIds.length === 0) return new Set<KinChatId>();
+    const sql = yield* SqlClient.SqlClient;
+    const linked = yield* sql<{ chatId: KinChatId; taskRecordId: string }>`SELECT
+        chat_id AS "chatId", task_record_id AS "taskRecordId"
+      FROM kin_chats
+      WHERE org_id = ${identity.orgId} AND chat_id IN ${sql.in([...new Set(chatIds)])}
+        AND task_record_id IS NOT NULL`.pipe(
+      Effect.mapError(toPersistenceSqlError("KinChatMembers.visibleTaskChatsForPerson")),
+    );
+    const allowed = new Set(chatIds);
+    if (linked.length === 0) return allowed;
+    const seen = yield* personVisibleTaskRecords(
+      identity.orgId,
+      identity.personId,
+      linked.map((row) => row.taskRecordId),
+    );
+    for (const row of linked) {
+      if (!seen.has(row.taskRecordId)) allowed.delete(row.chatId);
+    }
+    return allowed;
+  },
+);
 
 export const teammatesIn = Effect.fn("KinChatMembers.teammatesIn")(function* (
   orgId: KinOrgId,
