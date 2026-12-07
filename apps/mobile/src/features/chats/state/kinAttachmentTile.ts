@@ -38,7 +38,6 @@ export function useKinImageTile(
   );
   return {
     source: kinTileImageSource(environmentId, resource, display, display !== uri),
-    fellBack: failedTile === uri,
     retryOriginal: () => {
       if (display === uri) return false;
       setFailedTile(uri);

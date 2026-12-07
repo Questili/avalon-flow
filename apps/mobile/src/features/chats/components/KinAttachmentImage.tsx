@@ -47,7 +47,7 @@ export function KinAttachmentImage(props: AttachmentImageProps) {
           retried.current = false;
         }}
         onError={() => {
-          if (tile.retryOriginal() || tile.fellBack || retried.current) return;
+          if (tile.retryOriginal() || retried.current) return;
           retried.current = true;
           void refreshAssetUrl();
         }}
