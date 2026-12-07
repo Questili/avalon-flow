@@ -1433,7 +1433,6 @@ export function kinFeedViewer(orgs: KinOrgsListResult | null, orgId: string | nu
 export const KIN_CHAT_COPY = {
   back: "Back to chats",
   /** A wide window lists the chats beside one; its way back is the Chats home. */
-  backHome: "Back to Needs attention",
   showWithdrawn: "Show what it said",
   hideWithdrawn: "Hide what it said",
   loadingEarlier: "Loading earlier messages…",

@@ -121,6 +121,7 @@ import {
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -576,6 +577,8 @@ function KinChatHeader(props: {
   /** Opens the lead's profile; null for a chat that has none to show. */
   readonly onOpenProfile: (() => void) | null;
 }) {
+  const gt = useGT();
+  const backLabel = gt`Back to chats`;
   const subtitle = props.tasks;
   const identity = (
     <>
@@ -598,18 +601,9 @@ function KinChatHeader(props: {
       <Button
         size="icon-sm"
         variant="ghost"
-        aria-label={KIN_CHAT_COPY.back}
-        className="md:hidden"
-        render={<Link to="/kin" />}
-      >
-        <ArrowLeftIcon />
-      </Button>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label={KIN_CHAT_COPY.backHome}
-        title={KIN_CHAT_COPY.backHome}
-        className="hidden [-webkit-app-region:no-drag] md:inline-flex"
+        aria-label={backLabel}
+        title={backLabel}
+        className="[-webkit-app-region:no-drag]"
         render={<Link to="/kin" />}
       >
         <ArrowLeftIcon />
