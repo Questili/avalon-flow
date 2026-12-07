@@ -172,11 +172,11 @@ import { KinHandoff } from "./Handoff.ts";
 import * as WorkFor from "./workFor.ts";
 import { noticeRecords, runsFrom, turnRecords } from "./wakeupRuns.ts";
 import {
-  MAX_RUN_MS,
-  MAX_RUN_STEERS,
+  STEER_WINDOW_MS,
+  MAX_STEERS_PER_WAKEUP,
   RUN_SILENCE_MS,
   activityAt,
-  waitAsking,
+  waitWhileActive,
 } from "./runSilence.ts";
 import { KinAgentSessions } from "../mcp/KinAgentSessions.ts";
 import {
@@ -214,7 +214,7 @@ import {
   ulid,
   type PromptFingerprint,
 } from "./sessionCarry.ts";
-import { closeQuietRunCards, postQuietRunCard } from "./quietRunCard.ts";
+import { closeQuietRunCards } from "./quietRunCard.ts";
 import { inheritSession, markFileRead, outsideRead } from "./OutsideContent.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 
@@ -1375,10 +1375,9 @@ const make = Effect.gen(function* () {
         ),
       ),
   );
-  const clearQuietMark = (orgId: KinOrgId, wakeupId: KinWakeupId, before?: number) =>
+  const clearQuietMark = (orgId: KinOrgId, wakeupId: KinWakeupId) =>
     sql`UPDATE kin_wakeups SET quiet_since = NULL
-      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}
-        AND ${before === undefined ? sql`quiet_since IS NOT NULL` : sql`quiet_since < ${before}`}`.pipe(
+      WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND quiet_since IS NOT NULL`.pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Kin couldn't clear its quiet run", { orgId, wakeupId, cause }),
       ),
@@ -1429,14 +1428,14 @@ const make = Effect.gen(function* () {
             })).messages;
       const steering = {
         // A new message waits for the agent’s own model rather than joining this background turn.
-        open: wakeState?.background !== 1 && landed < MAX_RUN_STEERS,
+        open: wakeState?.background !== 1 && landed < MAX_STEERS_PER_WAKEUP,
         steers: landed,
         // The session holds a steer's framing once it read one; a taken run's first steer is the
         // whole prompt, which has none.
         framed: steered.some((message) => message.text.includes(STEER_CLOSING)),
         lock: yield* Semaphore.make(1),
       };
-      const deadline = row.startedAt + MAX_RUN_MS;
+      const steerUntil = row.startedAt + STEER_WINDOW_MS;
       const waitingSince = yield* Clock.currentTimeMillis;
       lastWork.set(threadId, waitingSince);
       const lastActivity = () => lastWork.get(threadId) ?? waitingSince;
@@ -1465,7 +1464,7 @@ const make = Effect.gen(function* () {
           ),
         );
       const steer = Effect.fn("WakeupRunner.steer")(function* () {
-        if (!steering.open || (yield* Clock.currentTimeMillis) >= deadline) return;
+        if (!steering.open || (yield* Clock.currentTimeMillis) >= steerUntil) return;
         let events = yield* queue.steer({ orgId, agentId, wakeupId });
         for (const group of (yield* admitEvents(orgId, agentId, events)).held) {
           const ids = new Set(group.events.map((event) => event.eventId));
@@ -1478,7 +1477,7 @@ const make = Effect.gen(function* () {
         // turn a join or clear aborted after the claim takes none: those wait for the next
         // wake-up, and this one stops taking more.
         if (
-          (yield* Clock.currentTimeMillis) >= deadline ||
+          (yield* Clock.currentTimeMillis) >= steerUntil ||
           (yield* isAborted(row)) ||
           (yield* audienceChanged({ orgId, agentId, wakeupId }).pipe(provideSql)) ||
           ((threadId.startsWith(OWNER_CHAT_THREAD_PREFIX) ||
@@ -1557,7 +1556,7 @@ const make = Effect.gen(function* () {
         // A steer that may have landed is never re-sent; one that did not goes back to the queue.
         yield* deliver.pipe(
           // Give a steer already in progress a short grace period, not an unbounded lock hold.
-          Effect.timeout(Math.max(0, deadline + 1_000 - (yield* Clock.currentTimeMillis))),
+          Effect.timeout(Math.max(0, steerUntil + 1_000 - (yield* Clock.currentTimeMillis))),
           Effect.catch((error) =>
             Effect.gen(function* () {
               const landed =
@@ -1582,7 +1581,7 @@ const make = Effect.gen(function* () {
             }),
           ),
         );
-        if (steering.steers >= MAX_RUN_STEERS) steering.open = false;
+        if (steering.steers >= MAX_STEERS_PER_WAKEUP) steering.open = false;
       });
       const steerer = yield* Effect.gen(function* () {
         while (true) {
@@ -1598,67 +1597,25 @@ const make = Effect.gen(function* () {
         }
       }).pipe(Effect.forkChild);
       let current = runId;
-      let asked = 0;
-      const markQuiet = (since: number) =>
-        sql`UPDATE kin_wakeups SET quiet_since = ${since}
-          WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND status = 'running'
-            AND quiet_since IS NOT ${since}`.pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Kin couldn't mark its quiet run", { orgId, wakeupId, cause }),
-          ),
-        );
-      const eachQuietWindow = Effect.fn("WakeupRunner.eachQuietWindow")(function* (
-        quietSince: number | null,
-      ) {
-        if (quietSince === null) yield* clearQuietMark(orgId, wakeupId, lastActivity());
-        else yield* markQuiet(quietSince);
-        yield* keepFloor(true);
-      });
-      const onQuiet = Effect.fn("WakeupRunner.onQuiet")(function* (
-        ask: 1 | 2,
-        since: number,
-        currentRunId: RunId,
-      ) {
-        asked = ask;
-        yield* markQuiet(since);
-        if (Option.isNone(bridge) || Option.isNone(chat)) return;
-        const lane = yield* bridge.value.lane(row);
-        if (
-          Option.isSome(lane) &&
-          lane.value.owed &&
-          lane.value.team !== true &&
-          lane.value.quiet !== true
-        )
-          yield* postQuietRunCard({ orgId, agentId, wakeupId, lane: lane.value, ask }, threads, {
-            threadId,
-            runId: currentRunId,
-          }).pipe(
-            Effect.provideService(KinChatService, chat.value),
-            provideSql,
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Kin couldn't post a quiet run card", { cause }),
-            ),
-          );
-      });
       const result = yield* Effect.gen(function* () {
         while (true) {
-          const result = yield* waitAsking(
+          const result = yield* waitWhileActive(
             threads,
             { projectId, threadId, runId: current },
             lastActivity,
-            eachQuietWindow,
-            (ask, since) => onQuiet(ask, since, current),
-            deadline,
-            asked,
+            keepFloor(true),
           );
           if (result.timedOut) {
-            // Under the steer lock: an in-flight steer settles or returns its messages before stopping.
-            yield* steering.lock.withPermits(1)(
-              Effect.sync(() => {
+            // A pending steer must settle before cleanup. The provider may work again meanwhile.
+            const stillSilent = yield* steering.lock.withPermits(1)(
+              Effect.gen(function* () {
+                if ((yield* Clock.currentTimeMillis) < quietUntil()) return false;
                 steering.open = false;
+                return true;
               }),
             );
-            return result;
+            if (stillSilent) return result;
+            continue;
           }
           // Under the steer lock, so no steer lands once the wake-up stops waiting.
           const next = yield* steering.lock.withPermits(1)(
@@ -1745,7 +1702,7 @@ const make = Effect.gen(function* () {
       // Someone besides the owner joined while it worked: it says nothing more, and a fresh
       // wake-up answers its events (`KinEventQueue.finish`).
       let abandoned = yield* isAborted(row);
-      let forced = result.timedOut && (yield* Clock.currentTimeMillis) >= deadline;
+      let forced = false;
       yield* Effect.gen(function* () {
         if (result.timedOut) {
           yield* threads.interruptThread({

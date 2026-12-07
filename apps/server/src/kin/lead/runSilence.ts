@@ -8,9 +8,9 @@ import type * as ThreadManagementService from "../../orchestration-v2/ThreadMana
 /** A run that shows no activity for this long is stuck and ended. It measures silence, never work. */
 export const RUN_SILENCE_MS = 900_000;
 
-// Leave room for observed eight-minute turns while bounding the time one wake-up owns the agent.
-export const MAX_RUN_MS = 20 * 60_000;
-export const MAX_RUN_STEERS = 10;
+// New messages wait for the next wake-up after either limit; neither limit stops a run.
+export const STEER_WINDOW_MS = 20 * 60_000;
+export const MAX_STEERS_PER_WAKEUP = 10;
 
 const PROVIDER_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
   "turn-item.updated",
@@ -57,43 +57,3 @@ export const waitWhileActive = Effect.fn("KinRunSilence.waitWhileActive")(functi
 });
 
 export const QUIET_ASKS_MS = [900_000, 3_600_000] as const;
-
-export const waitAsking = Effect.fn("KinRunSilence.waitAsking")(function* <
-  E,
-  R,
-  QuietError,
-  QuietServices,
->(
-  threads: ThreadManagementService.ThreadManagementService["Service"],
-  input: { readonly projectId: ProjectId; readonly threadId: ThreadId; readonly runId: RunId },
-  lastActivity: () => number,
-  eachWindow: (quietSince: number | null) => Effect.Effect<void, E, R>,
-  onQuiet: (ask: 1 | 2, since: number) => Effect.Effect<void, QuietError, QuietServices>,
-  deadline: number,
-  alreadyAsked = 0,
-) {
-  let asked = alreadyAsked;
-  while (true) {
-    const threshold = QUIET_ASKS_MS[asked];
-    const since = lastActivity();
-    const quietAt = since + (threshold ?? QUIET_ASKS_MS[0]);
-    const stillQuiet = threshold === undefined && (yield* Clock.currentTimeMillis) >= quietAt;
-    yield* eachWindow(stillQuiet ? since : null);
-    const result = yield* threads.waitForThread({
-      ...input,
-      timeoutMs: Math.max(
-        0,
-        Math.min(
-          RUN_SILENCE_MS,
-          Math.min(deadline, stillQuiet ? Infinity : quietAt) - (yield* Clock.currentTimeMillis),
-        ),
-      ),
-    });
-    if (!result.timedOut || (yield* Clock.currentTimeMillis) >= deadline) return result;
-    const latest = lastActivity();
-    if (threshold !== undefined && (yield* Clock.currentTimeMillis) - latest >= threshold) {
-      yield* onQuiet(asked === 0 ? 1 : 2, latest);
-      asked++;
-    }
-  }
-});
