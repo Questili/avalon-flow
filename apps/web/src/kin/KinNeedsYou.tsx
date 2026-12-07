@@ -567,7 +567,10 @@ function KinDismissAllDialog(
           </AlertDialogDescription>
         </AlertDialogHeader>
         {why === null ? null : (
-          <p role="alert" className="px-6 text-sm text-destructive-foreground">
+          <p
+            role="alert"
+            className="px-6 text-center text-sm text-destructive-foreground sm:text-start"
+          >
             {why.text}
           </p>
         )}

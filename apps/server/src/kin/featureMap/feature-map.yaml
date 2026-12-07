@@ -192,7 +192,7 @@ features:
   - id: open-questions
     name: An agent's question with its default and day, asked once
     tab: chats
-    web: [home, section:Waiting on you, chat, card:Choice]
+    web: [home, section:Waiting on you, section:Needs attention, chat, card:Choice]
     phone: [tab:chats, KinWaiting, card:Choice]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools: [kin_ask]
@@ -205,6 +205,8 @@ features:
       note's Undo reopens the question. kin_ask_person puts a card with no default in someone
       else's chat with the agent, saying who asks; their answer comes back to the asking chat as
       Avalon Flow's line and one turn there, and at its day the asker is told once that it is still open.
+      On the web, Needs attention's "Dismiss all questions" dismisses what waits on the person
+      (kin.asks.dismissAll); the phone has no such action yet.
     proof:
       - apps/server/src/kin/questions/openQuestions.test.ts
       - apps/server/src/kin/questions/rules.test.ts
