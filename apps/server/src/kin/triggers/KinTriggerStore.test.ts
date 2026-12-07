@@ -8,7 +8,6 @@ import {
   KinTriggerId,
   KinTriggerSettings,
 } from "@t3tools/contracts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -19,12 +18,11 @@ import * as NodePath from "node:path";
 
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinTriggerInbox from "./KinTriggerInbox.ts";
 import * as KinTriggerStore from "./KinTriggerStore.ts";
 
-const database = KinPersistence.layer.pipe(
-  Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
-);
+const database = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 const inboxLayer = KinTriggerInbox.layer.pipe(Layer.provideMerge(database));
 const layer = KinTriggerStore.layer.pipe(
   Layer.provideMerge(inboxLayer),

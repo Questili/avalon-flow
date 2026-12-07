@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { moneySummary } from "./moneyViews.ts";
 import { KIN_OWNER_LEVEL } from "./teamView.ts";
@@ -121,7 +121,7 @@ const expected = (all: ReadonlyArray<Invoice>, given: Terms) =>
   });
 
 const testLayer = KinPersistence.layer.pipe(
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-owed-" })),
   Layer.provideMerge(NodeServices.layer),

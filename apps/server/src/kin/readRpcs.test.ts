@@ -1,5 +1,4 @@
 import { pairSession } from "./auth/ProofKeySessions.testkit.ts";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   AuthKinChatScope,
@@ -18,17 +17,15 @@ import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import type * as Rpc from "effect/rpc/Rpc";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import type * as Tracer from "effect/Tracer";
 
-import * as Sqlite from "../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
 import * as Chat from "./chat/layer.ts";
 import { KinChatService } from "./chat/KinChatService.ts";
 import { KinIdentity } from "./chat/KinIdentity.ts";
@@ -40,14 +37,7 @@ import { KinWhy } from "./why/KinWhy.ts";
 import * as KinPulse from "./pulse/KinPulse.ts";
 
 // A file database, so the reader pool runs as it does on a host: in memory there is one connection.
-const database = Layer.unwrap(
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "kin-read-rpcs-" });
-    return Sqlite.layerFromPath(path.join(directory, "state.sqlite"));
-  }),
-).pipe(Layer.provide(NodeServices.layer));
+const database = makeMigratedSqliteLayer({ storage: "file" });
 const root = Kin.layer.pipe(
   Layer.provideMerge(kinHostDependencies),
   Layer.provideMerge(Chat.layer),

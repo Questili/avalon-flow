@@ -30,7 +30,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -124,7 +124,7 @@ const gate = Layer.mock(KinLevelGate)({
 const layer = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
 );
 
@@ -4392,7 +4392,7 @@ it.effect("a teammate's doc head start files one doc they open, linked to the ta
       Layer.mergeAll(KinRecords.layer, identity, shown).pipe(
         Layer.provideMerge(KinEventQueue.layer),
         Layer.provideMerge(KinPersistence.layer),
-        Layer.provideMerge(Sqlite.layerMemory),
+        Layer.provideMerge(makeMigratedSqliteLayer()),
         Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
       ),
     ),
@@ -4431,7 +4431,7 @@ it.effect("a draft whose card can't be shown is filed, and the agent is told so"
       ).pipe(
         Layer.provideMerge(KinEventQueue.layer),
         Layer.provideMerge(KinPersistence.layer),
-        Layer.provideMerge(Sqlite.layerMemory),
+        Layer.provideMerge(makeMigratedSqliteLayer()),
         Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
       ),
     ),

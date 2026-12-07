@@ -7,7 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { undoBatch } from "../work/importUndo.ts";
 import * as Chat from "./layer.ts";
@@ -19,7 +19,7 @@ import { KinChatPins } from "./pins.ts";
 import { environment } from "./TaskCard.testkit.ts";
 
 const layer = Chat.layerWithWork.pipe(
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(environment),
 );
 const setup = Effect.gen(function* () {
