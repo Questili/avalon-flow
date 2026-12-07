@@ -247,7 +247,6 @@ import {
 } from "../../apps/server/src/kin/shell/changes.ts";
 import { defaultShell, shellRefusal } from "../../apps/server/src/kin/shell/KinShell.ts";
 import { SECTIONS_PROPOSED_NEXT } from "../../apps/server/src/kin/shell/mcp.ts";
-import { REVIEW_WAKE_TEXT } from "../../apps/server/src/kin/pulse/reviewWake.ts";
 import { OWN_MESSAGE_REFUSALS } from "../../apps/server/src/kin/chat/ownMessages.ts";
 import { WEEKLY_RULE } from "../../apps/server/src/kin/pulse/weekly.ts";
 import { STARTED_RULE } from "../../apps/server/src/kin/lead/startedSection.ts";
@@ -1322,9 +1321,7 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
       /\{\{COUNTRY_CHOSEN:([A-Z]{2})\|([A-Z]{3})\}\}/g,
       (_, country: string, currency: string) => countryChosenLine(country, currency),
     )
-    .replace(/\{\{REVIEW_WAKE:([^|}]+)\|(\d+)\}\}/g, (_, who: string, count: string) =>
-      REVIEW_WAKE_TEXT({ who: who.split(", "), count: Number(count) }),
-    )
+
     .replace(/\{\{WORK_FOR:([^}]+)\}\}/g, (_, names: string) => workForText(names))
     // The turn person's own mailboxes as the prompt names them (`{{OWN_MAILBOXES:owner|a, b}}`).
     .replace(/\{\{OWN_MAILBOXES:(owner|member)\|([^}]+)\}\}/g, (_, who: string, list: string) =>

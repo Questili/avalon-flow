@@ -89,7 +89,6 @@ import { leftGiven } from "../pulse/leftForCheckIn.ts";
 import { setAsideOverdue } from "../pulse/invoiceAsides.ts";
 import { toldBy } from "../pulse/told.ts";
 import { cardTapText, DRAFT_NOTHING_NOW, draftWakeText } from "../pulse/draftWake.ts";
-import { REVIEW_NOTHING_NOW, reviewWakeText } from "../pulse/reviewWake.ts";
 import { inheritPrivacy, privateTo } from "../connections/privateTurn.ts";
 import {
   buildWeeklySection,
@@ -1203,28 +1202,6 @@ export class KinLeadPrompt extends Context.Service<
             const text = `${quote(QUOTE_LABELS.eventData, { event: event.eventId, bills: turn?.ids ?? [] })}\n\n${turn?.text ?? "These bills are already answered. End with kin_skip."}`;
             if (turn === undefined) skip(text);
             else events.push(text);
-            continue;
-          }
-          // Kin's wake to keep this agent's unread messages true (`reviewWake.ts`), in their chat.
-          if (event._tag === "pulse" && event.review === true) {
-            fromOwner = false;
-            const made = yield* reviewWakeText(
-              { orgId, agentId, wakeupId: input.wakeupId },
-              event,
-              yield* Clock.currentTimeMillis,
-            ).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.catch((cause) =>
-                Effect.logWarning("Kin review unreadable", cause).pipe(Effect.as(undefined)),
-              ),
-            );
-            const eventQuote = quote(QUOTE_LABELS.eventData, {
-              event: event.eventId,
-              ...(made === undefined ? {} : { changed: made.changed }),
-            });
-            if (made === undefined)
-              skip(`${eventQuote}\n\n${REVIEW_NOTHING_NOW} End with kin_skip.`);
-            else events.push(`${eventQuote}\n\n${made.text}`);
             continue;
           }
           // A wake Kin made for one person's own follow-up (`draftWake.ts`): theirs, in their chat.

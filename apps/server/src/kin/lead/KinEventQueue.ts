@@ -103,8 +103,7 @@ const SteerInput = Schema.Struct({
 
 /**
  * An event's lane, the chat a wake-up answers (asking chat, else the owner chat). Other chats'
- * deferrals, GitHub triggers, approved drafts, follow-ups (`draftWake.ts`), reviews
- * (`reviewWake.ts`), Kin's head starts and each group of bills to read get their own lanes:
+ * deferrals, GitHub triggers, approved drafts, follow-ups, Kin's head starts and bills get their own lanes:
  * nothing else mixes in.
  */
 const LANE_OF = `CASE WHEN e.tag = 'bills.read' THEN 'bills:' || e.event_id
@@ -121,8 +120,6 @@ const LANE_OF = `CASE WHEN e.tag = 'bills.read' THEN 'bills:' || e.event_id
   THEN json_extract(e.json, '$.chatId')
   WHEN e.tag = 'pulse' AND json_extract(e.json, '$.rule') IS NOT NULL
   THEN 'mail-rule:' || e.event_id
-  WHEN e.tag = 'pulse' AND json_extract(e.json, '$.review') IS NOT NULL
-  THEN 'review:' || json_extract(e.json, '$.chatId')
   WHEN e.tag = 'pulse' AND json_extract(e.json, '$.chatId') IS NOT NULL
   THEN 'draft:' || json_extract(e.json, '$.chatId') || ':' || json_extract(e.json, '$.factKeys[0]')
   WHEN ${PREPARE_EVENT_SQL} THEN 'prepare:' || l.owner_chat_id

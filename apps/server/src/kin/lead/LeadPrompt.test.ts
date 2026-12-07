@@ -53,7 +53,6 @@ import {
   PULSE_RULE,
 } from "../pulse/prompt.ts";
 import { HEAD_START_GONE, HEAD_START_WAKE } from "../pulse/prepareWake.ts";
-import { REVIEW_WAKE_TEXT } from "../pulse/reviewWake.ts";
 import { fullSessionRefusal } from "./AgentSession.ts";
 import { SESSION_REFUSAL } from "./Audience.ts";
 import { githubTriggerText } from "../github/eventPrompt.ts";
@@ -5636,7 +5635,6 @@ it.each([
   ["a scheduled run", lineWith(instructions, "A scheduled run carries the setter's instruction")],
   ["a check-in", lineWith(instructions, "A check-in or brief is a page")],
   ["a pulse fact", lineWith(instructions, "A turn a pulse fact woke")],
-  ["a review of what it said", REVIEW_WAKE_TEXT({ who: ["Zoya"], count: 1 })],
   [
     "Kin's own PR review",
     postedResult(

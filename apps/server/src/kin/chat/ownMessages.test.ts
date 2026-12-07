@@ -44,12 +44,7 @@ import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import * as Memory from "../memory/Memory.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
-import {
-  REVIEW_UNREAD_MS,
-  reviewStillDue,
-  reviewWakes,
-  reviewWakeText,
-} from "../pulse/reviewWake.ts";
+import { tick } from "../pulse/KinPulse.ts";
 import * as Questions from "../questions/openQuestions.ts";
 import * as Team from "../team/KinTeam.ts";
 import { presetDefinition } from "../work/registers.ts";
@@ -517,133 +512,37 @@ it.effect("a turn shows the newest unread and counts the rest", () =>
   ),
 );
 
-it.effect("a review sweep checks keys named only in a continuation bubble", () =>
+it.effect("the pulse tick does not wake a review of unread chat", () =>
   Effect.andThen(
     TestClock.setTime(IST_MON_0930),
     Effect.gen(function* () {
-      const { sql, owner, orgId, chatOf, say } = yield* ambermill;
+      const { sql, owner, orgId, say } = yield* ambermill;
       yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
         owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-        VALUES (${orgId}, 'rec-inv12', 'invoices', 'INV-12', 'Tidewater retainer', 'person',
+        VALUES (${orgId}, 'rec-inv12', 'invoices', 'INV-12', 'Example retainer', 'person',
           ${owner.personId}, 'person', 'inv12', 0, 0, '{}')`;
       yield* say("finance", "reply-first", "Loading slot is 11:00.");
       yield* say("finance", "reply-rest", "INV-12 is still unpaid.");
-      yield* sql`UPDATE kin_messages SET source_wakeup_id = 'tidewater-turn',
-        client_message_id = CASE message_id WHEN 'reply-first' THEN 'send:reply:tidewater'
-          ELSE 'send:reply:tidewater~b2' END,
+      yield* sql`UPDATE kin_messages SET source_wakeup_id = 'unread-turn',
+        client_message_id = CASE message_id WHEN 'reply-first' THEN 'send:reply:unread'
+          ELSE 'send:reply:unread~b2' END,
         silent = CASE message_id WHEN 'reply-first' THEN 0 ELSE 1 END
         WHERE org_id = ${orgId} AND message_id IN ('reply-first', 'reply-rest')`;
       yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind,
         actor_id, via, kind, fields_json)
         VALUES (${orgId}, 'rec-inv12', 2, ${IST_MON_0930 + HOUR}, 'person',
           ${owner.personId}, 'owner', 'updated', '[{"field":"state","from":"waiting","to":"done"}]')`;
-      const due = IST_MON_0930 + REVIEW_UNREAD_MS;
+      const due = IST_MON_0930 + 2 * HOUR;
       yield* TestClock.setTime(due);
-      assert.deepStrictEqual(yield* reviewWakes({ orgId: KinOrgId.make(orgId), at: due }), [
-        { agentId: "finance", chatId: chatOf("finance") },
-      ]);
-    }).pipe(Effect.provide(layer)),
-  ),
-);
-
-// Each condition alone wakes no one: unread long enough, a change since, none pending, and the
-// last review before that change. One review per chat at a time.
-it.effect("a review wake needs time unread, a change since, and no review pending", () =>
-  Effect.andThen(
-    TestClock.setTime(IST_MON_0930),
-    Effect.gen(function* () {
-      const { sql, owner, orgId, chatOf, say } = yield* ambermill;
-      const org = KinOrgId.make(orgId);
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-        VALUES (${orgId}, 'rec-inv14', 'invoices', 'INV-14', 'Lumen Grove retainer', 'person',
-          ${owner.personId}, 'person', 'inv14', 0, 0, '{"number":"INV/26-27/014"}')`;
-      let rev = 1;
-      const moved = Effect.fn("test.moved")(function* (when: number) {
-        rev += 1;
-        yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind,
-            actor_id, via, kind, fields_json)
-          VALUES (${orgId}, 'rec-inv14', ${rev}, ${when}, 'person', ${owner.personId}, 'owner',
-            'updated', '[{"field":"state","from":"waiting","to":"done"}]')`;
-      });
-      const sweep = Effect.fn("test.sweep")(function* (when: number) {
-        yield* TestClock.setTime(when);
-        return yield* reviewWakes({ orgId: org, at: when });
-      });
-      // A change from before the message is no change since it.
-      yield* moved(IST_MON_0930 - HOUR);
-      // Named by its invoice number, as agents write it, not its key.
-      yield* say("finance", "m-chase", "Lumen Grove still owes INV/26-27/014 (₹85,000).");
-      yield* say("chief", "m-plan", "Your week has three client calls.");
-
-      // Changed, but not unread long enough.
-      yield* moved(IST_MON_0930 + HOUR);
-      assert.deepStrictEqual(yield* sweep(IST_MON_0930 + HOUR + 1), []);
-      // Unread long enough: Finance's changed; the Chief's has nothing changed.
-      const due = IST_MON_0930 + REVIEW_UNREAD_MS;
-      assert.deepStrictEqual(yield* sweep(due), [
-        { agentId: "finance", chatId: chatOf("finance") },
-      ]);
-      // One pending per chat.
-      yield* moved(due + 1);
-      assert.deepStrictEqual(yield* sweep(due + 2), []);
-      const [event] = yield* sql<{ json: string }>`SELECT json FROM kin_events
-        WHERE org_id = ${orgId} AND dedupe_key LIKE 'review:%'`;
-      assert.include(JSON.parse(event!.json), { review: true, chatId: chatOf("finance") });
-      // Done: the change made while it was pending is looked at once more, then nothing.
-      yield* sql`UPDATE kin_events SET state = 'done' WHERE dedupe_key LIKE 'review:%'`;
-      assert.lengthOf(yield* sweep(due + 3), 1);
-      yield* sql`UPDATE kin_events SET state = 'done' WHERE dedupe_key LIKE 'review:%'`;
-      assert.deepStrictEqual(yield* sweep(due + 4), []);
-      // A change after the last review wakes it once more.
-      yield* moved(due + HOUR);
-      assert.lengthOf(yield* sweep(due + HOUR + 1), 1);
-      yield* sql`UPDATE kin_events SET state = 'done' WHERE dedupe_key LIKE 'review:%'`;
-
-      // Rhea's working day about to start is a change too, for the Chief's message.
-      yield* sql`UPDATE kin_people SET quiet_hours_json = '{"from":"20:00","to":"10:00"}'
-        WHERE person_id = ${owner.personId}`;
-      const tuesday0945 = Date.UTC(2026, 10, 17, 4, 15);
-      assert.deepStrictEqual((yield* sweep(tuesday0945)).map((one) => one.agentId).toSorted(), [
-        "chief",
-        "finance",
-      ]);
-      // A record named by its title counts as named.
-      yield* sql`UPDATE kin_events SET state = 'done' WHERE dedupe_key LIKE 'review:%'`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at)
-        VALUES (${orgId}, 'rec-inv15', 'invoices', 'INV-15', 'Patient onboarding copy', 'person',
-          ${owner.personId}, 'person', 'inv15', 0, 0)`;
-      yield* say("chief", "m-copy", "The patient onboarding copy still needs a budget.");
-      yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind,
-          actor_id, via, kind, fields_json)
-        VALUES (${orgId}, 'rec-inv15', 2, ${tuesday0945 + 2}, 'person', ${owner.personId},
-          'owner', 'updated', '[{"field":"state","from":"open","to":"done"}]')`;
-      assert.deepStrictEqual(
-        (yield* sweep(tuesday0945 + 3)).map((one) => one.agentId),
-        ["chief"],
-      );
-      // Once answered, nothing is reviewed.
-      yield* sql`UPDATE kin_events SET state = 'done' WHERE dedupe_key LIKE 'review:%'`;
-      yield* moved(tuesday0945 + 4);
       const services = Option.getOrThrow((yield* Kin.KinServer).services);
-      yield* Context.get(services, KinChatService).send(owner, {
-        chatId: chatOf("finance"),
-        body: "Noted.",
-        clientMessageId: "rhea-noted",
-      });
-      assert.deepStrictEqual(yield* sweep(tuesday0945 + 5), []);
+      yield* tick(orgId, due).pipe(Effect.provide(services));
+      assert.deepStrictEqual(
+        yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId} AND dedupe_key LIKE 'review:%'`,
+        [],
+      );
     }).pipe(Effect.provide(layer)),
   ),
 );
-
-const cardOn = (orgId: string, chatId: string, message: string, widget: string, type: string) =>
-  Effect.flatMap(
-    SqlClient.SqlClient,
-    (sql) => sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
-        type, revision, state_json, awaiting_json, updated_at)
-      VALUES (${widget}, ${orgId}, ${chatId}, ${message}, 'native', ${type}, 1, '{}', '[]', ${at})`,
-  );
 
 it.effect("an agent changes only a plain message of its own that no one has read", () =>
   Effect.andThen(
@@ -856,15 +755,6 @@ it.effect(
         assert.isFalse(old.ok, old.text);
         assert.include(old.text, OWN_MESSAGE_REFUSALS.unknown);
 
-        // An invoice Dev can't see changing wakes no review of a chat Dev reads.
-        yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id,
-          via, kind, fields_json)
-        VALUES (${orgId}, 'rec-inv14', 2, ${IST_MON_0930 + HOUR}, 'person', ${owner.personId},
-          'owner', 'updated', '[{"field":"state","from":"waiting","to":"done"}]')`;
-        const due = IST_MON_0930 + REVIEW_UNREAD_MS + HOUR;
-        yield* TestClock.setTime(due);
-        assert.deepStrictEqual(yield* reviewWakes({ orgId: org, at: due }), []);
-
         // Dev sees the withdrawn line, never its words; Rhea sees both.
         const later = yield* withdraw("m-later");
         assert.isTrue(later.ok, later.text);
@@ -894,77 +784,4 @@ it.effect(
         assert.include(left.text, OWN_MESSAGE_REFUSALS.read("Dev Patel"));
       }).pipe(Effect.provide(layer)),
     ),
-);
-
-it.effect("a review wake names only entries matched exactly that its turn may read", () =>
-  Effect.andThen(
-    TestClock.setTime(IST_MON_0930),
-    Effect.gen(function* () {
-      const { sql, owner, orgId, chatOf, say, wake } = yield* ambermill;
-      const org = KinOrgId.make(orgId);
-      const record = (id: string, key: string, title: string, number: string) =>
-        sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-          VALUES (${orgId}, ${id}, 'invoices', ${key}, ${title}, 'person', ${owner.personId},
-            'person', ${id}, 0, 0, ${JSON.stringify({ number })})`;
-      const moved = (id: string, when: number) =>
-        sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id,
-            via, kind, fields_json)
-          VALUES (${orgId}, ${id}, ${when}, ${when}, 'person', ${owner.personId}, 'owner',
-            'updated', '[{"field":"state","from":"waiting","to":"done"}]')`;
-      const sweep = Effect.fn("test.sweep")(function* (when: number) {
-        yield* TestClock.setTime(when);
-        return yield* reviewWakes({ orgId: org, at: when });
-      });
-      const done = sql`UPDATE kin_events SET state = 'done' WHERE dedupe_key LIKE 'review:%'`;
-      yield* record("rec-042", "INV-42", "Orbit retainer", "INV/26-27/042");
-      yield* record("rec-a", "INV-50", "Patient onboarding copy", "INV/26-27/050");
-      yield* record("rec-b", "INV-51", "Patient onboarding copy", "INV/26-27/051");
-      // A longer number is another invoice; a title two entries share names neither.
-      yield* say("finance", "m-longer", "Orbit still owes INV/26-27/0421.");
-      yield* say("chief", "m-title", "The patient onboarding copy still needs a budget.");
-      yield* moved("rec-042", IST_MON_0930 + HOUR);
-      yield* moved("rec-a", IST_MON_0930 + HOUR);
-      const due = IST_MON_0930 + REVIEW_UNREAD_MS + HOUR;
-      assert.deepStrictEqual(yield* sweep(due), []);
-
-      // The exact number wakes it, but not while its agent is paused.
-      yield* say("finance", "m-exact", "Orbit still owes INV/26-27/042 (₹40,000).");
-      yield* moved("rec-042", due + HOUR);
-      yield* sql`UPDATE kin_agents SET paused_at = ${at} WHERE agent_id = 'finance'`;
-      const later = due + REVIEW_UNREAD_MS + HOUR;
-      assert.deepStrictEqual(yield* sweep(later), []);
-      yield* sql`UPDATE kin_agents SET paused_at = NULL WHERE agent_id = 'finance'`;
-      assert.deepStrictEqual(yield* sweep(later + 1), [
-        { agentId: "finance", chatId: chatOf("finance") },
-      ]);
-
-      // What changed is data the turn reads, not part of its instruction.
-      const turn = yield* wake("finance");
-      const [stored] = yield* sql<{ json: string }>`SELECT json FROM kin_events
-        WHERE dedupe_key LIKE 'review:%' AND state <> 'done'`;
-      const decoded = decodeEvent(JSON.parse(stored!.json));
-      assert.strictEqual(decoded._tag, "pulse");
-      const event = decoded as Extract<KinEvent, { readonly _tag: "pulse" }>;
-      const made = yield* reviewWakeText(
-        { orgId: org, agentId: KinAgentId.make("finance"), wakeupId: turn },
-        event,
-        later + 2,
-      );
-      assert.isDefined(made);
-      assert.include(made!.changed.join("\n"), "INV-42 (Orbit retainer)");
-      assert.notInclude(made!.text, "Orbit");
-      // Opened, it is still due; reacted to before its turn starts, nothing is left for it.
-      assert.isTrue(yield* reviewStillDue(org, event));
-      const [latest] = yield* sql<{ seq: number; messageId: KinMessageId }>`SELECT seq,
-          message_id AS "messageId" FROM kin_messages WHERE chat_id = ${chatOf("finance")}
-        ORDER BY seq DESC LIMIT 1`;
-      const chats = Context.get(Option.getOrThrow((yield* Kin.KinServer).services), KinChatService);
-      yield* chats.markRead(owner, { chatId: chatOf("finance"), seq: latest!.seq });
-      assert.isTrue(yield* reviewStillDue(org, event));
-      yield* chats.react(owner, { messageId: latest!.messageId, emoji: "❤️", on: true });
-      assert.isFalse(yield* reviewStillDue(org, event));
-      yield* done;
-    }).pipe(Effect.provide(layer)),
-  ),
 );

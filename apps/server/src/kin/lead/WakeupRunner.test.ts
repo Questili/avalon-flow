@@ -1568,9 +1568,7 @@ describe("WakeupRunner", () => {
     ["missing chat answer", "answered", true],
     ["missing chat answer with an owed reply", "answered", false, "owed"],
     ["missing chat answer in a reply lane", "answered", false, "reply"],
-    ["review taken back while a morning brief is due", "review", false, "brief"],
     ["bill already read", "bill", true],
-    ["review taken back", "review", true],
     ["head start already handled", "prepare", true],
     ["follow-up no longer due", "draft", true],
   ] as const)("handles %s at the final admission check", ([, kind, silent, guard]) => {
@@ -1590,13 +1588,11 @@ describe("WakeupRunner", () => {
     return Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
-      if (shared || kind === "review") {
-        const member = shared ? "teammate" : "owner";
-        if (shared)
-          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      if (shared) {
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
           VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', '2026-11-08T00:00:00.000Z', 'member')`;
         yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
-          VALUES ('person-member', ${orgId}, 'owner-chat', 'person', ${member}, 'member', '2026-11-08T00:00:00.000Z')`;
+          VALUES ('person-member', ${orgId}, 'owner-chat', 'person', 'teammate', 'member', '2026-11-08T00:00:00.000Z')`;
       }
       if (kind === "misdirected") yield* seedDirectChats;
       if (native) {
@@ -1655,20 +1651,6 @@ describe("WakeupRunner", () => {
             Effect.asVoid,
           );
       }
-      if (kind === "review") {
-        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
-          VALUES ('agent-member', ${orgId}, 'owner-chat', 'agent', ${agentId}, 'member', '2026-11-08T00:00:00.000Z')`;
-        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
-            author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, mentions_json,
-            status, created_at)
-          VALUES ('first', ${orgId}, 'owner-chat', 1, 'agent', ${agentId}, 'owner', 'invented-thread',
-            'agent-member', 'member', 'text', 'Invented update.', '[]', 'posted', '2026-11-08T00:00:00.000Z')`;
-        change =
-          sql`DELETE FROM kin_messages WHERE org_id = ${orgId} AND message_id = 'first'`.pipe(
-            Effect.orDie,
-            Effect.asVoid,
-          );
-      }
       if (kind === "feed") {
         yield* sql`INSERT INTO kin_profile_changes (org_id, change_id, agent_id, wakeup_id, patch_json,
             base_rev, widget_id, proposed_at, applied_at)
@@ -1711,64 +1693,43 @@ describe("WakeupRunner", () => {
         decodeEvent(
           kind === "bill"
             ? { ...base, _tag: "bills.read", chatId: "owner-chat", batchId: "batch", bills: [hash] }
-            : kind === "review"
-              ? { ...base, _tag: "pulse", chatId: "owner-chat", review: true, factKeys: [] }
-              : kind === "prepare" || kind === "draft"
-                ? {
-                    ...base,
-                    _tag: "pulse",
-                    factKeys: [factKey],
-                    ...(kind === "draft"
-                      ? {
-                          chatId: "owner-chat",
-                          origin: { agentId, chatId: "owner-chat", personId: "owner" },
-                          dedupeKey: "draft:invented",
-                        }
-                      : {}),
-                  }
-                : {
-                    ...base,
-                    _tag: "deferral.due",
-                    ...(kind === "misdirected" ? { chatId: "other-direct" } : {}),
-                    subject:
-                      native || kind === "legacy" || kind === "withheld-legacy"
-                        ? { type: "scheduled_task", itemId, runId: "fire" }
-                        : kind === "withheld-reminder"
-                          ? { type: "reminder", itemId: "item" }
-                          : {
-                              type: "question",
-                              questionId: "question",
-                              ...(kind === "question" || kind === "unreadable"
-                                ? {}
-                                : kind === "reopened"
-                                  ? { dismissed: true, reopened: true }
-                                  : questionState === "dismissed"
-                                    ? { dismissed: true, at: 1 }
-                                    : { [kind === "mixed" ? "lapsed" : kind]: true }),
-                            },
-                    lateByMs: 0,
-                  },
+            : kind === "prepare" || kind === "draft"
+              ? {
+                  ...base,
+                  _tag: "pulse",
+                  factKeys: [factKey],
+                  ...(kind === "draft"
+                    ? {
+                        chatId: "owner-chat",
+                        origin: { agentId, chatId: "owner-chat", personId: "owner" },
+                        dedupeKey: "draft:invented",
+                      }
+                    : {}),
+                }
+              : {
+                  ...base,
+                  _tag: "deferral.due",
+                  ...(kind === "misdirected" ? { chatId: "other-direct" } : {}),
+                  subject:
+                    native || kind === "legacy" || kind === "withheld-legacy"
+                      ? { type: "scheduled_task", itemId, runId: "fire" }
+                      : kind === "withheld-reminder"
+                        ? { type: "reminder", itemId: "item" }
+                        : {
+                            type: "question",
+                            questionId: "question",
+                            ...(kind === "question" || kind === "unreadable"
+                              ? {}
+                              : kind === "reopened"
+                                ? { dismissed: true, reopened: true }
+                                : questionState === "dismissed"
+                                  ? { dismissed: true, at: 1 }
+                                  : { [kind === "mixed" ? "lapsed" : kind]: true }),
+                          },
+                  lateByMs: 0,
+                },
         ),
       );
-      // Both quotes must be silent to isolate the brief guard from the mixed-wake guard.
-      if (guard === "brief")
-        yield* (yield* KinEventQueue.KinEventQueue).enqueue(
-          decodeEvent({
-            ...base,
-            eventId: "brief",
-            dedupeKey: "brief",
-            _tag: "pulse",
-            chatId: "owner-chat",
-            review: true,
-            factKeys: [],
-            checkIn: {
-              scheduleId: "checkin-morning",
-              title: "Morning check-in",
-              what: "Look.",
-              slot: "morning",
-            },
-          }),
-        );
       if (kind === "mixed")
         yield* (yield* KinEventQueue.KinEventQueue).enqueue(
           decodeEvent({
@@ -1794,7 +1755,7 @@ describe("WakeupRunner", () => {
       assert.deepEqual(
         yield* sql`SELECT state, attempts, replied_at FROM kin_events
         WHERE org_id = ${orgId} ORDER BY event_id`,
-        Array.from({ length: kind === "mixed" || guard === "brief" ? 2 : 1 }, () => ({
+        Array.from({ length: kind === "mixed" ? 2 : 1 }, () => ({
           state: "done",
           attempts: 0,
           replied_at: null,
