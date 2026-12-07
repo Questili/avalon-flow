@@ -225,6 +225,7 @@
     ".github/workflows/relay-preview.yml",
     ".github/workflows/thread-transfer-report.yml",
     ".github/workflows/web-preview.yml",
+    ".github/workflows/windows-tests.yml",
     ".task-cache.json",
     "AGENTS.md",
     "CONTRIBUTING.md",
