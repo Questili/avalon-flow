@@ -13,7 +13,15 @@ const { phone } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   View: ({ children }: Props) => <div>{children}</div>,
-  ScrollView: ({ children }: Props) => <div data-scrolls="yes">{children}</div>,
+  ScrollView: ({ children, nestedScrollEnabled, style }: Props) => (
+    <div
+      data-scrolls="yes"
+      data-nested={String(nestedScrollEnabled === true)}
+      data-max-height={(style as { maxHeight?: number } | undefined)?.maxHeight}
+    >
+      {children}
+    </div>
+  ),
   Pressable: ({ children, onPress, accessibilityLabel, accessibilityState }: Props) => (
     <button
       type="button"
@@ -173,7 +181,10 @@ it("the pinned question of a long ask shows whole on a tap, and a screen reader 
   expect(open.getAttribute("aria-expanded")).toBe("true");
   expect(open.querySelector("p")!.dataset.lines).toBe("any");
   // Whole, it scrolls inside its own bounded box rather than push the answers away.
-  expect(open.querySelector('[data-scrolls="yes"]')).not.toBeNull();
+  const box = open.querySelector<HTMLElement>('[data-scrolls="yes"]')!;
+  expect(box.dataset.maxHeight).toBe(String(844 / 3));
+  // Inside the sheet's own scroll, Android only scrolls the inner box when it opts in.
+  expect(box.dataset.nested).toBe("true");
 });
 
 it("a read that got no answer puts Try again right under its heading, and it reads again", async () => {

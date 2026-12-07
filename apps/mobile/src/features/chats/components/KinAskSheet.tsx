@@ -138,7 +138,11 @@ function KinPinnedQuestion(props: {
       className="-mx-4 min-h-11 flex-row items-start gap-2 border-b border-border-subtle bg-sheet-solid px-5 py-2"
     >
       {whole ? (
-        <ScrollView className="min-w-0 flex-1" style={{ maxHeight: height / 3 }}>
+        <ScrollView
+          nestedScrollEnabled
+          className="min-w-0 flex-1"
+          style={{ maxHeight: height / 3 }}
+        >
           <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
             {props.question}
           </Text>
