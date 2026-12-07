@@ -34,7 +34,7 @@ import { kinMainButtonTone } from "./kinRefusal";
 const TONE_CLASSES: Record<KinSocialPostTone, string> = {
   waiting: "text-foreground-muted",
   active: "text-foreground",
-  done: "text-success-foreground",
+  done: "text-adaptive-emerald-700-300",
   error: "text-danger-foreground",
   muted: "text-foreground-muted",
 };
@@ -342,7 +342,10 @@ export function KinSocialPackCard(props: {
           />
         )}
         {pack.posted ? (
-          <Text textRole="footnote" className="self-center font-t3-medium text-success-foreground">
+          <Text
+            textRole="footnote"
+            className="self-center font-t3-medium text-adaptive-emerald-700-300"
+          >
             Posted
           </Text>
         ) : canAct ? (
