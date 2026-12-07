@@ -70,6 +70,8 @@ export const SECTIONS = {
     project_note: "clients",
     doc_create: null,
     doc_read: null,
+    files_list: null,
+    files_read: null,
     doc_edit: null,
     files_save: null,
     doc_rewrite: null,

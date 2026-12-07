@@ -934,6 +934,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           "kin_chat_read",
           "delegate_task",
           "kin_place",
+          "files_list",
+          "files_read",
           "files_save",
         ]);
         // Asked to watch a number, an agent searching its tools finds the one that proposes it.

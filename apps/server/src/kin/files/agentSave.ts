@@ -25,6 +25,7 @@ export const SaveResult = Schema.Struct({
   id: KinFileId,
   name: KinFileName,
   revision: Schema.String,
+  message: Schema.optional(Schema.String),
 });
 
 const pdfTemplate = '#let d = json("/inputs.json")\n#text(d.body)';

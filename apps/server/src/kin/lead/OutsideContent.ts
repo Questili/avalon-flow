@@ -192,6 +192,8 @@ export const OUTSIDE_TOOLS = {
   record_link: "allowed",
   project_note: "refused",
   doc_create: "allowed",
+  files_list: "allowed",
+  files_read: "allowed",
   doc_read: "allowed",
   doc_edit: "allowed",
   files_save: "refused",

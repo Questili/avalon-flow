@@ -60,6 +60,7 @@ import {
   TEMP_PREFIX,
 } from "./names.ts";
 import { probeNames } from "./diskNames.ts";
+import { readContents } from "./readContents.ts";
 import * as V from "./visibility.ts";
 import {
   audienceOf,
@@ -1536,6 +1537,7 @@ export function build(
     fields: Omit<NewRow, "parentId" | "diskName" | "fileId" | "sha256" | "bytes" | "identity">,
     op: "make" | "copy" | "upload",
     source?: Source,
+    numberedName = false,
   ) {
     const { orgId } = draft;
     const parentId = parent.at(-1)!.fileId;
@@ -1569,7 +1571,7 @@ export function build(
         ? "found"
         : fields.role != null
           ? "role"
-          : op === "make"
+          : op === "make" && !numberedName
             ? "change"
             : "numbered",
     );
@@ -1991,6 +1993,35 @@ export function build(
     const copy = yield* copyOf(orgId, row.sha256);
     if (copy !== undefined) return { _tag: "bytes" as const, path: copy.path, name: row.name };
     return (row.bytes ?? 0) > COPY_MAX_BYTES ? { _tag: "tooLarge" as const } : undefined;
+  });
+  const readForAgent = Effect.fn("KinFiles.readForAgent")(function* (
+    orgId: KinOrgId,
+    actor: Extract<FilesActor, { readonly _tag: "agent" }>,
+    ref: { readonly id: string } | { readonly path: string },
+    offset: number,
+  ) {
+    const viewer = yield* viewerOf(orgId, actor);
+    const chain =
+      "id" in ref
+        ? yield* seen(orgId, viewer, ref.id)
+        : yield* resolvePath(orgId, viewer, ref.path);
+    const row = chain.at(-1)!;
+    if (row.kind !== "file") return yield* notFound;
+    const copy = yield* copyOf(orgId, row.sha256);
+    if (copy === undefined || row.sha256 === null)
+      return yield* invalid("Avalon Flow doesn't have readable bytes for that file.");
+    const body = yield* readContents({ ...copy, mimeType: row.mimeType }, offset);
+    const reach = reachOf(chain);
+    return {
+      id: row.fileId,
+      name: row.name,
+      revision: row.sha256,
+      ...body,
+      ...(reach.owners || reach.gates.some((gate) => gate.includes("@"))
+        ? { sensitive: true as const }
+        : {}),
+      ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
+    };
   });
   const search = Effect.fn("KinFiles.search")(function* (
     orgId: KinOrgId,
@@ -3636,11 +3667,35 @@ export function build(
       return yield* refused("Save this file in a client or project folder.");
     if (!reachOf(chain).owners && (yield* turnSensitive(orgId, actor.wakeupId)))
       return yield* refused("This turn saw private information and can't save a file here.");
-    const name = "id" in target ? row.name : yield* nameOrFail(target.name);
-    const mimeType = saveMimeType(name);
-    if (mimeType === undefined || ("id" in target && row.mimeType !== mimeType))
+    const namesFile = "id" in target;
+    const originalName = namesFile ? row.name : yield* nameOrFail(target.name);
+    const mimeType = saveMimeType(originalName);
+    if (mimeType === undefined) return yield* invalid("Choose a .txt, .md or .pdf file.");
+    // Last change is not provenance: people can rename and label files after they're created.
+    const [first] = namesFile
+      ? yield* sql<{
+          op: string;
+          kind: string;
+          forPerson: string | null;
+        }>`SELECT op, actor_kind AS kind,
+          for_person_id AS "forPerson" FROM kin_file_changes
+        WHERE org_id = ${orgId} AND file_id = ${row.fileId} ORDER BY seq LIMIT 1`
+      : [];
+    const replace =
+      first?.op === "make" &&
+      first.kind === "agent" &&
+      actor.forPerson !== undefined &&
+      first.forPerson === actor.forPerson;
+    if (replace && row.mimeType !== mimeType)
       return yield* invalid("Choose a .txt, .md or .pdf file.");
-    return { chain, row, viewer, name, mimeType };
+    const separate = namesFile && !replace;
+    const name = separate
+      ? suffixed(
+          originalName.lastIndexOf(".") === 0 ? `Untitled${originalName}` : originalName,
+          "agent draft",
+        )
+      : originalName;
+    return { chain, row, viewer, name, mimeType, replace, separate };
   });
 
   const saveForAgent = Effect.fn("KinFiles.saveForAgent")(function* <E, R, E2, R2>(
@@ -3654,10 +3709,18 @@ export function build(
   ) {
     const actor = yield* authorize;
     yield* rootOf(orgId);
-    const batchId = `fb-agent-${shortHash(stableStringify([actor.agentId, actor.wakeupId, target, request]), 32)}`;
+    const batchId = `fb-agent-${shortHash(stableStringify([actor.agentId, actor.wakeupId, actor.forPerson ?? null, target, request]), 32)}`;
     const changedRevision = new KinChatError({
       reason: "conflict",
       message: "That file changed. Read the latest version before saving it again.",
+    });
+    const saved = (id: string, name: string, revision: string) => ({
+      id,
+      name,
+      revision,
+      ...("id" in target && id !== target.id
+        ? { message: "Saved a separate agent draft. The original file was not changed." }
+        : {}),
     });
     const replay = Effect.fn("KinFiles.replayedSave")(function* (current: Agent) {
       const [entry] = yield* sql<{
@@ -3668,7 +3731,7 @@ export function build(
         LIMIT 1`;
       if (entry === undefined) return undefined;
       const visible = yield* seen(orgId, yield* viewerOf(orgId, current), entry.id);
-      return { ...entry, name: visible.at(-1)!.name };
+      return saved(entry.id, visible.at(-1)!.name, entry.revision);
     });
     const already = yield* replay(actor);
     if (already !== undefined) return already;
@@ -3708,27 +3771,46 @@ export function build(
                 final.people.length !== current.people.length ||
                 !final.people.every((person) => current.people.includes(person)) ||
                 landed.row.sha256 !== place.row.sha256 ||
-                landed.mimeType !== place.mimeType
+                landed.row.parentId !== place.row.parentId ||
+                landed.row.audience !== place.row.audience ||
+                landed.row.ownersOnly !== place.row.ownersOnly ||
+                landed.row.untrusted !== place.row.untrusted ||
+                landed.replace !== place.replace ||
+                landed.name !== place.name ||
+                landed.mimeType !== place.mimeType ||
+                exceeds(reachOf(place.chain), reachOf(landed.chain))
               )
                 return yield* changedRevision;
             });
             const draft = draftOf(orgId, place.viewer);
-            if ("id" in target) {
+            if (place.replace) {
               yield* planWrite(draft, current, batchId, place.chain, staged);
               yield* runGuarded(draft.steps, recheck);
-              return { id: target.id, name: place.name, revision: contents };
+              return saved(place.row.fileId, place.name, contents);
             }
             const made = yield* planNew(
               draft,
               current,
               batchId,
-              place.chain,
-              { kind: "file", name: place.name, mimeType: place.mimeType },
+              place.separate ? place.chain.slice(0, -1) : place.chain,
+              {
+                kind: "file",
+                name: place.name,
+                mimeType: place.mimeType,
+                ...(place.separate
+                  ? {
+                      audience: place.row.audience,
+                      ownersOnly: place.row.ownersOnly === 1,
+                      untrusted: place.row.untrusted === 1,
+                    }
+                  : {}),
+              },
               "make",
               { path: staged, name: place.name, linkable: false },
+              place.separate,
             );
             yield* runGuarded(draft.steps, recheck);
-            return { id: made.fileId, name: made.name, revision: contents };
+            return saved(made.fileId, made.name, contents);
           }),
         ),
       remove,
@@ -4109,6 +4191,7 @@ export function build(
     chips,
     reach,
     bytesFor,
+    readForAgent,
     saveForAgent,
     check,
     /** Kin's own filing, for the Docs mirror and the backfill (`upkeep.ts`): no viewer, no refusals. */

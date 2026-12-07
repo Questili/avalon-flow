@@ -3,7 +3,9 @@ export type AgentSaveTarget =
   | { readonly id: string; readonly revision: string };
 
 export const saveMimeType = (name: string) => {
-  switch (name.split(".").at(-1)?.toLowerCase()) {
+  const dot = name.lastIndexOf(".");
+  if (dot === -1) return undefined;
+  switch (name.slice(dot + 1).toLowerCase()) {
     case "txt":
       return "text/plain" as const;
     case "md":
