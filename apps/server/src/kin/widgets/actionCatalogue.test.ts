@@ -36,6 +36,7 @@ import {
   prepare,
   runTap,
 } from "./actionCatalogue.ts";
+import * as CardActions from "./cardActions.ts";
 import { askQuestion, inAskTurn } from "../questions/askTool.ts";
 import {
   ASK_ACTIONS,
@@ -682,7 +683,7 @@ const tapCtx = (env: Env, widget: KinWidget, plan: CardPlan): TapCtx => ({
   answering: [widget.widgetId],
 });
 
-it.effect("every catalogue entry prepares a card, refuses a stale record, and runs once", () =>
+it.effect("every catalogue action checks live authority and revision before it runs once", () =>
   Effect.gen(function* () {
     const seeded = yield* seed();
     const sql = yield* SqlClient.SqlClient;
@@ -701,15 +702,21 @@ it.effect("every catalogue entry prepares a card, refuses a stale record, and ru
 
       const widget = widgetIn(env, `guard-${name}`);
       if (entry.tapper === "owner_level") {
-        const member = tapCtx(env, widget, drawn.plan);
-        const notTheirs = yield* entry
-          .check(drawn.plan, {
-            ...member,
-            owner: false,
-            tap: { ...member.tap, personId: zoya.personId },
-          })
-          .pipe(Effect.flip);
-        assert.include(notTheirs, { reason: "not_allowed" }, name);
+        const ctx = tapCtx(env, widget, drawn.plan);
+        const before = yield* witness;
+        const tap = sql.withTransaction(CardActions.run(ctx.tap, drawn.plan, env));
+        yield* sql`UPDATE kin_people SET access = 'member'
+          WHERE org_id = ${orgId} AND person_id = ${ctx.tap.personId}`;
+        const demoted = yield* tap.pipe(Effect.flip);
+        assert.include(demoted, { reason: "not_allowed" }, name);
+        assert.deepStrictEqual(yield* witness, before, name);
+        yield* sql`UPDATE kin_people SET removed_at = ${at}
+          WHERE org_id = ${orgId} AND person_id = ${ctx.tap.personId}`;
+        const removed = yield* tap.pipe(Effect.flip);
+        assert.include(removed, { reason: "not_allowed" }, name);
+        assert.deepStrictEqual(yield* witness, before, name);
+        yield* sql`UPDATE kin_people SET access = 'co_owner', removed_at = NULL
+          WHERE org_id = ${orgId} AND person_id = ${ctx.tap.personId}`;
       }
 
       yield* change;

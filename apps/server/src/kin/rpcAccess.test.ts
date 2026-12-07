@@ -2,12 +2,15 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthAdministrativeClientScopes,
   AuthDiagnosticsReadScope,
+  AuthEnvironmentScope,
   AuthKinChatScope,
   AuthKinTasksScope,
   AuthOrchestrationOperateScope,
   AuthSessionId,
+  AuthStandardClientScopes,
   CLIENT_GUARDED_RPC_SCOPES,
   KIN_RPC_AGGREGATES,
+  KIN_RPC_SCOPES,
   KinChatError,
   KinOrgId,
   KinRpcs,
@@ -29,9 +32,11 @@ import { RpcGroup, RpcMessage, RpcServer } from "effect/rpc";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import {
   authorizeRpc,
   layer as rpcAuthorizationLayer,
+  requiredScopeForRpcMethod,
   rpcAuthorizationError,
 } from "../auth/RpcAuthorization.ts";
 import {
@@ -568,7 +573,93 @@ it.layer(accessLayer)("KIN_RPC_ACCESS", (it) => {
         );
       }),
   );
+
+  it.effect("every elevated RPC follows role, binding and session changes on the next check", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const identity = yield* KinIdentity;
+      const sessions = yield* SessionStore.SessionStore;
+      const owner = identity.owner;
+      const personId = "fixture-role-change";
+      const issued = yield* sessions.issue({ scopes: [AuthKinChatScope] });
+      const memberSession = yield* sessions.verify(issued.token);
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES (${personId}, ${owner.orgId}, 'fixture-role-change', 'Fixture Person', '', 'member')`;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES (${issued.sessionId}, ${owner.orgId}, ${personId}, 0)`;
+
+      const services = Option.some(
+        Context.make(KinIdentity, identity).pipe(
+          Context.add(SqlClient.SqlClient, sql),
+        ) as unknown as Context.Context<Services>,
+      );
+      const elevated = KinRpcs.flatMap(({ _tag }) => {
+        const access = kinRpcAccess(_tag);
+        return access === "org_owner" || access === "owner_level" ? [{ tag: _tag, access }] : [];
+      });
+      assert.isNotEmpty(elevated);
+      const check = Effect.fnUntraced(function* (state: string, coOwner = false) {
+        for (const { tag, access } of elevated) {
+          const allowed = yield* Effect.isSuccess(admits(memberSession, services, access));
+          assert.strictEqual(allowed, coOwner && access === "owner_level", `${state}: ${tag}`);
+        }
+      });
+
+      yield* check("member");
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${personId}`;
+      yield* check("promoted", true);
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${personId}`;
+      yield* check("demoted");
+
+      yield* sql`UPDATE kin_people SET access = 'co_owner', removed_at = '1970-01-01T00:00:00.001Z'
+        WHERE person_id = ${personId}`;
+      yield* check("removed person");
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${personId}`;
+      yield* sql`UPDATE kin_session_bindings SET revoked_at = 1 WHERE session_id = ${issued.sessionId}`;
+      yield* check("revoked binding");
+      yield* sql`UPDATE kin_session_bindings SET revoked_at = NULL WHERE session_id = ${issued.sessionId}`;
+      yield* check("live binding", true);
+      yield* sessions.revoke(issued.sessionId);
+      yield* check("ended session");
+    }),
+  );
 });
+
+it.effect("every company RPC requires its declared scope, including on streams", () =>
+  Effect.gen(function* () {
+    const methods = KinRpcs.map((rpc) => rpc._tag).toSorted();
+    assert.deepStrictEqual(Object.keys(KIN_RPC_SCOPES).toSorted(), methods);
+
+    const grants: ReadonlyArray<ReadonlyArray<AuthEnvironmentScope>> = [
+      [],
+      ...AuthEnvironmentScope.literals.map((scope) => [scope]),
+      AuthStandardClientScopes,
+      AuthAdministrativeClientScopes,
+      ...AuthStandardClientScopes.map((omitted) =>
+        AuthStandardClientScopes.filter((scope) => scope !== omitted),
+      ),
+    ];
+    for (const method of methods) {
+      const required = KIN_RPC_SCOPES[method];
+      assert.strictEqual(requiredScopeForRpcMethod(method), required, method);
+      for (const scopes of grants) {
+        const inheritsChat =
+          required === AuthKinChatScope &&
+          AuthStandardClientScopes.every((scope) => scopes.includes(scope));
+        const result = yield* authorizeRpc(scopes, method, null).pipe(Effect.result);
+        const label = `${method} with [${scopes.join(", ")}]`;
+        if (scopes.includes(required) || inheritsChat) {
+          assert.strictEqual(result._tag, "Success", label);
+        } else {
+          assert.strictEqual(result._tag, "Failure", label);
+          if (result._tag === "Failure") {
+            assert.deepStrictEqual(result.failure, rpcAuthorizationError(required), label);
+          }
+        }
+      }
+    }
+  }),
+);
 
 it.effect("a coding agent key reaches no RPC: every method T3 and Kin serve refuses it", () =>
   Effect.gen(function* () {

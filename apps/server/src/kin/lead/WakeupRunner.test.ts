@@ -9258,42 +9258,113 @@ describe("WakeupRunner", () => {
     }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect("stops a wake-up at twenty minutes even while its provider keeps working", () =>
-    Effect.gen(function* () {
-      const work = yield* Queue.unbounded<void>();
-      yield* Effect.gen(function* () {
-        yield* seed;
-        const queue = yield* KinEventQueue.KinEventQueue;
-        const sql = yield* SqlClient.SqlClient;
-        yield* queue.enqueue(yield* ownerSays("long-run"));
-        const fiber = yield* run();
-        const [wake] = yield* sql<{ threadId: ThreadId; startedAt: number }>`
-          SELECT thread_id AS "threadId", started_at AS "startedAt" FROM kin_wakeups`;
-        const deadline = wake!.startedAt + 20 * 60_000;
-        yield* toolCall(work, wake!.threadId);
-        for (
-          let next = (yield* Clock.currentTimeMillis) + 30_000;
-          next < deadline;
-          next += 30_000
-        ) {
-          yield* TestClock.setTime(next);
-          yield* toolCall(work, wake!.threadId);
-        }
-        yield* TestClock.setTime(deadline - 1);
-        assert.isUndefined(fiber.pollUnsafe());
-        yield* TestClock.setTime(deadline);
-        assert.deepStrictEqual(yield* sql`SELECT status, ended_at FROM kin_wakeups`, [
-          { status: "timed_out", ended_at: deadline },
-        ]);
-        yield* TestClock.adjust("5 minutes");
-        yield* Fiber.join(fiber);
-        const threads = yield* ThreadManagement.ThreadManagementService;
-        assert.strictEqual(
-          (yield* threads.getThreadProjection(wake!.threadId)).runs[0]?.status,
-          "interrupted",
+  it.effect.each(["idle", "delivered", "refused"] as const)(
+    "the deadline waits for in-flight steering and settles each message once (%s)",
+    (steer) =>
+      Effect.gen(function* () {
+        const work = yield* Queue.unbounded<void>();
+        const deliveryStarted = yield* Deferred.make<void>();
+        const releaseDelivery = yield* Deferred.make<void>();
+        const providerSteers = yield* Queue.unbounded<{ runId: string; messageId: string }>();
+        const holdDelivery = Layer.effect(
+          KinLeadPrompt,
+          Effect.map(KinLeadPrompt, (prompt) => ({
+            ...prompt,
+            steer: (input) =>
+              Deferred.succeed(deliveryStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseDelivery)),
+                Effect.andThen(prompt.steer(input)),
+              ),
+          })),
         );
-      }).pipe(Effect.provide(harness({ work, untilInterrupted: true })));
-    }).pipe(provideDeterministicTestRuntime),
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const queue = yield* KinEventQueue.KinEventQueue;
+          const sql = yield* SqlClient.SqlClient;
+          yield* queue.enqueue(yield* ownerSays("long-run"));
+          const fiber = yield* run();
+          const [wake] = yield* sql<{
+            wakeupId: KinWakeupId;
+            threadId: ThreadId;
+            runId: string;
+            startedAt: number;
+          }>`
+            SELECT wakeup_id AS "wakeupId", thread_id AS "threadId", run_id AS "runId",
+              started_at AS "startedAt" FROM kin_wakeups`;
+          assert.isDefined(wake);
+          if (wake === undefined) return;
+          const deadline = wake.startedAt + 20 * 60_000;
+          yield* toolCall(work, wake.threadId);
+          for (
+            let next = (yield* Clock.currentTimeMillis) + 5 * 60_000;
+            next < deadline;
+            next += 5 * 60_000
+          ) {
+            yield* TestClock.setTime(next);
+            yield* toolCall(work, wake.threadId);
+          }
+
+          if (steer !== "idle") {
+            yield* queue.enqueue(yield* ownerSays("follow-up"));
+            yield* Deferred.await(deliveryStarted);
+          }
+          yield* TestClock.setTime(deadline - 1);
+          assert.isUndefined(fiber.pollUnsafe());
+          yield* TestClock.setTime(deadline);
+          if (steer !== "idle") {
+            assert.deepStrictEqual(yield* sql`SELECT status, ended_at FROM kin_wakeups`, [
+              { status: "running", ended_at: null },
+            ]);
+            assert.deepStrictEqual(
+              yield* sql`SELECT state, wakeup_id FROM kin_events WHERE event_id = 'follow-up'`,
+              [{ state: "claimed", wakeup_id: wake.wakeupId }],
+            );
+            yield* Deferred.succeed(releaseDelivery, undefined);
+          }
+          yield* TestClock.adjust("5 minutes");
+          yield* Fiber.join(fiber);
+          const [settled] = yield* sql<{ status: string; ended_at: number }>`
+            SELECT status, ended_at FROM kin_wakeups`;
+          assert.strictEqual(settled?.status, "timed_out");
+          if (steer === "idle") assert.strictEqual(settled?.ended_at, deadline);
+
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          assert.strictEqual(
+            (yield* threads.getThreadProjection(wake.threadId)).runs[0]?.status,
+            "interrupted",
+          );
+          const offered = yield* Queue.poll(providerSteers);
+          assert.deepStrictEqual(
+            Option.getOrUndefined(offered),
+            steer === "delivered"
+              ? { runId: wake.runId, messageId: KinIdentity.steerMessageId(wake.wakeupId, 1) }
+              : undefined,
+          );
+          assert.strictEqual(yield* Queue.size(providerSteers), 0);
+          const events = yield* sql`SELECT event_id, state, attempts, wakeup_id FROM kin_events
+            ORDER BY event_id`;
+          assert.deepStrictEqual(events, [
+            ...(steer === "idle"
+              ? []
+              : [
+                  {
+                    event_id: "follow-up",
+                    state: steer === "refused" ? "queued" : "failed",
+                    attempts: steer === "refused" ? 0 : 1,
+                    wakeup_id: null,
+                  },
+                ]),
+            { event_id: "long-run", state: "failed", attempts: 1, wakeup_id: null },
+          ]);
+        }).pipe(
+          Effect.provide(
+            harnessWith(
+              { work, providerSteers, untilInterrupted: true, steerFails: steer === "refused" },
+              holdDelivery,
+            ),
+          ),
+        );
+      }).pipe(provideDeterministicTestRuntime),
   );
 
   it.effect.each([[false], [true]] as const)(

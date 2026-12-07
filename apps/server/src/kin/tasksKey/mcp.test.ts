@@ -208,42 +208,64 @@ it.effect("a default coding agent key lists exactly the task tools", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a company's stop switch refuses a live key until the company resumes", () =>
-  Effect.gen(function* () {
-    const { orgId, rhea, zoya } = yield* team;
-    const { secret } = yield* TasksKeys.issue(zoya.app, { orgId });
-    const services = yield* Effect.context<SqlClient.SqlClient | KinIdentity | KinRecords>();
-    const { call, text } = yield* endpoint(
-      services as unknown as Context.Context<Services>,
-      yield* SessionStore,
-    );
-    const opened = yield* call({ token: secret, method: "initialize", params: initialize });
-    const session = opened.headers["mcp-session-id"];
-    assert.isDefined(session);
-    const listTasks = call({
-      token: secret,
-      method: "tools/call",
-      params: { name: "list_my_tasks", arguments: {} },
-      ...(session === undefined ? {} : { session }),
-    });
-    assert.strictEqual((yield* listTasks).status, 200);
+it.effect.each(["tasks", "everything"] as const)(
+  "every request through a %s key checks company pause and key revocation before dispatch",
+  (reach) =>
+    Effect.gen(function* () {
+      const { orgId, rhea, zoya } = yield* team;
+      const { secret, key } = yield* TasksKeys.issue(zoya.app, { orgId, reach });
+      const services = yield* Effect.context<SqlClient.SqlClient | KinIdentity | KinRecords>();
+      const { call, text } = yield* endpoint(
+        services as unknown as Context.Context<Services>,
+        yield* SessionStore,
+      );
+      const open = { token: secret, method: "initialize", params: initialize };
+      const opened = yield* call(open);
+      assert.strictEqual(opened.status, 200);
+      const session = opened.headers["mcp-session-id"];
+      if (session === undefined) return yield* Effect.die("MCP initialize returned no session id");
+      const request = (method: string, params: unknown) => ({
+        token: secret,
+        method,
+        params,
+        session,
+      });
+      const listTasks = call(request("tools/call", { name: "list_my_tasks", arguments: {} }));
+      assert.strictEqual((yield* listTasks).status, 200);
+      const requests = [
+        open,
+        request("tools/list", {}),
+        ...KinTasksKeyMcp.TASKS_KEY_TOOLS.map((name) =>
+          request("tools/call", { name, arguments: {} }),
+        ),
+      ];
+      const expectRefusal = Effect.fnUntraced(function* (message: string) {
+        for (const input of requests) {
+          const paused = yield* call(input);
+          const label = `${input.method} ${JSON.stringify(input.params)}`;
+          assert.strictEqual(paused.status, 401, label);
+          assert.strictEqual(paused.headers["www-authenticate"], "Bearer", label);
+          assert.deepEqual(
+            JSON.parse(yield* text(paused)),
+            { error: "invalid_kin_key", message },
+            label,
+          );
+        }
+      });
 
-    const stop = yield* KinStop.KinStop;
-    const owner = [{ _tag: "person" as const, orgId, personId: rhea.personId }];
-    yield* stop.pause(owner, { orgId });
-    const paused = yield* listTasks;
-    assert.strictEqual(paused.status, 401);
-    assert.strictEqual(paused.headers["www-authenticate"], "Bearer");
-    assert.deepEqual(JSON.parse(yield* text(paused)), {
-      error: "invalid_kin_key",
-      message: "Avalon Flow is stopped for this company.",
-    });
+      const stop = yield* KinStop.KinStop;
+      const owner = [{ _tag: "person" as const, orgId, personId: rhea.personId }];
+      yield* stop.pause(owner, { orgId });
+      yield* expectRefusal("Avalon Flow is stopped for this company.");
 
-    yield* stop.resume(owner, { orgId });
-    const resumed = yield* listTasks;
-    assert.strictEqual(resumed.status, 200);
-    assert.notInclude(yield* text(resumed), '"isError":true');
-  }).pipe(Effect.provide(KinStop.layer.pipe(Layer.provideMerge(layer)))),
+      yield* stop.resume(owner, { orgId });
+      const resumed = yield* listTasks;
+      assert.strictEqual(resumed.status, 200);
+      assert.notInclude(yield* text(resumed), '"isError":true');
+
+      yield* TasksKeys.revoke(zoya.app, { orgId, sessionId: key.sessionId });
+      yield* expectRefusal("A live Avalon Flow coding agent key is required.");
+    }).pipe(Effect.provide(KinStop.layer.pipe(Layer.provideMerge(layer)))),
 );
 
 it.effect("a tasks key sees wider tools as unknown, even when called directly", () =>

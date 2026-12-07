@@ -27,6 +27,7 @@ import {
   KinAgentId,
   KinWakeupId,
   KinChatId,
+  KinChatPinId,
   KinMessageId,
   KinChatAndBudgetRpcs,
   KinFilesRpcs,
@@ -708,51 +709,85 @@ it.effect("serves real WS sends, subscriptions and afterSeq resume with org isol
     assert.deepStrictEqual(orgs.orgs[0]?.agents, [
       { agentId: KinAgentId.make("lead"), displayName: "Lead", retired: false },
     ]);
-    const denials = [
-      ["kin.chats.subscribe", Stream.runHead(client["kin.chats.subscribe"]({ orgId: foreignOrg }))],
-      [
-        "kin.chats.createDirect",
-        client["kin.chats.createDirect"]({ orgId: foreignOrg, agentId: KinAgentId.make("lead") }),
-      ],
-      [
-        "kin.chats.createDirect/agent",
-        client["kin.chats.createDirect"]({ orgId: person.orgId, agentId: foreignAgentId }),
-      ],
-      ["kin.chat.subscribe", Stream.runHead(client["kin.chat.subscribe"]({ chatId: foreignChat }))],
-      [
-        "kin.chat.history",
-        client["kin.chat.history"]({ chatId: foreignChat, beforeSeq: 100, limit: 100 }),
-      ],
-      [
-        "kin.messages.send/chat",
-        client["kin.messages.send"]({ chatId: foreignChat, body: "No", clientMessageId: "denied" }),
-      ],
-      [
-        "kin.messages.send/message",
-        client["kin.messages.send"]({
-          chatId: direct.chatId,
-          body: "No",
-          clientMessageId: "foreign-reply",
-          replyTo: foreignMessage.messageId,
-        }),
-      ],
-      ["kin.messages.markRead", client["kin.messages.markRead"]({ chatId: foreignChat, seq: 1 })],
-      [
-        "kin.widgets.act",
-        client["kin.widgets.act"]({
-          widgetId: foreignWidget.widgetId,
-          revision: 1,
-          actionId: "open",
-          clientActionId: "denied",
-        }),
-      ],
-    ] as const;
-    for (const [method, request] of denials)
-      assert.include(
-        yield* request.pipe(Effect.flip),
-        { reason: "not_found", message: "Avalon Flow record not found." },
-        method,
-      );
+    const outside = {
+      orgId: foreignOrg,
+      chatId: foreignChat,
+      agentId: foreignAgentId,
+      personId: foreignPerson.personId,
+      messageId: foreignMessage.messageId,
+      widgetId: foreignWidget.widgetId,
+    };
+    const absent: typeof outside = {
+      orgId: KinOrgId.make("absent-org"),
+      chatId: KinChatId.make("absent-chat"),
+      agentId: KinAgentId.make("absent-agent"),
+      personId: KinPersonId.make("absent-person"),
+      messageId: KinMessageId.make("absent-message"),
+      widgetId: KinWidgetId.make("absent-widget"),
+    };
+    const requests = ({
+      orgId,
+      chatId,
+      agentId,
+      personId,
+      messageId,
+      widgetId,
+    }: typeof outside) => {
+      const pin = { orgId: person.orgId, chatId };
+      return [
+        ["kin.chats.subscribe", Stream.runHead(client["kin.chats.subscribe"]({ orgId }))],
+        ["kin.chats.createDirect", client["kin.chats.createDirect"]({ orgId, agentId })],
+        [
+          "kin.chats.createDirect/agent",
+          client["kin.chats.createDirect"]({ orgId: person.orgId, agentId }),
+        ],
+        ["kin.chats.withPerson", client["kin.chats.withPerson"]({ orgId: person.orgId, personId })],
+        ["kin.chat.subscribe", Stream.runHead(client["kin.chat.subscribe"]({ chatId }))],
+        ["kin.chat.history", client["kin.chat.history"]({ chatId, beforeSeq: 100, limit: 100 })],
+        ["kin.chat.members", client["kin.chat.members"]({ chatId })],
+        ["kin.chat.working", client["kin.chat.working"]({ chatId })],
+        ["kin.chat.pins", client["kin.chat.pins"](pin)],
+        ["kin.chat.pin", client["kin.chat.pin"]({ ...pin, key: "W-1" })],
+        ["kin.chat.unpin", client["kin.chat.unpin"]({ ...pin, pinId: KinChatPinId.make("test") })],
+        ["kin.chats.clear", client["kin.chats.clear"]({ chatId, preview: true })],
+        ["kin.chats.mute", client["kin.chats.mute"]({ chatId, muted: true })],
+        ["kin.chats.pin", client["kin.chats.pin"]({ chatId, pinned: true })],
+        [
+          "kin.messages.send/chat",
+          client["kin.messages.send"]({ chatId, body: "No", clientMessageId: "denied" }),
+        ],
+        [
+          "kin.messages.send/message",
+          client["kin.messages.send"]({
+            chatId: direct.chatId,
+            body: "No",
+            clientMessageId: "foreign-reply",
+            replyTo: messageId,
+          }),
+        ],
+        ["kin.messages.markRead", client["kin.messages.markRead"]({ chatId, seq: 1 })],
+        ["kin.messages.react", client["kin.messages.react"]({ messageId, emoji: "👍", on: true })],
+        [
+          "kin.widgets.act",
+          client["kin.widgets.act"]({
+            widgetId,
+            revision: 1,
+            actionId: "open",
+            clientActionId: "denied",
+          }),
+        ],
+      ] as const;
+    };
+    const compareDenials = Effect.fnUntraced(function* (ids: typeof outside) {
+      const errors: Record<string, string> = {};
+      for (const [method, request] of requests(ids)) {
+        const error = yield* request.pipe(Effect.flip);
+        assert.include(error, { reason: "not_found" }, method);
+        errors[method] = error.message;
+      }
+      return errors;
+    });
+    assert.deepStrictEqual(yield* compareDenials(outside), yield* compareDenials(absent));
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_agents SET retired_at = ${direct.createdAt} WHERE org_id = ${person.orgId} AND agent_id = 'lead'`;
     assert.deepStrictEqual((yield* client["kin.orgs.list"]({})).orgs[0]?.agents, [

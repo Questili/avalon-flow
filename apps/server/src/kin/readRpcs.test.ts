@@ -13,6 +13,7 @@ import {
   KinPersonId,
   type KinRpcs,
   type KinWorkEvent,
+  kinRpcAccess,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -235,9 +236,10 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
     const sql = yield* SqlClient.SqlClient;
     const hits = sql`SELECT rule, attempted, place, person_id, detail FROM kin_gate_hits ORDER BY rowid`;
     assert.isEmpty(yield* hits);
-    const ownerOnly = ["kin.work.cash", "kin.money.subscribe", "kin.host.statusList"] as const;
+    const byMethod = cases(orgId);
+    const ownerOnly = Object.keys(byMethod).filter((tag) => kinRpcAccess(tag) === "owner_level");
     for (const tag of ownerOnly) {
-      const denied = firstAnswer(tag, call(member, tag, cases(orgId)[tag].payload));
+      const denied = firstAnswer(tag, call(member, tag, byMethod[tag as KinReadRpc].payload));
       const refusal = yield* Effect.match(denied, {
         onFailure: (error) => error,
         onSuccess: () => assert.fail("Expected a role refusal"),
