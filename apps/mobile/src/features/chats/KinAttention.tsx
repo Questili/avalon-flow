@@ -289,7 +289,7 @@ export function KinAttentionSection(
 ) {
   const own = useKinAttention(props, props.read === undefined, false, props.scope);
   const read = props.read === undefined ? own : props.read;
-  const handler = useKinAttentionHandle(props, props.scope);
+  const handler = useKinAttentionHandle(props);
   const now = new Date(useNowMinuteMs());
   const { open, handled, asides, more } = kinAttention(read, {
     scope: props.scope,

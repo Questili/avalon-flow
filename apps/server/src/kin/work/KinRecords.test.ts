@@ -43,7 +43,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
@@ -111,7 +110,6 @@ import * as OwnerWork from "./ownerWork.ts";
 import { makeKinWorkHandlers } from "./rpcHandlers.ts";
 import { comment } from "./workComments.ts";
 import * as WorkComments from "./workComments.ts";
-import * as WorkStream from "./workStream.ts";
 import { defineList, proposalFor, presetDefinition, presetList } from "./registers.ts";
 import { ensureBankList, findBankList } from "./statements/bankList.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
@@ -5154,93 +5152,6 @@ it.effect("a teammate's Tasks and Search find the projects they lead by its own 
         led.join("\n"),
       );
     }
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("old live changes name to a teammate only what they see, to the owner all", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const records = yield* KinRecords.KinRecords;
-    const sql = yield* SqlClient.SqlClient;
-    const heard = yield* Queue.unbounded<{
-      readonly seq: number;
-      readonly key?: string | undefined;
-      readonly list?: string | undefined;
-    }>();
-    yield* WorkStream.subscribeChanged([mate], { orgId }).pipe(
-      Stream.runForEach((event) => Queue.offer(heard, event)),
-      Effect.forkChild,
-    );
-    const told = yield* Queue.unbounded<{
-      readonly key?: string | undefined;
-      readonly list?: string | undefined;
-    }>();
-    yield* WorkStream.subscribeChanged([owner], { orgId }).pipe(
-      Stream.runForEach((event) => Queue.offer(told, event)),
-      Effect.forkChild,
-    );
-    // Each is taken before the next write: a notice nobody should get would come first instead.
-    const next = Queue.take(heard).pipe(Effect.map((event) => [event.key ?? null, event.seq]));
-    assert.deepStrictEqual(yield* next, [null, 0]);
-    assert.strictEqual((yield* Queue.take(told)).key, undefined);
-    const create = (title: string, owner = ownerId) =>
-      records.create(orgId, ownerWrites, {
-        originKey: title,
-        title: `Invented ${title}`,
-        owner: { _tag: "person", personId: owner },
-      });
-    yield* create("owner's");
-    yield* create("for mate", mateId);
-    // The owner is told of both, by the company's numbers.
-    assert.deepStrictEqual(
-      [yield* Queue.take(told), yield* Queue.take(told)].map((event) => [event.key, event.list]),
-      [
-        ["W-1", "work"],
-        ["W-2", "work"],
-      ],
-    );
-    // Their own numbers: one more for each change to what they could see, so nothing else shows.
-    // The list is named, so their screens read again only what Work's own list can change.
-    const theirs = yield* Queue.take(heard);
-    assert.deepStrictEqual([theirs.key, theirs.seq, theirs.list], ["W-2", 1, "work"]);
-    yield* create("to share");
-    yield* OwnerWork.share([owner], { orgId, keys: ["W-3"], shared: true });
-    assert.deepStrictEqual(yield* next, ["W-3", 2]);
-    // G03: labelled private, what they hold is still theirs.
-    yield* records.update(orgId, ownerWrites, "W-2", { sensitive: true });
-    assert.deepStrictEqual(yield* next, ["W-2", 3]);
-    yield* records.update(orgId, ownerWrites, "W-2", { title: "Invented still theirs" });
-    assert.deepStrictEqual(yield* next, ["W-2", 4]);
-    yield* records.update(orgId, ownerWrites, "W-1", { title: "Invented still the owner's" });
-    // A client's label never hides its shared task: a task is private only by its own.
-    const client = (yield* records.create(orgId, ownerWrites, {
-      list: "clients",
-      originKey: "client",
-      title: "Invented Client",
-      owner: { _tag: "person", personId: ownerId },
-    })).row;
-    yield* records.create(orgId, ownerWrites, {
-      originKey: "client work",
-      title: "Invented client work",
-      owner: { _tag: "person", personId: ownerId },
-      partyId: client.recordId,
-      team: true,
-    });
-    assert.deepStrictEqual(yield* next, ["W-4", 5]);
-    yield* records.update(orgId, ownerWrites, client.key, { title: "Invented Client renamed" });
-    yield* records.update(orgId, ownerWrites, client.key, { sensitive: true });
-    // Shared and hidden again before they hear of it: by then it is no task of theirs, so never named.
-    yield* sql.withTransaction(
-      Effect.andThen(
-        OwnerWork.share([owner], { orgId, keys: ["W-1"], shared: true }),
-        records.update(orgId, ownerWrites, "W-1", { sensitive: true }),
-      ),
-    );
-    yield* records.update(orgId, ownerWrites, "W-3", { title: "Invented shared, renamed" });
-    const [key, seq] = yield* next;
-    assert.strictEqual(key, "W-3");
-    assert.strictEqual((yield* OwnerWork.summary([mate], { orgId })).seq, seq);
-    assert.strictEqual(yield* Queue.size(heard), 0);
   }).pipe(Effect.provide(layer)),
 );
 

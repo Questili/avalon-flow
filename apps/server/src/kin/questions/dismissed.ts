@@ -1,6 +1,4 @@
 import { KinChatError, KinEvent, KinEventId, type KinOrgId } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
-import * as Option from "effect/Option";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -154,4 +152,3 @@ export const dismissalGone = Effect.fn("KinQuestionDismissed.gone")(function* (
     WHERE org_id = ${orgId} AND question_id = ${subject.questionId}`;
   return row === undefined || row.state !== "dismissed" || row.closedAt !== subject.at;
 });
-

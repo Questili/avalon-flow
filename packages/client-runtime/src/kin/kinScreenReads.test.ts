@@ -20,30 +20,25 @@ function setup() {
 
 describe("kinLiveOrPlain", () => {
   it.each([
-    [true, true, "live"],
-    [true, false, "plain"],
-    [true, null, "waiting"],
+    [true, "live"],
     // A teammate never asks for the owner-level stream; the host would refuse it anyway.
-    [false, true, "plain"],
-    [false, null, "plain"],
-  ] as const)("owner level %s, host streams %s: %s", (ownerLevel, streamed, where) => {
-    expect(kinLiveOrPlain(ownerLevel, streamed)).toBe(where);
+    [false, "plain"],
+  ] as const)("owner level %s: %s", (ownerLevel, where) => {
+    expect(kinLiveOrPlain(ownerLevel)).toBe(where);
   });
 });
 
 describe("makeKinScreenReads", () => {
   it("gives a teammate's Money the plain read and the owner level the stream", () => {
     const reads = setup();
-    expect(reads.moneyLive(target, "summary", false, true)).toBeNull();
-    expect(reads.moneyLive(target, "summary", true, null)).toBeUndefined();
-    const live = reads.moneyLive(target, "summary", true, true);
+    expect(reads.moneyLive(target, "summary", false)).toBeNull();
+    const live = reads.moneyLive(target, "summary", true);
     expect(live).not.toBeNull();
     // Each part has one atom per host and org, whichever screen asks.
-    expect(reads.moneyLive(target, "summary", true, true)?.atom).toBe(live?.atom);
+    expect(reads.moneyLive(target, "summary", true)?.atom).toBe(live?.atom);
     const plain = reads.money(target, "screen");
     expect(reads.chosen(live, plain, true).atom).toBe(live?.atom);
     expect(reads.chosen(null, plain, true).atom).toBe(plain);
-    expect(reads.chosen(undefined, plain, true).atom).toBeNull();
     expect(reads.chosen(live, plain, false).atom).toBeNull();
   });
 

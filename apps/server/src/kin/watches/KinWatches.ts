@@ -9,11 +9,14 @@ import {
   type KinWatchWhy,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import { stableStringify } from "@t3tools/shared/relaySigning";
 
-import { shortHash } from "../shortHash.ts";
+import { sha256Hex, shortHash } from "../shortHash.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
 import type { CodeOutcome, Evidence, Found, WatchKind, WatchRow } from "./kinds/kind.ts";
@@ -428,10 +431,61 @@ export const again = Effect.fn("KinWatches.again")(function* (
           interval_ms = ${FIRST_INTERVAL_MS}, next_look_at = ${at}, asked_look_at = ${at},
           updated_at = ${at}
         WHERE org_id = ${orgId} AND watch_id = ${watchId} AND state <> 'open'`;
+      const key = yield* CodingAgentCall;
+      if (key !== undefined) {
+        const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+          WHERE org_id = ${orgId} AND person_id = ${reader.personId}`;
+        yield* appendAudit(
+          orgId,
+          "watch_restarted",
+          key,
+          `${person?.name ?? "Someone"} (coding agent) restarted ${watchId}.`,
+        );
+      }
       yield* (yield* KinRefreshObserver).touch(orgId, "watches");
     }),
   );
   return { watch: yield* one(orgId, reader, watchId) };
+});
+
+/**
+ * A coding agent's restart leaves a line in `kin_audit`, chained to the org's previous line by
+ * sha256(prevHash + the line without its hash). Joins the caller's transaction.
+ */
+const appendAudit = Effect.fn("KinWatches.appendAudit")(function* (
+  orgId: KinOrgId,
+  event: string,
+  sessionId: string,
+  result: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const at = yield* Clock.currentTimeMillis;
+  const [head] = yield* sql<{ seq: number; hash: string }>`SELECT seq, hash FROM kin_audit
+    WHERE org_id = ${orgId} ORDER BY seq DESC LIMIT 1`;
+  const prevHash = head?.hash ?? "0".repeat(64);
+  const seq = (head?.seq ?? 0) + 1;
+  const id = `aud_${SecureRandom.ulidUnsafe()}`;
+  const unhashed = {
+    id,
+    orgId,
+    seq,
+    at: DateTime.formatIso(DateTime.makeUnsafe(at)),
+    event,
+    sessionId,
+    result,
+    prevHash,
+  };
+  const hash = sha256Hex(prevHash + stableStringify(unhashed));
+  yield* sql`INSERT INTO kin_audit ${sql.insert({
+    id,
+    org_id: orgId,
+    seq,
+    at,
+    event,
+    entry_json: stableStringify({ ...unhashed, hash }),
+    prev_hash: prevHash,
+    hash,
+  })}`;
 });
 
 /** Looks older than 30 days go; scanned over every org, bounded per pass. */

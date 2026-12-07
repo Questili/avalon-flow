@@ -41,10 +41,10 @@ vi.mock(import("./useKinScheduled"), async () => {
   const { EnvironmentId: Env, KinOrgId: Org } = await import("@t3tools/contracts");
   const revisions = Atom.make(AsyncResult.initial()).pipe(Atom.keepAlive);
   state.revisions = revisions;
-  const moved = kinRefreshTriggers(
-    () => revisions as never,
-    () => Atom.make(1),
-  )("scheduled")({ environmentId: Env.make("env-1"), input: { orgId: Org.make("org-1") } });
+  const moved = kinRefreshTriggers(() => revisions as never)("scheduled")({
+    environmentId: Env.make("env-1"),
+    input: { orgId: Org.make("org-1") },
+  });
   // Like the real reads: they read again when the host moves the `scheduled` topic.
   const read = (value: () => unknown) =>
     Atom.make((get) => {

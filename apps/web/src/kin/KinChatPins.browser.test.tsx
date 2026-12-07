@@ -15,7 +15,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 const host = vi.hoisted(() => ({
-  supported: true,
   canPin: true,
   canUnpin: true,
   pins: [] as ReadonlyArray<KinChatPin>,
@@ -66,7 +65,6 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       ...real.kinClient,
       workZone: () => zone,
       profiles: () => profiles,
-      chatPinsSupported: () => Atom.make(host.supported),
       chatPins: () => {
         host.chatPinsAtom ??= Atom.make(() => AsyncResult.success({ pins: host.pins }));
         return host.chatPinsAtom;
@@ -137,7 +135,6 @@ const member = (role: KinChatMember["role"], id = chatId): KinChatMember => ({
 });
 
 function setup(patch: Partial<typeof host> = {}) {
-  host.supported = true;
   host.canPin = true;
   host.canUnpin = true;
   host.pins = [];
@@ -152,29 +149,9 @@ function setup(patch: Partial<typeof host> = {}) {
 }
 
 describe("pinned live cards on web", () => {
-  it("draws nothing when no pins exist or the host has no pins topic", async () => {
-    setup({ supported: true, pins: [] });
-    await using empty = await render(
-      <AppAtomRegistryProvider>
-        <KinChatPinsStrip
-          environmentId={envId}
-          orgId={orgId}
-          chatId={chatId}
-          personId={rheaId}
-          members={[member("owner")]}
-        />
-      </AppAtomRegistryProvider>,
-    );
-    await expect
-      .element(page.getByRole("region", { name: "Pinned in this chat" }))
-      .not.toBeInTheDocument();
-    await empty.unmount();
-
-    setup({
-      supported: false,
-      pins: [{ _tag: "hidden", pinId: KinChatPinId.make("pin-1") }],
-    });
-    await using _unsupported = await render(
+  it("draws nothing when no pins exist", async () => {
+    setup({ pins: [] });
+    await using _empty = await render(
       <AppAtomRegistryProvider>
         <KinChatPinsStrip
           environmentId={envId}

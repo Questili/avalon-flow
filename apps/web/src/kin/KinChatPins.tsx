@@ -104,7 +104,7 @@ export function KinChatPinsStrip(props: {
   const { environmentId, orgId, chatId, personId, members } = props;
   const navigate = useNavigate();
   const zones = useKinPinZones({ environmentId, orgId }, personId);
-  const { supported, pins, views } = useKinPins({ environmentId, orgId, chatId }, zones, {
+  const { pins, views } = useKinPins({ environmentId, orgId, chatId }, zones, {
     subscribeForeground: subscribeKinPinsForeground,
   });
   const actions = useKinPinActions({ environmentId, orgId });
@@ -144,7 +144,7 @@ export function KinChatPinsStrip(props: {
     writable,
     hasMoney: destinations.includes("money"),
   });
-  if (!supported || strip.count === 0 || strip.first === null) return null;
+  if (strip.count === 0 || strip.first === null) return null;
 
   const openSource = (opens: NonNullable<KinPinView["opens"]>) => {
     setPopoverOpen(false);

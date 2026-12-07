@@ -585,7 +585,7 @@ describe("KinRefreshHub", () => {
         // Everyone's own number moves too, so a viewer who resumes later reads again.
         assert.deepStrictEqual([...(announced.team?.keys() ?? [])], [me.personId]);
         // An owner's open Work screens read again only once the number they were told moves.
-        const rows = yield* WorkStream.makeWorkStream([me], { orgId: me.orgId, acceptRows: true });
+        const rows = yield* WorkStream.makeWorkStream([me], { orgId: me.orgId });
         yield* rows.start(created.seq);
         const told = yield* rows.batch(rows.pendingOf(announced));
         assert.deepStrictEqual(
@@ -625,8 +625,8 @@ describe("KinRefreshHub", () => {
           capacity: "unbounded",
         });
         const before = yield* Queue.take(refreshes);
-        const ownerWork = yield* WorkStream.makeWorkStream([rhea], { orgId, acceptRows: true });
-        const memberWork = yield* WorkStream.makeWorkStream([zoya], { orgId, acceptRows: true });
+        const ownerWork = yield* WorkStream.makeWorkStream([rhea], { orgId });
+        const memberWork = yield* WorkStream.makeWorkStream([zoya], { orgId });
         yield* ownerWork.start(opening.seq);
         yield* memberWork.start(opening.seq);
         const writer = { actor: { _tag: "system" as const }, via: "import" as const };

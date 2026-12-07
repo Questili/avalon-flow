@@ -76,13 +76,9 @@ export function makeKinPlaces<R, ER>(input: {
       const work = kinWorkScreenState({ allowed, link: "connected", live });
       const ready = work._tag === "ready";
       // Money's line as the screens read it: its stream for the owner level, else a plain read.
-      const where = kinLiveOrPlain(
-        ownerLevel,
-        get(kinClient.moneyStreamed({ environmentId, input: { orgId } })),
-      );
+      const where = kinLiveOrPlain(ownerLevel);
       const moneyRefused =
         ready &&
-        where !== "waiting" &&
         refusedBy(
           where === "live"
             ? get(

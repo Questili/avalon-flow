@@ -211,9 +211,7 @@ it.effect("each read gives a key what its person's own screen read gives them, n
         yield* projectRows(connection, unlabelled(projects.projects), projects.nextCursor),
       );
       // Docs: the Docs list, and the reader's text, page by page; refused as the screen is.
-      const docs = yield* OwnerDocs.list(screen, { orgId, acceptSlimLatest: true, limit: 50 }).pipe(
-        Effect.result,
-      );
+      const docs = yield* OwnerDocs.list(screen, { orgId, limit: 50 }).pipe(Effect.result);
       if (docs._tag === "Failure") {
         assert.deepStrictEqual(yield* errorOf(findDocs(one.key, {})), docs.failure);
         assert.deepStrictEqual(yield* errorOf(readDoc(one.key, { key: spec.key })), unknownKey);

@@ -1096,7 +1096,7 @@ it.effect("a lead files their own unfiled docs and docs in their own projects on
     } as const;
 
     // Visible in the list is not the same as eligible to file.
-    const list = yield* OwnerDocs.list(filingLead, { orgId, acceptSlimLatest: true });
+    const list = yield* OwnerDocs.list(filingLead, { orgId });
     for (const [row, allowed] of [
       [own, true],
       [appDoc, true],
@@ -1120,7 +1120,7 @@ it.effect("a lead files their own unfiled docs and docs in their own projects on
 
     const pull = yield* Stream.toPull(records.changes(orgId));
     yield* pull;
-    const stream = yield* OwnerDocs.makeDocsStream(filingLead, { orgId, acceptRows: true });
+    const stream = yield* OwnerDocs.makeDocsStream(filingLead, { orgId });
     const filed = yield* file(own);
     assert.strictEqual(filed.project?.key, app.key);
     assert.isTrue(filed.fileable);
@@ -1214,7 +1214,7 @@ it.effect("a lead files an agent-written unfiled doc they asked for, and no othe
     const company = yield* written("Invented company handbook", ids.dev, { company: true });
     const policy = yield* written("Invented leave policy", ids.dev, { kind: "policy" });
 
-    const list = yield* OwnerDocs.list(filingLead, { orgId, acceptSlimLatest: true });
+    const list = yield* OwnerDocs.list(filingLead, { orgId });
     for (const [row, allowed] of [
       [askedInTurn, true],
       [askedByLead, true],

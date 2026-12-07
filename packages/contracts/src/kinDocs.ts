@@ -193,7 +193,7 @@ export const KinDocRow = Schema.Struct({
 });
 export type KinDocRow = typeof KinDocRow.Type;
 
-/** A list row's latest version as `acceptSlimLatest` sends it: what the row's line says. */
+/** A list row's latest version: what the row's line says; the full version stays on `kin.docs.get`. */
 export const KinDocLatestSlim = Schema.Struct({
   version: PositiveInt,
   at: IsoDateTime,
@@ -285,8 +285,6 @@ export const KinDocsListInput = Schema.Struct({
   changedSince: Schema.optional(IsoDateTime),
   /** Only the company's What we sell, unarchived and seen by this viewer; none when there is none. */
   whatWeSell: Schema.optional(Schema.Boolean),
-  /** Rows carry `KinDocLatestSlim`; the full version stays on `kin.docs.get`. */
-  acceptSlimLatest: Schema.optional(Schema.Boolean),
   ...KinPageInputFields,
 });
 export type KinDocsListInput = typeof KinDocsListInput.Type;
@@ -567,12 +565,10 @@ export type KinRecipeDefaultResult = typeof KinRecipeDefaultResult.Type;
 
 export const KinDocsSubscribeInput = Schema.Struct({
   orgId: KinOrgId,
-  /** Each change to a doc also says how it stands in the Docs list (`row` or `unlisted`). */
-  acceptRows: Schema.optional(Schema.Boolean),
 });
 export type KinDocsSubscribeInput = typeof KinDocsSubscribeInput.Type;
 /**
- * The latest change number now, then again after each change to a doc. With `acceptRows`, a
+ * The latest change number now, then again after each change to a doc. A
  * change to one doc also carries it as the Docs list shows this viewer unfiltered (not archived, no
  * recipe files, slim latest), or `unlisted` when it isn't there, and that list's `total`. A client
  * patches that list from them and reads anything else again.

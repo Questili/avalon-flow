@@ -353,7 +353,6 @@ function ClientForm(props: ClientFormProps & { readonly member: boolean }) {
                   orgId,
                   ...kinClientCreateInput(change.draft, { india }),
                   deal: kinPartyFirstDeal(change.draft.name, dealt.current),
-                  acceptDealLeftOut: true,
                   clientRequestId: requestId,
                 },
               })

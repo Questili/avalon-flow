@@ -124,13 +124,7 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       "kin.work.looked": Effect.fn("KinWork.rpc.looked")(function* (input) {
         return yield* call((people) => Work.looked(people, input));
       }),
-      // Rows only for a client that asks: an older phone keeps getting `changed`.
-      "kin.work.subscribe": (input) =>
-        stream((people) =>
-          input.acceptRows === true
-            ? WorkStream.subscribeRows(people, input)
-            : WorkStream.subscribeChanged(people, input),
-        ),
+      "kin.work.subscribe": (input) => stream((people) => WorkStream.subscribeRows(people, input)),
       "kin.work.create": Effect.fn("KinWork.rpc.create")(function* (input) {
         return yield* call((people) => Work.create(people, input));
       }),
@@ -216,13 +210,7 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       }),
       "kin.work.createPartyWithDeal": Effect.fn("KinWork.rpc.createPartyWithDeal")(
         function* (input) {
-          const result = yield* call((people) => Clients.createPartyWithDeal(people, input));
-          if (result.dealLeftOut !== undefined && input.acceptDealLeftOut !== true)
-            return yield* new KinChatError({
-              reason: "invalid_state",
-              message: `Client saved. Deal left out: ${result.dealLeftOut}`,
-            });
-          return result;
+          return yield* call((people) => Clients.createPartyWithDeal(people, input));
         },
       ),
       "kin.work.updateDeal": Effect.fn("KinWork.rpc.updateDeal")(function* (input) {
@@ -492,9 +480,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       "kin.open.subscribe": (input) => stream((people) => Open.subscribe(people, input)),
     }),
     ...pulse.of({
-      "kin.pulse.read": Effect.fn("KinPulse.rpc.read")(function* (input) {
-        return yield* call((people) => Pulse.read(people, input));
-      }),
       "kin.pulse.subscribe": (input) => stream((people) => Pulse.subscribe(people, input)),
       "kin.pulse.handle": Effect.fn("KinPulse.rpc.handle")(function* (input) {
         return yield* call((people) => Pulse.handle(people, input));

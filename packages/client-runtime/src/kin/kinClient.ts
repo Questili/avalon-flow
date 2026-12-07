@@ -34,7 +34,6 @@ import {
   type KinGoalsInput,
   type KinBriefsInput,
   type KinCheckInsInput,
-  type KinPulseListInput,
   type KinOpenSubscribeInput,
   type KinPulseSubscribeInput,
   type KinMemoryListInput,
@@ -360,11 +359,6 @@ export function makeKinClient<R, ER>(
     tag: "kin.org.get",
   });
   const readOrgState = kinGuardedRead(orgStateRead);
-  const pulseRead = createKinRpcCommand(runtime, {
-    label: "kin:pulse:read",
-    tag: "kin.pulse.read",
-  });
-  const readPulse = kinGuardedRead(pulseRead);
   const goalsRead = createKinRpcCommand(runtime, {
     label: "kin:goals:read",
     tag: "kin.goals.list",
@@ -1233,7 +1227,6 @@ export function makeKinClient<R, ER>(
       tag: KIN_CHAT_WS_METHODS.chatsPin,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.chatId },
     }),
-    chatPinsSupported: kinRefreshOn.hasTopic("pins"),
     chatPins: createKinQueryAtomFamily(runtime, {
       label: "kin:chat-pins",
       execute: Effect.fn("KinClient.chatPins")(function* (input: KinChatPinsInput) {
@@ -1448,38 +1441,23 @@ export function makeKinClient<R, ER>(
       concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
     }),
     /** The owner's daily limit. The host announces no change to it, so a set re-reads it here. */
-    /** What needs attention, handled ones included; read again whenever the host's facts move. */
-    attention: createKinQueryAtomFamily(runtime, {
-      label: "kin:pulse",
-      execute: Effect.fn("KinClient.attention")(function* (input: KinPulseListInput) {
-        return yield* readPulse({ ...input, acceptSenses: KIN_PULSE_LATER_SENSES });
-      }),
-      staleTimeMs: 30_000,
-      refreshTrigger: kinRefreshOn("pulse"),
-    }),
-    /** `attention` as the host streams it, for a host that does (`attentionStreamed`). */
+    /** What needs attention, handled ones included, as the host streams it. */
     attentionLive: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: KIN_PULSE_LIVE_LABEL,
       subscribe: (input: Omit<KinPulseSubscribeInput, "held">) =>
         kinPulseLiveStream({ ...input, acceptSenses: KIN_PULSE_LATER_SENSES }),
     }),
-    /** Whether the host streams Needs attention; null until its refreshes say. */
-    attentionStreamed: kinRefreshOn.serves("pulse"),
     /** Money's parts as the host streams them to the owner level (`useKinMoneyLive`). */
     moneyLive: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: KIN_MONEY_LIVE_LABEL,
       subscribe: kinMoneyLiveStream,
     }),
-    /** Whether the host streams Money; null until its refreshes say. */
-    moneyStreamed: kinRefreshOn.serves("money"),
     /** What is open for the viewer, one list every Needs you, Waiting on you and badge reads. */
     openLive: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: KIN_OPEN_LIVE_LABEL,
       subscribe: (input: Omit<KinOpenSubscribeInput, "held">) =>
         kinOpenLiveStream({ ...input, acceptSenses: KIN_OPEN_SENSES }),
     }),
-    /** Whether the host streams the open list; null until its refreshes say. */
-    openStreamed: kinRefreshOn.serves("open"),
     attentionHandle: createKinRpcCommand(runtime, {
       label: "kin:pulse:handle",
       tag: "kin.pulse.handle",
@@ -1643,17 +1621,6 @@ export function makeKinClient<R, ER>(
     workRead: workSummaryRead,
     /** One page of a filter; the list's controller decides when. */
     workList: workListRead,
-    /** Tasks' counts by move, for the badge on a host whose Needs attention doesn't carry them. */
-    workMoveCounts: createKinQueryAtomFamily(runtime, {
-      label: "kin:work:move-counts",
-      execute: Effect.fn("KinClient.workMoveCounts")(function* (input: {
-        readonly orgId: KinOrgId;
-      }) {
-        const page = yield* readWorkList({ ...input, open: true, byMove: true, limit: 1 });
-        return page.counts ?? null;
-      }),
-      refreshTrigger: kinWorkRefreshOn(["work"]),
-    }),
     /** A project page's first few open tasks, soonest due, and how many are open in all. */
     workProjectTasks: createKinQueryAtomFamily(runtime, {
       label: "kin:work:project-tasks",

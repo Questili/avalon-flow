@@ -872,7 +872,7 @@ export const createPartyWithDeal = Effect.fn("KinWork.createPartyWithDeal")(func
   people: ReadonlyArray<PersonIdentity>,
   input: KinPartyWithDealCreateInput,
 ) {
-  const { deal, acceptDealLeftOut: _acceptDealLeftOut, ...asked } = input;
+  const { deal, ...asked } = input;
   const { party, made } = yield* (yield* SqlClient.SqlClient)
     .withTransaction(
       Effect.gen(function* () {

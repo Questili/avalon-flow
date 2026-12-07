@@ -1,10 +1,8 @@
-import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
-import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
-import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { KinAgentId, KinChatError, KinOrgId, KinPersonId, KinTrimmedText } from "./kinChat.ts";
+import { NonNegativeInt } from "./baseSchemas.ts";
+import { KinAgentId, KinPersonId, KinTrimmedText } from "./kinChat.ts";
 import { KinDay, KinMoneyTotals } from "./kinMoney.ts";
-import { KinRecordKey, KinWorkCreateInput } from "./kinWork.ts";
+import { KinRecordKey } from "./kinWork.ts";
 
 export const KinNumberDecimal = Schema.String.check(
   Schema.isMaxLength(64),

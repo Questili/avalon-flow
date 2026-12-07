@@ -192,9 +192,8 @@ export const kinWorkListLean = (input: KinWorkListInput) =>
     Effect.map((result) => kinRestoreWorkList(result, input.orgId)),
   );
 
-/** `kin.docs.list` with slim rows: what the row's line says of the latest version. */
-export const kinDocsListLean = (input: KinDocsListInput) =>
-  requestGuarded("kin.docs.list", { ...input, acceptSlimLatest: true });
+/** `kin.docs.list`: its rows say what each row's line says of the latest version. */
+export const kinDocsListLean = (input: KinDocsListInput) => requestGuarded("kin.docs.list", input);
 
 /** Asks the counts stream to read again now, inside the running stream. */
 export const KIN_WORK_RETRY = { _tag: "retry" } as const;
@@ -222,7 +221,6 @@ export function kinWorkLiveStream<E, R, RR = never>(
             subscribeDynamic("kin.work.subscribe", () =>
               Effect.sync(() => ({
                 orgId: input.orgId,
-                acceptRows: true,
                 ...(resume.at === null
                   ? {}
                   : {

@@ -8,8 +8,8 @@ import type {
 } from "./kinPulse.ts";
 import type { KinRecord, KinRecordCan, KinRecordCompact, KinWorkListResult } from "./kinWork.ts";
 
-// Opt-in wire shapes (`acceptCompactRows`, `acceptSlimLatest`): the server sends them only to a
-// client that asked, and the client restores them before any screen reads the answer.
+// Compact wire shapes: `acceptCompactRows` rows go only to a client that asked; Docs list rows are
+// always slim. The client restores them before any screen reads the answer.
 
 const canKey = (can: KinRecordCan) =>
   JSON.stringify([
@@ -123,7 +123,7 @@ export function kinRestoreWorkList(result: KinWorkListResult, orgId: KinOrgId): 
   };
 }
 
-/** The server's side of `acceptSlimLatest`: what a row's line says, and no more. */
+/** A Docs list row as the server sends it: what a row's line says, and no more. */
 export const kinSlimDocRow = (row: KinDocRow): KinDocListRow => ({
   ...row,
   latest: {

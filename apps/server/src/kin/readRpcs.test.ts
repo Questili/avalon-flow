@@ -166,8 +166,7 @@ const cases = (
 ): { readonly [Tag in KinReadRpc]: { payload: Payload<Tag>; member: boolean } } => ({
   "kin.work.summary": { payload: { orgId }, member: true },
   "kin.work.list": { payload: { orgId, open: true, acceptCompactRows: true }, member: true },
-  "kin.work.subscribe": { payload: { orgId, acceptRows: true }, member: true },
-  "kin.pulse.read": { payload: { orgId, includeHandled: true, limit: 8 }, member: true },
+  "kin.work.subscribe": { payload: { orgId }, member: true },
   "kin.pulse.subscribe": { payload: { orgId, includeHandled: true, limit: 8 }, member: true },
   "kin.money.subscribe": {
     payload: {
@@ -325,10 +324,7 @@ it.live("a screen reads its own write at once, and the row stream sends each cha
 
     const { transformer, ran } = recorder();
     const rows = (
-      call(owner, "kin.work.subscribe", { orgId, acceptRows: true }) as Stream.Stream<
-        KinWorkEvent,
-        Refusal
-      >
+      call(owner, "kin.work.subscribe", { orgId }) as Stream.Stream<KinWorkEvent, Refusal>
     ).pipe(
       Stream.provideService(Statement.CurrentTransformer, transformer),
       Stream.provideService(Statement.SpanPropagationEnabled, true),

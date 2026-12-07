@@ -708,7 +708,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.tasksKeys.list": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.tasksKeys.revoke": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.refreshes.subscribe": "not a person action (screens only: live refresh stream)",
-  "kin.pulse.read": ["list_waiting"],
   "kin.pulse.subscribe": "not a person action (screens only: live Pulse stream)",
   "kin.pulse.handle": "stays in the app: 1 (tapping a card) (marking a Pulse item handled)",
   "kin.pulse.aside": "stays in the app: 1 (tapping a card) (setting a Pulse item aside)",
@@ -826,5 +825,9 @@ it("the reach table covers every Kin RPC and names exactly the coding agent tool
   );
   const tools = Object.values(reach).flatMap((entry) => (typeof entry === "string" ? [] : entry));
   // Numbers has no screen and no RPC: only agents and coding agents read and record them.
-  assert.sameMembers([...new Set([...tools, "read_numbers", "record_number"])], TASKS_KEY_TOOLS);
+  // `list_waiting` reads what the live Pulse stream opens with; screens have no one-off read.
+  assert.sameMembers(
+    [...new Set([...tools, "read_numbers", "record_number", "list_waiting"])],
+    TASKS_KEY_TOOLS,
+  );
 });

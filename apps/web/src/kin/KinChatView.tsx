@@ -258,7 +258,6 @@ type GroupResult = AsyncResult.AsyncResult<KinChatMembersResult, unknown> | null
 const noGroupAtom: Atom.Atom<GroupResult> = Atom.make<GroupResult>(null);
 const noChatAtom: Atom.Atom<ChatResult> = Atom.make<ChatResult>(null);
 const noInboxAtom: Atom.Atom<InboxResult> = Atom.make<InboxResult>(null);
-const noPinsSupportedAtom = Atom.make(false);
 const noPinsAtom = Atom.make<AsyncResult.AsyncResult<KinChatPinsResult, unknown>>(
   AsyncResult.initial(),
 );
@@ -398,14 +397,9 @@ export function KinChatView(props: {
   );
   const pinsOrgId = summary?.orgId ?? KinOrgId.make(props.orgId);
   const pinsReady = state._tag === "ready" && environmentId !== null && chatId !== null;
-  const pinsSupported = useAtomValue(
-    pinsReady
-      ? kinClient.chatPinsSupported({ environmentId, input: { orgId: pinsOrgId } })
-      : noPinsSupportedAtom,
-  );
   // Shares the atom KinChatPinsStrip already subscribes to; adds no read.
   const pinsResult = useAtomValue(
-    pinsReady && pinsSupported
+    pinsReady
       ? kinClient.chatPins({ environmentId, input: { orgId: pinsOrgId, chatId } })
       : noPinsAtom,
   );

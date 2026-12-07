@@ -473,7 +473,7 @@ it.effect(
       });
       const screens = yield* Effect.forEach([zoya, dev, rhea], (who) =>
         Effect.gen(function* () {
-          const session = yield* WorkStream.makeWorkStream([who], { orgId, acceptRows: true });
+          const session = yield* WorkStream.makeWorkStream([who], { orgId });
           yield* session.start(yield* records.seq(orgId));
           const page = yield* readTasks(who);
           assert.deepStrictEqual(
@@ -618,7 +618,6 @@ it.effect(
             const pull = yield* Stream.toPull(records.changes(orgId));
             const session = yield* WorkStream.makeWorkStream([who], {
               orgId,
-              acceptRows: true,
               ...(after === undefined
                 ? {}
                 : { afterSeq: after.seq, ...(after.team === true ? { afterTeam: true } : {}) }),
@@ -687,7 +686,6 @@ it.effect(
         const pull = yield* Stream.toPull(records.changes(orgId));
         const session = yield* WorkStream.makeWorkStream([who], {
           orgId,
-          acceptRows: true,
           ...(after === undefined
             ? {}
             : { afterSeq: after.seq, ...(after.team === true ? { afterTeam: true } : {}) }),
@@ -795,7 +793,7 @@ it.effect(
       const pull = yield* Stream.toPull(records.changes(orgId));
       const start = (yield* pull)[0]!.seq;
       const open = Effect.fn("test.open")(function* (who: typeof zoya) {
-        const session = yield* WorkStream.makeWorkStream([who], { orgId, acceptRows: true });
+        const session = yield* WorkStream.makeWorkStream([who], { orgId });
         yield* session.start(start);
         const page = yield* readPage(who, 0);
         return { who, session, page, rows: kinWorkRowsStart(page.readSeq) };

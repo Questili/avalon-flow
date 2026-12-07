@@ -8,8 +8,6 @@ import * as TestClock from "effect/testing/TestClock";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Option from "effect/Option";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import * as KinEventQueue from "../lead/KinEventQueue.ts";
-import * as KinRecords from "../work/KinRecords.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import * as Refresh from "../chat/KinRefreshHub.ts";

@@ -136,7 +136,6 @@ const MEMBER = [
   // Set aside: the service makes a member's hold their own, seen and lifted by them alone.
   "kin.pulse.aside",
   "kin.pulse.handle",
-  "kin.pulse.read",
   "kin.pulse.subscribe",
   // Only their own topics: `KinPushTopics.settledOf` reads the caller's rows and no one else's.
   "kin.push.desktopNotices",

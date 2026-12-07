@@ -20,16 +20,11 @@ export interface KinScreenTarget {
 }
 
 /**
- * Where a screen reads a part the host can stream to the owner level. A teammate, or a host that
- * doesn't stream it, reads as before; until the host says which, nothing is read. The host refuses
- * a teammate's stream either way: this only spares the asking.
+ * Where a screen reads a part the host streams to the owner level; a teammate reads it plainly.
+ * The host refuses a teammate's stream either way: this only spares the asking.
  */
-export function kinLiveOrPlain(
-  ownerLevel: boolean,
-  streamed: boolean | null,
-): "live" | "plain" | "waiting" {
-  if (!ownerLevel || streamed === false) return "plain";
-  return streamed === null ? "waiting" : "live";
+export function kinLiveOrPlain(ownerLevel: boolean): "live" | "plain" {
+  return ownerLevel ? "live" : "plain";
 }
 
 /**
@@ -97,19 +92,13 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
       ),
     ).pipe(Atom.withLabel(`kin:money:part:${part}:${environmentId}`));
   });
-  /**
-   * `part` from Money's stream for the owner level on a host that streams Money. Null where screens
-   * read it as before (a teammate, an older host); undefined while the host hasn't said.
-   */
+  /** `part` from Money's stream for the owner level; null for a teammate, who reads it plainly. */
   const moneyLive = <P extends KinMoneyPart>(
     target: KinScreenTarget,
     part: P,
     ownerLevel: boolean,
-    streamed: boolean | null,
-  ): KinMoneyLiveRead<P> | null | undefined => {
-    const where = kinLiveOrPlain(ownerLevel, streamed);
-    if (where === "plain") return null;
-    if (where === "waiting") return undefined;
+  ): KinMoneyLiveRead<P> | null => {
+    if (kinLiveOrPlain(ownerLevel) === "plain") return null;
     return {
       atom: moneyPartAtom(JSON.stringify([target.environmentId, target.orgId, part])) as Atom.Atom<
         AsyncResult.AsyncResult<Part<P>, unknown>
@@ -117,16 +106,13 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
       refresh: () => registry.refresh(kinClient.moneyLive(moneyStreamInput(target, part))),
     };
   };
-  /**
-   * What a screen reads: the live part when there is one, else `plain`; nothing while the host
-   * hasn't said, or while the screen is off (`enabled`).
-   */
+  /** What a screen reads: the live part when there is one, else `plain`; nothing while it is off. */
   const chosen = <A>(
-    live: { readonly atom: Atom.Atom<A>; readonly refresh: () => void } | null | undefined,
+    live: { readonly atom: Atom.Atom<A>; readonly refresh: () => void } | null,
     plain: Atom.Atom<A>,
     enabled: boolean,
   ) => ({
-    atom: enabled && live !== undefined ? (live?.atom ?? plain) : null,
+    atom: enabled ? (live?.atom ?? plain) : null,
     refresh: live?.refresh ?? (() => registry.refresh(plain)),
   });
 
@@ -147,22 +133,14 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
       ...(scope === undefined ? {} : { scope: kinPulseScopeOf(scope) }),
     },
   });
-  const attention = (
-    target: KinScreenTarget,
-    streamed: boolean,
-    paged = false,
-    scope?: KinAttentionScope,
-  ) => {
+  const attention = (target: KinScreenTarget, paged = false, scope?: KinAttentionScope) => {
     const asked = attentionInput(target, paged, scope);
-    if (!streamed) return kinClient.attention(asked);
     // The whole list also carries Tasks' count, for the Tasks badge (`useKinTasksNeedsYou`).
     const whole = !paged && scope === undefined;
     return kinClient.attentionLive(
       whole ? { ...asked, input: { ...asked.input, tasksNeedsYou: true } } : asked,
     );
   };
-  const attentionStreamed = ({ environmentId, orgId }: KinScreenTarget) =>
-    kinClient.attentionStreamed({ environmentId, input: { orgId } });
   /** Facts answered on this device, hidden until the live read says where they stand now. */
   const answeredAtom = Atom.family((_target: string) =>
     Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive),
@@ -186,13 +164,6 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
     const key = asideKey(target, record);
     for (const factKey of asideFacts.get(key) ?? []) markAnswered(target, factKey, false);
     asideFacts.delete(key);
-  };
-  /** A host that streams Needs attention sends an answer's effect; an older one is asked again. */
-  const afterAttentionHandle = (target: KinScreenTarget, scope?: KinAttentionScope) => {
-    if (registry.get(attentionStreamed(target)) !== false) return;
-    registry.refresh(attention(target, false));
-    registry.refresh(attention(target, false, true));
-    if (scope !== undefined) registry.refresh(attention(target, false, false, scope));
   };
 
   /** The agents an Ask can reach: with the retired ones where the viewer may restore them. */
@@ -231,11 +202,9 @@ export function makeKinScreenReads(kinClient: KinClient, registry: AtomRegistry.
     moneyLive,
     chosen,
     attention,
-    attentionStreamed,
     answered,
     markAnswered,
     liftAnswered,
-    afterAttentionHandle,
     askLeads,
     sendEntryChange,
   };

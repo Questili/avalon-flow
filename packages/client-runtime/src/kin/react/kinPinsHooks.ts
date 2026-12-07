@@ -55,15 +55,11 @@ export function makeKinPinsHooks<R, ER>({
     personId: string | null,
     enabled = true,
   ): KinPinZones {
-    const supported = useAtomValue(
-      kinClient.chatPinsSupported({ environmentId, input: { orgId } }),
-    );
-    const active = enabled && supported;
     const zoneResult = useAtomValue(
-      active ? kinClient.workZone({ environmentId, input: { orgId } }) : noZone,
+      enabled ? kinClient.workZone({ environmentId, input: { orgId } }) : noZone,
     );
     const profilesResult = useAtomValue(
-      active && personId !== null
+      enabled && personId !== null
         ? kinClient.profiles({ environmentId, input: { orgId } })
         : noProfiles,
     );
@@ -83,13 +79,8 @@ export function makeKinPinsHooks<R, ER>({
     options: { readonly enabled?: boolean; readonly subscribeForeground?: Foreground } = {},
   ) {
     const { enabled = true, subscribeForeground } = options;
-    const supported = useAtomValue(
-      kinClient.chatPinsSupported({ environmentId, input: { orgId } }),
-    );
     const read = useAtomValue(
-      enabled && supported
-        ? kinClient.chatPins({ environmentId, input: { orgId, chatId } })
-        : noRead,
+      enabled ? kinClient.chatPins({ environmentId, input: { orgId, chatId } }) : noRead,
     );
     const pins = Option.getOrUndefined(AsyncResult.value(read))?.pins ?? noPins;
     const company = pins.some((pin) => dueTime(pin)?.allDay === true);
@@ -117,21 +108,17 @@ export function makeKinPinsHooks<R, ER>({
         stop?.();
       };
     }, [company, reader, companyZone, readerZone, subscribeForeground]);
-    return { supported, pins, views: pins.map((pin) => kinPinView(pin, now, names)) };
+    return { pins, views: pins.map((pin) => kinPinView(pin, now, names)) };
   }
 
   function useKinPinActions({ environmentId, orgId }: KinScreenTarget) {
-    const supported = useAtomValue(
-      kinClient.chatPinsSupported({ environmentId, input: { orgId } }),
-    );
     const canPin = useAtomValue(kinClient.chatPin.permissionAtom(environmentId));
     const canUnpin = useAtomValue(kinClient.chatUnpin.permissionAtom(environmentId));
     const pin = useAtomCommand(kinClient.chatPin, { reportFailure: false });
     const unpin = useAtomCommand(kinClient.chatUnpin, { reportFailure: false });
     return {
-      supported,
-      canPin: supported && canPin,
-      canUnpin: supported && canUnpin,
+      canPin,
+      canUnpin,
       pin: async (input: Omit<KinChatPinInput, "orgId">) => {
         const outcome = await pin({ environmentId, input: { ...input, orgId } });
         if (AsyncResult.isSuccess(outcome))

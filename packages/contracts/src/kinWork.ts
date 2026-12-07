@@ -855,12 +855,7 @@ export type KinWorkSummary = typeof KinWorkSummary.Type;
  */
 export const KinWorkSubscribeInput = Schema.Struct({
   orgId: KinOrgId,
-  /**
-   * Send each change as the entry itself, as this viewer's `kin.work.list` shows it (`upsert`,
-   * `removed`), and the counts that moved (`counts`), in place of `changed`. An older host ignores it.
-   */
-  acceptRows: Schema.optional(Schema.Boolean),
-  /** With `acceptRows`: the `seq` of the last `counts` or `synchronized` held, to resume after it. */
+  /** The `seq` of the last `counts` or `synchronized` held, to resume after it. */
   afterSeq: Schema.optional(NonNegativeInt),
   /** That number was a teammate's own (its event said `team`), not the company's. */
   afterTeam: Schema.optional(Schema.Boolean),
@@ -875,7 +870,7 @@ export const KinWorkEvent = Schema.Union([
     /** The entry's list, so a client reads again only what that list can change. */
     list: Schema.optional(KinListId),
   }),
-  // `acceptRows` only, numbered as `changed` is: a teammate's numbers count only what they see.
+  // Numbered as `changed` is: a teammate's numbers count only what they see.
   /** The entry as the viewer's list read shows it now; `fresh` when they could not see it before. */
   Schema.TaggedStruct("upsert", {
     seq: NonNegativeInt,

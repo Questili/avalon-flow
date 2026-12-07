@@ -61,7 +61,7 @@ export function useKinChatPins(props: {
   const { environmentId, orgId, chatId, personId, members, enabled = true } = props;
   const navigation = useNavigation();
   const zones = useKinPinZones({ environmentId, orgId }, personId, enabled);
-  const { supported, pins, views } = useKinPins({ environmentId, orgId, chatId }, zones, {
+  const { pins, views } = useKinPins({ environmentId, orgId, chatId }, zones, {
     enabled,
     subscribeForeground: subscribeKinPinsForeground,
   });
@@ -80,7 +80,7 @@ export function useKinChatPins(props: {
     writable,
     hasMoney: places.destinations.includes("money"),
   });
-  const visible = enabled && supported && strip.count > 0 && strip.first !== null;
+  const visible = enabled && strip.count > 0 && strip.first !== null;
 
   const openSource = (opens: NonNullable<KinPinView["opens"]>) => {
     setOpen(false);

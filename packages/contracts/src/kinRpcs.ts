@@ -567,7 +567,6 @@ const KIN_RPC_ACCESS = {
   "kin.tasksKeys.revoke": "person",
   "kin.refreshes.subscribe": "person",
   // Needs attention and goals: the service shows a member only what they may see.
-  "kin.pulse.read": "person",
   "kin.pulse.subscribe": "person",
   "kin.pulse.handle": "person",
   "kin.pulse.aside": "person",
@@ -710,7 +709,6 @@ export const KIN_RPC_AGGREGATES = {
 
   "kin.refreshes.subscribe": "kin-refreshes",
   "kin.refreshes.announce": "kin-refreshes",
-  "kin.pulse.read": "kin-pulse",
   "kin.pulse.subscribe": "kin-pulse",
   "kin.pulse.handle": "kin-pulse",
   "kin.pulse.aside": "kin-pulse",

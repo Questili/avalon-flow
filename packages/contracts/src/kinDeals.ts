@@ -328,7 +328,6 @@ export type KinPartyFirstDeal = typeof KinPartyFirstDeal.Type;
 export const KinPartyWithDealCreateInput = Schema.Struct({
   ...KinPartyCreateInput.fields,
   deal: KinPartyFirstDeal,
-  acceptDealLeftOut: Schema.optional(Schema.Literal(true)),
 });
 export type KinPartyWithDealCreateInput = typeof KinPartyWithDealCreateInput.Type;
 export const KinPartyWithDealResult = Schema.Union([

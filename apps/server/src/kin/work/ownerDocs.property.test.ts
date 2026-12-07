@@ -29,7 +29,7 @@ import * as Docs from "./docs.ts";
 import * as KinRecords from "./KinRecords.ts";
 import * as OwnerDocs from "./ownerDocs.ts";
 
-// Docs' live stream with `acceptRows` (`ownerDocs.ts`): the Docs list page each viewer holds,
+// Docs' live stream (`ownerDocs.ts`): the Docs list page each viewer holds,
 // patched from the stream with the client's own functions (`kinDocRows.ts`), equals a fresh read
 // after every step of a history. Invented org, people and docs only.
 
@@ -73,7 +73,7 @@ const history = Arbitrary.array(Arbitrary.schema(Op), { minLength: 2, maxLength:
 /** How many docs a screen read first: one, a page that leaves more, or everything. */
 const firstPage = Arbitrary.schema(Schema.Literals([1, 2, 50]));
 
-const SHELF = { orgId, archived: false, files: false, acceptSlimLatest: true } as const;
+const SHELF = { orgId, archived: false, files: false } as const;
 
 const docsCase = ([ops, limit]: readonly [ReadonlyArray<Op>, number]) =>
   Effect.scoped(
@@ -150,7 +150,6 @@ const docsCase = ([ops, limit]: readonly [ReadonlyArray<Op>, number]) =>
       for (const who of VIEWERS) {
         const session = yield* OwnerDocs.makeDocsStream(peopleOf(who), {
           orgId,
-          acceptRows: true,
         });
         const first = yield* read(who, limit);
         const rows = kinDocRowsStart(first.seq, 1);
@@ -269,7 +268,7 @@ describe("Docs' live stream", () => {
         const pull = yield* Stream.toPull(records.changes(orgId));
         yield* pull;
         const cora = [{ _tag: "person" as const, orgId, personId: KinPersonId.make("cora") }];
-        const session = yield* OwnerDocs.makeDocsStream(cora, { orgId, acceptRows: true });
+        const session = yield* OwnerDocs.makeDocsStream(cora, { orgId });
         yield* records.update(orgId, writer, doc.row.key, { title: "Invented private plan, v2" });
         const before = yield* session.burst(yield* pull);
         assert.isDefined(

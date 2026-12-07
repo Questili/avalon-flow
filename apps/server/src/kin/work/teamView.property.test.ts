@@ -679,7 +679,7 @@ layer(testLayer)("what a teammate sees and is told", (it) => {
             )),
             yield* Effect.result(OwnerMoney.money(people, { orgId, upcomingRows: false })),
             yield* Effect.result(OwnerMoney.money(people, { orgId })),
-            yield* Effect.result(OwnerDocs.list(people, { orgId, acceptSlimLatest: true })),
+            yield* Effect.result(OwnerDocs.list(people, { orgId })),
             yield* Effect.result(
               PulsePeople.read(people, { orgId, includeHandled: true, limit: 8 }),
             ),
@@ -1401,7 +1401,6 @@ const streamCase = ([w, ops]: readonly [World, ReadonlyArray<Step>]) =>
         Effect.gen(function* () {
           const session = yield* WorkStream.makeWorkStream(peopleOf(who), {
             orgId,
-            acceptRows: true,
             ...(after === undefined ? {} : { afterSeq: after.seq, afterTeam: after.team }),
           });
           const events = yield* session.start(yield* records.seq(orgId));
@@ -1694,7 +1693,7 @@ layer(testLayer.pipe(withFixtureClock(streamStart)))("Work's live stream", (it) 
         const records = yield* KinRecords.KinRecords;
         const ana = peopleOf("ana");
         const receipt = KinRecordKey.make("RCT-1");
-        const session = yield* WorkStream.makeWorkStream(ana, { orgId, acceptRows: true });
+        const session = yield* WorkStream.makeWorkStream(ana, { orgId });
         const pull = yield* Stream.toPull(records.changes(orgId));
         yield* session.start((yield* pull)[0]!.seq);
         assert.isTrue((yield* seen("ana")).has("rct1"));
@@ -1737,7 +1736,6 @@ layer(testLayer.pipe(withFixtureClock(streamStart)))("Work's live stream", (it) 
           Effect.gen(function* () {
             const session = yield* WorkStream.makeWorkStream(peopleOf(who), {
               orgId,
-              acceptRows: true,
             });
             yield* session.start(opening);
             return { who, session };
@@ -1765,7 +1763,6 @@ layer(testLayer.pipe(withFixtureClock(streamStart)))("Work's live stream", (it) 
           if (close?._tag !== "counts" && close?._tag !== "synchronized") return;
           const resumed = yield* WorkStream.makeWorkStream(peopleOf(who), {
             orgId,
-            acceptRows: true,
             afterSeq: close.seq,
             ...(close.team === true ? { afterTeam: true } : {}),
           });
@@ -1781,7 +1778,7 @@ layer(testLayer.pipe(withFixtureClock(streamStart)))("Work's live stream", (it) 
         // Her screen starts over, then the task leaves her view while its earlier tick is late: the
         // late tick must still bring the removal at a number her screen applies.
         const late = yield* made(3);
-        const ana = yield* WorkStream.makeWorkStream(peopleOf("ana"), { orgId, acceptRows: true });
+        const ana = yield* WorkStream.makeWorkStream(peopleOf("ana"), { orgId });
         const opened = yield* ana.start(yield* records.seq(orgId));
         const readAt = opened.find((event) => event._tag === "counts")?.seq ?? 0;
         yield* OwnerWork.assign(peopleOf("owner"), {
@@ -1824,7 +1821,6 @@ layer(testLayer.pipe(withFixtureClock(streamStart)))("Work's live stream", (it) 
           Effect.gen(function* () {
             const session = yield* WorkStream.makeWorkStream(peopleOf(who), {
               orgId,
-              acceptRows: true,
             });
             yield* session.start(opening);
             return { who, session };
@@ -1883,7 +1879,7 @@ layer(testLayer.pipe(withFixtureClock(streamStart)))("Work's live stream", (it) 
         // Her screen opens after the task's own tick, holding it without the project she can't see.
         const before: Array<KinRecords.Tick> = [];
         while (!before.some((tick) => tick.key === task.key)) before.push(...(yield* pull));
-        const ana = yield* WorkStream.makeWorkStream(peopleOf("ana"), { orgId, acceptRows: true });
+        const ana = yield* WorkStream.makeWorkStream(peopleOf("ana"), { orgId });
         const opened = yield* ana.start(yield* records.seq(orgId));
         let rows = kinWorkRowsStart(opened.find((event) => event._tag === "counts")?.seq ?? 0);
         const [project] = yield* sql<{ rev: number }>`SELECT rev FROM kin_records

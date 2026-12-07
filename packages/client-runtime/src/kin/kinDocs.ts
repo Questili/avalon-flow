@@ -748,7 +748,6 @@ export const kinWhatWeSellQuery = (orgId: KinOrgId) => ({
   orgId,
   whatWeSell: true,
   limit: 1,
-  acceptSlimLatest: true,
 });
 
 /** Docs pins What we sell, or offers to start it, on the current docs, everything or the company's. */

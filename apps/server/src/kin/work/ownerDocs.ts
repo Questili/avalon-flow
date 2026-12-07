@@ -384,7 +384,7 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
 /** Which docs `input` lists for `viewer`. */
 const listWhere = Effect.fn("KinDocs.listWhere")(function* (
   viewer: KinViewer,
-  input: Omit<KinDocsListInput, "cursor" | "limit" | "acceptSlimLatest">,
+  input: Omit<KinDocsListInput, "cursor" | "limit">,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const partyId =
@@ -495,7 +495,7 @@ export const list = Effect.fn("KinDocs.list")(
         if (version === undefined) return [];
         const doc = docRowOf(row, version, now, { hidden, filing, marks });
         const draftOf = drafts.get(row.recordId);
-        const shown = input.acceptSlimLatest === true ? kinSlimDocRow(doc) : doc;
+        const shown = kinSlimDocRow(doc);
         return [draftOf === undefined ? shown : { ...shown, draftOf: { name: draftOf } }];
       }),
       total: count?.total ?? 0,
@@ -821,7 +821,7 @@ export const search = Effect.fn("KinDocs.search")(
 );
 
 const DOC_KEY = `${LISTS.docs.prefix}-`;
-/** The Docs list a screen opens on, which `acceptRows` keeps current: not archived, no made files. */
+/** The Docs list a screen opens on, which the docs stream keeps current: not archived, no made files. */
 const DOCS_SHELF = { archived: false, files: false } as const;
 /** As Work's stream: a burst is read once, and past this many docs it is read again whole. */
 const DOCS_BATCH = 512;
@@ -867,9 +867,9 @@ const listedOf = Effect.fn("KinDocs.listedOf")(
 
 /**
  * One subscriber's side of `kin.docs.subscribe`: what a burst of ticks tells them. A teammate's
- * own number moves only for docs they saw before or see after (`teamPairs`). With `acceptRows`
- * each doc's change carries it as the Docs list shows them (`listedOf`); their access is checked
- * again for each burst, and a change to it ends the stream, so rows never outlive it.
+ * own number moves only for docs they saw before or see after (`teamPairs`). Each doc's change
+ * carries it as the Docs list shows them (`listedOf`); their access is checked again for each
+ * burst, and a change to it ends the stream, so rows never outlive it.
  */
 export const makeDocsStream = Effect.fn("KinDocs.makeStream")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -893,12 +893,12 @@ export const makeDocsStream = Effect.fn("KinDocs.makeStream")(function* (
   /** `seen` as a fresh read lists them, after which the client holds that read. */
   const reseen = Effect.fnUntraced(function* () {
     seen.clear();
-    if (team === undefined || input.acceptRows !== true) return;
+    if (team === undefined) return;
     for (const key of yield* listedKeys()) seen.add(key);
   });
   yield* reseen();
   let lastProjects =
-    input.acceptRows === true && team !== undefined
+    team !== undefined
       ? (yield* filingOf(input.orgId, viewer).pipe(workFailure))?.projects
       : undefined;
   const plain = (seq: number, key?: string): KinDocsEvent => ({
@@ -943,7 +943,6 @@ export const makeDocsStream = Effect.fn("KinDocs.makeStream")(function* (
       readonly key?: string;
       readonly moved?: boolean;
     }> = (yield* Effect.forEach(ticks, mine)).filter((one) => one !== null);
-    if (input.acceptRows !== true) return changes.map((one) => plain(one.seq, one.key));
     for (const tick of ticks) changes.push(...(yield* throughProjects(tick)));
     const projectsChangedAt = ticks.flatMap((tick) => {
       const seq = team === undefined ? undefined : tick.team?.get(team);
@@ -1011,11 +1010,11 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinDocsS
     Effect.gen(function* () {
       const session = yield* makeDocsStream(people, input);
       const ticks = (yield* KinRecords).changes(input.orgId);
-      return (
-        input.acceptRows === true
-          ? ticks.pipe(Stream.groupedWithin(DOCS_BATCH, DOCS_BATCH_WINDOW))
-          : ticks.pipe(Stream.map((tick) => [tick]))
-      ).pipe(Stream.mapEffect(session.burst), Stream.flattenIterable);
+      return ticks.pipe(
+        Stream.groupedWithin(DOCS_BATCH, DOCS_BATCH_WINDOW),
+        Stream.mapEffect(session.burst),
+        Stream.flattenIterable,
+      );
     }),
   );
 

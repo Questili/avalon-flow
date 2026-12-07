@@ -216,7 +216,6 @@ export const openProject = Effect.fn("KinTasksKeyReads.openProject")(function* (
         {
           orgId: holder.orgId,
           project: key,
-          acceptSlimLatest: true,
           limit: ROWS,
           ...(cursors.docsCursor === undefined ? {} : { cursor: cursors.docsCursor }),
         },
@@ -308,7 +307,6 @@ export const findDocs = Effect.fn("KinTasksKeyReads.findDocs")(function* (
       people,
       {
         orgId: holder.orgId,
-        acceptSlimLatest: true,
         ...paging(input),
         ...(input.text === undefined ? {} : { text: input.text }),
         ...(input.client === undefined ? {} : { party: input.client }),

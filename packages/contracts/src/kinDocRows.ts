@@ -1,6 +1,6 @@
 import type { KinDocListRow, KinDocsEvent } from "./kinDocs.ts";
 
-// `kin.docs.subscribe` with `acceptRows`: what a client folds the stream into, and how the Docs
+// `kin.docs.subscribe`: what a client folds the stream into, and how the Docs
 // list page it read (unfiltered: `archived: false, files: false`) is kept equal to a fresh read.
 // The server's property test folds with these same functions (`ownerDocs.property.test.ts`).
 

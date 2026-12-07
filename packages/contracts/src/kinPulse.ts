@@ -249,7 +249,7 @@ export const KinPulseRead = Schema.Struct({
 });
 export type KinPulseRead = typeof KinPulseRead.Type;
 
-/** `kin.pulse.read` for people's screens: `outline` comes with a `limit`. */
+/** The attention read people's screens get: `outline` comes with a `limit`. */
 export const KinPulseScreenRead = Schema.Struct({
   ...KinPulseRead.fields,
   outline: Schema.optional(KinPulseOutline),
@@ -287,7 +287,7 @@ export const KinPulseListInput = Schema.Struct({
 });
 export type KinPulseListInput = typeof KinPulseListInput.Type;
 
-/** `kin.pulse.subscribe`: the read `kin.pulse.read` makes, kept current as facts move. */
+/** `kin.pulse.subscribe`: a person's attention read, kept current as facts move. */
 export const KinPulseSubscribeInput = Schema.Struct({
   ...KinPulseListInput.fields,
   /** The `hash` of the page held from an earlier session; unchanged, the stream starts `current`. */
@@ -545,7 +545,6 @@ export type KinBriefSaveInput = typeof KinBriefSaveInput.Type;
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 export const KinPulseRpcs = [
-  Rpc.make("kin.pulse.read", { payload: KinPulseListInput, success: KinPulseScreenRead, error }),
   Rpc.make("kin.pulse.subscribe", {
     payload: KinPulseSubscribeInput,
     success: KinPulseEvent,
@@ -572,7 +571,6 @@ export const KinPulseRpcs = [
 ] as const;
 
 export const KIN_PULSE_RPC_SCOPES = {
-  "kin.pulse.read": AuthKinChatScope,
   "kin.pulse.subscribe": AuthKinChatScope,
   "kin.pulse.handle": AuthKinChatScope,
   "kin.pulse.aside": AuthKinChatScope,

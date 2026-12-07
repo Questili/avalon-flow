@@ -39,7 +39,7 @@ export function kinDocsLiveStream(input: KinDocsSubscribeInput) {
     // Each fold numbers its own epochs, so a page held from an earlier one never patches from this.
     const epoch = (kinDocsFolds += KIN_DOCS_FOLD_EPOCHS);
     return resubscribeWhenKinReturns(
-      retryWhileKinUnavailable(subscribe("kin.docs.subscribe", { ...input, acceptRows: true })),
+      retryWhileKinUnavailable(subscribe("kin.docs.subscribe", input)),
       Stream.empty,
       Stream.empty,
     ).pipe(

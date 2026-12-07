@@ -415,11 +415,8 @@ async function main() {
         ["money", "kin.work.money", { orgId: ORG, upcomingRows: false }],
         ["moneyLegacy", "kin.work.money", { orgId: ORG }],
         ["clientPage", "kin.work.party", { orgId: ORG, key: clientKey }],
-        ["pulse", "kin.pulse.read", { orgId: ORG, includeHandled: true, limit: 8 }],
-        ["pulseLegacy", "kin.pulse.read", { orgId: ORG, includeHandled: true }],
         ["search", "kin.search", { orgId: ORG, text: "booking", limit: 20 }],
-        ["docsList", "kin.docs.list", { orgId: ORG, acceptSlimLatest: true }],
-        ["docsListLegacy", "kin.docs.list", { orgId: ORG }],
+        ["docsList", "kin.docs.list", { orgId: ORG }],
       ];
     for (const [key, method, payload] of reads) {
       try {

@@ -13,7 +13,6 @@ const READS = [
   "kin.work.summary",
   "kin.work.list",
   "kin.work.subscribe",
-  "kin.pulse.read",
   "kin.pulse.subscribe",
   "kin.money.subscribe",
   // The Money stream's own builders, asked one at a time.

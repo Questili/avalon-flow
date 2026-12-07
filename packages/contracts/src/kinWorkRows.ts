@@ -8,7 +8,7 @@ import type {
   KinWorkSummary,
 } from "./kinWork.ts";
 
-// `kin.work.subscribe` with `acceptRows`: what a client folds the stream into, and how a list page
+// `kin.work.subscribe`: what a client folds the stream into, and how a list page
 // it already read is kept equal to a fresh read of it. The server's property test folds with these
 // same functions (`apps/server/src/kin/work/teamView.property.test.ts`).
 

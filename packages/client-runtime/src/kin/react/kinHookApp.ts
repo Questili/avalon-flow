@@ -34,7 +34,7 @@ export type KinUseOpenChat = () => (
 export type KinUseMoneyLive = <P extends KinMoneyPart>(
   target: KinScreenTarget,
   part: P,
-) => KinMoneyLiveRead<P> | null | undefined;
+) => KinMoneyLiveRead<P> | null;
 
 /** Reads again when Work says something changed; `seq` is null while that isn't known. */
 export function useRereadOnChange(seq: number | null, reread: () => void) {

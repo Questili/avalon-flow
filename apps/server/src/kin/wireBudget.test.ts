@@ -19,7 +19,6 @@ import {
   KinChatStreamEvent,
   KinMoneyAnswerRpcs,
   type KinMyMailbox,
-  KinNumbersRpcs,
   KIN_MONEY_PARTS,
   type KinMoneyPart,
   KinPersonId,
@@ -31,9 +30,7 @@ import {
   type KinWorkEvent,
   ThreadId,
 } from "@t3tools/contracts";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -71,7 +68,6 @@ import * as KinPulse from "./pulse/KinPulse.ts";
 import * as Pulse from "./pulse/people.ts";
 import budget from "./kinWireBudget.json" with { type: "json" };
 import * as Docs from "./work/docs.ts";
-import * as Numbers from "./numbers/KinNumbers.ts";
 import * as Goals from "./work/goals.ts";
 import * as KinRecords from "./work/KinRecords.ts";
 import * as Clients from "./work/ownerClients.ts";
@@ -110,57 +106,7 @@ import {
 //   KIN_WIRE_ENTRIES=20000 node apps/server/scripts/kin-wire-scaled.ts
 
 /**
- * Every viewer's `kin.work.subscribe` items for one create and one assignment, up to the
- * announcement that closes the window, and the bytes each named change makes their screen read
- * again (the task page, their due-today list and the counts, as `kinWorkRefreshOn(["work"])`).
- */
-const oneChange = Effect.fn("KinWireBudget.oneChange")(function* (
-  rereadBytes: ReadonlyMap<string, number>,
-) {
-  const records = yield* KinRecords.KinRecords;
-  const listening = yield* Effect.forEach(VIEWERS, ([name, personId]) =>
-    Effect.gen(function* () {
-      const ready = yield* Deferred.make<void>();
-      let count = 0;
-      const fiber = yield* WorkStream.subscribeChanged(as(personId), { orgId }).pipe(
-        Stream.tap(() => (count++ === 0 ? Deferred.succeed(ready, undefined) : Effect.void)),
-        // The first item is where things stand; the next one without a key closes the window.
-        Stream.takeUntil((item) => count > 1 && item.key === undefined),
-        Stream.runCollect,
-        Effect.forkChild,
-      );
-      yield* Deferred.await(ready);
-      return { name, fiber };
-    }),
-  );
-  const made = yield* Work.create(as(coOwnerId), {
-    orgId,
-    clientRequestId: "wire-budget-one-task",
-    title: "Invented: check the logo files",
-  });
-  yield* Work.assign(as(ownerId), {
-    orgId,
-    key: made.key,
-    to: { _tag: "person", personId: memberId },
-  });
-  yield* records.announce(orgId);
-  const measured: Record<string, number> = {};
-  for (const { name, fiber } of listening) {
-    const items = [...(yield* Fiber.join(fiber))].slice(1, -1);
-    measured[`change.${name}.items`] = items.length;
-    measured[`change.${name}.bytes`] = items.reduce(
-      (sum, item) => sum + wireBytes(SCHEMAS.subscribe, item),
-      0,
-    );
-    measured[`change.${name}.rereadBytes`] =
-      items.filter((item) => item.list === undefined || item.list === "work").length *
-      (rereadBytes.get(name) ?? 0);
-  }
-  return measured;
-});
-
-/**
- * The same two changes on the row stream (`acceptRows`): what each viewer's session sends for the
+ * The same two changes on the row stream: what each viewer's session sends for the
  * task made and then given away, and what a reconnect with nothing changed costs. Ticks are fed to
  * each session one change at a time, as the live stream's window would.
  */
@@ -173,7 +119,7 @@ const rowsChange = Effect.fn("KinWireBudget.rowsChange")(function* () {
     items.reduce((sum, item) => sum + wireBytes(SCHEMAS.subscribe, item), 0);
   const sessions = yield* Effect.forEach(VIEWERS, ([name, personId]) =>
     Effect.gen(function* () {
-      const session = yield* WorkStream.makeWorkStream(as(personId), { orgId, acceptRows: true });
+      const session = yield* WorkStream.makeWorkStream(as(personId), { orgId });
       const start = yield* session.start(opening);
       measured[`rows.${name}.open.bytes`] = bytesOf(start);
       return { name, personId, session };
@@ -208,7 +154,6 @@ const rowsChange = Effect.fn("KinWireBudget.rowsChange")(function* () {
     const at = cursors.get(name)!;
     const session = yield* WorkStream.makeWorkStream(as(personId), {
       orgId,
-      acceptRows: true,
       afterSeq: at.seq,
       ...(at.team ? { afterTeam: true } : {}),
     });
@@ -230,7 +175,7 @@ const docChange = Effect.fn("KinWireBudget.docChange")(function* () {
   yield* pull;
   const measured: Record<string, number> = {};
   const sessions = yield* Effect.forEach(VIEWERS, ([name, personId]) =>
-    Effect.map(OwnerDocs.makeDocsStream(as(personId), { orgId, acceptRows: true }), (session) => ({
+    Effect.map(OwnerDocs.makeDocsStream(as(personId), { orgId }), (session) => ({
       name,
       session,
     })),
@@ -608,36 +553,6 @@ const accessBytes = Effect.fn("KinWireBudget.accessBytes")(function* () {
   return measured;
 });
 
-const numbersBytes = Effect.fn("KinWireBudget.numbers")(function* () {
-  const owner = as(ownerId)[0]!;
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-    VALUES (${orgId}, 'goals', 'Goals', 'G', 1, ${NOW}) ON CONFLICT DO NOTHING`;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, created_by_kind, origin_key, fields_json, created_at, updated_at)
-    VALUES (${orgId}, 'wire-number', 'goals', 'G-1', 'Daily users', 'person', ${ownerId},
-      'system', 'wire-number', '{"measure":"manual","unit":"users","direction":"up","below":"4000"}',
-      ${NOW}, ${NOW})`;
-  const asOf = day(0);
-  yield* Numbers.record(owner, [
-    { number: "G-1", value: "4210", asOf, source: "Invented daily report" },
-  ]);
-  const list = yield* Numbers.list(owner);
-  const history = yield* Numbers.values(owner, "G-1", asOf, asOf);
-  expect(list.numbers).toHaveLength(1);
-  expect(history.values).toHaveLength(1);
-  expect((yield* Numbers.list(as(memberId)[0]!)).numbers).toEqual([]);
-  return {
-    "owner.numbers.list.bytes": wireBytes(successOf(KinNumbersRpcs, "kin.numbers.list"), list),
-    "owner.numbers.list.rows": list.numbers.length,
-    "owner.numbers.values.bytes": wireBytes(
-      successOf(KinNumbersRpcs, "kin.numbers.values"),
-      history,
-    ),
-    "owner.numbers.values.rows": history.values.length,
-  };
-});
-
 const looksBytes = Effect.fn("KinWireBudget.looks")(function* () {
   const people = as(ownerId);
   const editing = as(coOwnerId);
@@ -750,9 +665,7 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
       yield* seed(BASE_SIZE);
       const measured: Record<string, number> = {};
       const over: Array<string> = [];
-      const rereadBytes = new Map<string, number>();
       for (const [name, personId] of VIEWERS) {
-        let reread = 0;
         for (const one of READS) {
           const result = yield* Effect.result(one.run(as(personId), personId));
           if (result._tag === "Failure") {
@@ -764,19 +677,14 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
           measured[`${name}.${one.name}.bytes`] = bytes;
           measured[`${name}.${one.name}.rows`] = rowsOf(result.success, one.rows);
           if (!one.paged && bytes > UNPAGED_CEILING) over.push(`${name}.${one.name}: ${bytes}`);
-          if (one.name === "taskPage" || one.name === "dueToday" || one.name === "summary")
-            reread += bytes;
         }
-        rereadBytes.set(name, reread);
       }
-      Object.assign(measured, yield* oneChange(rereadBytes));
       Object.assign(measured, yield* Effect.scoped(rowsChange()));
       Object.assign(measured, yield* Effect.scoped(docChange()));
       Object.assign(measured, yield* reconnect());
       Object.assign(measured, yield* Effect.scoped(attentionMove()));
       Object.assign(measured, yield* Effect.scoped(moneyChange()));
       Object.assign(measured, chatList());
-      Object.assign(measured, yield* numbersBytes());
       Object.assign(measured, yield* accessBytes().pipe(Effect.provide(KinShell.layer)));
       Object.assign(measured, yield* looksBytes());
       measured["notification.sixComments.bytes"] = wireBytes(
