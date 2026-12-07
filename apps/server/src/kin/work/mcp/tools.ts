@@ -106,8 +106,7 @@ export const KinWorkToolkit = turnEventToolkit(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("record_get", {
     ...shared,
-    description:
-      "Read one entry by key or issued number: fields, history and links, plus type-specific detail.",
+    description: `Read one entry by key or issued number: fields, history and links, plus type-specific detail. ${marked}`,
     parameters: Work.GetInput,
     success: Work.GetResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

@@ -19,8 +19,15 @@ import { KinFilesSaveToolkit } from "../files/mcp/saveTool.ts";
 import { KinDocsToolkit } from "../work/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";
-import { KIN_CORE, leadToolSummaries, kinExposure } from "./toolCatalog.ts";
-import { listedOnSharedThread } from "./SharedTools.ts";
+import {
+  KIN_CORE,
+  kinExposure,
+  leadToolNames,
+  leadToolSummaries,
+  summarizeToolDescription,
+} from "./toolCatalog.ts";
+import { listedOnSharedThread, SHARED_TOOLS } from "./SharedTools.ts";
+import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
 
 const kinTools = [
@@ -41,16 +48,25 @@ const kinTools = [
   KinSalesToolkit,
 ].flatMap((toolkit) => Object.values(toolkit.tools) as Array<Tool.Any>);
 
-it("the same core serves a private or shared lead, and everything else has a one-line index entry", () => {
+it("the same core serves a private or shared lead, and everything else derives one line from its description", () => {
   const names = kinTools.map((tool) => tool.name);
   for (const name of KIN_CORE) {
     assert.include(names, name);
     assert.isTrue(listedOnSharedThread(name), name);
   }
-  for (const name of names.filter((name) => !kinExposure.directTools.has(name))) {
-    const summary = leadToolSummaries[name];
-    assert.isString(summary, name);
-    assert.match(summary!, /^[^\n]{1,120}$/u, name);
+  const expectedDeferred = [...Object.keys(SHARED_TOOLS), ...LEAD_T3_TOOLS]
+    .filter((name) => !kinExposure.directTools.has(name))
+    .toSorted();
+  assert.deepStrictEqual(leadToolNames, expectedDeferred);
+  for (const tool of kinTools) {
+    if (kinExposure.directTools.has(tool.name)) {
+      assert.isUndefined(leadToolSummaries[tool.name], tool.name);
+      continue;
+    }
+    const summary = leadToolSummaries[tool.name];
+    assert.isString(summary, tool.name);
+    assert.strictEqual(summary, summarizeToolDescription(Tool.getDescription(tool) ?? ""), tool.name);
+    assert.match(summary!, /^[^\n]{1,120}$/u, tool.name);
   }
   assert.notInclude([...kinExposure.directTools], "money_propose");
 });

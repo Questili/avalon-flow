@@ -2,6 +2,7 @@ import type { MessageId, OrchestrationV2TurnItem, RunId, ThreadId } from "@t3too
 import * as Effect from "effect/Effect";
 
 import type * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import { resolveToolItem } from "../reply/classify.ts";
 
 type Threads = Pick<ThreadManagement.ThreadManagementService["Service"], "getThreadRecords">;
 
@@ -48,7 +49,7 @@ export const turnRecords = Effect.fn("KinWakeupRuns.turnRecords")(function* (
     omitted.length === 0
       ? { messages: [] }
       : yield* threads.getThreadRecords(threadId, ["messages"], { messageIds: omitted });
-  return { runs, turnItems, messages };
+  return { runs, turnItems: turnItems.map(resolveToolItem), messages };
 });
 
 /** What `noticeState` reads of a finished-task notice: its message and the runs from its run on. */

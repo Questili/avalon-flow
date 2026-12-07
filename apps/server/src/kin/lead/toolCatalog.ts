@@ -1,171 +1,114 @@
-import type { LeadToolName } from "./SharedTools.ts";
-import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
+import { Tool } from "effect/ai";
 
-// The tools shared and private chat seats both use for everyday replies and reads.
-export const KIN_CORE = ["kin_send", "kin_skip", "record_get"] as const;
+import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
+import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
+import { DeviceToolkit } from "../../mcp/toolkits/device/tools.ts";
+import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
+import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
+import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
+import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
+import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
+import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
+import { PullRequestsToolkit } from "../../mcp/toolkits/pullRequests/tools.ts";
+import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
+import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
+import { KinConnectionsToolkit } from "../connections/mcp.ts";
+import { KinPlaceToolkit } from "../featureMap/placeTool.ts";
+import { KinFilesReadToolkit } from "../files/mcp/readTools.ts";
+import { KinFilesSaveToolkit } from "../files/mcp/saveTool.ts";
+import { KinDocumentToolkit } from "../gendocs/mcp.ts";
+import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
+import { KinPictureToolkit } from "../pictures/mcp.ts";
+import { KinPulseToolkit } from "../pulse/mcp.ts";
+import { KinSalesToolkit } from "../sales/mcp.ts";
+import { KinSocialToolkit } from "../social/mcp.ts";
+import { KinBillToolkit } from "../work/mcp/billTools.ts";
+import { KinDocsToolkit } from "../work/mcp/docTools.ts";
+import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
+import { KinWorkToolkit } from "../work/mcp/tools.ts";
+import { KinLeadToolkit } from "./mcp/tools.ts";
+import type { LeadToolName } from "./SharedTools.ts";
+import { LEAD_T3_TOOLS } from "./t3Tools.ts";
+
+// The tools shared and private chat seats use most, loaded in full so common turns need no lookup.
+export const KIN_CORE = [
+  "kin_send",
+  "kin_skip",
+  "kin_ask",
+  "record_get",
+  "records_query",
+  "record_create",
+] as const;
 export const isCore = (name: string) => (KIN_CORE as ReadonlyArray<string>).includes(name);
 
-const summaries = {
-  agent_update: "Change model",
-  away_set: "Set leave dates",
-  bill_cut: "Split bill images",
-  bill_read: "Read printed bill",
-  bills_add: "Add receipt files",
-  bills_list: "Pending bills",
-  bill_recut: "Correct a bill crop",
-  bill_set: "Correct pending bill",
-  budget_set: "Set spending limit",
-  company_profile: "Company identity",
-  company_sections: "Turn places on or off",
-  dates_query: "Deadlines and renewals",
-  deal_stages: "Sales stage names",
-  doc_edit: "Edit doc sections",
-  doc_history: "Versions and changes",
-  files_list: "Find files",
-  files_read: "Open file contents",
-  doc_link: "Link page to records",
-  doc_move: "Refile or archive",
-  doc_read: "Read document sections",
-  doc_restore: "Restore earlier version",
-  files_save: "Keep a file version",
-  doc_rewrite: "Replace whole doc",
-  kin_place: "Find an app setting",
-  kin_ask: "Put a decision on a card",
-  kin_cancel: "Cancel a reminder",
-  kin_chart: "Show a chart",
-  kin_chat_post: "Post to another chat",
-  kin_chat_read: "Read chat history",
-  kin_computer: "Machine health",
-  kin_connection_call: "Use mail or calendar",
-  kin_connection_note: "Name mailbox purpose",
-  kin_connection_offer: "Offer missing service",
-  kin_connection_tools: "Discover connected tools",
-  kin_document: "Generate a file",
-  kin_github_comment: "Comment on an issue",
-  kin_github_diff: "Pull request diff",
-  kin_github_link: "Link GitHub to task",
-  kin_github_read: "Read repository",
-  kin_github_review: "Post review findings",
-  kin_github_review_ask: "Ask for PR review",
-  kin_github_watch: "Follow repositories",
-  kin_hand_off: "Pass to another agent",
-  kin_issue: "Number or void a doc",
-  kin_journal: "Read journal",
-  kin_leads: "List company agents",
-  kin_picture: "Draw a picture",
-  kin_react: "React with emoji",
-  kin_receipt: "Make a payment receipt",
-  kin_recipe_undo: "Undo template change",
-  kin_recipes: "Document templates",
-  kin_schedule: "Recurring work",
-  kin_take_private: "Move answer to DM",
-  kin_visual: "Show an HTML visual",
-  mail_rule: "Propose mail rule",
-  kin_widget_upsert: "Update a task card",
-  list_define: "Propose a list",
-  memory_label: "Change memory privacy",
-  memory_read: "Read a memory item",
-  memory_search: "Find remembered facts",
-  memory_write: "Save lasting knowledge",
-  message_replace: "Correct sent words",
-  message_withdraw: "Recall a sent message",
-  money_query: "Cash, runway, budgets",
-  money_propose: "Draft money action",
-  money_in_check: "Reconcile bank credits",
-  money_summary: "Owed, received, spent",
-  number_record: "Log a metric",
-  numbers_read: "Read watched values",
-  numbers_watch: "Track a metric",
-  payment_record: "Propose received money",
-  people_read: "People, skills and load",
-  people_update: "Edit a person's profile",
-  pipeline_read: "Read sales pipeline",
-  project_note: "Note for project tasks",
-  pulse_handle: "Handle an attention item",
-  pulse_nudge: "Nudge a teammate",
-  pulse_read: "What needs attention",
-  record_comment: "Note progress on task",
-  record_hand_back: "Return blocked task",
-  record_link: "Attach a web link",
-  social_draft: "Draft a social post",
-  social_lookup: "Public social profiles",
-  social_pack: "Manual posting kit",
-  social_read: "Social performance",
-  social_week: "Plan posts for a week",
-  statement_read: "Read a bank statement",
-  statement_rows: "Bank transaction rows",
-  team_open: "Start a team discussion",
-  team_say: "Join team discussion",
-  touch_log: "Log client contact",
-  web_page: "Read a public URL",
-  record_update: "Edit a record",
-  record_assign: "Assign tasks",
-  kin_relay: "Pass a message",
-  kin_defer: "One-time reminder",
-  records_query: "List or total records",
-  docs_search: "Find a company doc",
-  client_read: "Read a client dossier",
-  doc_create: "Write a doc or draft",
-  record_create: "Add tasks or records",
-  orchestrator_capabilities: "Helper capabilities",
-  delegate_task: "Start a helper",
-  task_status: "Helper progress",
-  task_cancel: "Stop a helper",
-  t3_workflow_stop: "Stop a workflow",
-  t3_background_wait: "Wait for a helper",
-  t3_thread_list: "List coding threads",
-  t3_thread_read: "Read a coding thread",
-  t3_thread_send: "Message coding thread",
-  t3_thread_wait: "Wait for coding thread",
-  t3_thread_interrupt: "Stop coding thread",
-  t3_pending_request: "Open coding request",
-  t3_environment_links: "Linked environments",
-  t3_environment_read: "Local environment",
-  t3_project_list: "List coding projects",
-  t3_project_read: "Read coding project",
-  t3_project_create: "Add coding project",
-  t3_project_update: "Edit coding project",
-  t3_project_delete: "Drop coding project",
-  t3_project_clone: "Clone a project",
-  t3_worktree_handoff: "Move to a checkout",
-  t3_worktree_status: "Worktree status",
-  t3_worktree_list: "List worktrees",
-  link_pull_request: "Link a PR",
-  link_pull_requests: "Link PRs",
-  unlink_pull_request: "Unlink a PR",
-  unlink_pull_requests: "Unlink PRs",
-  list_thread_pull_requests: "Thread PRs",
-  watch_pull_request: "Watch a PR",
-  unwatch_pull_request: "Stop watching a PR",
-  write_pull_request_guides: "Write PR guides",
-  read_pull_request_guide: "Read PR guide",
-  preview_status: "Browser status",
-  preview_open: "Open browser",
-  preview_dialog: "Answer browser dialog",
-  preview_navigate: "Navigate browser",
-  preview_resize: "Resize view",
-  preview_set_appearance: "Browser appearance",
-  preview_snapshot: "Read browser page",
-  preview_act: "Use browser page",
-  preview_evaluate: "Evaluate in a tab",
-  preview_wait_for: "Wait for browser",
-  preview_recording_start: "Record browser",
-  preview_recording_stop: "Stop recording",
-  t3_preview_list: "List browser tabs",
-  t3_preview_close: "Close a tab",
-  device_list: "List devices",
-  device_open: "Open a device",
-  device_screenshot: "Capture device screen",
-  device_close: "Close a device",
-  html_preview: "Prepare HTML visual",
-  html_render: "Show HTML visual",
-  t3_attachment_prepare_upload: "Prepare attachment",
-  t3_attachment_discard: "Drop attachment",
-  t3_thread_send_attachments: "Send attachments",
-} satisfies Record<Exclude<LeadToolName, (typeof KIN_CORE)[number]>, string>;
+const SUMMARY_MAX_CHARS = 48;
 
-export const leadToolSummaries: Readonly<Record<string, string>> = summaries;
-export const leadToolNames = Object.keys(summaries).toSorted();
+/** First clause of a tool's own description, cut to a fixed length so the index has one source. */
+export function summarizeToolDescription(description: string): string {
+  const flat = description.replace(/\s+/gu, " ").trim();
+  const first = flat.split(/(?<=[.!?])\s+|\s*[:;—]\s+/u)[0] ?? flat;
+  const clean = first.replace(/[.!?]+$/u, "").trim();
+  if (clean.length <= SUMMARY_MAX_CHARS) return clean;
+  const cut = clean
+    .slice(0, SUMMARY_MAX_CHARS)
+    .replace(/\s+\S*$/u, "")
+    .replace(/[,;:\s]+$/u, "");
+  return `${cut.length > 0 ? cut : clean.slice(0, SUMMARY_MAX_CHARS - 1)}…`;
+}
+
+const KIN_TOOLKITS = [
+  KinChatToolkit,
+  KinLeadToolkit,
+  KinWorkToolkit,
+  KinPlaceToolkit,
+  KinStatementToolkit,
+  KinBillToolkit,
+  KinDocsToolkit,
+  KinFilesReadToolkit,
+  KinFilesSaveToolkit,
+  KinDocumentToolkit,
+  KinPictureToolkit,
+  KinConnectionsToolkit,
+  KinPulseToolkit,
+  KinSocialToolkit,
+  KinSalesToolkit,
+] as const;
+
+const T3_LEAD_TOOLKITS = [
+  OrchestratorToolkit,
+  ProjectToolkit,
+  PullRequestsToolkit,
+  WorktreeToolkit,
+  PreviewToolkit,
+  PreviewControlsToolkit,
+  DeviceToolkit,
+  HtmlToolkit,
+  AttachmentToolkit,
+  EnvironmentToolkit,
+  ThreadToolkit,
+] as const;
+
+const leadT3Set: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
+
+const derivedEntries: Array<readonly [string, string]> = [];
+for (const toolkit of KIN_TOOLKITS) {
+  for (const tool of Object.values(toolkit.tools) as ReadonlyArray<Tool.Any>) {
+    if (!isCore(tool.name))
+      derivedEntries.push([tool.name, summarizeToolDescription(Tool.getDescription(tool) ?? "")]);
+  }
+}
+for (const toolkit of T3_LEAD_TOOLKITS) {
+  for (const tool of Object.values(toolkit.tools) as ReadonlyArray<Tool.Any>) {
+    if (leadT3Set.has(tool.name) && !isCore(tool.name))
+      derivedEntries.push([tool.name, summarizeToolDescription(Tool.getDescription(tool) ?? "")]);
+  }
+}
+derivedEntries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+export const leadToolNames: ReadonlyArray<string> = derivedEntries.map(([name]) => name);
+export const leadToolSummaries: Readonly<Record<string, string>> = Object.fromEntries(
+  derivedEntries,
+) as Readonly<Record<Exclude<LeadToolName, (typeof KIN_CORE)[number]>, string>>;
 
 export const isDiscoveryTool = (name: string) => name === TOOL_SEARCH || name === TOOL_CALL;
 export const kinExposure = {

@@ -126,6 +126,7 @@ import {
   isProviderErrorText,
   normalized,
   RESCUE_PROMPT,
+  resolveToolItem,
   UPDATES_RESCUE_PROMPT,
   toolLabel,
   toolNameLabel,
@@ -1706,7 +1707,8 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           // An event read before the wake-up ended must not bring its line or draft back.
           if (wake.done) return;
-          if (event.type === "turn-item.updated") return yield* onItem(wake, event.payload);
+          if (event.type === "turn-item.updated")
+            return yield* onItem(wake, resolveToolItem(event.payload));
           if (event.type === "provider-turn.updated" || event.type === "run.updated") {
             wake.lastOutputAt = yield* Clock.currentTimeMillis;
             if (wake.state === "stalled") yield* show(wake, wake.live.state, wake.live.label);

@@ -35,9 +35,11 @@ import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import {
   classifySegment,
   PHASE_LABELS,
+  resolveToolItem,
   setupFailure,
   setupFailureIn,
   toolLabel,
+  toolNext,
   uniqueParagraphs,
 } from "./classify.ts";
 
@@ -90,6 +92,43 @@ it("gives every lead tool a status a person would say, never Kin's own vocabular
     "Working in a terminal",
   );
   expect(call("something_new")).toBe(PHASE_LABELS.tool);
+});
+
+it("unwraps proxied tool_call items so question cards and presence labels see the real tool", () => {
+  const proxied = (name: string, args?: unknown) =>
+    ({
+      type: "dynamic_tool",
+      toolName: "mcp__t3-code__tool_call",
+      input: args === undefined ? { name } : { name, arguments: args },
+    }) as OrchestrationV2TurnItem;
+  expect(toolNext(proxied("kin_ask", { question: "Which?" }))).toBe("ask");
+  expect(toolNext(proxied("kin_skip"))).toBe("end");
+  expect(toolNext(proxied("doc_create", { title: "Plan" }))).toBe("tool");
+  expect(toolLabel(proxied("kin_ask", { question: "Which?" }))).toBe("Writing a question");
+  expect(toolLabel(proxied("doc_create", { title: "Plan" }))).toBe("Making a doc");
+  expect(
+    toolLabel(proxied("kin_connection_call", { connection: "google", tool: "mail_send" })),
+  ).toBe("Writing an email");
+  expect(toolLabel(proxied("something_new"))).toBe(PHASE_LABELS.tool);
+  expect(
+    toolLabel({
+      type: "dynamic_tool",
+      toolName: "mcp__t3-code__tool_call",
+      input: {},
+    } as OrchestrationV2TurnItem),
+  ).toBeNull();
+  expect(
+    toolLabel({
+      type: "dynamic_tool",
+      toolName: "mcp__t3-code__tool_search",
+      input: { query: "doc" },
+    } as OrchestrationV2TurnItem),
+  ).toBeNull();
+  const unwrapped = resolveToolItem(proxied("kin_github_read", { repo: "acme/app" }));
+  expect(unwrapped.type === "dynamic_tool" ? unwrapped.toolName : "").toBe("kin_github_read");
+  expect(unwrapped.type === "dynamic_tool" ? unwrapped.input : undefined).toEqual({
+    repo: "acme/app",
+  });
 });
 
 it("keeps short text before the question card only when a person started the turn", () => {
