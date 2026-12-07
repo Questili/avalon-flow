@@ -16,6 +16,7 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
   KinChatError,
+  type KinChatsSubscribeInput,
   kinAccessAllows,
   kinRpcAccess,
   KinMemberId,
@@ -1073,6 +1074,56 @@ it.effect("resets large backlogs and bounds a resume to the current snapshot", (
       ),
     );
     assert.strictEqual(widgetReconnect._tag, "backlog");
+  }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+);
+
+it.effect("resumes the inbox over a new socket and resets it after a membership loss", () =>
+  Effect.gen(function* () {
+    const { direct, person, chat, repo } = yield* seed;
+    const member = Option.getOrThrow(yield* repo.activeMember({ ...direct, principal: person }));
+    yield* chat.send(person, {
+      chatId: direct.chatId,
+      body: "Private rehearsal notes",
+      clientMessageId: "inbox-initial",
+    });
+    const handlers = yield* makeKinHandlers(session);
+    const firstEvent = (input: KinChatsSubscribeInput) =>
+      Effect.gen(function* () {
+        const client = yield* serveRaw(handlers);
+        return Option.getOrThrow(yield* Stream.runHead(client["kin.chats.subscribe"](input)));
+      }).pipe(Effect.scoped);
+
+    const first = yield* firstEvent({ resumeFrom: null });
+    if (first._tag !== "snapshot" || typeof first.cursor !== "string")
+      return assert.fail("Expected a full inbox with a checkpoint");
+    const same = yield* firstEvent({ resumeFrom: first.cursor });
+    if (same._tag !== "resumed") return assert.fail("Expected an inbox delta");
+    assert.deepStrictEqual(same.chats, []);
+    assert.deepStrictEqual(same.waiting, []);
+    assert.isBelow(Buffer.byteLength(JSON.stringify(same)), 200);
+
+    yield* chat.send(person, {
+      chatId: direct.chatId,
+      body: "One newer line",
+      clientMessageId: "inbox-offline",
+    });
+    const changed = yield* firstEvent({ resumeFrom: same.cursor });
+    if (changed._tag !== "resumed") return assert.fail("Expected an inbox delta");
+    assert.deepStrictEqual(
+      changed.chats.map((row) => row.lastMessage?.body),
+      ["One newer line"],
+    );
+    assert.deepStrictEqual(changed.waiting, []);
+    const legacy = yield* firstEvent({});
+    assert.strictEqual(legacy._tag, "snapshot");
+    assert.notProperty(legacy, "cursor");
+    if (legacy._tag === "snapshot") assert.lengthOf(legacy.chats, 1);
+
+    yield* repo.leaveChat({ ...member, leftAt: direct.createdAt });
+    const lost = yield* firstEvent({ resumeFrom: changed.cursor });
+    if (lost._tag !== "snapshot") return assert.fail("Expected a full inbox after revocation");
+    assert.deepStrictEqual(lost.chats, []);
+    assert.deepStrictEqual(lost.waiting, []);
   }).pipe(Effect.provide(root.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
 );
 
