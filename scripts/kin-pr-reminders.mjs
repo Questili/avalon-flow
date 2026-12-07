@@ -346,6 +346,18 @@ const lessonChecks = [
             whole,
           ))),
   },
+  {
+    label: "recovery-path-unchecked",
+    evidence: "Recovery path",
+    why: "A refusal or failed state can tell the person what went wrong without a way forward.",
+    fix: "Test the real refused or failed state and the safe next action, or explain why recovery is unavailable.",
+    matches: ({ file, code }) =>
+      !nonProduct.test(file) &&
+      /\.tsx$/.test(file) &&
+      /\b(?:readRefused|KinLoadFailed|KinReadProblem|KinScreenState|refusal|retryable)\b/.test(
+        code,
+      ),
+  },
 
 ];
 

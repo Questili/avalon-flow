@@ -707,6 +707,15 @@ it.each([
     "yield* readStatus();",
     "refused session",
   ],
+  [
+    "recovery-path-unchecked",
+    "Recovery path",
+    "apps/web/src/kin/Task.tsx",
+    "",
+    "return <KinLoadFailed />;",
+    "return <KinLoading />;",
+    "safe next action",
+  ],
 ])(
   "requires evidence for %s without blocking unrelated changes",
   (label, evidence, file, before, after, safeAfter, message) => {
