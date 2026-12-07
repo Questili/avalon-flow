@@ -39,7 +39,7 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { markPrivate, privateTo } from "../connections/privateTurn.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
-import { editedMailOutcome } from "../lead/cardTapDeliveries.ts";
+import { mailOutcome } from "../lead/cardTapDeliveries.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import { mayReadChat, turnAsker } from "../lead/Audience.ts";
 import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
@@ -414,7 +414,7 @@ const make = Effect.gen(function* () {
     row: AskRow,
     ending: Told | "due",
     now: number,
-    passive = false,
+    mode: "normal" | "passive" | "settled-send" = "normal",
   ) {
     // No agent asked Kin's own card, so none is told of it. The one named exception is not the
     // ask's: an action its tap runs may change a record an agent holds, and that agent hears its
@@ -451,12 +451,13 @@ const make = Effect.gen(function* () {
     if (ending === "withdrawn" || ending === "replaced") {
       yield* publish(row.askerChatId);
     } else {
-      yield* publish(row.chatId, false, passive);
-      if (row.chatId !== row.askerChatId) yield* publish(row.askerChatId, true);
+      yield* publish(row.chatId, false, mode === "passive");
+      if (row.chatId !== row.askerChatId && mode !== "settled-send")
+        yield* publish(row.askerChatId, true);
     }
   });
 
-  const tellEditedSend = Effect.fn("KinAsks.tellEditedSend")(function* (
+  const tellSend = Effect.fn("KinAsks.tellSend")(function* (
     orgId: KinOrgId,
     widgetId: string,
     now: number,
@@ -465,7 +466,7 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${orgId} AND widget_id = ${widgetId} AND ending = 'answered'
         AND ${sql.literal(tellsAgent)}`;
     if (row === undefined) return;
-    yield* outbox(row, "answered", now);
+    yield* outbox(row, "answered", now, "settled-send");
   }, context);
 
   const beginEnding = Effect.fn("KinAsks.beginEnding")(function* (row: AskRow, ending: Told) {
@@ -522,7 +523,7 @@ const make = Effect.gen(function* () {
       /** Ends it with no agent told: a retired agent's, or the host's own close. */
       readonly retiring?: true;
       /** A mail edited by its person reports the settled send, not the Confirm that starts it. */
-      readonly awaitEditedSend?: true;
+      readonly awaitSend?: true;
       /** Its event wakes no agent (`passiveAsk`): a Pulse pass offers what comes next. */
       readonly passive?: true;
     },
@@ -590,8 +591,8 @@ const make = Effect.gen(function* () {
           hub.publish({ type: "waiting.updated", orgId: row.orgId, item: resolved }),
         );
     }
-    if (!extra?.retiring && !extra?.awaitEditedSend)
-      yield* outbox(row, ending, now, extra?.passive === true);
+    if (!extra?.retiring && !extra?.awaitSend)
+      yield* outbox(row, ending, now, extra?.passive ? "passive" : "normal");
   });
 
   const end = Effect.fn("KinAsks.end")(function* (
@@ -1296,12 +1297,11 @@ const make = Effect.gen(function* () {
       ...(input.attachmentId === undefined ? {} : { attachmentId: input.attachmentId }),
       ...(ran === undefined ? {} : { outcome: ran.text }),
     };
-    const awaitEditedSend =
+    const awaitSend =
       plan?.kind === "mail_send" &&
-      card.send?.edited !== undefined &&
-      (yield* editedMailOutcome(row.orgId, row.widgetId))?.state === "sending";
+      (yield* mailOutcome(row.orgId, row.widgetId))?.state === "sending";
     yield* finishEnding(row, "answered", now, ran ?? { title: "Answered", text: option.label }, {
-      ...(awaitEditedSend ? { awaitEditedSend: true as const } : {}),
+      ...(awaitSend ? { awaitSend: true as const } : {}),
       answer: {
         saved,
         button: option.optionId,
@@ -1439,7 +1439,7 @@ const make = Effect.gen(function* () {
     revise,
     close,
     endWithCard,
-    tellEditedSend,
+    tellSend,
     retry,
     findOwn,
     read,
@@ -1553,7 +1553,7 @@ export const askTurnText = Effect.fn("KinAsks.turnText")(function* (input: {
     ]
       .filter(Boolean)
       .join("\n");
-  const mail = yield* editedMailOutcome(row.orgId, row.widgetId);
+  const mail = yield* mailOutcome(row.orgId, row.widgetId);
   return [
     raisedFrom,
     `${answer.name} answered "${row.question}": ${answer.button}.`,
@@ -1563,8 +1563,10 @@ export const askTurnText = Effect.fn("KinAsks.turnText")(function* (input: {
     mail === undefined || mail.state === "sending"
       ? answer.outcome
       : mail.state === "sent"
-        ? `The email was edited by ${answer.name} and sent.\nSubject: ${mail.subject}\nBody:\n${mail.body}`
-        : `The edited email was not confirmed sent. ${mail.reason ?? ""}`.trim(),
+        ? mail.edited
+          ? `The email was edited by ${answer.name} and sent.\nSubject: ${mail.subject}\nBody:\n${mail.body}`
+          : "The email was sent."
+        : `The ${mail.edited ? "edited " : ""}email was not confirmed sent. ${mail.reason ?? ""}`.trim(),
   ]
     .filter(Boolean)
     .join("\n");
