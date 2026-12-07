@@ -53,4 +53,18 @@ describe("the panel beside a chat", () => {
     await using _same = await render(<KinSidePanel environmentId={hostA} orgId="ambermill" />);
     await expect.element(page.getByText("Previewing Orbit Dental invoice.pdf")).toBeVisible();
   });
+
+  it("hands focus to the chat's composer when its last tab closes", async () => {
+    await page.viewport(1440, 900);
+    openKinSide({ environmentId: hostA, orgId: "lumen" }, pdf("brief.pdf"));
+    await using _screen = await render(
+      <>
+        <textarea aria-label="Message Finance" data-kin-composer="" />
+        <KinSidePanel environmentId={hostA} orgId="lumen" />
+      </>,
+    );
+    await page.getByRole("button", { name: "Close brief.pdf" }).click();
+    await expect.element(page.getByText("Previewing brief.pdf")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("textbox", { name: "Message Finance" })).toHaveFocus();
+  });
 });

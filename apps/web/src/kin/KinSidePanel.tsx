@@ -18,6 +18,7 @@ import type { RightPanelSurface } from "../rightPanelStore";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { KinDocPage } from "./KinDocPage";
 import { KinOpenHereProvider, openKinDoc, type KinPreviewFile } from "./KinFilePreview";
+import { focusAfterPageLine } from "./KinPageLine";
 import { KIN_PLACE_PATH, kinRecordPlace } from "./kinPlaces";
 import { KinWorkItemSheet } from "./KinWorkItemSheet";
 import {
@@ -56,7 +57,14 @@ type Here = { readonly environmentId: EnvironmentId; readonly orgId: string };
 /** Opens the item beside this host's and company's chat as the front tab. */
 export const openKinSide = (here: Here, item: KinSideItem) =>
   set(kinSideOpen(state, kinSideScope(here.environmentId, here.orgId), item));
-const closeKinSide = (ids: ReadonlySet<string>) => set(kinSideClose(state, ids));
+const closeKinSide = (ids: ReadonlySet<string>) => {
+  const next = kinSideClose(state, ids);
+  const pressed = document.activeElement;
+  set(next);
+  // Closing the last tab takes the panel, and the focus inside it, away: the composer gets it.
+  if (next.items.length === 0 && pressed instanceof HTMLElement)
+    requestAnimationFrame(() => focusAfterPageLine(pressed));
+};
 
 /** Whether a window is wide enough to keep a record beside the chat. */
 const useKinSideRoom = () => useMediaQuery("lg");
@@ -163,7 +171,7 @@ export function KinSidePanel(props: {
         const at = surfaces.findIndex((one) => one.id === surface.id);
         closeKinSide(ids(surfaces.slice(at + 1)));
       }}
-      onCloseAllSurfaces={() => set(KIN_SIDE_EMPTY)}
+      onCloseAllSurfaces={() => closeKinSide(new Set(surfaces.map(kinSideIdOf)))}
       onCopyFilePath={none}
       onAddBrowser={none}
       onAddBrowserInProfile={none}
