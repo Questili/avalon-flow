@@ -329,6 +329,23 @@ const lessonChecks = [
         code,
       ),
   },
+  {
+    label: "authority-paths-unchecked",
+    evidence: "Permission paths",
+    why: "A new entry point can expose an action to a session or role that cannot use it.",
+    fix: "Reuse the other entry point's permission gate and test a refused session as well as an allowed one.",
+    matches: ({ file, code, whole }) =>
+      !nonProduct.test(file) &&
+      ((/\/(?:auth|people|tasksKey)\//.test(file) &&
+        /\b(?:revoke|revokeSession|revokeLinkedDevices|listDevices|endDevice|deviceViewer|scopes|authorizeRpc)\b/.test(
+          code,
+        )) ||
+        (/\.tsx$/.test(file) &&
+          /\b(?:onPress|onClick|onSelect)\s*=/.test(code) &&
+          /\b(?:permissionAtom|canManage|canWrite|canEdit|canRemove|mayActAsOwner|dismissAll|revokeDevice|clearHistory|deleteChat)\b/.test(
+            whole,
+          ))),
+  },
 
 ];
 

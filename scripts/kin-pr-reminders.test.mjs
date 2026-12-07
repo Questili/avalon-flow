@@ -698,6 +698,15 @@ it.each([
     "withPermits(1)(next);",
     "same lock",
   ],
+  [
+    "authority-paths-unchecked",
+    "Permission paths",
+    "apps/server/src/kin/people/devices.ts",
+    "",
+    "yield* revokeSession(device);",
+    "yield* readStatus();",
+    "refused session",
+  ],
 ])(
   "requires evidence for %s without blocking unrelated changes",
   (label, evidence, file, before, after, safeAfter, message) => {
