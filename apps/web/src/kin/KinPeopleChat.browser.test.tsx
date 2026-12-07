@@ -61,7 +61,7 @@ vi.mock("./kinPictures", async () => {
   });
   return { useKinProfiles: () => profiles };
 });
-vi.mock("./KinProfileSheet", () => ({ useKinMe: () => "arjun" }));
+vi.mock("./useKinMe", () => ({ useKinMe: () => "arjun" }));
 vi.mock("./KinAvatar", () => ({ KinAvatar: () => null }));
 
 const target = { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("ambermill") };

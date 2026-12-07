@@ -27,7 +27,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
 import { openSignInWindow, SignInWaiting } from "./KinConnectionSignIn";
 import { kinClient } from "./kinClient";
-import { useKinMe } from "./KinProfileSheet";
+import { useKinMe } from "./useKinMe";
 import {
   KinSettingsLoadFailed,
   KinSettingsLoading,

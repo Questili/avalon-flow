@@ -11,7 +11,7 @@ import "~/index.css";
 
 import { act, render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { KinProfileSheetHost, openKinProfile } from "./KinProfileSheet";
+import { KinProfileSheetHost, openKinProfile } from "./KinProfileSheetHost";
 import { KinGithubLoginRow, KinTeammateStatus } from "./KinGithubLogin";
 import { KinSettingsRow } from "./settings/KinSettingsLayout";
 

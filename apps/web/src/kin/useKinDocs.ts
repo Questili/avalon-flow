@@ -17,7 +17,6 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { prefillKinDraft } from "./kinDraft";
 import { kinClient } from "./kinClient";
 import { kinHookApp } from "./kinHookApp";
 import { useKinOpenChat } from "./useKinOpenChat";
@@ -74,6 +73,8 @@ export function useKinPaletteHits(target: KinWorkTarget | null, text: string) {
   return search === null || state.answered !== text.trim() ? [] : (state.hits ?? []);
 }
 
+const loadKinDraft = () => import("./kinDraft");
+
 /**
  * Opens the chat with the agent that keeps a doc, with what was pointed at waiting above its
  * composer. A teammate, who can't change a company doc, suggests instead: in their chat with that
@@ -100,14 +101,14 @@ export function useKinDocAsk(
   const chatId =
     doc === null ? null : (kinDocChat(chats, doc, me)?.chatId ?? (ownerLevel ? null : teamChat));
   if (chatId === null) return null;
-  return (ref: KinMessageRef, asked: KinDocAsk) => {
+  return async (ref: KinMessageRef, asked: KinDocAsk) => {
     const intent = ownerLevel || asked === "ask" ? asked : "suggest";
+    const draft = intent === "suggest" ? await loadKinDraft() : null;
     appAtomRegistry.set(kinPendingRefAtom(kinPendingRefKey(target.environmentId, chatId)), {
       ref,
       intent,
     });
-    if (intent === "suggest")
-      prefillKinDraft(target.environmentId, target.orgId, chatId, kinDocSuggestStarter(ref));
+    draft?.prefillKinDraft(target.environmentId, target.orgId, chatId, kinDocSuggestStarter(ref));
     void navigate({
       to: "/kin/$environmentId/$orgId/$chatId",
       params: { environmentId: target.environmentId, orgId: target.orgId, chatId },

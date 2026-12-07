@@ -30,7 +30,7 @@ import { makeKinWatchHooks } from "@t3tools/client-runtime/kin/react/kinWatchHoo
 import { Button } from "../../components/ui/button";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useKinMe } from "../KinProfileSheet";
+import { useKinMe } from "../useKinMe";
 import { kinClient } from "../kinClient";
 import { kinHookApp } from "../kinHookApp";
 import { kinRecordPlace } from "../kinPlaces";

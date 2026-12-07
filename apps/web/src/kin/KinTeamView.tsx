@@ -72,7 +72,7 @@ import { KIN_HAND_OVER } from "@t3tools/client-runtime/kin/kinHandOver";
 import { KIN_PERSON_TASKS, kinTaskLine } from "@t3tools/client-runtime/kin/kinTasksList";
 import { kinClient } from "./kinClient";
 import { kinTeamAddRequestAtom } from "./kinTeamForm";
-import { openKinProfile } from "./KinProfileSheet";
+import { openKinProfile } from "./KinProfileSheetHost";
 import { KinTalkToSection } from "./KinTeamAgent";
 import { KinPersonReach, KinReachList } from "./KinReach";
 import { KIN_REACH_COPY } from "@t3tools/client-runtime/kin/kinReach";

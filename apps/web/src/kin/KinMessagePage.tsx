@@ -21,7 +21,7 @@ import { useId, useState, type ReactNode } from "react";
 import ChatMarkdown, { type ChatMarkdownContextReference } from "../components/ChatMarkdown";
 import { cn } from "../lib/utils";
 import { KinEmbedView } from "./KinEmbedView";
-import { openKinProfile } from "./KinProfileSheet";
+import { openKinProfile } from "./KinProfileSheetHost";
 import { kinRecordPlace } from "./kinPlaces";
 import { openKinSettings } from "./kinSettingsAddress";
 import { kinProfileRequestAtom } from "./kinTeamForm";

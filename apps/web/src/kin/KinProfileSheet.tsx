@@ -1,5 +1,4 @@
-import { type RouterHistory, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import {
   KIN_DAY_LABELS,
   KIN_PROFILE_COPY,
@@ -30,9 +29,9 @@ import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { KIN_PERSON_TASKS } from "@t3tools/client-runtime/kin/kinTasksList";
 import { MessageSquareIcon } from "lucide-react";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -55,7 +54,7 @@ import { KinAvatar, KinInitials } from "./KinAvatar";
 import { KinAwayRow } from "./KinAway";
 import { KinGithubLoginRow } from "./KinGithubLogin";
 import { useOpenKinPeopleChat } from "./KinPeopleChat";
-import { kinSettingsSectionIn } from "./kinSettingsAddress";
+import type { KinProfileTarget } from "./KinProfileSheetHost";
 import type { KIN_PROFILE_SETTINGS_SEARCH_ITEMS } from "./kinSettingsSearch";
 
 type KinProfileSearchId = (typeof KIN_PROFILE_SETTINGS_SEARCH_ITEMS)[number]["id"];
@@ -78,82 +77,6 @@ import {
   KinSettingsRow,
   KinSettingsSection,
 } from "./settings/KinSettingsLayout";
-
-export interface KinProfileTarget {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly personId: KinPersonId;
-}
-
-const kinProfileSheetAtom = Atom.make<KinProfileTarget | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("kin:profile-sheet"),
-);
-
-declare module "@tanstack/react-router" {
-  interface HistoryState {
-    /** The profile sheet was opened on this page, so closing it is one step back. */
-    kinProfilePushed?: boolean;
-  }
-}
-
-// The profile lives in the address, as New task and Search do, so Back closes only the sheet.
-const PROFILE_PARAM = "profile";
-let kinHistory: RouterHistory | null = null;
-
-/** Opens someone's profile over whatever is on screen: the Team list, a chat, the chat list. */
-export const openKinProfile = (target: KinProfileTarget) => {
-  appAtomRegistry.set(kinProfileSheetAtom, target);
-  if (kinHistory === null) return;
-  const { pathname, search, hash, state } = kinHistory.location;
-  const params = new URLSearchParams(search);
-  const already = params.has(PROFILE_PARAM);
-  params.set(PROFILE_PARAM, target.personId);
-  const href = `${pathname}?${params.toString()}${hash}`;
-  // From one profile to another keeps the one step back to the page underneath.
-  if (already) kinHistory.replace(href, state);
-  else kinHistory.push(href, { ...state, kinProfilePushed: true });
-};
-
-export function KinProfileSheetHost() {
-  const target = useAtomValue(kinProfileSheetAtom);
-  const router = useRouter();
-  const shown = useLocation({
-    select: (location) => new URLSearchParams(location.searchStr).get(PROFILE_PARAM),
-  });
-  const overSettings = useLocation({
-    select: (location) => kinSettingsSectionIn(location.searchStr) !== null,
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the router's history to `openKinProfile`, which runs from handlers outside React
-  useEffect(() => {
-    kinHistory = router.history;
-    return () => {
-      kinHistory = null;
-    };
-  }, [router]);
-  if (target === null || shown !== target.personId) return null;
-  const close = () => {
-    const { history } = router;
-    if (history.location.state.kinProfilePushed === true) return history.back();
-    const params = new URLSearchParams(history.location.search);
-    params.delete(PROFILE_PARAM);
-    const rest = params.toString();
-    history.replace(
-      `${history.location.pathname}${rest === "" ? "" : `?${rest}`}${history.location.hash}`,
-      {
-        ...history.location.state,
-      },
-    );
-  };
-  return (
-    <KinProfileSheet
-      key={`${target.environmentId}:${target.personId}`}
-      target={target}
-      inDialog={overSettings}
-      onClose={close}
-    />
-  );
-}
 
 const PICTURE_EDGE = 512;
 const PICTURE_MAX_BYTES = 2 * 1024 * 1024;
@@ -210,7 +133,7 @@ async function uploadPicture(
 }
 
 /** A sheet over a Kin page; over Settings, a dialog, since a sheet would open under the modal. */
-function KinProfileSheet(props: {
+export function KinProfileSheet(props: {
   readonly target: KinProfileTarget;
   readonly inDialog: boolean;
   readonly onClose: () => void;
@@ -396,15 +319,6 @@ export function KinProfileBody(props: KinProfileTarget & { readonly afterProfile
       ) : null}
     </>
   );
-}
-
-/** The viewer's own person here, once the host has said who they are. */
-export function useKinMe(environmentId: EnvironmentId, orgId: KinOrgId): KinPersonId | null {
-  const host = useKinHostAt(environmentId);
-  return kinFeedViewer(
-    host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
-    orgId,
-  ).personId;
 }
 
 function Field(props: { readonly label: string; readonly children: React.ReactNode }) {

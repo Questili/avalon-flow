@@ -26,7 +26,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { useKinProfiles } from "./kinPictures";
-import { useKinMe } from "./KinProfileSheet";
+import { useKinMe } from "./useKinMe";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 

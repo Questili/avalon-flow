@@ -4,12 +4,6 @@ import type { EnvironmentId, KinAttachment } from "@t3tools/contracts";
 
 import type { ComposerFileAttachment } from "../composerDraftStore";
 import { connectionAtomRuntime } from "../connection/runtime";
-import {
-  awaitAttachmentUploads,
-  getUploadedAttachments,
-  readAttachmentUpload,
-  startAttachmentUpload,
-} from "../lib/attachmentUploadQueue";
 import { randomUUID } from "../lib/utils";
 import { kinHookApp } from "./kinHookApp";
 
@@ -40,6 +34,12 @@ export async function uploadKinFile(
     file,
   };
   held.add(draft.id);
+  const {
+    awaitAttachmentUploads,
+    getUploadedAttachments,
+    readAttachmentUpload,
+    startAttachmentUpload,
+  } = await import("../lib/attachmentUploadQueue");
   startAttachmentUpload({ environmentId, image: draft });
   await awaitAttachmentUploads([draft.id]);
   const [uploaded] = getUploadedAttachments({ environmentId, images: [draft] }) ?? [];

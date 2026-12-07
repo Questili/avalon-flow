@@ -7,7 +7,8 @@ import { Button } from "../../components/ui/button";
 import { isChatOnlySession, signOutThisBrowser } from "../kinChatOnlySession";
 import { KinBriefsSetting } from "../KinBriefs";
 import { KinConfirm } from "../KinConfirm";
-import { KinProfileBody, useKinMe } from "../KinProfileSheet";
+import { KinProfileBody } from "../KinProfileSheet";
+import { useKinMe } from "../useKinMe";
 import { rememberKinTeammate } from "../kinTeammateMark";
 import { kinWaitingWatcher } from "../kinWaitingWatcher";
 import {

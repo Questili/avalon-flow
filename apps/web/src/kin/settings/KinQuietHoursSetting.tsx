@@ -11,7 +11,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { kinClient } from "../kinClient";
 import { useKinProfiles } from "../kinPictures";
-import { useKinMe } from "../KinProfileSheet";
+import { useKinMe } from "../useKinMe";
 import { useKinSettingsSave } from "./KinSettingsControls";
 import { KinSettingsLoading, KinSettingsRow, KinSettingsSection } from "./KinSettingsLayout";
 import type { KinSettingsTarget } from "./kinSettingsTarget";

@@ -14,7 +14,7 @@ import { KinLeadDialogHost } from "./KinLeadDialog";
 import { KinNewLeadButton } from "./KinNewLeadButton";
 import { startKinOutbox } from "./kinOutbox";
 import { KinPicturesHost } from "./kinPictures";
-import { KinProfileSheetHost } from "./KinProfileSheet";
+import { KinProfileSheetHost } from "./KinProfileSheetHost";
 import { KinPeoplePickerHost } from "./KinPeopleChat";
 import { KinAlertNotice, KinMessageAlerts } from "./KinNotifications";
 import { KinToday } from "./KinToday";
