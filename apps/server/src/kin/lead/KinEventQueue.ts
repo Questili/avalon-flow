@@ -39,6 +39,7 @@ import { ownerLevelSql } from "../people/KinAccess.ts";
 import { fillAskedChats, settleReviews, settleTriage } from "../github/askedFor.ts";
 import { PREPARE_EVENT_SQL, PREPARES_PER_TURN } from "../pulse/prepareSenses.ts";
 import * as Reach from "./Reach.ts";
+import { CHAT_ANSWER_TAGS } from "./Audience.ts";
 import { passiveAsk } from "./passiveAsk.ts";
 import { iso } from "../dayText.ts";
 
@@ -147,19 +148,15 @@ const AUTHOR_OF = `COALESCE(m.author_person_id,
   CASE WHEN e.tag = 'chat.reaction' THEN json_extract(e.json, '$.provenance.personId') END)`;
 
 /** A person's message waits only for the rest of its burst, and never longer than the cap. */
-/**
- * The lead row aliased `lead` has a turn going on its thread (a queued or active run, or an
- * unfinished provider turn) that no wake-up may claim into yet: the run T3 started for a finished
- * task is the one exception, and waits for the wake-up that takes it over.
- */
-export const leadThreadBusy = (sql: SqlClient.SqlClient, lead: string) => {
-  const thread = sql.literal(`${lead}.thread_id`);
+/** A finished task's notice may take over the run that T3 already started on this thread. */
+const threadBusy = (sql: SqlClient.SqlClient) => {
+  const thread = sql`t.thread_id`;
   return sql`(EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
         WHERE r.thread_id = ${thread} AND r.status IN ${sql.in(["queued", ...ACTIVE_RUN_STATUSES])})
       OR EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns t
         WHERE t.thread_id = ${thread} AND t.completed_at IS NULL))
-    AND NOT EXISTS (SELECT 1 FROM kin_events f WHERE f.org_id = ${sql.literal(`${lead}.org_id`)}
-      AND f.agent_id = ${sql.literal(`${lead}.agent_id`)} AND f.tag = 'task.finished'
+    AND NOT EXISTS (SELECT 1 FROM kin_events f WHERE f.org_id = ${sql`t.org_id`}
+      AND f.agent_id = ${sql`t.agent_id`} AND f.tag = 'task.finished'
       AND f.state = 'queued' AND json_extract(f.json, '$.threadId') = ${thread})`;
 };
 
@@ -246,6 +243,10 @@ export class KinEventQueue extends Context.Service<
       ReadonlyArray<{ readonly agentId: KinAgentId; readonly readyAt: number }>,
       PersistenceSqlError | PersistenceDecodeError
     >;
+    readonly busyThread: (
+      orgId: KinOrgId,
+      agentId: KinAgentId,
+    ) => Effect.Effect<string | undefined, PersistenceSqlError>;
     readonly expireAgent: (
       orgId: KinOrgId,
       agentId: KinAgentId,
@@ -836,6 +837,82 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const claimableEvents = (input: Pick<ClaimInput, "orgId" | "agentId">, now: number) => sql`
+      WITH eligible AS (
+        SELECT e.event_id, e.priority, e.received_at, e.lane,
+          ${sql.literal(passiveAsk("e"))} AS passive,
+          ${retryAlone} AS solo, ${sql.literal(CHECK_IN_PAGE)} AS page,
+          e.tag IN ('chat.message', 'widget.action', 'chat.reaction') AS asked,
+          (e.tag IN ('chat.message', 'widget.action', 'chat.reaction')
+            AND json_extract(e.json, '$.provenance._tag') = 'human'
+            AND json_extract(e.json, '$.origin') IS NULL) AS person_asked,
+          MAX(e.queued_at, e.released_at) AS due
+        FROM (${dueEvents(input, now, true)}) e
+        WHERE e.due_at <= ${now}
+      ), ranked AS (
+        -- A person's priority applies against background work and to budget admission.
+        -- Among people it breaks ties at the same arrival time.
+        SELECT *, CASE WHEN person_asked THEN MIN(priority) FILTER (WHERE person_asked) OVER ()
+          ELSE priority END AS turn_priority FROM eligible
+      ), first AS (
+        SELECT event_id, lane, solo FROM ranked WHERE NOT passive
+        ORDER BY turn_priority, received_at, priority, event_id LIMIT 1
+      ), selected AS (
+        SELECT e.* FROM ranked e JOIN first f
+          ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane = f.lane AND NOT e.solo END
+      ), brief AS (
+        -- The check-in page is a turn of its own. It waits for one turn on the messages
+        -- waiting as it came due or its hold released; then it runs, and later ones wait.
+        SELECT EXISTS (SELECT 1 FROM selected p WHERE p.page = 1
+          AND NOT EXISTS (SELECT 1 FROM selected h
+            WHERE h.asked = 1 AND h.received_at <= p.due)) AS alone
+      )
+        SELECT event_id FROM selected o
+        WHERE CASE WHEN (SELECT alone FROM brief) THEN o.asked = 0 ELSE o.page IS NOT 1 END
+        ORDER BY passive, turn_priority, received_at, priority, event_id
+        LIMIT COALESCE((SELECT CASE WHEN lane LIKE 'prepare:%' THEN ${PREPARES_PER_TURN} ELSE 50 END
+          FROM first), 0)
+  `;
+
+  const replyChat = (input: Pick<ClaimInput, "orgId" | "agentId">, now: number) => sql`
+    SELECT COALESCE((
+      SELECT json_extract(e.json, '$.chatId') FROM kin_events e
+      WHERE e.org_id = ${input.orgId} AND e.agent_id = ${input.agentId}
+        AND e.event_id IN (${claimableEvents(input, now)})
+        AND e.tag IN ${sql.in(CHAT_ANSWER_TAGS)} AND json_extract(e.json, '$.chatId') IS NOT NULL
+      ORDER BY e.priority, e.received_at, e.event_id LIMIT 1
+    ), l.owner_chat_id) FROM kin_leads l
+    WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}
+  `;
+
+  const busyThread = Effect.fn("KinEventQueue.busyThread")(
+    function* (orgId: KinOrgId, agentId: KinAgentId) {
+      const now = yield* Clock.currentTimeMillis;
+      const [busy] = yield* sql<{ threadId: string }>`
+      WITH candidate AS (
+        SELECT c.chat_id FROM kin_chats c WHERE c.org_id = ${orgId} AND c.kind = 'direct'
+          AND c.chat_id = (${replyChat({ orgId, agentId }, now)})
+      ), active_threads AS (
+        SELECT t.org_id, t.agent_id, t.thread_id, t.started_at
+        FROM kin_agent_threads t
+        JOIN kin_leads l ON l.org_id = t.org_id AND l.agent_id = t.agent_id
+        JOIN candidate c ON c.chat_id = COALESCE(t.chat_id, l.owner_chat_id)
+        WHERE t.org_id = ${orgId} AND t.agent_id = ${agentId} AND t.ended_at IS NULL
+        UNION ALL
+        SELECT l.org_id, l.agent_id, l.thread_id, 0
+        FROM kin_leads l
+        WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId} AND l.thread_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM candidate)
+      )
+      SELECT t.thread_id AS "threadId" FROM active_threads t
+      WHERE ${threadBusy(sql)}
+      ORDER BY t.started_at DESC, t.thread_id LIMIT 1
+    `;
+      return busy?.threadId;
+    },
+    Effect.mapError(toPersistenceSqlError("KinEventQueue.busyThread")),
+  );
+
   const claim = Effect.fn("KinEventQueue.claim")(
     function* (input: ClaimInput) {
       yield* decodeClaimInput(input);
@@ -901,42 +978,8 @@ const make = Effect.gen(function* () {
                         queued_at: number;
                         event_id: string;
                       }>`
-                WITH eligible AS (
-                  SELECT e.event_id, e.priority, e.received_at, e.lane,
-                    ${sql.literal(passiveAsk("e"))} AS passive,
-                    ${retryAlone} AS solo, ${sql.literal(CHECK_IN_PAGE)} AS page,
-                    e.tag IN ('chat.message', 'widget.action', 'chat.reaction') AS asked,
-                    (e.tag IN ('chat.message', 'widget.action', 'chat.reaction')
-                      AND json_extract(e.json, '$.provenance._tag') = 'human'
-                      AND json_extract(e.json, '$.origin') IS NULL) AS person_asked,
-                    MAX(e.queued_at, e.released_at) AS due
-                  FROM (${dueEvents(input, now, true)}) e
-                  WHERE e.due_at <= ${now}
-                ), ranked AS (
-                  -- A person's priority applies against background work and to budget admission.
-                  -- Among people it breaks ties at the same arrival time.
-                  SELECT *, CASE WHEN person_asked THEN MIN(priority) FILTER (WHERE person_asked) OVER ()
-                    ELSE priority END AS turn_priority FROM eligible
-                ), first AS (
-                  SELECT event_id, lane, solo FROM ranked WHERE NOT passive
-                  ORDER BY turn_priority, received_at, priority, event_id LIMIT 1
-                ), selected AS (
-                  SELECT e.* FROM ranked e JOIN first f
-                    ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane = f.lane AND NOT e.solo END
-                ), brief AS (
-                  -- The check-in page is a turn of its own. It waits for one turn on the messages
-                  -- waiting as it came due or its hold released; then it runs, and later ones wait.
-                  SELECT EXISTS (SELECT 1 FROM selected p WHERE p.page = 1
-                    AND NOT EXISTS (SELECT 1 FROM selected h
-                      WHERE h.asked = 1 AND h.received_at <= p.due)) AS alone
-                )
                 UPDATE kin_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0
-                WHERE org_id = ${input.orgId} AND event_id IN (
-                  SELECT event_id FROM selected o
-                  WHERE CASE WHEN (SELECT alone FROM brief) THEN o.asked = 0 ELSE o.page IS NOT 1 END
-                  ORDER BY passive, turn_priority, received_at, priority, event_id
-                  LIMIT (SELECT CASE WHEN lane LIKE 'prepare:%' THEN ${PREPARES_PER_TURN} ELSE 50 END
-                    FROM first)
+                WHERE org_id = ${input.orgId} AND event_id IN (${claimableEvents(input, now)}
                 ) RETURNING json, priority, received_at, queued_at, event_id`;
                       if (rows.length === 0) return yield* new NoClaimableEvents({});
                       const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -1331,8 +1374,6 @@ const make = Effect.gen(function* () {
         FROM kin_events e JOIN kin_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
         WHERE e.org_id = ${orgId} AND e.state = 'queued' AND a.retired_at IS NULL
           AND NOT ${sql.literal(passiveAsk("e"))} AND a.paused_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM kin_leads l
-            WHERE l.org_id = e.org_id AND l.agent_id = e.agent_id AND ${leadThreadBusy(sql, "l")})
         GROUP BY e.agent_id ORDER BY e.agent_id`;
       const candidates = yield* Effect.forEach(rows, (row) =>
         Effect.gen(function* () {
@@ -1340,6 +1381,7 @@ const make = Effect.gen(function* () {
             orgId,
             agentId: KinAgentId.make(row.agent_id),
           };
+          if ((yield* busyThread(orgId, input.agentId)) !== undefined) return undefined;
           const window = yield* readiness(input, now);
           return {
             agentId: input.agentId,
@@ -1347,9 +1389,9 @@ const make = Effect.gen(function* () {
           };
         }),
       );
-      return candidates.toSorted(
-        (a, b) => a.readyAt - b.readyAt || a.agentId.localeCompare(b.agentId),
-      );
+      return candidates
+        .filter((candidate) => candidate !== undefined)
+        .toSorted((a, b) => a.readyAt - b.readyAt || a.agentId.localeCompare(b.agentId));
     },
     Effect.mapError(toQueuePersistenceError("KinEventQueue.readyLeads")),
   );
@@ -1449,6 +1491,7 @@ const make = Effect.gen(function* () {
     unwatched,
     expireAgent,
     readyLeads,
+    busyThread,
   });
 });
 

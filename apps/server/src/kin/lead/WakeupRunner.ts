@@ -881,7 +881,9 @@ const make = Effect.gen(function* () {
   const leadThreadIds = Effect.fn("WakeupRunner.leadThreadIds")(function* (orgId: KinOrgId) {
     const rows = yield* sql<{
       threadId: string;
-    }>`SELECT thread_id AS "threadId" FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL ORDER BY thread_id`;
+    }>`SELECT thread_id AS "threadId" FROM kin_agent_threads WHERE org_id = ${orgId} AND ended_at IS NULL
+      UNION SELECT thread_id FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running'
+        AND thread_id IS NOT NULL ORDER BY 1`;
     return new Set(rows.map((row) => row.threadId));
   });
   const threadActivity = Effect.fn("WakeupRunner.threadActivity")(function* (orgId: KinOrgId) {
@@ -2128,16 +2130,11 @@ const make = Effect.gen(function* () {
       const record = yield* lead(orgId, agentId);
       if (record.retiredAt !== null) return yield* retire(record);
       if (yield* paused(orgId)) return;
-      if (record.threadId !== null) {
-        const busy = yield* sql`SELECT 1 FROM kin_leads l
-          WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
-            AND ${KinEventQueue.leadThreadBusy(sql, "l")}`;
-        if (busy.length > 0) {
-          yield* Effect.raceFirst(yield* queue.changes(orgId), threadActivity(orgId)).pipe(
-            Effect.timeoutOrElse({ duration: 60_000, orElse: () => Effect.void }),
-          );
-          return;
-        }
+      if ((yield* queue.busyThread(orgId, agentId)) !== undefined) {
+        yield* Effect.raceFirst(yield* queue.changes(orgId), threadActivity(orgId)).pipe(
+          Effect.timeoutOrElse({ duration: 60_000, orElse: () => Effect.void }),
+        );
+        return;
       }
       const wakeupId = KinWakeupId.make(yield* ulid);
       const startedAt = yield* Clock.currentTimeMillis;
@@ -2866,7 +2863,7 @@ const make = Effect.gen(function* () {
                   ...(chatId === null ? {} : { chatId }),
                 });
                 if (taken !== undefined) yield* inheritTaken(claimed, taken);
-                // The running turn's thread: one wake-up runs per lead at a time.
+                // The most recent thread is used by lead-level views.
                 yield* sql`UPDATE kin_leads SET thread_id = ${threadId} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
                 yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId}, model = ${modelSelection.model},
                 prepared_at = ${preparedAt}, run_id = ${claimed.runId},

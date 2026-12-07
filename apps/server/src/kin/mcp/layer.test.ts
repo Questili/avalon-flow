@@ -2449,7 +2449,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const text = yield* Effect.promise(() => HttpServerResponse.toWeb(result).text());
         assert.include(text, "Production composition");
         assert.notInclude(text, '"isError":true');
-        // On by default: no host switch, so the call reaches the lead check, which refuses this caller.
+        // The caller still owns its wake-up after the lead pointer is cleared.
         const visual = yield* request(
           "/kin/mcp",
           issued.config.authorizationHeader,
@@ -2457,9 +2457,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           { name: "kin_visual", arguments: { title: "Flow", html: "<p>Flow</p>" } },
           initialized.headers["mcp-session-id"],
         );
-        const refusal = yield* Effect.promise(() => HttpServerResponse.toWeb(visual).text());
-        assert.include(refusal, "not_allowed");
-        assert.include(refusal, '"isError":true');
+        const figure = yield* Effect.promise(() => HttpServerResponse.toWeb(visual).text());
+        assert.include(figure, "kin-figure:");
+        assert.include(figure, '"isError":false');
         yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
           SELECT org_id, wakeup_id, 0, 'conn_fixture' FROM kin_wakeups WHERE agent_id = ${agentId}
             AND status = 'running'`;

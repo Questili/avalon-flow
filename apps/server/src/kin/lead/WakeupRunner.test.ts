@@ -10285,61 +10285,70 @@ describe("WakeupRunner", () => {
       }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect("defers claims while an interrupted run's provider turn is unfinished", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const queue = yield* KinEventQueue.KinEventQueue;
-      const runner = yield* WakeupRunner.WakeupRunner;
-      const sql = yield* SqlClient.SqlClient;
-      yield* queue.enqueue(event("first"));
-      yield* Fiber.join(yield* run());
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const [lead] = yield* sql<{ thread_id: string }>`SELECT thread_id FROM kin_leads`;
-      const projection = yield* threads.getThreadProjection(ThreadId.make(lead!.thread_id));
-      const sink = yield* EventSink.EventSinkV2;
-      const turn = projection.providerTurns[0]!;
-      const occurredAt = yield* DateTime.now;
-      yield* sink.write({
-        events: [
-          {
-            id: EventId.make("unfinished-run"),
-            type: "run.updated",
-            threadId: projection.thread.id,
-            occurredAt,
-            payload: { ...projection.runs[0]!, status: "interrupted" },
-          },
-          {
-            id: EventId.make("unfinished-turn"),
-            type: "provider-turn.updated",
-            threadId: projection.thread.id,
-            occurredAt,
-            payload: { ...turn, status: "running", completedAt: null },
-          },
-        ],
-      });
-      yield* queue.enqueue(event("next"));
-      const deferred = yield* runner.runOnce(orgId, agentId).pipe(Effect.forkChild);
-      yield* TestClock.adjust("60 seconds");
-      yield* Fiber.join(deferred);
-      assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups`, [{ status: "completed" }]);
-      assert.deepStrictEqual(
-        yield* sql`SELECT state, attempts FROM kin_events WHERE event_id = 'next'`,
-        [{ state: "queued", attempts: 0 }],
-      );
-      yield* sink.write({
-        events: [
-          {
-            id: EventId.make("finished-turn"),
-            type: "provider-turn.updated",
-            threadId: projection.thread.id,
-            occurredAt: yield* DateTime.now,
-            payload: turn,
-          },
-        ],
-      });
-      yield* Fiber.join(yield* run());
-      assert.lengthOf(yield* sql`SELECT 1 FROM kin_wakeups`, 2);
-    }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  it.effect.each(["direct", "team_group"] as const)(
+    "defers claims in a %s chat while an interrupted run's provider turn is unfinished",
+    (kind) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const runner = yield* WakeupRunner.WakeupRunner;
+        const sql = yield* SqlClient.SqlClient;
+        if (kind === "direct")
+          yield* sql`UPDATE kin_chats SET kind = 'direct', direct_key = 'owner:lead'
+          WHERE org_id = ${orgId} AND chat_id = 'owner-chat'`;
+        yield* queue.enqueue(event("first"));
+        yield* Fiber.join(yield* run());
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const [lead] = yield* sql<{ thread_id: string }>`SELECT thread_id FROM kin_leads`;
+        const projection = yield* threads.getThreadProjection(ThreadId.make(lead!.thread_id));
+        const sink = yield* EventSink.EventSinkV2;
+        const turn = projection.providerTurns[0]!;
+        const occurredAt = yield* DateTime.now;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("unfinished-run"),
+              type: "run.updated",
+              threadId: projection.thread.id,
+              occurredAt,
+              payload: { ...projection.runs[0]!, status: "interrupted" },
+            },
+            {
+              id: EventId.make("unfinished-turn"),
+              type: "provider-turn.updated",
+              threadId: projection.thread.id,
+              occurredAt,
+              payload: { ...turn, status: "running", completedAt: null },
+            },
+          ],
+        });
+        if (kind === "direct")
+          yield* sql`UPDATE kin_leads SET thread_id = NULL WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+        yield* queue.enqueue(event("next"));
+        const deferred = yield* runner.runOnce(orgId, agentId).pipe(Effect.forkChild);
+        yield* TestClock.adjust("60 seconds");
+        yield* Fiber.join(deferred);
+        assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups`, [
+          { status: "completed" },
+        ]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, attempts FROM kin_events WHERE event_id = 'next'`,
+          [{ state: "queued", attempts: 0 }],
+        );
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("finished-turn"),
+              type: "provider-turn.updated",
+              threadId: projection.thread.id,
+              occurredAt: yield* DateTime.now,
+              payload: turn,
+            },
+          ],
+        });
+        yield* Fiber.join(yield* run());
+        assert.lengthOf(yield* sql`SELECT 1 FROM kin_wakeups`, 2);
+      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
   it.effect(
