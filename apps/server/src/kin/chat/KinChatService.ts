@@ -810,8 +810,11 @@ const checkpointEvery = 100;
 const PREVIEW_LOOKBACK = 20;
 const BOOKKEEPING_TEXT = /^(?:(?:Remembered|Forgot|Updated|Replaced|Memory): |Deferred to )/;
 const deferralCardOption = Schema.decodeUnknownOption(KinDeferralCard);
+/** The wake-up's flood bound for tool posts in a direct chat. Groups and finished replies bypass it. */
+const KIN_WAKEUP_MESSAGE_LIMIT = 8;
 /** Pictures one reply carries; a message's images are drawn as one gallery. */
 const KIN_REPLY_PICTURES_MAX = 4;
+const KIN_WAKEUP_CHAR_LIMIT = 32_000;
 /** A person's mute with no end: it lasts until they unmute. */
 const KIN_MUTED_FOREVER = "9999-12-31T23:59:59.999Z";
 /** Guests never write; a muted agent stays silent until its mute ends. */
@@ -1618,7 +1621,12 @@ const make = Effect.gen(function* () {
     if (message.author._tag === "human") {
       const chat = yield* requireRecord(repo.getChat(member));
       yield* floor.open(message, chat);
-      if (message.kind === "text" && message.origin === undefined && Option.isSome(queue)) {
+      if (
+        chat.kind !== "direct" &&
+        message.kind === "text" &&
+        message.origin === undefined &&
+        Option.isSome(queue)
+      ) {
         const queuedAgents = yield* queueForMessage(message, {
           dailyTurns,
           catchingUp: false,
@@ -2998,6 +3006,27 @@ const make = Effect.gen(function* () {
       return yield* notFound;
     const groupKey = input.reply === true ? Repository.replyGroupKey(input.clientMessageId) : null;
     const continuation = groupKey !== null && groupKey !== input.clientMessageId;
+    if (
+      identity._tag === "agent" &&
+      chat.kind === "direct" &&
+      Option.isNone(existing) &&
+      input.reply !== true
+    ) {
+      const used = yield* repo.wakeupPosts({
+        orgId: identity.orgId,
+        chatId: request.chatId,
+        agentId: identity.agentId,
+        threadId: identity.threadId,
+      });
+      if (
+        used.messages >= KIN_WAKEUP_MESSAGE_LIMIT ||
+        used.chars + request.body.length > KIN_WAKEUP_CHAR_LIMIT
+      )
+        return yield* new KinChatError({
+          reason: "limit",
+          message: "This wake-up has posted all it may in this chat.",
+        });
+    }
     const toPerson = identity._tag === "agent" && input.forChat === true;
     if (toPerson && Option.isNone(existing)) yield* floor.admitToPerson(identity, chat.chatId);
     const authorization =

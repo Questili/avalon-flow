@@ -405,7 +405,14 @@ const make = Effect.gen(function* () {
         AND (${token ?? null} IS NULL OR token = ${token ?? null})
       ORDER BY expires_at, token LIMIT 1`;
       const grant = grants[0];
-      if (grant === undefined) return yield* notGranted;
+      if (grant === undefined) {
+        const refusal = new KinChatError({
+          reason: notGranted.reason,
+          message: notGranted.message,
+        });
+        refusedReplyRuns.set(refusal, run.run_id);
+        return yield* refusal;
+      }
       const consumed =
         yield* sql`UPDATE kin_floor_grants SET consumed_at = ${now}, consumed_wakeup_id = ${wakeupId}
       WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId} AND agent_id = ${identity.agentId}

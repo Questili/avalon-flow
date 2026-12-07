@@ -2254,7 +2254,7 @@ it.effect(
         limit: 20,
       });
       assert.isTrue(
-        historyAfterReact.reactions.some(
+        (historyAfterReact.reactions ?? []).some(
           (r) => r.messageId === onlyGrowth.messageId && r.emoji === "👍" && r.removedAt === null,
         ),
       );
