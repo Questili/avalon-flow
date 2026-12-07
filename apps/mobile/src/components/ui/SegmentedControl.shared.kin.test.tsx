@@ -6,18 +6,35 @@ type Insets = { top?: number; bottom?: number };
 const platform = { OS: "android" as "android" | "ios" };
 const segments: Array<{ readonly minHeight: number; readonly hitSlop?: Insets }> = [];
 const boxes: Array<{ readonly paddingVertical?: number; readonly minHeight?: number }> = [];
-const labels: Array<{
+type Label = {
+  readonly children?: ReactNode;
   readonly numberOfLines?: number;
   readonly adjustsFontSizeToFit?: boolean;
   readonly minimumFontScale?: number;
-}> = [];
+  readonly style?: { readonly color?: string; readonly fontSize?: number };
+};
+const labels: Label[] = [];
+const screen = { fontScale: 1 };
+// The control's own width, as its first layout reports it.
+const laidOut = { width: 0 };
+
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  return {
+    ...react,
+    useState: ((initial: unknown) =>
+      typeof initial === "object" && initial !== null && "width" in initial
+        ? [{ width: laidOut.width, height: 32 }, () => {}]
+        : react.useState(initial)) as typeof react.useState,
+  };
+});
 
 vi.mock("react-native", () => ({
   I18nManager: { isRTL: false },
   get Platform() {
     return platform;
   },
-  useWindowDimensions: () => ({ width: 360, height: 800, fontScale: 1 }),
+  useWindowDimensions: () => ({ width: 360, height: 800, fontScale: screen.fontScale }),
   Pressable: (props: {
     readonly children?: ReactNode;
     readonly style: { minHeight: number };
@@ -50,11 +67,7 @@ vi.mock("./segmentedControlColors", () => ({
   }),
 }));
 vi.mock("./AppText", () => ({
-  AppText: (props: {
-    readonly children?: ReactNode;
-    readonly numberOfLines?: number;
-    readonly adjustsFontSizeToFit?: boolean;
-  }) => {
+  AppText: (props: Label) => {
     labels.push(props);
     return <span>{props.children}</span>;
   },
@@ -67,7 +80,7 @@ vi.mock("./useControlTheme", () => ({
 }));
 
 import { SegmentedControl } from "./SegmentedControl.shared";
-import { segmentRows } from "./segmentFit";
+import { SEGMENT_LABEL_FLOOR, segmentRows } from "./segmentFit";
 
 const TOUCH = { android: 48, ios: 44 } as const;
 
@@ -76,6 +89,8 @@ describe.each(["android", "ios"] as const)("on %s", (os) => {
     "a %s segment reaches a full target and the control draws no taller than its track",
     (size) => {
       platform.OS = os;
+      screen.fontScale = 1;
+      laidOut.width = 0;
       segments.length = 0;
       boxes.length = 0;
       labels.length = 0;
@@ -98,13 +113,63 @@ describe.each(["android", "ios"] as const)("on %s", (os) => {
       }
       // The touch area is slop, not padding: a screen's layout keeps the control's drawn height.
       expect(boxes.filter((box) => (box.paddingVertical ?? 0) > 0)).toEqual([]);
-      // One line that shrinks no smaller than a caption (12 of a 14-point label).
-      for (const label of labels) {
-        expect(label).toMatchObject({ numberOfLines: 1, adjustsFontSizeToFit: true });
-        expect((label.minimumFontScale ?? 0) * 14).toBeGreaterThanOrEqual(12);
-      }
     },
   );
+});
+
+/** What a label draws at: its own size if it set one, else the footnote's 14, times system text. */
+const drawn = (label: Label) => (label.style?.fontSize ?? 14) * screen.fontScale;
+function draw(width: number, fontScale: number, options: ReadonlyArray<string>) {
+  platform.OS = "android";
+  laidOut.width = width;
+  screen.fontScale = fontScale;
+  labels.length = 0;
+  renderToStaticMarkup(
+    <SegmentedControl
+      options={options.map((label) => ({ value: label, label }))}
+      selected={options[0]!}
+      onSelect={() => {}}
+    />,
+  );
+  return labels;
+}
+
+describe("a segment label's size on Android", () => {
+  it("is main's 14 at normal text when the labels fit, with no shrink-to-fit asked of Android", () => {
+    for (const label of draw(360, 1, ["Mine 6", "Team 6"])) {
+      // Main drew the footnote as is: no size of its own and nothing that lets Android shrink it.
+      expect(drawn(label)).toBe(14);
+      expect(label.style).toEqual({ color: expect.any(String) });
+      expect(label.adjustsFontSizeToFit).toBeUndefined();
+      expect(label.minimumFontScale).toBeUndefined();
+      expect(label.numberOfLines).toBe(1);
+    }
+  });
+
+  it("is main's 14 before the control is laid out", () => {
+    for (const label of draw(0, 1, ["Clients", "Deals", "Projects"])) expect(drawn(label)).toBe(14);
+  });
+
+  it("shrinks only a row that doesn't fit, and no smaller than a caption", () => {
+    // Too long for one row in a narrow bar: two rows. The first row is still a little too wide
+    // and shrinks, never below 12; "Tickets" alone on the second row keeps 14.
+    const [first, second, alone] = draw(240, 1, ["Vue d’ensemble", "Vérifications", "Tickets"]);
+    for (const label of [first!, second!]) {
+      expect(drawn(label)).toBeLessThan(14);
+      expect(drawn(label)).toBeGreaterThanOrEqual(14 * SEGMENT_LABEL_FLOOR - 0.001);
+    }
+    expect(drawn(alone!)).toBe(14);
+  });
+
+  it("stacks at the largest text, and each row's labels stay at or above the floor", () => {
+    const stacked = draw(330, 2, ["Мои", "Все пользователи", "Нужны изменения"]);
+    expect(stacked.map((label) => label.children)).toEqual([
+      "Мои",
+      "Все пользователи",
+      "Нужны изменения",
+    ]);
+    for (const label of stacked) expect(drawn(label)).toBeGreaterThanOrEqual(12 * 2 - 0.001);
+  });
 });
 
 describe("labels that don't fit at the floor", () => {

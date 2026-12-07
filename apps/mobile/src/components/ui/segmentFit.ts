@@ -29,6 +29,21 @@ export function segmentRows<Option extends { readonly label: string }>(
   return [options.slice(0, half), options.slice(half)];
 }
 
+/**
+ * How much a row's labels shrink: 1 while the widest fits its segment at full size, else just
+ * enough to fit, never below the floor. Before the control is laid out it draws at full size.
+ */
+export function segmentLabelScale(
+  row: ReadonlyArray<{ readonly label: string }>,
+  width: number,
+  fontSize: number,
+): number {
+  if (width <= 0 || row.length === 0) return 1;
+  const room = (width - TRACK_INSET) / row.length - SEGMENT_PADDING;
+  const widest = Math.max(...row.map((option) => labelEms(option.label)));
+  return Math.max(SEGMENT_LABEL_FLOOR, Math.min(1, room / (widest * fontSize)));
+}
+
 /** Room above and below a segment, so it reaches a full touch target (48 Android, 44 iOS). */
 export const segmentSlop = (os: string, minHeight: number) =>
   Math.max(0, ((os === "android" ? 48 : 44) - minHeight) / 2) + 3;

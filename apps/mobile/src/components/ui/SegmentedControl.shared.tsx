@@ -8,7 +8,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { segmentedControlColors } from "./segmentedControlColors";
-import { SEGMENT_LABEL_FLOOR, segmentRows, segmentSlop } from "./segmentFit";
+import { segmentLabelScale, segmentRows, segmentSlop } from "./segmentFit";
 import { useScaledTextRole } from "../../features/settings/appearance/useScaledTextRole";
 import { AppText } from "./AppText";
 import { useControlTheme } from "./useControlTheme";
@@ -43,7 +43,8 @@ export function SegmentedControl<Value extends string | number>(
   );
   const minHeight = props.size === "compact" ? 32 : Platform.OS === "android" ? 40 : 36;
   const slop = segmentSlop(Platform.OS, minHeight);
-  const fontSize = useScaledTextRole("footnote").fontSize * useWindowDimensions().fontScale;
+  const footnote = useScaledTextRole("footnote").fontSize;
+  const fontSize = footnote * useWindowDimensions().fontScale;
   // Labels that don't fit even at the floor size go on two rows rather than shrink further.
   const rows = segmentRows(props.options, width, fontSize);
   const stacked = rows.length > 1;
@@ -72,7 +73,8 @@ export function SegmentedControl<Value extends string | number>(
         ) : null}
         {rows.map((row, rowIndex) => (
           <View key={row.map((option) => String(option.value)).join(":")} className="flex-row">
-            {row.map((option) => {
+            {row.map((option, _index, all) => {
+              const scale = segmentLabelScale(all, width, fontSize);
               const selected = option.value === props.selected;
               return (
                 <Pressable
@@ -94,13 +96,13 @@ export function SegmentedControl<Value extends string | number>(
                 >
                   <AppText
                     textRole="footnote"
-                    // One line: a word never breaks, and it shrinks no smaller than a caption.
+                    // One line, sized here: Android's own shrink-to-fit measures before layout
+                    // and shrinks labels that fit, so only a label too wide for its segment shrinks.
                     numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={SEGMENT_LABEL_FLOOR}
                     className={selected ? "font-t3-bold" : "font-t3-medium"}
                     style={{
                       color: selected ? selectedTextColor : mutedColor,
+                      ...(scale < 1 ? { fontSize: footnote * scale } : {}),
                     }}
                   >
                     {option.label}
