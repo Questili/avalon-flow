@@ -122,10 +122,11 @@ export const KIN_CONNECTIONS_COPY = {
   suggestedDetail: "Tools the service says only read, and sending set to ask you first.",
   refresh: "Check for changes",
   refreshing: "Checking…",
-  changedTitle: "Changed since you allowed it",
+  changedTitle: "Changed since you last looked",
   changedShort: "Changed",
   lookAt: "Look at the change",
-  changedDetail: "Agents can't use it until you look at the change.",
+  changedDetail:
+    "The service updated this tool. Agents can still use it under its current safety mark; look at what changed when you have a moment.",
   accept: "Allow the new version",
   acceptAll: "Allow all changes",
   instructionsChanged: "The service changed its notes to agents.",
@@ -270,7 +271,7 @@ export function kinConnectionStatus(connection: KinConnection): KinConnectionSta
       label: "Needs a look",
       detail:
         changed > 0
-          ? `${kinCount(changed, "tool changed", "tools changed")} since you allowed ${changed === 1 ? "it" : "them"}.`
+          ? `${kinCount(changed, "tool changed", "tools changed")} since you last looked.`
           : KIN_CONNECTIONS_COPY.instructionsChanged,
     };
   return {
@@ -365,7 +366,7 @@ export function kinToolRows(tools: ReadonlyArray<KinConnectionTool>): ReadonlyAr
 
 type Modes = KinConnectionSetToolModesInput["modes"];
 
-/** Marking one tool: any mark but Off names the definition shown, so a later change waits. */
+/** Marking one tool: any mark but Off names the definition shown so the owner's choice sticks. */
 export const kinToolMark = (row: KinToolRow, mode: KinConnectionToolMode): Modes =>
   mode === "off" ? [{ tool: row.name, mode }] : [{ tool: row.name, mode, digest: row.digest }];
 

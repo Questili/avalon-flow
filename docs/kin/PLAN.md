@@ -127,7 +127,7 @@ Avalon Flow is done when all of these hold for four straight weeks:
 - The owner and at least two teammates use it every working day, from phones, with desktop as a second screen.
 - At least four leads are live in at least three domains, each producing output the owner used that month.
 - The list holds all four kinds of chat, and at least one group mixes people and several agents on different models, with agent talk folded.
-- `kin.audit.verify` is clean, and the hostile-member checklist passes on the current build.
+- `kin_operations` records governed actions cleanly, and the hostile-member checklist passes on the current build.
 - No reminder was missed. With three leads active, W0-2's latency targets still hold.
 - A second organization runs on the same app and the walls suite is green.
 

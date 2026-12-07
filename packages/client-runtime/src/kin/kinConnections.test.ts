@@ -163,7 +163,7 @@ describe("kinToolRows", () => {
     const status = kinConnectionStatus(connection({ state: "needs_review", changedTools: 1 }));
     expect([status.tone, status.detail]).toEqual([
       "attention",
-      "1 tool changed since you allowed it.",
+      "1 tool changed since you last looked.",
     ]);
     expect(kinAcceptAll({ orgId, connectionId }, connection(), rows).tools).toEqual([
       { tool: "query", digest: "d2" },

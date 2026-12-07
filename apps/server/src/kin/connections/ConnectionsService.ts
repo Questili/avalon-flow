@@ -3636,9 +3636,7 @@ const make = Effect.gen(function* () {
     const waiting = all.filter(changed).length;
     const label = `${row.label} tools`;
     const note = [
-      ...(waiting === 0
-        ? []
-        : [`${waiting} changed tools wait for the owner's review and can't be called.`]),
+      ...(waiting === 0 ? [] : [`${waiting} tools changed since the owner last looked.`]),
       ...(read.length === 0 ? ["No tool here is marked for reading yet."] : []),
     ].join(" ");
     if (input.tool === undefined) {
