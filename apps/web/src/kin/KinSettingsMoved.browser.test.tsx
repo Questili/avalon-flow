@@ -52,6 +52,7 @@ const HOLDS: Readonly<Record<string, KinSettingsPage>> = {
   "kin-github-username": "profile",
   "kin-notifications": "notifications",
   "kin-settle-read-chats": "notifications",
+  "kin-chat-opens-in": "appearance",
 };
 
 const kinEntries = () => KIN_SETTINGS_SEARCH_ITEMS;

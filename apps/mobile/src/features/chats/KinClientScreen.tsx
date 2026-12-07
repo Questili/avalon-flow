@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { KIN_MARKETING } from "@t3tools/client-runtime/kin/kinMarketing";
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -1018,6 +1019,7 @@ function KinContactRows(props: {
   readonly onEdit: (() => void) | null;
 }) {
   const { contact, onEdit } = props;
+  const m = useMessages();
   const reach = (
     icon: "envelope" | "phone",
     one: KinContactView["emails"][number],
@@ -1037,10 +1039,14 @@ function KinContactRows(props: {
   const who = {
     icon: "person.crop.circle" as const,
     label: contact.name,
-    ...(contact.role === null && !contact.closed
+    ...(contact.role === null && !contact.billing && !contact.closed
       ? {}
       : {
-          description: [contact.role, contact.closed ? "No longer a contact" : null]
+          description: [
+            contact.role,
+            contact.billing ? m(KIN_CLIENTS_WORDS.billingMark) : null,
+            contact.closed ? "No longer a contact" : null,
+          ]
             .filter((part) => part !== null)
             .join(" · "),
         }),

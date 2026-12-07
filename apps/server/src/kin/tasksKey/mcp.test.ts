@@ -1,4 +1,5 @@
 import * as KinShell from "../shell/KinShell.ts";
+import { workLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { assert, expect, it } from "@effect/vitest";
 import { Tool } from "effect/ai";
@@ -1041,7 +1042,9 @@ const startTestWake = Effect.fn("test.startKeyChatWake")(function* () {
         }),
       ),
       Layer.provide(
-        ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 })),
+        ConfigProvider.layerAdd(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 0 }), {
+          asPrimary: true,
+        }),
       ),
     ),
   );
@@ -1242,7 +1245,7 @@ it.effect(
         yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId} AND state = 'queued'`,
         0,
       );
-    }).pipe(Effect.provide(chatLayer)),
+    }).pipe(Effect.provide(chatLayer.pipe(Layer.provideMerge(workLimitsForTest(true))))),
 );
 
 it.effect(

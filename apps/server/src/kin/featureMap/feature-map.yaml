@@ -1599,7 +1599,8 @@ features:
     tools: [mail_rule]
     note: >-
       A lead proposes a rule as a card in the asker's direct chat; only that person's Turn on makes
-      it. Its runs post in that chat. Connections' Mail rules row says how many wait and opens every
+      it. New rule on either Rules list makes one from the same fields, run by the chosen lead. Its
+      runs post in that chat. Connections' Mail rules row says how many wait and opens every
       company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with
       Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed
       in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees
@@ -2155,7 +2156,6 @@ unlisted:
   "rpc:kin.people.setOwnerName": Called by the kin-verify seed (scripts/kin-verify/seed.ts); no client calls it.
   "rpc:kin.refreshes.announce": The host CLI uses the owner's session; a co-owner client may announce too.
   "rpc:kin.open.read": Served; clients follow kin.open.subscribe instead, and an agent's list_waiting reads the same list on the host.
-  "rpc:kin.mailRules.create": Served; a rule is made only from its card in chat, by the tap, so no Settings form calls it.
   "tool:files_list": Registered only when the host turns Files on (KIN_FILES_ENABLED), alongside files_read.
   "tool:files_read": Registered only when the host turns Files on (KIN_FILES_ENABLED), alongside files_list.
   "tool:files_save": Registered only when the host turns Files on (KIN_FILES_ENABLED).
