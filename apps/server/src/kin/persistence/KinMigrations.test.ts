@@ -3472,8 +3472,8 @@ describe("Kin migrations", () => {
         VALUES ('owner', 'org', 'owner', 'Owner', ${timestamp})`;
       yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
         VALUES ('lead', 'org', 'Lead', 'lead', 'owner', ${timestamp})`;
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
-        VALUES ('chat', 'org', 'direct', 0, ${timestamp})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('chat', 'org', 'direct', 'owner:lead', 0, ${timestamp})`;
       yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
         VALUES ('lead', 'org', 'Lead', 0, '{}', '[]', 'chat')`;
       yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,

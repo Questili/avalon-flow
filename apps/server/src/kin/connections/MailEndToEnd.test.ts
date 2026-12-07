@@ -1170,7 +1170,7 @@ it.effect("a rule wake quotes the tapped words and a send still waits on Confirm
         subject: "Invoice 42",
         body: "Tidewater Freight received the invoice.",
       }).pipe(Effect.flip);
-      assert.include(asked.message, "goes only to someone already in the chat it came from");
+      assert.include(asked.message, "An owner decision has to start in the owner's own chat");
       assert.lengthOf(cards, 0);
       assert.lengthOf(yield* (yield* SqlClient.SqlClient)`SELECT 1 FROM kin_connection_asks`, 0);
       assert.lengthOf(fake.sent(), 0);
