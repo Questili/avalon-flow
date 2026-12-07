@@ -232,7 +232,8 @@ const INIT = String.raw`
   const texts = __TEXTS__;
   const openedTexts = __OPENED__;
   const openedWhere = () => location.search.includes("task=") || (/^\/kin\/[^/]+\/[^/]+\/[^/]+$/.test(location.pathname) && !location.pathname.endsWith("/tasks"));
-  const marks = (window.__bench = { visibleAt: null, openedAt: null, longTasks: [], fcp: null });
+  const marks = (window.__bench = { visibleAt: null, openedAt: null, tappedAt: null, longTasks: [], fcp: null });
+  addEventListener("pointerdown", () => { if (marks.tappedAt === null) marks.tappedAt = performance.now(); }, true);
   try {
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) marks.longTasks.push([entry.startTime, entry.duration]);
@@ -499,16 +500,16 @@ async function measureE2e(
     await cdp.send("Network.emulateNetworkConditions", SLOW_4G);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_SLOWDOWN });
   }
+  const target = TAP[screen]!;
+  // Visible here is the row it taps: the rest of the list may still be filling in when it opens.
   await page.addInitScript(
-    INIT.replace("__TEXTS__", JSON.stringify(READY[screen]!.texts)).replace(
+    INIT.replace("__TEXTS__", JSON.stringify([target.text])).replace(
       "__OPENED__",
       JSON.stringify(OPENED_TEXTS[screen]),
     ),
   );
   await page.goto(url, { waitUntil: "commit", timeout: 300_000 });
-  const target = TAP[screen]!;
   await page.getByText(target.text, { exact: true }).first().click({ timeout: 300_000 });
-  const tappedAt = await page.evaluate(() => performance.now());
   await page
     .waitForFunction(
       () =>
@@ -529,8 +530,9 @@ async function measureE2e(
       throw error;
     });
   const marks = (await page.evaluate(() => {
-    const bench = (window as unknown as { __bench: { visibleAt: number; openedAt: number } })
-      .__bench;
+    const bench = (
+      window as unknown as { __bench: { visibleAt: number; openedAt: number; tappedAt: number } }
+    ).__bench;
     const scripts = (performance.getEntriesByType("resource") as Array<PerformanceResourceTiming>)
       .filter((entry) => entry.responseEnd <= bench.openedAt && /\.m?js(\?|$)/.test(entry.name))
       .reduce(
@@ -540,9 +542,15 @@ async function measureE2e(
         }),
         { encoded: 0, transfer: 0 },
       );
-    return { visibleAt: bench.visibleAt, openedAt: bench.openedAt, scripts };
+    return {
+      visibleAt: bench.visibleAt,
+      openedAt: bench.openedAt,
+      tappedAt: bench.tappedAt,
+      scripts,
+    };
   })) as {
     visibleAt: number;
+    tappedAt: number;
     openedAt: number;
     scripts: { encoded: number; transfer: number };
   };
@@ -553,7 +561,7 @@ async function measureE2e(
     screen,
     mode,
     e2eVisibleMs: marks.visibleAt,
-    e2eTappedMs: tappedAt,
+    e2eTappedMs: marks.tappedAt,
     e2eOpenedMs: marks.openedAt,
     e2eScriptEncodedB: marks.scripts.encoded,
     e2eScriptTransferB: marks.scripts.transfer,
@@ -572,6 +580,7 @@ async function checks(
   environmentId: string,
 ) {
   const results: Array<{ check: string; ok: boolean; note: string }> = [];
+  const only = arg("only")?.split(",");
   const shotOf = (name: string) => NodePath.join(out, `check-${name}.png`);
   const run = async (
     check: string,
@@ -579,6 +588,7 @@ async function checks(
     body: (page: Page, context: BrowserContext) => Promise<string>,
     options: { readonly viewport?: { width: number; height: number } } = {},
   ) => {
+    if (only !== undefined && !only.includes(check)) return;
     const context = await browser.newContext({
       ...PHONE,
       ...(options.viewport === undefined
@@ -695,10 +705,14 @@ async function checks(
     return "the chat's chunk failed once, the reload guard reloaded, and the chat opened";
   });
   await run("offline-error-page", "/kin", async (page, context) => {
-    await context.route(/\/assets\/app-shell-[^/]+\.js$/, async (route) => {
+    // The first script after the entry: the app shell here, or any chunk on a build without that group.
+    let reloading = false;
+    await context.route(/\/assets\/(?!index-)[^/]+\.js$/, async (route) => {
+      if (!reloading) return route.continue();
       await context.setOffline(true);
       await route.abort("internetdisconnected");
     });
+    reloading = true;
     await page.reload({ waitUntil: "commit" }).catch(() => undefined);
     await page.locator("#boot-error").waitFor({ state: "visible", timeout: 120_000 });
     return `error page: ${(await page.locator("#boot-error").innerText()).split("\n").slice(0, 2).join(" / ")}`;
