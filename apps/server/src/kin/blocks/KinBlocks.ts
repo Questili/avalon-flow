@@ -69,7 +69,8 @@ type Attempt =
   | "chat_write"
   | "chat_read"
   | "memory_write"
-  | "mail_rule";
+  | "mail_rule"
+  | "outside_server";
 
 type BlockPlace =
   | "owner"

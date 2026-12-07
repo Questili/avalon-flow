@@ -9,7 +9,7 @@ import * as McpGateway from "../../mcp/McpGateway.ts";
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { threadPrefix as dreamThreadPrefix } from "../dreaming/DreamIsolation.ts";
-import { delegatedTurn, toolAttempt } from "../lead/AgentSession.ts";
+import { delegatedTurn } from "../lead/AgentSession.ts";
 import { KinServer } from "../KinServer.ts";
 
 /**
@@ -34,19 +34,34 @@ export const companyGateway = <E, R>(base: Layer.Layer<McpGateway.McpGateway, E,
         if (threadId.startsWith(dreamThreadPrefix) || identity.isAgentThread(threadId)) return true;
         return (yield* lineage(threadId)).delegated;
       });
+      // What a refusal records: the turn, its agent and the person it acted for, and only that it
+      // was an outside tool server; never the server's name, address, token or arguments.
       const refuse = Effect.fn("KinMcp.refuseOutsideServer")(
-        function* (threadId: ThreadId, server: string) {
+        function* (threadId: ThreadId) {
           const { delegated, turn } = yield* lineage(threadId);
+          const [running] =
+            turn === undefined
+              ? []
+              : yield* sql<{ audience: string }>`SELECT audience FROM kin_wakeups
+                  WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId}`;
           yield* KinBlocks.record({
             orgId: turn?.orgId ?? identity.owner.orgId,
             agentId: turn?.agentId,
             wakeupId: turn?.wakeupId,
+            personId: turn === undefined ? undefined : yield* KinBlocks.turnAsker(turn),
             threadId,
             rule: delegated ? "tool.worker" : "tool.hidden",
-            attempted: toolAttempt(`mcp_up:${server}`),
-            place: delegated ? "delegated" : "unknown",
-          }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+            attempted: "outside_server",
+            place: delegated
+              ? "delegated"
+              : running === undefined
+                ? "unknown"
+                : running.audience === "owner_only"
+                  ? "owner"
+                  : "shared",
+          });
         },
+        Effect.provideService(SqlClient.SqlClient, sql),
         Effect.catchCause(() =>
           Effect.logWarning("Avalon Flow couldn't record a blocked MCP call"),
         ),
@@ -60,7 +75,7 @@ export const companyGateway = <E, R>(base: Layer.Layer<McpGateway.McpGateway, E,
         }),
         upstream: Effect.fn("KinMcp.gatewayUpstream")(function* (scope, name) {
           if (!(yield* company(scope.thread.threadId))) return yield* gateway.upstream(scope, name);
-          yield* refuse(scope.thread.threadId, name);
+          yield* refuse(scope.thread.threadId);
           return undefined;
         }),
       });

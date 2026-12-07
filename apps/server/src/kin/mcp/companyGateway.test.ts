@@ -36,8 +36,13 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "wake-gateway" });
+      // The owner asked for this turn.
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        VALUES ('asked', ${orgId}, ${agentId}, 'chat.message', 'P1',
+          ${JSON.stringify({ _tag: "chat.message", provenance: { _tag: "human", personId: `${orgId}:owner` } })},
+          0, 0, 'done', 'wake-gateway')`;
       const own = yield* startWakeupRun(lead, "wake-gateway");
-      yield* sql`UPDATE kin_wakeups SET thread_id = ${lead}, run_id = ${own.id}, status = 'running'
+      yield* sql`UPDATE kin_wakeups SET thread_id = ${lead}, run_id = ${own.id}, status = 'running', audience = 'owner_only'
         WHERE wakeup_id = 'wake-gateway'`;
       yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
           parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
@@ -89,13 +94,24 @@ it.effect(
       assert.strictEqual(yield* gateway.upstream(scopeOf(person), "notes"), relay);
       assert.deepStrictEqual(routed, [person]);
 
-      // Each refusal lands in the gate's record, against the turn it came from when there is one.
-      const hits = yield* sql<{ rule: string; place: string; wakeupId: string | null }>`
-        SELECT rule, place, wakeup_id AS "wakeupId" FROM kin_gate_hits ORDER BY rowid`;
+      // Each refusal lands in the gate's record as an outside tool server, against the turn, its
+      // agent and the person it acted for; nothing names the server.
+      const hits = yield* sql<Record<string, string | null>>`
+        SELECT rule, place, attempted, agent_id AS "agentId", person_id AS "personId",
+          wakeup_id AS "wakeupId" FROM kin_gate_hits ORDER BY rowid`;
+      const turnOf = { agentId, personId: `${orgId}:owner`, wakeupId: "wake-gateway" };
       assert.deepStrictEqual(hits, [
-        { rule: "tool.hidden", place: "unknown", wakeupId: "wake-gateway" },
-        { rule: "tool.worker", place: "delegated", wakeupId: "wake-gateway" },
-        { rule: "tool.hidden", place: "unknown", wakeupId: null },
+        { rule: "tool.hidden", place: "owner", attempted: "outside_server", ...turnOf },
+        { rule: "tool.worker", place: "delegated", attempted: "outside_server", ...turnOf },
+        {
+          rule: "tool.hidden",
+          place: "unknown",
+          attempted: "outside_server",
+          agentId: null,
+          personId: null,
+          wakeupId: null,
+        },
       ]);
+      assert.notInclude(JSON.stringify(hits), "notes");
     }).pipe(Effect.scoped, Effect.provide(authorityLayer)),
 );
