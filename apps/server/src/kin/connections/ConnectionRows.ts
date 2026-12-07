@@ -16,7 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { toolMarksView } from "./marking.ts";
+import { toolHold, toolMarksView } from "./marking.ts";
 import * as Operations from "../operations/Operations.ts";
 
 export type ConnectionRow = {
@@ -219,8 +219,9 @@ const definition = (json: string | null): KinConnectionToolDefinition | null => 
   };
 };
 
-export const toolView = (row: ToolRow): KinConnectionTool => {
+export const toolView = (row: ToolRow, alwaysAsk = false): KinConnectionTool => {
   const marks = toolMarksView(row.marksJson, row.ownerMarksJson, row.pinDigest);
+  const hold = toolHold({ ...row, alwaysAsk });
   return {
     connectionId: row.connectionId,
     name: row.name,
@@ -230,6 +231,8 @@ export const toolView = (row: ToolRow): KinConnectionTool => {
     mode: row.mode,
     suggestedMode: row.suggestedMode,
     ...(marks === undefined ? {} : { marks }),
+    ...(hold === undefined ? {} : { hold }),
+    ...(alwaysAsk ? { alwaysAsk: true } : {}),
     openWorld: row.openWorld === 1,
     changed: changed(row),
     firstSeenAt: row.firstSeenAt,

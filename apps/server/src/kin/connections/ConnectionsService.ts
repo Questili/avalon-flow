@@ -12,10 +12,10 @@ import {
   encodeOwnerMarks,
   encodeStoredMarks,
   fallbackMarks,
-  isUnjudgedTool,
   mergeChangedMarks,
   needsModelJudgment,
   operationMarkFromTool,
+  toolHold,
   strictestMode,
   suggestedModeFromMarks,
 } from "./marking.ts";
@@ -1237,9 +1237,7 @@ const make = Effect.gen(function* () {
     const tools = yield* toolsOf(orgId, connectionId).pipe(provideSql);
     return {
       connection: yield* withSendState(row, connectionView(row, tools)),
-      tools: tools.map((tool) =>
-        alwaysAsk(row, tool.name) ? { ...toolView(tool), alwaysAsk: true } : toolView(tool),
-      ),
+      tools: tools.map((tool) => toolView(tool, alwaysAsk(row, tool.name))),
     };
   });
   /** A mail sign-in from before Kin sent anything shows "Sign in again to allow sending". */
@@ -1970,6 +1968,17 @@ const make = Effect.gen(function* () {
                       reason: "changed",
                       previousMode: "read",
                       nextMode,
+                      hold:
+                        toolHold({
+                          mode: nextMode,
+                          marksJson:
+                            finalMarks === undefined
+                              ? (prev?.marksJson ?? null)
+                              : encodeStoredMarks(finalMarks),
+                          ownerMarksJson: null,
+                          pinDigest: digest,
+                          alwaysAsk: alwaysAsk(row, tool.name),
+                        }) ?? null,
                       digest,
                     },
                     execute: () => Effect.void,
@@ -3830,12 +3839,7 @@ const make = Effect.gen(function* () {
             : " [asks them to confirm each call]";
         const held =
           tool.mode === "ask" ||
-          isUnjudgedTool(
-            tool.marksJson,
-            tool.ownerMarksJson,
-            alwaysAsk(row, tool.name),
-            tool.pinDigest,
-          );
+          toolHold({ ...tool, alwaysAsk: alwaysAsk(row, tool.name) }) !== undefined;
         return `${tool.name}${typeof title === "string" ? ` (${title})` : ""}${held ? asks : ""}: ${firstLine(typeof description === "string" ? description : null)}`;
       });
       yield* mark;

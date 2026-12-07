@@ -1,6 +1,7 @@
 import {
   KinDecisionRequest,
   KinDecisionVerdict,
+  type KinConnectionToolHold,
   type KinConnectionToolMarks,
   type KinConnectionToolMode,
   type KinDecisionAnswer,
@@ -275,20 +276,51 @@ export const mergeChangedMarks = (
  */
 export const activeOwnerMarks = (
   ownerMarksJson: string | null,
-  pinDigest?: string,
+  pinDigest: string,
 ): Option.Option<StoredOwnerMarks> => {
   if (ownerMarksJson === null) return Option.none();
   const parsed = decodeOwnerMarks(ownerMarksJson);
   if (Option.isNone(parsed)) return Option.none();
-  if (
-    parsed.value.mode === "read" &&
-    parsed.value.digest !== undefined &&
-    pinDigest !== undefined &&
-    parsed.value.digest !== pinDigest
-  ) {
-    return Option.none();
-  }
+  // An Allowed that names no definition was chosen against nothing a person saw: never honoured.
+  if (parsed.value.mode === "read" && parsed.value.digest !== pinDigest) return Option.none();
   return parsed;
+};
+
+/** An owner-level Allowed that no longer applies because the tool changed since it was chosen. */
+const allowedLapsed = (ownerMarksJson: string | null, pinDigest: string) => {
+  if (ownerMarksJson === null) return false;
+  const parsed = decodeOwnerMarks(ownerMarksJson);
+  return Option.isSome(parsed) && parsed.value.mode === "read" && parsed.value.digest !== pinDigest;
+};
+
+/**
+ * Why a callable tool waits for a person's tap when nobody owner-level chose that: the one
+ * answer the call path (`operationMarkFromTool`) and Settings both follow. `undefined` when it
+ * runs open, is off, or follows an owner-level choice.
+ */
+export const toolHold = (input: {
+  readonly mode: KinConnectionToolMode;
+  readonly marksJson: string | null;
+  readonly ownerMarksJson: string | null;
+  readonly pinDigest: string;
+  readonly alwaysAsk: boolean;
+}): KinConnectionToolHold | undefined => {
+  if (input.mode === "off" || input.alwaysAsk) return undefined;
+  if (Option.isSome(activeOwnerMarks(input.ownerMarksJson, input.pinDigest))) return undefined;
+  const parsed = input.marksJson === null ? Option.none() : decodeStoredMarks(input.marksJson);
+  const lapsed =
+    allowedLapsed(input.ownerMarksJson, input.pinDigest) ||
+    (Option.isSome(parsed) && parsed.value.lapsedFromAllowed === true);
+  if (Option.isSome(parsed) && parsed.value.sendsMoney === "yes")
+    return lapsed ? "changed_sends_money" : "sends_money";
+  if (Option.isSome(parsed) && parsed.value.sendsMail === "yes")
+    return lapsed ? "changed_sends_mail" : "sends_mail";
+  const notJudged = Option.isNone(parsed) || parsed.value.source === "fallback";
+  const unsure =
+    Option.isSome(parsed) &&
+    (parsed.value.sendsMoney === "unsure" || parsed.value.sendsMail === "unsure");
+  if (!notJudged && !unsure) return undefined;
+  return lapsed ? "changed" : notJudged ? "not_judged" : "unsure";
 };
 
 /** Strips `lapsedFromAllowed` from stored marks when an owner makes a fresh choice. */
@@ -300,22 +332,6 @@ export const clearLapsedFlag = (marksJson: string | null): string | null => {
   return encodeStoredMarks(rest);
 };
 
-/** True when a tool has never been judged (or the model was unsure) and has no active owner choice. */
-export const isUnjudgedTool = (
-  marksJson: string | null,
-  ownerMarksJson: string | null,
-  alwaysAsk: boolean,
-  pinDigest?: string,
-): boolean => {
-  if (alwaysAsk) return false;
-  if (Option.isSome(activeOwnerMarks(ownerMarksJson, pinDigest))) return false;
-  if (marksJson === null) return true;
-  const parsed = decodeStoredMarks(marksJson);
-  if (Option.isNone(parsed)) return true;
-  if (parsed.value.sendsMoney === "yes" || parsed.value.sendsMail === "yes") return false;
-  return parsed.value.sendsMoney === "unsure" || parsed.value.sendsMail === "unsure";
-};
-
 /**
  * True when an unchanged tool has never reached the decision model yet (no marks or fallback due
  * to model outage) and should be asked once the model is available.
@@ -324,7 +340,7 @@ export const needsModelJudgment = (
   marksJson: string | null,
   ownerMarksJson: string | null,
   alwaysAsk: boolean,
-  pinDigest?: string,
+  pinDigest: string,
 ): boolean => {
   if (alwaysAsk) return false;
   if (Option.isSome(activeOwnerMarks(ownerMarksJson, pinDigest))) return false;
@@ -337,7 +353,7 @@ export const operationMarkFromTool = (
   marksJson: string | null,
   ownerMarksJson: string | null,
   alwaysAsk: boolean,
-  pinDigest?: string,
+  pinDigest: string,
 ): OperationMark => {
   if (alwaysAsk) return "sendsMail";
   const owner = activeOwnerMarks(ownerMarksJson, pinDigest);
@@ -362,7 +378,7 @@ export const operationMarkFromTool = (
 export const toolMarksView = (
   marksJson: string | null,
   ownerMarksJson: string | null,
-  pinDigest?: string,
+  pinDigest: string,
 ): KinConnectionToolMarks | undefined => {
   const owner = activeOwnerMarks(ownerMarksJson, pinDigest);
   const parsed = marksJson === null ? Option.none() : decodeStoredMarks(marksJson);

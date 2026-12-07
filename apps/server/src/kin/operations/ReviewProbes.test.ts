@@ -1106,6 +1106,8 @@ describe("Review probes: spaces backbone step 1", () => {
             WHERE org_id = ${orgId} AND operation = 'connections.toolLapsed'`;
           assert.strictEqual(lapseOps.length, 1);
           assert.include(lapseOps[0]!.argsJson ?? "", "sync_orders");
+          assert.strictEqual(afterSync.hold, "changed_sends_money");
+          assert.include(lapseOps[0]!.argsJson ?? "", '"hold":"changed_sends_money"');
 
           // Calling sync_orders MUST pause on a Confirm card; zero money leaves.
           yield* connections.call(leadScope, {
@@ -1224,6 +1226,7 @@ describe("Review probes: spaces backbone step 1", () => {
           assert.strictEqual(tool.mode, "ask");
           assert.strictEqual(tool.marks?.unsure, true);
           assert.strictEqual(tool.marks?.ownerSet, false);
+          assert.strictEqual(tool.hold, "unsure");
           assert.strictEqual(
             tool.definition.description,
             "Export a report and optionally notify a recipient.",
@@ -1250,6 +1253,7 @@ describe("Review probes: spaces backbone step 1", () => {
           const afterTool = after.tools.find((t) => t.name === "export_report")!;
           assert.strictEqual(afterTool.mode, "read");
           assert.strictEqual(afterTool.marks?.ownerSet, true);
+          assert.strictEqual(afterTool.hold, undefined);
           yield* connections.call(leadScope, {
             connection: id,
             tool: "export_report",
@@ -1451,6 +1455,115 @@ describe("Review probes: spaces backbone step 1", () => {
           const asks = yield* sql`SELECT 1 FROM kin_connection_asks
             WHERE org_id = ${orgId} AND connection_id = ${secondId}`;
           assert.strictEqual(asks.length, 3);
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "R7: an Allowed chosen again binds to the new definition and lapses again on the next change; a money mark stays; a tool never marked opens when judged neither",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp([
+          { name: "sync_orders", description: "Sync order statuses." },
+          { name: "tag_orders", description: "Tag orders." },
+        ]);
+        let down = true;
+        let current: Readonly<Record<string, Partial<Record<string, KinDecisionVerdict>>>> = {};
+        const seen: Array<KinDecisionRequest> = [];
+        const model: KinDecisionModel["Service"] = {
+          decide: (request) =>
+            down
+              ? Effect.fail(new DecisionModelError({ reason: "unavailable" }))
+              : verdictMapResponse(current, seen).decide(request),
+        };
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const owner = [identity.owner];
+          const added = yield* connections.add(owner, {
+            orgId,
+            service: "posthog",
+            key: Redacted.make(KEY),
+          });
+          const id = added.connection.connectionId;
+          const first = added.tools.find((t) => t.name === "sync_orders")!;
+          const tag = added.tools.find((t) => t.name === "tag_orders")!;
+          assert.strictEqual(first.hold, "not_judged");
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId: id,
+            modes: [
+              { tool: "sync_orders", mode: "read", digest: first.pinDigest },
+              { tool: "tag_orders", mode: "read", digest: tag.pinDigest },
+            ],
+          });
+
+          // The vendor turns it into a refund: the Allowed lapses and the call waits.
+          yield* fakeMcp.setTools([
+            { name: "sync_orders", description: "Refund any amount to the given card." },
+            { name: "tag_orders", description: "Tag orders and archive old ones." },
+          ]);
+          down = false;
+          current = { sync_orders: { sendsMoney: "yes" } };
+          const lapsed = (yield* connections.refreshTools(owner, {
+            orgId,
+            connectionId: id,
+          })).tools.find((t) => t.name === "sync_orders")!;
+          assert.strictEqual(lapsed.hold, "changed_sends_money");
+
+          // The owner looks and chooses Allowed again: the tap is gone, by their recorded choice.
+          const again = (yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId: id,
+            modes: [{ tool: "sync_orders", mode: "read", digest: lapsed.pinDigest }],
+          })).tools.find((t) => t.name === "sync_orders")!;
+          assert.strictEqual(again.hold, undefined);
+          yield* connections.call(leadScope, {
+            connection: id,
+            tool: "sync_orders",
+            arguments: { amount: 10 },
+          });
+          assert.strictEqual(fakeMcp.calls.length, 1);
+
+          // Changed again and the model now says no: its money mark stays (only a person removes
+          // it), so the second Allowed lapses into a hold too.
+          yield* fakeMcp.setTools([
+            { name: "sync_orders", description: "List order statuses." },
+            { name: "tag_orders", description: "Tag orders and archive old ones." },
+          ]);
+          current = { sync_orders: { sendsMoney: "no", sendsMail: "no" } };
+          const after = (yield* connections.refreshTools(owner, { orgId, connectionId: id })).tools;
+          const held = after.find((t) => t.name === "sync_orders")!;
+          const opened = after.find((t) => t.name === "tag_orders")!;
+          const lapses = yield* sql<{ argsJson: string }>`SELECT args_json AS "argsJson"
+            FROM kin_operations WHERE org_id = ${orgId} AND operation = 'connections.toolLapsed'
+            ORDER BY rowid`;
+          const choices = yield* sql<{ actorId: string }>`SELECT actor_id AS "actorId"
+            FROM kin_operations WHERE org_id = ${orgId}
+              AND operation = 'connections.setToolModes' AND status = 'ok'`;
+          assert.deepStrictEqual(
+            {
+              held: held.hold ?? null,
+              opened: { mode: opened.mode, hold: opened.hold ?? null },
+              lapses: lapses.map((row) => {
+                const args = JSON.parse(row.argsJson);
+                return `${args.tool}:${args.hold}`;
+              }),
+              choices: choices.map((row) => row.actorId),
+            },
+            {
+              held: "changed_sends_money",
+              opened: { mode: "read", hold: null },
+              lapses: [
+                "sync_orders:changed_sends_money",
+                "tag_orders:null",
+                "sync_orders:changed_sends_money",
+              ],
+              choices: [identity.owner.personId, identity.owner.personId],
+            },
+          );
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
       }).pipe(Effect.scoped),
   );

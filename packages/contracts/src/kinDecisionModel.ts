@@ -53,3 +53,18 @@ export const KinConnectionToolMarks = Schema.Struct({
   lapsedFromAllowed: Schema.optional(Schema.Boolean),
 });
 export type KinConnectionToolMarks = typeof KinConnectionToolMarks.Type;
+
+/**
+ * Why a callable tool waits for a person's tap when nobody owner-level chose that. `changed*`:
+ * an owner-level Allowed lapsed because the vendor changed the tool after it was chosen.
+ */
+export const KinConnectionToolHold = Schema.Literals([
+  "not_judged",
+  "unsure",
+  "sends_money",
+  "sends_mail",
+  "changed",
+  "changed_sends_money",
+  "changed_sends_mail",
+]);
+export type KinConnectionToolHold = typeof KinConnectionToolHold.Type;
