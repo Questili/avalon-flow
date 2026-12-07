@@ -88,6 +88,7 @@ function permissions(viewer: Viewer, row: SourceRow, sealed: boolean) {
       !row.completed &&
       !row.ownerLeft &&
       !locked &&
+      // A plain reminder can be posted by hand without resuming it or starting an agent.
       (!paused(row) || (row.kind === "once" && row.agentRuns === 0)),
     edit:
       own &&

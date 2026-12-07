@@ -503,6 +503,7 @@ it.effect(
       const service = yield* setup();
       assert.isFalse((yield* service.list(member, list)).items[0]?.agentRuns);
       yield* service.pause(member, key(reminderId));
+      assert.isTrue((yield* service.get(member, key(reminderId))).item.can.runNow);
       yield* service.runNow(member, key(reminderId));
       yield* (yield* Handler.KinHandler).drain(orgId);
       const { item, runs } = yield* service.get(member, key(reminderId));
