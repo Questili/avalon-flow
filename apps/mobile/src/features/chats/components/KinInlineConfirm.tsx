@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -15,6 +16,7 @@ export function KinInlineConfirm(props: {
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }) {
+  const gt = useGT();
   return (
     <View
       accessibilityRole="alert"
@@ -28,7 +30,7 @@ export function KinInlineConfirm(props: {
       </Text>
       <View className="gap-2 pt-1">
         <Button label={props.confirmText} tone="danger" fullWidth onPress={props.onConfirm} />
-        <Button label="Cancel" tone="secondary" fullWidth onPress={props.onCancel} />
+        <Button label={gt`Cancel`} tone="secondary" fullWidth onPress={props.onCancel} />
       </View>
     </View>
   );
