@@ -21,11 +21,13 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { useGT } from "gt-react-native";
+import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -141,7 +143,7 @@ function KinAwaySheet(props: {
   };
   return (
     <Sheet title={KIN_AWAY.title} onClose={props.onClose} dismissDisabled={props.busy}>
-      <ScrollView
+      <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         contentContainerClassName="gap-4 px-4 pt-2 pb-10"
@@ -168,7 +170,7 @@ function KinAwaySheet(props: {
           fullWidth
           onPress={submit}
         />
-      </ScrollView>
+      </ScreenScrollView>
     </Sheet>
   );
 }
@@ -274,6 +276,7 @@ function KinHandOverSheet(props: {
   }) => void;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const { environmentId, orgId, from } = props;
   const handOver = useAtomCommand(kinClient.workHandOver, { reportFailure: false });
   const directory = useKinWorkDirectory({ environmentId, orgId }, true);
@@ -320,15 +323,18 @@ function KinHandOverSheet(props: {
         : KIN_HAND_OVER.title(count, props.fromName);
   return (
     <Sheet title={title} onClose={props.onClose} dismissDisabled={busy}>
-      <ScrollView
+      <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         contentContainerClassName="gap-4 px-4 pt-2 pb-10"
       >
         {problem === null ? null : <ErrorBanner message={problem} />}
         {counted === null && problem === null ? (
-          <View className="items-center py-6">
+          <View className="items-center gap-3 py-6">
             <AppActivityIndicator />
+            <Text textRole="footnote" className="text-center text-foreground-muted">
+              {gt`Finding who can take these…`}
+            </Text>
           </View>
         ) : count === 0 ? null : (
           <>
@@ -357,7 +363,7 @@ function KinHandOverSheet(props: {
             {KIN_HAND_OVER.giving}
           </Text>
         ) : null}
-      </ScrollView>
+      </ScreenScrollView>
     </Sheet>
   );
 }

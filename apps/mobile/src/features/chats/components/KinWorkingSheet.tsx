@@ -170,7 +170,7 @@ function KinWorkingRow(props: {
           )}
         </View>
         {item.doing === null ? null : (
-          <Text numberOfLines={2} className="text-xs text-foreground-muted">
+          <Text numberOfLines={kinLines(2, large)} className="text-xs text-foreground-muted">
             {item.doing}
           </Text>
         )}

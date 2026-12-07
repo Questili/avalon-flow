@@ -83,7 +83,7 @@ it("counts a row's time by the host's clock when this phone's is two minutes fas
   expect(texts).toContain("1m 5s");
 });
 
-it("lets the name and state wrap whole at the largest text sizes", () => {
+it("lets the name, state and what it's doing wrap whole at the largest sizes, Stop or not", () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const lines = (fontScale: number) => {
     screen.fontScale = fontScale;
@@ -93,8 +93,14 @@ it("lets the name and state wrap whole at the largest text sizes", () => {
       root.render(
         <KinWorkingSheet
           environmentId={"env-large" as EnvironmentId}
-          items={[{ ...item, name: "Inspection lead" }]}
-          canInterrupt={false}
+          items={[
+            {
+              ...item,
+              name: "Inspection lead",
+              doing: "Reading the north site photos against last week's punch list",
+            },
+          ]}
+          canInterrupt
           stop={{ stopping: null, failed: null, confirmStop: () => {} }}
           onOpen={() => {}}
           onClose={() => {}}
@@ -108,9 +114,13 @@ it("lets the name and state wrap whole at the largest text sizes", () => {
       ]),
     );
     act(() => root.unmount());
-    return [found["Inspection lead"], found["Working"]];
+    return [
+      found["Inspection lead"],
+      found["Working"],
+      found["Reading the north site photos against last week's punch list"],
+    ];
   };
-  expect(lines(1)).toEqual(["1", "1"]);
-  expect(lines(3.1)).toEqual(["any", "any"]);
+  expect(lines(1)).toEqual(["1", "1", "2"]);
+  expect(lines(3.1)).toEqual(["any", "any", "any"]);
   screen.fontScale = 1;
 });

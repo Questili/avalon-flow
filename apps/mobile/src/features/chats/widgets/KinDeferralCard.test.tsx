@@ -136,7 +136,9 @@ it("set larger, each reminder tap takes the whole row so no word breaks", () => 
       .slice(0, 4)
       .map((one) => one.parentElement?.className ?? "");
   };
+  expect(cells(1)).toHaveLength(4);
   expect(cells(1).every((name) => name.includes("basis-[45%]"))).toBe(true);
+  expect(cells(3.1)).toHaveLength(4);
   expect(cells(3.1).every((name) => name.includes("basis-full"))).toBe(true);
   phone.fontScale = 1;
 });
