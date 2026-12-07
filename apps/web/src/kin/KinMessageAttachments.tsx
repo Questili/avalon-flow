@@ -10,6 +10,8 @@ import { openExpandedImagePreview } from "../components/chat/ExpandedImageDialog
 import { GuestMessageAttachments } from "../components/chat/GuestMessageAttachments";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { cn } from "../lib/utils";
+import type { ChatFileAttachment } from "../types";
+import { openKinFilePreview } from "./KinFilePreview";
 import { kinLocalPreviews } from "./kinOutbox";
 
 const NO_RESOURCES: ReadonlyArray<never> = [];
@@ -112,10 +114,6 @@ export function KinMessageAttachments(props: {
       for (const image of loaders) image.removeAttribute("src");
     };
   }, [preloadKey, clientMessageId]);
-  const url = (id: string) => local.get(id) ?? hostUrlById.get(id);
-  const filesReady = attachments.every(
-    (attachment) => attachment.type !== "file" || url(attachment.id) !== undefined,
-  );
   const openImage = (id: string) => {
     const images = attachments.flatMap((attachment) => {
       // The dialog outlives the handoff that frees local copies, so it takes the host's when minted.
@@ -139,7 +137,18 @@ export function KinMessageAttachments(props: {
       attachments={shown}
       imageUrl={(attachment) => local.get(attachment.id) ?? hostImage(attachment)}
       onOpenImage={(attachment) => openImage(attachment.id)}
-      {...(filesReady ? { fileHref: (file) => url(file.id) ?? "" } : {})}
+      {...(props.unposted === true
+        ? {}
+        : {
+            onOpenFile: (file: ChatFileAttachment) =>
+              openKinFilePreview({
+                environmentId: props.environmentId,
+                attachmentId: file.id,
+                name: file.name,
+                mimeType: file.mimeType,
+                sizeBytes: file.sizeBytes,
+              }),
+          })}
     />
   );
   const images = attachments.filter((attachment) => attachment.type !== "file");

@@ -22275,5 +22275,12 @@
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
-  "3467c1409ffeabf9": "Back to chats"
+  "3467c1409ffeabf9": "Back to chats",
+  "2d01cb662c30d02e": "Opening the file…",
+  "c9c57ada4f259aae": "The file didn't open",
+  "ad83b97b10a0e223": "Open PDF",
+  "1537f040aad83737": ["Back to ", ["place"]],
+  "21d3c18fb82f36c0": "Back to the doc",
+  "d04daddd8fa18b9a": "Chat",
+  "98445e1881643eb7": "Load earlier activity"
 }

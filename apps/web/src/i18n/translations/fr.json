@@ -22674,5 +22674,12 @@
   "d29a96e61919a7ff": ["Everything is working. Checked ", ["time"], "."],
   "07ef604bc905e5c7": ["Last restart at ", ["time"], ": ", ["sentence"]],
   "2e1f88e2a01db7d5": ["Since ", ["since"], ", checked ", ["time"]],
-  "3467c1409ffeabf9": "Retour aux chats"
+  "3467c1409ffeabf9": "Retour aux chats",
+  "2d01cb662c30d02e": "Ouverture du fichier…",
+  "c9c57ada4f259aae": "Le fichier ne s'est pas ouvert",
+  "ad83b97b10a0e223": "Ouvrir le PDF",
+  "1537f040aad83737": ["Retour à ", ["place"]],
+  "21d3c18fb82f36c0": "Retour au document",
+  "d04daddd8fa18b9a": "Discussion",
+  "98445e1881643eb7": "Charger l’activité précédente"
 }

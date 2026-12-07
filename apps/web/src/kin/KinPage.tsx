@@ -14,6 +14,7 @@ import { KinLeadDialogHost } from "./KinLeadDialog";
 import { KinNewLeadButton } from "./KinNewLeadButton";
 import { startKinOutbox } from "./kinOutbox";
 import { KinPicturesHost } from "./kinPictures";
+import { KinFilePreviewHost } from "./KinFilePreview";
 import { KinProfileSheetHost } from "./KinProfileSheet";
 import { KinPeoplePickerHost } from "./KinPeopleChat";
 import { KinAlertNotice, KinMessageAlerts } from "./KinNotifications";
@@ -36,6 +37,7 @@ export function KinPage() {
       <KinAgentPageHost />
       <KinGroupDialogHost />
       <KinPicturesHost />
+      <KinFilePreviewHost />
       <KinProfileSheetHost />
       <KinPeoplePickerHost />
       <KinMessageAlerts />
