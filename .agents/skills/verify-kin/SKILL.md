@@ -105,9 +105,10 @@ kv device add phone2                                   # the owner's next device
 kv device add chat1 --scope kin:chat                   # a narrower pairing; then `kv as chat1 rpc …`
 ```
 
-- `vendor` is a connected service's tool server, answered inside the dev server at an invented
-  `.example` host (`KIN_DEV_FAKE_TOOLS`, `FakeTools.ts`), so the egress guard still refuses this
-  machine and its networks. Each tool's `verdicts` is what the decision model answers about it (a
+- `vendor` is a connected service's tool server, answered inside the dev server at one invented
+  `.example` host (`KIN_DEV_FAKE_TOOLS`, `FakeTools.ts`), beneath the egress guard: every other
+  host still goes through the guarded lookup, no redirect is followed, and a release build never
+  turns it on. Each tool's `verdicts` is what the decision model answers about it (a
   question left out is unsure); `"modelDown": true` makes it fail, so new tools come in not looked
   at yet. A new `set` is the vendor changing its tools: `refreshTools` re-lists them.
 - Pushes never leave the machine: the server writes what it would send to APNs or FCM to
