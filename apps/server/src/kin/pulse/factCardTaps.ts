@@ -18,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { turnThreadFor } from "../lead/turnThread.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { sectionOfKey, sectionOfSense } from "../shell/sections.ts";
@@ -233,20 +234,24 @@ const runWaited = Effect.fn("KinFactCards.runWaited")(function* (
         Option.isSome(chatRepoOpt) &&
         Option.isSome(chatHubOpt)
       ) {
-        const [agentRow] = yield* sql<{ ownerPersonId: string; threadId: string | null }>`SELECT
-            a.owner_person_id AS "ownerPersonId",
-            l.thread_id AS "threadId"
-          FROM kin_agents a
-          LEFT JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
-          WHERE a.org_id = ${tap.orgId} AND a.agent_id = ${plan.agentId}
+        const [agentRow] = yield* sql<{ ownerPersonId: string }>`SELECT
+            owner_person_id AS "ownerPersonId" FROM kin_agents
+          WHERE org_id = ${tap.orgId} AND agent_id = ${plan.agentId}
           LIMIT 1`;
         if (agentRow !== undefined) {
+          const agentId = KinAgentId.make(plan.agentId);
+          // The turn that answers the card's chat, never another person's.
+          const threadId = yield* turnThreadFor({
+            orgId: tap.orgId,
+            agentId,
+            chatId: tap.widget.chatId,
+          });
           const agent = {
             _tag: "agent" as const,
             orgId: tap.orgId,
-            agentId: KinAgentId.make(plan.agentId),
+            agentId,
             ownerPersonId: KinPersonId.make(agentRow.ownerPersonId),
-            threadId: ThreadId.make(agentRow.threadId ?? `agent:${plan.agentId}`),
+            threadId: ThreadId.make(threadId ?? `agent:${plan.agentId}`),
           };
           const taskChatId = yield* resolveTaskChatForAgent(
             agent,
