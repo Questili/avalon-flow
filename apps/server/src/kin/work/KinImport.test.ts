@@ -21,7 +21,6 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { newCompanyProfileJson, readProfile } from "./companyProfile.ts";
-import { insertComment } from "./recordComments.ts";
 import { IMPORT_BUSY } from "./importUndo.ts";
 import type { ImportEntry } from "./importFormat.ts";
 import * as KinImport from "./KinImport.ts";
@@ -1399,18 +1398,15 @@ describe("KinImport", () => {
         recordOf(one).pipe(Effect.map((row) => row?.key)),
       );
       const keys = yield* keysOf;
-      // A comment is not a change: the commented entry goes, and its comment and file with it.
-      yield* insertComment({
-        orgId,
-        key: keys[2]!,
-        author: { _tag: "person", personId: ownerId },
-        requestId: "note",
-        requestHash: "note",
-        body: "Invented: the vendor called",
-        files: [noteFile],
-        now: 0,
-        sees: () => Effect.succeed(true),
-      });
+      // A legacy comment row is not a change: the commented entry goes, and its comment and file with it.
+      const sql = yield* SqlClient.SqlClient;
+      const t1 = yield* recordOf("t1");
+      yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq, author_kind,
+          author_id, body, files_json, request_hash, created_at)
+        VALUES (${orgId}, 'cmt_undo_note', ${t1!.recordId}, 1, 'person', ${ownerId},
+          'Invented: the vendor called', ${JSON.stringify([noteFile])}, 'note', 0)`;
+      yield* sql`INSERT INTO kin_record_comment_files (org_id, attachment_id, comment_id)
+        VALUES (${orgId}, ${noteFile.id}, 'cmt_undo_note')`;
       const plan = yield* imports.undo(orgId, ownerId, "oldbooks", {
         apply: false,
         includeChanged: false,
@@ -1453,7 +1449,6 @@ describe("KinImport", () => {
         fresh.filter((key) => keys.includes(key)),
         [],
       );
-      const sql = yield* SqlClient.SqlClient;
       assert.deepStrictEqual(
         yield* sql`SELECT action FROM kin_import_runs WHERE batch = 'oldbooks' ORDER BY seq`,
         [{ action: "apply" }, { action: "undo" }, { action: "apply" }],

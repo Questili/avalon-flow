@@ -20,7 +20,7 @@ import { KinLeadToolkit } from "./mcp/tools.ts";
 import { Memory } from "../memory/Memory.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { decodeHead, memory } from "./LeadPrompt.testkit.ts";
-import { commentIdFor } from "../work/recordComments.ts";
+import { sha256Hex } from "../shortHash.ts";
 import { renderSessionChanges } from "./LeadPrompt.ts";
 import { readCursor, sessionChanges } from "./sessionChanges.ts";
 
@@ -528,12 +528,7 @@ it.effect("lists the Finance agent's own comment from the Team room", () =>
     yield* sql`INSERT INTO kin_events (org_id, agent_id, event_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
       VALUES (${orgId}, ${agentId}, 'team-ask', 'chat.message', 'P0',
         '{"chatId":"team"}', ${now - 1}, ${now - 1}, 'done', 'team-turn')`;
-    const id = commentIdFor(
-      orgId,
-      "DOC-5",
-      { _tag: "agent", agentId, askedBy: null },
-      "team-turn:note",
-    );
+    const id = `cmt_${sha256Hex([orgId, "DOC-5", "agent", agentId, "team-turn:note"].join("\n")).slice(0, 24)}`;
     yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq, author_kind,
         author_id, body, request_hash, created_at)
       VALUES (${orgId}, ${id}, 'DOC-5', 1, 'agent', ${agentId}, 'comment-secret', 'note', ${now})`;

@@ -29,6 +29,7 @@ import { askedOf, isTaskNews, TASK_NEWS, tellOnTasks } from "./assignNotices.ts"
 import { KinRecords, type MoveRow, type QueryInput } from "./KinRecords.ts";
 import { dayIn } from "./money.ts";
 import { waitingCards } from "./recordComments.ts";
+import { lastHolderMessageByTask, unreadTaskChats } from "./taskDiscuss.ts";
 import {
   iso,
   isClosed,
@@ -118,6 +119,11 @@ export const placeMoves = Effect.fn("KinWork.placeMoves")(function* (input: {
   const filter: QueryInput = { ...rest, open: true, at };
   const light = yield* records.moveRows(orgId, filter);
   const cards = yield* waitingCards(orgId, personId, light).pipe(workFailure);
+  const unreadDiscussions = yield* unreadTaskChats(
+    orgId,
+    personId,
+    light.map((row) => row.recordId),
+  ).pipe(workFailure);
   const reader = { personId, ownerLevel: input.ownerLevel };
   // Today's asks where each of the reader's own tasks stands: they keep it in Needs you, and
   // the same ones draw the row's note.
@@ -146,6 +152,7 @@ export const placeMoves = Effect.fn("KinWork.placeMoves")(function* (input: {
       handedBackOpen: kinWorkHandedBackOpen(row.handedBackAt, row.updatedAt),
       askedToday: asked.has(row.recordId),
       alsoOn: alsoOnOf(row.alsoOn),
+      unreadDiscussion: unreadDiscussions.has(row.recordId),
     };
     const group = kinWorkMove(facts, reader);
     const under = kinWorkMoveUnder({ ...facts, dueMs: row.dueAt }, reader, at);
@@ -220,18 +227,10 @@ export const movePage = Effect.fn("KinWork.movePage")(function* (input: {
     (one) => one.group === "needsYou" && one.late && one.row.ownerId !== personId,
   );
   const sql = yield* SqlClient.SqlClient;
-  const said =
-    chased.length === 0
-      ? []
-      : yield* sql<{ recordId: string; body: string }>`SELECT c.record_id AS "recordId", c.body
-          FROM kin_record_comments c
-          JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-          WHERE c.org_id = ${orgId} AND c.removed_at IS NULL
-            AND c.author_kind = r.owner_kind AND c.author_id = r.owner_id
-            AND c.record_id IN ${sql.in(chased.map((one) => one.row.recordId))}
-          ORDER BY c.created_at DESC, c.seq DESC`.pipe(workFailure);
-  const saidBy = new Map<string, string>();
-  for (const one of said) if (!saidBy.has(one.recordId)) saidBy.set(one.recordId, one.body);
+  const saidBy = yield* lastHolderMessageByTask(
+    orgId,
+    chased.map((one) => one.row.recordId),
+  ).pipe(workFailure);
   // Tasks the reader holds: why one came back to them, and who asked today where one stands.
   const held = shown.filter(
     (one) => one.row.ownerKind === "person" && one.row.ownerId === personId,

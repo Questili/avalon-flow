@@ -2893,6 +2893,7 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "9d28d58651b90271": "Marcar como não lida",
   "f00478933da55caf": "Espera seu toque",
   "5ad9f5add8506f4d": "\"Off\": os agentes não podem usar. \"Allowed\": os agentes usam quando precisam. Espera seu toque: nada acontece até você tocar em \"Confirm\" em um cartão que mostra exatamente o que vai fazer.",
   "e414a44451c54eea": "Ainda não analisado.",
@@ -3231,6 +3232,67 @@
       }
     ]
   ],
+  "66572d546ffcd6f8": "Esta tarefa foi descartada, então o chat dela é somente leitura.",
+  "3072a03c925c9612": "Você ainda não está neste chat. Abrir adiciona você.",
+  "d77dc946d3b31b93": "Só você está nesta tarefa. Escolha com quem conversar sobre ela.",
+  "b0ca566b1855e33b": "O chat não abriu.",
+  "283df0a47fa13e2b": "Ainda não há mensagens.",
+  "19980bd657c9efa2": "Está com esta tarefa, então fica neste chat. Passe a tarefa adiante primeiro.",
+  "c25b4efee973f968": "Iniciar um chat",
+  "5af7ede0e9fe1e05": ["Iniciar um chat com ", ["first"]],
+  "b5bb7c0d95b093b4": ["Iniciar um chat com ", ["first"], " e ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Iniciar um chat com ", ["first"], " e ", ["count"], " outra pessoa"],
+        "other": ["Iniciar um chat com ", ["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Só você",
+  "a272e78bfe34d287": ["Você e ", ["first"]],
+  "509f8bc5c1e6f25b": ["Você, ", ["first"], " e ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Você, ", ["first"], " e ", ["count"], " outra pessoa"],
+        "other": ["Você, ", ["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "55be5bf2ac6ed38e": [["first"], " e ", ["second"]],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " e ", ["count"], " outra pessoa"],
+        "other": [["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Quem você adicionar também entra em ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "Em andamento",
+        "done": "Concluída",
+        "open": "Não iniciada",
+        "other": "Descartada",
+        "waiting": "Aguardando"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Atrasada, prazo ", ["day"]],
+  "2d5f4160b3fae609": ["Prazo ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " etapas"],
+  "380d48f3e9be747f": ["Próximo: ", ["step"]],
   "c406c37af4f11a8f": "Este link será recusado porque começa com http://. Abra o Avalon Flow em um endereço que comece com https:// e crie o link lá.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -4309,7 +4371,6 @@
       }
     ]
   ],
-  "55be5bf2ac6ed38e": [["first"], " e ", ["second"]],
   "b3b574a4fc90cc14": [["items"], " e ", ["last"]],
   "645318050ff9cf71": "Raciocínio",
   "fa44b4c161a9e427": ["Raciocínio (×", ["count"], ")"],
@@ -12095,7 +12156,6 @@
   "b342eb56e62beedd": "Seguir as configurações",
   "14d96e3d6fdce978": "Nunca",
   "675a7f43fe2f3eea": "Renomear",
-  "9d28d58651b90271": "Marcar como não lida",
   "be9c6f9e4e9bd781": "Transformar em projeto",
   "646a8bc95b317f8c": "Copiar thread",
   "90b4f7b247511d54": "Copiar ID da thread",
@@ -12774,6 +12834,26 @@
   "77c0f5025e961b9d": "thank you",
   "64daf4dbd4505a49": "sad",
   "52401eb6e9960c61": "hundred",
+  "84e42e176a756607": "Conversar",
+  "fce238faa7bef902": "Conversar com",
+  "ed43484613789db4": "Seu agente",
+  "5f65c009cc4d3b7b": "Colegas de equipe",
+  "48ec7d9a746fbf63": "Ainda não há mais ninguém na equipe.",
+  "b127ec892326e487": "Chats de tarefas",
+  "a665dea0f757d0db": "Chat de tarefa",
+  "3e11a40337072e0c": "Abre a tarefa",
+  "d60d765c10a63646": "Abre o chat",
+  "507850bbe333d541": "Você não pode mais ver esse chat. O que você estava escrevendo foi copiado.",
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensagem não lida"],
+        "other": [["count"], " mensagens não lidas"]
+      }
+    ]
+  ],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",
   "9840a2444ce2fbbc": "To",

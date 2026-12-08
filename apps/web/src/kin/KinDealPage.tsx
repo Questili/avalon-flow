@@ -79,6 +79,7 @@ import {
   KinWorkSection,
 } from "./KinWorkParts";
 import { KinPromiseFrom } from "./KinPromises";
+import { useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { KinWorkRow } from "./KinWorkTasks";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinDealPage, useKinDealSend } from "./useKinDeals";
@@ -859,6 +860,7 @@ function DealEdit(
 
 /** What we promised the client on this deal and what they promised us, each opening its task. */
 function DealPromises(props: DealPageProps & { readonly page: KinDealPageValue }) {
+  const taskChat = { environmentId: props.environmentId, onOpen: useKinOpenTaskChat(props) };
   const { page } = props;
   const { deal } = page;
   const now = new Date(useNowMinuteMs());
@@ -896,6 +898,7 @@ function DealPromises(props: DealPageProps & { readonly page: KinDealPageValue }
           {rows.map(({ row, mark }) => (
             <li key={row.key} className="border-b border-border/60 last:border-b-0">
               <KinWorkRow
+                chat={taskChat}
                 row={row}
                 saving={false}
                 onOpen={() => props.onOpenTask(row.key)}

@@ -1,4 +1,4 @@
-import { KinChatError, OrchestratorMcpFailure } from "@t3tools/contracts";
+import { KinChatError, KinRecordKey, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
@@ -206,12 +206,15 @@ suggested true only on an expense, quote or invoice you inferred or couldn't rea
     parameters: Work.HandBackInput,
     success: Work.HandBackResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
+  // Hidden from discovery / tools/list; kept only so older callers receive a clear migration message.
   Tool.make("record_comment", {
     ...shared,
-    description:
-      "Say something on a Work entry without changing it, such as progress, a finding or a question. The people who hold it, asked for it or are on it are told; no agent is woken by it, so two agents can't loop. Not for changing its brief, state, owner or due: record_update does that. A web link goes on the entry with record_link, not in a comment.",
-    parameters: Comments.CommentInput,
-    success: Comments.CommentResult,
+    description: "Removed. Use kin_chat_post with task instead.",
+    parameters: Schema.Struct({
+      key: KinRecordKey,
+      body: Schema.optional(Schema.String),
+    }),
+    success: Schema.Struct({ key: Schema.String, commentId: Schema.String }),
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("record_link", {
     ...shared,

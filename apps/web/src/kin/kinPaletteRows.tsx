@@ -9,6 +9,7 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useGT } from "gt-react";
 import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
 import {
   CalendarClockIcon,
@@ -26,6 +27,7 @@ import {
 
 import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../components/CommandPalette.logic";
 import { KinAvatar } from "./KinAvatar";
+import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinDestinationLink } from "./kinListSwitch";
 import { KIN_PLACE_PATH } from "./kinPlaces";
 import { kinClient } from "./kinClient";
@@ -229,6 +231,8 @@ export function useKinChatRows(
 ): ReadonlyArray<CommandPaletteActionItem> {
   const navigate = useNavigate();
   const host = useKinHost();
+  const gt = useGT();
+  const taskChat = gt({ context: "command palette: a chat about a task" })`Task chat`;
   const inbox = useAtomValue(
     environmentId === null || !searching
       ? noInboxAtom
@@ -243,10 +247,15 @@ export function useKinChatRows(
           {
             kind: "action" as const,
             value: `action:kin-chat:${chat.chatId}`,
-            searchTerms: [view.title],
+            searchTerms: chat.task === undefined ? [view.title] : [view.title, chat.task.key],
             title: view.title,
-            description: "Chat",
-            icon: <KinAvatar avatar={view.avatar} size="xs" />,
+            description: chat.task === undefined ? "Chat" : taskChat,
+            icon:
+              chat.task === undefined ? (
+                <KinAvatar avatar={view.avatar} size="xs" />
+              ) : (
+                <KinWorkStateIcon state={chat.task.state} />
+              ),
             run: async () => {
               await navigate({
                 to: "/kin/$environmentId/$orgId/$chatId",

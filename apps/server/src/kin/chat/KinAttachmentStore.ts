@@ -1,4 +1,11 @@
-import { KinChatError, type KinAttachment } from "@t3tools/contracts";
+import {
+  KinChatError,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  isProviderSendTurnSupportedImageMimeType,
+  type KinAttachment,
+} from "@t3tools/contracts";
+import { isSvgAttachment } from "@t3tools/shared/image";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -7,11 +14,13 @@ import * as Layer from "effect/Layer";
 import { forgetPendingAttachment, type PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { resolveAttachmentRelativePath } from "../../attachmentPaths.ts";
 import {
+  attachmentFileExtension,
   createAttachmentId,
   parseAttachmentFileExtension,
   resolveAttachmentPathById,
 } from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
+import { inferImageExtension } from "../../imageMime.ts";
 import * as AttachmentClaims from "../../orchestration-v2/AttachmentClaims.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { pageImageId } from "../lead/turn/content.ts";
@@ -66,6 +75,12 @@ export class KinAttachmentStore extends Context.Service<
       bytes: Uint8Array,
       extension?: "png" | "jpg" | "webp",
     ) => Effect.Effect<string, KinChatError>;
+    /** Stores a file sent directly by a coding agent, reusing company attachment limits and storage. */
+    readonly storeUpload: (input: {
+      readonly bytes: Uint8Array;
+      readonly name: string;
+      readonly mimeType: string;
+    }) => Effect.Effect<KinAttachment, KinChatError>;
     /** Deletes Kin's stored files by id, for good; one already gone is not an error. */
     readonly remove: (attachmentIds: ReadonlyArray<string>) => Effect.Effect<void>;
   }
@@ -158,6 +173,48 @@ export const layer = Layer.effect(
       storeImage: Effect.fn("KinAttachmentStore.storeImage")((bytes, extension = "png") =>
         save(bytes, extension, "picture"),
       ),
+      storeUpload: Effect.fn("KinAttachmentStore.storeUpload")(function* (input) {
+        const cleanName =
+          input.name
+            .trim()
+            .replaceAll(/[\\/\u0000]/g, "_")
+            .slice(0, 255) || "file";
+        const mimeType = input.mimeType.trim().toLowerCase() || "application/octet-stream";
+        const isImage =
+          isProviderSendTurnSupportedImageMimeType(mimeType) &&
+          !isSvgAttachment({ name: cleanName, mimeType });
+        const maxBytes = isImage
+          ? PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
+          : PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+        if (input.bytes.byteLength === 0) return yield* refused("File is empty.");
+        if (input.bytes.byteLength > maxBytes)
+          return yield* refused(
+            `File ${cleanName} exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit.`,
+          );
+        const name =
+          !isImage && isSvgAttachment({ name: cleanName, mimeType }) && !/\.svg$/i.test(cleanName)
+            ? `${cleanName}.svg`
+            : cleanName;
+        const ext = isImage
+          ? (inferImageExtension({ mimeType, fileName: name })?.replace(/^\./, "") ?? "png")
+          : (attachmentFileExtension(name) ?? "bin");
+        const id = yield* save(input.bytes, ext, isImage ? "picture" : "file");
+        return isImage
+          ? {
+              type: "image" as const,
+              id,
+              name,
+              mimeType,
+              sizeBytes: input.bytes.byteLength,
+            }
+          : {
+              type: "file" as const,
+              id,
+              name,
+              mimeType,
+              sizeBytes: input.bytes.byteLength,
+            };
+      }),
       remove: Effect.fn("KinAttachmentStore.remove")((attachmentIds) =>
         AttachmentClaims.releaseClaimedAttachments(
           attachmentIds.filter(isKinAttachmentId).flatMap((attachmentId) => {

@@ -2482,6 +2482,7 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "9d28d58651b90271": "标为未读",
   "f00478933da55caf": "等待你点按",
   "5ad9f5add8506f4d": "“Off”：代理不能使用。“Allowed”：代理在需要时使用。等待你点按：在一张准确显示它将做什么的卡片上点按“Confirm”之前，什么都不会发生。",
   "e414a44451c54eea": "尚未查看。",
@@ -2815,6 +2816,64 @@
       }
     ]
   ],
+  "66572d546ffcd6f8": "此任务已放弃，因此其聊天为只读。",
+  "3072a03c925c9612": "你还不在这个聊天中。打开即可加入。",
+  "d77dc946d3b31b93": "只有你在这个任务上。选择要和谁讨论。",
+  "b0ca566b1855e33b": "聊天未能打开。",
+  "283df0a47fa13e2b": "还没有消息。",
+  "19980bd657c9efa2": "负责这项任务，因此会留在此聊天中。请先移交任务。",
+  "c25b4efee973f968": "开始聊天",
+  "5af7ede0e9fe1e05": ["与", ["first"], "开始聊天"],
+  "b5bb7c0d95b093b4": ["与", ["first"], "和", ["second"], "开始聊天"],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["与", ["first"], "和另外 ", ["count"], " 人开始聊天"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "只有你",
+  "a272e78bfe34d287": ["你和", ["first"]],
+  "509f8bc5c1e6f25b": ["你、", ["first"], "和", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["你、", ["first"], "和另外 ", ["count"], " 人"]
+      }
+    ]
+  ],
+  "55be5bf2ac6ed38e": [["first"], " 和 ", ["second"]],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["first"], "和另外 ", ["count"], " 人"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["你添加的人也会加入", ["title"], "。"],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "进行中",
+        "done": "已完成",
+        "open": "未开始",
+        "other": "已放弃",
+        "waiting": "等待中"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["已逾期，截止 ", ["day"]],
+  "2d5f4160b3fae609": ["截止 ", ["day"]],
+  "0c4f08fb95aaedb8": [["total"], " 个步骤中完成 ", ["done"], " 个"],
+  "380d48f3e9be747f": ["下一步：", ["step"]],
   "c406c37af4f11a8f": "此链接以 http:// 开头，将被拒绝。请用以 https:// 开头的地址打开 Avalon Flow，再创建链接。",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -3764,7 +3823,6 @@
       }
     ]
   ],
-  "55be5bf2ac6ed38e": [["first"], " 和 ", ["second"]],
   "b3b574a4fc90cc14": [["items"], " 和 ", ["last"]],
   "645318050ff9cf71": "已思考",
   "fa44b4c161a9e427": ["已思考（×", ["count"], "）"],
@@ -11069,7 +11127,6 @@
   "b342eb56e62beedd": "跟随设置",
   "14d96e3d6fdce978": "从不",
   "675a7f43fe2f3eea": "重命名",
-  "9d28d58651b90271": "标为未读",
   "be9c6f9e4e9bd781": "转换为项目",
   "646a8bc95b317f8c": "复制会话",
   "90b4f7b247511d54": "复制会话 ID",
@@ -11693,6 +11750,25 @@
   "77c0f5025e961b9d": "thank you",
   "64daf4dbd4505a49": "sad",
   "52401eb6e9960c61": "hundred",
+  "84e42e176a756607": "讨论",
+  "fce238faa7bef902": "与谁讨论",
+  "ed43484613789db4": "你的智能体",
+  "5f65c009cc4d3b7b": "队友",
+  "48ec7d9a746fbf63": "团队里还没有其他人。",
+  "b127ec892326e487": "任务聊天",
+  "a665dea0f757d0db": "任务聊天",
+  "3e11a40337072e0c": "打开任务",
+  "d60d765c10a63646": "打开聊天",
+  "507850bbe333d541": "你已无法查看该聊天。你正在写的内容已复制。",
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 条未读消息"]
+      }
+    ]
+  ],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",
   "9840a2444ce2fbbc": "To",

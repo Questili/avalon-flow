@@ -39,6 +39,8 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError, type SqlError } from "effect/sql/SqlError";
 
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver, KinWorkRefresh } from "../chat/KinRefreshHub.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
 import type { ClosedSubject } from "../open/closeSubject.ts";
@@ -49,6 +51,7 @@ import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
 import {
   accessSql,
+  isOwnerLevelSql,
   KIN_OWN_REFUSAL,
   kinOwnTurn,
   ownerLevel,
@@ -67,12 +70,6 @@ import {
   stampEvent,
 } from "../lead/OutsideContent.ts";
 import { companyMoney, countryFirst, homeCurrency } from "./companyProfile.ts";
-import {
-  commentIdFor,
-  commentsPage,
-  insertComment,
-  requestHashOf as commentHashOf,
-} from "./recordComments.ts";
 import { indexRecord, indexRecords, keysOfSearch } from "./searchIndex.ts";
 import { SensitiveRefusal } from "./sensitiveReads.ts";
 import {
@@ -542,6 +539,8 @@ export type Tick = {
   readonly dependents?: ReadonlyArray<{ readonly key: string; readonly registerId: string }>;
   /** People whose level or places changed, so what they may see may have (`peopleMoved`). */
   readonly people?: ReadonlyArray<string>;
+  /** Narrowed announcement targeting only these people (e.g. task-chat unread changes). */
+  readonly onlyPeople?: ReadonlyArray<string>;
   /**
    * Projects whose holders changed: the entry was made in, moved between, or given to someone in
    * them. Holding a task there shows a project's docs (`personSees`), so their people look again.
@@ -1033,18 +1032,6 @@ export class KinRecords extends Context.Service<
     >;
     readonly seq: (orgId: KinOrgId) => Effect.Effect<number, KinChatError>;
     /**
-     * In the caller's transaction: a person's comment on a task an agent holds wakes that agent
-     * once per comment, on that person's authority, as their message to it would. False when
-     * nobody is woken, as when the agent is theirs to message no longer.
-     */
-    readonly commented: (
-      orgId: KinOrgId,
-      personId: KinPersonId,
-      row: RecordRow,
-      commentSeq: number,
-      note: string,
-    ) => Effect.Effect<boolean, KinChatError>;
-    /**
      * The latest change number now, then again with the entry after every committed change, its
      * list, and the people besides the owner who may see it after that change (`teamView.ts`).
      */
@@ -1056,7 +1043,13 @@ export class KinRecords extends Context.Service<
     readonly announce: (
       orgId: KinOrgId,
       recordIds?: ReadonlyArray<string>,
+      onlyPeople?: ReadonlyArray<string>,
     ) => Effect.Effect<void, KinChatError>;
+    /**
+     * In the caller's transaction: entries changed with no `update` (an import's direct write), so
+     * anyone in a task's chat who no longer sees the task leaves it, as `update` does.
+     */
+    readonly pruneTaskChats: (orgId: KinOrgId) => Effect.Effect<void, KinChatError>;
     /** The card reconciler sits above chat; Kin attaches it for the server scope. */
     readonly attachClosing: (closing: Closing) => Effect.Effect<void, never, Scope.Scope>;
     /**
@@ -1076,6 +1069,8 @@ const make = Effect.gen(function* () {
   const dailyTurns = yield* LeadAccess.dailyTurns;
   const ticks = yield* PubSub.unbounded<Tick & { readonly orgId: KinOrgId }>();
   const refreshes = yield* KinRefreshObserver;
+  const chatRepoOpt = yield* Effect.serviceOption(KinChatRepository);
+  const chatHubOpt = yield* Effect.serviceOption(KinChatHub);
   let closing: Closing | undefined;
   const recordReadsMoved = Effect.fn("KinRecords.recordReadsMoved")(function* (
     orgId: KinOrgId,
@@ -3356,50 +3351,13 @@ const make = Effect.gen(function* () {
           set("urgent", patch.urgent ? 1 : null);
         }
         if (patch.notes !== undefined && patch.notes !== row.notes) {
-          // A person's notes on a task stay theirs: an agent's text goes on its activity instead.
-          if (
+          // A person's notes on a task stay theirs: an agent never overwrites them.
+          const keepPersonNotes =
             writer.actor._tag === "agent" &&
             list === "work" &&
             row.notes !== "" &&
-            (yield* notesByPerson(orgId, row.recordId))
-          ) {
-            if (patch.notes.trim() !== "") {
-              const requestHash = commentHashOf(patch.notes, []);
-              // Keyed by the one event the turn answers, which a stopped and resumed turn keeps.
-              const events =
-                writer.wakeupId === undefined
-                  ? []
-                  : yield* sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events
-                      WHERE org_id = ${orgId} AND agent_id = ${writer.actor.agentId}
-                        AND wakeup_id = ${writer.wakeupId}
-                      ORDER BY event_id LIMIT 2`;
-              const source = events.length === 1 ? `${events[0]!.eventId}:` : "";
-              const noter = {
-                _tag: "agent" as const,
-                agentId: writer.actor.agentId,
-                askedBy: writer.askedBy ?? null,
-              };
-              const requestId = `notes:${source}${requestHash}`;
-              // A stale revision writes no new note; a retry of one already written still lands.
-              if (expectedRev !== undefined && expectedRev !== row.rev) {
-                const [noted] = yield* sql`SELECT 1 FROM kin_record_comments
-                  WHERE org_id = ${orgId}
-                    AND comment_id = ${commentIdFor(orgId, row.recordId, noter, requestId)}`;
-                if (noted === undefined) return yield* conflict(row.key, row.rev);
-              }
-              yield* insertComment({
-                orgId,
-                key: row.key,
-                author: noter,
-                requestId,
-                requestHash,
-                body: patch.notes,
-                files: [],
-                now,
-                sees: () => Effect.succeed(true),
-              }).pipe(provideSql);
-            }
-          } else {
+            (yield* notesByPerson(orgId, row.recordId));
+          if (!keepPersonNotes) {
             changes.push({ field: "notes", from: row.notes, to: patch.notes });
             set("notes", patch.notes);
             set("notes_by", patch.notes === "" ? null : (author ?? row.notesBy));
@@ -3658,6 +3616,28 @@ const make = Effect.gen(function* () {
           // Bills uses KinRecords to settle and keep; don't load the chat stack during module init.
           const { refreshForExpense } = yield* Effect.promise(() => import("./bills.ts"));
           yield* refreshForExpense(orgId, row.recordId).pipe(provideSql);
+        }
+        if (Option.isSome(chatRepoOpt) && Option.isSome(chatHubOpt)) {
+          const provideChat = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+            effect.pipe(
+              provideSql,
+              Effect.provideService(KinChatRepository, chatRepoOpt.value),
+              Effect.provideService(KinChatHub, chatHubOpt.value),
+            );
+          if (list === "work") {
+            const { syncTaskChatAfterRecordChange } = yield* Effect.promise(
+              () => import("./taskDiscuss.ts"),
+            );
+            yield* syncTaskChatAfterRecordChange(orgId, row, updated).pipe(provideChat);
+          } else if (
+            directoryChanged ||
+            (list === "deals" && changes.some((field) => field.field === "sensitive"))
+          ) {
+            const { pruneTaskChatsForLostAccess } = yield* Effect.promise(
+              () => import("./taskDiscuss.ts"),
+            );
+            yield* pruneTaskChatsForLostAccess(orgId).pipe(provideChat);
+          }
         }
         return updated;
       }),
@@ -4525,7 +4505,6 @@ const make = Effect.gen(function* () {
                     AND (asked_by_person_id IS NOT NULL OR coding_agent_key IS NOT NULL)
                   ORDER BY seq`).map((one) => [one.seq, one] as const),
           );
-          const page = yield* commentsPage(row.orgId as KinOrgId, row.recordId);
           return {
             ...detail,
             changes: detail.changes.map((change) => {
@@ -4539,38 +4518,10 @@ const make = Effect.gen(function* () {
                   };
             }),
             ...(record?.askedBy == null ? {} : { askedBy: KinPersonId.make(record.askedBy) }),
-            comments: page.comments,
-            olderComments: page.older,
-            ...(page.olderCount === 0 ? {} : { olderCommentCount: page.olderCount }),
           };
         }).pipe(provideSql),
       );
     }),
-    commented: Effect.fn("KinRecords.commented")(
-      function* (orgId, personId, row, commentSeq, note) {
-        const now = yield* Clock.currentTimeMillis;
-        const writer: Writer = {
-          actor: { _tag: "person", personId },
-          via: "owner",
-          askedBy: personId,
-        };
-        return yield* wakeLead(
-          orgId,
-          writer,
-          row,
-          principal(row.ownerKind, row.ownerId) ?? { _tag: "person", personId },
-          personId,
-          commentSeq,
-          now,
-          "commented",
-          cutText(note, 280),
-        ).pipe(
-          // A teammate whose agent this no longer is still comments; the agent just isn't woken.
-          Effect.catchTags({ KinChatError: () => Effect.succeed(false) }),
-        );
-      },
-      (effect) => failed(effect),
-    ),
     seq: Effect.fn("KinRecords.seq")(function* (orgId) {
       return yield* failed(latestSeq(orgId).pipe(provideSql));
     }),
@@ -4600,9 +4551,21 @@ const make = Effect.gen(function* () {
           }),
       );
     }),
+    pruneTaskChats: Effect.fn("KinRecords.pruneTaskChats")(function* (orgId) {
+      if (Option.isNone(chatRepoOpt) || Option.isNone(chatHubOpt)) return;
+      const { pruneTaskChatsForLostAccess } = yield* Effect.promise(
+        () => import("./taskDiscuss.ts"),
+      );
+      yield* pruneTaskChatsForLostAccess(orgId).pipe(
+        provideSql,
+        Effect.provideService(KinChatRepository, chatRepoOpt.value),
+        Effect.provideService(KinChatHub, chatHubOpt.value),
+      );
+    }),
     // Nested in the caller's transaction when there is one, so every tick waits for the outermost
     // commit (screens read on readers) and a rollback tells no one.
-    announce: Effect.fn("KinRecords.announce")(function* (orgId, recordIds) {
+    announce: Effect.fn("KinRecords.announce")(function* (orgId, recordIds, onlyPeople) {
+      if (onlyPeople !== undefined && onlyPeople.length === 0) return;
       const moved =
         recordIds === undefined
           ? undefined
@@ -4615,21 +4578,37 @@ const make = Effect.gen(function* () {
                   ORDER BY key`,
               );
       if (moved?.length === 0) return;
+      const targets = onlyPeople === undefined ? undefined : [...new Set(onlyPeople)];
+      const touchesOwnerLevel =
+        targets === undefined
+          ? true
+          : (yield* failed(
+              sql<{ one: number }>`SELECT 1 AS one FROM kin_people
+                  WHERE org_id = ${orgId} AND person_id IN ${sql.in(targets)}
+                    AND ${sql.literal(isOwnerLevelSql("kin_people"))} LIMIT 1`,
+            )).length > 0;
       // A number no change will take, past every one a client heard: an undo's entries took their
       // changes with them, and clients read again only past what they already hold.
-      const [taken] = yield* failed(
-        sql<{ seq: number }>`UPDATE sqlite_sequence SET seq = seq + 1
-          WHERE name = 'kin_record_changes' RETURNING seq`,
-      );
-      const seq = taken?.seq ?? (yield* failed(latestSeq(orgId).pipe(provideSql)));
+      // When a targeted refresh only touches teammates, skip bumping sqlite_sequence altogether.
+      const seq = touchesOwnerLevel
+        ? ((yield* failed(
+            sql<{ seq: number }>`UPDATE sqlite_sequence SET seq = seq + 1
+                WHERE name = 'kin_record_changes' RETURNING seq`,
+          ))[0]?.seq ?? (yield* failed(latestSeq(orgId).pipe(provideSql))))
+        : yield* failed(latestSeq(orgId).pipe(provideSql));
       if (moved !== undefined) {
         // Only who sees these entries hears of them, each at their own next number.
-        const pairs = yield* failed(
+        const targetSet = targets === undefined ? undefined : new Set(targets);
+        const allPairs = yield* failed(
           teamPairs(
             orgId,
             moved.map((one) => one.recordId),
           ).pipe(provideSql),
         );
+        const pairs =
+          targetSet === undefined
+            ? allPairs
+            : allPairs.filter((pair) => targetSet.has(pair.personId));
         const numbers = yield* failed(
           bumpTeamSeqs(orgId, [...new Set(pairs.map((pair) => pair.personId))]).pipe(provideSql),
         );
@@ -4641,7 +4620,14 @@ const make = Effect.gen(function* () {
               team.set(pair.personId, number);
           }
           yield* sql.afterCommit(
-            PubSub.publish(ticks, { orgId, seq, key: one.key, registerId: one.registerId, team }),
+            PubSub.publish(ticks, {
+              orgId,
+              seq,
+              key: one.key,
+              registerId: one.registerId,
+              team,
+              ...(targets === undefined ? {} : { onlyPeople: targets }),
+            }),
           );
         }
         return;
@@ -4673,7 +4659,9 @@ export const layer = Layer.effectContext(
   make.pipe(
     Effect.map((records) =>
       Context.make(KinRecords, records).pipe(
-        Context.add(KinWorkRefresh, (orgId) => records.announce(orgId)),
+        Context.add(KinWorkRefresh, (orgId, recordIds, onlyPeople) =>
+          records.announce(orgId, recordIds, onlyPeople),
+        ),
       ),
     ),
   ),

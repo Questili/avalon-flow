@@ -67,11 +67,16 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const { KinChatError: Refused } = await import("@t3tools/contracts");
   const allowed = Atom.make(true);
   const workItem = Atom.make(() => AsyncResult.success(host.item));
+  const inbox = Atom.make(() =>
+    AsyncResult.success({ value: { chats: [] }, live: true, savedAt: null }),
+  );
   return {
     ...real,
     kinClient: {
       ...real.kinClient,
       workItem: () => workItem,
+      inbox: () => inbox,
+      workDiscuss: { ...real.kinClient.workDiscuss, permissionAtom: () => allowed },
       workUpdate: {
         label: "test:workUpdate",
         permissionAtom: () => allowed,
