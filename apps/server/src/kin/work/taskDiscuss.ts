@@ -31,7 +31,7 @@ import { actingPeopleForAgent } from "../chat/memberAccess.ts";
 import { readableFrom } from "../chat/sharing.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
-import { migrateTaskCommentsForRecord } from "../persistence/migrations/K269_TaskDiscussChats.ts";
+import { migrateTaskCommentsForRecord } from "../persistence/migrations/K270_TaskDiscussChats.ts";
 import { shortHash } from "../shortHash.ts";
 import { alsoOnPeople } from "./assignNotices.ts";
 import { KinRecords } from "./KinRecords.ts";

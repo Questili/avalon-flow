@@ -67,7 +67,7 @@ type SkipCounts = {
   soloDeferred: number;
 };
 
-const migrateCommentsIntoChat = Effect.fn("K269_TaskDiscussChats.migrateTask")(function* (
+const migrateCommentsIntoChat = Effect.fn("K270_TaskDiscussChats.migrateTask")(function* (
   comments: ReadonlyArray<CommentRow>,
   options: {
     readonly existingChatId?: KinChatId;
@@ -370,7 +370,7 @@ const migrateCommentsIntoChat = Effect.fn("K269_TaskDiscussChats.migrateTask")(f
  * Moves any deferred standing comments on `recordId` (for example from a task that only had one
  * person at cutover) into its newly created discussion chat. Safe to call repeatedly.
  */
-export const migrateTaskCommentsForRecord = Effect.fn("K269_TaskDiscussChats.migrateRecord")(
+export const migrateTaskCommentsForRecord = Effect.fn("K270_TaskDiscussChats.migrateRecord")(
   function* (orgId: KinOrgId, recordId: string, chatId: KinChatId) {
     const sql = yield* SqlClient.SqlClient;
     const hasCommentsTable = yield* sql`SELECT 1 FROM sqlite_master
@@ -419,7 +419,7 @@ export const migrateTaskCommentsForRecord = Effect.fn("K269_TaskDiscussChats.mig
       skipped,
     });
     if (skipped.unknownPerson + skipped.missingAgent + skipped.unexpectedAuthorKind > 0) {
-      yield* Effect.logWarning("K269 skipped unmappable deferred task comments", {
+      yield* Effect.logWarning("K270 skipped unmappable deferred task comments", {
         orgId,
         recordId,
         ...skipped,
@@ -428,7 +428,7 @@ export const migrateTaskCommentsForRecord = Effect.fn("K269_TaskDiscussChats.mig
   },
 );
 
-export const migrateTaskCommentsToChats = Effect.fn("K269_TaskDiscussChats.migrate")(function* () {
+export const migrateTaskCommentsToChats = Effect.fn("K270_TaskDiscussChats.migrate")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const chatColumns = yield* sql<{ name: string }>`PRAGMA table_info(kin_chats)`;
   if (!chatColumns.some(({ name }) => name === "task_record_id"))
@@ -488,11 +488,11 @@ export const migrateTaskCommentsToChats = Effect.fn("K269_TaskDiscussChats.migra
   }
 
   if (skipped.unknownPerson + skipped.missingAgent + skipped.unexpectedAuthorKind > 0) {
-    yield* Effect.logWarning("K269 skipped comments with missing or unknown authors", skipped);
+    yield* Effect.logWarning("K270 skipped comments with missing or unknown authors", skipped);
   }
   if (skipped.soloDeferred > 0) {
     yield* Effect.logInfo(
-      "K269 deferred comments on one-person tasks until a teammate joins Discuss",
+      "K270 deferred comments on one-person tasks until a teammate joins Discuss",
       {
         soloDeferred: skipped.soloDeferred,
       },
