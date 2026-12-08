@@ -78,7 +78,6 @@ export const CommentResult = Schema.Struct({
   status: Schema.Literal("posted"),
   url: Schema.String,
   next: Schema.String,
-  notes: Schema.optional(Schema.Array(Schema.String)),
 });
 
 export const triagedKey = (repo: string, number: number) =>
@@ -185,7 +184,6 @@ export const postIssueComment = Effect.fn("KinGitHubIssue.postComment")(function
         status: "posted" as const,
         url: sent.url,
         next: commentNext(outside),
-        ...(comment.notes.length === 0 ? {} : { notes: comment.notes }),
       };
     case "refused":
       yield* sql.withTransaction(

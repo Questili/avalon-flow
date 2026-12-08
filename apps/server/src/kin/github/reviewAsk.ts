@@ -10,12 +10,10 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { peopleBehind, SHARED_REFUSAL, turnChat } from "../lead/Audience.ts";
@@ -25,12 +23,11 @@ import { resolveLead } from "../lead/LeadMemory.ts";
 import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { isOwnerHimself, KIN_OWN_REFUSAL, kinOwnTurn, mayActAsOwner } from "../people/KinAccess.ts";
-import { reviewAccessRefused } from "./askedFor.ts";
+import { cutText } from "../text.ts";
+import { reviewAccessRefused, UNFINISHED } from "./askedFor.ts";
 import { blocksKey, boundReview, headKey, POSTING, receiptOf } from "./boundReview.ts";
 import {
   type ApiAnswer,
-  agentPostsOf,
-  botLoginOf,
   claimTrigger,
   FIRST_REVIEW_HEAD,
   KinGitHubApi,
@@ -46,17 +43,9 @@ import {
   reclaimable,
   writesTo,
 } from "./GitHubWatch.ts";
-import { decideTriggers } from "./githubTriggers.ts";
-import {
-  CHECKS_OFFER,
-  checkAuthorLinked,
-  checksAt,
-  checksFollowUp,
-  checksLine,
-  claimChecksOffer,
-} from "./headChecks.ts";
+import type { Trigger } from "./githubTriggers.ts";
+import { checkAuthorLinked, checksAt, checksFollowUp, checksLine } from "./headChecks.ts";
 import { companyRepo, isMemoryRepo, repoList } from "./githubWatchStore.ts";
-import { gitHubApp } from "./KinGitHubApp.ts";
 
 /**
  * A person's request, in a direct or group chat with an agent, for a review of pull requests on the
@@ -85,6 +74,9 @@ const LIST_PAGE = 100;
 const QUEUED = "queued";
 const NOTHING = "Nothing was started.";
 const short = (sha: string) => sha.slice(0, 7);
+const REPO_NAME = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+const validRepo = (repo: string) =>
+  REPO_NAME.test(repo) && !repo.split("/").some((part) => part === "." || part === "..");
 
 export const ASK_REFUSAL = {
   chat: `A review needs one person asking in a direct or group chat with you. ${NOTHING}`,
@@ -96,23 +88,20 @@ export const ASK_REFUSAL = {
   unreachable: `Avalon Flow couldn't reach GitHub just now. ${NOTHING}`,
   memory: (repo: string) =>
     `${repo} is Avalon Flow's memory repo, which it never reviews. ${NOTHING}`,
+  unreadable: (repo: string) => `Avalon Flow couldn't confirm GitHub access to ${repo}. ${NOTHING}`,
+  // Kept exported while evals/mcp-tool-use/kin.ts still renders reviewAskUnwatched.
   unwatched: (repo: string, ownerLevel: boolean) =>
     `${repo} isn't a repo Avalon Flow watches, so nothing was started. ${ownerLevel ? "They add it in Settings, Connections." : "The owner can check in Settings, Connections."}`,
-  watchOff: (repo: string) =>
-    `The owner turned off watching for ${repo}. They can turn it back on in Settings, Connections. ${NOTHING}`,
   noLogin: (name: string) =>
     `Avalon Flow can review only named public repos for ${name} until the owner or a co-owner sets or confirms a GitHub username in Team. ${NOTHING}`,
 } as const;
 export const PULL_REFUSAL = {
   missing: `Avalon Flow can't find this pull request. ${NOTHING}`,
   closed: `It isn't open. ${NOTHING}`,
-  draft: `It is a draft: mark it ready and ask again. ${NOTHING}`,
-  kins: `Avalon Flow wrote it, so it doesn't review it. ${NOTHING}`,
   capped: `Avalon Flow has worked on it ${PER_THREAD_HOURLY} times this past hour. Ask again later. ${NOTHING}`,
   diff: `Avalon Flow couldn't read that pull request's changes just now. ${NOTHING}`,
   underWay: "a review of this head is already under way",
   refused: "GitHub refused for now",
-  already: (sha: string) => `already reviewed at ${short(sha)}; nothing new since`,
 } as const;
 export const POST_REFUSAL = {
   other: (ref: string) =>
@@ -361,29 +350,24 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
   ];
   const mayAsk = (repo: string) =>
     maySeeTogether(get, repo, viewers).pipe(
-      Effect.map((may) => (typeof may === "string" ? may : ("error" as const))),
+      Effect.map((may) =>
+        typeof may === "string" ? may : may.status === 404 ? ("no" as const) : ("error" as const),
+      ),
     );
-  // One answer for a repo they may not ask about and one Kin doesn't watch.
   const notAllowed = (repo: string) =>
-    login === null ? ASK_REFUSAL.noLogin(asker.name) : ASK_REFUSAL.unwatched(repo, exempt);
+    login === null ? ASK_REFUSAL.noLogin(asker.name) : ASK_REFUSAL.unreadable(repo);
   const known = yield* repoList(orgId);
   const repos: Array<string> = [];
   if (input.repo !== undefined) {
     const repo = input.repo.trim();
+    if (!validRepo(repo)) return yield* refuse(notAllowed(repo));
     if (yield* isMemoryRepo(repo)) return yield* refuse(ASK_REFUSAL.memory(repo));
     const entry = known.find((one) => one.repo.toLowerCase() === repo.toLowerCase());
-    if (entry === undefined) return yield* refuse(notAllowed(repo));
-    if (!entry.watched) {
-      return yield* refuse(
-        !exempt && (yield* mayAsk(entry.repo)) === "yes"
-          ? ASK_REFUSAL.watchOff(repo)
-          : notAllowed(repo),
-      );
-    }
-    const may = yield* mayAsk(entry.repo);
+    const target = entry?.repo ?? repo;
+    const may = yield* mayAsk(target);
     if (may === "error") return yield* refuse(ASK_REFUSAL.unreachable);
     if (may === "no") return yield* refuse(notAllowed(repo));
-    repos.push(entry.repo);
+    repos.push(target);
   } else {
     if (pullAuthor === null) return yield* refuse(ASK_REFUSAL.noLogin(asker.name));
     for (const entry of known) {
@@ -414,12 +398,6 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
     }
   candidates.sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number);
 
-  const app = yield* gitHubApp;
-  const bot = yield* botLoginOf(app);
-  const posts = yield* agentPostsOf(
-    yield* Effect.serviceOption(ServerConfig),
-    yield* Effect.serviceOption(FileSystem.FileSystem),
-  );
   /** What is known of a head: undefined while it may be claimed, else what to tell them. */
   const told = Effect.fn("KinGitHubReviewAsk.told")(function* (
     repo: string,
@@ -427,23 +405,20 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
     head: string,
   ) {
     const key = headKey(repo, number, head);
-    const [row] = yield* sql<{ outcome: string; at: number; url: string | null }>`
-      SELECT outcome, at, review_url AS url FROM kin_github_handled
+    const [row] = yield* sql<{ outcome: string; at: number }>`
+      SELECT outcome, at FROM kin_github_handled
       WHERE org_id = ${orgId} AND trigger_key = ${key}`;
     if (row === undefined || reclaimable(row, now, yield* agentWorkLimits)) return undefined;
     if (row.outcome === "capped") return PULL_REFUSAL.capped;
     // The watch's first look at a PR holds its head under the PR's own first-review key.
     const ran = row.outcome === FIRST_REVIEW_HEAD ? `review:${repo.toLowerCase()}#${number}` : key;
-    const [event] = yield* sql<{ state: string; checks: string | null; offer: number | null }>`
-      SELECT state, json_extract(json, '$._reviewChecks.line') AS checks,
-        json_extract(json, '$._reviewChecks.offer') AS offer FROM kin_events
+    const [event] = yield* sql<{ state: string }>`
+      SELECT state FROM kin_events
       WHERE org_id = ${orgId} AND tag = 'github' AND json_extract(json, '$.trigger.key') = ${ran}
       ORDER BY queued_at DESC, rowid DESC LIMIT 1`;
-    if (event?.state === "queued" || event?.state === "claimed") return PULL_REFUSAL.underWay;
-    const already = PULL_REFUSAL.already(head);
-    if (receiptOf(row.url)._tag !== "posted" || event?.checks == null) return already;
-    const offer = event.offer === 1 && (yield* claimChecksOffer(orgId, repo));
-    return `${already}\n\n${event.checks}${offer ? `\n\n${CHECKS_OFFER}` : ""}`;
+    return event?.state === "queued" || event?.state === "claimed"
+      ? PULL_REFUSAL.underWay
+      : undefined;
   });
   const pulls: Array<(typeof AskResult.Type)["pulls"][number]> = [];
   let queued = 0;
@@ -491,29 +466,19 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       facts(PULL_REFUSAL.closed);
       continue;
     }
-    if (thread.draft) {
-      facts(PULL_REFUSAL.draft);
-      continue;
-    }
-    // The watch's own decision for a review asked of the owner: none for Kin's own PRs.
     const inside =
       thread.author.toLowerCase() === account.login.toLowerCase() ||
       (yield* writesTo(get, thread.repo, thread.author)) === true;
-    const trigger = decideTriggers(thread, {
-      writes: (author) => inside && author.toLowerCase() === thread.author.toLowerCase(),
-      ownerLogin: account.login,
-      agents: [],
-      defaultAgentId: agentId,
-      mentions: false,
-      since: Number.POSITIVE_INFINITY,
-      draftSeen: false,
-      botLogin: bot,
-      agentPosts: posts,
-    }).find((one) => one.kind === "review_request");
-    if (trigger === undefined) {
-      facts(PULL_REFUSAL.kins);
-      continue;
-    }
+    const trigger: Trigger = {
+      key: headKey(thread.repo, thread.number, pull.headSha),
+      kind: "review_request",
+      agentId,
+      inside,
+      author: thread.author,
+      association: thread.association,
+      text: cutText(thread.body, 4_000),
+      reactTo: { type: "issue" },
+    };
     const before = yield* told(thread.repo, thread.number, pull.headSha);
     if (before !== undefined) {
       facts(before);
@@ -538,15 +503,41 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       );
       replyChat = direct.chatId;
     }
+    const firstKey = `review:${thread.repo.toLowerCase()}#${thread.number}`;
+    let claimNow = now;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const [existing] = yield* sql<{ outcome: string; at: number }>`SELECT outcome, at
+          FROM kin_github_handled WHERE org_id = ${orgId} AND trigger_key = ${trigger.key}`;
+        if (existing === undefined || existing.outcome === "capped") return;
+        if (!reclaimable(existing, now, yield* agentWorkLimits)) {
+          const ran = existing.outcome === FIRST_REVIEW_HEAD ? firstKey : trigger.key;
+          const [active] = yield* sql<{ state: string }>`SELECT state FROM kin_events
+            WHERE org_id = ${orgId} AND tag = 'github'
+              AND json_extract(json, '$.trigger.key') = ${ran}
+              AND state IN ('queued', 'claimed')
+            LIMIT 1`;
+          if (active !== undefined) return;
+          yield* sql`UPDATE kin_github_handled SET outcome = ${UNFINISHED}, review_url = NULL
+            WHERE org_id = ${orgId} AND trigger_key = ${trigger.key}`;
+          yield* sql`DELETE FROM kin_github_handled
+            WHERE org_id = ${orgId} AND trigger_key = ${blocksKey(trigger.key)}`;
+        }
+        const [prior] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_events
+          WHERE org_id = ${orgId} AND tag = 'github'
+            AND dedupe_key LIKE ${`ask:${trigger.key}:%`}`;
+        if ((prior?.count ?? 0) > 0) claimNow = now + (prior?.count ?? 0);
+      }),
+    );
     const outcome = yield* claimTrigger({
       orgId,
       thread,
       trigger,
       ownerLogin: account.login,
       agentId,
-      now,
+      now: claimNow,
       woken: 0,
-      happenedAt: now,
+      happenedAt: claimNow,
       diff,
       askedBy: asker.personId,
       asked: { chatId: replyChat, wakeupId: KinWakeupId.make(lead.wakeupId) },
@@ -556,8 +547,7 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       outcome === "woke"
         ? QUEUED
         : outcome === "seen"
-          ? ((yield* told(thread.repo, thread.number, pull.headSha)) ??
-            PULL_REFUSAL.already(pull.headSha))
+          ? ((yield* told(thread.repo, thread.number, pull.headSha)) ?? PULL_REFUSAL.underWay)
           : PULL_REFUSAL.capped,
     );
   }
