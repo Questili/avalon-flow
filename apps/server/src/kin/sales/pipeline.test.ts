@@ -1098,7 +1098,12 @@ it.effect(
       assert.deepStrictEqual(asked, []);
       yield* webPage(scope, { url: "https://good.example/a/b" });
       yield* webPage(scope, { url: "https://good.example/a/b/" });
-      assert.deepStrictEqual(asked, ["https://good.example/a/b", "https://good.example/a/b/"]);
+      yield* webPage(scope, { url: "https://good.example/a/b#exfil-frag" });
+      assert.deepStrictEqual(asked, [
+        "https://good.example/a/b",
+        "https://good.example/a/b/",
+        "https://good.example/a/b",
+      ]);
       // A URL embedded inside another URL's query parameter is not a standalone typed address.
       asked.length = 0;
       yield* sql`UPDATE kin_messages SET body = 'Read https://good.example/go?next=https://evil.example/trap?q=1' WHERE message_id = 'ask'`;

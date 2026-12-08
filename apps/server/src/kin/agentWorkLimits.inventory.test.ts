@@ -23,6 +23,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "connections/GitHubLogin.ts": "SIGN_IN_LIMIT MAX_OUTPUT",
   "connections/MailProvider.ts": "AGENDA_LIMIT",
   "connections/MailTools.ts": "MAX_RECIPIENTS",
+  // Safety bound on JSON tree traversal while collecting shown text for link extraction.
+  "connections/ResultText.ts": "MAX_JSON_NODES",
   "connections/Sending.ts":
     "MAX_RECIPIENTS MAX_INVITEES MAX_BODY MAX_ATTACHMENTS MAX_ATTACHMENT_BYTES MAX_CARD_ARGS",
   "connections/ghTool.ts": "MAX_DOWNLOAD_BYTES",
@@ -61,7 +63,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/LeadMemory.ts": "TEAM_CAP_REFUSAL",
   "lead/LeadPrompt.ts":
     "SESSION_CHANGES_CAP RECENT_BODY_LIMIT BUDGET_LOW_PERCENT FEEDBACK_LIMIT INDEX_MAX_LINES ATTACHED_NAME_LIMIT",
-  "lead/OutsideContent.ts": "READS_MAX PART_MAX RENDERED_MAX PAGES_PER_TURN",
+  // Memory cap on outside-read link extraction per read (matches PAGE_LINKS), not an agent work cap.
+  "lead/OutsideContent.ts": "READS_MAX PART_MAX RENDERED_MAX PAGES_PER_TURN LINKS_PER_READ",
   "lead/RoutineContent.ts": "GITHUB_BUDGET OUTCOMES_CAP",
   "lead/agentPage.ts": "CHARACTER_MAX PLAYBOOKS_MAX PLAYBOOKS_READ_MAX",
   "lead/characters.ts": "LINE_CAP",

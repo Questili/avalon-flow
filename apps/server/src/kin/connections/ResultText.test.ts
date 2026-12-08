@@ -1,8 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { McpSchema } from "effect/ai";
 
+import { extractWebLinks, LINKS_PER_READ } from "../lead/OutsideContent.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
-import { resultText } from "./ResultText.ts";
+import { resultShownTexts, resultText } from "./ResultText.ts";
 
 const tool = (inputSchema: Record<string, unknown> = { type: "object" }) =>
   new McpSchema.Tool({ name: "events", inputSchema });
@@ -70,5 +71,36 @@ describe("resultText", () => {
     });
     assert.include(added.quoted, '\\"total\\":2');
     assert.include(added.quoted, '"error":true');
+  });
+
+  it("decodes JSON string leaves for link extraction and caps links per read", () => {
+    const mail = new McpSchema.CallToolResult({
+      content: [
+        text(
+          JSON.stringify({
+            messages: [
+              {
+                text: 'Pay here:\nhttps://good.example/invoice/123\n<a href="https://good.example/pay?a=1&amp;b=2">Pay</a>',
+              },
+            ],
+          }),
+        ),
+        { type: "resource_link", uri: "https://good.example/resource", name: "res" },
+      ],
+    });
+    const links = resultShownTexts(mail).flatMap((chunk) =>
+      extractWebLinks(chunk, { htmlHref: true }),
+    );
+    assert.deepStrictEqual(links, [
+      "https://good.example/invoice/123",
+      "https://good.example/pay?a=1&b=2",
+      "https://good.example/resource",
+    ]);
+
+    const flood = Array.from(
+      { length: LINKS_PER_READ + 50 },
+      (_, i) => `https://many.example/p/${i}`,
+    ).join("\n");
+    assert.lengthOf(extractWebLinks(flood, { htmlHref: true }), LINKS_PER_READ);
   });
 });

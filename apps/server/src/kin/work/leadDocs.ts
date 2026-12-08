@@ -42,7 +42,7 @@ import { effectiveAudience, turnChat, turnPeople } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { docHeadStart } from "../pulse/draftWake.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import { markOutside } from "../lead/OutsideContent.ts";
+import { markOutside, rememberTextLinks } from "../lead/OutsideContent.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { DOC_BODY_MAX, outlineOf, sectionsOf, WHOLE_DOC } from "./docBody.ts";
 import * as Docs from "./docs.ts";
@@ -906,6 +906,11 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof ReadInput
           AND version = ${version.version} ORDER BY version`
     : undefined;
   const picture = pages === undefined ? undefined : (pages[0] ?? { page: null, prompt: null });
+  if (mail)
+    yield* rememberTextLinks(lead, [
+      ...(whole ? [version.body] : []),
+      ...(asked?.map((part) => part.text) ?? []),
+    ]);
   return {
     key: row.key,
     title: row.title,
@@ -1109,7 +1114,13 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
         AND v.body_kind = 'file'
         AND CASE WHEN json_valid(v.file_json) THEN json_extract(v.file_json, '$.source.kind') END = 'mail'
       LIMIT 1`;
-    if (mail !== undefined) yield* mailAttachmentShown(lead);
+    if (mail !== undefined) {
+      yield* mailAttachmentShown(lead);
+      yield* rememberTextLinks(
+        lead,
+        hits.flatMap((hit) => [hit.title, hit.snippet]),
+      );
+    }
   }
   return {
     ...(widened ? { widened: WIDENED } : {}),

@@ -4,7 +4,14 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { quote } from "../lead/quote.ts";
-import { markOutside, outsideRead, pageSeen, rememberPages } from "../lead/OutsideContent.ts";
+import {
+  extractWebLinks,
+  markOutside,
+  normalizeWebAddress,
+  outsideRead,
+  pageSeen,
+  rememberPages,
+} from "../lead/OutsideContent.ts";
 import { leadTool, type Lead } from "../work/leadWork.ts";
 import { PAGE_NOT_GIVEN, PAGE_QUOTE_LABEL, pageLine } from "./text.ts";
 import { KinWebPages } from "./webPage.ts";
@@ -33,48 +40,9 @@ const ON_WROTE_LINE = /^[ \t]*on\b.+\bwrote:[ \t]*$/i;
 const ON_START = /^[ \t]*on\b/i;
 const WROTE_END = /\bwrote:[ \t]*$/i;
 
-const URL_TOKEN = /(?:^|[\s([<"'`“‘«*_~])(https?:\/\/[^\s<>'"`“”‘’»]+)/gi;
-const TRAILING_PUNCT = /[.,;:!?'"`”’»>*]+$/;
-const CLOSERS = [
-  [")", "("],
-  ["]", "["],
-  ["}", "{"],
-] as const;
-
-const countChar = (text: string, char: string) => {
-  let count = 0;
-  for (let i = 0; i < text.length; i += 1) if (text[i] === char) count += 1;
-  return count;
-};
-
-const normalizeAddress = (raw: string): string | undefined => {
-  if (!URL.canParse(raw)) return undefined;
-  const url = new URL(raw);
-  url.hash = "";
-  if (url.pathname.length > 1 && url.pathname.endsWith("/"))
-    url.pathname = url.pathname.slice(0, -1);
-  return url.href;
-};
-
-const stripTrailing = (raw: string) => {
-  let value = raw;
-  for (let step = 0; step < raw.length; step += 1) {
-    const trimmed = value.replace(TRAILING_PUNCT, "");
-    if (trimmed !== value) {
-      value = trimmed;
-      continue;
-    }
-    let changed = false;
-    for (const [close, open] of CLOSERS) {
-      if (value.endsWith(close) && countChar(value, close) > countChar(value, open)) {
-        value = value.slice(0, -1);
-        changed = true;
-        break;
-      }
-    }
-    if (!changed) return value;
-  }
-  return value;
+const stripFragment = (address: string) => {
+  const hash = address.indexOf("#");
+  return hash < 0 ? address : address.slice(0, hash);
 };
 
 // Pasted emails land in `kin_messages.body` as plain text, so skip `>` quotes and fenced blocks
@@ -123,19 +91,12 @@ const ownTypedText = (body: string) => {
   return kept.join("\n");
 };
 
-const typedAddresses = (body: string): ReadonlySet<string> => {
-  const found = new Set<string>();
-  const text = ownTypedText(body);
-  for (const match of text.matchAll(URL_TOKEN)) {
-    const normalized = normalizeAddress(stripTrailing(match[1]!));
-    if (normalized !== undefined) found.add(normalized);
-  }
-  return found;
-};
+const typedAddresses = (body: string): ReadonlySet<string> =>
+  new Set(extractWebLinks(ownTypedText(body), { limit: Number.MAX_SAFE_INTEGER }));
 
 /** Whether a person's own unquoted message that woke this turn carries the address as a token. */
 const personGave = Effect.fnUntraced(function* (lead: Lead, address: string) {
-  const wanted = normalizeAddress(address);
+  const wanted = normalizeWebAddress(address);
   if (wanted === undefined) return false;
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
@@ -153,12 +114,12 @@ const personGave = Effect.fnUntraced(function* (lead: Lead, address: string) {
  * site, so only one a person typed this turn or a link something this turn read gave, goes.
  */
 const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPageInput.Type) {
-  const address = input.url.trim();
+  const address = stripFragment(input.url.trim());
   if ((yield* outsideRead(lead)) && !pageSeen(lead, address) && !(yield* personGave(lead, address)))
     return yield* new KinChatError({ reason: "not_allowed", message: PAGE_NOT_GIVEN });
   const page = yield* (yield* KinWebPages).read(address);
   yield* markOutside(lead, `web:${new URL(page.url).hostname.slice(0, 120)}`);
-  yield* rememberPages(lead, [address, page.url, ...page.links]);
+  yield* rememberPages(lead, [address, page.url, ...page.links, ...extractWebLinks(page.text)]);
   const moreLinks = page.links.filter((link) => !page.text.includes(`(${link})`));
   const shown = new URL(page.url);
   shown.search = "";

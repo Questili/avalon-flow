@@ -95,6 +95,74 @@ export const resultText = (input: {
   };
 };
 
+const MAX_JSON_NODES = 10_000;
+
+/** Decodes string leaves of a tool result (JSON or plain text) up to `maxChars`, for link extraction. */
+export const resultShownTexts = (
+  result: McpSchema.CallToolResult,
+  maxChars = CONNECTION_LIMITS.resultChars,
+): ReadonlyArray<string> => {
+  const out: Array<string> = [];
+  let remaining = maxChars;
+  let visited = 0;
+  const push = (raw: string) => {
+    if (remaining <= 0 || raw === "") return;
+    const text = clean(raw);
+    if (text === "") return;
+    const chunk = text.length > remaining ? text.slice(0, remaining) : text;
+    remaining -= chunk.length;
+    out.push(chunk);
+  };
+  const walkJson = (root: unknown) => {
+    const stack: Array<unknown> = [root];
+    for (let step = 0; step < MAX_JSON_NODES && stack.length > 0; step += 1) {
+      if (remaining <= 0) return;
+      visited += 1;
+      if (visited > MAX_JSON_NODES) return;
+      const value = stack.pop();
+      if (typeof value === "string") push(value);
+      else if (Array.isArray(value)) {
+        for (let i = value.length - 1; i >= 0; i -= 1) stack.push(value[i]);
+      } else if (typeof value === "object" && value !== null) {
+        const entries = Object.values(value);
+        for (let i = entries.length - 1; i >= 0; i -= 1) stack.push(entries[i]);
+      }
+    }
+  };
+  const ingest = (raw: string) => {
+    if (remaining <= 0 || raw === "") return;
+    const trimmed = raw.trimStart();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        walkJson(JSON.parse(raw));
+        return;
+      } catch {
+        // Fall through to plain text scan.
+      }
+    }
+    push(raw);
+  };
+  for (const item of result.content) {
+    if (remaining <= 0) break;
+    switch (item.type) {
+      case "text":
+        ingest(item.text);
+        break;
+      case "resource":
+        if ("text" in item.resource) ingest(item.resource.text);
+        break;
+      case "resource_link":
+        push(item.uri);
+        break;
+      case "image":
+      case "audio":
+        break;
+    }
+  }
+  if (remaining > 0 && result.structuredContent !== undefined) walkJson(result.structuredContent);
+  return out;
+};
+
 const parsed = (result: McpSchema.CallToolResult): unknown => {
   if (result.structuredContent !== undefined) return result.structuredContent;
   const first = result.content[0];
