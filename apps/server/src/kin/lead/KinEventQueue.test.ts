@@ -2721,7 +2721,7 @@ it.effect(
       yield* stored("group-ask", "group-1");
       const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
       FROM kin_chat_members WHERE chat_id = 'group-1' AND person_id = 'person-lead-a'`;
-      yield* queue.enqueue({
+      const message = {
         ...(yield* event("group-ask", "chat.message")),
         chatId: KinChatId.make("group-1"),
         provenance: {
@@ -2729,7 +2729,8 @@ it.effect(
           personId: KinPersonId.make("person-lead-a"),
           memberId: KinMemberId.make(member!.memberId),
         },
-      });
+      };
+      yield* queue.enqueue(message);
       yield* TestClock.adjust("20 seconds");
       const claimed = yield* Effect.result(Effect.scoped(queue.claim(input("group-turn"))));
       assert.isTrue(Result.isFailure(claimed) && claimed.failure._tag === "KinEventQueueBusy");
