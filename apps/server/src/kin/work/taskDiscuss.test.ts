@@ -3074,7 +3074,7 @@ it.effect(
         const refusedBy = (who: PersonIdentity) =>
           stop.stopAll([who], { chatId }).pipe(
             Effect.flip,
-            Effect.map((error) => error.reason),
+            Effect.map((error) => (error as { readonly reason?: string }).reason),
           );
         assert.isTrue(yield* may(ctx.rhea));
         assert.isFalse(yield* may(ctx.zoya));

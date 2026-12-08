@@ -1436,7 +1436,6 @@ export const make = Effect.gen(function* () {
             const passed = yield* passGroupOwner(input.orgId, member.chatId, leftAt).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.provideService(KinChatRepository, repo),
-              Effect.mapError(toPersistenceSqlError("KinPeople.passGroupOwner")),
             );
             if (Option.isSome(passed))
               yield* sql.afterCommit(

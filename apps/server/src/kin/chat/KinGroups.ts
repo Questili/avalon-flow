@@ -791,11 +791,9 @@ const make = Effect.gen(function* () {
       // A group's owner leaving hands the role on, so someone in it can still stop its agents.
       if (member.value.role === "owner") {
         const at = yield* now;
-        const passed = yield* query("KinGroups.passOwner")(
-          passGroupOwner(chat.orgId, chat.chatId, at).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.provideService(Repository.KinChatRepository, repo),
-          ),
+        const passed = yield* passGroupOwner(chat.orgId, chat.chatId, at).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(Repository.KinChatRepository, repo),
         );
         if (Option.isSome(passed)) {
           yield* changed(passed.value.member);
