@@ -90,6 +90,21 @@ export const GUARDS: ReadonlyArray<Guard> = [
     replace: "<AppSettingsSection /><LastCrashDetailsAction />",
   },
   {
+    file: "packages/client-runtime/src/connection/diagnosis.ts",
+    reason:
+      "Connection trouble's More info opens T3 Code's troubleshooting guide on T3's GitHub; " +
+      "Avalon Flow has no page of its own yet, so the rows and Copy diagnostics drop the link.",
+    pattern: { context: "({ moreInfoUrl: $VALUE })", selector: "pair" },
+    replace: "moreInfoUrl: null",
+  },
+  {
+    file: "apps/web/src/components/settings/MultipleAccountsNote.tsx",
+    reason:
+      "Its More info opens T3 Code's FAQ on T3's GitHub; Avalon Flow has no page of its own yet.",
+    pattern: "<a href={MULTIPLE_ACCOUNTS_FAQ_URL} $$$PROPS>$$$CHILDREN</a>",
+    replace: "",
+  },
+  {
     file: "apps/web/src/components/HostedEmptyState.tsx",
     reason: "The settings page can mint a link for the server address the owner is using.",
     pattern: '<RunOnComputer command="t3 pair" />',
@@ -100,7 +115,7 @@ export const GUARDS: ReadonlyArray<Guard> = [
     file: "apps/web/src/components/auth/ConnectAgentSurface.tsx",
     reason: "Pairing codes are created in Sharing & access, not with an unshipped command.",
     pattern:
-      '<T>\n                Get one from Use T3 Code in another app (MCP), Settings → Sharing & access, or{" "}\n                <code>t3 auth pairing create</code> on this machine.\n              </T>',
+      '<T>\n                Get one from Use Avalon Flow in another app (MCP), Settings → Sharing & access, or{" "}\n                <code>t3 auth pairing create</code> on this machine.\n              </T>',
     replace: "<T>Get a pairing code in Settings → Sharing & access.</T>",
   },
   {

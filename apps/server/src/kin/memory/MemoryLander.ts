@@ -256,7 +256,7 @@ const make = Effect.gen(function* () {
             indexedGit,
             expected,
             remote,
-            "kin: bring the memory repo's guard rails up to date\n",
+            "Avalon Flow: bring the memory repo's guard rails up to date\n",
           ),
         );
       }),
@@ -423,8 +423,8 @@ const make = Effect.gen(function* () {
           branch: guardRailsBranch(sha),
           base: main,
           sha,
-          title: "kin: bring the memory repo's guard rails up to date",
-          message: "kin: bring the memory repo's guard rails up to date\n",
+          title: "Avalon Flow: bring the memory repo's guard rails up to date",
+          message: "Avalon Flow: bring the memory repo's guard rails up to date\n",
           kind: "guard-rails",
         })
         .pipe(Effect.result);
@@ -736,7 +736,7 @@ const make = Effect.gen(function* () {
     const tree = yield* git(orgId, writer, ["rev-parse", `${source}^{tree}`]);
     const message =
       prior ??
-      `${standingRules ? "Update standing rules in Avalon Flow" : `kin: memory from this server up to ${source.slice(0, 12)}`}\n\nKin-Local: ${source}\n`;
+      `${standingRules ? "Update standing rules in Avalon Flow" : `Avalon Flow: memory from this server up to ${source.slice(0, 12)}`}\n\nKin-Local: ${source}\n`;
     const batch = Option.isSome(waitingRules)
       ? waitingRules.value
       : yield* git(orgId, writer, ["commit-tree", tree, "-p", base], yield* identity(), message);
