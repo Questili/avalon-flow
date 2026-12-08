@@ -131,5 +131,9 @@ export const makeFakeTools = (path: string) => {
       }),
   };
 
-  return { handle, decisionModel };
+  return {
+    owns: (url: URL) => url.protocol === "https:" && url.host === FAKE_TOOLS_HOST,
+    handle,
+    decisionModel,
+  };
 };

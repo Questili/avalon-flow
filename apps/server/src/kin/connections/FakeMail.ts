@@ -128,6 +128,13 @@ export const fileStore = (path: string): FakeMailStore => ({
   save: (state) => NodeFS.writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`),
 });
 
+const VENDOR_HOSTS = new Set([
+  "oauth2.googleapis.com",
+  "login.microsoftonline.com",
+  "gmail.googleapis.com",
+  "www.googleapis.com",
+  "graph.microsoft.com",
+]);
 const GMAIL = "/gmail/v1/users/me";
 const GRAPH = "/v1.0/me";
 
@@ -1076,6 +1083,9 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     });
   };
 
+  /** The vendors' hosts this fake answers for, and nothing else. */
+  const answers = (url: URL) => url.protocol === "https:" && VENDOR_HOSTS.has(url.host);
+
   /** Answers for the vendors' hosts; anything else goes to `fallback`. */
   const handle = (fallback: typeof globalThis.fetch) =>
     Object.assign(
@@ -1104,6 +1114,7 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     failRead,
     putEvent,
     sent,
+    owns: answers,
     handle,
     load: store.load,
   };
