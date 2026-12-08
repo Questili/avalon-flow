@@ -30,7 +30,6 @@ import { bankSenderCopy } from "./bankSenderCopy.ts";
 import { companyName } from "../work/companyProfile.ts";
 import { dayIn } from "../work/money.ts";
 import { DAY_MS } from "../durations.ts";
-export { DAY_MS };
 
 /*
  * Kin's recommendation rules: each one query over rows Kin already keeps, counted over a window
@@ -422,7 +421,7 @@ export const agentPaused = Effect.fn("KinRecommendRules.agentPaused")(function* 
   return verdicts;
 });
 
-export const bankSender = Effect.fn("KinRecommendRules.bankSender")(function* (
+const bankSender = Effect.fn("KinRecommendRules.bankSender")(function* (
   ctx: RuleContext,
   only?: { readonly address: string },
 ) {

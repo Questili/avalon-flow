@@ -1467,13 +1467,13 @@ it.effect("capture keeps the reply out and leaves a later bills card for the nex
     const cursor = yield* readCursor(orgId, direct, null, agentId);
     const first = yield* prompt.buildSession(given);
     yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_role,
-        kind, body, mentions_json, status, created_at, source_wakeup_id, author_agent_id,
-        author_owner_person_id, author_thread_id, author_member_id)
+        kind, body, mentions_json, status, created_at, source_wakeup_id, posting_wakeup_id,
+        author_agent_id, author_owner_person_id, author_thread_id, author_member_id)
       VALUES ('tidewater-reply', ${orgId}, ${direct}, 3, 'agent', 'member', 'text',
-          'Paid on the 26th', '[]', 'posted', ${timestamp}, ${given.wakeupId}, ${agentId},
-          ${personId}, 'kin:tidewater-test', 'direct-lead'),
+          'Paid on the 26th', '[]', 'posted', ${timestamp}, ${given.wakeupId}, ${given.wakeupId},
+          ${agentId}, ${personId}, 'kin:tidewater-test', 'direct-lead'),
         ('bills:harborview', ${orgId}, ${direct}, 4, 'system', 'member', 'text',
-          'Bill due $1,200', '[]', 'posted', ${timestamp}, NULL, NULL, NULL, NULL, NULL)`;
+          'Bill due $1,200', '[]', 'posted', ${timestamp}, NULL, NULL, NULL, NULL, NULL, NULL)`;
     yield* sql`UPDATE kin_chats SET last_seq = 4 WHERE org_id = ${orgId} AND chat_id = ${direct}`;
     const stamp = yield* captureChatCursor(given, cursor);
     expect(first).not.toHaveProperty("chatSeq");

@@ -31,7 +31,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import type { RelayAttempt } from "../reply/promises.ts";
-import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import type { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -450,9 +450,9 @@ it.effect("an answer nobody asked for is not copied into the first agent's chat"
         yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE org_id = ${orgId} AND chat_id = ${techChat}`;
         yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
           author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
-          author_role, kind, body, mentions_json, status, created_at)
+          author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id)
         SELECT ${answerId}, c.org_id, c.chat_id, c.last_seq, 'agent', ${tech}, ${owner.personId},
-          'tech-thread', m.member_id, 'member', 'text', ${reply}, '[]', 'posted', ${at}
+          'tech-thread', m.member_id, 'member', 'text', ${reply}, '[]', 'posted', ${at}, 'tech-wake'
         FROM kin_chats c JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
         WHERE c.org_id = ${orgId} AND c.chat_id = ${techChat} AND m.agent_id = ${tech}`;
         const before = yield* personHistory(ctx, chiefChat);
@@ -570,6 +570,10 @@ it.effect.each([true, false, "legacy"] as const)(
               options: [{ label: "Quarantine" }, { label: "Fix today" }],
             },
           );
+          // The Tech lead's turn raised it.
+          yield* sql`UPDATE kin_messages SET posting_wakeup_id = 'tech-wake'
+            WHERE org_id = ${orgId} AND message_id = (SELECT message_id FROM kin_widgets
+              WHERE org_id = ${orgId} AND widget_id = ${card.widgetId})`;
           if (wantsAnswer === "legacy")
             yield* sql`UPDATE kin_widgets SET closed_at = ${at}
               WHERE org_id = ${orgId} AND widget_id = ${card.widgetId}`;
@@ -580,10 +584,10 @@ it.effect.each([true, false, "legacy"] as const)(
           WHERE org_id = ${orgId} AND chat_id = ${ctx.techChat}`;
         yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
             author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
-            author_role, kind, body, mentions_json, status, created_at)
+            author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id)
           SELECT 'tech-answer', ${orgId}, ${ctx.techChat}, last_seq, 'agent', ${tech},
             ${ctx.owner.personId}, 'tech-thread', ${member!.id}, 'member', 'text',
-            'A flaky e2e test on main; I reran it and it passes.', '[]', 'posted', ${at}
+            'A flaky e2e test on main; I reran it and it passes.', '[]', 'posted', ${at}, 'tech-wake'
           FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${ctx.techChat}`;
         if (wantsAnswer === "legacy")
           yield* sql`UPDATE kin_handoffs SET wants_answer = NULL WHERE org_id = ${orgId}`;
@@ -913,10 +917,10 @@ it.effect("a check-in passes a fact to the agent who acts on it, once, in Kin's 
         WHERE org_id = ${orgId} AND chat_id = ${ctx.techChat}`;
       yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
           author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
-          author_role, kind, body, mentions_json, status, created_at)
+          author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id)
         SELECT 'tech-both', ${orgId}, ${ctx.techChat}, last_seq, 'agent', ${tech},
           ${ctx.owner.personId}, 'tech-thread', ${member!.id}, 'member', 'text',
-          'Both notes ship today.', '[]', 'posted', ${at}
+          'Both notes ship today.', '[]', 'posted', ${at}, 'tech-wake'
         FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${ctx.techChat}`;
       const done = { orgId, agentId: tech, wakeupId: "tech-wake" };
       yield* handoff.reportBack(done);
@@ -1480,22 +1484,28 @@ it.effect(
           chatId: theirs,
           messageId: message.messageId,
         });
-        const relayed = yield* handoff.relay(
-          scopeFor(chief),
-          {
-            to: me,
-            text: "Can W-7 move to 1 Feb? I'm on leave 20 to 29 January.",
-            sourceEventId: "zoya-event",
-          },
-          postTo,
-        );
+        // As `/kin/mcp` runs it: inside the turn's own tool call.
+        const relayed = yield* handoff
+          .relay(
+            scopeFor(chief),
+            {
+              to: me,
+              text: "Can W-7 move to 1 Feb? I'm on leave 20 to 29 January.",
+              sourceEventId: "zoya-event",
+            },
+            postTo,
+          )
+          .pipe(Effect.provideService(McpInvocationContext, scopeFor(chief)));
         assert.strictEqual(relayed.to, me);
         // Posted by the agent, marked as Zoya's: "Sent by Zoya Sheikh, via Chief of staff".
         const passedOn = (chatId: string) =>
-          sql<{ author: string; body: string; relay: string }>`SELECT
-              author_kind AS author, body, relay_json AS relay FROM kin_messages
+          sql<{ author: string; body: string; relay: string; postedBy: string | null }>`SELECT
+              author_kind AS author, body, relay_json AS relay, posting_wakeup_id AS "postedBy"
+            FROM kin_messages
             WHERE org_id = ${orgId} AND chat_id = ${chatId} AND relay_json IS NOT NULL`;
         const toHim = yield* passedOn(ctx.chiefChat);
+        // The relay is the work of the turn that sent it, though it lands in another chat.
+        assert.strictEqual(toHim[0]?.postedBy, `${chief}-wake`);
         assert.deepStrictEqual(
           toHim.map(({ author, body }) => ({ author, body })),
           [
