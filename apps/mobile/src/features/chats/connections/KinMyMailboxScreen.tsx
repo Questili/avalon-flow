@@ -26,6 +26,7 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { kinClient } from "../state/kinClient";
 import { kinSignInInApp, kinSignInReturn } from "./kinConnectionSignIn";
+import { KinOwnConnectionsSection } from "./KinOwnConnections";
 import {
   decodeConnectionsTarget,
   KinConnectionsMissing,
@@ -33,17 +34,23 @@ import {
   type KinConnectionsTarget,
 } from "./kinConnectionTarget";
 
-/** Settings › Your mailbox: anyone's own Google or Microsoft mail, connected and disconnected here. */
+/**
+ * Settings › Your mailbox: anyone's own Google or Microsoft mail, connected and disconnected here,
+ * and their own key connections below it.
+ */
 export function KinMyMailboxScreen({ route }: StaticScreenProps<KinConnectionsParams>) {
   const target = decodeConnectionsTarget(route.params);
   return target === null ? (
     <KinConnectionsMissing title={COPY.title} />
   ) : (
-    <MyMailbox target={target} />
+    <MyMailbox params={route.params} target={target} />
   );
 }
 
-function MyMailbox(props: { readonly target: KinConnectionsTarget }) {
+function MyMailbox(props: {
+  readonly params: KinConnectionsParams;
+  readonly target: KinConnectionsTarget;
+}) {
   const navigation = useNavigation();
   const { environmentId, orgId } = props.target;
   const atom = kinClient.myMailbox({ environmentId, input: { orgId } });
@@ -227,6 +234,14 @@ function MyMailbox(props: { readonly target: KinConnectionsTarget }) {
                 ))}
               </ListSection>
             </>
+          )}
+          {view === null ? null : (
+            <KinOwnConnectionsSection
+              params={props.params}
+              target={props.target}
+              view={view}
+              reload={reload}
+            />
           )}
         </KinScrollView>
       </ScreenContent>

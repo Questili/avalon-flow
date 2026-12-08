@@ -1000,6 +1000,27 @@ export function makeKinClient<R, ER>(
       tag: "kin.connections.mineRemove",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:mine` },
     }),
+    /** A key connection of the person's own: theirs alone to add, re-key, switch and remove. */
+    myConnectionAdd: createKinRpcCommand(runtime, {
+      label: "kin:my-connection:add",
+      tag: "kin.connections.mineAdd",
+      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:mine` },
+    }),
+    myConnectionSetKey: createKinRpcCommand(runtime, {
+      label: "kin:my-connection:setKey",
+      tag: "kin.connections.mineSetKey",
+      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:mine` },
+    }),
+    myConnectionSwitch: createKinRpcCommand(runtime, {
+      label: "kin:my-connection:switch",
+      tag: "kin.connections.mineSwitch",
+      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:mine` },
+    }),
+    /** The owner level switches off a teammate's own connection; only its person switches it on. */
+    connectionSwitchOffTheirs: createKinRpcCommand(runtime, {
+      label: "kin:connection:switchOffTheirs",
+      tag: "kin.connections.switchOffTheirs",
+    }),
     /** The owner level moves a mailbox between the company's and their own, on its sign-in. */
     mailboxMove: createKinRpcCommand(runtime, {
       label: "kin:mailbox:move",

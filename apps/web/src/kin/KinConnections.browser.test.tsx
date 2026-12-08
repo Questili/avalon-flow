@@ -23,6 +23,10 @@ vi.mock(
 vi.mock(import("./KinSocialConnect"), () => ({ KinSocialConnect: () => null }) as never);
 vi.mock(import("./KinVisualHosts"), () => ({ KinVisualHosts: () => null }) as never);
 vi.mock(
+  import("./KinOwnConnections"),
+  () => ({ KinOwnConnections: () => null, KinTeammatesConnections: () => null }) as never,
+);
+vi.mock(
   import("./KinMyMailbox"),
   () => ({ KinMyMailbox: () => null, KinPeopleMailboxes: () => null }) as never,
 );
