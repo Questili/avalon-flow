@@ -23,6 +23,8 @@ const RECORD_STEPS: Readonly<Record<string, string>> = {
   "?task": "a task",
   "?list": "a list",
   "?doc": "a doc",
+  "?folder": "a folder",
+  "?file": "a file",
   "?project": "a project",
 };
 

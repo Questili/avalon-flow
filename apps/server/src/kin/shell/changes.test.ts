@@ -525,7 +525,7 @@ it.effect.each(
     [
       ["money", "Money", undefined],
       ["clients", 'Clients (called "Shippers" here)', "Shippers"],
-      ["docs", "Docs", undefined],
+      ["docs", "Files", undefined],
     ] as const
   ).flatMap(([id, title, name]) => {
     const implicit = { id, on: true, dock: undefined, ...(name === undefined ? {} : { name }) };

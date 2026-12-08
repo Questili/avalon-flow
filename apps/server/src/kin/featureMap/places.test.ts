@@ -38,21 +38,24 @@ describe("Kin places", () => {
     [["clients", "?client"], "Clients › a client"],
     [["tasks", "?task"], "Tasks › a task"],
     [["money", "?list"], "Money › a list"],
-    [["docs", "?doc"], "Docs › a doc"],
+    [["files", "?doc"], "Files › a doc"],
   ] as const)("renders route placeholders as instructions (%j)", (steps, words) => {
     expect(placeWords(steps)).toBe(words);
   });
 
-  it("does not direct people to the retired Docs view", () => {
+  it("does not direct people to the retired Docs views", () => {
     expect(
       findPlaces(
         "See what is being worked on as a map, grouped by project, and read a card in place",
         "member",
       ).matches,
     ).toEqual([]);
-    expect(findPlaces("Docs, lists and playbooks", "member").matches[0]).toMatchObject({
+    expect(
+      findPlaces("Files, with docs, uploads, made PDFs and playbooks in folders", "member")
+        .matches[0],
+    ).toMatchObject({
       id: "docs",
-      say: "Docs",
+      say: "Files",
     });
   });
 
