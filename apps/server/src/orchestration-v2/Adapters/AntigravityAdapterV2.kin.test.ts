@@ -11,11 +11,13 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { AgentScopeThreadId } from "@t3tools/shared/AgentScope";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as EffectAcpErrors from "effect-acp/errors";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -192,6 +194,82 @@ describe("AntigravityAdapterV2 session system prompt", () => {
         assert.notInclude(append, "systemPrompt");
         assert.include(sent, "<pull_request_linking>");
         assert.include(sent, "through the Antigravity harness, as gemini-test-low");
+      }).pipe(Effect.provide(layerSession)),
+  );
+});
+
+describe("AntigravityAdapterV2 fork after the agent was lost", () => {
+  it.effect(
+    "restarts the agent as the thread the fork opens, so a seat never runs on the source's profile",
+    () =>
+      Effect.gen(function* () {
+        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const crypto = yield* SecureRandom.SecureRandom;
+        const mockAgentPath = yield* path.fromFileUrl(
+          new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+        );
+        const instanceId = ProviderInstanceId.make("antigravity-fork-restart-test");
+        const launchedFor: Array<string | undefined> = [];
+        const terminations: Array<AntigravityAdapterV2RuntimeInput["onTermination"]> = [];
+        const adapter = yield* makeAntigravityAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          makeRuntime: (input) =>
+            Effect.sync(() => terminations.push(input.onTermination)).pipe(
+              Effect.andThen(
+                makeAntigravityAcpRuntime({
+                  ...input,
+                  childProcessSpawner,
+                  spawn: {
+                    command: process.execPath,
+                    args: [mockAgentPath],
+                    cwd: input.cwd,
+                    env: { T3_ACP_ANTIGRAVITY: "1", T3_ACP_SESSION_LIFECYCLE: "1" },
+                  },
+                }),
+              ),
+              Effect.provideService(SecureRandom.SecureRandom, crypto),
+            ),
+          withProcess: (_stop, task) => task,
+          defaultModel: Effect.undefined,
+        }).pipe(
+          Effect.provideService(
+            AcpSessionShaper,
+            (make) => (input) =>
+              AgentScopeThreadId.pipe(
+                Effect.tap((thread) => Effect.sync(() => launchedFor.push(thread))),
+                Effect.andThen(make(input)),
+              ),
+          ),
+        );
+        const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ag-fork-" });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: workspace,
+        });
+        const source = ThreadId.make("thread-antigravity-fork-source");
+        const target = ThreadId.make("thread-antigravity-fork-target");
+        const modelSelection = { instanceId, model: "gemini-test-low" } as const;
+        const session = yield* adapter.openSession({
+          threadId: source,
+          providerSessionId: ProviderSessionId.make("provider-session-antigravity-fork"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const sourceProviderThread = yield* session.ensureThread({
+          threadId: source,
+          modelSelection,
+          runtimePolicy,
+        });
+        assert.deepStrictEqual(launchedFor, [source]);
+        yield* terminations[0]!(
+          new EffectAcpErrors.AcpTransportError({ detail: "Injected agent exit", cause: "test" }),
+        );
+        yield* session.forkThread({ sourceProviderThread, targetThreadId: target });
+        assert.deepStrictEqual(launchedFor, [source, target]);
       }).pipe(Effect.provide(layerSession)),
   );
 });

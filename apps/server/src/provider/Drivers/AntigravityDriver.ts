@@ -96,6 +96,7 @@ import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
 import { readProviderStatusCache, resolveProviderStatusCachePath } from "../providerStatusCache.ts";
 import { discoverAntigravitySkills, resolveAntigravityUserHome } from "./AntigravitySkills.ts";
+import * as Seat from "../../kin/lead/turn/providers/antigravitySeatProfile.ts";
 
 const DRIVER = ProviderDriverKind.make("antigravity");
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
@@ -245,6 +246,7 @@ export const AntigravityDriver: ProviderDriver<
       ),
     );
     const profileDirectory = directories.profile;
+    yield* Effect.addFinalizer(() => Seat.forgetAntigravitySignIn(profileDirectory));
     // Only a session reports whether agy offers Auto, so keep the last answer across restarts.
     const runtimeModesPath = path.join(profileDirectory, "t3-runtime-modes.json");
     const rememberedRuntimeModes = yield* fileSystem.readFileString(runtimeModesPath).pipe(
@@ -346,7 +348,7 @@ export const AntigravityDriver: ProviderDriver<
     const prepareSpawn = Effect.fn("AntigravityDriver.prepareSpawn")(function* (
       cwd: string,
       baseEnv: NodeJS.ProcessEnv,
-      isolated = false,
+      seat?: boolean,
     ): Effect.fn.Return<
       {
         readonly executable: AntigravityInstallation.AntigravityExecutable;
@@ -375,12 +377,9 @@ export const AntigravityDriver: ProviderDriver<
         ),
       );
       const profile = yield* prepareAntigravityProfile({
-        ...(isolated
-          ? { profileDirectory: directories.isolatedProfile, signInFrom: profileDirectory }
-          : { profileDirectory }),
+        ...(seat ? Seat.antigravitySeatLaunch(profileDirectory) : { profileDirectory, userHome }),
         baseEnv: processEnvironment,
         auth,
-        userHome,
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
@@ -396,6 +395,7 @@ export const AntigravityDriver: ProviderDriver<
             : cause,
         ),
       );
+      if (seat) yield* Seat.shareAntigravitySignIn(profileDirectory);
       return {
         executable,
         spawn: buildAntigravityAcpSpawnInput({
@@ -678,7 +678,9 @@ export const AntigravityDriver: ProviderDriver<
         Effect.suspend(() => provider.onSignedIn).pipe(
           Effect.andThen(publishCatalog(started, runtime)),
         ),
-      onSignedOut: Effect.suspend(() => provider.onSignedOut),
+      onSignedOut: Effect.suspend(() => provider.onSignedOut).pipe(
+        Effect.andThen(Seat.forgetAntigravitySignIn(profileDirectory)),
+      ),
       usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
       codeLogin,
     });
@@ -836,7 +838,6 @@ export const AntigravityDriver: ProviderDriver<
         ),
       ),
       profileDirectory,
-      isolatedProfileDirectory: directories.isolatedProfile,
       onSessionStarted: (started, cwd, session) =>
         provider
           .onSessionStarted(started, cwd, session)

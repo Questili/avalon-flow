@@ -759,55 +759,6 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
     }),
   );
 
-  it.effect.each(["darwin", "win32"] as const)(
-    "an isolated profile holds the sign-in and nothing from the user's ~/.gemini (%s)",
-    (platform) =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const temporaryDirectory = yield* fs.makeTempDirectoryScoped();
-        const userHome = path.join(temporaryDirectory, "home");
-        const userGemini = path.join(userHome, ".gemini");
-        const shared = path.join(temporaryDirectory, "profile");
-        const isolated = path.join(temporaryDirectory, "profile-isolated");
-        for (const directory of [
-          path.join(userGemini, "config", "skills", "review"),
-          path.join(userGemini, "antigravity-cli", "skills"),
-          path.join(shared, "antigravity-acp"),
-        ])
-          yield* fs.makeDirectory(directory, { recursive: true });
-        for (const file of ["AGENTS.md", "GEMINI.md", "config/skills.json", "config/hooks.json"])
-          yield* fs.writeFileString(path.join(userGemini, file), "the person's own");
-        yield* fs.writeFileString(
-          path.join(userGemini, "config", "mcp_config.json"),
-          '{"mcpServers":{"personal-hub":{"command":"personal-hub"}}}',
-        );
-        const token = path.join("antigravity-acp", "antigravity-oauth-token");
-        yield* fs.writeFileString(path.join(shared, token), "synthetic-sign-in");
-
-        const prepare = prepareAntigravityProfile({
-          profileDirectory: isolated,
-          userHome,
-          platform,
-          signInFrom: shared,
-        });
-        yield* prepare;
-        expect(yield* fs.readFileString(path.join(isolated, token))).toBe("synthetic-sign-in");
-        const held = (yield* fs.readDirectory(isolated, { recursive: true })).toSorted();
-        expect(held).toEqual(
-          ["antigravity-acp", token, path.join("antigravity-acp", "settings.json")].toSorted(),
-        );
-
-        // A sign-in elsewhere reaches the next launch; a sign-out takes the copy away.
-        yield* fs.writeFileString(path.join(shared, token), "signed-in-again");
-        yield* prepare;
-        expect(yield* fs.readFileString(path.join(isolated, token))).toBe("signed-in-again");
-        yield* fs.remove(path.join(shared, token));
-        yield* prepare;
-        expect(yield* fs.exists(path.join(isolated, token))).toBe(false);
-      }),
-  );
-
   it.effect("rewrites the GCP block on every launch and never stores the API key", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
