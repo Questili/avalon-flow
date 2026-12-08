@@ -2994,3 +2994,56 @@ it.effect("REVIEW 2-4: undoing an import takes a discussed task's chat with it",
     }),
   ),
 );
+
+it.effect(
+  "REVIEW 2-6: adding someone who already sees a task to its chat still puts them on it",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: shelf labels",
+          owner: { _tag: "person", personId: zoyaId },
+          clientRequestId: "r26-task",
+        });
+        // Shared with the team: Arjun sees it without being on it.
+        yield* OwnerWork.share([ctx.rhea], { orgId: ctx.orgId, keys: [task.key], shared: true });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const changes = ctx.sql<{ actorId: string }>`SELECT c.actor_id AS "actorId"
+        FROM kin_record_changes c JOIN kin_records r
+          ON r.org_id = c.org_id AND r.record_id = c.record_id
+        WHERE r.org_id = ${ctx.orgId} AND r.key = ${task.key}`;
+        const before = (yield* changes).length;
+        for (const personId of [arjunId, meeraId])
+          yield* ctx.groups.addMember([ctx.rhea], {
+            chatId: opened.chat.chatId,
+            principal: { _tag: "person", personId },
+          });
+        const after = yield* OwnerWork.get([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        assert.sameMembers(
+          (after.alsoOn ?? []).map((one) => (one._tag === "person" ? one.personId : one.agentId)),
+          [arjunId, meeraId],
+        );
+        const recorded = yield* changes;
+        assert.lengthOf(recorded, before + 2);
+        assert.deepStrictEqual(
+          recorded.slice(before).map((one) => one.actorId),
+          [ctx.rhea.personId, ctx.rhea.personId],
+        );
+        // Added again after leaving: already on it, so nothing more is recorded.
+        const arjunMember = yield* ctx.sql<{ memberId: KinMemberId }>`SELECT member_id AS
+        "memberId" FROM kin_chat_members WHERE org_id = ${ctx.orgId}
+        AND chat_id = ${opened.chat.chatId} AND person_id = ${arjunId}`;
+        yield* ctx.groups.removeMember([ctx.rhea], {
+          chatId: opened.chat.chatId,
+          memberId: arjunMember[0]!.memberId,
+        });
+        yield* ctx.groups.addMember([ctx.rhea], {
+          chatId: opened.chat.chatId,
+          principal: { _tag: "person", personId: arjunId },
+        });
+        assert.lengthOf(yield* changes, before + 2);
+      }),
+    ),
+);

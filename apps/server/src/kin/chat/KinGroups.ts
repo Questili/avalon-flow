@@ -360,17 +360,10 @@ const make = Effect.gen(function* () {
     if (principal._tag === "agent") yield* ownersLead(chat.orgId, principal.agentId);
     else if (Option.isNone(yield* repo.getPerson({ orgId: chat.orgId, ...principal })))
       return yield* notFound;
-    // Someone added to a task's chat who can't see the task goes on the task, as Discuss does.
+    // Someone added to a task's chat goes on the task, as Discuss does and the add form says.
     // An agent here is the owner's (`ownersLead`), and the owner sees every task.
-    let putOn: KinPersonId | undefined;
-    if (
-      chat.task !== undefined &&
-      principal._tag === "person" &&
-      !(yield* actorCanSeeChat({ ...principal, orgId: chat.orgId }, chat).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      ))
-    )
-      putOn = principal.personId;
+    const putOn =
+      chat.task !== undefined && principal._tag === "person" ? principal.personId : undefined;
     const rows = yield* repo.listMembers(chat);
     const earlier = rows.find((row) =>
       row.principal._tag === "person"

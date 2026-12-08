@@ -173,9 +173,10 @@ const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* 
 });
 
 /**
- * Puts someone who can't see a task on it (`alsoOn`), as whoever adds them, so they see it: how
- * Discuss's teammate picker and adding someone to a task's chat both let them in. The change is
- * an ordinary task change. Refused, with what to do, only where a private task stays shut to them.
+ * Puts someone on a task (`alsoOn`), as whoever adds them: how Discuss's teammate picker and
+ * adding someone to a task's chat both bring them in, whether or not they could already see it.
+ * The change is an ordinary task change. Refused, with what to do, only where a private task stays
+ * shut to them.
  */
 export const putOnTask = Effect.fn("KinTaskDiscuss.putOnTask")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -186,6 +187,28 @@ export const putOnTask = Effect.fn("KinTaskDiscuss.putOnTask")(function* (
   const records = yield* KinRecords;
   const sql = yield* SqlClient.SqlClient;
   const viewer = yield* viewerOf(people, orgId);
+  const currentAlsoOn = fieldList(parseFields(row.fieldsJson), "alsoOn");
+  const tag = principalText({ _tag: "person", personId });
+  if (yield* personSeesRecord(orgId, personId, row.recordId).pipe(workFailure)) {
+    // Someone who already sees it still goes on it, so the task's card and Activity name them.
+    const onIt =
+      (row.ownerKind === "person" && row.ownerId === personId) || currentAlsoOn.includes(tag);
+    if (onIt || row.ownerKind !== "person") return row;
+    return yield* records
+      .update(
+        orgId,
+        writerOf(viewer),
+        row.key,
+        { fields: { alsoOn: [...currentAlsoOn, tag] } },
+        row.rev,
+      )
+      .pipe(
+        Effect.catchIf(
+          (err) => err._tag === "KinChatError" && err.reason === "not_allowed",
+          () => Effect.succeed(row),
+        ),
+      );
+  }
   const privateTask = row.sensitive === 1 || row.inheritedSensitive === 1;
   const holderName =
     row.ownerKind === "person" && row.ownerId !== viewer.person.personId
@@ -202,8 +225,6 @@ export const putOnTask = Effect.fn("KinTaskDiscuss.putOnTask")(function* (
   });
   // A promise on a private deal stays hidden from them however the task's people change.
   if (row.inheritedSensitive === 1) return yield* shut;
-  const currentAlsoOn = fieldList(parseFields(row.fieldsJson), "alsoOn");
-  const tag = principalText({ _tag: "person", personId });
   const updated =
     row.ownerKind === "person" && row.ownerId === personId
       ? row
@@ -260,9 +281,7 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
         reason: "invalid_state",
         message: "Pick a teammate other than yourself to discuss this task with.",
       });
-    const [target] = yield* sql<{ personId: string; ownerLevel: number }>`SELECT
-        person_id AS "personId",
-        CASE WHEN ${sql.literal(isOwnerLevelSql("kin_people"))} THEN 1 ELSE 0 END AS "ownerLevel"
+    const [target] = yield* sql<{ personId: string }>`SELECT person_id AS "personId"
       FROM kin_people
       WHERE org_id = ${orgId} AND person_id = ${withPersonId} AND removed_at IS NULL
       LIMIT 1`.pipe(workFailure);
@@ -271,33 +290,7 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
         reason: "not_found",
         message: "That teammate isn't on the team any more.",
       });
-    const alreadySees =
-      target.ownerLevel === 1 ||
-      (yield* personSeesRecord(orgId, withPersonId, row.recordId).pipe(workFailure));
-    if (!alreadySees) row = yield* putOnTask(people, orgId, row, withPersonId);
-    else {
-      // Someone who already sees it still goes on it, so the pinned task card names them.
-      const isHolder = row.ownerKind === "person" && row.ownerId === withPersonId;
-      const currentAlsoOn = fieldList(parseFields(row.fieldsJson), "alsoOn");
-      const tag = principalText({ _tag: "person", personId: withPersonId });
-      if (!isHolder && !currentAlsoOn.includes(tag) && row.ownerKind === "person") {
-        const before = row;
-        row = yield* records
-          .update(
-            orgId,
-            writerOf(viewer),
-            row.key,
-            { fields: { alsoOn: [...currentAlsoOn, tag] } },
-            row.rev,
-          )
-          .pipe(
-            Effect.catchIf(
-              (err) => err._tag === "KinChatError" && err.reason === "not_allowed",
-              () => Effect.succeed(before),
-            ),
-          );
-      }
-    }
+    row = yield* putOnTask(people, orgId, row, withPersonId);
   }
 
   const nowMs = yield* Clock.currentTimeMillis;
