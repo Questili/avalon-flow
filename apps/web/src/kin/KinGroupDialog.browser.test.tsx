@@ -21,8 +21,7 @@ vi.mock("./useKinWork", () => ({ useKinReinvited: () => [] }));
 vi.mock("./kinClient", async (importOriginal) => {
   const real = await importOriginal<typeof import("./kinClient")>();
   const { AsyncResult, Atom } = await import("effect/reactivity");
-  const ok = (value: unknown) =>
-    Atom.make(() => AsyncResult.success(value) as AsyncResult.AsyncResult<never, never>);
+  const ok = (value: unknown) => Atom.make(() => AsyncResult.success(value));
   const leads = ok({ leads: [] });
   const people = ok({
     people: [{ personId: "priya", displayName: "Priya" }],
