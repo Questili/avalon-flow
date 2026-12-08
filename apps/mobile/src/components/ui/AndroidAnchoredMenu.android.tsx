@@ -8,9 +8,10 @@ import type {
   ViewInstance,
   ViewStyle,
 } from "react-native";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 
+import { androidMenuWidth } from "../../lib/androidControlSizing";
 import { useHardwareBack } from "../../lib/backHandler";
 import {
   deriveMenuHorizontalPlacement,
@@ -153,7 +154,8 @@ function extractTriggerAccessibility(
 }
 
 export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
-  const { scale, menuWidth: desiredMenuWidth, menuItemHeight } = useAndroidControlSizing();
+  const { scale, menuWidth: baseMenuWidth, menuItemHeight } = useAndroidControlSizing();
+  const desiredMenuWidth = androidMenuWidth(baseMenuWidth, useWindowDimensions().fontScale);
   const [anchor, setAnchor] = useState<AnchorSnapshot | null>(null);
   const [path, setPath] = useState<readonly MenuAction[]>([]);
   const [overlay, setOverlay] = useState<OverlayFrame | null>(null);

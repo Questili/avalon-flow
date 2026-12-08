@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
-import { keySentSql } from "../chat/keySent.ts";
+import { typedSql } from "../chat/keySent.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { NUDGE_PREFIX } from "../reply/promises.ts";
 import { dayIn } from "../work/money.ts";
@@ -64,14 +64,14 @@ const liveRows = Effect.fn("KinDeclines.live")(function* (
           OR EXISTS (SELECT 1 FROM kin_chats tc JOIN kin_messages tm
               ON tm.org_id = tc.org_id AND tm.chat_id = tc.chat_id
             WHERE tc.org_id = h.org_id AND tc.task_record_id = h.record_id
-              AND tm.author_kind = 'human' AND tm.author_person_id = h.for_person_id
+              AND ${sql.literal(typedSql("tm"))} AND tm.author_person_id = h.for_person_id
               AND tm.status = 'posted'
               AND ROUND(unixepoch(tm.created_at, 'subsec') * 1000) > h.set_at
               AND ROUND(unixepoch(tm.created_at, 'subsec') * 1000) <= ${at})
           OR EXISTS (SELECT 1 FROM kin_messages m JOIN kin_messages parent
               ON parent.org_id = m.org_id AND parent.chat_id = m.chat_id AND parent.message_id = m.reply_to
-            WHERE m.org_id = h.org_id AND m.author_kind = 'human' AND m.author_person_id = h.for_person_id
-              AND m.origin_json IS NULL AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+            WHERE m.org_id = h.org_id AND m.author_person_id = h.for_person_id
+              AND ${sql.literal(typedSql("m"))}
               AND m.status = 'posted' AND m.message_id != d.message_id
               AND (CASE WHEN m.chat_id = d.chat_id THEN m.seq > d.seq
                 ELSE ROUND(unixepoch(m.created_at, 'subsec') * 1000) > h.set_at END)
@@ -190,7 +190,7 @@ export const recordDecline = Effect.fn("KinDeclines.recordDecline")(function* (i
           AND NOT EXISTS (SELECT 1 FROM kin_messages earlier
             WHERE earlier.org_id = a.org_id AND earlier.chat_id = a.chat_id
               AND earlier.author_person_id = p.person_id AND earlier.status = 'posted'
-              AND earlier.origin_json IS NULL AND NOT ${sql.literal(keySentSql("earlier.client_message_id"))}
+              AND ${sql.literal(typedSql("earlier"))}
               AND earlier.seq > n.seq AND earlier.seq < a.seq)))
       WHERE a.org_id = ${orgId} AND p.person_id = ${word.personId} AND p.removed_at IS NULL
         AND a.status = 'posted' AND a.message_id IN ${sql.in(word.messageIds)}

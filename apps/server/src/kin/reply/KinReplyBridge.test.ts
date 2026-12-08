@@ -53,11 +53,15 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import { markAsked } from "../connections/keyCardUses.ts";
 import * as TestClock from "effect/testing/TestClock";
 
 import { CLAUDE_PROVIDER } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
-import type { ProjectionRecordFilter } from "../../orchestration-v2/ProjectionStore.ts";
+import {
+  encodeTurnItemPayload,
+  type ProjectionRecordFilter,
+} from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -96,6 +100,7 @@ import { markPrivate } from "../connections/privateTurn.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import * as SecretRequests from "../../secrets/SecretRequests.ts";
 
 const threadId = ThreadId.make("lead-thread");
 const agentId = KinAgentId.make("lead");
@@ -299,6 +304,8 @@ const setup = Effect.fn("test.setup")(function* (input: {
   readonly beforeExtend?: Effect.Effect<void>;
   readonly afterExtend?: Effect.Effect<void>;
   readonly journalLines?: Array<string>;
+  /** T3's secret requests whose values the bridge deleted, by turn item. */
+  readonly removedSecrets?: Array<string>;
   readonly sendOnly?: true | "default";
   readonly postError?: KinChatError;
   readonly onNotice?: () => void;
@@ -464,6 +471,12 @@ const setup = Effect.fn("test.setup")(function* (input: {
           fakeThreads(fake, wakeupId),
           journal,
           settings,
+          input.removedSecrets === undefined
+            ? Layer.empty
+            : Layer.mock(SecretRequests.SecretRequests)({
+                removeFiles: ({ turnItemId }) =>
+                  Effect.sync(() => input.removedSecrets?.push(turnItemId)),
+              }),
           Option.isNone(starts)
             ? Layer.empty
             : Layer.succeed(ToolStarts.ToolBlockStarts, starts.value),
@@ -5704,6 +5717,148 @@ describe("T3's secret request in a company chat", () => {
       assert.isNotNull(card!.closed);
       assert.deepStrictEqual(JSON.parse(card!.awaiting), []);
       assert.strictEqual(JSON.parse(card!.state).secretStatus, "cancelled");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a teammate's turn draws no card, and anything it was given goes when it ends", () =>
+    Effect.gen(function* () {
+      const removedSecrets: Array<string> = [];
+      const { fake, runId, complete, sql } = yield* setup({
+        ask: "Book the courier pickup.",
+        lane: "teammate",
+        removedSecrets,
+      });
+      fake.items = [text("a", 3, "Booked.", runId)];
+      yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+      yield* complete;
+      assert.lengthOf(yield* cardOf(sql), 0);
+      assert.deepStrictEqual(removedSecrets, ["secret-1"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a key card says what Avalon Flow uses it for; a file card, that it goes with the reply",
+    () =>
+      Effect.gen(function* () {
+        const { fake, runId, services, sql } = yield* setup({ ask: "Renew the Ledgerline key." });
+        fake.items = [text("a", 3, "Done.", runId)];
+        const keyItem = secretItem(runId, "pending");
+        const use = {
+          kind: "connection_key" as const,
+          label: "Ledgerline",
+          connectionId: "conn-ledgerline",
+        };
+        const release = markAsked(keyItem.threadId, "GST portal password", use);
+        const opened = yield* settled(Context.get(services, KinChatHub), false);
+        yield* Queue.offer(fake.live, itemEvent(keyItem));
+        yield* Fiber.join(opened);
+        release();
+        const [card] = yield* cardOf(sql);
+        const state = JSON.parse(card!.state);
+        assert.deepStrictEqual(state.use, use);
+        assert.notProperty(state, "lifetime");
+        // T3's saved event can land after kin_connection_key let go: the answer keeps its use.
+        const answered = yield* settled(Context.get(services, KinChatHub), true);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
+        yield* Fiber.join(answered);
+        const [saved] = yield* cardOf(sql);
+        assert.strictEqual(JSON.parse(saved!.state).secretStatus, "saved");
+        assert.deepStrictEqual(JSON.parse(saved!.state).use, use);
+        const fileItem = {
+          ...secretItem(runId, "pending"),
+          id: "secret-2",
+          delivery: "file" as const,
+        };
+        const second = yield* settled(Context.get(services, KinChatHub), false);
+        yield* Queue.offer(fake.live, itemEvent(fileItem as OrchestrationV2TurnItem));
+        yield* Fiber.join(second);
+        const states = (yield* cardOf(sql)).map((one) => JSON.parse(one.state));
+        const file = states.find((one) => one.id === "secret-2");
+        assert.strictEqual(file?.lifetime, "reply");
+        assert.notProperty(file, "use");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "every company card's file of the last day goes at start, even one whose turn reads as running",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const item = (id: string, thread: string) =>
+          Effect.gen(function* () {
+            const now = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+            yield* sql`INSERT INTO orchestration_v2_projection_turn_items (
+              turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+            VALUES (${id}, ${thread}, NULL, 1, 'secret_request', 'completed', ${now}, '{}')`;
+          });
+        // Only the sweep reads these rows, so they stand alone, without an org or agent.
+        const running = (id: string, thread: string) =>
+          sql`PRAGMA foreign_keys = OFF`.pipe(
+            Effect.andThen(sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id,
+              model, started_at, status, event_ids) VALUES (${id}, 'sweep-org', ${id}, ${thread},
+              'fixture', 0, 'running', '[]')`),
+            Effect.ensuring(sql`PRAGMA foreign_keys = ON`.pipe(Effect.orDie)),
+          );
+        yield* item("left-company", "kin:owner-chat:old");
+        yield* item("left-coding", "t3-coding-thread");
+        // A restart killed this turn mid-reply, but its row still reads as running.
+        yield* item("left-mid-turn", "kin:owner-chat:crashed");
+        yield* running("crashed-turn", "kin:owner-chat:crashed");
+        const removedSecrets: Array<string> = [];
+        yield* setup({ ask: "Anything.", removedSecrets });
+        // T3's coding threads keep T3's own rules.
+        assert.sameMembers(removedSecrets, ["left-company", "left-mid-turn"]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "the owner's own card's value goes when the turn ends, even one whose event was missed",
+    () =>
+      Effect.gen(function* () {
+        const removedSecrets: Array<string> = [];
+        const { fake, runId, complete, services, sql } = yield* setup({
+          ask: "File the GST return.",
+          removedSecrets,
+        });
+        fake.items = [text("a", 3, "Filed.", runId)];
+        const done = yield* settled(Context.get(services, KinChatHub), true);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
+        yield* Fiber.join(done);
+        // A request whose event a reconnect missed, and one from a turn before this one.
+        const now = yield* Clock.currentTimeMillis;
+        for (const [id, at, ordinal] of [
+          ["secret-missed", now, 9],
+          ["secret-earlier", now - 3_600_000, 10],
+        ] as const) {
+          const payload = yield* encodeTurnItemPayload({
+            ...secretItem(runId, "saved"),
+            id: TurnItemId.make(id),
+            ordinal,
+          });
+          yield* sql`INSERT INTO orchestration_v2_projection_turn_items (
+            turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+            VALUES (${id}, ${threadId}, ${runId}, ${ordinal}, 'secret_request', 'completed',
+              ${DateTime.formatIso(DateTime.makeUnsafe(at))}, ${payload})`;
+        }
+        yield* complete;
+        assert.sameMembers(removedSecrets, ["secret-1", "secret-missed"]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("no card is drawn where no one person started the turn in their own chat", () =>
+    Effect.gen(function* () {
+      const removedSecrets: Array<string> = [];
+      const { fake, runId, complete, sql } = yield* setup({
+        ask: "Log in for the team.",
+        lane: "group",
+        removedSecrets,
+      });
+      fake.items = [text("a", 3, "Done.", runId)];
+      yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+      yield* complete;
+      assert.lengthOf(yield* cardOf(sql), 0);
+      assert.deepStrictEqual(removedSecrets, ["secret-1"]);
     }).pipe(Effect.provide(layer)),
   );
 });
