@@ -330,6 +330,14 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
 export const SECRET_REQUEST_REFUSAL =
   "A private value is asked only in the owner's own chat with you, where no one else reads it. Ask them there; don't ask for it here.";
 
+export const SECRET_REF_REFUSAL =
+  'In a company chat, ask with delivery: "file": no tool here takes a secretRef. Use the file only inside a command, as "$(cat <file>)", and never print it.';
+
+/** A request that returns a one-use secretRef, which no company tool can spend yet. */
+const asksForRef = (args: unknown) =>
+  !Predicate.isReadonlyObject(args) ||
+  (args.fields === undefined && args.value === undefined && args.delivery !== "file");
+
 /**
  * T3's private card answers through the owner's own session, so it is asked only in a chat where
  * the agent's owner is the one person: never in a group or a task's chat.
@@ -359,6 +367,7 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     const bills = yield* billToolAllowed(turn, name, args);
     if (bills !== undefined) return bills ? undefined : refusal;
     if (name === "request_secret" && !(yield* ownerAlone(turn))) return SECRET_REQUEST_REFUSAL;
+    if (name === "request_secret" && asksForRef(args)) return SECRET_REF_REFUSAL;
     if ((yield* effectiveAudience(turn)) === "owner_only") return undefined;
     return (yield* sharedToolAllowed(turn, name, args)) ? undefined : refusal;
   },

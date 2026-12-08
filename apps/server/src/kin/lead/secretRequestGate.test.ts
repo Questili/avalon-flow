@@ -13,16 +13,45 @@ import {
   seed,
 } from "../questions/KinAsks.testkit.ts";
 import { OUTSIDE_TOOLS } from "./OutsideContent.ts";
-import { SECRET_REQUEST_REFUSAL, SHARED_TOOLS, toolRefusal } from "./SharedTools.ts";
+import {
+  SECRET_REF_REFUSAL,
+  SECRET_REQUEST_REFUSAL,
+  SHARED_TOOLS,
+  toolRefusal,
+} from "./SharedTools.ts";
 
-const ask = { label: "GST portal password", reason: "To file this month's return." };
+const ask = {
+  label: "GST portal password",
+  reason: "To file this month's return.",
+  delivery: "file",
+};
 
 it.effect("T3's secret card may be asked in the owner's own chat with the agent", () =>
   Effect.gen(function* () {
     const { direct } = yield* seed();
     const turn = yield* askTurn("own-chat", direct.chatId, rhea);
     assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), undefined);
+    const login = {
+      ...ask,
+      delivery: undefined,
+      fields: [{ name: "password", label: "Password" }],
+    };
+    assert.strictEqual(yield* toolRefusal(turn, "request_secret", login), undefined);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a company agent's secret goes to a file: no company tool can spend a one-use reference",
+  () =>
+    Effect.gen(function* () {
+      const { direct } = yield* seed();
+      const turn = yield* askTurn("own-chat-ref", direct.chatId, rhea);
+      for (const delivery of [undefined, "secretRef"])
+        assert.strictEqual(
+          yield* toolRefusal(turn, "request_secret", { ...ask, delivery }),
+          SECRET_REF_REFUSAL,
+        );
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("T3's secret card is refused in a group, even when the owner is the one asking", () =>
