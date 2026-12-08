@@ -194,6 +194,7 @@ export function KinFileViewer(
         <Button
           size="sm"
           variant={versions ? "secondary" : "ghost"}
+          aria-label={m(KIN_FILES.history)}
           aria-pressed={versions}
           onClick={() => setVersions(!versions)}
         >
