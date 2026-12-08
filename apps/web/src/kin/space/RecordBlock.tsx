@@ -40,7 +40,16 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
   const { m, view } = kit;
   const { fields, rows } = kinSpaceListView(view, block.list);
   const row = rows.find((one) => one.key === kit.param);
-  if (row === undefined) return <SpaceNote>{m(KIN_SPACE_COPY.notOpen)}</SpaceNote>;
+  // Removed, stale or hidden: still a way back, since a phone shows nothing else.
+  if (row === undefined)
+    return (
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <SpaceNote>{m(KIN_SPACE_COPY.notOpen)}</SpaceNote>
+        </div>
+        {kit.close === undefined ? null : <CloseRecord kit={kit} />}
+      </div>
+    );
   const [first, ...rest] = block.fields;
   const titleField = fields.find((field) => field.name === first);
   const title = kit.text(titleField, row.values[first ?? ""]) ?? row.key;
@@ -55,6 +64,7 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
       toastKinDone("", out.problem);
       return;
     }
+    kit.close?.();
     toastKinUndo({
       title: `${m(KIN_SPACE_COPY.removed)}: ${title}`,
       timeout: UNDO_FOR,
@@ -120,17 +130,7 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
               </MenuPopup>
             </Menu>
           ) : null}
-          {kit.close === undefined ? null : (
-            <Button
-              size="icon-sm"
-              variant="ghost-muted"
-              className="mt-1.5"
-              aria-label={m(KIN_SPACE_COPY.close)}
-              onClick={kit.close}
-            >
-              <XIcon />
-            </Button>
-          )}
+          {kit.close === undefined ? null : <CloseRecord kit={kit} />}
         </div>
       </div>
       <dl className="grid grid-cols-[minmax(6rem,8rem)_minmax(0,1fr)] items-start gap-x-4 gap-y-1">
@@ -156,6 +156,20 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
         })}
       </dl>
     </section>
+  );
+}
+
+function CloseRecord(props: { readonly kit: Kit }) {
+  return (
+    <Button
+      size="icon-sm"
+      variant="ghost-muted"
+      className="mt-1.5"
+      aria-label={props.kit.m(KIN_SPACE_COPY.close)}
+      onClick={props.kit.close}
+    >
+      <XIcon />
+    </Button>
   );
 }
 

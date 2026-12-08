@@ -101,8 +101,11 @@ export function ListTable(props: Drawn) {
                     onClick={open}
                   >
                     {columns.map((name, index) => {
+                      // FieldValue draws nothing for an empty value, so ask the text itself.
+                      const empty =
+                        index > 0 && kit.text(fieldOf(props, name), row.values[name]) === null;
                       const value =
-                        index === 0 ? null : (
+                        index === 0 || empty ? null : (
                           <FieldValue
                             kit={kit}
                             field={fieldOf(props, name)}
