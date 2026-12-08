@@ -1159,7 +1159,10 @@ it.effect(
           note: "Invented: blocked after outside read",
         }),
       );
-      assert.strictEqual(refused.reason, "not_allowed");
+      assert.strictEqual(refused._tag, "KinChatError");
+      if (refused._tag === "KinChatError") {
+        assert.strictEqual(refused.reason, "not_allowed");
+      }
       assert.isUndefined((yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote);
       // Production helper `projectNoteBy` forwards `by.writer.wakeupId` and stamps `outside_source`.
       const rheaViewer = yield* OwnerWork.viewerOf([rhea], orgId);
