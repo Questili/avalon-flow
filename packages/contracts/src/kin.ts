@@ -38,6 +38,7 @@ export * from "./kinWorkMove.ts";
 export * from "./kinFinance.ts";
 export * from "./kinMoneyAnswers.ts";
 export * from "./kinStatements.ts";
+export * from "./kinSecretRequest.ts";
 export * from "./kinBills.ts";
 export * from "./kinBillSenders.ts";
 export * from "./kinApp.ts";
@@ -45,6 +46,7 @@ export * from "./kinPush.ts";
 
 export * from "./kinRpcs.ts";
 export * from "./kinConnections.ts";
+export * from "./kinDecisionModel.ts";
 export * from "./kinMailRules.ts";
 export * from "./kinMailGap.ts";
 export * from "./kinSocial.ts";

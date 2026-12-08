@@ -37,6 +37,7 @@ import * as Goals from "../work/goals.ts";
 import * as Watches from "../watches/KinWatches.ts";
 import { watchReader } from "../watches/readRpcs.ts";
 import * as Work from "../work/ownerWork.ts";
+import * as Operations from "../operations/Operations.ts";
 import * as Comments from "../work/workComments.ts";
 import { projectNoteRevision } from "../work/recordComments.ts";
 import { notFound, workFailure } from "../work/recordRows.ts";
@@ -423,11 +424,26 @@ export const closePromise = Effect.fn("KinTasksKeyActs.closePromise")(function* 
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { connection, people } = asPerson(holder, "promise");
-  return yield* Work.update(people, { orgId: holder.orgId, key, state: "done" }, connection).pipe(
-    Effect.flatMap((sheet) => taskSheet(connection, sheet)),
-    sql.withTransaction,
-    workFailure,
-  );
+  return yield* Effect.gen(function* () {
+    const ops = yield* Operations.resolve();
+    const outcome = yield* ops.run(
+      "work.update",
+      {
+        orgId: holder.orgId,
+        actor: { kind: "person", personId: holder.personId },
+        via: `key:${holder.sessionId}`,
+      },
+      {
+        target: key,
+        args: { key, state: "done" },
+        execute: () =>
+          Work.update(people, { orgId: holder.orgId, key, state: "done" }, connection).pipe(
+            Effect.flatMap((sheet) => taskSheet(connection, sheet)),
+          ),
+      },
+    );
+    return outcome.value;
+  }).pipe(sql.withTransaction, workFailure);
 });
 
 /** A list a key's entry tools don't reach reads as one that isn't there. */
@@ -607,8 +623,21 @@ export const restartWatch = Effect.fn("KinTasksKeyActs.restartWatch")(function* 
   return yield* keyed(holder, (people) =>
     Effect.gen(function* () {
       const reader = yield* watchReader(people, holder.orgId);
-      const { watch } = yield* Watches.again(holder.orgId, reader, watchId);
-      return { watchId: watch.watchId, state: watch.state };
+      const ops = yield* Operations.resolve();
+      const outcome = yield* ops.run(
+        "watches.again",
+        {
+          orgId: holder.orgId,
+          actor: { kind: "person", personId: holder.personId },
+          via: `key:${holder.sessionId}`,
+        },
+        {
+          target: watchId,
+          args: { watchId },
+          execute: () => Watches.again(holder.orgId, reader, watchId),
+        },
+      );
+      return { watchId: outcome.value.watch.watchId, state: outcome.value.watch.state };
     }),
   );
 });
@@ -898,11 +927,23 @@ export const updateEntry = Effect.fn("KinTasksKeyActs.updateEntry")(function* (
   const { key, ...patch } = input;
   if (Object.values(patch).every((value) => value === undefined)) return yield* nothingAsked;
   yield* refuseHiddenLinks(holder, input.fields);
-  const changed = yield* Work.update(
-    people,
-    { orgId: holder.orgId, key, ...patch },
-    connection,
-  ).pipe(workFailure);
+  const changed = yield* Effect.gen(function* () {
+    const ops = yield* Operations.resolve();
+    const outcome = yield* ops.run(
+      "work.update",
+      {
+        orgId: holder.orgId,
+        actor: { kind: "person", personId: holder.personId },
+        via: `key:${holder.sessionId}`,
+      },
+      {
+        target: key,
+        args: Operations.summarizeWorkUpdateArgs(key, patch),
+        execute: () => Work.update(people, { orgId: holder.orgId, key, ...patch }, connection),
+      },
+    );
+    return outcome.value;
+  }).pipe(workFailure);
   return {
     key: changed.key,
     title: changed.title,

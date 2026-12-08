@@ -374,6 +374,84 @@ describe("KinPushSender", () => {
     }).pipe(Effect.provide(build(apns)));
   });
 
+  it.effect("T3's secret request rings its owner with what it asks, never a value", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, notify } = yield* seed;
+      const state = {
+        type: "secret_request",
+        threadId: "finance-thread",
+        id: "secret-1",
+        label: "GST portal password",
+        reason: "To file this month's return.",
+        secretStatus: "pending",
+        secret: "Invented-Pa55-7731",
+      };
+      const widgetId = yield* postWidget(
+        sql,
+        "secret_request",
+        state,
+        [owner],
+        "Asked for: GST portal password",
+      );
+      yield* notify({ _tag: "widget", orgId, widgetId });
+      // One push to each of the owner's two phones.
+      assert.deepStrictEqual(alerts(apns.sent), [
+        { title: "Payments team", body: "Asked for: GST portal password" },
+        { title: "Payments team", body: "Asked for: GST portal password" },
+      ]);
+      assert.notInclude(JSON.stringify(apns.sent), "Invented-Pa55-7731");
+    }).pipe(Effect.provide(build(apns)));
+  });
+
+  it.effect("T3's secret request rings in quiet hours as the answer to the owner's own ask", () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { sql, notify } = yield* seed;
+      // 22:00 in New York: her quiet hours. She asked a minute ago, in her chat with Finance.
+      yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
+      const asked = yield* postMessage(sql, { personId: owner, memberId: "m_owner_dm" }, "posted", {
+        chatId: "chat_dm",
+        body: "File this month's GST return.",
+      });
+      yield* sql`UPDATE kin_messages SET created_at = '2026-11-08T02:59:00.000Z'
+        WHERE message_id = ${asked}`;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json,
+          worker_projects_json, owner_chat_id)
+        VALUES ('lead_fin', 'org_01', 'Finance', 0, '[]', '[]', 'chat_dm')`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
+          event_ids)
+        VALUES ('wk_gst', 'org_01', 'lead_fin', 'opus', ${Date.parse("2026-11-08T02:59:00Z")},
+          'running', '["ev_gst"]')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('ev_gst', 'org_01', 'lead_fin', 'chat.message', 'P1',
+          ${JSON.stringify({ chatId: "chat_dm", messageId: asked })}, ${NOW}, ${NOW}, 'claimed',
+          'wk_gst')`;
+      const card = yield* postMessage(sql, "system", "posted", {
+        chatId: "chat_dm",
+        kind: "system",
+        body: "Asked for: GST portal password",
+      });
+      yield* sql`UPDATE kin_messages SET source_wakeup_id = 'wk_gst' WHERE message_id = ${card}`;
+      const widgetId = KinWidgetId.make(`w_${card}`);
+      yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+          revision, state_json, awaiting_json, updated_at)
+        VALUES (${widgetId}, 'org_01', 'chat_dm', ${card}, 'native', 'secret_request', 1,
+          ${JSON.stringify({ label: "GST portal password", secretStatus: "pending" })},
+          ${JSON.stringify([owner])}, ${T})`;
+      yield* notify({ _tag: "widget", orgId, widgetId });
+      const sounds = apns.sent.map(
+        (push) => (push.payload as { aps: { sound?: string } }).aps.sound ?? null,
+      );
+      assert.isNotEmpty(sounds);
+      assert.deepStrictEqual(
+        sounds,
+        sounds.map(() => "default"),
+      );
+    }).pipe(Effect.provide(build(apns)));
+  });
+
   it.effect("picks the category from the widget and routes only to who it awaits", () => {
     const apns = makeApns();
     return Effect.gen(function* () {

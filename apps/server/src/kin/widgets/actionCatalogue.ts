@@ -2,6 +2,7 @@ import { capText, quoteLine } from "../text.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { listSectionRefused, type SectionId, sectionOfList } from "../shell/sections.ts";
 import {
+  EnvironmentAuthorizationError,
   KIN_CHOICE_UNDO_ACTION,
   type KinAskBlock,
   KinDay,
@@ -105,6 +106,9 @@ import {
   undoRepaidLine,
 } from "../work/statements/repaidCard.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
+import * as Operations from "../operations/Operations.ts";
+
+const isAuthError = Schema.is(EnvironmentAuthorizationError);
 import {
   ASK_ACTIONS,
   type ActionName,
@@ -509,13 +513,31 @@ const taskEntry = (name: "task.done" | "task.drop", kind: "done" | "drop") =>
       const state = plan.kind === "done" ? "done" : "dropped";
       const row = yield* recordRow(ctx.tap.orgId, { recordId: plan.recordId });
       if (row === undefined) return nothingDone(`${plan.key} is gone`);
-      yield* ctx.records.update(
-        ctx.tap.orgId,
-        { ...tapWriter(ctx), ...(ctx.owner ? {} : { teammate: true }) },
-        row.key,
-        { state },
-        plan.rev,
-      );
+      const ops = yield* Operations.resolve();
+      yield* ops
+        .run(
+          "work.update",
+          {
+            orgId: ctx.tap.orgId,
+            actor: { kind: "person", personId: ctx.tap.personId },
+            via: `card:${ctx.tap.widget.widgetId}`,
+            chatId: ctx.tap.widget.chatId,
+            tappedBy: ctx.tap.personId,
+          },
+          {
+            target: row.key,
+            args: { key: row.key, state },
+            execute: () =>
+              ctx.records.update(
+                ctx.tap.orgId,
+                { ...tapWriter(ctx), ...(ctx.owner ? {} : { teammate: true }) },
+                row.key,
+                { state },
+                plan.rev,
+              ),
+          },
+        )
+        .pipe(Effect.catchIf(isAuthError, (error) => notAllowed(error.message)));
       return plan.kind === "done"
         ? { title: "Done", text: `Marked ${row.key} ${quoteLine(row.title)} done.` }
         : { title: "Dropped", text: `Dropped ${row.key} ${quoteLine(row.title)}.` };
@@ -1578,16 +1600,41 @@ const mailEntry = <K extends MailPlan["kind"]>(name: "mail.send" | "mail.cancel"
     }),
     run: Effect.fn("KinActionCatalogue.runMail")(function* (plan: MailPlan, ctx: TapCtx) {
       const checked = isMailTap(ctx.values) ? ctx.values.checkedSent : undefined;
-      const asked = yield* (yield* connectionsNow).answerAsk({
-        orgId: ctx.tap.orgId,
-        widgetId: ctx.tap.widget.widgetId,
-        askId: plan.connectionAskId,
-        personId: ctx.tap.personId,
-        confirmed: plan.kind === "mail_send",
-        via: "tap",
-        now: ctx.tap.now,
-        ...(checked === undefined ? {} : { checkedSent: checked }),
-      });
+      const ops = yield* Operations.resolve();
+      const outcome = yield* ops
+        .run(
+          name,
+          {
+            orgId: ctx.tap.orgId,
+            actor: { kind: "person", personId: ctx.tap.personId },
+            via: `card:${ctx.tap.widget.widgetId}`,
+            chatId: ctx.tap.widget.chatId,
+            tappedBy: ctx.tap.personId,
+            opId: plan.connectionAskId,
+          },
+          {
+            target: plan.connectionAskId,
+            args: { connectionAskId: plan.connectionAskId, kind: plan.kind },
+            writeRow: false,
+            execute: () =>
+              connectionsNow.pipe(
+                Effect.flatMap((connections) =>
+                  connections.answerAsk({
+                    orgId: ctx.tap.orgId,
+                    widgetId: ctx.tap.widget.widgetId,
+                    askId: plan.connectionAskId,
+                    personId: ctx.tap.personId,
+                    confirmed: plan.kind === "mail_send",
+                    via: "tap",
+                    now: ctx.tap.now,
+                    ...(checked === undefined ? {} : { checkedSent: checked }),
+                  }),
+                ),
+              ),
+          },
+        )
+        .pipe(Effect.catchIf(isAuthError, (error) => notAllowed(error.message)));
+      const asked = outcome.value;
       if (asked === undefined)
         return yield* refuse("Avalon Flow couldn't find what this card sends.");
       // A refusal that writes (a void file, an account moved) stands: the card says it went stale.

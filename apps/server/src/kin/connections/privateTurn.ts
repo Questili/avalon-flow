@@ -42,8 +42,8 @@ export const markPrivate = Effect.fn("KinPrivateTurn.markPrivate")(function* (
   yield* sql`INSERT INTO kin_private_turns (org_id, wakeup_id, person_id, marked_at)
     VALUES (${turn.orgId}, ${turn.wakeupId}, ${personId}, ${now})
     ON CONFLICT (org_id, wakeup_id) DO NOTHING`;
-  yield* sql`UPDATE kin_connection_calls SET private_to = ${personId}
-    WHERE org_id = ${turn.orgId} AND wakeup_id = ${turn.wakeupId} AND private_to IS NULL`;
+  yield* sql`UPDATE kin_operations SET private_to = ${personId}
+    WHERE org_id = ${turn.orgId} AND via = ${`turn:${turn.wakeupId}`} AND private_to IS NULL`;
 });
 
 /**

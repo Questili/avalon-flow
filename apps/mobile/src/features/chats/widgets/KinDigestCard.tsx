@@ -1,14 +1,13 @@
 import { memo } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
-import { Chip } from "../../../components/ui/Chip";
 import type {
   KinDigestCardView,
   KinDigestRow,
 } from "@t3tools/client-runtime/kin/kinCardPresentation";
 
-/** A server-drawn list: a routine. Plain text only; links open on a tap. */
+/** A server-drawn list: a routine. Plain text only; a row with a link opens it on a tap. */
 export const KinDigestCard = memo(function KinDigestCard(props: {
   readonly digest: KinDigestCardView;
   /** The screen's safe link handler. */
@@ -47,19 +46,26 @@ export const KinDigestCard = memo(function KinDigestCard(props: {
               {row.heading}
             </Text>
           )}
-          <Text textRole="footnote" className="text-foreground">
-            {row.text}
-          </Text>
-          {row.note === null ? null : (
-            <Text textRole="caption" className="text-foreground-muted">
-              {row.note}
+          {/* A row with a link opens it from the row itself, and names the site it goes to. */}
+          <Pressable
+            disabled={row.link === null}
+            onPress={() => openRow(row)}
+            className="gap-0.5 active:opacity-60"
+          >
+            <Text textRole="footnote" className="text-foreground">
+              {row.text}
             </Text>
-          )}
-          {row.link === null ? null : (
-            <View className="flex-row pt-1">
-              <Chip size="small" label={row.link.chipLabel} onPress={() => openRow(row)} />
-            </View>
-          )}
+            {row.note === null ? null : (
+              <Text textRole="caption" className="text-foreground-muted">
+                {row.note}
+              </Text>
+            )}
+            {row.link === null ? null : (
+              <Text textRole="caption" numberOfLines={1} className="text-primary">
+                {new URL(row.link.url).hostname}
+              </Text>
+            )}
+          </Pressable>
         </View>
       ))}
       {digest.more === null ? null : (

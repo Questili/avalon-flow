@@ -94,6 +94,9 @@ kv mail deliver --to hello@ambermill.example --from "Anita <anita@orbitdental.ex
 kv clock set "mon 09:01"                              # now moves forward to then, company zone
 kv clock advance 3d                                   # now moves 3 days forward; nothing restarts
 kv db "select key, state from kin_records where register_id = 'invoices'"
+kv vendor set '{"tools":[{"name":"refund_payment","description":"Refund a payment.","verdicts":{"sendsMoney":"yes"}}]}'
+kv as owner rpc kin.connections.add "{\"service\":\"custom\",\"label\":\"Ledgerline\",\"url\":\"$(kv vendor url)\",\"auth\":\"none\"}"
+kv vendor calls                                        # what the fake vendor's tools were called with
 kv mail sent --json                                    # every sent mail with its body
 kv push sent --json                                    # each push: whose device, banner, deepLink, landing
 kv push tap last --to zoya                             # the phone app's own tap handler: the screens it opens
@@ -102,6 +105,13 @@ kv device add phone2                                   # the owner's next device
 kv device add chat1 --scope kin:chat                   # a narrower pairing; then `kv as chat1 rpc …`
 ```
 
+- `vendor` is a connected service's tool server, answered inside the dev server at one invented
+  `.example` host (`FakeTools.ts`), beneath the egress guard: every other host still goes through
+  the guarded lookup and no redirect is followed. The fakes come only with the rig's own server
+  entry (`apps/server/scripts/kin-verify-server.ts`); the shipped server can't load them.
+  Each tool's `verdicts` is what the decision model answers about it (a question left out is
+  unsure); `"modelDown": true` makes it fail, so new tools come in not looked
+  at yet. A new `set` is the vendor changing its tools: `refreshTools` re-lists them.
 - Pushes never leave the machine: the server writes what it would send to APNs or FCM to
   `kin-push-capture.jsonl`. `push tap` feeds one through `kinPushPayload.ts`'s
   `kinNotificationRoute`, the function the phone runs on a tap, so a landing is proven by a push,
@@ -180,6 +190,7 @@ bash .agents/skills/verify-kin/scripts/relay-owner-to-member.sh   # one, on the 
 | `hand-over-all`            | Zoya's page offers Give all open tasks to… with her count; the owner gives them to Arjun, each a recorded change, Arjun told once, Undo gives them back; Arjun can't; Zoya gives hers to Dev                                                                                                                                                           |
 | `retire-team-agent`        | retiring Chief of staff, the team agent, alone is refused; its page's Retire asks who the team talks to instead, and with Finance picked Zoya's list has Finance; restoring and picking it again puts it back                                                                                                                                          |
 | `money-place-follows`      | Zoya has Money open while the owner switches her Money place on, then off: the page follows each way without her navigating                                                                                                                                                                                                                            |
+| `secret-value-nowhere`     | Finance asks the owner for a password with T3's `request_secret` in her own chat; she answers through T3's `secrets.answerRequest` with her pages open; the invented value is in the one file the tool returned and in no database row, push, page frame, server log or trace                                                                          |
 
 `github-events` is left out of `run-all.sh`: its teammate-PR and label wakes relied on the scripted shell skipping Kin's session check. Rewrite them on `kin_github_review` and an owner-authored issue wake before adding it back.
 

@@ -452,11 +452,7 @@
     ["number"],
     " necesita una ruta dentro de body, headers o query, y un valor."
   ],
-  "56bee13ecd65205d": "Guardado de forma segura, nunca se muestra al agente",
-  "8e204ff0a93b163a": "Fuera del chat, en un archivo privado que los comandos de este agente pueden leer durante 24 horas",
-  "a378af4be3c2c500": "Fuera del chat, en archivos privados que los comandos de este agente pueden leer durante 24 horas",
   "a5d0450a81e31cfa": "Pega el secreto",
-  "5b9acf8a434c232e": "Guardado de forma segura y privada",
   "383ec0d25615ca90": ["Usa una referencia de 1Password como ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2857,6 +2853,10 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "7077440eb88e4644": "Descartaste esto.",
+  "722a60728c372f98": [["name"], " descartó esto."],
+  "4b3d8dbf30d7171c": ["Respondiste: “", ["value"], "”"],
+  "e55c3184df4622d5": [["name"], " respondió: “", ["value"], "”"],
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -2896,6 +2896,15 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "f00478933da55caf": "Espera tu toque",
+  "5ad9f5add8506f4d": "«Off»: los agentes no pueden usarlo. «Allowed»: los agentes lo usan cuando lo necesitan. Espera tu toque: no pasa nada hasta que tocas «Confirm» en una tarjeta que muestra exactamente lo que hará.",
+  "e414a44451c54eea": "Aún sin revisar.",
+  "5d6ab3406802c51c": "No se pudo saber qué hace.",
+  "516399662674d8de": "Envía dinero. Con «Allowed» se ejecuta sin tu toque.",
+  "293951257149c5e4": "Envía correo. Con «Allowed» se ejecuta sin tu toque.",
+  "843b64bbd73c0b0d": "Cambió desde que lo permitiste.",
+  "677be0e3ca6860e2": "Cambió desde que lo permitiste y envía dinero. Con «Allowed» se ejecuta sin tu toque.",
+  "e8fe244ac0b83be1": "Cambió desde que lo permitiste y envía correo. Con «Allowed» se ejecuta sin tu toque.",
   "e80ac53c256085a3": "Archivos",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
@@ -3039,6 +3048,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Nombra a ambos",
+  "a6077dae8344d8d2": ["Nombra a los ", ["count"]],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "Actualizar",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -3199,6 +3210,21 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Visto por ", ["name"]],
+  "6af136db3c9d994e": ["Visto por ", ["first"], " y ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Visto por ", ["count"]],
+  "8b976303a755b7d8": [["name"], " está escribiendo"],
+  "fc37d58cf28ccb26": [["first"], " y ", ["second"], " están escribiendo"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " persona está escribiendo"],
+        "other": [["count"], " personas están escribiendo"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "Este enlace se rechazará porque empieza por http://. Abre Avalon Flow en una dirección que empiece por https:// y crea el enlace allí.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -11390,7 +11416,6 @@
   "68cefbce5ffdea09": ["Abrir ", ["host"]],
   "3dc0cbed875782b8": "Valor",
   "7a107d22578ec4fd": ["Referencia de ", ["label"], " en ", ["source"]],
-  "22aa380db6f12f31": "Guardar de forma segura",
   "11635de46626cc0f": "Rechazar",
   "82da957e7e4f0b27": "No se pudo detener el flujo de trabajo",
   "00dc6c25d399e444": "No se pudo detener el agente",
@@ -12765,6 +12790,7 @@
     "."
   ],
   "1cddd78588e82fc5": "Chats",
+  "1d2837a414edb583": "Ajustes",
   "e680f3baa388d993": "Buscar issues",
   "f86e230035fbc5eb": "Filtrar issues",
   "34bb3200495d37ad": "Filtrar pull requests",
@@ -12840,7 +12866,7 @@
   "d818bb7d6e141dec": "Hilos",
   "266afba0a5935799": "PR",
   "307416b42698c471": "Issues",
-  "7fff1526d95995cd": "Flujos de trabajo",
+  "7fff1526d95995cd": "Flujos",
   "3230b4dad06dff84": "Uso",
   "d203713c8ff65b1e": "PR",
   "3abbdc3094b1008f": "Guía de revisión",
@@ -13277,5 +13303,12 @@
   "729aee320c60dae6": "Ocultar todo",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Llamadas a herramientas en el chat",
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "2428f72fe953e28e": "Todos en este chat verán tu respuesta.",
+  "1b3c687b6d1c3986": "En un archivo que el agente puede leer durante 24 horas. No se muestra en el chat.",
+  "aab7149f8865b2e9": "En archivos que el agente puede leer durante 24 horas. No se muestran en el chat.",
+  "65fab2f9707ac1f1": "Guardado para un solo uso. No se muestra en el chat.",
+  "6023ff547deece18": "Se guarda para un solo uso. No se muestra al agente ni en el chat.",
+  "31293286f8944aa9": "Se guarda en un archivo que el agente puede leer durante 24 horas. No se muestra en el chat.",
+  "52371597d0bb5477": "Se guarda en archivos que el agente puede leer durante 24 horas. No se muestra en el chat."
 }

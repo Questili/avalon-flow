@@ -175,6 +175,7 @@ export const SECTIONS = {
     t3_attachment_prepare_upload: null,
     t3_attachment_discard: null,
     t3_thread_send_attachments: null,
+    request_secret: null,
   } satisfies Record<keyof typeof SHARED_TOOLS, SectionId | null>,
   lists: {
     work: null,

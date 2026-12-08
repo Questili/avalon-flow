@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off - a dev command's output and the mail's time.
-// Delivers mail to, or lists what was sent from, a dev server's fake mailbox (KIN_DEV_FAKE_MAIL).
+// Delivers mail to, or lists what was sent from, a dev server's fake mailbox (KIN_VERIFY_FAKE_MAIL).
 //   node scripts/kin-fake-mail.ts <stateDir>/kin-fake-mail.json deliver --to hello@invented-co.example \
 //     --from "Ravi Menon <ravi@lumen.example>" --subject "Launch date" --body "Can we move it?" [--thread ft3] \
 //     [--auth "mx.invented.example; dmarc=pass header.from=lumen.example"]

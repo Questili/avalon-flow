@@ -2599,9 +2599,18 @@ it.effect(
       assert.lengthOf(rows, 2);
       assert.deepStrictEqual(rows[1], rows[0]);
       assert.deepInclude(rows[1], { updated_at: 1_000 });
-      const history = yield* sql`SELECT json_extract(entry_json, '$.result') AS result
-      FROM kin_audit WHERE org_id = ${orgId} AND event = 'watch_restarted'`;
-      assert.deepStrictEqual(history, [{ result: "Rhea (coding agent) restarted key-watch." }]);
+      const ops = yield* sql<{
+        operation: string;
+        target: string | null;
+        status: string;
+        via: string;
+      }>`SELECT operation, target, status, via
+        FROM kin_operations WHERE org_id = ${orgId} AND operation = 'watches.again' ORDER BY rowid`;
+      assert.isAtLeast(ops.length, 1);
+      assert.strictEqual(ops[0]!.target, "key-watch");
+      assert.strictEqual(ops[0]!.status, "ok");
+      assert.isTrue(ops[0]!.via.startsWith("key:"));
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_audit WHERE org_id = ${orgId}`, 0);
     }).pipe(Effect.scoped, Effect.provide(roundTwoLayer)),
 );
 

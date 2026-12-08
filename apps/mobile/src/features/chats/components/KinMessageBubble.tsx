@@ -290,8 +290,8 @@ function KinMessageBubbleRow(props: {
   readonly onReact: ((emoji: KinReactionEmoji) => void) | null;
   /** Opens the long-press sheet; null where it would offer nothing. */
   readonly onOpenActions: (() => void) | null;
-  /** A direct chat has one other author, so it shows no author lines. */
-  readonly direct: boolean;
+  /** A direct chat has one other author, so it shows no author lines; undefined until read. */
+  readonly direct: boolean | undefined;
   /** Opens an attached image or PDF full screen. */
   readonly onPressPreview: (source: FilePreviewSource) => void;
   /** Opens a teammate's profile from their name. */
@@ -603,6 +603,8 @@ function KinMessageBubbleRow(props: {
           ended={message.askRef?.ended?.ending ?? null}
           environmentId={props.environmentId}
           viewerPersonId={props.viewerPersonId}
+          chatId={message.chatId}
+          direct={props.direct}
           onOpenLink={props.onLinkPress}
           onClose={() => setAsking(false)}
         />

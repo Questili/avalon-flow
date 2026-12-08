@@ -33,6 +33,7 @@ import {
   type KinReactionChip,
 } from "@t3tools/client-runtime/kin/kinReactions";
 import { kinAuthorAvatar } from "@t3tools/client-runtime/kin/kinGroups";
+import { kinMentionMarkdown, type KinMentionName } from "@t3tools/client-runtime/kin/kinMentions";
 import {
   kinAgentAvatar,
   kinSentences,
@@ -62,7 +63,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import ChatMarkdown from "../components/ChatMarkdown";
 import { FoldedMessageHeader } from "../components/chat/TimelineUserMessageRow";
@@ -186,8 +187,8 @@ function KinDocRefs(props: {
 export function KinMessageRow(props: {
   readonly row: MessageRow;
   readonly head: string | null;
-  /** A direct chat names nobody over a bubble, so it draws no author's face either. */
-  readonly direct: boolean;
+  /** A direct chat names nobody over a bubble, so it draws no author's face either; undefined until read. */
+  readonly direct: boolean | undefined;
   readonly widget: KinWidget | undefined;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
@@ -213,6 +214,10 @@ export function KinMessageRow(props: {
     readonly question: KinWidget | undefined;
     readonly tasks: ReadonlyArray<KinWidget | undefined>;
   };
+  /** Every name the host reads `@` against here; who it named (`mentions`) shows in bold. */
+  readonly mentionNames?: ReadonlyArray<KinMentionName>;
+  /** Under the viewer's own latest message in a group: who has read it. */
+  readonly seenBy?: ReactNode;
 }) {
   const { row, onReact } = props;
   const { message } = row;
@@ -355,7 +360,11 @@ export function KinMessageRow(props: {
           >
             {hasBody ? (
               <KinLinkedMarkdown
-                markdown={message.body}
+                markdown={
+                  props.mentionNames === undefined
+                    ? message.body
+                    : kinMentionMarkdown(message.body, props.mentionNames, message.mentions)
+                }
                 links={message.links}
                 environmentId={props.environmentId}
                 orgId={props.orgId}
@@ -386,6 +395,8 @@ export function KinMessageRow(props: {
             environmentId={props.environmentId}
             orgId={props.orgId}
             viewerPersonId={props.viewerPersonId}
+            chatId={message.chatId}
+            direct={props.direct}
           />
         </div>
       ) : null}
@@ -424,6 +435,7 @@ export function KinMessageRow(props: {
           ))}
         </div>
       ) : null}
+      {props.seenBy}
     </div>
   );
 }
@@ -436,6 +448,9 @@ function KinAskInPlaceCard(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly viewerPersonId: KinPersonId | null;
+  /** The chat this line sits in, and whether it is direct: the card may live in another chat. */
+  readonly chatId: string;
+  readonly direct: boolean | undefined;
 }) {
   const read = kinClient.askCard({
     environmentId: props.environmentId,
@@ -451,6 +466,7 @@ function KinAskInPlaceCard(props: {
       orgId={props.orgId}
       viewerPersonId={props.viewerPersonId}
       heldFor={null}
+      direct={card.ask.chatId === props.chatId ? props.direct : undefined}
       onTapped={() => appAtomRegistry.refresh(read)}
     />
   );

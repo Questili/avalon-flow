@@ -30,6 +30,9 @@ export function KinAskSheet(props: {
   readonly ended?: string | null;
   readonly environmentId: EnvironmentId;
   readonly viewerPersonId: KinPersonId | null;
+  /** A chat and whether it is someone's own; the card's answer shows to its chat if it is this one. */
+  readonly chatId: string;
+  readonly direct: boolean | undefined;
   readonly onOpenLink: (url: string) => void;
   readonly onClose: () => void;
   /** After a tap on the card, such as reading Waiting on you again. */
@@ -85,6 +88,7 @@ export function KinAskSheet(props: {
               widget={card.ask.widget}
               environmentId={props.environmentId}
               viewerPersonId={props.viewerPersonId}
+              direct={card.ask.chatId === props.chatId ? props.direct : undefined}
               onOpenLink={props.onOpenLink}
               onTapped={() => {
                 reread();

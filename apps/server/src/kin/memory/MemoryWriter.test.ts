@@ -15,9 +15,11 @@ import {
   VcsProcessSpawnError,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import { shiftedClock } from "../fixtureClock.testkit.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
@@ -1462,23 +1464,41 @@ it.live.each([
       const marker = `${root}/executed`;
       if (scenario === "B3-execution") {
         // Editors and shell prompts run their own git in any repo they find (Cursor's git status
-        // ran this filter), so only a run descending from this test process counts, named in full.
-        const witness = `#!/bin/sh\np=$PPID\nwhile [ "\${p:-0}" -gt 1 ]; do\n  [ "$p" = ${process.pid} ] && { echo "$0 by $(ps -o command= -p $PPID)" >> '${marker}'; break; }\n  p=$(ps -o ppid= -p "$p" | tr -d ' ')\ndone\n`;
+        // ran this filter), so only a run descending from this test process counts. It names the
+        // nearest git above it: Linux's sh stays between git and a quoted command, macOS's execs.
+        const witness = [
+          "#!/bin/sh",
+          "git=",
+          "p=$PPID",
+          'while [ "${p:-0}" -gt 1 ]; do',
+          `  if [ "$p" = ${process.pid} ]; then`,
+          `    echo "$0 by \${git:-$(ps -o command= -p $PPID)}" >> '${marker}'`,
+          "    break",
+          "  fi",
+          '  c=$(ps -o command= -p "$p")',
+          "  first=${c%% *}",
+          '  [ -z "$git" ] && [ "${first##*/}" = git ] && git=$c',
+          `  p=$(ps -o ppid= -p "$p" | tr -d ' ')`,
+          "done",
+          "",
+        ].join("\n");
         const script = `${root}/attack.sh`;
+        // Git runs these settings through a shell, so a temp path with a space must be quoted.
+        const command = `'${script}'`;
         yield* fs.writeFileString(script, `${witness}printf 'filtered attack\\n'\n`);
         yield* fs.chmod(script, 0o755);
         for (const repo of [paths.read, paths.writer]) {
           yield* fs.makeDirectory(`${repo}/.git/hooks`, { recursive: true });
           yield* fs.writeFileString(`${repo}/.git/hooks/post-checkout`, witness);
           yield* fs.chmod(`${repo}/.git/hooks/post-checkout`, 0o755);
-          yield* git(repo, ["config", "core.fsmonitor", script]);
+          yield* git(repo, ["config", "core.fsmonitor", command]);
         }
         yield* fs.writeFileString(`${paths.writer}/.git/hooks/reference-transaction`, witness);
         yield* fs.chmod(`${paths.writer}/.git/hooks/reference-transaction`, 0o755);
-        yield* git(paths.writer, ["config", "filter.attack.clean", script]);
+        yield* git(paths.writer, ["config", "filter.attack.clean", command]);
         yield* fs.writeFileString(`${paths.writer}/.git/info/attributes`, "*.md filter=attack\n");
-        yield* git(paths.writer, ["config", "remote.origin.receivepack", script]);
-        yield* git(paths.writer, ["config", "uploadpack.packObjectsHook", script]);
+        yield* git(paths.writer, ["config", "remote.origin.receivepack", command]);
+        yield* git(paths.writer, ["config", "uploadpack.packObjectsHook", command]);
         // A plain git from this process runs the plant, so the witness can see an execution.
         yield* git(paths.writer, ["status"]);
         expect(yield* fs.readFileString(marker)).toMatch(/attack\.sh by \S*git status/);
@@ -1682,7 +1702,13 @@ it.live.each([
         );
       }
     }).pipe(Effect.provide(layer.pipe(Layer.provide(interceptedGit))));
-  }).pipe(Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, database)), Effect.scoped),
+  }).pipe(
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, database)),
+    Effect.scoped,
+    // Its items were recorded on 2026-11-01 and leave the index 8 weeks unread, so wall time
+    // starts at a fixed date rather than today's.
+    Effect.provideServiceEffect(Clock.Clock, shiftedClock(Date.parse("2026-12-08T00:00:00.000Z"))),
+  ),
 );
 
 it.effect.each([

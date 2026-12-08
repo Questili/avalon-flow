@@ -15,6 +15,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
+import { shiftedClock } from "../fixtureClock.testkit.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -494,6 +495,12 @@ it.live.each([
     }).pipe(
       Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
       Effect.scoped,
+      // Its deferral was recorded on 2026-11-01 and leaves the index 8 weeks unread, so wall time
+      // starts at a fixed date rather than today's.
+      Effect.provideServiceEffect(
+        Clock.Clock,
+        shiftedClock(Date.parse("2026-12-08T00:00:00.000Z")),
+      ),
     ),
 );
 

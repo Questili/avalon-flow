@@ -1,3 +1,4 @@
+import { shiftedClock } from "../fixtureClock.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "./layer.testkit.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -2022,5 +2023,11 @@ it.live(
         ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
       ),
       Effect.scoped,
+      // Its claims were recorded on 2026-11-08 and go to review after 30 days, so wall time starts
+      // inside that window rather than at today's date.
+      Effect.provideServiceEffect(
+        Clock.Clock,
+        shiftedClock(Date.parse("2026-11-20T00:00:00.000Z")),
+      ),
     ),
 );
