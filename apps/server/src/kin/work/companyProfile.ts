@@ -76,7 +76,7 @@ const EMPTY: KinCompanyProfileData = {
   rates: [],
   autoRates: true,
 };
-/** A client only clears the logo; a new one is Kin's copy of a file, from an agent's card. */
+/** A new logo is the host's own copy (`keepLogo`), of a chat file or the owner's upload. */
 export type ProfilePatch = Omit<KinCompanyProfileSetInput, "orgId" | "rev" | "logo"> & {
   readonly logo?: KinCompanyLogo | null | undefined;
 };

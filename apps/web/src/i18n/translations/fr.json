@@ -23771,5 +23771,13 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "02151734037e3161": ["Ce fichier dépasse ", ["megabytes"], " Mo. Choisissez un logo plus léger."],
+  "6465717565c12521": "Fichier du logo",
+  "7ce86e97992f0ffe": "Le logo n’a pas été envoyé. Choisissez-le à nouveau.",
+  "806f2cfaf9997405": "Retirer",
+  "8820bee130c69913": "Remplacer le logo",
+  "93f835e06e4d7ea7": "Un logo est une image PNG, JPEG ou SVG.",
+  "ba7db3b5813aa038": "Ce fichier est vide.",
+  "c5af584674d4100e": "Ajouter un logo"
 }

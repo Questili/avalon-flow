@@ -32,9 +32,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
+import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { readableFrom } from "../chat/sharing.ts";
+import { keepLogo } from "../gendocs/brand.ts";
 import { remakeForEntry, WriteTransactionRenderKind } from "../gendocs/make.ts";
 import { issueEntry } from "../gendocs/amounts.ts";
 import * as Numbers from "../gendocs/numbering.ts";
@@ -605,20 +608,41 @@ export const companyProfile = Effect.fn("KinMoney.companyProfile")(function* (
   return yield* readProfile(input.orgId);
 }, workFailure);
 
+/**
+ * A new logo is the caller's own fresh upload: claimed, checked as an agent's would be, and
+ * copied to the org's file; the claimed upload goes once the profile holds the copy.
+ */
 export const setCompanyProfile = Effect.fn("KinMoney.setCompanyProfile")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinCompanyProfileSetInput,
+  uploader?: PendingUploadOwner,
 ) {
   const person = yield* theOwner(people, input.orgId);
-  const { orgId, rev, ...patch } = input;
-  return yield* asViewer(
+  const { orgId, rev, logo: upload, ...fields } = input;
+  const store = yield* Effect.serviceOption(KinAttachmentStore);
+  const claimed =
+    upload == null
+      ? undefined
+      : Option.isNone(store) || uploader === undefined
+        ? yield* new KinChatError({ reason: "unavailable", message: "Logos can't be saved here." })
+        : yield* store.value.claim([upload], uploader);
+  const [file] = claimed?.attachments ?? [];
+  if (upload != null && file === undefined)
+    return yield* new KinChatError({ reason: "invalid_state", message: "The logo didn't upload." });
+  const saved = yield* asViewer(
     person,
     Effect.gen(function* () {
+      const logo =
+        upload === null
+          ? null
+          : file === undefined
+            ? undefined
+            : (yield* keepLogo(orgId, { attachmentId: file.id, name: file.name })).logo;
       const before = yield* waitingOnCountry(orgId);
       const saved = yield* setProfile(
         orgId,
         { _tag: "person", personId: person.personId },
-        patch,
+        { ...fields, ...(logo === undefined ? {} : { logo }) },
         rev,
       );
       // The save that chose a new company's country cleared its list: each on it is woken once.
@@ -626,7 +650,17 @@ export const setCompanyProfile = Effect.fn("KinMoney.setCompanyProfile")(functio
         yield* wakeRefused(orgId, before.waiting, saved.country, saved.homeCurrency);
       return saved;
     }),
+  ).pipe(
+    Effect.tapError(() =>
+      claimed === undefined || Option.isNone(store) ? Effect.void : store.value.release(claimed),
+    ),
   );
+  if (claimed !== undefined && Option.isSome(store) && upload != null)
+    yield* Effect.andThen(
+      store.value.remove(claimed.attachments.map(({ id }) => id)),
+      store.value.discardPending([upload]),
+    );
+  return saved;
 }, workFailure);
 
 /** Receipts for Money: newest first, each with its number, who it was from and what for. */

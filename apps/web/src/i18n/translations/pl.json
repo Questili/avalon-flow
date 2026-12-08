@@ -25313,5 +25313,13 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "02151734037e3161": ["Plik ma ponad ", ["megabytes"], " MB. Wybierz mniejsze logo."],
+  "6465717565c12521": "Plik logo",
+  "7ce86e97992f0ffe": "Logo nie zostało przesłane. Wybierz je ponownie.",
+  "806f2cfaf9997405": "Usuń",
+  "8820bee130c69913": "Zastąp logo",
+  "93f835e06e4d7ea7": "Logo to obraz PNG, JPEG lub SVG.",
+  "ba7db3b5813aa038": "Plik jest pusty.",
+  "c5af584674d4100e": "Dodaj logo"
 }

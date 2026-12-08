@@ -23677,5 +23677,13 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "02151734037e3161": ["O arquivo tem mais de ", ["megabytes"], " MB. Escolha um logotipo menor."],
+  "6465717565c12521": "Arquivo do logotipo",
+  "7ce86e97992f0ffe": "O logotipo não foi enviado. Escolha-o de novo.",
+  "806f2cfaf9997405": "Remover",
+  "8820bee130c69913": "Substituir logotipo",
+  "93f835e06e4d7ea7": "Um logotipo é uma imagem PNG, JPEG ou SVG.",
+  "ba7db3b5813aa038": "O arquivo está vazio.",
+  "c5af584674d4100e": "Adicionar logotipo"
 }
