@@ -9,6 +9,7 @@ import {
   type KinChatId,
   type KinChatListEvent,
   type KinChatSummary,
+  type KinMemberId,
   KinPersonId,
   KinPushData,
   type KinPushToken,
@@ -2871,4 +2872,63 @@ it.effect(
         assert.notProperty(gone, "task");
       }),
     ),
+);
+
+it.effect("REVIEW 2-3: a task chat's roles follow the task, not who opened it", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      // Between two members only: nobody owner-level asked for it or is on it.
+      const task = yield* OwnerWork.create([ctx.zoya], {
+        orgId: ctx.orgId,
+        title: "Invented: clay order",
+        owner: { _tag: "person", personId: zoyaId },
+        alsoOn: [{ _tag: "person", personId: arjunId }],
+        clientRequestId: "r23-task",
+      });
+      // The holder opens it first: still a member like the rest.
+      const opened = yield* discuss([ctx.zoya], { orgId: ctx.orgId, key: task.key });
+      if (opened._tag !== "chat") return assert.fail("expected chat");
+      const chatId = opened.chat.chatId;
+      yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+      const roles = yield* ctx.sql<{ personId: string; role: string }>`SELECT
+          person_id AS "personId", role FROM kin_chat_members
+        WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId} ORDER BY person_id`;
+      assert.deepStrictEqual(
+        roles.map((row) => [row.personId, row.role]),
+        [
+          [arjunId, "member"],
+          [ctx.rhea.personId, "owner"],
+          [zoyaId, "member"],
+        ],
+      );
+      const memberOf = (personId: string) =>
+        ctx.sql<{ memberId: KinMemberId }>`SELECT member_id AS "memberId" FROM kin_chat_members
+          WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId} AND person_id = ${personId}`.pipe(
+          Effect.map((rows) => rows[0]!.memberId),
+        );
+      const zoyaMember = yield* memberOf(zoyaId);
+      const holding = yield* Effect.flip(
+        ctx.groups.removeMember([ctx.rhea], { chatId, memberId: zoyaMember }),
+      );
+      assert.include(holding.message, "They hold this task");
+
+      // Handed over (shared, so Zoya still sees it): the old holder can go, the new one can't.
+      yield* OwnerWork.share([ctx.rhea], { orgId: ctx.orgId, keys: [task.key], shared: true });
+      yield* OwnerWork.assign([ctx.rhea], {
+        orgId: ctx.orgId,
+        key: task.key,
+        to: { _tag: "person", personId: arjunId },
+      });
+      yield* ctx.groups.removeMember([ctx.rhea], { chatId, memberId: zoyaMember });
+      assert.strictEqual(
+        (yield* ctx.sql`SELECT 1 FROM kin_chat_members WHERE org_id = ${ctx.orgId}
+          AND chat_id = ${chatId} AND person_id = ${zoyaId} AND left_at IS NULL`).length,
+        0,
+      );
+      const newHolder = yield* Effect.flip(
+        ctx.groups.removeMember([ctx.rhea], { chatId, memberId: yield* memberOf(arjunId) }),
+      );
+      assert.include(newHolder.message, "They hold this task");
+    }),
+  ),
 );

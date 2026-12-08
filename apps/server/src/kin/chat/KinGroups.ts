@@ -764,11 +764,6 @@ const make = Effect.gen(function* () {
       const { chat, member: ownerMember } = yield* ownedGroup(caller, input.chatId);
       const member = yield* repo.getMember({ orgId: chat.orgId, memberId: input.memberId });
       if (Option.isNone(member) || member.value.chatId !== chat.chatId) return yield* notFound;
-      if (member.value.role === "owner")
-        return yield* new KinChatError({
-          reason: "not_allowed",
-          message: "The owner can't be removed. Delete the group instead.",
-        });
       if (member.value.leftAt !== null) return;
       if (chat.task !== undefined) {
         const { principal } = member.value;
@@ -784,6 +779,14 @@ const make = Effect.gen(function* () {
             message: "They hold this task, so they stay in its chat. Hand the task over first.",
           });
       }
+      if (member.value.role === "owner")
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message:
+            chat.task === undefined
+              ? "The owner can't be removed. Delete the group instead."
+              : "The owner stays in a task's chat.",
+        });
       yield* dismiss(chat, member.value);
       // Those who stay hear it as a change by an active member: a departed one reads as their own exit.
       yield* changed(ownerMember);

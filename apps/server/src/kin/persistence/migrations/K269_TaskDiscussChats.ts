@@ -159,9 +159,7 @@ const migrateCommentsIntoChat = Effect.fn("K269_TaskDiscussChats.migrateTask")(f
   const chatOwnerId =
     existingOwner !== undefined
       ? null
-      : (visibleActivePeople.find((p) => p.ownerLevel)?.personId ??
-        visibleActivePeople[0]?.personId ??
-        null);
+      : (visibleActivePeople.find((p) => p.ownerLevel)?.personId ?? null);
 
   const personMemberId = new Map<string, { readonly memberId: string; readonly role: string }>();
   const activeMemberIds: Array<{ readonly personId: string; readonly memberId: string }> = [];

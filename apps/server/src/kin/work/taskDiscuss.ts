@@ -144,19 +144,26 @@ const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* 
   repo: KinChatRepository["Service"],
   chat: KinChat,
   personId: KinPersonId,
-  role: "owner" | "member",
   joinedAt: string,
 ) {
-  const existing = (yield* repo.listMembers(chat)).find(
+  const members = yield* repo.listMembers(chat);
+  const existing = members.find(
     (m) => m.principal._tag === "person" && m.principal.personId === personId,
   );
   if (existing !== undefined && existing.leftAt === null) return undefined;
+  // Whoever opened the chat doesn't matter: its one owner is the first owner-level person in it,
+  // so a teammate is a member like the rest and leaves it as the task moves on.
+  const role =
+    existing?.role ??
+    (!members.some((m) => m.role === "owner") && (yield* ownerLevel(chat.orgId, personId))
+      ? "owner"
+      : "member");
   const member = yield* repo.addMember({
     orgId: chat.orgId,
     chatId: chat.chatId,
     memberId: existing?.memberId ?? taskMemberIdFor(chat.orgId, chat.chatId, personId),
     principal: { _tag: "person", personId },
-    role: existing?.role === "owner" ? "owner" : role,
+    role,
     joinedAt,
     leftAt: null,
     mutedUntil: existing?.mutedUntil ?? null,
@@ -304,7 +311,6 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
   if (Option.isSome(existing)) {
     const wasArchived = existing.value.archivedAt !== null;
     const reopenMembers = wasArchived ? yield* taskPeopleIds(orgId, row, extraPeople) : [];
-    const reopenOwnerId = reopenMembers.find((m) => m.ownerLevel)?.personId ?? me;
     const joined: Array<Effect.Success<ReturnType<typeof ensureTaskChatMember>>> = [];
     const current = yield* sql
       .withTransaction(
@@ -313,16 +319,13 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
           if (wasArchived) {
             yield* sql`UPDATE kin_chats SET archived_at = NULL
               WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
-            const currentMembers = yield* repo.listMembers(chat);
-            const hasOwner = currentMembers.some((m) => m.leftAt === null && m.role === "owner");
             for (const person of reopenMembers) {
-              const role = !hasOwner && person.personId === reopenOwnerId ? "owner" : "member";
-              const added = yield* ensureTaskChatMember(repo, chat, person.personId, role, nowIso);
+              const added = yield* ensureTaskChatMember(repo, chat, person.personId, nowIso);
               if (added !== undefined) joined.push(added);
             }
           } else {
             for (const pid of extraPeople) {
-              const added = yield* ensureTaskChatMember(repo, chat, pid, "member", nowIso);
+              const added = yield* ensureTaskChatMember(repo, chat, pid, nowIso);
               if (added !== undefined) joined.push(added);
             }
           }
@@ -362,7 +365,6 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
     } satisfies KinWorkDiscussResult;
   }
 
-  const chatOwnerId = members.find((m) => m.ownerLevel)?.personId ?? me;
   const candidateChatId = taskChatIdFor(orgId, row.recordId);
 
   const result = yield* sql
@@ -390,8 +392,7 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
           NonNullable<Effect.Success<ReturnType<typeof ensureTaskChatMember>>>
         > = [];
         for (const person of members) {
-          const role = created && person.personId === chatOwnerId ? "owner" : "member";
-          const added = yield* ensureTaskChatMember(repo, chat, person.personId, role, nowIso);
+          const added = yield* ensureTaskChatMember(repo, chat, person.personId, nowIso);
           if (added !== undefined) addedMembers.push(added);
         }
         // Mark the task chat as shared from seq 1 so any later joins keep full earlier history.
@@ -506,15 +507,10 @@ export const planTaskChatForAgent = Effect.fn("KinTaskDiscuss.planForAgent")(fun
       chat = before.value;
     } else if (Option.isSome(before)) {
       const reopenMembers = yield* taskPeopleIds(orgId, row);
-      const reopenOwnerId =
-        reopenMembers.find((m) => m.ownerLevel)?.personId ?? reopenMembers[0]?.personId;
       yield* sql`UPDATE kin_chats SET archived_at = NULL
         WHERE org_id = ${orgId} AND chat_id = ${before.value.chatId}`;
-      const currentMembers = yield* repo.listMembers(before.value);
-      const hasOwner = currentMembers.some((m) => m.leftAt === null && m.role === "owner");
       for (const person of reopenMembers) {
-        const role = !hasOwner && person.personId === reopenOwnerId ? "owner" : "member";
-        yield* ensureTaskChatMember(repo, before.value, person.personId, role, nowIso);
+        yield* ensureTaskChatMember(repo, before.value, person.personId, nowIso);
       }
       chat = Option.getOrElse(
         yield* repo.getChat({ orgId, chatId: before.value.chatId }),
@@ -524,7 +520,6 @@ export const planTaskChatForAgent = Effect.fn("KinTaskDiscuss.planForAgent")(fun
     } else {
       const members = yield* taskPeopleIds(orgId, row);
       if (members.length <= 1) return yield* notFound(key);
-      const chatOwnerId = members.find((m) => m.ownerLevel)?.personId ?? members[0]!.personId;
       const target = yield* repo.createChat({
         orgId,
         chatId,
@@ -540,8 +535,7 @@ export const planTaskChatForAgent = Effect.fn("KinTaskDiscuss.planForAgent")(fun
         taskRecordId: row.recordId,
       });
       for (const person of members) {
-        const role = person.personId === chatOwnerId ? "owner" : "member";
-        yield* ensureTaskChatMember(repo, target, person.personId, role, nowIso);
+        yield* ensureTaskChatMember(repo, target, person.personId, nowIso);
       }
       yield* sql`UPDATE kin_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
           shared_from_seq = COALESCE(shared_from_seq, 1)
@@ -644,7 +638,7 @@ export const syncTaskChatAfterRecordChange = Effect.fn("KinTaskDiscuss.syncAfter
             const sees =
               person.ownerLevel === 1 || (yield* personSeesRecord(orgId, pid, after.recordId));
             if (!sees) continue;
-            const added = yield* ensureTaskChatMember(repo, chat, pid, "member", nowIso);
+            const added = yield* ensureTaskChatMember(repo, chat, pid, nowIso);
             if (added !== undefined) addedMembers.push(added);
           }
         }
