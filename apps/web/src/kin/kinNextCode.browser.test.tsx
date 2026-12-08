@@ -7,20 +7,26 @@ vi.mock(import("./KinWorkItemSheet"), () => {
 });
 
 import { render } from "../../test/render";
-
-// Each case gets the module fresh: it loads ahead at most once per page.
-async function screenWithTaskRows() {
-  vi.resetModules();
-  loads.task = 0;
-  const { useKinNextTaskCode } = await import("./kinNextCode");
-  function TaskRows() {
-    useKinNextTaskCode(true);
-    return <p>Invented task rows</p>;
-  }
-  return render(<TaskRows />);
-}
+import { useKinLoadAhead, useKinNextTaskCode } from "./kinNextCode";
 
 const idle = () => new Promise<void>((resolve) => requestIdleCallback(() => resolve()));
+
+// It loads ahead once per page for each load, so every case below brings its own.
+function counted() {
+  const seen = { loads: 0 };
+  const load = async () => {
+    seen.loads += 1;
+  };
+  return { seen, load };
+}
+
+async function screenLoadingAhead(load: () => Promise<unknown>, afterNetwork?: "quiet") {
+  function Rows() {
+    useKinLoadAhead(true, load, afterNetwork);
+    return <p>Invented task rows</p>;
+  }
+  return render(<Rows />);
+}
 
 // The browser asking to save data, for as long as the test holds it.
 function savingData() {
@@ -30,42 +36,45 @@ function savingData() {
 
 describe("loading the task's code ahead", () => {
   it("loads only the task's code once the screen with task rows is idle", async () => {
-    await using _screen = await screenWithTaskRows();
+    function TaskRows() {
+      useKinNextTaskCode(true);
+      return <p>Invented task rows</p>;
+    }
+    await using _screen = await render(<TaskRows />);
     await expect.poll(() => loads.task, { timeout: 5_000 }).toBe(1);
   });
 
+  it("loads once the page is idle", async () => {
+    const { seen, load } = counted();
+    await using _screen = await screenLoadingAhead(load);
+    await expect.poll(() => seen.loads, { timeout: 5_000 }).toBe(1);
+  });
+
   it("loads nothing once a tap came first", async () => {
-    await using _screen = await screenWithTaskRows();
+    const { seen, load } = counted();
+    await using _screen = await screenLoadingAhead(load);
     dispatchEvent(new PointerEvent("pointerdown"));
     await idle();
     await idle();
-    expect(loads.task).toBe(0);
+    expect(seen.loads).toBe(0);
   });
 
   it("loads nothing when the browser asks to save data", async () => {
+    const { seen, load } = counted();
     using _saving = savingData();
-    await using _screen = await screenWithTaskRows();
+    await using _screen = await screenLoadingAhead(load);
     await idle();
     await idle();
-    expect(loads.task).toBe(0);
+    expect(seen.loads).toBe(0);
   });
 
   it("waits for the page's own requests to go quiet when asked to", async () => {
-    vi.resetModules();
-    const { useKinLoadAhead } = await import("./kinNextCode");
-    let loaded = 0;
-    const load = async () => {
-      loaded += 1;
-    };
-    function ThreadList() {
-      useKinLoadAhead(true, load, "quiet");
-      return <p>Invented thread list</p>;
-    }
-    await using _screen = await render(<ThreadList />);
+    const { seen, load } = counted();
+    await using _screen = await screenLoadingAhead(load, "quiet");
     await idle();
     await fetch(`/invented-still-arriving.json?${Math.random()}`).catch(() => undefined);
     await idle();
-    expect(loaded).toBe(0);
-    await expect.poll(() => loaded, { timeout: 8_000, interval: 250 }).toBe(1);
+    expect(seen.loads).toBe(0);
+    await expect.poll(() => seen.loads, { timeout: 8_000, interval: 250 }).toBe(1);
   });
 });
