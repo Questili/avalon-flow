@@ -549,6 +549,8 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     const state = kinWorkReadState(useAtomValue(enabled ? atom : noBankSendersAtom));
     const add = useAtomCommand(kinClient.bankSendersAdd, { reportFailure: false });
     const remove = useAtomCommand(kinClient.bankSendersRemove, { reportFailure: false });
+    const approve = useAtomCommand(kinClient.bankSendersApprove, { reportFailure: false });
+    const decline = useAtomCommand(kinClient.bankSendersDecline, { reportFailure: false });
     const online = () => kinHostConnected(environmentId);
     return {
       state,
@@ -557,6 +559,13 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
         kinListSend({ online, send: () => add({ environmentId, input }) }),
       remove: (address: string) =>
         kinListSend({ online, send: () => remove({ environmentId, input: { orgId, address } }) }),
+      approve: (address: string, accounts: readonly [string, ...Array<string>]) =>
+        kinListSend({
+          online,
+          send: () => approve({ environmentId, input: { orgId, address, accounts } }),
+        }),
+      decline: (address: string) =>
+        kinListSend({ online, send: () => decline({ environmentId, input: { orgId, address } }) }),
     };
   }
 

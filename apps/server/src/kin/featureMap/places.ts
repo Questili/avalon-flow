@@ -2013,7 +2013,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Lists, with the count in the heading, every bank alert address Avalon Flow counts, is waiting on the owner for in chat, or declined, with its bank, approved account endings, recorded and held counts, and who decided and when. The owner or a co-owner can add an address by hand or remove a counted one; waiting rows are answered only on the owner's card in chat. Teammates do not see the section.",
+    "note": "Lists, with the count in the heading, every bank alert address Avalon Flow counts, is waiting on the owner for in chat, or declined, with its bank, approved account endings, recorded and held counts, and who decided and when. The owner or a co-owner can add an address by hand or remove a counted one, and Approve or Decline a waiting one here as on the owner's card in chat; Approve counts the account endings its alerts named. Teammates do not see the section.",
     "form": true
   },
   {
@@ -2280,7 +2280,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "A lead proposes a rule as a card in the asker's direct chat; only that person's Turn on makes it. New rule on either Rules list makes one from the same fields, run by the chosen lead. Its runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
+    "note": "A lead proposes a rule as a card in the asker's direct chat; only that person's Turn on makes it. New rule on either Rules list makes one from the same fields, run by the chosen lead. Its runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Edit (the New rule form filled in, keeping its lead, chat and runs), Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
     "form": false
   },
   {

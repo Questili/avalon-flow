@@ -42,9 +42,10 @@ import { KinConfirm } from "../KinConfirm";
 import { kinClient } from "../kinClient";
 import { kinHookApp } from "../kinHookApp";
 import { useNowMinuteMs } from "../useKinClock";
-import { KinMailRuleNew } from "./KinMailRuleNew";
+import { KinMailRuleEdit, KinMailRuleNew } from "./KinMailRuleNew";
 import {
   KIN_MAIL_RULE_DRAFT,
+  kinMailRuleEditOffered,
   kinMailRuleNewOffered,
   type KinMailRuleMailbox,
 } from "@t3tools/client-runtime/kin/kinMailRuleDraft";
@@ -223,6 +224,7 @@ export function KinMailRulesBlock(
   const ruleRow = (rule: KinMailRule) => {
     const row = kinMailRuleRowView(rule, { leads, now, limitsOn });
     const actions = kinMailRuleActions(rule, can, limitsOn);
+    const editable = actions.update && kinMailRuleEditOffered(rule, props);
     const busy = controls.busy !== null;
     return (
       <KinSettingsRow
@@ -246,8 +248,16 @@ export function KinMailRulesBlock(
           ? { onOpen: () => props.onOpen(rule.ruleId, false, rule.connectionId) }
           : {})}
         control={
-          actions.pause || actions.resume || actions.remove ? (
+          editable || actions.pause || actions.resume || actions.remove ? (
             <>
+              {editable ? (
+                <KinMailRuleEdit
+                  environmentId={environmentId}
+                  orgId={orgId}
+                  rule={rule}
+                  disabled={busy}
+                />
+              ) : null}
               {actions.pause ? (
                 <Button
                   size="xs"
@@ -481,6 +491,7 @@ export function KinMailRulePage(
   },
 ) {
   const { environmentId, orgId, connectionId, ruleId } = props;
+  const m = useMessages();
   const { list, can } = useMailRulePermissions(environmentId);
   const listAtom = kinClient.mailRules({
     environmentId,
@@ -809,6 +820,23 @@ export function KinMailRulePage(
         </KinSettingsSection>
       ) : null}
 
+      {actions.update ? (
+        <KinSettingsSection title={m(KIN_MAIL_RULE_DRAFT.editTitle)}>
+          <KinSettingsRow
+            wrap
+            title={m(KIN_MAIL_RULE_DRAFT.editRow)}
+            control={
+              <KinMailRuleEdit
+                environmentId={environmentId}
+                orgId={orgId}
+                rule={rule}
+                disabled={busy}
+                size="sm"
+              />
+            }
+          />
+        </KinSettingsSection>
+      ) : null}
       {actions.pause || actions.resume || actions.remove ? (
         <KinSettingsSection title={COPY.actionsTitle} problem={controls.problem}>
           {actions.pause ? (

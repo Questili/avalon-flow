@@ -1,19 +1,26 @@
-import type { EnvironmentId, KinMailRuleCreateInput, KinOrgId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  KinMailRule,
+  KinMailRuleCreateInput,
+  KinOrgId,
+} from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
-import { KinMailRuleNew } from "./KinMailRuleNew";
+import { KinMailRuleEdit, KinMailRuleNew } from "./KinMailRuleNew";
 import { KinMailRulesBlock } from "./KinMailRules";
 
 const host = vi.hoisted(() => ({
   allowed: true,
   leads: [] as Array<{ agentId: string; name: string; retired?: true }>,
   created: [] as Array<unknown>,
+  updated: [] as Array<unknown>,
   chats: [] as Array<unknown>,
   refuse: null as string | null,
+  rules: [] as Array<unknown>,
   reread: () => {},
 }));
 
@@ -32,7 +39,7 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
   const agents = A.make(() => R.success({ leads: [...host.leads] })).pipe(A.keepAlive);
   host.reread = () => registry.refresh(agents);
   const allowed = A.make(() => host.allowed);
-  const noRules = A.make(() => R.success({ rules: [] }));
+  const listed = A.make(() => R.success({ rules: [...host.rules] as Array<KinMailRule> }));
   // Spread through a type parameter, so the fake keeps the real command's type.
   const fake = <C extends object>(real: C, extra: object) => ({ ...real, ...extra });
   return {
@@ -41,7 +48,7 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
       ...real.kinClient,
       agents: (() => agents) as unknown as typeof real.kinClient.agents,
       mailRulesList: fake(real.kinClient.mailRulesList, { permissionStateAtom: () => granted }),
-      mailRules: (() => noRules) as unknown as typeof real.kinClient.mailRules,
+      mailRules: (() => listed) as unknown as typeof real.kinClient.mailRules,
       mailRuleCreate: fake(real.kinClient.mailRuleCreate, {
         permissionAtom: () => allowed,
         run: async (_registry: unknown, { input }: { readonly input: unknown }) => {
@@ -51,6 +58,17 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
               Cause.fail(new KinChatError({ reason: "invalid_state", message: host.refuse })),
             );
           return R.success({ ...(input as object), ruleId: "rule_new" });
+        },
+      }),
+      mailRuleUpdate: fake(real.kinClient.mailRuleUpdate, {
+        permissionAtom: () => allowed,
+        run: async (_registry: unknown, { input }: { readonly input: unknown }) => {
+          host.updated.push(input);
+          if (host.refuse !== null)
+            return R.failure(
+              Cause.fail(new KinChatError({ reason: "invalid_state", message: host.refuse })),
+            );
+          return R.success({ ...(input as object) });
         },
       }),
       chatWithAgent: fake(real.kinClient.chatWithAgent, {
@@ -79,8 +97,10 @@ function setup(leads: typeof host.leads = [{ agentId: "agent_finance", name: "Le
   host.allowed = true;
   host.leads = leads;
   host.created = [];
+  host.updated = [];
   host.chats = [];
   host.refuse = null;
+  host.rules = [];
   host.reread();
 }
 
@@ -236,5 +256,106 @@ describe("KinMailRuleNew: Settings' New rule", () => {
     host.allowed = false;
     await using _view = await render(screen());
     await expect.element(page.getByRole("button", { name: "New rule" })).not.toBeInTheDocument();
+  });
+});
+
+describe("KinMailRuleEdit: a rule's Edit", () => {
+  const rule = {
+    orgId: "org_1",
+    connectionId: "conn_mail",
+    ruleId: "rule_1",
+    agentId: "agent_finance",
+    chatId: "chat_direct",
+    match: {
+      from: [{ domain: "junipercold.example" }],
+      subjectHas: ["Invoice"],
+      withFile: true,
+      classes: ["automated"],
+    },
+    wordingChanged: false,
+    what: "File the bill.",
+    saidBy: "person_owner",
+    setterName: "Rhea",
+    state: "on",
+    pausedWhy: null,
+    monthlyCap: 12,
+    month: "2026-12",
+    fired: 0,
+    atLimit: false,
+    lastWakeAt: null,
+    createdAt: 0,
+    updatedAt: 0,
+  } as unknown as KinMailRule;
+  const edit = () => (
+    <AppAtomRegistryProvider>
+      <KinMailRuleEdit {...target} rule={rule} />
+    </AppAtomRegistryProvider>
+  );
+
+  it("opens the New rule form filled in and saves onto the same rule", async () => {
+    setup();
+    await using _view = await render(edit());
+    await page.getByRole("button", { name: "Edit" }).click();
+    await expect.element(page.getByRole("dialog", { name: "Edit mail rule" })).toBeVisible();
+    await expect.element(page.getByLabelText("From")).toHaveValue("junipercold.example");
+    await expect.element(page.getByLabelText("Subject has")).toHaveValue("Invoice");
+    await expect.element(page.getByLabelText("Monthly limit")).not.toBeInTheDocument();
+    await expect.element(page.getByLabelText("Mailbox")).not.toBeInTheDocument();
+    await expect.element(page.getByLabelText("Lead")).not.toBeInTheDocument();
+
+    await userEvent.fill(page.getByLabelText("What the lead does"), "File it and tell me.");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(host.created).toEqual([]);
+    expect(host.chats).toEqual([]);
+    expect(host.updated).toEqual([
+      {
+        orgId: "org_1",
+        ruleId: "rule_1",
+        match: rule.match,
+        what: "File it and tell me.",
+      },
+    ]);
+  });
+
+  it("keeps the form open with the host's reason when it refuses", async () => {
+    setup();
+    host.refuse = "Avalon Flow can't find that mail rule.";
+    await using _view = await render(edit());
+    await page.getByRole("button", { name: "Edit" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect.element(page.getByText("Avalon Flow can't find that mail rule.")).toBeVisible();
+    await expect.element(page.getByRole("dialog", { name: "Edit mail rule" })).toBeVisible();
+  });
+
+  it("shows on a rule's row as New rule does: on every mailbox's list only while its mailbox is on", async () => {
+    setup();
+    host.rules = [rule];
+    const rules = (mailboxes: ReadonlyArray<{ connectionId: string; name: string }>) => (
+      <AppAtomRegistryProvider>
+        <KinMailRulesBlock {...target} mailboxes={mailboxes} onOpen={() => {}} />
+      </AppAtomRegistryProvider>
+    );
+    {
+      await using _view = await render(
+        rules([{ connectionId: "conn_mail", name: "accounts@ours.example" }]),
+      );
+      await page.getByRole("button", { name: "Edit" }).click();
+      await expect.element(page.getByRole("dialog", { name: "Edit mail rule" })).toBeVisible();
+    }
+    {
+      await using _view = await render(rules([]));
+      await expect.element(page.getByText("Ledger: File the bill.")).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    }
+    host.allowed = false;
+    await using _view = await render(
+      <AppAtomRegistryProvider>
+        <KinMailRulesBlock {...target} connectionId="conn_mail" onOpen={() => {}} />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(page.getByText("Ledger: File the bill.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   });
 });

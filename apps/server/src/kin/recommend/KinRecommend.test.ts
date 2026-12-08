@@ -1800,7 +1800,7 @@ it.effect(
             {
               ...item,
               state: "waiting" as const,
-              accounts: [],
+              accounts: ["4821"],
               decidedAt: null,
               decidedBy: null,
               recordedCount: 0,
@@ -1860,6 +1860,94 @@ it.effect(
         });
       }).pipe(Effect.provide(kinHostDependencies)),
     ),
+);
+
+it.effect("bank sender Settings approves or declines a waiting address for owner level only", () =>
+  runBank(({ ctx }) =>
+    Effect.gen(function* () {
+      yield* forwardBankMail(ctx, "", "00004821");
+      const other = "alerts@otherbank.example";
+      assert.isTrue(
+        yield* BankSenders.noteCandidate(ctx.orgId, {
+          address: other,
+          bankName: "Harbor Bank",
+          accounts: ["5530"],
+          matchedFrom: "company_details",
+          seenAt: BANK_NOW,
+        }),
+      );
+      const identity = Context.get(ctx.services, KinIdentity);
+      const org = { orgId: ctx.orgId };
+      const group = RpcGroup.make(...KinBankSenderRpcs);
+      const callsAs = Effect.fn("test.bankCallsAs")(function* (personId: KinPersonId) {
+        const services = Context.add(ctx.services, KinIdentity, {
+          ...identity,
+          resolve: () => Effect.succeed([{ _tag: "person" as const, ...org, personId }]),
+        });
+        const calls = yield* makeKinHandlers({
+          sessionId: AuthSessionId.make("bank-settings"),
+          subject: "browser",
+          method: "browser-session-cookie",
+          scopes: AuthStandardClientScopes,
+        }).pipe(
+          Effect.provideService(Kin.KinServer, {
+            taskCardUpdater: Layer.empty,
+            services: Option.some(services),
+            subscribeForViewer: Option.none(),
+          }),
+          Effect.provideService(BankAlertReader, fixtureBankAlertReader),
+        );
+        return yield* RpcTest.makeClient(group).pipe(Effect.provide(group.toLayer(calls)));
+      });
+      const teammate = yield* callsAs(ctx.meera.personId);
+      for (const call of [
+        teammate["kin.bankSenders.approve"]({ ...org, address: harborAddress, accounts: ["4821"] }),
+        teammate["kin.bankSenders.decline"]({ ...org, address: harborAddress }),
+      ])
+        assert.strictEqual((yield* Effect.flip(call))._tag, "EnvironmentAuthorizationError");
+
+      const coOwner = yield* callsAs(ctx.devId);
+      const stateOf = (address: string) =>
+        coOwner["kin.bankSenders.list"](org).pipe(
+          Effect.map(({ rows }) => rows.find((row) => row.address === address)),
+        );
+      assert.include(yield* stateOf(harborAddress), { state: "waiting" });
+      assert.deepStrictEqual((yield* stateOf(harborAddress))?.accounts, ["4821"]);
+      assert.include(
+        yield* Effect.flip(
+          coOwner["kin.bankSenders.approve"]({
+            ...org,
+            address: harborAddress,
+            accounts: ["9999"],
+          }),
+        ),
+        { reason: "invalid_state" },
+      );
+      yield* coOwner["kin.bankSenders.approve"]({
+        ...org,
+        address: harborAddress.toUpperCase(),
+        accounts: ["4821"],
+      });
+      assert.include(yield* stateOf(harborAddress), { state: "approved", decidedBy: "Dev" });
+      assert.deepStrictEqual((yield* stateOf(harborAddress))?.accounts, ["4821"]);
+      assert.include(
+        yield* Effect.flip(coOwner["kin.bankSenders.decline"]({ ...org, address: harborAddress })),
+        { reason: "conflict" },
+      );
+
+      yield* coOwner["kin.bankSenders.decline"]({ ...org, address: other });
+      assert.include(yield* stateOf(other), { state: "declined", decidedBy: "Dev" });
+      assert.isFalse(
+        yield* BankSenders.noteCandidate(ctx.orgId, {
+          address: other,
+          bankName: "Harbor Bank",
+          accounts: ["5530"],
+          matchedFrom: "company_details",
+          seenAt: BANK_NOW,
+        }),
+      );
+    }).pipe(Effect.provide(kinHostDependencies)),
+  ),
 );
 
 it.effect.each([false, true])(
