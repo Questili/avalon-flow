@@ -2942,9 +2942,8 @@ const make = Effect.gen(function* () {
               (input.serverPosted === undefined ? undefined : input.sourceWakeupId);
             const called = yield* callingThread(input.caller);
             const postingWakeupId =
-              author._tag !== "agent"
-                ? null
-                : posted !== undefined
+              author._tag === "agent"
+                ? posted !== undefined
                   ? ((yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
                       FROM kin_wakeups WHERE org_id = ${input.orgId} AND agent_id = ${author.agentId}
                         AND wakeup_id = ${posted}`)[0]?.wakeupId ?? null)
@@ -2953,7 +2952,13 @@ const make = Effect.gen(function* () {
                     : ((yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
                         FROM kin_wakeups WHERE org_id = ${input.orgId} AND agent_id = ${author.agentId}
                           AND thread_id = ${called} AND status = 'running'
-                        ORDER BY started_at DESC, wakeup_id LIMIT 1`)[0]?.wakeupId ?? null);
+                        ORDER BY started_at DESC, wakeup_id LIMIT 1`)[0]?.wakeupId ?? null)
+                : author._tag === "system" && input.askRef !== undefined && called !== undefined
+                  ? ((yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
+                      FROM kin_wakeups WHERE org_id = ${input.orgId}
+                        AND thread_id = ${called} AND status = 'running'
+                      ORDER BY started_at DESC, wakeup_id LIMIT 1`)[0]?.wakeupId ?? null)
+                  : null;
             const inserted =
               yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id, author_agent_id,
  author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, attachments_json, refs_json, intent, mentions_json, reply_to,

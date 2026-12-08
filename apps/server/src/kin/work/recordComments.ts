@@ -29,6 +29,7 @@ import { cutLine } from "../text.ts";
 import { CODING_AGENT_NAME, markedKey } from "./keyCall.ts";
 import { proposalWaits } from "../connections/ConnectionRows.ts";
 import { PreparedJson, shownMail } from "../connections/Sending.ts";
+import { readableChoiceWidgetIds } from "../chat/privateCards.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { personSeesRecord } from "./recordSight.ts";
 import { iso } from "../dayText.ts";
@@ -294,12 +295,26 @@ export const waitingCards = Effect.fn("KinRecordComments.waitingCards")(function
     );
   }
   const byKey = new Map(records.map((record) => [record.key, record.recordId]));
-  for (const question of questions)
+  const readableQuestions =
+    owner || questions.length === 0
+      ? undefined
+      : yield* readableChoiceWidgetIds(
+          orgId,
+          personId,
+          questions.map((question) => KinWidgetId.make(question.widgetId)),
+        );
+  for (const question of questions) {
+    if (
+      readableQuestions !== undefined &&
+      !readableQuestions.has(KinWidgetId.make(question.widgetId))
+    )
+      continue;
     for (const word of aboutKeys(question.about)) {
       const recordId = byKey.get(word);
       if (recordId !== undefined)
         keep(recordId, card("question", question, question.question, []), question.at);
     }
+  }
   return found;
 });
 
