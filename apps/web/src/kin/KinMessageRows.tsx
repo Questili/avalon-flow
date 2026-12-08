@@ -187,8 +187,8 @@ function KinDocRefs(props: {
 export function KinMessageRow(props: {
   readonly row: MessageRow;
   readonly head: string | null;
-  /** A direct chat names nobody over a bubble, so it draws no author's face either. */
-  readonly direct: boolean;
+  /** A direct chat names nobody over a bubble, so it draws no author's face either; undefined until read. */
+  readonly direct: boolean | undefined;
   readonly widget: KinWidget | undefined;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
@@ -395,6 +395,8 @@ export function KinMessageRow(props: {
             environmentId={props.environmentId}
             orgId={props.orgId}
             viewerPersonId={props.viewerPersonId}
+            chatId={message.chatId}
+            direct={props.direct}
           />
         </div>
       ) : null}
@@ -446,6 +448,9 @@ function KinAskInPlaceCard(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly viewerPersonId: KinPersonId | null;
+  /** The chat this line sits in, and whether it is direct: the card may live in another chat. */
+  readonly chatId: string;
+  readonly direct: boolean | undefined;
 }) {
   const read = kinClient.askCard({
     environmentId: props.environmentId,
@@ -461,6 +466,7 @@ function KinAskInPlaceCard(props: {
       orgId={props.orgId}
       viewerPersonId={props.viewerPersonId}
       heldFor={null}
+      direct={card.ask.chatId === props.chatId ? props.direct : undefined}
       onTapped={() => appAtomRegistry.refresh(read)}
     />
   );

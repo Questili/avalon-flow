@@ -259,6 +259,8 @@ export const PHASE_LABELS = {
   tool: "Working",
   attachments: "Looking at what you sent",
   bills: "Reading bills",
+  // A secret request waits on the owner's answer, however long, not on the agent.
+  secret: "Waiting for you",
 } as const;
 // Null leaves the line as it was: the call is bookkeeping, not work the owner waits on.
 const TOOL_LABELS: ReadonlyArray<readonly [RegExp, string | null]> = [

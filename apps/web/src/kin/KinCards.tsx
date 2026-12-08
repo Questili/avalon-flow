@@ -73,7 +73,10 @@ import {
 import {
   kinHasAskBlocks,
   kinAskEnded,
+  kinAskEndedLong,
   kinAskForShown,
+  KIN_ASK_SHARED_COPY,
+  kinAskSharedShown,
   kinAskTapInput,
   kinAskWordsOnTap,
   kinAskWidgetView,
@@ -129,6 +132,7 @@ import {
 } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import ChatMarkdown from "../components/ChatMarkdown";
+import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
 import { AsyncResult } from "effect/reactivity";
@@ -256,7 +260,7 @@ export const KinCard = memo(function KinCard(props: {
   /** After a tap here: a card read in place gets no newer card on this chat's stream. */
   readonly onTapped?: () => void;
   /** The card sits in a direct chat, where a question for the reader alone needn't say so. */
-  readonly direct?: boolean;
+  readonly direct?: boolean | undefined;
 }) {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const ownerLevel = useKinOwnerLevelKnown(props.environmentId);
@@ -287,7 +291,7 @@ export const KinCard = memo(function KinCard(props: {
           viewerPersonId={props.viewerPersonId}
           ownerLevel={ownerLevel}
           onTapped={props.onTapped}
-          direct={props.direct === true}
+          direct={props.direct}
         />
       );
     case "country":
@@ -325,6 +329,15 @@ export const KinCard = memo(function KinCard(props: {
     case "statement_password":
       return (
         <KinStatementPasswordCard password={view.password} environmentId={props.environmentId} />
+      );
+    case "secret_request":
+      // T3's own card, as in a coding thread: the value goes to T3's store, never to this chat.
+      return (
+        <SecretRequestCard
+          environmentId={props.environmentId}
+          item={view.item}
+          visibility="local"
+        />
       );
     case "bill_batch":
       return (
@@ -751,10 +764,11 @@ function KinChoiceCard(props: {
   readonly ownerLevel: boolean | undefined;
   readonly onTapped?: (() => void) | undefined;
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
-  readonly direct?: boolean;
+  readonly direct?: boolean | undefined;
 }) {
   const { choice, environmentId } = props;
   const blocks = props.ask?.kind === "blocks" && choice.send === null ? props.ask : null;
+  const m = useMessages();
   const [filled, setFilled] = useState<KinAskFilled>({});
   const wordsOnTap = blocks === null ? null : kinAskWordsOnTap(blocks);
   const [wordsOpen, setWordsOpen] = useState(false);
@@ -946,19 +960,24 @@ function KinChoiceCard(props: {
   // An ended ask is two quiet lines: what was asked, and what came of it.
   const ended =
     blocks !== null && phase !== "dismissed" && (answered !== null || phase === "expired")
-      ? kinAskEnded(blocks, props.viewerPersonId, {
-          answer:
-            choice.answer !== null
-              ? { label: choice.answer.label, personId: choice.answer.personId }
-              : sentLabel !== null && props.viewerPersonId !== null
-                ? { label: sentLabel, personId: props.viewerPersonId }
-                : null,
-          outcome:
-            choice.outcome === null
-              ? null
-              : { text: choice.outcome.text, refused: choice.outcome.refused },
-          closedLine: kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs)),
-        })
+      ? kinAskEnded(
+          blocks,
+          props.viewerPersonId,
+          {
+            answer:
+              choice.answer !== null
+                ? { label: choice.answer.label, personId: choice.answer.personId }
+                : sentLabel !== null && props.viewerPersonId !== null
+                  ? { label: sentLabel, personId: props.viewerPersonId }
+                  : null,
+            outcome:
+              choice.outcome === null
+                ? null
+                : { text: choice.outcome.text, refused: choice.outcome.refused },
+            closedLine: kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs)),
+          },
+          m,
+        )
       : null;
   if (ended !== null)
     return (
@@ -966,7 +985,7 @@ function KinChoiceCard(props: {
         <KinAskEndedQuestion text={ended.question} />
         <CardNotice notice={status?.notice} />
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 text-xs text-muted-foreground">{ended.outcome}</p>
+          <KinAskEndedOutcome text={ended.outcome} />
           {choice.outcome?.open == null ? null : (
             <KinChoiceOpenLink
               open={choice.outcome.open}
@@ -1196,6 +1215,9 @@ function KinChoiceCard(props: {
           {blocks.status === null ? null : (
             <p className="text-xs text-muted-foreground">{blocks.status}</p>
           )}
+          {status?.behind === true || !kinAskSharedShown(props.direct, blocks.mayTap) ? null : (
+            <p className="text-xs text-muted-foreground">{m(KIN_ASK_SHARED_COPY)}</p>
+          )}
         </>
       ) : (
         <>
@@ -1273,6 +1295,28 @@ function KinAskEndedQuestion(props: { readonly text: string }) {
       className={cn(
         "min-w-0 rounded-sm text-start font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         whole ? "whitespace-normal" : "truncate",
+      )}
+    >
+      {props.text}
+    </button>
+  );
+}
+
+/** An ended ask's outcome; a long one shows two lines until pressed, as the question does. */
+function KinAskEndedOutcome(props: { readonly text: string }) {
+  const [whole, setWhole] = useState(false);
+  if (!kinAskEndedLong(props.text))
+    return (
+      <p className="min-w-0 max-w-full text-xs wrap-anywhere text-muted-foreground">{props.text}</p>
+    );
+  return (
+    <button
+      type="button"
+      aria-expanded={whole}
+      onClick={() => setWhole((current) => !current)}
+      className={cn(
+        "min-w-0 max-w-full rounded-sm text-start text-xs wrap-anywhere text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        whole ? "whitespace-pre-wrap" : "line-clamp-2",
       )}
     >
       {props.text}

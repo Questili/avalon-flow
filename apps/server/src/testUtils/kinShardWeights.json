@@ -142,7 +142,6 @@
   "src/kin/arrivals/classify.test.ts": 1.133,
   "src/kin/arrivals/ruleMatch.test.ts": 1.285,
   "src/kin/article.test.ts": 0.289,
-  "src/kin/audit/Audit.test.ts": 15.19,
   "src/kin/auth/ProofKeySessions.test.ts": 48.11,
   "src/kin/auth/cliRevoke.test.ts": 8.06,
   "src/kin/chat/KinAttachmentStore.test.ts": 1.08,

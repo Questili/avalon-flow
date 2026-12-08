@@ -59,6 +59,7 @@ import { inCompanyChat, toolRefusal } from "../lead/SharedTools.ts";
 import { heldUntil } from "../triggers/quietHold.ts";
 import { ownerLevel, ownerLevelAsked } from "../people/KinAccess.ts";
 import { sentMail, SentMailView } from "../connections/Sending.ts";
+import * as Operations from "../operations/Operations.ts";
 import {
   countryFirst,
   countryRefusal,
@@ -4454,15 +4455,33 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
   if (checksTax) yield* checkPartyTax({ orgId: lead.orgId, taxNumber: input.gstin }, beforeFields);
   const seenBefore = yield* teamPairs(lead.orgId, [before.recordId]);
   // `memberChangesContact` decided it, as their form's own write.
-  const after = yield* records.update(
-    lead.orgId,
-    contactFor === undefined || team === undefined
-      ? writer
-      : { ...unguardedOf(viewWriter(owned, team)), namesSeenBy: contactFor },
-    key,
-    held.length === 0 ? written : withoutHeld(written, held),
-    input.expectedRev,
-  );
+  const applyUpdate = () =>
+    records.update(
+      lead.orgId,
+      contactFor === undefined || team === undefined
+        ? writer
+        : { ...unguardedOf(viewWriter(owned, team)), namesSeenBy: contactFor },
+      key,
+      held.length === 0 ? written : withoutHeld(written, held),
+      input.expectedRev,
+    );
+  const after =
+    before.registerId === "work"
+      ? (yield* (yield* Operations.resolve()).run(
+          "work.update",
+          {
+            orgId: lead.orgId,
+            actor: { kind: "agent", agentId: lead.agentId },
+            via: `turn:${lead.wakeupId}`,
+            wakeupId: lead.wakeupId,
+          },
+          {
+            target: before.key,
+            args: Operations.summarizeWorkUpdateArgs(before.key, asked),
+            execute: applyUpdate,
+          },
+        )).value
+      : yield* applyUpdate();
   const unconfirmed =
     held.length === 0 ? undefined : yield* propose(lead, after, held, input.heardFrom);
   const seenAfter = new Set(

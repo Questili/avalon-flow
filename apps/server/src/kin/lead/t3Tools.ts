@@ -24,10 +24,9 @@ type T3Tool =
   | keyof (typeof ThreadToolkit)["tools"];
 
 /**
- * The T3 tools a Kin agent gets in a turn only the owner reads, once his GitHub is connected:
- * projects, clone, worktrees, delegated tasks, PR links and watches, browser and devices. Not
- * scheduling, new top-level threads, secret requests or environment links: those start or change
- * work outside Kin's chats, where no reply or audience check follows them.
+ * The T3 tools a Kin agent gets in a turn only the owner reads, once his GitHub is connected,
+ * with T3's secret card (`KinToolGate` admits it only in a chat with one person). Not scheduling,
+ * new top-level threads or environment links: no reply or audience check follows them.
  */
 export const LEAD_T3_TOOLS = [
   "orchestrator_capabilities",
@@ -85,6 +84,7 @@ export const LEAD_T3_TOOLS = [
   "t3_attachment_prepare_upload",
   "t3_attachment_discard",
   "t3_thread_send_attachments",
+  "request_secret",
 ] as const satisfies ReadonlyArray<T3Tool>;
 
 /** Only engineering leads and their helpers get these T3 tools. */

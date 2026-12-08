@@ -3,6 +3,7 @@ import {
   KinChatError,
   KinOrgId,
   KinPersonId,
+  type KinChatSummary,
   type KinConnectionSaveEditedInput,
   type KinConnectionSendEditedInput,
   type KinWaitingItem,
@@ -1143,6 +1144,72 @@ describe("an ended ask card", () => {
       .toBeVisible();
     await expect.element(screen.getByText("Replied in words")).not.toBeInTheDocument();
   });
+
+  it("a filled-in card says each field's value as the phone does; a long one opens on a press", async () => {
+    setup();
+    const tapped = (answerWords: string | undefined) =>
+      closed({
+        answer: {
+          optionId: "record",
+          personId: "rhea",
+          via: "tap",
+          emoji: null,
+          answeredAt: "2026-11-19T09:30:00.000Z",
+        },
+        decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
+        ...(answerWords === undefined ? {} : { answerWords }),
+        outcome: { title: "Answered", text: "Record correction" },
+      });
+    const said =
+      "Amount received: 1,18,000 · Payment terms: 30 days from the invoice date, paid by bank transfer";
+    await using screen = await render(view(tapped(said)));
+    const line = page.getByRole("button", { name: `You answered: “${said}”` });
+    await expect.element(line).toHaveAttribute("aria-expanded", "false");
+    await expect.element(line).toHaveClass(/line-clamp-2/);
+    await userEvent.click(line);
+    await expect.element(line).toHaveAttribute("aria-expanded", "true");
+    await expect.element(line).not.toHaveClass(/line-clamp-2/);
+
+    await screen.rerender(view(tapped("₹1,16,820")));
+    await expect.element(screen.getByText("You answered: “₹1,16,820”")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /You answered/ }))
+      .not.toBeInTheDocument();
+
+    // A card answered by its button alone has no line from the server: who chose what.
+    await screen.rerender(view(tapped(undefined)));
+    await expect.element(screen.getByText("You chose “Record correction”.")).toBeVisible();
+  });
+
+  it("a long unbroken answer wraps inside the card, short or opened", async () => {
+    setup();
+    await page.viewport(390, 700);
+    const line = (words: string) =>
+      closed({
+        answer: {
+          optionId: "record",
+          personId: "rhea",
+          via: "tap",
+          emoji: null,
+          answeredAt: "2026-11-19T09:30:00.000Z",
+        },
+        decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
+        answerWords: words,
+        outcome: { title: "Answered", text: "Record correction" },
+      });
+    const fits = (element: HTMLElement) =>
+      expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
+    const short = "INV-" + "7".repeat(80);
+    await using screen = await render(view(line(short)));
+    fits(screen.getByText(`You answered: “${short}”`).element() as HTMLElement);
+
+    const long = "https://invented.example/" + "a".repeat(140);
+    await screen.rerender(view(line(long)));
+    const button = page.getByRole("button", { name: `You answered: “${long}”` });
+    await userEvent.click(button);
+    await expect.element(button).toHaveAttribute("aria-expanded", "true");
+    fits(button.element() as HTMLElement);
+  });
 });
 
 describe("an ask in Waiting on you", () => {
@@ -1183,6 +1250,7 @@ describe("an ask in Waiting on you", () => {
           item={item}
           viewerPersonId={item.personId}
           environmentId={EnvironmentId.make("env-1")}
+          chats={[]}
           onReread={() => {}}
         />
       </AppAtomRegistryProvider>,
@@ -1204,5 +1272,114 @@ describe("an ask in Waiting on you", () => {
       .element(dialog.getByRole("button", { name: "Leave it as recorded" }))
       .toBeVisible();
     expect(state.askReads).toEqual(["ask-1"]);
+  });
+
+  it.each([
+    { where: "a chat not read yet", kind: null, shown: false },
+    { where: "the person's own chat", kind: "direct", shown: false },
+    { where: "a group", kind: "team_group", shown: true },
+  ] as const)("Waiting on you warns of a shared answer only in $where", async ({ kind, shown }) => {
+    setup();
+    state.asks.set("ask-1", { chatId: "finance-rhea", widget: oneAsk(paymentBlocks) });
+    const item = {
+      waitingId: "waiting-1",
+      orgId: "org-1",
+      personId: "rhea",
+      chatId: "finance-rhea",
+      messageId: "a1",
+      widgetId: "choice:a1",
+      reason: "question",
+      createdAt: "2026-11-19T02:30:00.000Z",
+      resolvedAt: null,
+      resolution: null,
+      question: "Correct the Juniper Cold Chain payment?",
+      askId: "ask-1",
+      ask: {
+        agent: "Finance",
+        default: null,
+        by: "2026-11-26T09:00:00.000Z",
+        revision: 1,
+        options: [
+          { optionId: "record", label: "Record correction" },
+          { optionId: "leave", label: "Leave it as recorded" },
+        ],
+      },
+    } as unknown as KinWaitingItem;
+    const chats = kind === null ? [] : [{ chatId: "finance-rhea", kind } as KinChatSummary];
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <KinWaitingAsk
+          ask={kinWaitingAskView(item, POSTED)!}
+          item={item}
+          viewerPersonId={item.personId}
+          environmentId={EnvironmentId.make("env-1")}
+          chats={chats}
+          onReread={() => {}}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    const line = "Everyone in this chat will see your answer.";
+    await expect.element(screen.getByText(PAYMENT_LINE)).toBeVisible();
+    expect(screen.container.textContent?.includes(line)).toBe(shown);
+    await userEvent.click(page.getByRole("button", { name: "Open" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("For owner or co-owner")).toBeVisible();
+    expect(dialog.element().textContent?.includes(line)).toBe(shown);
+  });
+});
+
+describe("T3's secret request in a company chat", () => {
+  const asked = (secretStatus: "pending" | "saved"): KinWidget =>
+    ({
+      ...mail(),
+      widgetId: "kin-secret-request:secret-1",
+      type: "secret_request",
+      state: {
+        type: "secret_request",
+        threadId: "chief-thread",
+        id: "secret-1",
+        label: "GST portal password",
+        reason: "To file this month's return.",
+        delivery: "file",
+        secretStatus,
+      },
+      closedAt: secretStatus === "pending" ? null : "2026-11-19T09:05:00.000Z",
+    }) as never;
+
+  it("draws T3's own card to answer, and once answered says so without the value", async () => {
+    const screen = await render(view(asked("pending"), true));
+    await expect.element(screen.getByText("GST portal password")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    // Before the answer, it says what the answered card will: where the value goes, no more.
+    await expect
+      .element(
+        screen.getByText("Goes into a file the agent can read for 24 hours. Not shown in chat."),
+      )
+      .toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/secur|privat/i);
+    await screen.unmount();
+
+    // Answered, it says where the value went, in full even on a phone-wide screen.
+    await page.viewport(390, 700);
+    await using answered = await render(view(asked("saved"), true));
+    const line = answered.getByText(
+      "GST portal password · In a file the agent can read for 24 hours. Not shown in chat.",
+    );
+    await expect.element(line).toBeVisible();
+    const shown = line.element() as HTMLElement;
+    expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth + 1);
+    expect(answered.container.querySelector("input")).toBeNull();
+  });
+});
+
+describe("an ask card in a chat others read", () => {
+  it("says before anyone answers that everyone in the chat will see the answer", async () => {
+    setup();
+    const line = "Everyone in this chat will see your answer.";
+    await using screen = await render(view(oneAsk(paymentBlocks), false));
+    await expect.element(screen.getByText(line)).toBeVisible();
+    // In the person's own chat with the agent, no one else reads it.
+    await screen.rerender(view(oneAsk(paymentBlocks), true));
+    await expect.element(screen.getByText(line)).not.toBeInTheDocument();
   });
 });

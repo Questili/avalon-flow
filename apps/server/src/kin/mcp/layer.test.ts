@@ -1935,7 +1935,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         // Host features narrow the role's roster on real discovery requests.
         assert.isFalse(yield* discoverable("t3_environment_links"));
         assert.deepStrictEqual((yield* seatList("tech-lead")).t3, engineering.t3);
-        // Any other lead keeps delegation, threads, figures and attachments; code goes to a task.
+        // Any other lead keeps delegation, threads, figures, attachments and T3's secret card; code
+        // goes to a task.
         for (const seat of Object.values(seats))
           assert.deepStrictEqual(seat.t3, [
             "orchestrator_capabilities",
@@ -1959,6 +1960,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             "t3_attachment_prepare_upload",
             "t3_attachment_discard",
             "t3_thread_send_attachments",
+            "request_secret",
           ]);
         // With a Finance and a sales lead in the company, engineering and social leave money and
         // the pipeline to them; any other lead keeps them, as every lead does without them.

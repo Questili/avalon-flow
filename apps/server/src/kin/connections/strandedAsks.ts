@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { chatShared } from "../chat/sharing.ts";
+import * as Operations from "../operations/Operations.ts";
 
 /**
  * In the change that took owner-level from `personId`: every ask still waiting on its Confirm in
@@ -30,8 +31,10 @@ export const staleAsksStranded = Effect.fn("KinConnections.staleAsksStranded")(f
     if (yield* chatShared(sql, { orgId, chatId })) shared.add(chatId);
   const stranded = open.filter((one) => shared.has(one.chatId));
   if (stranded.length === 0) return [];
+  const askIds = stranded.map((one) => one.askId);
   yield* sql`UPDATE kin_connection_asks SET state = 'stale', reason = ${reason}, decided_at = ${now}
     WHERE org_id = ${orgId} AND state = 'open'
-      AND ask_id IN ${sql.in(stranded.map((one) => one.askId))}`;
+      AND ask_id IN ${sql.in(askIds)}`;
+  yield* Operations.syncAskOperations(sql, orgId, askIds, "refused", reason, now);
   return stranded.flatMap((one) => (one.widgetId === null ? [] : [one.widgetId]));
 });

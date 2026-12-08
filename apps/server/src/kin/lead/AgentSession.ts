@@ -232,6 +232,8 @@ export const webSearchRefusal = Effect.fn("KinAgentSession.webSearchRefusal")(
 );
 
 export const workerToolScope = (name: string) => {
+  // A delegated task talks to no one in a chat, so no card there would reach the owner.
+  if (name === "request_secret") return "none";
   if (codingT3Tools.has(name)) return "engineering";
   return leadT3Tools.has(name) || name === McpToolExposure.TOOL_SEARCH ? "any" : "none";
 };

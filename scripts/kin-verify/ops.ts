@@ -41,6 +41,22 @@ export function fakeSocial(instance: Instance, args: ReadonlyArray<string>): str
   return out.stdout.trimEnd();
 }
 
+/** The dev server's fake vendor tool server, through the repo's own `kin-fake-tools.ts`. */
+export function fakeTools(instance: Instance, args: ReadonlyArray<string>): string {
+  const out = NodeChildProcess.spawnSync(
+    process.execPath,
+    [
+      NodePath.join(ROOT, "apps", "server", "scripts", "kin-fake-tools.ts"),
+      NodePath.join(instance.userdata, "kin-fake-tools.json"),
+      ...args,
+    ],
+    { cwd: NodePath.join(ROOT, "apps", "server"), encoding: "utf8" },
+  );
+  if (out.status !== 0)
+    throw new VerifyError(out.stderr.trim().split("\n").at(-1) ?? "fake tools failed");
+  return out.stdout.trimEnd();
+}
+
 export interface SentMail {
   readonly messageId: string;
   readonly threadId: string;
@@ -84,7 +100,7 @@ export const mailExpire = (instance: Instance, args: ReadonlyArray<string>) =>
 export function mailApprove(instance: Instance, authorizationUrl: string, address: string) {
   if (!NodeFS.existsSync(mailbox(instance)))
     throw new VerifyError(
-      "this instance has no fake mailbox (KIN_DEV_FAKE_MAIL), so no sign-in here",
+      "this instance has no fake mailbox (KIN_VERIFY_FAKE_MAIL), so no sign-in here",
     );
   return fakeMail(instance, ["approve", authorizationUrl, address]).trim();
 }

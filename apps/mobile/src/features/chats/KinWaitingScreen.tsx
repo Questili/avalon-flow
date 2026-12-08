@@ -1,4 +1,5 @@
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { useNavigation } from "@react-navigation/native";
 import { kinApprovalActionIdOf } from "@t3tools/contracts";
 import { View } from "react-native";
@@ -154,6 +155,9 @@ export function KinWaitingScreen() {
                     item={item}
                     viewerPersonId={kinMeIn(host, item.orgId)}
                     environmentId={ready.environmentId}
+                    direct={kinChatDirect(
+                      ready.inbox.value.chats.find((chat) => chat.chatId === item.chatId),
+                    )}
                     onReread={reread}
                   />
                 )}
