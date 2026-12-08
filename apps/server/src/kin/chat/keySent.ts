@@ -1,4 +1,6 @@
 import type { KinMessageId } from "@t3tools/contracts";
+import type * as SqlClient from "effect/sql/SqlClient";
+import type { Fragment } from "effect/sql/Statement";
 
 /**
  * Words a person's coding agent sent through its key (`tasksKey/chat.ts`). The send's client id
@@ -28,6 +30,26 @@ export const isKeySent = (stored: string | null | undefined) =>
 /** SQL over a trusted column name, for `sql.literal`: that message was sent through a key. */
 export const keySentSql = (column: string) =>
   `(substr(COALESCE(${column}, ''), 1, ${KEY_SENT_STORED.length}) = '${KEY_SENT_STORED}')`;
+
+/** The client id of the copy "take private" posts as a person's words (`KinHandoff.takePrivate`). */
+export const takenPrivateClientId = (messageId: string) => `private:${messageId}`;
+const TAKEN_PRIVATE_STORED = "send:private:";
+
+/**
+ * Message `m` (a trusted alias) is words `person` typed in chat `chat` themselves: not Kin's
+ * "take private" copy of their group words, not sent through a key, not carried from elsewhere.
+ * Whatever trusts a person's own words in a chat (a secret, a private turn, a password) asks this.
+ */
+export const typedBy = (
+  sql: SqlClient.SqlClient,
+  m: string,
+  person: Fragment | string,
+  chat: Fragment | string,
+) =>
+  sql`(${sql.literal(`${m}.author_kind = 'human' AND ${m}.origin_json IS NULL
+    AND substr(COALESCE(${m}.client_message_id, ''), 1, ${TAKEN_PRIVATE_STORED.length}) <> '${TAKEN_PRIVATE_STORED}'
+    AND NOT ${keySentSql(`${m}.client_message_id`)}`)}
+    AND ${sql.literal(`${m}.author_person_id`)} = ${person} AND ${sql.literal(`${m}.chat_id`)} = ${chat})`;
 
 /**
  * SQL over a trusted alias, for `sql.literal`: wake event `e` carries what a key did, its message

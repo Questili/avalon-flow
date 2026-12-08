@@ -59,6 +59,7 @@ import { liveThreadsLayer } from "../../mcp/McpToolAccess.testkit.ts";
 import { KinServer, type Services as KinServices } from "../KinServer.ts";
 import * as ChatRepository from "../chat/KinChatRepository.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { takenPrivateClientId } from "../chat/keySent.ts";
 import { turnAudience, turnChat, turnPeople } from "../lead/Audience.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { LeadMemory } from "../lead/LeadMemory.ts";
@@ -8891,6 +8892,25 @@ it.effect(
         onSuccess: () => "",
       });
       assert.include(refusal, handBackNote);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "G13: only the owner's own words in the turn send a task back, not their group words Kin copied",
+  () =>
+    Effect.gen(function* () {
+      const { give } = yield* handBackForG13();
+      const sql = yield* SqlClient.SqlClient;
+      const refusal = Effect.match(give(other), {
+        onFailure: (error) => error.message,
+        onSuccess: () => "",
+      });
+      yield* sql`UPDATE kin_events SET tag = 'chat.message' WHERE event_id = 'ask-event'`;
+      yield* sql`UPDATE kin_messages SET client_message_id = ${`send:${takenPrivateClientId("group")}`}
+        WHERE message_id = 'ask'`;
+      assert.include(yield* refusal, handBackNote);
+      yield* sql`UPDATE kin_messages SET client_message_id = NULL WHERE message_id = 'ask'`;
+      assert.strictEqual(yield* refusal, "");
     }).pipe(Effect.provide(layer)),
 );
 

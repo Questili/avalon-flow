@@ -2,7 +2,7 @@ import { KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts"
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { keySentSql } from "../chat/keySent.ts";
+import { typedBy } from "../chat/keySent.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import { effectiveAudience, turnChat } from "./Audience.ts";
 
@@ -34,9 +34,7 @@ export const secretAddressee = Effect.fn("KinSecretAddressee")(function* (turn: 
           AND json_extract(e.json, '$.origin') IS NULL
           AND json_extract(e.json, '$.provenance._tag') = 'human'
           AND json_extract(e.json, '$.provenance.personId') = p.id
-          AND m.chat_id = ${chat.chatId} AND m.author_kind = 'human' AND m.author_person_id = p.id
-          AND COALESCE(m.client_message_id, '') NOT LIKE 'send:private:%'
-          AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+          AND ${typedBy(sql, "m", sql.literal("p.id"), chat.chatId)}
           AND NOT EXISTS (SELECT 1 FROM kin_event_outside o
             WHERE o.org_id = e.org_id AND o.event_id = e.event_id))
     SELECT p.id AS "personId", p.people,
