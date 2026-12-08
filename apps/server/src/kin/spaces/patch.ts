@@ -100,9 +100,10 @@ const indexOf = (body: Json) => {
   return { pages, places, parts };
 };
 
-const freeId = (taken: (id: string) => boolean, id: string) => {
-  for (let n = 2; ; n += 1) if (!taken(`${id}-${n}`)) return `${id}-${n}`;
-};
+// With `count` ids taken, one of the next `count + 1` suffixes is always free.
+const freeId = (taken: (id: string) => boolean, id: string, count: number) =>
+  Array.from({ length: count + 1 }, (_, n) => `${id}-${n + 2}`).find((free) => !taken(free)) ??
+  `${id}-${count + 2}`;
 
 const shortIssue = (cause: unknown) =>
   String(cause)
@@ -234,7 +235,7 @@ export function applyOps(
         break;
       case "page.add": {
         if (taken(op.page.id)) {
-          const id = freeId(taken, op.page.id);
+          const id = freeId(taken, op.page.id, places.size + parts.size);
           fail({
             code: "duplicate_id",
             part: op.page.id,
@@ -303,7 +304,7 @@ export function applyOps(
           break;
         }
         if (taken(id)) {
-          const free = freeId(taken, id);
+          const free = freeId(taken, id, places.size + parts.size);
           fail({
             code: "duplicate_id",
             part: id,
