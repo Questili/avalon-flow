@@ -450,9 +450,9 @@ it.effect("an answer nobody asked for is not copied into the first agent's chat"
         yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE org_id = ${orgId} AND chat_id = ${techChat}`;
         yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
           author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
-          author_role, kind, body, mentions_json, status, created_at)
+          author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id)
         SELECT ${answerId}, c.org_id, c.chat_id, c.last_seq, 'agent', ${tech}, ${owner.personId},
-          'tech-thread', m.member_id, 'member', 'text', ${reply}, '[]', 'posted', ${at}
+          'tech-thread', m.member_id, 'member', 'text', ${reply}, '[]', 'posted', ${at}, 'tech-wake'
         FROM kin_chats c JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
         WHERE c.org_id = ${orgId} AND c.chat_id = ${techChat} AND m.agent_id = ${tech}`;
         const before = yield* personHistory(ctx, chiefChat);
@@ -570,6 +570,10 @@ it.effect.each([true, false, "legacy"] as const)(
               options: [{ label: "Quarantine" }, { label: "Fix today" }],
             },
           );
+          // The Tech lead's turn raised it.
+          yield* sql`UPDATE kin_messages SET posting_wakeup_id = 'tech-wake'
+            WHERE org_id = ${orgId} AND message_id = (SELECT message_id FROM kin_widgets
+              WHERE org_id = ${orgId} AND widget_id = ${card.widgetId})`;
           if (wantsAnswer === "legacy")
             yield* sql`UPDATE kin_widgets SET closed_at = ${at}
               WHERE org_id = ${orgId} AND widget_id = ${card.widgetId}`;
@@ -580,10 +584,10 @@ it.effect.each([true, false, "legacy"] as const)(
           WHERE org_id = ${orgId} AND chat_id = ${ctx.techChat}`;
         yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
             author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
-            author_role, kind, body, mentions_json, status, created_at)
+            author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id)
           SELECT 'tech-answer', ${orgId}, ${ctx.techChat}, last_seq, 'agent', ${tech},
             ${ctx.owner.personId}, 'tech-thread', ${member!.id}, 'member', 'text',
-            'A flaky e2e test on main; I reran it and it passes.', '[]', 'posted', ${at}
+            'A flaky e2e test on main; I reran it and it passes.', '[]', 'posted', ${at}, 'tech-wake'
           FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${ctx.techChat}`;
         if (wantsAnswer === "legacy")
           yield* sql`UPDATE kin_handoffs SET wants_answer = NULL WHERE org_id = ${orgId}`;
@@ -913,10 +917,10 @@ it.effect("a check-in passes a fact to the agent who acts on it, once, in Kin's 
         WHERE org_id = ${orgId} AND chat_id = ${ctx.techChat}`;
       yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
           author_agent_id, author_owner_person_id, author_thread_id, author_member_id,
-          author_role, kind, body, mentions_json, status, created_at)
+          author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id)
         SELECT 'tech-both', ${orgId}, ${ctx.techChat}, last_seq, 'agent', ${tech},
           ${ctx.owner.personId}, 'tech-thread', ${member!.id}, 'member', 'text',
-          'Both notes ship today.', '[]', 'posted', ${at}
+          'Both notes ship today.', '[]', 'posted', ${at}, 'tech-wake'
         FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${ctx.techChat}`;
       const done = { orgId, agentId: tech, wakeupId: "tech-wake" };
       yield* handoff.reportBack(done);

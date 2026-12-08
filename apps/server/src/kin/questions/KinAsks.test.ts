@@ -235,7 +235,7 @@ it.effect(
 
 it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =>
   Effect.gen(function* () {
-    const { chat, sql, repo, direct, records } = yield* seed();
+    const { asks, chat, sql, repo, direct, records } = yield* seed();
     const lead = yield* askTurn("Plan the Juniper move", direct.chatId, rhea);
     const { row: task } = yield* records.create(
       orgId,
@@ -289,6 +289,21 @@ it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =
       [
         { askId: toMeera.askId, wakeupId: null },
         { askId: toRhea.askId, wakeupId: lead.wakeupId },
+      ],
+    );
+    // Each card the turn asked is the turn's work wherever it lands; a card Kin raises for itself
+    // while the turn runs is no turn's, though it may post on the turn's thread.
+    const kin = yield* kinCard(asks, { to: rhea.personId, clientId: "kin-beside-turn" });
+    assert.deepStrictEqual(
+      yield* sql`SELECT a.ask_id AS "askId", m.posting_wakeup_id AS "postedBy"
+        FROM kin_asks a JOIN kin_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
+        JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
+        WHERE a.org_id = ${orgId} AND a.ask_id IN (${toRhea.askId}, ${toMeera.askId}, ${kin.askId})
+        ORDER BY a.serial`,
+      [
+        { askId: toMeera.askId, postedBy: lead.wakeupId },
+        { askId: toRhea.askId, postedBy: lead.wakeupId },
+        { askId: kin.askId, postedBy: null },
       ],
     );
   }).pipe(Effect.provide(layer)),
@@ -2671,7 +2686,9 @@ it.effect(
 
 it.effect("a hold-the-merge relay waits for attention but does not open an agent question", () =>
   Effect.gen(function* () {
-    const { chat, direct, repo } = yield* seed();
+    const { chat, direct, repo, sql } = yield* seed();
+    yield* sql`INSERT INTO kin_wakeups (org_id, agent_id, wakeup_id, thread_id, model, started_at, status, event_ids)
+      VALUES (${orgId}, ${agentId}, ${wakeupId}, ${threadId}, 'test', ${started}, 'running', '[]')`;
     const wake = {
       orgId,
       agentId,
@@ -2706,6 +2723,7 @@ it.effect("a hold-the-merge relay waits for attention but does not open an agent
       from: agentId,
       audience: "chat",
       body: "When should the review begin?",
+      sourceWakeupId: wake.wakeupId,
     });
     assert.isDefined(yield* flagTextQuestion(wake));
     assert.include((yield* section)?.body, "When should the review begin?");

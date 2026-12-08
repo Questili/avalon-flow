@@ -42,9 +42,9 @@ export const leadWakeup = Effect.fn("test.leadWakeup")(function* (input: {
     WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} RETURNING last_seq AS seq`;
   yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
       author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role,
-      kind, body, intent, mentions_json, status, created_at)
+      kind, body, intent, mentions_json, status, created_at, posting_wakeup_id)
     VALUES (${messageId}, ${input.orgId}, ${input.chatId}, ${chat?.seq ?? 1}, 'agent',
       ${lead.agentId}, ${lead.ownerPersonId}, 'thread-fixture', ${lead.memberId}, 'member',
-      'text', ${input.body}, 'evidence', '[]', 'posted', ${iso(now + 1_000)})`;
+      'text', ${input.body}, 'evidence', '[]', 'posted', ${iso(now + 1_000)}, ${wakeupId})`;
   return messageId;
 });

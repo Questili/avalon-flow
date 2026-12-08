@@ -8,6 +8,7 @@ import {
   KinMemberId,
   KinMessageId,
   KinOrgId,
+  KinWakeupId,
   KinPersonId,
   KinPushData,
   KinRecordKey,
@@ -51,6 +52,7 @@ import { KinPushPresence } from "./KinPushPresence.ts";
 import * as Devices from "./KinPushDevices.ts";
 import { layerTrusting, watcher } from "./KinPushPresence.testkit.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
+import { didVisibleWork } from "../lead/KinEventQueue.ts";
 import { tellOnTasks } from "../work/assignNotices.ts";
 import { byId } from "../work/recordRows.ts";
 import * as KinWhy from "../why/KinWhy.ts";
@@ -258,7 +260,8 @@ const postMessage = (
     const agent = typeof author === "object" && "agentMemberId" in author;
     yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
         author_person_id, author_agent_id, author_owner_person_id, author_thread_id,
-        author_member_id, author_role, kind, body, mentions_json, reply_to, status, created_at, silent)
+        author_member_id, author_role, kind, body, mentions_json, reply_to, status, created_at, silent,
+        posting_wakeup_id)
       VALUES (${messageId}, 'org_01', ${options.chatId ?? "chat_team"}, ${seq},
         ${human ? "human" : agent ? "agent" : "system"}, ${human ? author.personId : null},
         ${agent ? "lead_fin" : null}, ${agent ? owner : null}, ${agent ? (options.threadId ?? "thread-fin") : null},
@@ -266,7 +269,13 @@ const postMessage = (
         ${options.kind ?? "text"},
         ${options.body ?? "Ship it before Friday, the secret is hunter2"},
         ${JSON.stringify(options.mentions ?? [])}, ${options.replyTo ?? null}, ${status}, ${T},
-        ${options.silent === true ? 1 : 0})`;
+        ${options.silent === true ? 1 : 0},
+        -- As the writer does: an agent's post names the turn running on its thread. A fixture
+        -- turn with no thread stands for the one on this post's thread.
+        (SELECT wakeup_id FROM kin_wakeups WHERE org_id = 'org_01' AND agent_id = 'lead_fin'
+          AND ${agent ? 1 : 0} = 1 AND status = 'running'
+          AND COALESCE(thread_id, ${options.threadId ?? "thread-fin"}) = ${options.threadId ?? "thread-fin"}
+          ORDER BY thread_id IS NULL, wakeup_id LIMIT 1))`;
     return messageId;
   });
 
@@ -433,7 +442,7 @@ describe("KinPushSender", () => {
         kind: "system",
         body: "Asked for: GST portal password",
       });
-      yield* sql`UPDATE kin_messages SET source_wakeup_id = 'wk_gst' WHERE message_id = ${card}`;
+      yield* sql`UPDATE kin_messages SET source_wakeup_id = 'wk_gst', posting_wakeup_id = 'wk_gst' WHERE message_id = ${card}`;
       const widgetId = KinWidgetId.make(`w_${card}`);
       yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
           revision, state_json, awaiting_json, updated_at)
@@ -849,7 +858,7 @@ describe("KinPushSender", () => {
         SELECT message_id AS "messageId" FROM kin_widgets WHERE widget_id = ${card}`) as [
         { messageId: KinMessageId },
       ];
-      yield* sql`UPDATE kin_messages SET body = 'The review is tomorrow.', source_wakeup_id = 'asked', widget_id = ${card}
+      yield* sql`UPDATE kin_messages SET body = 'The review is tomorrow.', source_wakeup_id = 'asked', posting_wakeup_id = 'asked', widget_id = ${card}
         WHERE message_id = ${anchor}`;
       assert.strictEqual((yield* notify({ _tag: "message", orgId, messageId: anchor })).sent, 0);
       yield* sql`UPDATE kin_widgets SET awaiting_json = '[]' WHERE widget_id = ${card}`;
@@ -1137,7 +1146,7 @@ describe("KinPushSender", () => {
       const [{ anchor }] = (yield* sql<{ anchor: KinMessageId }>`SELECT message_id AS anchor
         FROM kin_widgets WHERE widget_id = ${asked}`) as [{ anchor: KinMessageId }];
       yield* sql`UPDATE kin_widgets SET chat_id = 'chat_dm' WHERE widget_id = ${asked}`;
-      yield* sql`UPDATE kin_messages SET chat_id = 'chat_dm', body = '', source_wakeup_id = 'wk_plan'
+      yield* sql`UPDATE kin_messages SET chat_id = 'chat_dm', body = '', source_wakeup_id = 'wk_plan', posting_wakeup_id = 'wk_plan'
         WHERE message_id = ${anchor}`;
       const plan = yield* say("I've written next week's plan; Meera waits on your yes.");
       assert.deepStrictEqual(plan.subject, { _tag: "message", messageId: anchor });
@@ -1939,6 +1948,58 @@ describe("KinPushSender", () => {
     },
   );
 
+  it.effect(
+    "Kin's own card in another chat, on the running turn's thread, is not that turn's: no timed ring, no visible work",
+    () => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { notify, sql } = yield* seed;
+        const sound = () =>
+          apns.sent.map((push) => (push.payload as { aps: { sound?: string } }).aps.sound ?? null);
+        // 22:00 in New York; one turn runs, the owner's scheduled task, replying in their chat.
+        yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
+        yield* pairChat(sql);
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json,
+          worker_projects_json, owner_chat_id)
+        VALUES ('lead_fin', 'org_01', 'Finance', 0, '[]', '[]', 'chat_dm')`;
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, reply_chat_id,
+          model, started_at, status, event_ids)
+        VALUES ('wk_owner', 'org_01', 'lead_fin', 'thread-fin', 'chat_dm', 'opus', ${NOW},
+          'running', '["ev_1"]')`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('ev_1', 'org_01', 'lead_fin', 'scheduled_task', 'P2', '{}', ${NOW}, ${NOW},
+          'claimed', 'wk_owner')`;
+        yield* sql`INSERT INTO kin_lead_deliveries (org_id, event_id, kind, agent_id, chat_id,
+          widget_id, widget_type, state_json, fallback_body, deadline_at, status, created_at,
+          updated_at)
+        VALUES ('org_01', 'ev_1', 'scheduled_task', 'lead_fin', 'chat_pair', 'w_task',
+          'scheduled_task', '{}', 'Kin ran it', ${NOW}, 'pending', ${NOW}, ${NOW})`;
+        const turn = { orgId, wakeupId: KinWakeupId.make("wk_owner") };
+        // Kin posts its own card in the other chat on the running turn's thread, naming no turn,
+        // as the writer does for every card Kin itself raises.
+        apns.sent.length = 0;
+        const card = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
+          chatId: "chat_pair",
+          body: "Kin's own note for this chat.",
+        });
+        yield* sql`UPDATE kin_messages SET posting_wakeup_id = NULL WHERE message_id = ${card}`;
+        yield* notify({ _tag: "message", orgId, messageId: card });
+        assert.deepStrictEqual(sound(), [null, null, null]);
+        assert.isFalse(yield* didVisibleWork(turn));
+        // The turn's own line there is its own: it rings for the owner's timed task.
+        apns.sent.length = 0;
+        const line = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
+          chatId: "chat_pair",
+          body: "The task's result.",
+        });
+        yield* notify({ _tag: "message", orgId, messageId: line });
+        assert.deepStrictEqual(sound(), ["default", "default", "default"]);
+        assert.isTrue(yield* didVisibleWork(turn));
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
+
   it.effect("skips a device while its session watches the chat and acks", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
@@ -2656,7 +2717,7 @@ describe("KinPushSender", () => {
             owner,
           ]);
           yield* sql`UPDATE kin_widgets SET chat_id = 'chat_dm' WHERE widget_id = ${card}`;
-          yield* sql`UPDATE kin_messages SET chat_id = 'chat_dm', body = '', source_wakeup_id = 'wk_done'
+          yield* sql`UPDATE kin_messages SET chat_id = 'chat_dm', body = '', source_wakeup_id = 'wk_done', posting_wakeup_id = 'wk_done'
             WHERE message_id = (SELECT message_id FROM kin_widgets WHERE widget_id = ${card})`;
           apns.sent.length = 0;
           yield* notify({ _tag: "widget", orgId, widgetId: card, covered: [first, second] });
@@ -4618,7 +4679,7 @@ it.effect(
           chatId: "chat_team",
           body,
         });
-        yield* sql`UPDATE kin_messages SET author_agent_id = ${agentId}, source_wakeup_id = ${wakeupId}
+        yield* sql`UPDATE kin_messages SET author_agent_id = ${agentId}, source_wakeup_id = ${wakeupId}, posting_wakeup_id = ${wakeupId}
           WHERE message_id = ${replyId}`;
         yield* notify({ _tag: "message", orgId, messageId: replyId });
       }

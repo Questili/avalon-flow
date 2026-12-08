@@ -87,6 +87,8 @@ export type AgentIdentity = {
   readonly wakeupId?: KinWakeupId;
   /** Kin itself posts for the agent outside a turn, as when a failed send's mail comes back. */
   readonly hostPosted?: true;
+  /** The turn whose tool raised Kin's own post, when it lands outside that turn's chat. */
+  readonly postedFor?: KinWakeupId;
   readonly _tag: "agent";
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;

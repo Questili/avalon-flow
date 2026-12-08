@@ -1477,7 +1477,8 @@ it.effect.each<{
           ],
         },
       );
-      yield* sql`UPDATE kin_messages SET created_at = '1969-12-31T00:00:00.000Z'
+      yield* sql`UPDATE kin_messages SET created_at = '1969-12-31T00:00:00.000Z',
+          posting_wakeup_id = 'an-earlier-wake'
         WHERE message_id = (SELECT message_id FROM kin_widgets WHERE widget_id = ${earlier.widgetId})`;
     }
     if (row.asks !== undefined)

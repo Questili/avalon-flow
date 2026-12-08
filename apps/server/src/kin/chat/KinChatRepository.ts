@@ -129,6 +129,8 @@ type InsertMessage = Omit<KinMessage, "seq" | "authorRole" | "clientMessageId" |
   readonly wakeupId?: KinWakeupId | undefined;
   readonly placeReplyFigures?: true | "named" | undefined;
   readonly recordWakeup?: true | undefined;
+  /** The turn whose tool raised Kin's own card, posted outside that turn's chat. */
+  readonly postedFor?: KinWakeupId | undefined;
   /** Pictures Kin drew for this agent: each doc version is read here, in the write's transaction. */
   readonly pictureRefs?: ReadonlyArray<PictureDoc> | undefined;
   // Only Kin itself (worker task cards, a failed send's mail again) posts outside a wake-up.
@@ -1248,9 +1250,7 @@ const make = Effect.gen(function* () {
       const rows = yield* sql<{ messages: number; chars: number }>`
         SELECT COUNT(m.message_id) AS messages, COALESCE(SUM(length(m.body)), 0) AS chars
         FROM kin_wakeups w JOIN kin_messages m ON m.org_id = w.org_id AND m.chat_id = ${input.chatId}
-          AND m.author_kind = 'agent' AND m.author_agent_id = w.agent_id
-          AND m.author_thread_id = w.thread_id
-          AND m.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', w.started_at / 1000.0, 'unixepoch')
+          AND m.posting_wakeup_id = w.wakeup_id
         WHERE w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}
           AND w.thread_id = ${input.threadId} AND w.status = 'running'
           AND NOT ${isContinuation(sql, "m")}
@@ -1300,10 +1300,8 @@ const make = Effect.gen(function* () {
     if (brief.page !== 1) return "brief" as const;
     if (brief.lane !== 1) return null;
     const earlier = yield* sql`SELECT 1 FROM kin_messages m
-      JOIN kin_wakeups w ON w.org_id = m.org_id AND w.wakeup_id = ${input.wakeupId}
-      WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId} AND m.author_kind = 'agent'
-        AND m.author_agent_id = w.agent_id AND m.author_thread_id = w.thread_id
-        AND m.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', w.started_at / 1000.0, 'unixepoch')
+      WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId}
+        AND m.posting_wakeup_id = ${input.wakeupId}
         AND m.kind = 'text' AND m.body <> '' AND m.status = 'posted'
         AND m.message_id <> ${input.messageId}
       LIMIT 1`;
@@ -2725,10 +2723,36 @@ const make = Effect.gen(function* () {
                       input.recordWakeup === true)
                   ? (input.wakeupId ?? null)
                   : null;
+            // The turn that posted it. Kin's own post borrows a thread: it names a turn only when that
+            // turn raised it (`postedFor`, a notice's source, or the caller's thread), never the thread's.
+            const posted =
+              input.wakeupId ??
+              input.postedFor ??
+              (input.serverPosted === undefined ? undefined : input.sourceWakeupId);
+            const postingWakeupId =
+              author._tag !== "agent"
+                ? null
+                : posted !== undefined
+                  ? ((yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
+                      FROM kin_wakeups WHERE org_id = ${input.orgId} AND agent_id = ${author.agentId}
+                        AND wakeup_id = ${posted} AND status = 'running'`)[0]?.wakeupId ?? null)
+                  : input.caller !== undefined &&
+                      (input.serverPosted === undefined ||
+                        (yield* hasRunningWakeup({
+                          orgId: input.orgId,
+                          agentId: author.agentId,
+                          threadId: author.threadId,
+                          caller: input.caller,
+                        })))
+                    ? ((yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
+                        FROM kin_wakeups WHERE org_id = ${input.orgId} AND agent_id = ${author.agentId}
+                          AND thread_id = ${author.threadId} AND status = 'running'
+                        ORDER BY wakeup_id LIMIT 1`)[0]?.wakeupId ?? null)
+                    : null;
             const inserted =
               yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id, author_agent_id,
  author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, attachments_json, refs_json, intent, mentions_json, reply_to,
- widget_id, floor_run_id, status, sent_by, client_message_id, created_at, edited_at, silent, form, discussion_id, relay_json, origin_json, when_json, embeds_json, source_wakeup_id, ask_ref_json, file_refs_json)
+ widget_id, floor_run_id, status, sent_by, client_message_id, created_at, edited_at, silent, form, discussion_id, relay_json, origin_json, when_json, embeds_json, source_wakeup_id, posting_wakeup_id, ask_ref_json, file_refs_json)
  VALUES (${input.messageId}, ${input.orgId}, ${input.chatId}, ${seq}, ${author._tag},
  ${member?.principal._tag === "person" ? member.principal.personId : null}, ${member?.principal._tag === "agent" ? member.principal.agentId : null},
  ${agent?.ownerPersonId ?? null}, ${author._tag === "agent" ? author.threadId : null},
@@ -2738,7 +2762,7 @@ const make = Effect.gen(function* () {
  ${input.relay === undefined ? null : yield* encodeRelay(input.relay)},
  ${input.origin === undefined ? null : yield* encodeOrigin(input.origin)},
  ${input.when === undefined ? null : yield* encodeWhen(input.when)},
- ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}, ${sourceWakeupId},
+ ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}, ${sourceWakeupId}, ${postingWakeupId},
  ${input.askRef === undefined ? null : yield* encodeAskRef(input.askRef)},
  ${input.fileRefs === undefined || input.fileRefs.length === 0 ? null : yield* encodeFileRefs(input.fileRefs.map(({ id }) => ({ id })))})
  ON CONFLICT DO NOTHING RETURNING message_id`;

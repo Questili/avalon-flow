@@ -387,18 +387,14 @@ const segment = encodeURIComponent;
 /** Every Kin host shares org id `kin-default`, so links name the host too (mobile spec, routes). */
 
 /**
- * The turn that posted message `m`: its own, else the agent's running turn on its thread or
- * answering its chat, else the agent's only running turn. Never a guess between two turns.
+ * The turn that posted message `m`, else, for Kin's own card, the agent's running turn answering
+ * its chat: never a turn answering someone else, whose thread the card may have borrowed.
  */
-const postingTurn = (sql: SqlClient.SqlClient) => {
-  const running = sql`FROM kin_wakeups pk WHERE pk.org_id = m.org_id
-    AND pk.agent_id = m.author_agent_id AND pk.status = 'running'`;
-  return sql`COALESCE(m.source_wakeup_id,
-    (SELECT pk.wakeup_id ${running}
-      AND (pk.thread_id = m.author_thread_id OR pk.reply_chat_id = m.chat_id)
-      ORDER BY pk.thread_id IS m.author_thread_id DESC, pk.started_at DESC, pk.wakeup_id LIMIT 1),
-    (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(pk.wakeup_id) END ${running}))`;
-};
+const postingTurn = (sql: SqlClient.SqlClient) =>
+  sql`COALESCE(m.posting_wakeup_id,
+    (SELECT pk.wakeup_id FROM kin_wakeups pk WHERE pk.org_id = m.org_id
+      AND pk.agent_id = m.author_agent_id AND pk.status = 'running' AND pk.reply_chat_id = m.chat_id
+      ORDER BY pk.started_at DESC, pk.wakeup_id LIMIT 1))`;
 
 export const kinPushChatLink = (environmentId: EnvironmentId, orgId: KinOrgId, chatId: KinChatId) =>
   `/kin/${segment(environmentId)}/${segment(orgId)}/chats/${segment(chatId)}`;

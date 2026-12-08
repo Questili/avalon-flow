@@ -1628,8 +1628,7 @@ const make = Effect.gen(function* () {
     const cards = yield* sql<{ type: string; state: string; updatedAt: string }>`SELECT w.type,
         w.state_json AS state, w.updated_at AS "updatedAt"
       FROM kin_widgets w JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
-        JOIN kin_wakeups k ON k.org_id = m.org_id AND k.wakeup_id = ${input.wakeupId}
-          AND k.thread_id = m.author_thread_id
+        AND m.posting_wakeup_id = ${input.wakeupId}
       WHERE w.org_id = ${input.orgId} AND w.chat_id = ${handoff.toChatId}
         AND w.type IN ('choice', 'approval') AND w.closed_at IS NULL
         AND m.author_agent_id = ${input.agentId} AND m.seq > ${handoff.noticeSeq}
@@ -1670,9 +1669,9 @@ const make = Effect.gen(function* () {
       for (const handoff of owed) {
         // Its last word there in this wake-up: the reply grows in place, so the finished one.
         const [reply] = yield* sql<{ messageId: KinMessageId }>`SELECT m.message_id AS "messageId"
-          FROM kin_messages m JOIN kin_wakeups w ON w.org_id = m.org_id
-            AND w.wakeup_id = ${input.wakeupId} AND w.thread_id = m.author_thread_id
+          FROM kin_messages m
           WHERE m.org_id = ${input.orgId} AND m.chat_id = ${handoff.toChatId}
+            AND m.posting_wakeup_id = ${input.wakeupId}
             AND m.author_kind = 'agent' AND m.author_agent_id = ${input.agentId}
             AND m.status = 'posted' AND m.kind = 'text' AND m.seq > ${handoff.noticeSeq}
           ORDER BY m.seq DESC LIMIT 1`;

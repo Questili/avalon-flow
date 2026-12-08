@@ -1265,7 +1265,6 @@ it.effect("a text question nobody answered marks the message that asked it", () 
         WHERE org_id = ${orgId} AND person_id = ${owner.personId}`;
       const ask = Effect.fn("test.askInWords")(function* (question: string) {
         yield* TestClock.adjust("1 minute");
-        const startedAt = yield* Clock.currentTimeMillis;
         const wakeupId = yield* wake("finance");
         const agent = yield* identity.resolveAgent(scopeOf("finance"));
         const message = yield* chats.send(agent, {
@@ -1278,9 +1277,7 @@ it.effect("a text question nobody answered marks the message that asked it", () 
           orgId,
           chatId,
           agentId: agent.agentId,
-          threadId: agent.threadId,
           wakeupId,
-          startedAt,
         });
         assert.isDefined(questionId);
         return { message, questionId: questionId! };
@@ -1353,9 +1350,7 @@ it.effect("a reaction to a question in plain text does not settle it", () =>
         orgId,
         chatId,
         agentId: agent.agentId,
-        threadId: agent.threadId,
         wakeupId,
-        startedAt: IST_MON_1130,
       });
       assert.isDefined(questionId);
       yield* chats.react(owner, { messageId: message.messageId, emoji: "❤️", on: true });
@@ -1390,9 +1385,7 @@ it.effect("a reply written before the asking turn ended counts as the answer", (
         orgId,
         chatId,
         agentId: agent.agentId,
-        threadId: agent.threadId,
         wakeupId,
-        startedAt: IST_MON_1130,
       });
 
       const settled = yield* settle(orgId, TUE_1930);
