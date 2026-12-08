@@ -20,7 +20,7 @@ import {
   type KinWakeupId,
   type KinWidget,
   type KinWidgetId,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
@@ -63,6 +63,7 @@ import {
   CardPlan,
 } from "../widgets/cardPlans.ts";
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
+import { turnThreadFor } from "../lead/turnThread.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
 
 type Recipient = KinPersonId | { readonly level: "owner" };
@@ -801,15 +802,11 @@ const make = Effect.gen(function* () {
     if (Option.isNone(queue)) return yield* unavailable;
 
     const asked = input.askerChatId;
-    const [agent] = yield* sql<{
-      agentName: string;
-      ownerPersonId: KinPersonId;
-      threadId: ThreadId;
-    }>`
-      SELECT COALESCE(l.name, a.display_name) AS "agentName", a.owner_person_id AS "ownerPersonId",
-        l.thread_id AS "threadId" FROM kin_leads l JOIN kin_agents a
+    const [agent] = yield* sql<{ agentName: string; ownerPersonId: KinPersonId }>`
+      SELECT COALESCE(l.name, a.display_name) AS "agentName", a.owner_person_id AS "ownerPersonId"
+      FROM kin_leads l JOIN kin_agents a
         ON a.org_id = l.org_id AND a.agent_id = l.agent_id AND a.retired_at IS NULL
-      WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId} AND l.thread_id IS NOT NULL
+      WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
         ${
           asked === undefined
             ? sql``
@@ -969,6 +966,14 @@ const make = Effect.gen(function* () {
               : "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
         );
     }
+    // The asking turn's own thread, or the turn answering the card's chat: never another's.
+    const threadId = yield* turnThreadFor({
+      orgId,
+      agentId,
+      chatId: targetChatId,
+      wakeupId: input.source === "agent" ? input.wakeupId : undefined,
+    });
+    if (threadId === undefined) return yield* notFound;
     const { zone, work } = yield* personClock(orgId, personId);
     const zoned = DateTime.makeZonedUnsafe(now, { timeZone: zone });
     const today = DateTime.setParts(zoned, {
@@ -1013,7 +1018,15 @@ const make = Effect.gen(function* () {
     const turn =
       input.source === "agent" && targetChatId === askerChatId ? { wakeupId: input.wakeupId } : {};
     const widget = yield* chat.postAsk(
-      { ...agent, ...turn, _tag: "agent", orgId, agentId, hostPosted: true },
+      {
+        ...agent,
+        ...turn,
+        threadId: ThreadId.make(threadId),
+        _tag: "agent",
+        orgId,
+        agentId,
+        hostPosted: true,
+      },
       {
         chatId: targetChatId,
         personId: waitingPerson.personId,

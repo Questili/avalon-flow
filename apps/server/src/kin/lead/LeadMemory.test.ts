@@ -175,7 +175,7 @@ it.effect("searches memory by words and opens index paths within the turn's audi
     );
     yield* ownerOnlyWakeup({ orgId, agentId, wakeupId });
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE kin_leads SET thread_id = ${threadId} WHERE org_id = ${orgId}`;
+    yield* sql`UPDATE kin_leads SET thread_id = 'another-chat' WHERE org_id = ${orgId}`;
     yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId}, status = 'running', audience = 'owner_only'
       WHERE wakeup_id = ${wakeupId}`;
     yield* sql`INSERT INTO kin_team_memory (org_id, is_on, set_by, set_at)

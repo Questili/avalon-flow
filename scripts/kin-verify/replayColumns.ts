@@ -386,7 +386,7 @@ export const replayColumns = new Map([
   ["kin_wakeup_sensitive_reads", "org_id read_at wakeup_id"],
   [
     "kin_wakeups",
-    "aborted_at agent_id audience cache_measurement cache_part cache_request_started_at carry_json context_tokens delta_json ended_at ending enqueued_at event_ids first_token_at kind last_request_at last_request_kin_at launched_at memory_commit model org_id posted_at prepared_at prompt_index quiet_since resumed retired_at run_id settled_at shared_since standing_key started_at status thread_id tokens_json tools_json wakeup_id why_chat_id why_code",
+    "aborted_at agent_id audience cache_measurement cache_part cache_request_started_at carry_json context_tokens delta_json ended_at ending enqueued_at event_ids first_token_at kind last_request_at last_request_kin_at launched_at memory_commit model org_id posted_at prepared_at prompt_index quiet_since reply_chat_id resumed retired_at run_id settled_at shared_since standing_key started_at status thread_id tokens_json tools_json wakeup_id why_chat_id why_code",
   ],
   [
     "kin_watch_looks",

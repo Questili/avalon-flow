@@ -35,6 +35,7 @@ import { draftOnCard, isLongDraft } from "./draftOpening.ts";
 import type { Lead } from "./leadWork.ts";
 import { iso, unavailable } from "./recordRows.ts";
 import { personSees } from "./teamView.ts";
+import { turnThreadSql } from "../lead/turnThread.ts";
 
 const DOC_CARD_ID = "kin-doc:";
 /** A doc card's client message id: one per turn, doc and version, so a retry finds the same card. */
@@ -161,7 +162,7 @@ export const sendUp = Effect.fn("KinDraftCards.sendUp")(
       directKey: string | null;
       clientMessageId: string | null;
     }>`SELECT w.state_json AS state, m.author_agent_id AS "agentId", a.owner_person_id AS owner,
-      l.thread_id AS "threadId", c.direct_key AS "directKey",
+      ${turnThreadSql(sql, "l", sql`w.chat_id`)} AS "threadId", c.direct_key AS "directKey",
       m.client_message_id AS "clientMessageId"
     FROM kin_widgets w
     JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id

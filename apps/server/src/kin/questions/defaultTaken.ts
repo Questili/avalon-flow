@@ -31,6 +31,7 @@ import type { KinRecords, Patch, Writer } from "../work/KinRecords.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { type RecordRow, parseChanges } from "../work/recordRows.ts";
 import { KIN_OWNER_LEVEL, seenBy, teamGuard, viewerOfPeople } from "../work/teamView.ts";
+import { turnThreadSql } from "../lead/turnThread.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
 
@@ -177,7 +178,7 @@ export const tellTaken = Effect.fn("KinDefaultTaken.tell")(function* (
   const line = takenLine(input.label, shown ?? named ?? { question: input.question }, by);
   const since = change === undefined ? undefined : yield* putBackSince(orgId, change);
   const [agent] = yield* sql<{ owner: string; threadId: string | null }>`SELECT
-      a.owner_person_id AS owner, l.thread_id AS "threadId"
+      a.owner_person_id AS owner, ${turnThreadSql(sql, "l", sql`${input.chatId}`)} AS "threadId"
     FROM kin_agents a JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${input.agentId} AND a.retired_at IS NULL`;
   if (
