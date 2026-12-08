@@ -154,7 +154,7 @@ export const commentRemoved = (key: string) =>
   Effect.fail(
     new KinChatError({
       reason: "invalid_state",
-      message: `comment_on_task was removed. Use send_message with task: "${key}" (and optional files) instead.`,
+      message: `Task comments are gone. Use send_message with task: "${key}" (and optional files) instead.`,
     }),
   );
 
