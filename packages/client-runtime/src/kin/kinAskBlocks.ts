@@ -338,6 +338,7 @@ export interface KinAskEndedView {
 }
 
 const KIN_ASK_ENDED_COPY = {
+  someone: msg("Someone"),
   youDismissed: msg("You dismissed this."),
   theyDismissed: (name: string) => msg`${{ name }} dismissed this.`,
   youAnswered: (value: string) => msg`You answered: “${{ value }}”`,
@@ -362,16 +363,17 @@ export function kinAskEnded(
     view.answeredBy ?? (settled.answer === null ? null : { ...settled.answer, name: null });
   const mine = by !== null && by.personId === viewerPersonId;
   const who = by === null ? null : mine ? "You" : (by.name ?? "Someone");
+  const name = by?.name ?? resolve(KIN_ASK_ENDED_COPY.someone);
   const outcome =
-    view.answeredHow === "dismissed" && who !== null
-      ? resolve(mine ? KIN_ASK_ENDED_COPY.youDismissed : KIN_ASK_ENDED_COPY.theyDismissed(who))
-      : view.answeredHow === "card" && view.answerWords !== null && who !== null
+    view.answeredHow === "dismissed" && by !== null
+      ? resolve(mine ? KIN_ASK_ENDED_COPY.youDismissed : KIN_ASK_ENDED_COPY.theyDismissed(name))
+      : view.answeredHow === "card" && view.answerWords !== null && by !== null
         ? resolve(
             mine
               ? KIN_ASK_ENDED_COPY.youAnswered(view.answerWords)
-              : KIN_ASK_ENDED_COPY.theyAnswered(who, view.answerWords),
+              : KIN_ASK_ENDED_COPY.theyAnswered(name, view.answerWords),
           )
-        : view.answerWords !== null && who !== null
+        : view.answeredHow === "reply" && view.answerWords !== null && who !== null
           ? `${who} replied: “${view.answerWords}”`
           : settled.outcome?.refused === true
             ? settled.outcome.text

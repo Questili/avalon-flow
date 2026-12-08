@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import { mFallback, type M } from "gt-i18n";
 
 import {
   kinAskEnded,
@@ -251,6 +252,17 @@ describe("kinAskView", () => {
     });
     expect(said(filled, "Record it", rhea)).toBe("You answered: “Monday, 9 Dec”");
     expect(said(filled, "Record it", zoya)).toBe("Rhea answered: “Monday, 9 Dec”");
+    // With no name on the card, "Someone" is in the viewer's language like the sentence around it.
+    const german = ((message, options) => `de: ${mFallback(message, options)}`) as M;
+    const { decidedBy: _, ...unnamed } = dismissed;
+    expect(
+      kinAskEnded(
+        blocksOf(kinAskView(unnamed, zoya, to("rhea"))),
+        zoya.personId,
+        { answer: null, outcome: null, closedLine: "Expired" },
+        german,
+      ).outcome,
+    ).toBe("de: de: Someone dismissed this.");
     expect(
       kinAskEnded(blocksOf(kinAskView(card(payment), rhea, to("rhea"))), rhea.personId, {
         answer: null,
