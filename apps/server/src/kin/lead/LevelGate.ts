@@ -34,6 +34,7 @@ import {
   PRIVATE_DESTINATION,
   PRIVATE_UNOPENED,
   SHARED_ELSEWHERE,
+  TASK_CHAT_OUTSIDER,
   SHARED_OTHER_CHAT,
   OTHERS_CHAT,
   behindAllIn,
@@ -471,6 +472,11 @@ const make = Effect.gen(function* () {
                 return yield* new KinChatError({
                   reason: "not_allowed",
                   message: SHARED_ELSEWHERE,
+                });
+              if (where === "outsider")
+                return yield* new KinChatError({
+                  reason: "not_allowed",
+                  message: TASK_CHAT_OUTSIDER,
                 });
               // A message for a person goes only to their own direct chat: it skips the floor.
               if (to !== undefined && !(yield* theirDirect(agent, to.personId, chatId)))

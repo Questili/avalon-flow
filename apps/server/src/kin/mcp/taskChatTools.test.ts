@@ -35,7 +35,7 @@ import type { Services } from "../KinServer.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import * as OwnerWork from "../work/ownerWork.ts";
 import { discuss } from "../work/taskDiscuss.ts";
-import { PRIVATE_UNOPENED, SHARED_ELSEWHERE } from "../lead/Audience.ts";
+import { PRIVATE_UNOPENED, SHARED_ELSEWHERE, TASK_CHAT_OUTSIDER } from "../lead/Audience.ts";
 import { KinChatToolkit, handlers } from "./KinChatToolkit.ts";
 import * as KinMcp from "./layer.ts";
 
@@ -437,4 +437,31 @@ it.effect(
         );
       }),
     ).pipe(Effect.provide(layer)),
+);
+
+it.effect("P4-3: a co-owner's own turn posts into no task chat she isn't in, opened or not", () =>
+  Effect.gen(function* () {
+    const ctx = yield* seed;
+    const post = (key: KinRecordKey) =>
+      call("kin_chat_post", { task: key, body: "Invented: noted.", intent: "evidence" });
+    const discussed = yield* ctx.task("Invented: Priya's raise", priyaId);
+    const opened = yield* ctx.work(discuss([ctx.rhea], { orgId: ctx.orgId, key: discussed.key }));
+    if (opened._tag !== "chat") return assert.fail("expected the task's chat");
+    const undiscussed = yield* ctx.task("Invented: Priya's car", priyaId);
+    const hers = yield* ctx.task("Invented: Meera's board pack", meeraId);
+    yield* ctx.meeraTurn;
+    const refused = {
+      _tag: "KinChatError",
+      reason: "not_allowed",
+      message: TASK_CHAT_OUTSIDER,
+    };
+    assert.deepStrictEqual(answer(yield* post(discussed.key)), refused);
+    assert.deepStrictEqual(answer(yield* post(undiscussed.key)), refused);
+    assert.deepStrictEqual(yield* ctx.taskChats(undiscussed.key), []);
+    const [sent] = yield* ctx.sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_messages
+        WHERE org_id = ${ctx.orgId} AND chat_id = ${opened.chat.chatId} AND author_kind = 'agent'`;
+    assert.strictEqual(sent?.n, 0);
+    // Control: a task she is on opens and takes the post.
+    assert.isUndefined(answer(yield* post(hers.key)));
+  }).pipe(Effect.provide(layer)),
 );
