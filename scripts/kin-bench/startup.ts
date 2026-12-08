@@ -305,6 +305,9 @@ interface Sample {
   readonly responsiveMs: number;
   readonly scriptEncodedB: number;
   readonly scriptTransferB: number;
+  /** Script fetched after the list showed, before the page settled: what it loads ahead. */
+  readonly afterVisibleScriptEncodedB: number;
+  readonly afterVisibleScriptTransferB: number;
   readonly scriptRequests: number;
   readonly allEncodedB: number;
   readonly allTransferB: number;
@@ -477,6 +480,14 @@ async function measure(
     scriptEncodedB: sum(scripts, "encoded"),
     scriptTransferB: sum(scripts, "transfer"),
     scriptRequests: scripts.length,
+    afterVisibleScriptEncodedB: sum(
+      scripts.filter((entry) => entry.end > visibleMs!),
+      "encoded",
+    ),
+    afterVisibleScriptTransferB: sum(
+      scripts.filter((entry) => entry.end > visibleMs!),
+      "transfer",
+    ),
     allEncodedB: sum(before, "encoded") + resources.document.encoded,
     allTransferB: sum(before, "transfer") + resources.document.transfer,
     documentTransferB: resources.document.transfer,
@@ -618,6 +629,80 @@ async function measureE2e(
     e2eTitle: JSON.stringify(marks.title),
     e2eScriptEncodedB: marks.scripts.encoded,
     e2eScriptTransferB: marks.scripts.transfer,
+  };
+}
+
+/**
+ * `--coding`: T3's own coding screens on a wide window. Times the thread list ready at
+ * `/pull-requests` ("New thread" shown) and, from its click, the new thread's composer ready.
+ */
+async function measureCoding(
+  context: BrowserContext,
+  origin: string,
+  mode: "cold" | "warm",
+  shot: string | undefined,
+): Promise<Record<string, number | string>> {
+  const page = await context.newPage();
+  const cdp: CDPSession = await context.newCDPSession(page);
+  await cdp.send("Network.enable");
+  if (throttle) {
+    await cdp.send("Network.emulateNetworkConditions", SLOW_4G);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_SLOWDOWN });
+  }
+  await page.goto(`${origin}/pull-requests`, { waitUntil: "commit", timeout: 300_000 });
+  // Read in the page on the frame it shows, so both sides poll alike.
+  const at = async (ready: () => boolean | number) =>
+    Number(
+      await (
+        await page.waitForFunction(ready, undefined, { timeout: 300_000, polling: "raf" })
+      ).jsonValue(),
+    );
+  const sidebarMs = await at(() => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode())
+      if (
+        node.nodeValue?.trim() === "New thread" &&
+        node.parentElement!.getBoundingClientRect().width > 0
+      )
+        return performance.now();
+    return false;
+  });
+  const clickAt = await page.evaluate(() => performance.now());
+  await page.getByText("New thread", { exact: true }).first().click({ timeout: 300_000 });
+  const composerMs = await at(
+    () =>
+      !location.pathname.startsWith("/pull-requests") &&
+      document.querySelector('[contenteditable="true"], textarea') !== null &&
+      performance.now(),
+  );
+  if (shot !== undefined) {
+    await page.screenshot({ path: shot });
+    const timeline = await page.evaluate(() => {
+      const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+      const marks = performance
+        .getEntriesByType("mark")
+        .map((mark) => `${mark.startTime.toFixed(0)}\tmark\t${mark.name}`);
+      return [
+        `nav request ${nav.requestStart.toFixed(0)} response ${nav.responseStart.toFixed(0)}-${nav.responseEnd.toFixed(0)} domInteractive ${nav.domInteractive.toFixed(0)} transfer ${nav.transferSize} encoded ${nav.encodedBodySize}`,
+        ...marks,
+        ...(performance.getEntriesByType("resource") as Array<PerformanceResourceTiming>).map(
+          (entry) =>
+            `${entry.startTime.toFixed(0)}\t${entry.responseEnd.toFixed(0)}\t${entry.transferSize}\t${new URL(entry.name).pathname}`,
+        ),
+      ];
+    });
+    NodeFS.writeFileSync(
+      shot.replace(/\.png$/, "-timeline.tsv"),
+      `sidebar ${sidebarMs.toFixed(0)} click ${clickAt.toFixed(0)} composer ${composerMs.toFixed(0)}\n${timeline.join("\n")}\n`,
+    );
+  }
+  await cdp.detach().catch(() => undefined);
+  await page.close();
+  return {
+    screen: "coding",
+    mode,
+    codingSidebarMs: sidebarMs,
+    codingOpenMs: composerMs - clickAt,
   };
 }
 
@@ -1026,6 +1111,58 @@ async function main() {
       await checks(browser, server.origin, storage, seed.environmentId);
       return;
     }
+    if (flag("coding")) {
+      for (let run = 0; run < runs; run++) {
+        const context = await browser.newContext({
+          viewport: { width: 1280, height: 860 },
+          storageState: storage,
+        });
+        try {
+          const cold = await measureCoding(
+            context,
+            server.origin,
+            "cold",
+            run === 0 ? NodePath.join(out, "coding-cold.png") : undefined,
+          );
+          const warm = await measureCoding(
+            context,
+            server.origin,
+            "warm",
+            run === 0 ? NodePath.join(out, "coding-warm.png") : undefined,
+          );
+          e2eSamples.push(cold, warm);
+          log(
+            `run ${run + 1} coding: cold sidebar ${Number(cold.codingSidebarMs).toFixed(0)} open ${Number(cold.codingOpenMs).toFixed(0)} | warm sidebar ${Number(warm.codingSidebarMs).toFixed(0)} open ${Number(warm.codingOpenMs).toFixed(0)}`,
+          );
+        } finally {
+          await context.close();
+        }
+      }
+      const summary = Object.fromEntries(
+        (["cold", "warm"] as const).map((mode) => {
+          const group = e2eSamples.filter((sample) => sample.mode === mode);
+          return [
+            mode,
+            Object.fromEntries(
+              ["codingSidebarMs", "codingOpenMs"].map((key) => [
+                key,
+                median(group.map((sample) => Number(sample[key]))),
+              ]),
+            ),
+          ];
+        }),
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(out, "coding-samples.json"),
+        JSON.stringify(e2eSamples, null, 1),
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(out, "coding-summary.json"),
+        JSON.stringify(summary, null, 1),
+      );
+      console.table(summary);
+      return;
+    }
     for (let run = 0; run < runs; run++) {
       for (const screen of screens) {
         const url = `${server.origin}${READY[screen]!.path.replace("{env}", seed.environmentId).replace("{org}", ORG)}`;
@@ -1122,6 +1259,8 @@ async function main() {
     "responsiveMs",
     "scriptEncodedB",
     "scriptTransferB",
+    "afterVisibleScriptEncodedB",
+    "afterVisibleScriptTransferB",
     "scriptRequests",
     "allEncodedB",
     "allTransferB",

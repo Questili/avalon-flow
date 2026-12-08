@@ -110,7 +110,7 @@ import { kinListsOf, useKinAskAgent, useKinLists } from "./useKinMoney";
 import { useKinDestinations } from "./useKinPlaces";
 import { useKinMoneyPageTitle } from "./useKinMoneyPageTitle";
 import { KinLoadingLine } from "./KinPageLine";
-import { useKinNextCode } from "./kinNextCode";
+import { useKinNextTaskCode } from "./kinNextCode";
 import { KinLazy } from "./KinLazy";
 import { KinTaskOpening } from "./KinTaskOpening";
 import {
@@ -469,7 +469,7 @@ export function KinPlaceView({
   const canAddProject = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
   const canChangeTasks = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const ready = state._tag === "ready";
-  useKinNextCode("tasks", ready && !state.stale && place === "tasks");
+  useKinNextTaskCode(ready && !state.stale && place === "tasks");
   const summary = ready ? state.live.summary : null;
   const hostClients = kinWorkHostClients(summary);
   // With Clients off, its pickers and ways in leave every form; its records still open by link.

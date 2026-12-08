@@ -93,7 +93,6 @@ import { useKinInboxShown } from "./useKinAttention";
 import { useKinPausedAgents } from "./useKinStop";
 import { kinHostKeptTarget, useKinInbox } from "./useKinHost";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
-import { useKinNextCode } from "./kinNextCode";
 import { kinAgentAvatar } from "@t3tools/client-runtime/kin/kinScreenState";
 
 const OFFLINE_COPY = {
@@ -116,7 +115,6 @@ export function KinChatList() {
   const paused = useKinPausedAgents(keptTarget);
   const nowMs = useNowMinuteMs();
   const { isMobile, setOpenMobile } = useSidebar();
-  useKinNextCode("chats", state._tag === "ready" && state.connected && state.inbox.live);
   if (state._tag === "loading") {
     return (
       <div className="flex flex-col gap-1" role="status" aria-label="Loading chats">

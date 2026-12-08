@@ -5,6 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { retryKinAccess } from "./kinClient";
 import { KinNeedsYou } from "./KinNeedsYou";
+import { useKinNextTaskCode } from "./kinNextCode";
 import { kinPlaceOfRecord } from "./kinPlaces";
 import { useKinMyDueTasks } from "./useKinPlaces";
 import { kinWorkLiveAtom, useKinWork, useKinWorkDirectory, type KinWorkTarget } from "./useKinWork";
@@ -27,6 +28,7 @@ export function KinToday(props: KinWorkTarget & { readonly fallback: React.React
     ready ? directory.names.me : null,
     ready && !state.stale ? kinWorkListsMoved(state.live, ["work"]) : null,
   );
+  useKinNextTaskCode(ready && !state.stale);
   // Someone the host keeps from Work gets the fallback; a device whose sign-in can't read it is told.
   if (state._tag === "refused" && state.device !== true) return props.fallback;
   const params = { environmentId, orgId };
