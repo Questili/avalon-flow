@@ -143,7 +143,7 @@ export function KinWorkListPage(
         detail={state._tag === "ready" ? KIN_LISTS.goneDetail : failure.text.trim()}
         action={
           <Button size="sm" variant="outline" onClick={retry ? lists.refresh : props.onGone}>
-            {retry ? KIN_RETRY : "Open Docs"}
+            {retry ? KIN_RETRY : "Open Lists"}
           </Button>
         }
       />

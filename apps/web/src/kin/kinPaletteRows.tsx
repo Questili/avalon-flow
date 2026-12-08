@@ -191,15 +191,15 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
           ),
         ]
       : []),
-    ...(has("docs")
+    ...(has("tasks")
       ? [
           row(
             "lists",
             "Lists: everything your agents keep track of",
             ListIcon,
-            ["lists", "expenses", "invoices", "renewals", "tracking", "register"],
+            ["lists", "expenses", "invoices", "renewals", "tracking", "register", "new list"],
             async () => {
-              await navigate({ to: KIN_PLACE_PATH.docs, params: target });
+              await navigate({ to: "/kin/$environmentId/$orgId/lists", params: target });
             },
           ),
         ]

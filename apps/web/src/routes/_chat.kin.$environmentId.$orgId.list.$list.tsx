@@ -25,7 +25,9 @@ function KinListSectionRoute() {
   const pushed = useLocation({ select: (location) => location.state.kinDialogPushed === true });
   const params = { environmentId, orgId };
   if (!isList(list))
-    return <KinWorkNotice title="This link doesn't open a list" detail="Open Lists from Docs." />;
+    return (
+      <KinWorkNotice title="This link doesn't open a list" detail="Open Lists to see them all." />
+    );
   const place = (to: keyof typeof KIN_PLACE_PATH, search: Record<string, string>) =>
     void navigate({ to: KIN_PLACE_PATH[to], params, search });
   return (
@@ -56,7 +58,7 @@ function KinListSectionRoute() {
           place("docs", { doc: key }),
         )
       }
-      onGone={() => place("docs", {})}
+      onGone={() => void navigate({ to: "/kin/$environmentId/$orgId/lists", params })}
     />
   );
 }

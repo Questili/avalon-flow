@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import { kinDestinationName, type KinDestination } from "@t3tools/client-runtime/kin/kinNavigation";
-import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
 import { kinListSections } from "@t3tools/client-runtime/kin/kinShell";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -10,7 +10,6 @@ import {
   BanknoteIcon,
   BriefcaseBusinessIcon,
   CalendarClockIcon,
-  FileTextIcon,
   FolderIcon,
   ListChecksIcon,
   ListIcon,
@@ -33,7 +32,6 @@ import {
   kinListShownAt,
 } from "./kinListSwitch";
 import { useKinTasksNeedsYou } from "./useKinAttention";
-import { useKinFilesOn } from "./useKinFiles";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinDestinations } from "./useKinPlaces";
@@ -46,7 +44,7 @@ const ICON: Record<KinDestination, LucideIcon> = {
   tasks: ListChecksIcon,
   money: BanknoteIcon,
   clients: BriefcaseBusinessIcon,
-  docs: FileTextIcon,
+  files: FolderIcon,
 };
 
 interface KinNavEntry {
@@ -125,7 +123,9 @@ function KinNavList(props: KinWorkTarget) {
             );
           })}
           <KinNavScheduled {...props} pathname={pathname} onOpen={close} />
-          <KinNavFiles {...props} pathname={pathname} onOpen={close} />
+          {entries.some((entry) => entry.destination === "tasks") ? (
+            <KinNavLists {...props} pathname={pathname} onOpen={close} />
+          ) : null}
           <KinNavListSections {...props} pathname={pathname} onOpen={close} />
         </SidebarMenu>
       </nav>
@@ -162,30 +162,27 @@ function KinNavScheduled(
   );
 }
 
-/** Files, while the host serves it: its switch is the host's, so the nav asks the top folder. */
-function KinNavFiles(
+/** Lists: every list the company keeps, for anyone who reads Work. */
+function KinNavLists(
   props: KinWorkTarget & { readonly pathname: string; readonly onOpen: () => void },
 ) {
-  const m = useMessages();
-  const on = useKinFilesOn(props) === "on";
-  if (!on) return null;
-  const active = /^\/kin\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(props.pathname);
+  const active = /^\/kin\/[^/]+\/[^/]+\/lists(?:$|[/?#])/.test(props.pathname);
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={active}
         aria-current={active ? "page" : undefined}
-        data-kin-destination="files"
+        data-kin-destination="lists"
         onClick={props.onOpen}
         render={
           <Link
-            to="/kin/$environmentId/$orgId/files"
+            to="/kin/$environmentId/$orgId/lists"
             params={{ environmentId: props.environmentId, orgId: props.orgId }}
           />
         }
       >
-        <FolderIcon />
-        <span className="min-w-0 flex-1 truncate">{m(KIN_FILES.title)}</span>
+        <ListIcon />
+        <span className="min-w-0 flex-1 truncate">{KIN_LISTS.title}</span>
       </SidebarMenuButton>
     </SidebarMenuItem>
   );
