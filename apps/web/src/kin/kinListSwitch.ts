@@ -72,7 +72,7 @@ const kinChatAt = (pathname: string) => {
 export function kinDestinationAt(pathname: string): KinDestination | null {
   if (kinListAt(pathname) !== "kin") return null;
   const page = pathname.split("/")[4];
-  if (page === "list" || page === "files" || page === "scheduled") return null;
+  if (page === "list" || page === "files" || page === "scheduled" || page === "space") return null;
   if (page === "tasks" || page === "money" || page === "clients" || page === "docs") return page;
   return "chats";
 }
