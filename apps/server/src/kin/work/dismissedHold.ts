@@ -1,7 +1,7 @@
 import { KIN_DISMISSED_FIELD } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { keySentSql } from "../chat/keySent.ts";
+import { typedSql } from "../chat/keySent.ts";
 
 /**
  * Who dismissed the question that released this task, while that question stays dismissed and
@@ -44,8 +44,7 @@ export const personInTurn = Effect.fn("KinDismissedHold.personInTurn")(function*
     JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
     WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId} AND e.wakeup_id = ${wakeupId}
       AND e.tag IN ('chat.message', 'widget.action')
-      AND m.author_kind = 'human' AND m.author_person_id IS NOT NULL
-      AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+      AND m.author_person_id IS NOT NULL AND ${sql.literal(typedSql("m"))}
       ${personId === undefined ? sql`` : sql`AND m.author_person_id = ${personId}`}
     LIMIT 1`;
   return rows.length > 0;
@@ -68,9 +67,7 @@ export const personSpokeInTurn = Effect.fn("KinDismissedHold.personSpokeInTurn")
       AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
     WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId} AND e.wakeup_id = ${wakeupId}
       AND e.tag IN ('chat.message', 'widget.action') AND json_extract(e.json, '$.origin') IS NULL
-      AND m.author_kind = 'human' AND m.author_person_id IS NOT NULL
-      AND COALESCE(m.client_message_id, '') NOT LIKE 'send:private:%'
-      AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+      AND m.author_person_id IS NOT NULL AND ${sql.literal(typedSql("m"))}
     LIMIT 1`;
   return rows.length > 0;
 });

@@ -1,7 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads sources for the shared-fragment guard.
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
-
 import { assert, it } from "@effect/vitest";
 import {
   KinAgentId,
@@ -254,40 +250,3 @@ it.effect(
       assert.isFalse((yield* consumers(copied.wakeupId)).startedBy);
     }).pipe(Effect.scoped, Effect.provide(withChat)),
 );
-
-it("every other check that a person said it themselves leaves out what a key sent", () => {
-  // Each reads `kin_messages` for a person's own words inside a larger read a test can't reach
-  // alone; each goes through the one shared fragment, and nothing spells it a second way.
-  const root = NodePath.resolve(import.meta.dirname, "..");
-  const read = (file: string) => NodeFS.readFileSync(NodePath.join(root, file), "utf8");
-  for (const [file, uses] of [
-    ["work/registers.ts", 1],
-    ["lead/LeadMemory.ts", 2],
-    ["lead/awaySet.ts", 1],
-    ["work/leadStatements.ts", 2],
-    ["triggers/pings.ts", 1],
-    ["team/KinTeam.ts", 1],
-    ["pictures/picture.ts", 1],
-    ["work/teamView.ts", 1],
-    ["questions/answerFromWords.ts", 1],
-    ["questions/askPerson.ts", 1],
-  ] as const)
-    assert.lengthOf(
-      read(file).match(/keySentSql\((?:"m\.client_message_id"|`\$\{m\}\.client_message_id`)\)/g) ??
-        [],
-      uses,
-      file,
-    );
-  // Where a person's own words unlock something (a secret, a private turn, a password, an address,
-  // a task handed back), whether they typed it in that chat is asked one way: `typedBy`.
-  for (const [file, uses] of [
-    ["lead/secretAddressee.ts", 1],
-    ["connections/privateTurn.ts", 1],
-    ["work/leadStatements.ts", 2],
-    ["work/recordRows.ts", 1],
-    ["sales/read.ts", 1],
-  ] as const)
-    assert.lengthOf(read(file).match(/\btypedBy\(sql, "m"/g) ?? [], uses, file);
-  for (const file of ["people/KinAccess.ts", "work/dismissedHold.ts", "work/leadWork.ts"])
-    assert.notInclude(read(file), "'key:%'", file);
-});

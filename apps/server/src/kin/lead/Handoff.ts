@@ -32,7 +32,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { takenPrivateClientId } from "../chat/keySent.ts";
+import { takenPrivateClientId, typedBy } from "../chat/keySent.ts";
 import {
   SHARED_REFUSAL,
   aborted,
@@ -1515,7 +1515,7 @@ const make = Effect.gen(function* () {
             : yield* sql<{ body: string }>`SELECT m.body FROM kin_messages m
                 WHERE m.org_id = ${ctx.orgId} AND m.message_id = ${event.messageId}
                   AND m.chat_id = ${event.chatId} AND m.chat_id = ${self.ownerChatId}
-                  AND m.author_kind = 'human' AND m.author_person_id = ${self.ownerPersonId}
+                  AND ${typedBy(sql, "m", self.ownerPersonId, self.ownerChatId)}
                   AND m.kind = 'text' AND m.status = 'posted'
                 ORDER BY m.message_id`;
         if (asked === undefined || event._tag !== "chat.message")

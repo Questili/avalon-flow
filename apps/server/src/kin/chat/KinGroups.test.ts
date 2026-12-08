@@ -37,6 +37,7 @@ import { setInChat } from "../lead/tracked.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import * as Hub from "./KinChatHub.ts";
+import { afterPersonLeft } from "./groupOwner.ts";
 import * as Repository from "./KinChatRepository.ts";
 import * as Service from "./KinChatService.ts";
 import * as Groups from "./KinGroups.ts";
@@ -48,7 +49,9 @@ import { deferralOrigin } from "../triggers/deferralOrigin.ts";
 import { deferralWidgetId, makeDeferralCards } from "../triggers/deferrals.ts";
 
 const at = "1970-01-01T00:00:00.000Z";
-const layer = Layer.mergeAll(Groups.layer, Service.layer, KinStop.layer).pipe(
+// As the host builds it: a group's Stop and a closing group reach running turns through KinStop.
+const layer = Layer.mergeAll(Groups.layer, Service.layer).pipe(
+  Layer.provideMerge(KinStop.layer),
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(
     Identity.KinIdentity.layer.pipe(
@@ -2641,9 +2644,9 @@ it.effect(
         [{ personId: priya.personId }],
       );
       assert.deepStrictEqual(
-        yield* sql`SELECT body FROM kin_messages WHERE chat_id = ${chatId}
-          AND message_id LIKE 'kin-group-owner:%'`,
-        [{ body: "Priya now manages this group." }],
+        yield* sql`SELECT body, group_manager_json AS "manager" FROM kin_messages
+          WHERE chat_id = ${chatId} AND message_id LIKE 'kin-group-owner:%'`,
+        [{ body: "Priya now manages this group.", manager: '{"name":"Priya"}' }],
       );
       yield* say(ravi, chatId, "@Tech lead pack the van");
       const running = yield* wake(tech);
@@ -2660,4 +2663,87 @@ it.effect(
       );
       assert.deepStrictEqual(stopped, [running.wakeupId]);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "the last person leaving a group stops its running turns, lets its agents go and archives it",
+  () =>
+    Effect.gen(function* () {
+      const { sql, groups, orgId, tech, sam, say, wake } = yield* seed;
+      const stop = yield* KinStop.KinStop;
+      const aborted: Array<KinWakeupId> = [];
+      yield* stop.attach({
+        pause: () => Effect.void,
+        resume: () => Effect.void,
+        abort: (_orgId, wakeupId) => Effect.sync(() => void aborted.push(wakeupId)),
+      });
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${sam.personId}`;
+      const { chatId } = yield* groups.create([sam], {
+        orgId,
+        title: "Night shift",
+        agentIds: [tech],
+        personIds: [],
+      });
+      yield* say(sam, chatId, "@Tech lead count the till");
+      const running = yield* wake(tech);
+      const [samIn] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members WHERE chat_id = ${chatId} AND person_id = ${sam.personId}`;
+      yield* groups.removeMember([sam], { chatId, memberId: KinMemberId.make(samIn!.memberId) });
+
+      assert.deepStrictEqual(aborted, [running.wakeupId]);
+      const [chat] = yield* sql<{ archived: number }>`SELECT archived_at IS NOT NULL AS archived
+        FROM kin_chats WHERE chat_id = ${chatId}`;
+      assert.strictEqual(chat?.archived, 1);
+      assert.deepStrictEqual(
+        yield* sql`SELECT principal_kind AS "kind" FROM kin_chat_members
+          WHERE chat_id = ${chatId} AND left_at IS NULL`,
+        [],
+      );
+      const [turn] = yield* sql<{ aborted: number }>`SELECT aborted_at IS NOT NULL AS aborted
+        FROM kin_wakeups WHERE wakeup_id = ${running.wakeupId}`;
+      assert.strictEqual(turn?.aborted, 1);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a hand-over clients hear of only once it is stored", () =>
+  Effect.gen(function* () {
+    const { sql, repo, groups, orgId, tech, priya, sam } = yield* seed;
+    const hub = yield* Hub.KinChatHub;
+    const heard = yield* Queue.unbounded<string>();
+    yield* (yield* hub.subscribeAll).pipe(
+      Stream.runForEach((event) =>
+        event.type === "message.posted" ? Queue.offer(heard, event.message.messageId) : Effect.void,
+      ),
+      Effect.forkScoped,
+    );
+    yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${sam.personId}`;
+    const { chatId } = yield* groups.create([sam], {
+      orgId,
+      title: "Pop-up crew",
+      agentIds: [tech],
+      personIds: [priya.personId],
+    });
+    yield* sql`UPDATE kin_chat_members SET left_at = '2026-12-09T00:00:00.000Z'
+      WHERE chat_id = ${chatId} AND person_id = ${sam.personId}`;
+    const handOver = (at: string) =>
+      afterPersonLeft(orgId, chatId, at, { stop: Option.none(), presence: Option.none() }).pipe(
+        Effect.provideService(Repository.KinChatRepository, repo),
+        Effect.provideService(Hub.KinChatHub, hub),
+      );
+    // A transaction that fails after the hand-over stores nothing, so nothing is heard.
+    yield* sql
+      .withTransaction(
+        Effect.andThen(handOver("2026-12-09T01:00:00.000Z"), Effect.fail("rolled back")),
+      )
+      .pipe(Effect.ignore);
+    yield* sql.withTransaction(handOver("2026-12-09T02:00:00.000Z"));
+    const first = yield* Queue.take(heard);
+    assert.include(first, "2026-12-09T02:00:00.000Z");
+    assert.isTrue(Option.isNone(yield* Queue.poll(heard)));
+    assert.deepStrictEqual(
+      yield* sql`SELECT person_id AS "personId" FROM kin_chat_members
+        WHERE chat_id = ${chatId} AND role = 'owner' AND left_at IS NULL`,
+      [{ personId: priya.personId }],
+    );
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );

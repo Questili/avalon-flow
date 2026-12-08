@@ -43,6 +43,7 @@ import { KinFilesScreen } from "./KinFilesScreen";
 import { KinDocScreen } from "./KinDocScreen";
 import { KinDocChangesScreen, KinDocHistoryScreen, KinSearchScreen } from "./KinDocVersionScreens";
 import { KinGroupFormScreen } from "./KinGroupFormScreen";
+import { KinListNewScreen } from "./KinListNewScreen";
 import { KinPeoplePickScreen } from "./KinPeoplePickScreen";
 import { KinGroupScreen } from "./KinGroupScreen";
 import { KinLeadFormScreen } from "./KinLeadFormScreen";
@@ -508,6 +509,10 @@ export const KIN_SCREENS = {
   }),
   KinGroupForm: createNativeStackScreen({
     screen: KinGroupFormScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+  }),
+  KinListNew: createNativeStackScreen({
+    screen: KinListNewScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinCompanyChats: createNativeStackScreen({
