@@ -59,8 +59,6 @@ import { turnThreadFor } from "../lead/turnThread.ts";
  * card closes by itself once its fact stops being true.
  */
 
-/** An unanswered nudge holds off the next for this long, as an agent's nudge does (`nudge.ts`). */
-const NUDGE_BACK_OFF_MS = 7 * DAY_MS;
 /** The longest a host ask may live (`KinAsks.open`): a card that runs out comes back while its fact stands. */
 const ASK_LIFE_MS = 30 * DAY_MS;
 const QUESTION_MAX = 240;
@@ -230,28 +228,18 @@ const asked = (
 
 /**
  * Whether a teammate's nudge of `day` is still free (`kin_pulse_nudges`), so an agent's text nudge
- * and Kin's card never both arrive: not when they were nudged that day, or their last nudge in the
- * past week went unanswered.
+ * and Kin's card never both arrive: at most one nudge per person per day.
  */
 const nudgeFree = Effect.fn("KinFactCards.nudgeFree")(function* (input: {
   readonly orgId: KinOrgId;
   readonly personId: KinPersonId;
-  readonly at: number;
   readonly day: string;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const { orgId, personId, at } = input;
-  const [last] = yield* sql<{ day: string; chatId: string; sentAt: number }>`SELECT day,
-      chat_id AS "chatId", sent_at AS "sentAt"
-    FROM kin_pulse_nudges WHERE org_id = ${orgId} AND person_id = ${personId}
-    ORDER BY sent_at DESC LIMIT 1`;
-  if (last?.day === input.day) return false;
-  if (last === undefined || at - last.sentAt >= NUDGE_BACK_OFF_MS) return true;
-  const [answered] = yield* sql`SELECT 1 FROM kin_messages
-    WHERE org_id = ${orgId} AND chat_id = ${last.chatId} AND author_person_id = ${personId}
-      AND origin_json IS NULL
-      AND created_at > ${DateTime.formatIso(DateTime.makeUnsafe(last.sentAt))} LIMIT 1`;
-  return answered !== undefined;
+  const [today] = yield* sql`SELECT 1 FROM kin_pulse_nudges
+    WHERE org_id = ${input.orgId} AND person_id = ${input.personId} AND day = ${input.day}
+    LIMIT 1`;
+  return today === undefined;
 });
 
 /** A teammate's card is their nudge of the day: claims it in the caller's transaction, or false. */
@@ -291,7 +279,6 @@ const nudgeBudget = (ctx: SenseContext, level: ReadonlySet<string>) => {
       const now = yield* nudgeFree({
         orgId: ctx.orgId,
         personId,
-        at: ctx.at,
         day: dayIn(ctx.at, person?.zone ?? ctx.zone),
       });
       free.set(personId, now);

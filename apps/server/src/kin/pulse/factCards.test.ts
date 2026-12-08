@@ -562,6 +562,24 @@ it.effect("no card while an agent already nudged them today, nor on a task they 
   ),
 );
 
+it.effect("an unanswered nudge from yesterday does not block today's fact card", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const chat = yield* ctx.chats.createDirect(ctx.person(arjunId), {
+        orgId: ctx.orgId,
+        agentId: chief,
+      });
+      yield* ctx.sql`INSERT INTO kin_pulse_nudges (org_id, person_id, day, agent_id, chat_id,
+          fact_key, sent_at)
+        VALUES (${ctx.orgId}, ${arjunId}, '2026-11-24', ${chief}, ${chat.chatId}, 'other',
+          ${NOW - DAY})`;
+      yield* TestClock.setTime(NOW);
+      yield* tickAt(ctx, NOW);
+      assert.lengthOf(yield* cards(ctx), 1);
+    }),
+  ),
+);
+
 /** A task `holder` started on at `since`, with no change after it. */
 const inProgress = (ctx: Ctx, title: string, holder: KinPersonId, since: number) =>
   Effect.gen(function* () {

@@ -477,12 +477,22 @@ export const cancelDeferralRun = Effect.fn("KinTriggerService.cancelDeferralRun"
     readonly orgId: KinOrgId;
     readonly itemId: KinMemoryItemId;
     readonly now: number;
+    readonly stoppedBy?: string | undefined;
   }) {
     const sql = yield* SqlClient.SqlClient;
-    const { orgId, itemId, now } = input;
-    const stopped = yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${now}
-    WHERE org_id = ${orgId} AND item_id = ${itemId}
-      AND state IN ('armed', 'heads_up', 'grace', 'asked', 'snoozed') RETURNING item_id`;
+    const { orgId, itemId, now, stoppedBy } = input;
+    const stopped =
+      stoppedBy === undefined
+        ? yield* sql`UPDATE kin_deferral_runs SET state = 'undone', updated_at = ${now}
+            WHERE org_id = ${orgId} AND item_id = ${itemId}
+              AND state IN ('armed', 'heads_up', 'grace', 'asked', 'snoozed') RETURNING item_id`
+        : yield* sql`UPDATE kin_deferral_runs SET state = 'undone',
+              snapshot_json = CASE WHEN json_valid(snapshot_json)
+                THEN json_set(snapshot_json, '$.stoppedBy', ${stoppedBy}, '$.stoppedAt', ${now})
+                ELSE snapshot_json END,
+              updated_at = ${now}
+            WHERE org_id = ${orgId} AND item_id = ${itemId}
+              AND state IN ('armed', 'heads_up', 'grace', 'asked', 'snoozed') RETURNING item_id`;
     if (stopped.length === 0) return false;
     yield* scheduledMoved(orgId);
     yield* pauseTriggers(
@@ -493,6 +503,48 @@ export const cancelDeferralRun = Effect.fn("KinTriggerService.cancelDeferralRun"
     return true;
   },
 );
+
+/** Re-arms a deferral run stopped with Stop (never one cancelled via a card) and its `due` trigger. */
+export const rearmDeferralRun = Effect.fn("KinTriggerService.rearmDeferralRun")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly itemId: KinMemoryItemId;
+  readonly now: number;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const { orgId, itemId, now } = input;
+  const rearmed = yield* sql<{ dueAt: number | null }>`UPDATE kin_deferral_runs SET state = 'armed',
+      snapshot_json = CASE WHEN json_valid(snapshot_json)
+        THEN json_remove(snapshot_json, '$.stoppedBy', '$.stoppedAt')
+        ELSE snapshot_json END,
+      updated_at = ${now}
+    WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = 'undone'
+      AND json_valid(snapshot_json) AND json_extract(snapshot_json, '$.stoppedBy') IS NOT NULL
+    RETURNING due_at AS "dueAt"`;
+  if (rearmed.length === 0) return false;
+  const dueId = deferralTriggerId(itemId, "due");
+  const dueAt = rearmed[0]?.dueAt ?? null;
+  if (dueAt !== null) {
+    yield* sql`UPDATE kin_triggers SET enabled = 1, next_run_at = ${dueAt},
+        updated_at = max(updated_at, ${now})
+      WHERE org_id = ${orgId} AND trigger_id = ${dueId}`;
+  } else {
+    const [row] = yield* sql<{ schedule: string }>`SELECT schedule_json AS schedule
+      FROM kin_triggers WHERE org_id = ${orgId} AND trigger_id = ${dueId}`;
+    if (row !== undefined) {
+      const schedule = yield* decodeSchedule(row.schedule).pipe(Effect.option);
+      if (Option.isSome(schedule) && schedule.value.type === "once") {
+        const runAt = Date.parse(schedule.value.runAt);
+        if (!Number.isNaN(runAt)) {
+          yield* sql`UPDATE kin_triggers SET enabled = 1, next_run_at = ${runAt},
+              updated_at = max(updated_at, ${now})
+            WHERE org_id = ${orgId} AND trigger_id = ${dueId}`;
+        }
+      }
+    }
+  }
+  yield* scheduledMoved(orgId);
+  return true;
+});
 
 export const layer = Layer.effect(KinTriggerService, make).pipe(Layer.provide(MemoryCache.layer));
 

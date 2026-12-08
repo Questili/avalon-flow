@@ -314,7 +314,10 @@ export const KIN_FOLLOW_UP_COPY = {
   title: "Follow-ups",
   stop: "Stop",
   stopFor: (title: string) => `Stop: ${title}`,
+  start: "Start again",
+  startFor: (title: string) => `Start again: ${title}`,
   failed: "Couldn't stop this follow-up.",
+  startFailed: "Couldn't start this follow-up again.",
   unreadable: "Couldn't load the follow-ups.",
   hidden: "A follow-up you can't see the details of",
 } as const;
@@ -331,8 +334,10 @@ export interface KinFollowUpView {
   readonly itemId: string;
   readonly title: string;
   readonly lines: ReadonlyArray<string>;
-  /** Whether this reader may stop it: whoever asked for it, the owner or a co-owner. */
+  /** Whether this reader may stop it: anyone the server returned an active follow-up to. */
   readonly stop: boolean;
+  /** Whether this reader may start a stopped follow-up again. */
+  readonly start: boolean;
 }
 
 /** A follow-up an agent promised, as its row on What Kin checked reads, in the company's zone. */
@@ -343,12 +348,26 @@ export function kinFollowUpView(
 ): KinFollowUpView {
   const mine = reader.personId !== null && followUp.askedBy?.personId === reader.personId;
   const at = { zone: zoneOf(words), locale: words.locale };
+  const asked = mine ? "Asked by you." : kinAskedByLine(followUp.askedBy);
+  if (followUp.stopped !== undefined) {
+    const stoppedMs = ms(followUp.stopped.at);
+    const by = followUp.stopped.by.you ? "you" : followUp.stopped.by.name;
+    return {
+      itemId: followUp.itemId,
+      title: followUp.title.trim() === "" ? KIN_FOLLOW_UP_COPY.hidden : followUp.title,
+      lines: [
+        `Stopped by ${by}, ${formatKinWhen(stoppedMs, "day", at)}, ${formatKinWhen(stoppedMs, "time", at)}.`,
+        ...(asked === null ? [] : [asked]),
+      ],
+      stop: false,
+      start: true,
+    };
+  }
   const due = ms(followUp.dueAt);
   const when =
     followUp.held === undefined
       ? `Due ${formatKinWhen(due, "day", at)}, ${formatKinWhen(due, "time", at)}.`
       : `Waiting for ${followUp.held.sectionName} to be switched back on.`;
-  const asked = mine ? "Asked by you." : kinAskedByLine(followUp.askedBy);
   return {
     itemId: followUp.itemId,
     title: followUp.title.trim() === "" ? KIN_FOLLOW_UP_COPY.hidden : followUp.title,
@@ -356,7 +375,8 @@ export function kinFollowUpView(
       `${when} ${followUp.agent?.name ?? "Avalon Flow"} ${KIN_FOLLOW_UP_ON_DUE[followUp.onDue]}.`,
       ...(asked === null ? [] : [asked]),
     ],
-    stop: reader.ownerLevel || mine,
+    stop: true,
+    start: false,
   };
 }
 
@@ -446,6 +466,11 @@ export function makeKinWatches<R, ER>(
     stopFollowUp: createKinRpcCommand(runtime, {
       label: "kin:watch:stop-follow-up",
       tag: "kin.watches.stopFollowUp",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.itemId },
+    }),
+    startFollowUp: createKinRpcCommand(runtime, {
+      label: "kin:watch:start-follow-up",
+      tag: "kin.watches.startFollowUp",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.itemId },
     }),
     watchStop: createKinRpcCommand(runtime, {
