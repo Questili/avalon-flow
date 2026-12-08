@@ -725,9 +725,6 @@ const KIN_RPC_ACCESS = {
   "kin.connections.mineRemove": "person",
   "kin.connections.mineAdd": "person",
   "kin.connections.mineSetKey": "person",
-  "kin.connections.mineSwitch": "person",
-  // Someone's own key connection: the owner level may switch it off, never on or use it.
-  "kin.connections.switchOffTheirs": "owner_level",
   // Both ways are the owner level's; the service moves only the caller's own (`moveMailbox`).
   "kin.connections.moveMailbox": "owner_level",
   "kin.github.connect.status": "owner_level",
@@ -1104,8 +1101,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.connections.mineRemove": "kin-connections",
   "kin.connections.mineAdd": "kin-connections",
   "kin.connections.mineSetKey": "kin-connections",
-  "kin.connections.mineSwitch": "kin-connections",
-  "kin.connections.switchOffTheirs": "kin-connections",
   "kin.connections.moveMailbox": "kin-connections",
   "kin.github.connect.status": "kin-connections",
   "kin.github.connect.start": "kin-connections",

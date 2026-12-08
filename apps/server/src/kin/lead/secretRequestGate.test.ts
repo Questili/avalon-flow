@@ -151,6 +151,22 @@ it.effect("where others read, her key connection's card can't be asked at all", 
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("her own chat woken from a group names none of her connections", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    yield* zoyasKey;
+    const theirs = yield* (yield* KinChatService).createDirect(zoya, { orgId, agentId });
+    const handed = yield* askTurn("zoya-from-group", theirs.chatId, zoya);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_events SET json = json_set(json, '$.origin', json(${JSON.stringify({ chatId: groupId })}))
+      WHERE wakeup_id = ${handed.wakeupId}`;
+    assert.isDefined(
+      yield* toolRefusal(handed, "kin_connection_key", { connection: "ShipBob (Zoya)" }),
+    );
+    assert.strictEqual(yield* toolRefusal(handed, "request_secret", ask), SECRET_REQUEST_REFUSAL);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("refused when the turn also carries someone else's message", () =>
   Effect.gen(function* () {
     yield* seed();

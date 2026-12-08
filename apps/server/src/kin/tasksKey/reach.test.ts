@@ -858,8 +858,6 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.connections.moveMailbox": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.mineAdd": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.connections.mineSetKey": "stays in the app: 4 (connections, sign-ins, keys)",
-  "kin.connections.mineSwitch": "stays in the app: 4 (connections, sign-ins, keys)",
-  "kin.connections.switchOffTheirs": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.github.connect.status": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.github.connect.start": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.github.connect.cancel": "stays in the app: 4 (connections, sign-ins, keys)",

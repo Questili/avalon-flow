@@ -633,7 +633,7 @@ function MailWorkSection(
 
 type Waiting = { readonly host: string; readonly url: string; readonly opened: boolean };
 
-/** Adds a company connection, or with `own` one of the viewer's own (key only, `mineAdd`). */
+/** Adds a company connection, or with `own` one of the viewer's own (`mineAdd`). */
 export function AddDialog(props: {
   readonly title: string;
   /** The services offered: one (Google) skips the choice; the full list for Other services. */
@@ -641,9 +641,8 @@ export function AddDialog(props: {
   readonly services: ReadonlyArray<KinConnectionService>;
   readonly signInAddress: string;
   readonly actions: ReturnType<typeof createKinConnectionActions> | null;
-  /** One's own connection: always a key, and `add` answers with the problem, if any. */
+  /** One's own connection: `add` answers with the problem, if any. */
   readonly own?: {
-    readonly keyNeeded: string;
     readonly add: (draft: KinConnectionDraft) => Promise<string | null>;
   };
   readonly onClose: () => void;
@@ -682,7 +681,6 @@ export function AddDialog(props: {
   const submit = async () => {
     if (busy || setup) return;
     if (props.own !== undefined) {
-      if (draft.key.trim() === "") return setProblem(props.own.keyNeeded);
       setBusy(true);
       setProblem(null);
       const failed = await props.own.add(draft);
@@ -831,9 +829,7 @@ export function AddDialog(props: {
                     onChange={(event) => setDraft({ ...draft, key: event.target.value })}
                   />
                   <p className="text-xs text-muted-foreground">
-                    {custom && props.own === undefined
-                      ? `${COPY.keyOptional} ${COPY.keyHint}`
-                      : COPY.keyHint}
+                    {custom ? `${COPY.keyOptional} ${COPY.keyHint}` : COPY.keyHint}
                   </p>
                 </div>
               )}
@@ -981,11 +977,7 @@ export function AddDialog(props: {
             {setup || waiting !== null ? null : (
               <Button
                 type="submit"
-                disabled={
-                  busy ||
-                  !chosen ||
-                  (!signIn && (!custom || props.own !== undefined) && draft.key.trim() === "")
-                }
+                disabled={busy || !chosen || (!signIn && !custom && draft.key.trim() === "")}
                 aria-busy={busy}
               >
                 {busy ? COPY.connecting : signIn ? COPY.signIn : COPY.connect}

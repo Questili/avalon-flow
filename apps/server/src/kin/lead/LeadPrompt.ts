@@ -109,7 +109,7 @@ import {
 } from "../work/sensitiveReads.ts";
 import { KIN_OWNER_LEVEL, listNumberSeenBy, personSees, viewerOfPeople } from "../work/teamView.ts";
 import {
-  isOwnKey,
+  isOwnService,
   personConnections,
   promptLine as connectionsLine,
 } from "../connections/ConnectionRows.ts";
@@ -2122,7 +2122,7 @@ export class KinLeadPrompt extends Context.Service<
                 const person = yield* mailboxPerson(input);
                 if (person !== directWith.personId) return [];
                 return (yield* personConnections(orgId, person)).filter(
-                  (row) => row.state === "active" && row.pausedAt === null && !isOwnKey(row),
+                  (row) => row.state === "active" && row.pausedAt === null && !isOwnService(row),
                 );
               }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),

@@ -107,7 +107,6 @@ const MEMBER = [
   "kin.connections.mineSetKey",
   "kin.connections.mineSignInFinish",
   "kin.connections.mineSignInStart",
-  "kin.connections.mineSwitch",
   // A delete or its undo: `Docs.deleteByHand` allows exactly whom a hand edit allows, and
   // never an agent's character or What we sell; the docs test pins who is refused.
   "kin.docs.delete",

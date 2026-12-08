@@ -81,13 +81,6 @@ export const OPERATION_REGISTRY = {
     mark: "changesAccess",
     transactional: true,
   },
-  "connections.ownSwitched": {
-    name: "connections.ownSwitched",
-    rpcTag: "kin.connections.mineSwitch",
-    access: accessFromRpc("kin.connections.mineSwitch"),
-    mark: "changesAccess",
-    transactional: true,
-  },
   "connections.ownRemoved": {
     name: "connections.ownRemoved",
     rpcTag: "kin.connections.mineRemove",

@@ -336,9 +336,6 @@ export const makeKinConnectionHandlers = Effect.fn("makeKinConnectionHandlers")(
       call((c, people, chat) => c.mineRemove(people, input, closing(input.orgId, chat))),
     "kin.connections.mineAdd": (input) => call((c, people) => c.mineAdd(people, input)),
     "kin.connections.mineSetKey": (input) => call((c, people) => c.mineSetKey(people, input)),
-    "kin.connections.mineSwitch": (input) => call((c, people) => c.mineSwitch(people, input)),
-    "kin.connections.switchOffTheirs": (input) =>
-      call((c, people) => c.switchOffTheirs(people, input)),
     "kin.connections.moveMailbox": (input) =>
       call((c, people, chat) => c.moveMailbox(people, input, closing(input.orgId, chat))),
     "kin.connections.calls": (input) => call((c, people) => c.calls(people, input)),

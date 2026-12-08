@@ -8,7 +8,6 @@ import {
   KIN_OWN_CONNECTIONS_COPY as COPY,
   kinOwnConnectionDetail,
   kinOwnConnectionRemoveTitle,
-  kinOwnConnectionUse,
   kinTheirConnectionDetail,
 } from "@t3tools/client-runtime/kin/kinOwnConnections";
 import {
@@ -27,7 +26,6 @@ import { useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Switch } from "../components/ui/switch";
 import { useAtomCommand } from "../state/use-atom-command";
 import { KinConfirm } from "./KinConfirm";
 import { AddDialog } from "./KinConnections";
@@ -39,7 +37,6 @@ import {
   KinSettingsLoading,
   KinSettingsRow,
   KinSettingsSection,
-  KinSettingsStatus,
 } from "./settings/KinSettingsLayout";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
 
@@ -47,8 +44,8 @@ type Target = { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId 
 const makeKey = Schema.decodeSync(KinConnectionKey);
 
 /**
- * Settings → Connections › Your own connections, for everyone: a service connected with a key of
- * their own, which only their agents use, in their own chat. Nobody else's is shown here.
+ * Settings → Connections › Your own connections, for everyone: a service connected as their own,
+ * which only their agents use, in their own chat. Nobody else's is shown here.
  */
 export function KinOwnConnections(props: Target) {
   const m = useMessages();
@@ -59,7 +56,6 @@ export function KinOwnConnections(props: Target) {
   const view = Option.getOrNull(AsyncResult.value(result));
   const add = useAtomCommand(kinClient.myConnectionAdd, { reportFailure: false });
   const setKey = useAtomCommand(kinClient.myConnectionSetKey, { reportFailure: false });
-  const turn = useAtomCommand(kinClient.myConnectionSwitch, { reportFailure: false });
   const remove = useAtomCommand(kinClient.myMailboxRemove, { reportFailure: false });
   const [adding, setAdding] = useState(false);
   const [rekeying, setRekeying] = useState<KinOwnKeyConnection | null>(null);
@@ -119,35 +115,18 @@ export function KinOwnConnections(props: Target) {
             stack
             title={connection.label}
             detail={kinOwnConnectionDetail(connection, m)}
-            status={
-              connection.on ? null : (
-                <KinSettingsStatus tone="quiet">{m(COPY.off)}</KinSettingsStatus>
-              )
-            }
             control={
               <div className="flex flex-wrap items-center gap-2">
-                <Switch
-                  aria-label={kinOwnConnectionUse(connection.label, m)}
-                  checked={connection.on}
-                  disabled={busy}
-                  onCheckedChange={(on) =>
-                    void change(
-                      turn({
-                        environmentId,
-                        input: { orgId, connectionId: connection.connectionId, on },
-                      }),
-                      "change that",
-                    )
-                  }
-                />
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => setRekeying(connection)}
-                >
-                  {m(COPY.replaceKey)}
-                </Button>
+                {connection.keyed ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setRekeying(connection)}
+                  >
+                    {m(COPY.replaceKey)}
+                  </Button>
+                ) : null}
                 <Button
                   size="xs"
                   variant="ghost"
@@ -169,7 +148,6 @@ export function KinOwnConnections(props: Target) {
           signInAddress={view.signInAddress}
           actions={null}
           own={{
-            keyNeeded: m(COPY.keyNeeded),
             add: async (draft) => {
               const checked = kinConnectionAddCheck(orgId, draft, services);
               if (!checked.ok) return checked.problem;
@@ -237,7 +215,7 @@ function ReplaceKey(props: {
       description={KIN_CONNECTIONS_COPY.replaceKeyDetail}
       submitLabel={m(COPY.replaceKey)}
       busy={busy}
-      notReady={key === "" ? m(COPY.keyNeeded) : key.length > 4096 ? "" : null}
+      notReady={key === "" ? KIN_CONNECTIONS_COPY.keyNeeded : key.length > 4096 ? "" : null}
       problem={problem}
       typed={key !== ""}
       onSubmit={() => {
@@ -270,8 +248,8 @@ function ReplaceKey(props: {
 }
 
 /**
- * The owner level's view of each teammate's own key connections: whose, which service, on or off,
- * with Switch off and Remove. Never its key, its tools or what it did.
+ * The owner level's view of each teammate's own connections: whose and which service, with Remove.
+ * Never its key, its tools or what it did.
  */
 export function KinTeammatesConnections(
   props: Target & { readonly connections: ReadonlyArray<KinPersonKeyConnection> },
@@ -285,7 +263,6 @@ export function KinTeammatesConnections(
       person.displayName,
     ]),
   );
-  const off = useAtomCommand(kinClient.connectionSwitchOffTheirs, { reportFailure: false });
   const remove = useAtomCommand(kinClient.connectionRemove, { reportFailure: false });
   const [removing, setRemoving] = useState<KinPersonKeyConnection | null>(null);
   const [busy, setBusy] = useState(false);
@@ -306,48 +283,28 @@ export function KinTeammatesConnections(
       description={m(COPY.teammatesDetail)}
       problem={problem}
     >
-      {teammates.map((connection) => {
-        const ref = { orgId, connectionId: connection.connectionId };
-        return (
-          <KinSettingsRow
-            key={connection.connectionId}
-            stack
-            title={connection.label}
-            detail={kinTheirConnectionDetail(
-              connection,
-              names.get(connection.personId) ?? connection.personId,
-              m,
-            )}
-            status={
-              connection.on ? null : (
-                <KinSettingsStatus tone="quiet">{m(COPY.offByTeammate)}</KinSettingsStatus>
-              )
-            }
-            control={
-              <div className="flex flex-wrap gap-1">
-                {connection.on ? (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void run(off({ environmentId, input: ref }), "switch it off")}
-                  >
-                    {m(COPY.switchOff)}
-                  </Button>
-                ) : null}
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => setRemoving(connection)}
-                >
-                  {m(COPY.remove)}
-                </Button>
-              </div>
-            }
-          />
-        );
-      })}
+      {teammates.map((connection) => (
+        <KinSettingsRow
+          key={connection.connectionId}
+          stack
+          title={connection.label}
+          detail={kinTheirConnectionDetail(
+            connection,
+            names.get(connection.personId) ?? connection.personId,
+            m,
+          )}
+          control={
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setRemoving(connection)}
+            >
+              {m(COPY.remove)}
+            </Button>
+          }
+        />
+      ))}
       <KinConfirm
         ask={
           removing === null

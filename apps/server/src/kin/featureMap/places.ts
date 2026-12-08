@@ -2330,7 +2330,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "own-key-connection",
-    "name": "Add a key connection of your own",
+    "name": "Add a connection of your own",
     "synonyms": [
       "Connect a service of your own",
       "Add my own connection"
@@ -2351,7 +2351,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "A lead or member adds a service by key; only their own agent uses it, in their own chat with it. The owner level sees it and can switch it off or remove it, never read or use the key.",
+    "note": "A lead or member adds a service, with a key or none; only their own agent uses it, in their own chat with it. The owner level sees it and can remove it, never read or use the key.",
     "form": true
   },
   {

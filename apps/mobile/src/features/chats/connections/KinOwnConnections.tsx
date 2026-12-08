@@ -12,7 +12,6 @@ import {
   KIN_OWN_CONNECTIONS_COPY as COPY,
   kinOwnConnectionDetail,
   kinOwnConnectionRemoveTitle,
-  kinOwnConnectionUse,
   kinTheirConnectionDetail,
 } from "@t3tools/client-runtime/kin/kinOwnConnections";
 import {
@@ -37,7 +36,6 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
-import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -57,8 +55,8 @@ const makeKey = Schema.decodeSync(KinConnectionKey);
 type Sent = Promise<AsyncResult.AsyncResult<unknown, unknown>>;
 
 /**
- * Your own connections, under Your mailboxes: each with its switch, Replace key and Remove, and
- * Add a connection. Only the person's own; a host from before them shows nothing.
+ * Your own connections, under Your mailboxes: each with Replace key (when it has one) and Remove,
+ * and Add a connection. Only the person's own; a host from before them shows nothing.
  */
 export function KinOwnConnectionsSection(props: {
   readonly params: KinConnectionsParams;
@@ -69,7 +67,6 @@ export function KinOwnConnectionsSection(props: {
   const m = useMessages();
   const navigation = useNavigation();
   const { environmentId, orgId } = props.target;
-  const turn = useAtomCommand(kinClient.myConnectionSwitch, { reportFailure: false });
   const remove = useAtomCommand(kinClient.myMailboxRemove, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -106,31 +103,19 @@ export function KinOwnConnectionsSection(props: {
           title={connection.label}
           footer={kinOwnConnectionDetail(connection, m)}
         >
-          <ListToggleRow
-            label={kinOwnConnectionUse(connection.label, m)}
-            value={connection.on}
-            disabled={busy}
-            onValueChange={(on) =>
-              void run(
-                turn({
-                  environmentId,
-                  input: { orgId, connectionId: connection.connectionId, on },
-                }),
-                "change that",
-              )
-            }
-          />
-          <ListActionRow
-            tone="accent"
-            label={m(COPY.replaceKey)}
-            loading={busy}
-            onPress={() =>
-              navigation.navigate("KinOwnConnectionKey", {
-                ...props.params,
-                connectionId: connection.connectionId,
-              })
-            }
-          />
+          {connection.keyed ? (
+            <ListActionRow
+              tone="accent"
+              label={m(COPY.replaceKey)}
+              loading={busy}
+              onPress={() =>
+                navigation.navigate("KinOwnConnectionKey", {
+                  ...props.params,
+                  connectionId: connection.connectionId,
+                })
+              }
+            />
+          ) : null}
           <ListActionRow
             tone="danger"
             label={m(COPY.remove)}
@@ -155,7 +140,7 @@ export function KinOwnConnectionsSection(props: {
   );
 }
 
-/** The owner level's look at teammates' own connections: whose, on or off, Switch off or Remove. */
+/** The owner level's look at teammates' own connections: whose and which, and Remove. */
 export function KinTeammatesConnectionsSection(props: {
   readonly target: KinConnectionsTarget;
   readonly connections: ReadonlyArray<KinPersonKeyConnection>;
@@ -169,7 +154,6 @@ export function KinTeammatesConnectionsSection(props: {
       person.displayName,
     ]),
   );
-  const off = useAtomCommand(kinClient.connectionSwitchOffTheirs, { reportFailure: false });
   const remove = useAtomCommand(kinClient.connectionRemove, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);
   const host = useKinHostAt(environmentId);
@@ -185,16 +169,8 @@ export function KinTeammatesConnectionsSection(props: {
   };
   const choose = (connection: KinPersonKeyConnection) => {
     const ref = { orgId, connectionId: connection.connectionId };
-    Dialog.alert(connection.label, m(COPY.teammatesDetail), [
+    Dialog.alert(kinOwnConnectionRemoveTitle(connection.label, m), m(COPY.theirsRemoveDetail), [
       { text: m(COPY.cancel), style: "cancel" },
-      ...(connection.on
-        ? [
-            {
-              text: m(COPY.switchOff),
-              onPress: () => void run(off({ environmentId, input: ref }), "switch it off"),
-            },
-          ]
-        : []),
       {
         text: m(COPY.remove),
         style: "destructive" as const,
@@ -219,7 +195,6 @@ export function KinTeammatesConnectionsSection(props: {
                 names.get(connection.personId) ?? connection.personId,
                 m,
               )}
-              {...(connection.on ? {} : { detail: m(COPY.off) })}
               onPress={() => choose(connection)}
             />
           </View>
@@ -269,7 +244,6 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
   const connect = async (typed?: string) => {
     const filled = { ...shown, key: typed ?? shown.key };
     if (busy) return;
-    if (filled.key.trim() === "") return setProblem(m(COPY.keyNeeded));
     const checked = kinConnectionAddCheck(orgId, filled, services);
     if (!checked.ok) return setProblem(checked.problem);
     setBusy(true);
@@ -289,7 +263,7 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
           label: busy ? KIN_CONNECTIONS_COPY.connecting : KIN_CONNECTIONS_COPY.connect,
           onPress: () => void connect(),
           loading: busy,
-          disabled: busy || view === null || shown.key.trim() === "",
+          disabled: busy || view === null || (!custom && shown.key.trim() === ""),
         }}
       />
       <ScreenContent surface="screen">
@@ -357,7 +331,14 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
                   </Field>
                 </>
               ) : null}
-              <Field label={KIN_CONNECTIONS_COPY.keyLabel} hint={KIN_CONNECTIONS_COPY.keyHint}>
+              <Field
+                label={KIN_CONNECTIONS_COPY.keyLabel}
+                hint={
+                  custom
+                    ? `${KIN_CONNECTIONS_COPY.keyOptional} ${KIN_CONNECTIONS_COPY.keyHint}`
+                    : KIN_CONNECTIONS_COPY.keyHint
+                }
+              >
                 <SecretTextInput
                   accessibilityLabel={KIN_CONNECTIONS_COPY.keyLabel}
                   placeholder={KIN_CONNECTIONS_COPY.keyPlaceholder}

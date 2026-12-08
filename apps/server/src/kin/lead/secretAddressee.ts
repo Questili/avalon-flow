@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { typedBy } from "../chat/keySent.ts";
+import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import { effectiveAudience, turnChat } from "./Audience.ts";
 
@@ -63,24 +64,20 @@ export const secretAddressee = Effect.fn("KinSecretAddressee")(function* (turn: 
 });
 
 /**
- * A teammate alone in their own direct chat with the agent, with the names of their own key
- * connections: the only thing a secret card there may take is one of those keys.
+ * A teammate alone in their own direct chat with the agent, on a turn that is theirs alone
+ * (`mailboxPerson`), with the names of their own key connections: the only thing a secret card
+ * there may take is one of those keys.
  */
 export const teammateAlone = Effect.fn("KinSecretAddressee.teammateAlone")(function* (turn: Turn) {
-  const chat = yield* turnChat(turn);
-  if (chat === undefined) return undefined;
+  const person = yield* mailboxPerson(turn);
+  if (person === null) return undefined;
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ personId: string }>`SELECT m.person_id AS "personId"
-    FROM kin_chat_members m
-    JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.kind = 'direct'
-    WHERE m.org_id = ${turn.orgId} AND m.chat_id = ${chat.chatId}
-      AND m.principal_kind = 'person' AND m.left_at IS NULL
-      AND NOT ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))}`;
-  const [only] = rows;
-  if (only === undefined || rows.length !== 1) return undefined;
+  const owners = yield* sql`SELECT 1 FROM kin_people p WHERE p.org_id = ${turn.orgId}
+    AND p.person_id = ${person} AND ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}`;
+  if (owners.length > 0) return undefined;
   const keys = yield* sql<{ label: string }>`SELECT label FROM kin_connections
-    WHERE org_id = ${turn.orgId} AND person_id = ${only.personId} AND auth = 'key'
+    WHERE org_id = ${turn.orgId} AND person_id = ${person} AND auth = 'key'
       AND removed_at IS NULL
     ORDER BY created_at, connection_id`;
-  return { personId: KinPersonId.make(only.personId), keys: keys.map((row) => row.label) };
+  return { personId: person, keys: keys.map((row) => row.label) };
 });

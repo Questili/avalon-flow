@@ -2,7 +2,8 @@
 # Zoya (a member) and Dev (a lead) each add a key connection of their own in Settings and have
 # Chief ask for its new key on the private card in their own chat. Only that person can answer;
 # the value lands only as their connection's key. Chief uses it in their own chat and nowhere
-# else; the owner and Meera see it, switch it off and remove it, but can't re-key or use it.
+# else; the owner and Meera see it and may remove it, but can't re-key or use it. A server that
+# needs no key is theirs to add too, and a removed connection takes no key.
 source "$(dirname "$0")/lib.sh"
 HOME_DIR="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}"
 OUT="$(mktemp -d)"
@@ -114,15 +115,6 @@ own_key() {
   fi
   pass "$who: added, used and re-keyed in their own chat only; the value is only $label's key"
 
-  # Meera switches it off: recorded, and Chief can't use it even in its person's chat; they switch it on.
-  kv as meera rpc kin.connections.switchOffTheirs "{\"connectionId\":\"$connection\"}" >/dev/null
-  expect_row "select 1 from kin_operations where operation = 'connections.ownSwitched' and actor_id = '$(id_of meera)' and target = '$connection'" \
-    "Meera's switch-off isn't recorded"
-  printf '%s' "{\"calls\":[{\"name\":\"kin_connection_call\",\"arguments\":{\"connection\":\"$label\",\"tool\":\"pickups_list\",\"arguments\":{},\"reason\":\"Pickups.\"}}]}" >"$OUT/script-off.json"
-  kv tool chief --script "$OUT/script-off.json" --as-turn-of "$who" --raw >"$OUT/turn-off.json" 2>&1 || true
-  [[ "$(result_of "$OUT/turn-off.json" kin_connection_call response.result.isError)" == true ]] \
-    || fail "a switched-off connection of $who's was used: $(head -c 400 "$OUT/turn-off.json")"
-  kv as "$who" rpc kin.connections.mineSwitch "{\"connectionId\":\"$connection\",\"on\":true}" >/dev/null
   OWN_CONNECTION="$connection"
 }
 
@@ -144,3 +136,18 @@ expect_no_row "select 1 from kin_connections where connection_id = '$dev_conn' a
 expect_row "select 1 from kin_operations where operation = 'connections.ownRemoved' and actor_id = '$(id_of dev)' and target = '$dev_conn'" \
   "Dev's remove isn't recorded"
 pass "the owner removed Zoya's and Dev removed his own; each key went with it"
+
+# A removed connection takes no key: Zoya's re-key after the owner's remove fails and writes nothing.
+if kv as zoya rpc kin.connections.mineSetKey "{\"connectionId\":\"$zoya_conn\",\"key\":\"Late-Invented-$RUN\"}" >/dev/null 2>&1; then
+  fail "a removed connection of Zoya's took a key"
+fi
+[[ ! -e "$SECRETS/kin-connection-$zoya_conn.bin" ]] || fail "a re-key brought a removed connection's key back"
+
+# A server of her own that needs no key: added, listed as hers, removed.
+keyless="$(kv as zoya rpc kin.connections.mineAdd "{\"service\":\"custom\",\"label\":\"Notes zoya $RUN\",\"url\":\"$(kv vendor url)\"}")"
+keyless_conn="$(node -e 'const v = JSON.parse(process.argv[1]); process.stdout.write(v.keyConnections.find((c) => c.label === process.argv[2])?.connectionId ?? "")' "$keyless" "Notes zoya $RUN")"
+[[ -n "$keyless_conn" ]] || fail "Zoya couldn't add a server that needs no key: $keyless"
+expect_row "select 1 from kin_connections where connection_id = '$keyless_conn' and person_id = '$(id_of zoya)' and auth = 'none'" \
+  "Zoya's keyless server isn't hers"
+kv as zoya rpc kin.connections.mineRemove "{\"connectionId\":\"$keyless_conn\"}" >/dev/null
+pass "a removed connection took no key, and Zoya added and removed a server that needs none"

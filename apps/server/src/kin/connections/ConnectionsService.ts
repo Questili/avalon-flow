@@ -64,7 +64,6 @@ import {
   type KinMineCalendarResult,
   type KinMyMailbox,
   type KinMyMailboxRemoveInput,
-  type KinOwnConnectionSwitchInput,
   type KinMyMailboxSignInStartInput,
   type KinMailboxMoveInput,
   type KinOrgId,
@@ -142,8 +141,7 @@ import {
   connectionView,
   liveConnections,
   pausedRefusal as paused,
-  ownPausedRefusal,
-  isOwnKey,
+  isOwnService,
   peopleMailboxes,
   personConnections,
   canonicalAddress,
@@ -580,10 +578,9 @@ const ownKeyView = (row: ConnectionRow) => ({
   label: row.label,
   preset: row.preset,
   host: row.urlHost,
-  on: row.pausedAt === null,
+  keyed: row.auth === "key",
   state: row.state,
 });
-const OWN_NEEDS_KEY = "Your own connection signs in with a key: paste it to connect.";
 
 export const KEY_FROM_TEAMMATE =
   "No connection here takes a key from this chat. The owner or a co-owner replaces the company's keys in Settings → Connections; a person adds a connection of their own there and replaces its key in their own chat with you. Tell them that; never ask for a key in chat.";
@@ -966,12 +963,9 @@ export class KinConnections extends Context.Service<
       input: KinMyMailboxRemoveInput,
       close?: CloseCards,
     ) => Effect.Effect<KinMyMailbox, KinChatError>;
-    /** The caller's own key connections: theirs to add, re-key, switch and remove. */
+    /** The caller's own connections: theirs to add, re-key and remove. */
     readonly mineAdd: Owner<KinConnectionAddInput, KinMyMailbox>;
     readonly mineSetKey: Owner<KinConnectionSetKeyInput, KinMyMailbox>;
-    readonly mineSwitch: Owner<KinOwnConnectionSwitchInput, KinMyMailbox>;
-    /** The owner level switches off someone's own key connection; only its person switches it on. */
-    readonly switchOffTheirs: Owner<KinConnectionRef, KinConnectionsView>;
     /**
      * The owner level moves a mailbox between the company's and their own, keeping its sign-in:
      * the row ends as a disconnect ends it and a new row of the other kind carries on.
@@ -1339,7 +1333,7 @@ const make = Effect.gen(function* () {
     );
     const own = yield* peopleMailboxes(orgId).pipe(provideSql);
     const mailboxes = own
-      .filter((row) => !isOwnKey(row))
+      .filter((row) => !isOwnService(row))
       .map((row) => ({
         personId: KinPersonId.make(row.personId!),
         connectionId: row.connectionId,
@@ -1347,7 +1341,7 @@ const make = Effect.gen(function* () {
         state: row.state,
       }));
     const theirs = own
-      .filter(isOwnKey)
+      .filter(isOwnService)
       .map((row) => ({ personId: KinPersonId.make(row.personId!), ...ownKeyView(row) }));
     return {
       orgId,
@@ -1378,7 +1372,7 @@ const make = Effect.gen(function* () {
         WHEN instructions_digest IS NOT instructions_accepted_digest
           THEN 'needs_review'
         ELSE 'active' END
-    WHERE org_id = ${orgId} AND connection_id = ${connectionId}`;
+    WHERE org_id = ${orgId} AND connection_id = ${connectionId} AND removed_at IS NULL`;
 
   /** A credential with no live row behind it goes, and so does any client opened with it. */
   const forget = Effect.fn("KinConnections.forget")(
@@ -1935,7 +1929,8 @@ const make = Effect.gen(function* () {
       yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* sql`UPDATE kin_connections SET last_error = ${message}
-            WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}`;
+            WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
+              AND removed_at IS NULL`;
           yield* restate(orgId, row.connectionId, now);
           yield* touched(orgId);
         }),
@@ -2180,8 +2175,6 @@ const make = Effect.gen(function* () {
     const auth =
       preset !== undefined ? "key" : (input.auth ?? (input.key === undefined ? "none" : "key"));
     const header = preset !== undefined ? DEFAULT_KEY_HEADER : (input.header ?? DEFAULT_KEY_HEADER);
-    if (personId !== null && (auth !== "key" || input.key === undefined))
-      return yield* fail("invalid_state", OWN_NEEDS_KEY);
     if (auth === "key" && input.key === undefined)
       return yield* fail("invalid_state", "Paste the key to connect.");
     const connectionId = newConnectionId();
@@ -2237,6 +2230,55 @@ const make = Effect.gen(function* () {
     addRow(input, null).pipe(Effect.flatMap((row) => detail(input.orgId, row.connectionId))),
   );
 
+  /**
+   * A new key's generation, for a connection not removed: an Allowed chosen for the old key's
+   * account lapses as on a vendor's change, and each tool follows its marks again. Off and Ask me
+   * only hold, so they stay.
+   */
+  const lapseAllowed = Effect.fn("KinConnections.lapseAllowed")(function* (
+    orgId: KinOrgId,
+    row: ConnectionRow,
+  ) {
+    const kept = yield* sql`UPDATE kin_connections SET sign_in_gen = sign_in_gen + 1
+        WHERE org_id = ${orgId} AND connection_id = ${row.connectionId} AND removed_at IS NULL
+        RETURNING 1`;
+    if (kept.length === 0) return undefined;
+    const allowed = yield* sql<{
+      toolName: string;
+      marksJson: string | null;
+      pinDigest: string;
+    }>`SELECT tool_name AS "toolName", marks_json AS "marksJson", pin_digest AS "pinDigest"
+        FROM kin_connection_tools
+        WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
+          AND removed_at IS NULL AND json_extract(owner_marks_json, '$.mode') = 'read'`;
+    const lapsed = [];
+    for (const tool of allowed) {
+      const marks =
+        tool.marksJson === null
+          ? undefined
+          : Option.getOrUndefined(decodeStoredMarks(tool.marksJson));
+      const nextMode =
+        marks === undefined ? "ask" : suggestedModeFromMarks(marks, alwaysAsk(row, tool.toolName));
+      const marksJson =
+        marks === undefined || nextMode !== "ask"
+          ? tool.marksJson
+          : encodeStoredMarks({ ...marks, lapsedFromAllowed: true });
+      yield* sql`UPDATE kin_connection_tools
+          SET owner_marks_json = NULL, mode = ${nextMode}, marks_json = ${marksJson}
+          WHERE org_id = ${orgId} AND connection_id = ${row.connectionId}
+            AND tool_name = ${tool.toolName}`;
+      const hold =
+        toolHold({
+          mode: nextMode,
+          marksJson,
+          ownerMarksJson: null,
+          pinDigest: tool.pinDigest,
+          alwaysAsk: alwaysAsk(row, tool.toolName),
+        }) ?? null;
+      lapsed.push({ tool: tool.toolName, previousMode: "read", nextMode, hold });
+    }
+    return lapsed;
+  });
   /** `via` names where the key came from: Settings (`rpc`) or its person's secret card. */
   const replaceKey = Effect.fn("KinConnections.replaceKey")(function* (
     input: KinConnectionSetKeyInput,
@@ -2258,45 +2300,16 @@ const make = Effect.gen(function* () {
         key: Redacted.value(input.key),
       }),
     );
-    yield* sql`UPDATE kin_connections SET sign_in_gen = sign_in_gen + 1
-        WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}`;
-    // An Allowed was chosen for the old key's account: it lapses as on a vendor's change, and
-    // each tool follows its marks again. Off and Ask me only hold, so they stay.
-    const allowed = yield* sql<{
-      toolName: string;
-      marksJson: string | null;
-      pinDigest: string;
-    }>`SELECT tool_name AS "toolName", marks_json AS "marksJson", pin_digest AS "pinDigest"
-        FROM kin_connection_tools
-        WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
-          AND removed_at IS NULL AND json_extract(owner_marks_json, '$.mode') = 'read'`;
-    const lapsed = [];
-    for (const tool of allowed) {
-      const marks =
-        tool.marksJson === null
-          ? undefined
-          : Option.getOrUndefined(decodeStoredMarks(tool.marksJson));
-      const nextMode =
-        marks === undefined ? "ask" : suggestedModeFromMarks(marks, alwaysAsk(row, tool.toolName));
-      const marksJson =
-        marks === undefined || nextMode !== "ask"
-          ? tool.marksJson
-          : encodeStoredMarks({ ...marks, lapsedFromAllowed: true });
-      yield* sql`UPDATE kin_connection_tools
-          SET owner_marks_json = NULL, mode = ${nextMode}, marks_json = ${marksJson}
-          WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
-            AND tool_name = ${tool.toolName}`;
-      const hold =
-        toolHold({
-          mode: nextMode,
-          marksJson,
-          ownerMarksJson: null,
-          pinDigest: tool.pinDigest,
-          alwaysAsk: alwaysAsk(row, tool.toolName),
-        }) ?? null;
-      lapsed.push({ tool: tool.toolName, previousMode: "read", nextMode, hold });
+    // Under the fence a removal takes: one that landed first gets no key back, and nothing listed.
+    const lapsed = yield* fenced(
+      [row.connectionId],
+      sql.withTransaction(lapseAllowed(input.orgId, row)),
+    );
+    if (lapsed === undefined) {
+      yield* forget(input.orgId, row.connectionId);
+      return yield* notFound;
     }
-    // One record of who replaced the key, with each Allowed it lapsed.
+    // One record of who replaced the k    // One record of who replaced the key, with each Allowed it lapsed.
     yield* ops.run(
       "connections.keyReplaced",
       {
@@ -2634,7 +2647,7 @@ const make = Effect.gen(function* () {
   const myMailbox = Effect.fnUntraced(function* (orgId: KinOrgId, personId: string) {
     const rows = yield* personConnections(orgId, personId).pipe(provideSql);
     const mailboxes = rows
-      .filter((row) => !isOwnKey(row))
+      .filter((row) => !isOwnService(row))
       .map((row) => ({
         connectionId: row.connectionId,
         preset: row.preset,
@@ -2655,7 +2668,7 @@ const make = Effect.gen(function* () {
         ready: ready.has(service),
       })),
       signInAddress,
-      keyConnections: rows.filter(isOwnKey).map(ownKeyView),
+      keyConnections: rows.filter(isOwnService).map(ownKeyView),
       keyServices: SERVICES.filter((entry) => entry.connect === "key"),
     } satisfies KinMyMailbox;
   });
@@ -2792,7 +2805,7 @@ const make = Effect.gen(function* () {
     if (service === undefined)
       return yield* fail("invalid_state", "Your mailbox signs in with Google or Microsoft.");
     const mine = (yield* personConnections(input.orgId, personId).pipe(provideSql)).filter(
-      (row) => !isOwnKey(row),
+      (row) => !isOwnService(row),
     );
     const own =
       input.connectionId !== undefined
@@ -2833,7 +2846,7 @@ const make = Effect.gen(function* () {
     const mine = yield* personConnections(input.orgId, personId).pipe(provideSql);
     const row =
       input.connectionId === undefined
-        ? mine.find((one) => !isOwnKey(one))
+        ? mine.find((one) => !isOwnService(one))
         : mine.find((one) => one.connectionId === input.connectionId);
     if (row === undefined && input.connectionId !== undefined) return yield* notFound;
     if (row !== undefined) yield* removeOwn(input.orgId, row, close, personId, "mineRemove");
@@ -2842,17 +2855,11 @@ const make = Effect.gen(function* () {
 
   /** One record of each change to a person's own key connection, theirs or the owner level's. */
   const recordOwn = Effect.fnUntraced(function* (
-    name: "connections.ownAdded" | "connections.ownSwitched" | "connections.ownRemoved",
+    name: "connections.ownAdded" | "connections.ownRemoved",
     actorId: string,
-    rpcTag:
-      | "kin.connections.mineAdd"
-      | "kin.connections.mineSwitch"
-      | "kin.connections.mineRemove"
-      | "kin.connections.switchOffTheirs"
-      | "kin.connections.remove",
+    rpcTag: "kin.connections.mineAdd" | "kin.connections.mineRemove" | "kin.connections.remove",
     row: ConnectionRow,
     orgId: KinOrgId,
-    args: { readonly on?: boolean } = {},
   ) {
     const [actor] = yield* sql<{ displayName: string }>`SELECT display_name AS "displayName"
         FROM kin_people WHERE org_id = ${orgId} AND person_id = ${actorId}`;
@@ -2872,7 +2879,6 @@ const make = Effect.gen(function* () {
             whose: row.personId ?? null,
             label: row.label,
             host: row.urlHost,
-            ...args,
           },
           execute: () => Effect.void,
         },
@@ -2891,7 +2897,7 @@ const make = Effect.gen(function* () {
     actorId: string,
     rpc: "mineRemove" | "remove",
   ) {
-    const key = isOwnKey(row);
+    const key = isOwnService(row);
     yield* removeRow(orgId, row.connectionId, key ? OWN_CONNECTION_GONE : MAILBOX_GONE, close);
     if (key)
       yield* recordOwn(
@@ -2908,7 +2914,7 @@ const make = Effect.gen(function* () {
     connectionId: string,
   ) {
     const row = (yield* personConnections(orgId, personId).pipe(provideSql)).find(
-      (one) => one.connectionId === connectionId && isOwnKey(one),
+      (one) => one.connectionId === connectionId && isOwnService(one) && one.auth === "key",
     );
     return row ?? (yield* notFound);
   });
@@ -2934,52 +2940,6 @@ const make = Effect.gen(function* () {
       yield* ownKeyRow(input.orgId, personId, input.connectionId),
     );
     return yield* myMailbox(input.orgId, personId);
-  }, settle);
-  const switchRow = Effect.fnUntraced(function* (orgId: KinOrgId, row: ConnectionRow, on: boolean) {
-    const now = yield* Clock.currentTimeMillis;
-    yield* sql`UPDATE kin_connections SET updated_at = ${now},
-        paused_at = ${on ? null : sql`COALESCE(paused_at, ${now})`}
-      WHERE org_id = ${orgId} AND connection_id = ${row.connectionId} AND removed_at IS NULL`;
-    yield* gateway.invalidate(row.connectionId);
-    yield* touched(orgId);
-  });
-  const mineSwitch = Effect.fn("KinConnections.mineSwitch")(function* (
-    people: People,
-    input: KinOwnConnectionSwitchInput,
-  ) {
-    const personId = yield* self(people, input.orgId);
-    const row = yield* ownKeyRow(input.orgId, personId, input.connectionId);
-    yield* switchRow(input.orgId, row, input.on);
-    yield* recordOwn(
-      "connections.ownSwitched",
-      personId,
-      "kin.connections.mineSwitch",
-      row,
-      input.orgId,
-      {
-        on: input.on,
-      },
-    );
-    return yield* myMailbox(input.orgId, personId);
-  }, settle);
-  const switchOffTheirs = Effect.fn("KinConnections.switchOffTheirs")(function* (
-    people: People,
-    input: KinConnectionRef,
-  ) {
-    yield* owner(people, input.orgId);
-    const caller = people.find((person) => person.orgId === input.orgId)!;
-    const row = yield* connectionById(input.orgId, input.connectionId).pipe(provideSql);
-    if (row === undefined || !isOwnKey(row)) return yield* notFound;
-    yield* switchRow(input.orgId, row, false);
-    yield* recordOwn(
-      "connections.ownSwitched",
-      caller.personId,
-      "kin.connections.switchOffTheirs",
-      row,
-      input.orgId,
-      { on: false },
-    );
-    return yield* view(input.orgId);
   }, settle);
 
   /**
@@ -3971,10 +3931,13 @@ const make = Effect.gen(function* () {
       readonly resultChars?: number | undefined;
       readonly resultBytes?: number | undefined;
       readonly durationMs?: number | undefined;
+      /** Whose alone it is, when not its turn's to say. */
+      readonly privateTo?: KinPersonId | null | undefined;
     },
   ) {
     // Whose the call is decides who reads it in the log: by its turn, refusals included.
-    const privateTo = yield* callPrivacy(turn).pipe(provideSql);
+    const privateTo =
+      entry.privateTo === undefined ? yield* callPrivacy(turn).pipe(provideSql) : entry.privateTo;
     const { operation, mark } = operationFor(
       entry.connectionId,
       entry.toolName,
@@ -4141,8 +4104,7 @@ const make = Effect.gen(function* () {
           : "No connection answers to that name. kin_connection_tools with no arguments lists them.",
       );
     let row = found.row;
-    if (row.pausedAt !== null)
-      return { note: row.personId == null ? paused(row.label) : ownPausedRefusal(row.label) };
+    if (row.pausedAt !== null) return { note: paused(row.label) };
     const stale =
       row.listedAt === null ||
       (yield* Clock.currentTimeMillis) - row.listedAt >
@@ -4413,7 +4375,7 @@ const make = Effect.gen(function* () {
       return yield* refuse(
         turn,
         { ...base, connectionId: row.connectionId },
-        fail("not_allowed", row.personId == null ? paused(row.label) : ownPausedRefusal(row.label)),
+        fail("not_allowed", paused(row.label)),
       );
     if (row.state === "needs_sign_in")
       return yield* refuse(
@@ -6516,8 +6478,16 @@ const make = Effect.gen(function* () {
           attempt(
             target(orgId, connection, force).pipe(
               Effect.tap(() => asShown),
-              Effect.tap(() => leaving),
-              Effect.flatMap((to) => gateway.callTool(to, definition, prepared.args, true)),
+              // Inside the connection's fence, as a mail's hand-off: a removal waits for it.
+              Effect.flatMap((to) =>
+                fenced(
+                  [row.connectionId],
+                  asShown.pipe(
+                    Effect.andThen(leaving),
+                    Effect.andThen(gateway.callTool(to, definition, prepared.args, true)),
+                  ),
+                ),
+              ),
             ),
           ),
         );
@@ -7096,6 +7066,8 @@ const make = Effect.gen(function* () {
       mark: "changesAccess" as const,
       args: { connection: input.connection },
       reason: input.reason,
+      // A key attempt is the asker's own, even where the owner level reads: no one else's log.
+      privateTo: reach.alone ?? undefined,
     };
     // The company's connections where only the owner level reads, else the person's own.
     if (reach.rows.length === 0)
@@ -7152,7 +7124,7 @@ const make = Effect.gen(function* () {
       row.personId == null
         ? yield* owner(people, turn.orgId).pipe(Effect.andThen(live(turn.orgId, row.connectionId)))
         : (yield* personConnections(turn.orgId, person).pipe(provideSql)).find(
-            (one) => one.connectionId === row.connectionId && isOwnKey(one),
+            (one) => one.connectionId === row.connectionId && isOwnService(one),
           );
     if (current === undefined) return yield* notFound;
     yield* replaceKey(
@@ -7251,8 +7223,6 @@ const make = Effect.gen(function* () {
     mineRemove,
     mineAdd,
     mineSetKey,
-    mineSwitch,
-    switchOffTheirs,
     moveMailbox,
     dropKeys,
     fenced,
