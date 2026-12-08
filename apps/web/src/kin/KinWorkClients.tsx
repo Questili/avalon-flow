@@ -129,6 +129,7 @@ import {
   KinWorkTimeline,
   KinWorkStaleLine,
 } from "./KinWorkParts";
+import { SpaceCount, SpaceRowSkeletons, spaceSegment } from "./space/surfaces";
 import { KinPromiseFrom } from "./KinPromises";
 import { useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { KinWorkRow } from "./KinWorkTasks";
@@ -344,8 +345,8 @@ export function KinWorkClientsList(
           {listShown === "offline" ? (
             <KinWorkNotice {...kinSectionNamedWords(shell, kinWorkOffline("clients"))} />
           ) : listShown === "loading" ? (
-            <div role="status" aria-label={named("Loading clients")}>
-              <KinWorkRowSkeletons />
+            <div role="status" aria-label={named("Loading clients")} className="pt-2">
+              <SpaceRowSkeletons />
             </div>
           ) : listShown === "failed" ? (
             <KinLoadFailed
@@ -396,44 +397,46 @@ export function KinWorkClientsList(
           )}
         </>
       }
-      renderItem={({ item }) => {
+      renderItem={({ item, index, data }) => {
         const row = kinClientRow(item, names, now);
         return (
-          <div className="mx-auto w-full max-w-3xl border-b border-border/60 px-4 py-1">
-            <button
-              type="button"
-              aria-label={row.accessibilityLabel}
-              aria-current={props.selected === row.key ? true : undefined}
-              onClick={() => props.onOpen(row.key)}
-              className="flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
-            >
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-sm text-foreground">{row.name}</span>
-                  {row.private ? <KinWorkPrivateMark /> : null}
-                </span>
-                <KinClientRowLine row={row} />
-                {row.next === null ? null : (
-                  <span
-                    className={cn(
-                      "truncate text-xs",
-                      row.nextLate
-                        ? "text-destructive-foreground"
-                        : row.noNext
-                          ? "text-warning-foreground"
-                          : "text-muted-foreground",
-                    )}
-                  >
-                    {row.next}
+          <div className={cn("mx-auto w-full max-w-3xl px-4", index === 0 && "pt-2")}>
+            <div className={cn("p-1", spaceSegment(index === 0, index === data.length - 1))}>
+              <button
+                type="button"
+                aria-label={row.accessibilityLabel}
+                aria-current={props.selected === row.key ? true : undefined}
+                onClick={() => props.onOpen(row.key)}
+                className="flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
+              >
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-sm text-foreground">{row.name}</span>
+                    {row.private ? <KinWorkPrivateMark /> : null}
                   </span>
-                )}
-              </span>
-              {row.late ? (
-                <Badge size="sm" variant="error">
-                  Late
-                </Badge>
-              ) : null}
-            </button>
+                  <KinClientRowLine row={row} />
+                  {row.next === null ? null : (
+                    <span
+                      className={cn(
+                        "truncate text-xs",
+                        row.nextLate
+                          ? "text-destructive-foreground"
+                          : row.noNext
+                            ? "text-warning-foreground"
+                            : "text-muted-foreground",
+                      )}
+                    >
+                      {row.next}
+                    </span>
+                  )}
+                </span>
+                {row.late ? (
+                  <Badge size="sm" variant="error">
+                    Late
+                  </Badge>
+                ) : null}
+              </button>
+            </div>
           </div>
         );
       }}
@@ -567,8 +570,8 @@ export function KinWorkProjectsTab(
           {listShown === "offline" ? (
             <KinWorkNotice {...kinSectionNamedWords(shell, kinWorkOffline("clients"))} />
           ) : listShown === "loading" ? (
-            <div role="status" aria-label="Loading projects">
-              <KinWorkRowSkeletons />
+            <div role="status" aria-label="Loading projects" className="pt-2">
+              <SpaceRowSkeletons />
             </div>
           ) : listShown === "failed" ? (
             <KinLoadFailed
@@ -611,7 +614,7 @@ export function KinWorkProjectsTab(
           />
         )
       }
-      renderItem={({ item }) =>
+      renderItem={({ item, index, data }) =>
         item.type === "group" ? (
           <KinClientsGroup
             title={item.title}
@@ -620,12 +623,23 @@ export function KinWorkProjectsTab(
             onOpen={props.onOpenClient}
           />
         ) : (
-          <div className="mx-auto w-full max-w-3xl border-b border-border/60 px-4 py-0.5">
-            <KinWorkProjectRow
-              row={item.row}
-              selected={props.selected === item.row.key}
-              onOpen={() => props.onOpenProject(item.row.key)}
-            />
+          // Projects between two client headings are one raised group.
+          <div className="mx-auto w-full max-w-3xl px-4">
+            <div
+              className={cn(
+                "p-1",
+                spaceSegment(
+                  data[index - 1]?.type !== "project",
+                  data[index + 1]?.type !== "project",
+                ),
+              )}
+            >
+              <KinWorkProjectRow
+                row={item.row}
+                selected={props.selected === item.row.key}
+                onOpen={() => props.onOpenProject(item.row.key)}
+              />
+            </div>
           </div>
         )
       }
@@ -669,17 +683,15 @@ function KinClientsGroup(props: {
 }) {
   const { party } = props;
   const count =
-    props.count === undefined || props.count === null ? null : (
-      <span className="text-xs text-muted-foreground tabular-nums">{props.count}</span>
-    );
+    props.count === undefined || props.count === null ? null : <SpaceCount count={props.count} />;
   return (
-    <div className="mx-auto flex w-full max-w-3xl items-center gap-1 px-4 pt-4 pb-1">
+    <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-5 pt-6 pb-2">
       {party === null ? (
-        <h2 className="px-2 text-xs font-medium text-muted-foreground">{props.title}</h2>
+        <h2 className="text-sm font-semibold text-foreground">{props.title}</h2>
       ) : (
-        <h2>
+        <h2 className="-ms-2">
           <Button size="xs" variant="ghost" onClick={() => props.onOpen(party)}>
-            {props.title}
+            <span className="truncate text-sm font-semibold text-foreground">{props.title}</span>
           </Button>
         </h2>
       )}

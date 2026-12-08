@@ -37,6 +37,7 @@ const PROSPECTS: KinSpaceBody = {
               title: "Open pipeline",
               source: { list: "deals" },
               agg: { op: "sum", field: "value" },
+              groupBy: "stage",
             },
             {
               type: "figure",
