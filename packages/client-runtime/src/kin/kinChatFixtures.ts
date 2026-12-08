@@ -72,7 +72,7 @@ function fixtureMessage(seq: number): KinMessage {
             ? "Retries hide the real failure; I'd rather fail fast."
             : "Retries keep the flaky upstream from paging us.",
       intent: inRun === 24 ? "decision" : inRun === 23 ? "objection" : "evidence",
-      floorRunId: `run-${Math.floor(seq / 25)}`,
+      floorRunId: `team:run-${Math.floor(seq / 25)}`,
       sentBy: null,
     };
   }

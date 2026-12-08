@@ -11,6 +11,7 @@ import * as ServerConfig from "../../config.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import { layerAuth } from "../../server.ts";
+import { seedMigratedSqliteFile } from "../persistence/migratedSqlite.testkit.ts";
 
 /** T3 auth over a fresh directory, or a given one to reopen it as a restart would. */
 export const layerAuthTest = (
@@ -25,7 +26,17 @@ export const layerAuthTest = (
         ConfigProvider.fromEnv({ env: { KIN_ENABLED: kin === "on" ? "true" : "false" } }),
       ),
     ),
-    Layer.provideMerge(Sqlite.layerConfig),
+    Layer.provideMerge(
+      kin === "on"
+        ? Layer.unwrap(
+            Effect.gen(function* () {
+              const { dbPath } = yield* ServerConfig.ServerConfig;
+              yield* seedMigratedSqliteFile(dbPath);
+              return Sqlite.layerConfig;
+            }),
+          )
+        : Sqlite.layerConfig,
+    ),
     Layer.provide(ServerConfig.layerTest(process.cwd(), dir)),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );

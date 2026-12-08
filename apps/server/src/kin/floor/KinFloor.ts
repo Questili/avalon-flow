@@ -21,12 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { toPersistenceSqlError, type PersistenceSqlError } from "../../persistence/Errors.ts";
 import type { AgentIdentity } from "../chat/KinIdentity.ts";
-import {
-  FLOOR_GRANT_TTL_MS,
-  FLOOR_MAX_AGENT_TURNS,
-  noticeIntentAllowed,
-  replyIntentAllowed,
-} from "./FloorManager.ts";
+import { FLOOR_GRANT_TTL_MS, noticeIntentAllowed } from "./FloorManager.ts";
 
 const encodeAgents = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(KinAgentId)));
 const decodeMembers = Schema.decodeUnknownEffect(
@@ -96,6 +91,19 @@ type Scope = { readonly orgId: KinOrgId; readonly chatId: KinChatId };
 export const speakerOrder = (sql: SqlClient.SqlClient) =>
   sql`CASE WHEN a.agent_id = c.lead_agent_id THEN 0 ELSE 1 END,
     CASE a.role WHEN 'lead' THEN 0 ELSE 1 END, m.joined_at, m.rowid`;
+
+/** Single rule for who answers a person's message: direct chat's agent, else named agents, else default answerer if enabled. */
+export const selectAnswerers = <T extends { readonly memberId: string }>(
+  kind: string,
+  defaultAnswerer: boolean,
+  mentions: ReadonlyArray<string>,
+  agents: ReadonlyArray<T>,
+): ReadonlyArray<T> => {
+  if (agents.length === 0) return [];
+  if (kind === "direct") return agents.slice(0, 1);
+  const named = agents.filter((agent) => mentions.includes(agent.memberId));
+  return named.length > 0 ? named : defaultAnswerer ? agents.slice(0, 1) : [];
+};
 /** `owed`: a notice post someone waits on, outside the hourly notice limit. */
 type Authorization = { readonly runId: string | null; readonly owed?: boolean };
 export class KinFloor extends Context.Service<
@@ -211,16 +219,12 @@ const make = Effect.gen(function* () {
       WHERE m.org_id = ${message.orgId} AND m.chat_id = ${message.chatId}
         AND m.left_at IS NULL AND a.retired_at IS NULL
       ORDER BY ${speakerOrder(sql)}`.pipe(Effect.flatMap(decodeMembers));
-      const lead = agents[0];
-      const mentions = message.mentions.flatMap((id) =>
-        agents.filter((agent) => agent.member_id === id).map((agent) => agent.agent_id),
-      );
-      const asked =
-        lead === undefined
-          ? []
-          : chat.kind === "direct" || mentions.length === 0
-            ? [lead.agent_id]
-            : mentions;
+      const asked = selectAnswerers(
+        chat.kind,
+        chat.defaultAnswerer !== false,
+        message.mentions,
+        agents.map((agent) => ({ ...agent, memberId: agent.member_id })),
+      ).map((agent) => agent.agent_id);
       const speakers = [
         ...new Set([
           ...asked,
@@ -378,18 +382,8 @@ const make = Effect.gen(function* () {
         return { runId: null, owed: notice.owed };
       }
       const now = yield* Clock.currentTimeMillis;
-      const runs = yield* sql`
-      SELECT run_id, agent_turns, last_speaker, state, opened_by, mention_queue, spoken FROM kin_floor_runs
-      WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId}
-      ORDER BY opened_at DESC, rowid DESC LIMIT 1`;
-      const run = runs[0] === undefined ? undefined : yield* decodeRun(runs[0]);
-      if (run === undefined) return yield* notGranted;
-      const limited = yield* agentWorkLimits;
-      const closed =
-        (limited && run.agent_turns === FLOOR_MAX_AGENT_TURNS) || run.state === "closed";
-      if (closed && !continuation)
-        return yield* new KinChatError({ reason: "floor_closed", message: "The floor is closed." });
-      // A grant lasts the wake-up run: its later posts in this floor run are the same agent turn.
+      // A grant lasts the wake-up run: once this wake-up consumed a grant in this chat, its later
+      // posts stay authorized even if another agent spoke or a newer person message closed the run.
       const wakeupId =
         identity.wakeupId ??
         (yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId" FROM kin_wakeups
@@ -397,46 +391,44 @@ const make = Effect.gen(function* () {
             AND thread_id = ${identity.threadId} AND status = 'running'
           ORDER BY started_at, wakeup_id LIMIT 1`)[0]?.wakeupId ??
         null;
-      // Only while nobody else has spoken since: another agent's turn ends this one.
-      if (wakeupId !== null && run.last_speaker === identity.agentId) {
-        const held = yield* sql`SELECT 1 FROM kin_floor_grants
+      if (wakeupId !== null && token === undefined) {
+        const [held] = yield* sql<{ runId: string }>`SELECT run_id AS "runId" FROM kin_floor_grants
           WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId} AND agent_id = ${identity.agentId}
-            AND run_id = ${run.run_id} AND consumed_wakeup_id = ${wakeupId}
-          ORDER BY token LIMIT 1`;
-        if (held.length > 0) return { runId: run.run_id };
+            AND consumed_wakeup_id = ${wakeupId}
+          ORDER BY consumed_at DESC, token LIMIT 1`;
+        if (held !== undefined) return { runId: held.runId };
       }
-      if (closed)
+      const runs = yield* sql`
+      SELECT run_id, agent_turns, last_speaker, state, opened_by, mention_queue, spoken FROM kin_floor_runs
+      WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId}
+      ORDER BY opened_at DESC, rowid DESC LIMIT 1`;
+      const run = runs[0] === undefined ? undefined : yield* decodeRun(runs[0]);
+      if (run === undefined) return yield* notGranted;
+      if (run.state === "closed")
         return yield* new KinChatError({ reason: "floor_closed", message: "The floor is closed." });
-      // Each agent the message asked answers it, whoever of them speaks first.
-      if (
-        !replyIntentAllowed(run.agent_turns, intent) &&
-        !run.mention_queue.includes(identity.agentId)
-      ) {
-        const refusal = new KinChatError({
-          reason: invalidIntent.reason,
-          message: invalidIntent.message,
-        });
-        refusedReplyRuns.set(refusal, run.run_id);
-        return yield* refusal;
-      }
-      if (run.last_speaker === identity.agentId) return yield* notGranted;
       const grants = yield* sql<{ token: string }>`SELECT token FROM kin_floor_grants
       WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId} AND agent_id = ${identity.agentId}
         AND run_id = ${run.run_id} AND consumed_at IS NULL AND expires_at > ${now}
         AND (${token ?? null} IS NULL OR token = ${token ?? null})
       ORDER BY expires_at, token LIMIT 1`;
       const grant = grants[0];
-      if (grant === undefined) return yield* notGranted;
+      if (grant === undefined) {
+        const refusal = new KinChatError({
+          reason: notGranted.reason,
+          message: notGranted.message,
+        });
+        refusedReplyRuns.set(refusal, run.run_id);
+        return yield* refusal;
+      }
       const consumed =
         yield* sql`UPDATE kin_floor_grants SET consumed_at = ${now}, consumed_wakeup_id = ${wakeupId}
       WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId} AND agent_id = ${identity.agentId}
         AND run_id = ${run.run_id} AND token = ${grant.token} AND consumed_at IS NULL AND expires_at > ${now}
       RETURNING token`;
       if (consumed.length !== 1) return yield* notGranted;
-      yield* sql`UPDATE kin_floor_runs SET agent_turns = agent_turns + 1, last_speaker = ${identity.agentId},
+      yield* sql`UPDATE kin_floor_runs SET agent_turns = MIN(agent_turns + 1, 6), last_speaker = ${identity.agentId},
       spoken = json_insert(spoken, '$[#]', ${identity.agentId}),
-      mention_queue = (SELECT COALESCE(json_group_array(value), '[]') FROM json_each(mention_queue) WHERE value != ${identity.agentId} ORDER BY key),
-      state = CASE WHEN ${limited} AND agent_turns + 1 >= ${FLOOR_MAX_AGENT_TURNS} THEN 'closed' ELSE 'open' END
+      mention_queue = (SELECT COALESCE(json_group_array(value), '[]') FROM json_each(mention_queue) WHERE value != ${identity.agentId} ORDER BY key)
       WHERE org_id = ${identity.orgId} AND run_id = ${run.run_id}`;
       return { runId: run.run_id };
     },

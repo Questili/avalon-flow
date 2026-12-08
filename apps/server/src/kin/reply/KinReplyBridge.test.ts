@@ -1282,7 +1282,7 @@ it.effect.each<{
     scheduleId: "checkin-morning",
     askedBefore: "Which country is the company in?",
     written: [],
-    stored: ["## Needs you\n\nNothing new this morning; 1 card from before still waits on you."],
+    stored: ["## Needs you\n\nNothing new; 1 card from before still waits on you."],
   },
   {
     name: "a page posted with a tool, then a different reply",
@@ -2401,63 +2401,80 @@ it.effect.each([
     access: "member",
     before: "a tool call",
     then: "completed",
-    expected: [
-      "system:A reply was interrupted when someone joined. Work already done stays. Send it again for an answer.",
+    expected: [],
+    privateExpected: [
+      "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
     ],
   },
   {
     access: "member",
     before: "a tool call",
     then: "failed",
-    expected: [
-      "system:A reply was interrupted when someone joined. Work already done stays. Send it again for an answer.",
+    expected: [],
+    privateExpected: [
+      "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
     ],
   },
   {
     access: "member",
     before: "a tool call",
     then: "restart",
-    expected: [
-      "system:A reply was interrupted when someone joined. Work already done stays. Send it again for an answer.",
+    expected: [],
+    privateExpected: [
+      "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
     ],
   },
   {
     access: "member",
     before: "a join already",
     then: "completed",
-    expected: ["system:What was sent just before someone joined went unanswered. Send it again."],
+    expected: [],
+    privateExpected: [
+      "system:Your message in Launch went unanswered because someone joined. Send it again.",
+    ],
   },
   {
     access: "member",
     before: "a join already",
     then: "failed",
-    expected: ["system:What was sent just before someone joined went unanswered. Send it again."],
+    expected: [],
+    privateExpected: [
+      "system:Your message in Launch went unanswered because someone joined. Send it again.",
+    ],
   },
   {
     access: "member",
     before: "a join during refusal",
     then: "completed",
-    expected: [
-      "system:A reply was interrupted when someone joined. Work already done stays. Send it again for an answer.",
+    expected: [],
+    privateExpected: [
+      "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
     ],
   },
-  // The join through Add says it, and the turn it aborted says nothing more.
+  // The join through Add says it privately, and the turn it aborted says nothing more.
   {
     access: "member",
     before: "a join through Add",
     then: "completed",
-    expected: ["system:What was sent just before someone joined went unanswered. Send it again."],
+    expected: [],
+    privateExpected: [
+      "system:Your message in Launch went unanswered because someone joined. Send it again.",
+    ],
   },
   {
     access: "member",
     before: "a join through Add",
     then: "timed_out",
-    expected: ["system:What was sent just before someone joined went unanswered. Send it again."],
+    expected: [],
+    privateExpected: [
+      "system:Your message in Launch went unanswered because someone joined. Send it again.",
+    ],
   },
 ] as const)(
   "an owner-only reply posts where everyone reading is owner-level, never silently held ($access, $before, $then)",
-  ({ access, before, then, expected }) =>
+  ({ access, before, then, expected, ...rest }) =>
     Effect.gen(function* () {
+      const privateExpected = "privateExpected" in rest ? rest.privateExpected : [];
       const { fake, runId, complete, posted, sql, wakeupId, owner, services, chatId } =
         yield* setup({
           lane: "shared-group",
@@ -2493,6 +2510,17 @@ it.effect.each([
         (yield* posted).map((row) => `${row.authorKind}:${row.body}`),
         [...expected],
       );
+      if (privateExpected.length > 0) {
+        const privatePosted = yield* sql<{ authorKind: string; body: string }>`
+          SELECT m.author_kind AS "authorKind", m.body FROM kin_messages m
+          JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+          WHERE m.org_id = ${owner.orgId} AND c.kind = 'direct' AND m.author_kind = 'system'
+          ORDER BY m.seq`;
+        assert.deepStrictEqual(
+          privatePosted.map((row) => `${row.authorKind}:${row.body}`),
+          [...privateExpected],
+        );
+      }
       const requeued = access === "member" && before === "none";
       const queue = Context.get(services, KinEventQueue.KinEventQueue);
       if (then === "restart")
@@ -5454,3 +5482,7 @@ it.effect("an unknown refusal shows Retry and logs the rejecting error once", ()
     );
   }).pipe(Effect.provide(layer)),
 );
+
+it("the quiet line names no time of day, since the brief's greeting follows the reader's clock", () => {
+  assert.notMatch(ReplyBridge.QUIET_PAGE, /morning|evening|afternoon|tonight/i);
+});

@@ -47,7 +47,7 @@ import * as KinPeople from "./people/KinPeople.ts";
 import * as KinShell from "./shell/KinShell.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
-import * as Sqlite from "../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
 import { previewRow } from "./chat/chatRowPreview.ts";
 import * as ChatHub from "./chat/KinChatHub.ts";
 import * as ChatRepository from "./chat/KinChatRepository.ts";
@@ -917,7 +917,7 @@ const chatLayer = Layer.mergeAll(
   Layer.provideMerge(Presence.layer),
   Layer.provideMerge(ChatHub.layer),
   Layer.provideMerge(ChatRepository.layer),
-  Layer.provideMerge(Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory)),
+  Layer.provideMerge(Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer())),
   Layer.provideMerge(environment),
 );
 

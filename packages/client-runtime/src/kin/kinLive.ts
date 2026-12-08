@@ -628,7 +628,8 @@ export function kinWorkingLines(
 }
 
 /** Where a Stop the person asked for stands, per wake-up; a new run starts idle. */
-export type KinStopState = "idle" | "stopping" | "failed";
+/** `finished`: the host found nothing of this run left to stop. */
+export type KinStopState = "idle" | "stopping" | "failed" | "finished";
 
 export interface KinStopTarget {
   readonly agentId: string;

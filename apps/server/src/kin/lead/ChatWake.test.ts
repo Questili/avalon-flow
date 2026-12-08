@@ -28,7 +28,7 @@ import * as SqlStatement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
@@ -46,7 +46,7 @@ const createdAt = "1970-01-01T00:00:00.000Z";
 // A limit is set: with none, the per-teammate turn cap is lifted.
 const limited = JSON.stringify({ leadUnits: 1000, workerUnits: 1000 });
 
-const database = Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory);
+const database = Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer());
 const services = Layer.mergeAll(KinEventQueue.layer, Presence.layer).pipe(
   Layer.provideMerge(Hub.layer),
   Layer.provideMerge(Repository.layer),
@@ -1280,12 +1280,12 @@ describe("ChatWake", () => {
       );
       assert.deepStrictEqual(yield* notices, [
         {
-          chat: "group",
-          body: "Lead has answered as much as it can for Mate today and didn't see their last message. Mate can send it again later.",
+          chat: "mate-chat",
+          body: "Lead has answered as much as it can for you today and didn't see your last message. Send it again later.",
         },
         {
           chat: "mate-chat",
-          body: "Lead has answered as much as it can for you today and didn't see your last message. Send it again later.",
+          body: "Your message in your group chat went unanswered: you've reached today's limit for agent replies.",
         },
       ]);
     }).pipe(
@@ -1298,6 +1298,120 @@ describe("ChatWake", () => {
               KIN_AGENT_WORK_LIMITS: true,
             }),
           ),
+        ),
+      ),
+    ),
+  );
+
+  it.effect(
+    "creates a private chat with the group's answerer when a teammate hits the daily limit with no existing private chat",
+    () =>
+      Effect.gen(function* () {
+        yield* seed("a");
+        const sql = yield* SqlClient.SqlClient;
+        const hub = yield* Hub.KinChatHub;
+        yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+          VALUES ('mate', 'a', 'mate', 'Mate', ${createdAt})`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at, lead_agent_id)
+          VALUES ('group', 'a', 'team_group', 'Operations', 0, ${createdAt}, 'lead-a')`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+          VALUES
+            ('owner-in-group', 'a', 'group', 'person', 'owner-a', NULL, 'owner', ${createdAt}),
+            ('mate-in-group', 'a', 'group', 'person', 'mate', NULL, 'member', ${createdAt}),
+            ('lead-in-group', 'a', 'group', 'agent', NULL, 'lead-a', 'member', ${createdAt})`;
+        const { attempts, settle } = yield* start();
+        const say = (id: string, seq: number, body: string) =>
+          hub.publish({
+            type: "message.posted",
+            orgId: KinOrgId.make("a"),
+            message: decodeMessage({
+              ...message("a", id, { chat: "group", seq }),
+              body,
+              author: { _tag: "human", personId: "mate", memberId: "mate-in-group" },
+            }),
+          });
+        yield* say("m1", 1, "First question");
+        yield* say("m2", 2, "Second question");
+        yield* settle;
+        assert.deepStrictEqual(keys(attempts), ["chat-message:m1:lead-a"]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT body FROM kin_messages WHERE org_id = 'a' AND chat_id = 'group' AND author_kind = 'system'`,
+          [],
+        );
+        const privateNotices = yield* sql<{ directKey: string | null; body: string }>`
+          SELECT c.direct_key AS "directKey", m.body
+          FROM kin_messages m JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+          WHERE m.org_id = 'a' AND m.author_kind = 'system' ORDER BY m.seq`;
+        assert.deepStrictEqual(privateNotices, [
+          {
+            directKey: "mate:lead-a",
+            body: "Your message in Operations went unanswered: you've reached today's limit for agent replies.",
+          },
+        ]);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            services,
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                KIN_TEAMMATE_DAILY_TURNS: 1,
+                KIN_AGENT_WORK_LIMITS: true,
+              }),
+            ),
+          ),
+        ),
+      ),
+  );
+
+  it.effect("posts nothing in the group and records a block when restricted from all agents", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const sql = yield* SqlClient.SqlClient;
+      const hub = yield* Hub.KinChatHub;
+      yield* sql`INSERT INTO kin_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, owner_person_id, display_name, role, created_at)
+          VALUES ('cos', 'a', 'owner-a', 'Chief', 'lead', ${createdAt})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('cos-owner', 'a', 'direct', 'owner-a:cos', 0, ${createdAt})`;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, domain, level_since, models_json, worker_projects_json, owner_chat_id)
+          VALUES ('cos', 'a', 'Chief', 'chief-of-staff', 0, '{}', '[]', 'cos-owner')`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+          VALUES ('mate', 'a', 'mate', 'Mate', ${createdAt})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at, lead_agent_id)
+          VALUES ('group', 'a', 'team_group', 'Operations', 0, ${createdAt}, 'lead-a')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+          VALUES
+            ('owner-in-group', 'a', 'group', 'person', 'owner-a', NULL, 'owner', ${createdAt}),
+            ('mate-in-group', 'a', 'group', 'person', 'mate', NULL, 'member', ${createdAt}),
+            ('lead-in-group', 'a', 'group', 'agent', NULL, 'lead-a', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO kin_reach_limits (limit_id, org_id, one_kind, one_id, other_kind, other_id, set_by_person_id, set_at)
+          VALUES ('lim-2', 'a', 'agent', 'lead-a', 'person', 'mate', 'owner-a', 2),
+                 ('lim-3', 'a', 'agent', 'cos', 'person', 'mate', 'owner-a', 2)`;
+      const { settle } = yield* start();
+      yield* hub.publish({
+        type: "message.posted",
+        orgId: KinOrgId.make("a"),
+        message: decodeMessage({
+          ...message("a", "m-restr", { chat: "group", seq: 1 }),
+          body: "Need help",
+          author: { _tag: "human", personId: "mate", memberId: "mate-in-group" },
+        }),
+      });
+      yield* settle;
+      assert.deepStrictEqual(
+        yield* sql`SELECT body FROM kin_messages WHERE org_id = 'a' AND author_kind = 'system'`,
+        [],
+      );
+      const blocks = yield* sql<{
+        rule: string;
+      }>`SELECT rule FROM kin_gate_hits WHERE org_id = 'a'`;
+      assert.isNotEmpty(blocks);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          services,
+          ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_TEAMMATE_DAILY_TURNS: 1 })),
         ),
       ),
     ),

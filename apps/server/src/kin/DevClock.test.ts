@@ -15,7 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../config.ts";
-import * as Sqlite from "../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
 import * as DevClock from "./DevClock.ts";
 import { withFixtureClock } from "./fixtureClock.testkit.ts";
 import * as KinPersistence from "./persistence/KinPersistence.ts";
@@ -45,7 +45,7 @@ const config = (dev: boolean) =>
   ).pipe(Layer.provideMerge(NodeServices.layer));
 
 const decodeTrigger = Schema.decodeEffect(KinTrigger);
-const database = KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const database = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 
 /** What `kv clock` writes: the offset from the real time, in the server's state directory. */
 const writeOffset = Effect.fn("test.writeOffset")(function* (offsetMs: number) {
@@ -207,7 +207,10 @@ describe("Kin's dev clock", () => {
       assert.strictEqual(Option.getOrUndefined(claimed)?.id, "effect:kin-wakeup");
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(EffectOutbox.layer.pipe(Layer.provide(Sqlite.layerMemory)), config(true)),
+        Layer.mergeAll(
+          EffectOutbox.layer.pipe(Layer.provide(makeMigratedSqliteLayer())),
+          config(true),
+        ),
       ),
     ),
   );

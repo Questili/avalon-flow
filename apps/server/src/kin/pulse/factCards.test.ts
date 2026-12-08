@@ -41,6 +41,7 @@ import { KinChatService } from "../chat/KinChatService.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer } from "../chat/WakeupAuthority.testkit.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Kin from "../layer.ts";
 import * as Reach from "../lead/Reach.ts";
 import { openAskLines } from "../questions/KinAsks.ts";
@@ -160,6 +161,7 @@ const run = <A, E>(
           Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
           Layer.provideMerge(environment),
           Layer.provideMerge(authorityLayer),
+          Layer.provide(withoutBackgroundLoops),
         ),
       ),
     ),

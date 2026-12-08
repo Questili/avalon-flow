@@ -26,6 +26,7 @@ import {
   settleKinDrafts,
 } from "./kinLive.ts";
 import { applyKinReaction, mergeKinReactions } from "./kinReactions.ts";
+import { KIN_TYPING_TTL_MS } from "./kinSeenBy.ts";
 
 export const KIN_CACHED_MESSAGE_LIMIT = 50;
 export const KIN_WAITING_TITLE = "Waiting on you";
@@ -344,6 +345,10 @@ export const KinChatState = Schema.Struct({
   reactions: Schema.Array(KinReaction).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /** Counts changes to who is in the chat, its name or its lead, so its details reread them. */
   memberChanges: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  /** Ephemeral typing marks (memberId -> expiresAt ms); hub-only, never cached. */
+  typing: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
+  /** Other people's read marks for "Seen by", from the backlog and batched `reads`; hub-only, never cached. */
+  seen: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
   /** The host's setting, from its latest backlog: a turn's updates go once its reply is posted. */
   clearUpdates: Schema.optional(Schema.Boolean),
 });
@@ -366,6 +371,35 @@ export const emptyKinChat: KinChatState = {
   memberChanges: 0,
   clearUpdates: false,
 };
+
+const NO_SEEN: Readonly<Record<string, number>> = {};
+
+function mergeReads(
+  current: Readonly<Record<string, number>>,
+  incoming: ReadonlyArray<{ readonly memberId: string; readonly seq: number }> | undefined,
+): Readonly<Record<string, number>> {
+  if (incoming === undefined || incoming.length === 0) return current;
+  let next: Record<string, number> | null = null;
+  for (const mark of incoming) {
+    const held = (next ?? current)[mark.memberId] ?? 0;
+    if (mark.seq > held) {
+      next ??= { ...current };
+      next[mark.memberId] = mark.seq;
+    }
+  }
+  return next ?? current;
+}
+
+function omitKey(
+  record: Readonly<Record<string, number>>,
+  key: string,
+): Readonly<Record<string, number>> {
+  const next: Record<string, number> = {};
+  for (const [entryKey, value] of Object.entries(record)) {
+    if (entryKey !== key) next[entryKey] = value;
+  }
+  return next;
+}
 
 /** Every Kin refusal but `unavailable`, which the stream retries. */
 export type KinChatClosedReason = NonNullable<KinChatState["closed"]>;
@@ -451,9 +485,12 @@ export function applyKinChatEvent(
       const clearedSeq = event.clearedSeq ?? state.clearedSeq;
       const readSeq =
         event.readSeq === undefined ? state.readSeq : Math.max(event.readSeq, state.readSeq ?? 0);
+      const seen = mergeReads(state.seen ?? NO_SEEN, event.reads);
       const clearUpdates = event.clearUpdates ?? state.clearUpdates;
       if (
+        state.typing === undefined &&
         readSeq === state.readSeq &&
+        seen === (state.seen ?? NO_SEEN) &&
         clearUpdates === state.clearUpdates &&
         clearedSeq === state.clearedSeq &&
         reactions === state.reactions &&
@@ -474,15 +511,19 @@ export function applyKinChatEvent(
         contiguousSeq,
         changeSeq,
         clearedSeq,
+        ...(seen === NO_SEEN ? {} : { seen }),
         readSeq,
         reactions,
         clearUpdates,
         ...live,
+        // A stream that comes back starts with nobody typing; a typer's next mark says so again.
+        typing: undefined,
       };
     }
     case "reset":
       return {
         ...state,
+        typing: undefined,
         messages: [],
         widgets: [],
         contiguousSeq: event.lastSeq,
@@ -496,10 +537,17 @@ export function applyKinChatEvent(
       };
     case "message": {
       const messages = mergeMessages(state.messages, [event.message], streamFloor(state));
-      if (messages === state.messages) return state;
+      const authorMemberId =
+        event.message.author._tag === "human" ? event.message.author.memberId : undefined;
+      const typing =
+        authorMemberId !== undefined && state.typing !== undefined && authorMemberId in state.typing
+          ? omitKey(state.typing, authorMemberId)
+          : state.typing;
+      if (messages === state.messages && typing === state.typing) return state;
       return {
         ...state,
         messages,
+        ...(typing === undefined ? {} : { typing }),
         contiguousSeq: advanceContiguous(messages, state.contiguousSeq),
         drafts: settleKinDrafts(state.drafts, [event.message]),
       };
@@ -529,6 +577,25 @@ export function applyKinChatEvent(
       const held = state.reads[event.memberId] ?? 0;
       if (event.seq <= held) return state;
       return { ...state, reads: { ...state.reads, [event.memberId]: event.seq } };
+    }
+    case "reads": {
+      const held = state.seen ?? NO_SEEN;
+      const seen = mergeReads(held, event.marks);
+      return seen === held ? state : { ...state, seen };
+    }
+    case "typing": {
+      const current = state.typing ?? {};
+      if (!event.typing) {
+        if (!(event.memberId in current)) return state;
+        return { ...state, typing: omitKey(current, event.memberId) };
+      }
+      const nowMs = Number.isNaN(Date.parse(now)) ? 0 : Date.parse(now);
+      // Lapsed marks go as the next one comes, so the record never outgrows who is typing now.
+      const typing: Record<string, number> = {};
+      for (const [memberId, expiresAt] of Object.entries(current))
+        if (expiresAt > nowMs) typing[memberId] = expiresAt;
+      typing[event.memberId] = nowMs + KIN_TYPING_TTL_MS;
+      return { ...state, typing };
     }
     case "draft": {
       const drafts = applyKinDraft(state.drafts, state.messages, event, now);
@@ -594,5 +661,7 @@ export function trimKinChatForCache(state: KinChatState): KinChatState {
     drafts: [],
     presence: [],
     memberChanges: 0,
+    typing: undefined,
+    seen: undefined,
   };
 }

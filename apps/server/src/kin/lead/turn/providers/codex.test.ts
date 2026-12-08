@@ -25,7 +25,7 @@ import { SESSION_REFUSAL } from "../../Audience.ts";
 import { KinAgentSessionPolicy } from "../../sessionPolicy.ts";
 import { KinServer, type Services as KinServices } from "../../../KinServer.ts";
 import * as KinPersistence from "../../../persistence/KinPersistence.ts";
-import * as Sqlite from "../../../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../../../persistence/migratedSqlite.testkit.ts";
 
 type Sent = { readonly method: string; readonly params: Record<string, unknown> };
 
@@ -630,7 +630,7 @@ it.effect(
       Effect.provide(
         Layer.mergeAll(
           ServerConfig.layerTest(process.cwd(), { prefix: "kin-codex-full-" }),
-          KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory)),
+          KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
         ).pipe(Layer.provideMerge(NodeServices.layer)),
       ),
     ),

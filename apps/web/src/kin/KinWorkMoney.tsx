@@ -218,6 +218,7 @@ function MoneyHome(props: MoneyProps) {
                 lists={lists}
                 invoicesOn={invoicesOn}
                 onOpenList={onOpenList}
+                onOpenKey={props.onOpenKey}
               />
             )
           }

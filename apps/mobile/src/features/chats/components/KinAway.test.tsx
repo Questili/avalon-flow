@@ -14,7 +14,6 @@ const harness = vi.hoisted(() => ({
   handOver: null as unknown,
 }));
 
-vi.mock("../../../components/ui/useBarInset", () => ({ useUnadjustedBottomInset: () => 0 }));
 vi.mock("react-native", () => {
   const box = ({ children }: Props) => <div>{children}</div>;
   return { View: box, Pressable: box, ScrollView: box };

@@ -427,7 +427,7 @@ describe("sending from a chat", () => {
     await userEvent.click(page.getByRole("button", { name: "Submit message" }));
     await expect.element(box).toHaveValue("");
     await expect.element(box).toHaveFocus();
-    expect(host.sends).toHaveLength(1);
+    await expect.poll(() => host.sends).toHaveLength(1);
   });
 
   it("shows the host's refusal on the message, and Edit puts its words back in the box", async () => {
@@ -476,7 +476,7 @@ describe("Stop sits where Send is", () => {
     expect(host.stopped).toEqual(["w-agent-ada"]);
   });
 
-  it("asks which agent while two work, and Stop all stops both", async () => {
+  it("asks which agent while two work, and Stop all stops both, one by one where the host has no Stop all", async () => {
     setup(null);
     await using _screen = await screen("chat-two");
     await userEvent.click(page.getByRole("button", { name: "Stop", exact: true }));

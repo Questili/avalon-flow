@@ -664,6 +664,15 @@ export const moneySummary = Effect.fn("KinMoneyViews.summary")(function* (
       overdue: overdueTotal,
       invoices: owing.length,
       overdueInvoices: owing.filter((one) => one.overdue).length,
+      ...(owing.length === 1
+        ? {
+            only: {
+              recordId: KinRecordId.make(owing[0]!.recordId),
+              key: owing[0]!.key,
+              title: owing[0]!.title,
+            },
+          }
+        : {}),
       byClient: byClient.toSorted(
         (a, b) =>
           (b.oldestOverdueDays ?? -1) - (a.oldestOverdueDays ?? -1) ||

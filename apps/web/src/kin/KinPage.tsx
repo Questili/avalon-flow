@@ -89,7 +89,7 @@ export function KinPage() {
       <KinProfileSheetHost />
       <KinPeoplePickerHost />
       <KinMessageAlerts />
-      {hasDesktopWindowChrome && <KinDesktopAlerts />}
+      <KinDesktopAlerts />
       <KinSettingsModalHost />
     </SidebarInset>
   );

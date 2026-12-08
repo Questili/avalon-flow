@@ -5,6 +5,7 @@ import type {
   KinChatId,
   KinChatMember,
   KinChatSummary,
+  KinChatStreamEvent,
   KinMessage,
   KinReaction,
   KinReactionEmoji,
@@ -509,6 +510,47 @@ describe("kin chat feed", () => {
     let state = applyKinChatEvent(emptyKinChat, { _tag: "read", memberId: "me" as never, seq: 5 });
     state = applyKinChatEvent(state, { _tag: "read", memberId: "me" as never, seq: 3 });
     expect(state.reads).toEqual({ me: 5 });
+  });
+
+  it("keeps other people's read marks and typing apart from the viewer's own mark", () => {
+    let state = applyKinChatEvent(emptyKinChat, {
+      ...backlog([], 4),
+      reads: [{ memberId: "priya" as never, seq: 3 }],
+    });
+    expect(state.seen).toEqual({ priya: 3 });
+    expect(state.reads).toEqual({});
+    const before = state;
+    state = applyKinChatEvent(state, {
+      _tag: "reads",
+      marks: [
+        { memberId: "priya" as never, seq: 2 },
+        { memberId: "sam" as never, seq: 4 },
+      ],
+    });
+    expect(state.seen).toEqual({ priya: 3, sam: 4 });
+    expect(state.messages).toBe(before.messages);
+    expect(applyKinChatEvent(state, { _tag: "reads", marks: [] })).toBe(state);
+    state = applyKinChatEvent(
+      state,
+      { _tag: "typing", memberId: "sam" as never, typing: true },
+      "2026-12-08T10:00:00.000Z",
+    );
+    expect(state.typing).toEqual({ sam: Date.parse("2026-12-08T10:00:06.000Z") });
+    // Neither is kept in the saved copy.
+    expect(trimKinChatForCache(state)).toMatchObject({ typing: undefined, seen: undefined });
+  });
+
+  it("forgets who was typing when the stream comes back, and drops lapsed marks", () => {
+    const typingAt = (state: KinChatState, memberId: string, at: string) =>
+      applyKinChatEvent(state, { _tag: "typing", memberId: memberId as never, typing: true }, at);
+    let state = typingAt(emptyKinChat, "sam", "2026-12-08T10:00:00.000Z");
+    state = typingAt(state, "ana", "2026-12-08T10:00:07.000Z");
+    // Sam's mark lapsed at 10:00:06 with no further event; it goes as Ana's comes.
+    expect(state.typing).toEqual({ ana: Date.parse("2026-12-08T10:00:13.000Z") });
+    expect(applyKinChatEvent(state, backlog([], 0)).typing).toBeUndefined();
+    expect(
+      applyKinChatEvent(state, { _tag: "reset", lastSeq: 0 } as KinChatStreamEvent).typing,
+    ).toBeUndefined();
   });
 
   it("holds live reactions and shows one chip per emoji, with the viewer's own toggling off", () => {

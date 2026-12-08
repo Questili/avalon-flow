@@ -16,17 +16,19 @@ export const sessionAudience = Effect.fn("KinSessionAudience.read")(
     const sql = yield* SqlClient.SqlClient;
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const [chat] =
-          yield* sql`SELECT kind, team_id, direct_key, lead_agent_id, shared_at, shared_from_seq,
+        const [chat] = yield* sql`SELECT kind, team_id, direct_key, shared_at, shared_from_seq,
     cleared_seq, cleared_change_seq, ${historyFloor(sql, orgId, chatId)} AS floor
     FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${chatId} AND archived_at IS NULL`;
         if (chat === undefined) return null;
+        // Count people only: adding or removing an agent never changes who reads the chat.
         const members = yield* sql<{ person: string | null; access: string | null }>`
-    SELECT m.member_id, m.principal_kind, m.person_id AS person, m.agent_id, m.role, m.joined_at,
+    SELECT m.member_id, m.person_id AS person, m.role, m.joined_at,
       m.joined_seq, CASE WHEN p.person_id IS NULL THEN NULL ELSE ${sql.literal(accessSql("p"))} END AS access,
       p.removed_at, p.sees_clients, p.sees_docs, p.sees_money
     FROM kin_chat_members m LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
-    WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND m.left_at IS NULL ORDER BY m.member_id`;
+    WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND m.left_at IS NULL
+      AND m.principal_kind = 'person'
+    ORDER BY m.member_id`;
         const people = members.flatMap(({ person, access }) =>
           person === null ? [] : [{ person, access }],
         );

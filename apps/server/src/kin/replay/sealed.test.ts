@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig, layerTest } from "../../config.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import { validate } from "./sealed.ts";
 
@@ -32,7 +32,7 @@ const when = (
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Sqlite.layerMemory,
+        makeMigratedSqliteLayer(),
         ManagedPolicy.layerTest(
           options.hostPolicy ? { schemaVersion: 1, organization: "Fixture" } : undefined,
         ),

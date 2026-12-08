@@ -3,6 +3,7 @@ import { capText } from "../text.ts";
 import {
   KIN_ASK_BLOCKS_VERSION,
   KIN_CHOICE_DISMISS_ACTION,
+  KIN_TEAM_ROOM_TEAM_ID,
   KinAskBlocks,
   type KinAskId,
   KinChatError,
@@ -46,12 +47,14 @@ import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/Outs
 import { retell } from "../pulse/retell.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
-import { ownerLevel } from "../people/KinAccess.ts";
+import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { holdFor } from "../triggers/quietHold.ts";
 import { hoursStartAfter } from "../triggers/quietHours.ts";
 import {
   ASK_ACTIONS,
   isCompanyAskPlan,
+  isMailAskPlan,
+  isMoneyAskPlan,
   isStalePlan,
   staleRetell,
   planFor,
@@ -305,12 +308,14 @@ const opened = Effect.fn("KinAsks.opened")(function* (row: AskRow) {
     chatId: row.chatId,
     unasked: true,
   });
+  const inGroup = (yield* personOfChat(row.orgId, row.chatId)) === undefined;
   return {
     askId: row.askId,
     where: {
       chatName: row.chatName,
       personName: row.personName,
       ownerLevel: row.recipient === "owner_level",
+      inGroup,
     },
     state: off === undefined ? ("posted" as const) : ("posted_while_off" as const),
     buttons: yield* decodeButtons(row.buttons),
@@ -680,12 +685,20 @@ const make = Effect.gen(function* () {
     return { state, blocks };
   });
 
+  const isMoneyAsk = (card: CardContent) =>
+    (card.plans ?? []).some((one) => one !== undefined && isMoneyAskPlan(one.plan));
+  const isMailAsk = (card: CardContent) =>
+    card.extras?.send !== undefined ||
+    (card.plans ?? []).some((one) => one !== undefined && isMailAskPlan(one.plan));
+  const isPrivateOnlyAsk = (card: CardContent) => isMoneyAsk(card) || isMailAsk(card);
+
   /**
    * The owners' decisions and a draft review are tapped by an owner or co-owner, never in words: as
    * is any action the catalogue marks protected or keeps to the owner level.
    */
   const protects = (card: CardContent, owner: boolean, entryFor: EntryFor) =>
     owner ||
+    isPrivateOnlyAsk(card) ||
     card.extras?.draft !== undefined ||
     card.extras?.draftDoc !== undefined ||
     (card.plans ?? []).some((one) => {
@@ -845,30 +858,81 @@ const make = Effect.gen(function* () {
         `${personNameForCard} already has 5 open questions from you: close one first (its id is in Waiting).`,
       );
 
-    const home = yield* chat.createDirect(person, { orgId, agentId });
-    if ((yield* personOfChat(orgId, home.chatId)) !== personId) return yield* notFound;
-    const askerChatId = asked ?? home.chatId;
-    if (input.source === "agent") {
-      if ((outside !== undefined || privatePerson !== null) && home.chatId !== askerChatId)
-        return yield* notAllowed;
-    } else if (
-      outside !== undefined &&
-      // Kin's own card comes from no turn: a stamp on one has no chat it came from.
-      (asked === undefined ||
-        (home.chatId !== askerChatId &&
-          (owner ||
-            Option.isNone(
-              yield* repo.activeMember({ orgId, chatId: askerChatId, principal: person }),
-            ))))
-    )
-      // Text read outside reaches no one new: only someone already in the chat it came from.
-      return yield* invalid(
-        asked === undefined
-          ? "No question was sent. This request has no originating chat, so it can't make a card from outside text. Don't retry it."
-          : owner
-            ? "No question was sent. An owner decision has to start in the owner's own chat, even if the owner is here. Don't retry from this chat or pass on the outside text."
-            : "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
-      );
+    const [askerChat] =
+      asked === undefined
+        ? []
+        : yield* sql<{ kind: string; title: string | null; teamId: string | null }>`
+            SELECT kind, title, team_id AS "teamId"
+            FROM kin_chats
+            WHERE org_id = ${orgId} AND chat_id = ${asked} AND archived_at IS NULL`;
+    // Work approvals from a group stay in the group when the decider is a member; only payment
+    // and outbound mail approvals leave the group for the decider's private chat.
+    const groupEligible =
+      asked !== undefined &&
+      askerChat !== undefined &&
+      askerChat.kind !== "direct" &&
+      askerChat.teamId !== KIN_TEAM_ROOM_TEAM_ID &&
+      !isPrivateOnlyAsk(card) &&
+      outside === undefined &&
+      privatePerson === null;
+    let groupWaitingPerson: PersonIdentity | undefined;
+    if (groupEligible) {
+      if (!owner) {
+        if (Option.isSome(yield* repo.activeMember({ orgId, chatId: asked, principal: person })))
+          groupWaitingPerson = person;
+      } else {
+        const [groupOwner] = yield* sql<{ personId: KinPersonId }>`
+          SELECT m.person_id AS "personId"
+          FROM kin_chat_members m
+          JOIN kin_people p USING (org_id, person_id)
+          WHERE m.org_id = ${orgId} AND m.chat_id = ${asked}
+            AND m.principal_kind = 'person' AND m.left_at IS NULL
+            AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}
+          ORDER BY CASE WHEN m.person_id = ${personId} THEN 0 ELSE 1 END, m.person_id
+          LIMIT 1`;
+        if (groupOwner !== undefined)
+          groupWaitingPerson = { _tag: "person", orgId, personId: groupOwner.personId } as const;
+      }
+    }
+    const inGroup = groupWaitingPerson !== undefined && asked !== undefined;
+    let targetChatId: KinChatId;
+    let targetChatName: string;
+    let askerChatId: KinChatId;
+    let waitingPerson: PersonIdentity;
+    if (groupWaitingPerson !== undefined && asked !== undefined) {
+      targetChatId = asked;
+      targetChatName = askerChat?.title ?? agent.agentName;
+      askerChatId = asked;
+      waitingPerson = groupWaitingPerson;
+    } else {
+      const home = yield* chat.createDirect(person, { orgId, agentId });
+      if ((yield* personOfChat(orgId, home.chatId)) !== personId) return yield* notFound;
+      targetChatId = home.chatId;
+      targetChatName = home.title ?? agent.agentName;
+      askerChatId = asked ?? home.chatId;
+      waitingPerson = person;
+      if (input.source === "agent") {
+        if ((outside !== undefined || privatePerson !== null) && home.chatId !== askerChatId)
+          return yield* notAllowed;
+      } else if (
+        outside !== undefined &&
+        // Kin's own card comes from no turn: a stamp on one has no chat it came from.
+        (asked === undefined ||
+          (home.chatId !== askerChatId &&
+            (owner ||
+              Option.isNone(
+                yield* repo.activeMember({ orgId, chatId: askerChatId, principal: person }),
+              ))))
+      )
+        // Text read outside reaches no one new: only someone already in the chat it came from.
+        return yield* invalid(
+          asked === undefined
+            ? "No question was sent. This request has no originating chat, so it can't make a card from outside text. Don't retry it."
+            : owner
+              ? "No question was sent. An owner decision has to start in the owner's own chat, even if the owner is here. Don't retry from this chat or pass on the outside text."
+              : "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
+        );
+    }
     const { zone, work } = yield* personClock(orgId, personId);
     const zoned = DateTime.makeZonedUnsafe(now, { timeZone: zone });
     const today = DateTime.setParts(zoned, {
@@ -904,19 +968,19 @@ const make = Effect.gen(function* () {
     yield* stampEvent(orgId, privateStampKey(askId), privatePerson ?? undefined);
     const { state, blocks } = yield* draw(card, {
       orgId,
-      chatId: home.chatId,
+      chatId: targetChatId,
       owner,
       protectedAsk,
     });
 
     // In the asking turn's own chat the card is that turn's, so it draws below the turn's words.
     const turn =
-      input.source === "agent" && home.chatId === askerChatId ? { wakeupId: input.wakeupId } : {};
+      input.source === "agent" && targetChatId === askerChatId ? { wakeupId: input.wakeupId } : {};
     const widget = yield* chat.postAsk(
       { ...agent, ...turn, _tag: "agent", orgId, agentId, hostPosted: true },
       {
-        chatId: home.chatId,
-        personId,
+        chatId: targetChatId,
+        personId: waitingPerson.personId,
         state: {
           ...state,
           askId,
@@ -924,6 +988,7 @@ const make = Effect.gen(function* () {
           addressedTo: owner ? { kind: "owner_level" } : { kind: "person", personId },
         },
         clientMessageId: `kin-ask:${askId}`,
+        ...(inGroup ? { forChat: true as const } : {}),
         ...(kin ? { silent: true as const } : {}),
       },
     );
@@ -932,22 +997,22 @@ const make = Effect.gen(function* () {
       asker_chat_id, person_id, recipient, chat_id, widget_id, request_key, about_json, question,
       due_at, expires_at, asked_at, agent_name, person_name, chat_name, buttons_json, protected)
       VALUES (${orgId}, ${askId}, ${serial}, ${agentId}, ${askerChatId}, ${personId}, ${recipient},
-        ${home.chatId}, ${widget.widgetId}, ${requestKey}, ${yield* encodeStrings(about)}, ${state.question},
+        ${targetChatId}, ${widget.widgetId}, ${requestKey}, ${yield* encodeStrings(about)}, ${state.question},
         ${dueAt}, ${expiresAt}, ${now}, ${agent.agentName}, ${personNameForCard},
-        ${home.title ?? agent.agentName}, ${yield* encodeStrings(buttons)}, ${protectedAsk ? 1 : 0})
+        ${targetChatName}, ${yield* encodeStrings(buttons)}, ${protectedAsk ? 1 : 0})
       RETURNING ${sql.literal(columns)}`;
     yield* sealPlans({
       orgId,
-      chatId: home.chatId,
+      chatId: targetChatId,
       widgetId: widget.widgetId,
       now,
       plans: plans.flatMap((one, i) =>
         one === undefined ? [] : [{ optionId: state.options[i]!.optionId, plan: one.plan }],
       ),
     });
-    yield* chat.addWaiting(person, {
-      chatId: home.chatId,
-      personId,
+    yield* chat.addWaiting(waitingPerson, {
+      chatId: targetChatId,
+      personId: waitingPerson.personId,
       widgetId: widget.widgetId,
       messageId: widget.messageId,
       reason: "question",
@@ -958,20 +1023,25 @@ const make = Effect.gen(function* () {
         "replaced",
         now,
         { title: "Replaced", text: "Replaced by a newer question." },
-        older.chatId === home.chatId && older.recipient === recipient
+        older.chatId === targetChatId && older.recipient === recipient
           ? { replacedBy: widget.widgetId }
           : undefined,
       );
-    if (home.chatId !== askerChatId) {
+    if (targetChatId !== askerChatId) {
+      const body = isMoneyAsk(card)
+        ? `${agent.agentName} asked ${personNameForCard} to decide a payment.`
+        : isMailAsk(card)
+          ? `${agent.agentName} asked ${personNameForCard} to approve an email.`
+          : owner
+            ? `${agent.agentName} asked the owners a question.`
+            : `${agent.agentName} asked ${name} a question. The card is in ${name}'s chat with ${agent.agentName}.`;
       yield* chat.notice({
         orgId,
         chatId: askerChatId,
         from: agentId,
         audience: "chat",
         messageId: KinMessageId.make(`kin-ask-ref:${orgId}:${askId}`),
-        body: owner
-          ? `${agent.agentName} asked the owners a question.`
-          : `${agent.agentName} asked ${name} a question. The card is in ${name}'s chat with ${agent.agentName}.`,
+        body,
         askRef: owner ? { askId, personId, ownerLevel: true } : { askId, personId },
       });
     }
@@ -1110,12 +1180,14 @@ const make = Effect.gen(function* () {
     for (const person of caller) {
       const [row] = yield* byId(person.orgId, askId);
       if (row === undefined || !(yield* mayAnswer(row, person.personId))) continue;
-      if (
-        row.recipient === "person" &&
-        ((yield* personOfChat(row.orgId, row.chatId)) !== person.personId ||
-          Option.isNone(yield* repo.activeMember({ ...row, principal: person })))
-      )
-        continue;
+      if (row.recipient === "person") {
+        const directPerson = yield* personOfChat(row.orgId, row.chatId);
+        if (
+          (directPerson !== undefined && directPerson !== person.personId) ||
+          Option.isNone(yield* repo.activeMember({ ...row, principal: person }))
+        )
+          continue;
+      }
       const widget = yield* required(yield* repo.getWidget(row));
       if (
         row.ending === null ||
@@ -1156,14 +1228,20 @@ const make = Effect.gen(function* () {
     const [row] = yield* byId(input.orgId, input.askId);
     if (row === undefined || !(yield* mayAnswer(row, input.personId))) return yield* notAllowed;
     if (row.ending !== null) {
-      if (
-        row.ending === "answered" &&
-        input.via === "tap" &&
-        row.clientActionId === input.clientActionId &&
-        row.answer !== null &&
-        (yield* decodeAnswer(row.answer)).personId === input.personId
-      )
-        return { replayed: true as const };
+      if (row.ending === "answered" && row.answer !== null) {
+        const winner = yield* decodeAnswer(row.answer);
+        if (
+          input.via === "tap" &&
+          row.clientActionId === input.clientActionId &&
+          winner.personId === input.personId
+        )
+          return { replayed: true as const };
+        if (winner.personId !== input.personId)
+          return yield* new KinChatError({
+            reason: "widget_changed",
+            message: `Already answered by ${winner.name}.`,
+          });
+      }
       return yield* changed;
     }
     const widget = yield* required(yield* repo.getWidget(row));
@@ -1487,7 +1565,7 @@ export const openAskLines = Effect.fn("KinAsks.openLines")(function* (input: {
       AND ending IS NULL AND (asker_chat_id = ${input.chatId} OR chat_id = ${input.chatId})
     ORDER BY asked_at DESC, serial DESC LIMIT 8`;
   const lines = rows.map((row) =>
-    row.personId === target && row.chatId === input.chatId
+    (target === undefined || row.personId === target) && row.chatId === input.chatId
       ? `${row.askId}: "${row.question}" is waiting on ${row.personName}; expires ${day(row.expiresAt)}.`
       : `${row.askId}: asked ${row.personName} a question; the card is still open.`,
   );
@@ -1526,7 +1604,8 @@ export const askTurnText = Effect.fn("KinAsks.turnText")(function* (input: {
           AND c.archived_at IS NULL AND m.agent_id = ${input.agentId} AND m.left_at IS NULL)`;
   if (row === undefined || (input.ending === "due" && row.ending !== null)) return undefined;
   // An outcome in a different chat is only a receipt for the reference line, not the answer.
-  if (row.chatId !== input.chatId || (yield* personOfChat(row.orgId, row.chatId)) !== row.personId)
+  const directPerson = yield* personOfChat(row.orgId, row.chatId);
+  if (row.chatId !== input.chatId || (directPerson !== undefined && directPerson !== row.personId))
     return input.ending === "stale"
       ? `${row.askId}: the private ask ended: ${STALE_WORDS}.`
       : `${row.askId}: the private ask is ${input.ending === "due" ? "still waiting" : input.ending}.`;

@@ -9,6 +9,7 @@ import {
   type KinPrincipal,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { KIN_RETIRED_LABEL } from "./kinAgentRetire.ts";
 import { kinAgentAvatar, type KinAvatarView } from "./kinScreenState.ts";
@@ -196,13 +197,19 @@ const startsMention = (text: string, at: number) => at === 0 || /[\s([{"']/.test
  * The `@…` being typed at the cursor and the leads it could name; null when there is none.
  * Names hold spaces, so the query runs from the `@` to the cursor and must begin a name.
  */
-export function kinMentionQuery(
+export function kinMentionQuery<
+  C extends {
+    readonly name: string;
+    readonly insert?: string;
+    readonly also?: string | null;
+  } = KinMentionCandidate,
+>(
   text: string,
   cursor: number,
-  candidates: ReadonlyArray<KinMentionCandidate>,
+  candidates: ReadonlyArray<C>,
 ): {
   readonly start: number;
-  readonly matches: ReadonlyArray<KinMentionCandidate>;
+  readonly matches: ReadonlyArray<C>;
 } | null {
   if (candidates.length === 0) return null;
   const before = text.slice(0, cursor);
@@ -213,12 +220,110 @@ export function kinMentionQuery(
   const wanted = query.toLowerCase();
   const matches = candidates.filter((candidate) => {
     const name = candidate.name.toLowerCase();
+    const insert = (candidate.insert ?? candidate.name).toLowerCase();
+    const also = candidate.also?.toLowerCase() ?? null;
     // Typed in full, there is nothing left to offer.
-    if (name === wanted) return false;
-    if (name.startsWith(wanted)) return true;
+    if (name === wanted || insert === wanted || also === wanted) return false;
+    if (name.startsWith(wanted) || insert.startsWith(wanted) || also?.startsWith(wanted))
+      return true;
     return !wanted.includes(" ") && name.split(/\s+/).some((word) => word.startsWith(wanted));
   });
   return matches.length === 0 ? null : { start, matches };
+}
+
+/**
+ * Who a message in this group can name with `@`, as the host reads it: people and agents still in
+ * it, never the viewer. A name several members share names all of them, so it is offered once for
+ * all and, for each person, by their handle, which names only them.
+ */
+export interface KinMentionTarget {
+  readonly key: string;
+  readonly name: string;
+  /** What goes after the `@`. */
+  readonly insert: string;
+  /** The handle that names only this person, where their name is shared. */
+  readonly handle: string | null;
+  /** How many members this names: more than one for a shared name. */
+  readonly names: number;
+  /** A unique person's handle: typing it finds them too, and their name goes in. */
+  readonly also: string | null;
+  readonly avatar: KinAvatarView;
+}
+
+export function kinMentionTargets(
+  members: ReadonlyArray<GroupMember> | null,
+  options: {
+    readonly viewerPersonId: string | null;
+    readonly retiredAgents?: ReadonlySet<string>;
+    /** Each person's handle by person id, from the org's profiles; absent ones can't be singled out. */
+    readonly handles?: ReadonlyMap<string, string>;
+  },
+): ReadonlyArray<KinMentionTarget> {
+  const retired = options.retiredAgents ?? NO_AGENTS;
+  const active = (members ?? []).filter(
+    (member) =>
+      member.leftAt === null &&
+      !(member.principal._tag === "agent" && retired.has(member.principal.agentId)),
+  );
+  const byName = new Map<string, Array<GroupMember>>();
+  for (const member of active) {
+    const key = member.displayName.trim().toLowerCase();
+    byName.set(key, [...(byName.get(key) ?? []), member]);
+  }
+  const isViewer = (member: GroupMember) =>
+    member.principal._tag === "person" && member.principal.personId === options.viewerPersonId;
+  const targets: Array<KinMentionTarget> = [];
+  for (const [key, sharing] of byName) {
+    const others = sharing.filter((member) => !isViewer(member));
+    const [first] = others;
+    if (first === undefined) continue;
+    if (sharing.length === 1) {
+      targets.push({
+        key: first.memberId,
+        name: first.displayName,
+        insert: first.displayName,
+        handle: null,
+        names: 1,
+        also:
+          first.principal._tag === "person"
+            ? (options.handles?.get(first.principal.personId)?.trim() ?? null) || null
+            : null,
+        avatar: avatarOf(first.principal, first.displayName),
+      });
+      continue;
+    }
+    targets.push({
+      key: `all:${key}`,
+      name: first.displayName,
+      insert: first.displayName,
+      handle: null,
+      names: sharing.length,
+      also: null,
+      // Several members: a group's face, never one of theirs.
+      avatar: { kind: "group", seed: `mention:${key}` },
+    });
+    for (const member of others) {
+      if (member.principal._tag !== "person") continue;
+      const handle = options.handles?.get(member.principal.personId)?.trim() ?? "";
+      if (handle === "" || byName.has(handle.toLowerCase())) continue;
+      targets.push({
+        key: member.memberId,
+        name: member.displayName,
+        insert: handle,
+        handle,
+        names: 1,
+        also: null,
+        avatar: avatarOf(member.principal, member.displayName),
+      });
+    }
+  }
+  // A shared name leads: it is the one entry a person can't reach by typing a handle.
+  return [...targets].sort((a, b) => Number(b.names > 1) - Number(a.names > 1));
+}
+
+/** Under a suggestion whose name is shared: "Names both" or "Names all 3". */
+export function kinMentionSharedText(names: number, resolve: M = mFallback): string {
+  return names === 2 ? resolve(msg("Names both")) : resolve(msg`Names all ${{ count: names }}`);
 }
 
 /** The text with the `@…` at `start` replaced by the lead's name, and where the cursor lands. */
@@ -231,31 +336,6 @@ export function kinApplyMention(
   const inserted = `@${name} `;
   const rest = text.slice(cursor).replace(/^ /, "");
   return { text: text.slice(0, start) + inserted + rest, cursor: start + inserted.length };
-}
-
-/** The leads a message names, read from its text: `@Name`, whole, in any letter case. */
-export function kinMentionsIn(
-  text: string,
-  candidates: ReadonlyArray<KinMentionCandidate>,
-): ReadonlyArray<KinMemberId> {
-  if (!text.includes("@")) return [];
-  const lower = text.toLowerCase();
-  const taken: Array<readonly [number, number]> = [];
-  const named: KinMemberId[] = [];
-  // Longest first, so "@Growth lead" never also names a lead called "Growth".
-  // Copied and sorted by hand: Hermes has no `toSorted`.
-  for (const candidate of [...candidates].sort((a, b) => b.name.length - a.name.length)) {
-    const needle = `@${candidate.name.toLowerCase()}`;
-    for (let at = lower.indexOf(needle); at !== -1; at = lower.indexOf(needle, at + 1)) {
-      const end = at + needle.length;
-      const whole = end === lower.length || !/[\p{L}\p{N}_]/u.test(lower[end]!);
-      const free = taken.every(([from, to]) => end <= from || at >= to);
-      if (!startsMention(text, at) || !whole || !free) continue;
-      taken.push([at, end]);
-      if (!named.includes(candidate.memberId)) named.push(candidate.memberId);
-    }
-  }
-  return named;
 }
 
 /** Making or changing a group: who answers and who can still be added. */
