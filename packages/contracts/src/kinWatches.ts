@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { IsoDateTime, KinText, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinDayShape } from "./kinMoney.ts";
-import { KinAgentId, KinChatError, KinOrgId } from "./kinChat.ts";
+import { KinAgentId, KinChatError, KinOrgId, KinPersonId } from "./kinChat.ts";
 import { KinCardAsker, KinDeferralCard, KinMemoryItemId } from "./kinLead.ts";
 import { TimeZone } from "./kinTime.ts";
 import { KinWatchLine, KinWatchOutcome } from "./kinWatchLine.ts";
@@ -145,6 +145,16 @@ export const KinFollowUp = Schema.Struct({
   onDue: Schema.suspend(() => KinDeferralCard.fields.onDue),
   agent: Schema.NullOr(Schema.Struct({ agentId: KinAgentId, name: KinText })),
   askedBy: Schema.optional(Schema.suspend(() => KinCardAsker)),
+  stopped: Schema.optional(
+    Schema.Struct({
+      at: IsoDateTime,
+      by: Schema.Struct({
+        personId: KinPersonId,
+        name: KinText,
+        you: Schema.Boolean,
+      }),
+    }),
+  ),
   held: Schema.optional(
     Schema.Struct({
       section: Schema.Literals(["clients", "deals", "money", "invoices", "docs"]),
@@ -165,6 +175,7 @@ export type KinWatchesStopFollowUpInput = typeof KinWatchesStopFollowUpInput.Typ
 
 const KIN_WATCH_WS_METHODS = {
   stopFollowUp: "kin.watches.stopFollowUp",
+  startFollowUp: "kin.watches.startFollowUp",
   followUps: "kin.watches.followUps",
   list: "kin.watches.list",
   log: "kin.watches.log",
@@ -177,6 +188,10 @@ const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 
 export const KinWatchRpcs = [
   Rpc.make(KIN_WATCH_WS_METHODS.stopFollowUp, {
+    payload: KinWatchesStopFollowUpInput,
+    error,
+  }),
+  Rpc.make(KIN_WATCH_WS_METHODS.startFollowUp, {
     payload: KinWatchesStopFollowUpInput,
     error,
   }),
@@ -214,6 +229,7 @@ export const KinWatchRpcs = [
 
 export const KIN_WATCH_RPC_SCOPES = {
   [KIN_WATCH_WS_METHODS.stopFollowUp]: AuthKinChatScope,
+  [KIN_WATCH_WS_METHODS.startFollowUp]: AuthKinChatScope,
   [KIN_WATCH_WS_METHODS.followUps]: AuthKinChatScope,
   [KIN_WATCH_WS_METHODS.list]: AuthKinChatScope,
   [KIN_WATCH_WS_METHODS.log]: AuthKinChatScope,

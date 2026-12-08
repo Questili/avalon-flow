@@ -1,6 +1,9 @@
 import {
   KinChatError,
+  KinChatId,
   KinDeferralCard,
+  KinMessageId,
+  KinPersonId,
   KinWidgetId,
   kinOwnerLevel,
   type KinFollowUp,
@@ -18,14 +21,17 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Repository from "../chat/KinChatRepository.ts";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { personReads } from "../chat/sharing.ts";
+import { DAY_MS } from "../durations.ts";
 import { MemorySyncHooks, type MemorySyncSnapshot } from "../memory/Memory.ts";
-import { readableSources } from "../memory/quoteAccess.ts";
+import { CHAT_SOURCE, readableSources } from "../memory/quoteAccess.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { looksLikeRecordReference, resolveSections } from "../shell/sections.ts";
+import { shortHash } from "../shortHash.ts";
 import { askerOf } from "../triggers/deferralOrigin.ts";
-import { cancelDeferralRun } from "../triggers/KinTriggerService.ts";
+import { cancelDeferralRun, rearmDeferralRun } from "../triggers/KinTriggerService.ts";
 import {
   deferralOpen,
   deferralWidgetId,
@@ -33,7 +39,13 @@ import {
   promiserLead,
 } from "../triggers/deferrals.ts";
 import { memoryDateMillis } from "../memory/frontMatter.ts";
-import { KIN_OWNER_LEVEL, listNumberSeenBy, seenBy } from "../work/teamView.ts";
+import {
+  KIN_OWNER_LEVEL,
+  listNumberSeenBy,
+  seenBy,
+  unreadableBy,
+  viewerOfPeople,
+} from "../work/teamView.ts";
 import type { WatchReader } from "./readRpcs.ts";
 import { iso } from "../dayText.ts";
 
@@ -70,6 +82,7 @@ export const rememberSnapshots = Layer.effect(
 );
 
 const activeStates = ["armed", "heads_up", "asked", "grace", "snoozed"];
+const LIST_STOPPED_MS = 30 * DAY_MS;
 const decodeCard = Schema.decodeUnknownOption(Schema.fromJsonString(KinDeferralCard));
 
 const recordReferences = (head: MemoryItemHead) => {
@@ -91,6 +104,9 @@ interface Run {
   readonly state: string;
   readonly dueAt: number | null;
   readonly movedFrom: number | null;
+  readonly stoppedBy: string | null;
+  readonly stoppedByName: string | null;
+  readonly stoppedAt: number | null;
   readonly onDue: KinFollowUp["onDue"];
   readonly card: string | null;
   readonly cardReadable: number;
@@ -99,21 +115,36 @@ interface Run {
 const runs = Effect.fn("KinFollowUps.runs")(function* (
   orgId: KinOrgId,
   reader: WatchReader,
+  now: number,
   itemId?: KinMemoryItemId,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const since = now - LIST_STOPPED_MS;
   return yield* sql<Run>`SELECT d.item_id AS "itemId", d.state, d.due_at AS "dueAt",
-      json_extract(d.snapshot_json, '$.movedFrom') AS "movedFrom", d.on_due AS "onDue",
+      CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.movedFrom') END AS "movedFrom",
+      CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.stoppedBy') END AS "stoppedBy",
+      sp.display_name AS "stoppedByName",
+      CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.stoppedAt') END AS "stoppedAt",
+      d.on_due AS "onDue",
       w.state_json AS card, EXISTS (
         SELECT 1 FROM kin_messages WHERE kin_messages.org_id = w.org_id
           AND kin_messages.message_id = w.message_id AND kin_messages.status = 'posted'
           AND ${personReads(sql, reader.personId)}
       ) AS "cardReadable"
     FROM kin_deferral_runs d
+    LEFT JOIN kin_people sp ON sp.org_id = d.org_id
+      AND sp.person_id = CASE WHEN json_valid(d.snapshot_json) THEN json_extract(d.snapshot_json, '$.stoppedBy') END
     LEFT JOIN kin_widgets w ON w.org_id = d.org_id AND w.type = 'deferral'
       AND w.widget_id = 'deferral:' || d.org_id || ':' || d.item_id
     WHERE d.org_id = ${orgId}
-      ${itemId === undefined ? sql`AND d.state IN ${sql.in(activeStates)}` : sql`AND d.item_id = ${itemId}`}
+      ${
+        itemId === undefined
+          ? sql`AND (d.state IN ${sql.in(activeStates)}
+              OR (d.state = 'undone' AND json_valid(d.snapshot_json)
+                AND json_extract(d.snapshot_json, '$.stoppedBy') IS NOT NULL
+                AND json_extract(d.snapshot_json, '$.stoppedAt') >= ${since}))`
+          : sql`AND d.item_id = ${itemId}`
+      }
     ORDER BY d.due_at, d.item_id`;
 });
 
@@ -147,6 +178,39 @@ const matchesDue = (head: MemoryItemHead, run: Run) => {
   return run.dueAt !== null && (run.dueAt === due || run.movedFrom === due);
 };
 
+/**
+ * Single visibility rule shared by `list`, `stop`, and `start`: owner-level sees all org
+ * follow-ups; the asker sees their own; any other teammate sees and may act only when they can
+ * read the source message or posted card (with matching title) and every referenced record/word
+ * in the title passes `titleMayName` and `unreadableBy`.
+ */
+const followUpAccess = Effect.fn("KinFollowUps.access")(function* (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  reader: WatchReader,
+  head: MemoryItemHead,
+  run: Run,
+) {
+  const owner = reader.viewer._tag === "ownerLevel";
+  const askedBy = yield* asker(sql, orgId, head, run);
+  const refs = recordReferences(head);
+  const card = cardOf(run);
+  const canShowTitle =
+    owner ||
+    ((run.card === null
+      ? (yield* readableSources(orgId, reader.personId, [head.source])).has(head.source)
+      : run.cardReadable === 1 && card?.title === head.title) &&
+      (yield* titleMayName(orgId, reader, refs)) &&
+      (yield* unreadableBy(orgId, reader.personId, head.title)) === undefined);
+  const visible = owner || askedBy?.personId === reader.personId || canShowTitle;
+  return { visible, canShowTitle, askedBy, refs, card };
+});
+
+const chatFromSource = (source: string): KinChatId | undefined => {
+  const chatId = CHAT_SOURCE.exec(source)?.[1];
+  return chatId === undefined ? undefined : KinChatId.make(chatId);
+};
+
 /** The switch a person turns back on: Invoices and Deals stay off while Money or Clients is. */
 export const heldSwitch = (
   shell: Parameters<typeof KinShell.sectionOn>[0],
@@ -168,12 +232,11 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
   const followUps: Array<KinFollowUp> = [];
   const snapshot = items.get(orgId);
   if (snapshot === undefined) return { followUps };
-  const rows = yield* runs(orgId, reader);
+  const rows = yield* runs(orgId, reader, now);
   const heads = new Map(snapshot.items.map(({ head }) => [head.id, head]));
-  const shell = rows.some((row) => row.dueAt !== null && row.dueAt <= now)
+  const shell = rows.some((row) => row.state !== "undone" && row.dueAt !== null && row.dueAt <= now)
     ? yield* KinShell.get(orgId)
     : undefined;
-  const owner = reader.viewer._tag === "ownerLevel";
   for (const run of rows) {
     const head = heads.get(run.itemId);
     if (
@@ -186,20 +249,29 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
       !matchesDue(head, run)
     )
       continue;
-    const askedBy = yield* asker(sql, orgId, head, run);
-    if (!owner && askedBy?.personId !== reader.personId) continue;
-    const refs = recordReferences(head);
-    const card = cardOf(run);
-    const canShowTitle =
-      owner ||
-      ((run.card === null
-        ? (yield* readableSources(orgId, reader.personId, [head.source])).has(head.source)
-        : run.cardReadable === 1 && card?.title === head.title) &&
-        (yield* titleMayName(orgId, reader, refs)));
+    const access = yield* followUpAccess(sql, orgId, reader, head, run);
+    if (!access.visible) continue;
+    const stopped =
+      run.state === "undone" && run.stoppedBy !== null && run.stoppedAt !== null
+        ? {
+            at: iso(run.stoppedAt),
+            by: {
+              personId: KinPersonId.make(run.stoppedBy),
+              name: run.stoppedByName ?? "Someone",
+              you: run.stoppedBy === reader.personId,
+            },
+          }
+        : undefined;
     let held: KinFollowUp["held"];
-    if (canShowTitle && run.dueAt <= now && shell !== undefined && !KinShell.builtInsOn(shell)) {
-      const sectionOf = yield* resolveSections(orgId, refs, KIN_OWNER_LEVEL);
-      for (const reference of refs) {
+    if (
+      stopped === undefined &&
+      access.canShowTitle &&
+      run.dueAt <= now &&
+      shell !== undefined &&
+      !KinShell.builtInsOn(shell)
+    ) {
+      const sectionOf = yield* resolveSections(orgId, access.refs, KIN_OWNER_LEVEL);
+      for (const reference of access.refs) {
         const section = sectionOf(reference);
         if (section !== null && !KinShell.sectionOn(shell, section)) {
           const off = heldSwitch(shell, section);
@@ -211,11 +283,12 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
     const lead = yield* promiserLead(sql, orgId, head);
     followUps.push({
       itemId: run.itemId,
-      title: canShowTitle ? head.title : "",
+      title: access.canShowTitle ? head.title : "",
       dueAt: iso(run.dueAt),
       onDue: run.onDue,
       agent: lead === undefined ? null : { agentId: lead.agentId, name: lead.name },
-      ...(askedBy === undefined ? {} : { askedBy }),
+      ...(access.askedBy === undefined ? {} : { askedBy: access.askedBy }),
+      ...(stopped === undefined ? {} : { stopped }),
       ...(held === undefined ? {} : { held }),
     });
   }
@@ -224,6 +297,35 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
 
 const notFound = () =>
   new KinChatError({ reason: "not_found", message: "No such follow-up here." });
+
+const activeReader = Effect.fn("KinFollowUps.activeReader")(function* (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  reader: WatchReader,
+) {
+  const [person] = yield* sql<{
+    access: KinPersonAccess;
+    name: string;
+  }>`SELECT ${sql.literal(accessSql("p"))} AS access, p.display_name AS name
+    FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = ${reader.personId}
+      AND p.removed_at IS NULL ORDER BY p.person_id`;
+  if (person === undefined) return yield* notFound();
+  const effective: WatchReader = {
+    personId: reader.personId,
+    viewer:
+      reader.viewer._tag === "ownerLevel" && kinOwnerLevel(person.access)
+        ? KIN_OWNER_LEVEL
+        : viewerOfPeople([reader.personId]),
+  };
+  return { person, effective };
+});
+
+const touchWatches = (orgId: KinOrgId) =>
+  Effect.serviceOption(KinRefreshObserver).pipe(
+    Effect.flatMap(
+      Option.match({ onNone: () => Effect.void, onSome: (obs) => obs.touch(orgId, "watches") }),
+    ),
+  );
 
 export const stop = Effect.fn("KinFollowUps.stop")(function* (
   orgId: KinOrgId,
@@ -236,13 +338,9 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
   const cards = yield* makeDeferralCards;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      const [person] = yield* sql<{
-        access: KinPersonAccess;
-      }>`SELECT ${sql.literal(accessSql("p"))} AS access
-        FROM kin_people p WHERE p.org_id = ${orgId} AND p.person_id = ${reader.personId}
-          AND p.removed_at IS NULL ORDER BY p.person_id`;
-      if (person === undefined) return yield* notFound();
-      const [run] = yield* runs(orgId, reader, itemId);
+      const { person, effective } = yield* activeReader(sql, orgId, reader);
+      const now = yield* Clock.currentTimeMillis;
+      const [run] = yield* runs(orgId, effective, now, itemId);
       if (run === undefined) return yield* notFound();
       const snapshot = items.get(orgId);
       if (snapshot === undefined) return yield* notFound();
@@ -256,38 +354,133 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
         snapshot.duplicateIds.has(itemId)
       )
         return yield* notFound();
-      const askedBy = yield* asker(sql, orgId, head, run);
-      if (!kinOwnerLevel(person.access) && askedBy?.personId !== reader.personId)
-        return yield* new KinChatError({
-          reason: "not_allowed",
-          message: "Only the person who asked for this, or an owner, can stop it.",
-        });
+      const access = yield* followUpAccess(sql, orgId, effective, head, run);
+      if (!access.visible) return yield* notFound();
       if (!deferralOpen(head) || !activeStates.includes(run.state) || !matchesDue(head, run))
         return;
-      const now = yield* Clock.currentTimeMillis;
       // The undone run is the memory reader's cancelled overlay, just as for a card tap.
-      if (!(yield* cancelDeferralRun({ orgId, itemId, now }))) return;
+      if (!(yield* cancelDeferralRun({ orgId, itemId, now, stoppedBy: effective.personId })))
+        return;
       const widget = yield* repo.getWidget({
         orgId,
         widgetId: KinWidgetId.make(deferralWidgetId(orgId, itemId)),
       });
-      if (Option.isNone(widget) || widget.value.closedAt !== null) return;
-      const card = cardOf(run);
-      if (card === undefined)
-        return yield* new KinChatError({
-          reason: "invalid_state",
-          message: "Invalid widget state.",
-        });
       const at = iso(now);
-      const closed = yield* repo.updateWidget({
-        ...widget.value,
-        audience: "chat",
-        state: { ...card, actions: [], closed: "cancelled" },
-        expectedRevision: widget.value.revision,
-        closedAt: at,
-        updatedAt: at,
+      if (Option.isSome(widget) && widget.value.closedAt === null) {
+        const card = access.card;
+        if (card === undefined)
+          return yield* new KinChatError({
+            reason: "invalid_state",
+            message: "Invalid widget state.",
+          });
+        const closed = yield* repo.updateWidget({
+          ...widget.value,
+          audience: "chat",
+          state: { ...card, actions: [], closed: "cancelled" },
+          expectedRevision: widget.value.revision,
+          closedAt: at,
+          updatedAt: at,
+        });
+        yield* cards.publish({ type: "widget.updated", orgId, widget: closed });
+      }
+      if (access.askedBy !== undefined && access.askedBy.personId !== effective.personId) {
+        const targetChatId = Option.isSome(widget)
+          ? widget.value.chatId
+          : (head.chat ?? chatFromSource(head.source));
+        if (targetChatId !== undefined) {
+          const [chat] = yield* sql<{ kind: string }>`SELECT kind FROM kin_chats
+            WHERE org_id = ${orgId} AND chat_id = ${targetChatId}`;
+          if (chat !== undefined) {
+            const body =
+              chat.kind === "direct" && head.title.trim() !== ""
+                ? `${person.name} stopped the follow-up: ${head.title}`
+                : `${person.name} stopped a follow-up.`;
+            const messageId = KinMessageId.make(
+              `kin-followup-stopped:${shortHash(`${orgId}:${itemId}:${effective.personId}:${now}`, 24)}`,
+            );
+            if (Option.isNone(yield* repo.getMessage({ orgId, messageId }))) {
+              const message = yield* repo.insertMessage({
+                orgId,
+                chatId: targetChatId,
+                audience: "chat",
+                messageId,
+                author: { _tag: "system" },
+                kind: "system",
+                body,
+                intent: null,
+                mentions: [],
+                replyTo: null,
+                widgetId: null,
+                floorRunId: null,
+                status: "posted",
+                sentBy: null,
+                clientMessageId: null,
+                createdAt: at,
+                editedAt: null,
+              });
+              yield* cards.publish({ type: "message.posted", orgId, message });
+            }
+          }
+        }
+      }
+      yield* touchWatches(orgId);
+    }),
+  );
+});
+
+export const start = Effect.fn("KinFollowUps.start")(function* (
+  orgId: KinOrgId,
+  reader: WatchReader,
+  itemId: KinMemoryItemId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const repo = yield* Repository.KinChatRepository;
+  const items = yield* KinFollowUpItems;
+  const cards = yield* makeDeferralCards;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const { effective } = yield* activeReader(sql, orgId, reader);
+      const now = yield* Clock.currentTimeMillis;
+      const [run] = yield* runs(orgId, effective, now, itemId);
+      if (run === undefined) return yield* notFound();
+      const snapshot = items.get(orgId);
+      if (snapshot === undefined) return yield* notFound();
+      const head = snapshot.items.find(
+        ({ head }) => head.id === itemId && head.orgId === orgId,
+      )?.head;
+      if (
+        head === undefined ||
+        head.kind !== "deferral" ||
+        head.every !== undefined ||
+        snapshot.duplicateIds.has(itemId)
+      )
+        return yield* notFound();
+      const access = yield* followUpAccess(sql, orgId, effective, head, run);
+      if (!access.visible) return yield* notFound();
+      if (run.state === "undone" && run.stoppedBy === null) return yield* notFound();
+      if (!deferralOpen(head) || run.state !== "undone" || !matchesDue(head, run)) return;
+      if (!(yield* rearmDeferralRun({ orgId, itemId, now }))) return;
+      const widget = yield* repo.getWidget({
+        orgId,
+        widgetId: KinWidgetId.make(deferralWidgetId(orgId, itemId)),
       });
-      yield* cards.publish({ type: "widget.updated", orgId, widget: closed });
+      if (
+        Option.isSome(widget) &&
+        widget.value.closedAt !== null &&
+        access.card?.closed === "cancelled"
+      ) {
+        const { closed: _closed, ...openCard } = access.card;
+        const reopened = yield* repo.updateWidget({
+          ...widget.value,
+          audience: "chat",
+          state: openCard,
+          expectedRevision: widget.value.revision,
+          closedAt: null,
+          updatedAt: iso(now),
+        });
+        yield* cards.publish({ type: "widget.updated", orgId, widget: reopened });
+      }
+      yield* touchWatches(orgId);
     }),
   );
 });
