@@ -1,8 +1,8 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`a Codex task a lead delegated posts on GitHub through the signing gh and asks Kin before each command, as a Claude task does; other Codex threads, and Kin off, are untouched > delegated thread/resume 1`] = `"376561be539bd682127cdbd712f5cb27095d0b438d74209577eb66dd978834dd"`;
+exports[`a Codex task a lead delegated posts on GitHub through the signing gh and asks Kin before each command, as a Claude task does; other Codex threads, and Kin off, are untouched > delegated thread/resume 1`] = `"98f1b8f7ef18da69e02a9eb42f7ebec594c7a787e540ca0ef11a876b49b45d9c"`;
 
-exports[`a Codex task a lead delegated posts on GitHub through the signing gh and asks Kin before each command, as a Claude task does; other Codex threads, and Kin off, are untouched > delegated thread/start 1`] = `"efa67a9a9c66201b45c579cefd007ea47a32cd280f414df7983e0f532002eb86"`;
+exports[`a Codex task a lead delegated posts on GitHub through the signing gh and asks Kin before each command, as a Claude task does; other Codex threads, and Kin off, are untouched > delegated thread/start 1`] = `"e719f34851d691aa394e1ebb8140b26f8bbe95a24369771cccb55e42647d46e3"`;
 
 exports[`a Kin agent's turn others read runs on Codex with no environment, no network and only Kin's MCP endpoint > gpt-6.1-sol thread/resume 1`] = `"cef3b37b9b50d03da4be606cf16f5e6ed22ead27c6afe0f98254f976c8460f76"`;
 

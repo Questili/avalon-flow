@@ -189,6 +189,7 @@ import { stampEvent } from "../lead/OutsideContent.ts";
 import { canManageGroup, memberReads } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
+import { turnThreadSql } from "../lead/turnThread.ts";
 
 export { KinChatService } from "./KinChatServiceKey.ts";
 
@@ -3479,21 +3480,31 @@ const make = Effect.gen(function* () {
           return yield* notAllowed;
         return { message, waiting };
       }
-      const [agent] =
+      const [found] =
         input.from === undefined
           ? []
-          : yield* sql<{ memberId: KinMemberId; ownerPersonId: KinPersonId; threadId: ThreadId }>`
+          : yield* sql<{
+              memberId: KinMemberId;
+              ownerPersonId: KinPersonId;
+              threadId: ThreadId | null;
+            }>`
               SELECT m.member_id AS "memberId", a.owner_person_id AS "ownerPersonId",
-                l.thread_id AS "threadId"
+                ${turnThreadSql(
+                  sql,
+                  "l",
+                  sql`${input.chatId}`,
+                  input.sourceWakeupId === undefined ? undefined : sql`${input.sourceWakeupId}`,
+                )} AS "threadId"
               FROM kin_chat_members m
               JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id
               JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
               WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId}
                 AND m.principal_kind = 'agent' AND m.agent_id = ${input.from}
-                AND m.left_at IS NULL AND l.thread_id IS NOT NULL
+                AND m.left_at IS NULL
               ORDER BY m.member_id LIMIT 1`.pipe(
               Effect.mapError(toPersistenceSqlError("KinChatService.notice")),
             );
+      const agent = found?.threadId == null ? undefined : { ...found, threadId: found.threadId };
       const message = yield* repo.insertMessage({
         orgId: input.orgId,
         chatId: input.chatId,

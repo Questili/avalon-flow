@@ -15,6 +15,7 @@ import { ownerZone } from "../recordRows.ts";
 import { billReader } from "../billReader.ts";
 import { orgOwner } from "../toolNames.ts";
 import { decisionLabel } from "./billSenders.ts";
+import { turnThreadSql } from "../../lead/turnThread.ts";
 
 const DAILY_CARDS = 3;
 
@@ -58,7 +59,8 @@ export const offer = Effect.fn("KinBillSenders.offerCards")(function* (
         return;
       const chatId = reader.ownerChatId;
       if (yield* chatShared(sql, { orgId, chatId })) return;
-      const [thread] = yield* sql<{ threadId: string }>`SELECT l.thread_id AS "threadId"
+      const [thread] = yield* sql<{ threadId: string }>`SELECT
+        ${turnThreadSql(sql, "l", sql`l.owner_chat_id`)} AS "threadId"
       FROM kin_leads l JOIN kin_chats c ON c.org_id = l.org_id AND c.chat_id = l.owner_chat_id
       WHERE l.org_id = ${orgId} AND l.agent_id = ${reader.agentId} AND l.thread_id IS NOT NULL
         AND c.kind = 'direct' AND c.archived_at IS NULL

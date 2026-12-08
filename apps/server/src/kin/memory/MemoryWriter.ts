@@ -244,7 +244,7 @@ export class MemoryWriter extends Context.Service<
       orgId: KinOrgId,
       wakeupId: string,
       outcome: "completed" | "failed",
-    ) => Effect.Effect<{ commit: string }, Failure>;
+    ) => Effect.Effect<{ commit: string; conflicts?: ReadonlyArray<string> }, Failure>;
     readonly readRulesBook: (
       orgId: KinOrgId,
     ) => Effect.Effect<KinMemoryRules, Failure | KinMemoryRulesTooLarge>;
@@ -453,7 +453,15 @@ const make = Effect.gen(function* () {
     files: Map<string, string>;
     lines: string[];
     supersessions: Map<string, string>;
-    changes: Map<string, MemoryChange>;
+    changes: Map<
+      string,
+      {
+        readonly change: MemoryChange;
+        readonly title: string;
+        readonly branch: string;
+        readonly versions: ReadonlyMap<string, string | undefined>;
+      }
+    >;
   };
   const sessions = new Map<string, SessionState>();
   const sessionKey = (orgId: KinOrgId, wakeupId: string) => `${orgId}\u0000${wakeupId}`;
@@ -617,7 +625,7 @@ const make = Effect.gen(function* () {
       files: new Map<string, string>(),
       lines: [],
       supersessions: new Map<string, string>(),
-      changes: new Map<string, MemoryChange>(),
+      changes: new Map(),
     };
     if (!previous && ctx.stagedReceipts && !finished.has(key)) {
       const { writer } = yield* validate(orgId);
@@ -968,8 +976,9 @@ const make = Effect.gen(function* () {
     const recordedFiles = yield* filesAt(orgId, writer, recorded);
     const items = [];
     const bodies = new Map<string, string>();
+    const tree = yield* treeAt(orgId, writer, recorded);
     const regular = new Set(
-      (yield* treeAt(orgId, writer, recorded))
+      tree
         .filter((entry) => ["100644", "100755"].includes(entry.mode))
         .map((entry) => entry.relative),
     );
@@ -1010,7 +1019,7 @@ const make = Effect.gen(function* () {
     if (
       change.createOnly &&
       existing !== undefined &&
-      (recordedFiles.has(change.path) || state.changes.get(change.path)?.createOnly !== true)
+      (recordedFiles.has(change.path) || state.changes.get(change.path)?.change.createOnly !== true)
     )
       return yield* new MemoryConflict({ existingId: fm.id });
     if (
@@ -1182,7 +1191,11 @@ const make = Effect.gen(function* () {
     }
     state.files.set(change.path, text);
     if (supersessionHash !== undefined) state.supersessions.set(change.path, supersessionHash);
-    state.changes.set(change.path, change);
+    const versions = new Map(state.changes.get(change.path)?.versions);
+    for (const path of superseded === undefined ? [change.path] : [change.path, superseded.path])
+      if (!versions.has(path))
+        versions.set(path, tree.find((entry) => entry.relative === path)?.sha);
+    state.changes.set(change.path, { change, title: fm.title, branch, versions });
   });
   return MemoryWriter.of({
     stage: Effect.fn("MemoryWriter.stage")((orgId, wakeupId, change) =>
@@ -1206,7 +1219,7 @@ const make = Effect.gen(function* () {
           const { state } = yield* session(orgId, wakeupId);
           const path = `deferrals/${itemId}.md`;
           const content =
-            state.changes.get(path)?.createOnly === true ? state.files.get(path) : undefined;
+            state.changes.get(path)?.change.createOnly === true ? state.files.get(path) : undefined;
           if (content === undefined) return undefined;
           const { frontMatter, body } = yield* parseFrontMatter(orgId, path, content);
           return { head: { ...frontMatter, orgId, path, duplicate: false }, body };
@@ -1219,7 +1232,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const { state } = yield* session(orgId, wakeupId);
           const path = `deferrals/${itemId}.md`;
-          if (state.changes.get(path)?.createOnly !== true)
+          if (state.changes.get(path)?.change.createOnly !== true)
             return yield* new MemoryNotFound({ orgId, id: itemId });
           state.files.delete(path);
           state.changes.delete(path);
@@ -1306,28 +1319,49 @@ const make = Effect.gen(function* () {
                 yield* publish;
                 return { commit: own };
               }
+              const conflicts: string[] = [];
               if (outcome === "failed") state.files.clear();
-              // Staged files are whole files, validated against whatever head and overlay they
-              // were staged on, so every change is replayed from a clean state at this head.
               if (outcome !== "failed" && state.changes.size > 0) {
                 const original = [...state.changes.values()];
                 state.files.clear();
                 state.supersessions.clear();
                 state.changes.clear();
-                for (const change of original)
-                  yield* stageChange(orgId, wakeupId, ctx, state, change).pipe(
-                    Effect.mapError((error) =>
-                      error._tag === "MemoryConflict" || error._tag === "MemoryWriteRejected"
-                        ? new MemorySyncConflict({
-                            orgId,
-                            operation: "push",
-                            reason: `Memory changed since this wake-up staged ${change.path}; its change no longer applies cleanly and was not committed`,
-                            cause: error,
-                          })
-                        : error,
-                    ),
+                const versions = new Map(
+                  (yield* treeAt(orgId, writer, recorded)).map(({ relative, sha }) => [
+                    relative,
+                    sha,
+                  ]),
+                );
+                for (const staged of original) {
+                  if (
+                    staged.branch !== branch ||
+                    [...staged.versions].some(([path, sha]) => versions.get(path) !== sha)
+                  ) {
+                    conflicts.push(staged.title);
+                    continue;
+                  }
+                  const replay = yield* stageChange(
+                    orgId,
+                    wakeupId,
+                    ctx,
+                    state,
+                    staged.change,
+                  ).pipe(Effect.result);
+                  if (replay._tag === "Success") continue;
+                  const error = replay.failure;
+                  if (
+                    error._tag !== "MemoryConflict" &&
+                    (error._tag !== "MemoryWriteRejected" ||
+                      ![BESIDES_REFUSAL, "Cannot replace a different item"].includes(error.reason))
+                  )
+                    return yield* error;
+                  conflicts.push(staged.title);
+                }
+                if (conflicts.length === 0) fingerprint = yield* fingerprintOf();
+                else
+                  state.lines.push(
+                    "Some notes were not saved because memory changed during this turn.",
                   );
-                fingerprint = yield* fingerprintOf();
               }
               const entry = yield* journalEntry(ctx, outcome, state.lines);
               yield* safePath(orgId, writer, entry.path);
@@ -1389,7 +1423,7 @@ const make = Effect.gen(function* () {
                 ),
               );
               yield* publish;
-              return { commit };
+              return { commit, ...(conflicts.length === 0 ? {} : { conflicts }) };
             }).pipe(Effect.ensuring(Effect.sync(() => finish(orgId, wakeupId))));
           }),
         ),

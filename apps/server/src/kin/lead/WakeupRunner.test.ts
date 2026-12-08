@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- one source guard reads the runner file.
+import * as NodeFS from "node:fs";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import * as UsageService from "../../usage/UsageService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -120,7 +122,7 @@ import { emptyWorld, FakeGitHub, runGh } from "../github/fakeGitHub.ts";
 import { KinSessionContext, KinSessionFileProbe } from "./turn/sessionContext.ts";
 import { claude } from "./turn/providers/claude.ts";
 import { KinServer, type Services as KinServerServices } from "../KinServer.ts";
-import { KinAgentSessionPolicy } from "./sessionPolicy.ts";
+import { KinAgentSessionPolicy, workOfId } from "./sessionPolicy.ts";
 import { KinWorkspace, type StoredRecipe } from "../gendocs/workspace.ts";
 import { PRESETS, encodeDefinition } from "../work/registers.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
@@ -419,7 +421,7 @@ const readCarryHook = (threadId: ThreadId, current?: KinSessionContext["Service"
   const policy = KinAgentSessionPolicy.of({
     refusal: () => Effect.undefined,
     webSearch: () => Effect.undefined,
-    delegated: () => Effect.succeed(false),
+    work: (thread) => Effect.succeed(workOfId(thread)),
     toolDirectories: [],
     agentName: () => Effect.undefined,
   });
@@ -1717,6 +1719,101 @@ describe("WakeupRunner", () => {
       provideDeterministicTestRuntime,
     );
   });
+  it.effect("tells the turn's chat once which memory note was dropped", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* seedDirectChats;
+      const sql = yield* SqlClient.SqlClient;
+      const queue = yield* KinEventQueue.KinEventQueue;
+      yield* queue.enqueue(yield* ownerSays("save-note", "direct"));
+      yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE org_id = ${orgId} AND chat_id = 'direct'`;
+      yield* Fiber.join(yield* run());
+      assert.deepStrictEqual(
+        yield* sql`SELECT status, memory_commit FROM kin_wakeups WHERE org_id = ${orgId}`,
+        [{ status: "completed", memory_commit: "saved" }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT chat_id, body FROM kin_messages WHERE message_id LIKE 'kin-memory-conflict:%'`,
+        [
+          {
+            chat_id: "direct",
+            body: "Avalon Flow couldn’t save “Delivery window” because memory changed while this turn was running.",
+          },
+        ],
+      );
+    }).pipe(
+      Effect.provide(
+        harnessWith(
+          {
+            writer: Layer.mock(Writer.MemoryWriter)({
+              commitWakeup: () =>
+                Effect.succeed({ commit: "saved", conflicts: ["Delivery window"] }),
+              discard: () => Effect.void,
+            }),
+          },
+          chatLayers,
+        ),
+      ),
+      provideDeterministicTestRuntime,
+    ),
+  );
+
+  it.effect("tells the turn's chat which memory note a stopped turn could not save", () => {
+    let staged = true;
+    return Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        yield* seed;
+        yield* seedDirectChats;
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        yield* queue.enqueue(yield* ownerSays("stopped-note", "direct"));
+        yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE org_id = ${orgId} AND chat_id = 'direct'`;
+        const fiber = yield* run();
+        yield* Deferred.await(entered);
+        yield* Fiber.interrupt(fiber);
+        assert.deepStrictEqual(
+          yield* sql`SELECT status, memory_commit FROM kin_wakeups WHERE org_id = ${orgId}`,
+          [{ status: "interrupted", memory_commit: "landed" }],
+        );
+        assert.deepStrictEqual(
+          yield* sql`SELECT chat_id, body FROM kin_messages WHERE message_id LIKE 'kin-memory-conflict:%'`,
+          [
+            {
+              chat_id: "direct",
+              body: "Avalon Flow couldn’t save “Delivery window” because memory changed while this turn was running.",
+            },
+          ],
+        );
+      }).pipe(
+        Effect.provide(
+          harnessWith(
+            {
+              writer: Layer.mock(Writer.MemoryWriter)({
+                appendJournal: () => Effect.void,
+                staged: () => Effect.sync(() => staged),
+                commitWakeup: () =>
+                  Effect.sync(() => {
+                    staged = false;
+                    return { commit: "landed", conflicts: ["Delivery window"] };
+                  }),
+                discard: () => Effect.void,
+              }),
+              prepare: () =>
+                Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+            },
+            chatLayers,
+          ),
+        ),
+      );
+    }).pipe(provideDeterministicTestRuntime);
+  });
+
+  it("writes a turn's memory commit only through recordMemory", () => {
+    const source = NodeFS.readFileSync(new URL("./WakeupRunner.ts", import.meta.url), "utf8");
+    assert.lengthOf(source.match(/memory_commit\s*=/g) ?? [], 1);
+  });
+
   it.effect(
     "delivers an owner's private reminder in their direct chat when it queued into a group",
     () =>
@@ -8203,11 +8300,12 @@ describe("WakeupRunner", () => {
       );
       yield* queue.enqueue(event("waiting"));
       const fiber = yield* run();
-      yield* queue.finish({ orgId, wakeupId: KinWakeupId.make("blocker"), status: "completed" });
-      yield* TestClock.adjust("4 seconds");
+      // The claim waits for the other turn, looking again every few seconds, never spinning.
+      yield* TestClock.adjust("12 seconds");
       assert.isUndefined(fiber.pollUnsafe());
       assert.strictEqual((yield* sql`SELECT * FROM kin_wakeups`).length, 1);
-      yield* TestClock.adjust("1 second");
+      yield* queue.finish({ orgId, wakeupId: KinWakeupId.make("blocker"), status: "completed" });
+      yield* TestClock.adjust("5 seconds");
       yield* Fiber.join(fiber);
       assert.deepStrictEqual(yield* sql`SELECT state FROM kin_events ORDER BY event_id`, [
         { state: "done" },
@@ -9253,6 +9351,164 @@ describe("WakeupRunner", () => {
           ),
         );
       }).pipe(provideDeterministicTestRuntime),
+  );
+
+  it.effect("answers two people in their own direct chats with one agent at the same time", () =>
+    Effect.gen(function* () {
+      const holdOwner = yield* Deferred.make<void>();
+      const ownerRunning = yield* Deferred.make<void>();
+      const prompts: KinLeadPromptInput[] = [];
+      const chatOf = new Map<ThreadId, string>();
+      const answer = (chat: string | undefined) =>
+        chat === "teammate-direct"
+          ? "Invented answer for the teammate."
+          : "Invented answer for the owner.";
+      yield* Effect.gen(function* () {
+        yield* privateRequest("owner-ask");
+        const sql = yield* SqlClient.SqlClient;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        // The later release drops the old one-turn-per-agent index (K034).
+        yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+        const at = "2026-11-08T00:00:00.000Z";
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${at}, 'member')`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('teammate-direct', ${orgId}, 'direct', 'teammate:lead', 1, ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+          VALUES ('teammate-in-direct', ${orgId}, 'teammate-direct', 'person', 'teammate', NULL, 'member', ${at}),
+            ('agent-in-teammate-direct', ${orgId}, 'teammate-direct', 'agent', NULL, ${agentId}, 'member', ${at})`;
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+            author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES ('teammate-ask', ${orgId}, 'teammate-direct', 1, 'human', 'teammate', 'teammate-in-direct',
+            'member', 'text', 'Invented teammate question', '[]', 'posted', ${at})`;
+        yield* (yield* WakeupRunner.WakeupRunner).start;
+        yield* TestClock.adjust("20 seconds");
+        yield* Deferred.await(ownerRunning);
+        // The teammate writes while the owner's turn runs.
+        const repo = yield* KinChatRepository.KinChatRepository;
+        yield* (yield* Floor.KinFloor).open(
+          Option.getOrThrow(
+            yield* repo.getMessage({ orgId, messageId: KinMessageId.make("teammate-ask") }),
+          ),
+          Option.getOrThrow(
+            yield* repo.getChat({ orgId, chatId: KinChatId.make("teammate-direct") }),
+          ),
+        );
+        yield* queue.enqueue({
+          ...laneMessage("teammate-ask", "teammate-direct", "teammate", "teammate-in-direct"),
+          receivedAt: yield* DateTime.now,
+        });
+        yield* TestClock.adjust("3 seconds");
+        const wakeups = () =>
+          sql<{
+            eventId: string;
+            status: string;
+            threadId: string;
+            chatId: string;
+            audience: string;
+          }>`
+            SELECT e.event_id AS "eventId", w.status, w.thread_id AS "threadId",
+              w.reply_chat_id AS "chatId", w.audience
+            FROM kin_wakeups w JOIN kin_events e ON e.why_wakeup_id = w.wakeup_id
+            ORDER BY e.event_id`;
+        // Within three seconds the teammate's turn runs beside the owner's, on its own thread,
+        // read only by the teammate (a shared turn has no file tools).
+        const both = yield* wakeups();
+        assert.deepStrictEqual(
+          both.map(({ eventId, status, chatId, audience }) => ({
+            eventId,
+            status,
+            chatId,
+            audience,
+          })),
+          [
+            { eventId: "owner-ask", status: "running", chatId: "direct", audience: "owner_only" },
+            {
+              eventId: "teammate-ask",
+              status: "running",
+              chatId: "teammate-direct",
+              audience: "shared",
+            },
+          ],
+        );
+        assert.notStrictEqual(both[0]!.threadId, both[1]!.threadId);
+        // The fixture's provider start takes longer than three seconds for any turn, through
+        // timers that each start after real work before them, so the clock moves until it lands.
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const passUntil = (statuses: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            for (let second = 0; second < 120; second++) {
+              const now = (yield* wakeups()).map(({ status }) => status);
+              if (now.join() === statuses.join()) break;
+              yield* TestClock.adjust("1 second");
+              yield* worker.drain();
+            }
+            assert.deepStrictEqual(
+              (yield* wakeups()).map(({ status }) => status),
+              statuses,
+            );
+          });
+        yield* passUntil(["running", "completed"]);
+        const replies = () =>
+          sql<{ chatId: string; body: string }>`SELECT chat_id AS "chatId", body FROM kin_messages
+            WHERE org_id = ${orgId} AND author_kind = 'agent' AND status = 'posted' ORDER BY seq, chat_id`;
+        assert.deepStrictEqual(yield* replies(), [
+          { chatId: "teammate-direct", body: answer("teammate-direct") },
+        ]);
+        yield* Deferred.succeed(holdOwner, undefined);
+        yield* passUntil(["completed", "completed"]);
+        assert.sameDeepMembers(
+          [...(yield* replies())],
+          [
+            { chatId: "teammate-direct", body: answer("teammate-direct") },
+            { chatId: "direct", body: answer("direct") },
+          ],
+        );
+        // Each turn was built from its own person's message only.
+        assert.sameDeepMembers(
+          prompts.map((prompt) => prompt.events.map((event) => event.eventId)),
+          [["owner-ask"], ["teammate-ask"]],
+        );
+        const chat = yield* ChatService.KinChatService;
+        const teammate = { _tag: "person" as const, orgId, personId: KinPersonId.make("teammate") };
+        const peek = yield* Effect.result(
+          chat.history(teammate, { chatId: KinChatId.make("direct"), beforeSeq: 10, limit: 10 }),
+        );
+        assert.isTrue(Result.isFailure(peek));
+        const own = yield* chat.history(teammate, {
+          chatId: KinChatId.make("teammate-direct"),
+          beforeSeq: 10,
+          limit: 10,
+        });
+        assert.notInclude(JSON.stringify(own), "Invented question");
+        assert.notInclude(JSON.stringify(own), answer("direct"));
+      }).pipe(
+        Effect.provide(
+          harnessWith(
+            {
+              prompts,
+              // A teammate's turn is shared and runs on a shared thread; the owner's does not.
+              beforeTurn: (input) =>
+                Effect.sync(() => {
+                  chatOf.set(
+                    input.threadId,
+                    input.threadId.startsWith(SHARED_THREAD_PREFIX) ? "teammate-direct" : "direct",
+                  );
+                }),
+              holdRunning: (_ordinal, threadId) =>
+                chatOf.get(threadId) === "direct" ? holdOwner : undefined,
+              onTurn: ({ threadId }) =>
+                chatOf.get(threadId) === "direct"
+                  ? Deferred.succeed(ownerRunning, undefined).pipe(Effect.asVoid)
+                  : Effect.void,
+              replyText: (_ordinal, threadId) => answer(chatOf.get(threadId)),
+            },
+            ReplyBridge.layer.pipe(Layer.provideMerge(chatLayers)),
+          ),
+        ),
+        Effect.provideService(KinEventQueue.KinTurnOverlap, 2),
+      );
+    }).pipe(provideDeterministicTestRuntime),
   );
 
   it.effect.each(["fails", "never returns"] as const)(
@@ -10445,61 +10701,76 @@ describe("WakeupRunner", () => {
       }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect("defers claims while an interrupted run's provider turn is unfinished", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const queue = yield* KinEventQueue.KinEventQueue;
-      const runner = yield* WakeupRunner.WakeupRunner;
-      const sql = yield* SqlClient.SqlClient;
-      yield* queue.enqueue(event("first"));
-      yield* Fiber.join(yield* run());
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const [lead] = yield* sql<{ thread_id: string }>`SELECT thread_id FROM kin_leads`;
-      const projection = yield* threads.getThreadProjection(ThreadId.make(lead!.thread_id));
-      const sink = yield* EventSink.EventSinkV2;
-      const turn = projection.providerTurns[0]!;
-      const occurredAt = yield* DateTime.now;
-      yield* sink.write({
-        events: [
-          {
-            id: EventId.make("unfinished-run"),
-            type: "run.updated",
-            threadId: projection.thread.id,
-            occurredAt,
-            payload: { ...projection.runs[0]!, status: "interrupted" },
-          },
-          {
-            id: EventId.make("unfinished-turn"),
-            type: "provider-turn.updated",
-            threadId: projection.thread.id,
-            occurredAt,
-            payload: { ...turn, status: "running", completedAt: null },
-          },
-        ],
-      });
-      yield* queue.enqueue(event("next"));
-      const deferred = yield* runner.runOnce(orgId, agentId).pipe(Effect.forkChild);
-      yield* TestClock.adjust("60 seconds");
-      yield* Fiber.join(deferred);
-      assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups`, [{ status: "completed" }]);
-      assert.deepStrictEqual(
-        yield* sql`SELECT state, attempts FROM kin_events WHERE event_id = 'next'`,
-        [{ state: "queued", attempts: 0 }],
-      );
-      yield* sink.write({
-        events: [
-          {
-            id: EventId.make("finished-turn"),
-            type: "provider-turn.updated",
-            threadId: projection.thread.id,
-            occurredAt: yield* DateTime.now,
-            payload: turn,
-          },
-        ],
-      });
-      yield* Fiber.join(yield* run());
-      assert.lengthOf(yield* sql`SELECT 1 FROM kin_wakeups`, 2);
-    }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
+  // One turn at a time keeps main's rule: the agent's last thread. With more, each direct chat's
+  // own threads count, so a cleared lead pointer no longer hides an unfinished provider turn.
+  it.effect.each(["direct", "team_group"] as const)(
+    "defers claims in a %s chat while an interrupted run's provider turn is unfinished",
+    (kind) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const runner = yield* WakeupRunner.WakeupRunner;
+        const sql = yield* SqlClient.SqlClient;
+        if (kind === "direct")
+          yield* sql`UPDATE kin_chats SET kind = 'direct', direct_key = 'owner:lead'
+          WHERE org_id = ${orgId} AND chat_id = 'owner-chat'`;
+        yield* queue.enqueue(event("first"));
+        yield* Fiber.join(yield* run());
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const [lead] = yield* sql<{ thread_id: string }>`SELECT thread_id FROM kin_leads`;
+        const projection = yield* threads.getThreadProjection(ThreadId.make(lead!.thread_id));
+        const sink = yield* EventSink.EventSinkV2;
+        const turn = projection.providerTurns[0]!;
+        const occurredAt = yield* DateTime.now;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("unfinished-run"),
+              type: "run.updated",
+              threadId: projection.thread.id,
+              occurredAt,
+              payload: { ...projection.runs[0]!, status: "interrupted" },
+            },
+            {
+              id: EventId.make("unfinished-turn"),
+              type: "provider-turn.updated",
+              threadId: projection.thread.id,
+              occurredAt,
+              payload: { ...turn, status: "running", completedAt: null },
+            },
+          ],
+        });
+        if (kind === "direct")
+          yield* sql`UPDATE kin_leads SET thread_id = NULL WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+        yield* queue.enqueue(event("next"));
+        const deferred = yield* runner.runOnce(orgId, agentId).pipe(Effect.forkChild);
+        yield* TestClock.adjust("60 seconds");
+        yield* Fiber.join(deferred);
+        assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups`, [
+          { status: "completed" },
+        ]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT state, attempts FROM kin_events WHERE event_id = 'next'`,
+          [{ state: "queued", attempts: 0 }],
+        );
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("finished-turn"),
+              type: "provider-turn.updated",
+              threadId: projection.thread.id,
+              occurredAt: yield* DateTime.now,
+              payload: turn,
+            },
+          ],
+        });
+        yield* Fiber.join(yield* run());
+        assert.lengthOf(yield* sql`SELECT 1 FROM kin_wakeups`, 2);
+      }).pipe(
+        Effect.provide(harness()),
+        Effect.provideService(KinEventQueue.KinTurnOverlap, kind === "direct" ? 2 : 1),
+        provideDeterministicTestRuntime,
+      ),
   );
 
   it.effect(
@@ -10898,9 +11169,9 @@ describe("WakeupRunner", () => {
       }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect(
-    "recovers other organizations while keeping a 45-minute active run claimed until completion",
-    () =>
+  it.effect.each(["another organization", "the same lead"] as const)(
+    "recovers a wake-up for %s while keeping a 45-minute active run claimed until completion",
+    (other) =>
       Effect.gen(function* () {
         const entered = yield* Deferred.make<void>();
         const holdRunning = yield* Deferred.make<void>();
@@ -10941,17 +11212,23 @@ describe("WakeupRunner", () => {
             yield* TestClock.adjust("5 minutes");
             yield* toolCall(work, sent.threadId);
           }
-          yield* sql`INSERT INTO kin_orgs VALUES ('other-org', 'Other', '2026-11-08T00:00:00.000Z')`;
-          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
-            VALUES ('other-owner', 'other-org', 'owner', 'Owner', '2026-11-08T00:00:00.000Z')`;
-          yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
-            VALUES ('other-lead', 'other-org', 'Lead', 'lead', 'other-owner', '2026-11-08T00:00:00.000Z')`;
-          yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
-            VALUES ('other-chat', 'other-org', 'team_group', 0, '2026-11-08T00:00:00.000Z')`;
-          yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
-            SELECT 'other-lead', 'other-org', 'Lead', 0, models_json, '[]', 'other-chat' FROM kin_leads WHERE agent_id = ${agentId}`;
+          const sameLead = other === "the same lead";
+          const otherOrgId = sameLead ? orgId : "other-org";
+          const otherAgentId = sameLead ? agentId : "other-lead";
+          if (sameLead) yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+          else {
+            yield* sql`INSERT INTO kin_orgs VALUES ('other-org', 'Other', '2026-11-08T00:00:00.000Z')`;
+            yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+              VALUES ('other-owner', 'other-org', 'owner', 'Owner', '2026-11-08T00:00:00.000Z')`;
+            yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+              VALUES ('other-lead', 'other-org', 'Lead', 'lead', 'other-owner', '2026-11-08T00:00:00.000Z')`;
+            yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+              VALUES ('other-chat', 'other-org', 'team_group', 0, '2026-11-08T00:00:00.000Z')`;
+            yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+              SELECT 'other-lead', 'other-org', 'Lead', 0, models_json, '[]', 'other-chat' FROM kin_leads WHERE agent_id = ${agentId}`;
+          }
           yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
-            VALUES ('other-abandoned', 'other-org', 'other-lead', 'test', 0, 'running', '[]')`;
+            VALUES ('other-abandoned', ${otherOrgId}, ${otherAgentId}, 'test', 0, 'running', '[]')`;
           const reconciled = yield* Deferred.make<void>();
           const runner = yield* WakeupRunner.WakeupRunner.pipe(
             Effect.provide(Layer.fresh(WakeupRunner.layer)),
@@ -10976,6 +11253,13 @@ describe("WakeupRunner", () => {
             [{ status: "running" }],
           );
           yield* sql`DELETE FROM kin_wakeups WHERE wakeup_id = 'other-abandoned'`;
+          if (sameLead) {
+            yield* runner.recover;
+            assert.deepStrictEqual(
+              yield* sql`SELECT status FROM kin_wakeups WHERE wakeup_id = ${wakeupId}`,
+              [{ status: "running" }],
+            );
+          }
           assert.deepStrictEqual(yield* sql`SELECT state FROM kin_events`, [{ state: "claimed" }]);
           assert.isUndefined(recovered.pollUnsafe());
           yield* Deferred.succeed(holdRunning, undefined);

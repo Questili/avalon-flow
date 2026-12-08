@@ -125,8 +125,11 @@ export const record = Effect.fn("KinBlocks.record")(
       hit.threadId === undefined
         ? sql`NULL`
         : sql`(
-      SELECT COALESCE(t.chat_id, l.owner_chat_id) FROM kin_agent_threads t
-      LEFT JOIN kin_leads l ON l.org_id = t.org_id AND l.agent_id = t.agent_id AND l.thread_id = t.thread_id
+      SELECT COALESCE((SELECT w.reply_chat_id FROM kin_wakeups w WHERE w.org_id = t.org_id
+          AND w.thread_id = t.thread_id AND w.status = 'running'), t.chat_id,
+        CASE WHEN l.thread_id = t.thread_id THEN l.owner_chat_id END)
+      FROM kin_agent_threads t
+      LEFT JOIN kin_leads l ON l.org_id = t.org_id AND l.agent_id = t.agent_id
       WHERE t.org_id = ${hit.orgId} AND t.thread_id = ${hit.threadId} AND t.ended_at IS NULL
       ORDER BY t.started_at DESC LIMIT 1
     )`;

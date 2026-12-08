@@ -240,6 +240,7 @@ import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { iso } from "../dayText.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { turnThreadSql } from "../lead/turnThread.ts";
 
 export const SHARED_CONNECTIONS =
   "I don't use the company's connected services in chats with other people.";
@@ -5309,7 +5310,8 @@ const make = Effect.gen(function* () {
       k.connection_id AS "connectionId", k.tool_name AS "toolName", k.pin_digest AS "pinDigest",
       k.payload_json AS payload, k.agent_id AS "agentId", k.wakeup_id AS "wakeupId",
       k.chat_id AS "chatId", k.state,
-      k.entry_record_id AS "entryRecordId", a.owner_person_id AS owner, l.thread_id AS "threadId",
+      k.entry_record_id AS "entryRecordId", a.owner_person_id AS owner,
+      ${turnThreadSql(sql, "l", sql`k.chat_id`, sql`k.wakeup_id`)} AS "threadId",
       k.widget_id AS "widgetId", k.reason, k.account, k.sign_in_gen AS "signInGen",
       k.outside_from AS "outsideFrom", k.decided_by AS "decidedBy",
       k.dispatched_at AS "dispatchedAt", k.result_json AS result
