@@ -652,6 +652,14 @@ it.effect(
         social_draft: "outside read",
         social_week: "outside read",
         social_pack: "outside read",
+        space_read: {
+          uncovered:
+            "a layout can change on its person's screen with no record change; each read returns its rev and last five changes",
+        },
+        space_catalogue: {
+          uncovered: "the lists it offers follow the person's places, read fresh each call",
+        },
+        space_shape: "write-only",
       };
       const registered = [
         KinLeadToolkit,

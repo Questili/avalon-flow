@@ -1304,6 +1304,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_session_bindings: "person_id",
   kin_shadow_entries: "agent_id",
   kin_social_posts: "agent_id confirmed_by",
+  // A person's own layout and its history: nothing acts on it after they leave, and it is theirs on return.
+  kin_space_shapes: "agent_id person_id set_by",
   kin_tasks_keys: "person_id",
   kin_team_agents: "agent_id set_by",
   kin_team_memory: "set_by",

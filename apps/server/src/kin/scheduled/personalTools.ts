@@ -36,6 +36,8 @@ const readOrKeep = [
   "kin_connection_tools",
   "pipeline_read",
   "web_page",
+  "space_catalogue",
+  "space_read",
   "kin_skip",
 ] as const;
 
@@ -143,6 +145,7 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "doc_link",
     "kin_connection_call",
     "social_draft",
+    "space_shape",
   ].map((name) => [name, "refused"] as const),
 ]);
 
