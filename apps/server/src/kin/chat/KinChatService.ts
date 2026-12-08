@@ -174,7 +174,7 @@ import { KinAttachmentStore } from "./KinAttachmentStore.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
-import { actorCanSeeChat, visibleTaskChatsForPerson } from "./memberAccess.ts";
+import { actorCanSeeChat, taskChatRoleFor, visibleTaskChatsForPerson } from "./memberAccess.ts";
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -1082,7 +1082,7 @@ const make = Effect.gen(function* () {
     const person = yield* identityFor(caller, target);
     return person._tag === "person" ? person : yield* notFound;
   });
-  const activeMemberAndTask = Effect.fn("KinChatService.activeMemberFor")(function* (
+  const activeMemberAndTask = Effect.fn("KinChatService.activeMemberAndTask")(function* (
     identity: Identity,
     chatId: KinChatId,
   ) {
@@ -1105,7 +1105,7 @@ const make = Effect.gen(function* () {
   });
   const activeMemberFor = (identity: Identity, chatId: KinChatId) =>
     activeMemberAndTask(identity, chatId).pipe(Effect.map(({ member }) => member));
-  const memberAndTaskFor = Effect.fn("KinChatService.memberFor")(function* (
+  const memberAndTaskFor = Effect.fn("KinChatService.memberAndTaskFor")(function* (
     identity: Identity,
     chatId: KinChatId,
   ) {
@@ -4831,13 +4831,18 @@ const make = Effect.gen(function* () {
       function* (identity, input, messageIds, options) {
         identity = yield* identityFor(identity, input);
         let viewerMemberId: KinMemberId | undefined;
-        let viewerPersonId: KinPersonId | undefined;
+        let viewerPerson:
+          | {
+              readonly personId: KinPersonId;
+              readonly role: KinChatMember["role"];
+              readonly memberId?: KinMemberId | undefined;
+            }
+          | undefined;
         if (options?.allowTaskViewer === true && identity._tag === "person") {
           const [chat] = yield* sql<{
             teamId: string | null;
             taskRecordId: string | null;
-            archivedAt: string | null;
-          }>`SELECT team_id AS "teamId", task_record_id AS "taskRecordId", archived_at AS "archivedAt"
+          }>`SELECT team_id AS "teamId", task_record_id AS "taskRecordId"
             FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${input.chatId} LIMIT 1`.pipe(
             Effect.mapError(toPersistenceSqlError("KinChatService.history")),
           );
@@ -4848,15 +4853,25 @@ const make = Effect.gen(function* () {
             ))
           )
             return yield* notFound;
-          const active = yield* repo.activeMember({
+          const members = yield* repo.listMembers({
             orgId: identity.orgId,
             chatId: input.chatId,
-            principal: identity,
           });
-          if (Option.isSome(active)) {
-            viewerMemberId = active.value.memberId;
-          } else if (chat.taskRecordId !== null && chat.archivedAt === null) {
-            viewerPersonId = identity.personId;
+          const existing = members.find(
+            (m) => m.principal._tag === "person" && m.principal.personId === identity.personId,
+          );
+          if (existing !== undefined && existing.leftAt === null) {
+            viewerMemberId = existing.memberId;
+          } else if (chat.taskRecordId !== null) {
+            const role = yield* taskChatRoleFor(identity.orgId, members, identity.personId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("KinChatService.history")),
+            );
+            viewerPerson = {
+              personId: identity.personId,
+              role,
+              ...(existing === undefined ? {} : { memberId: existing.memberId }),
+            };
           } else {
             return yield* notFound;
           }
@@ -4868,7 +4883,7 @@ const make = Effect.gen(function* () {
           ...input,
           orgId: identity.orgId,
           ...(viewerMemberId === undefined ? {} : { viewerMemberId }),
-          ...(viewerPersonId === undefined ? {} : { viewerPersonId }),
+          ...(viewerPerson === undefined ? {} : { viewerPerson }),
           ...(messageIds === undefined ? {} : { messageIds }),
         });
         const page = {

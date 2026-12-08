@@ -690,11 +690,20 @@ it.effect(
           });
           assert.strictEqual(retrySecond.message, secondSend.message);
 
-          // Archived task chat is treated as inactive by chatHistory.
+          // N1: archived task chat stays readable to the key (same history as web Discuss),
+          // honoring joined_seq without reopening or mutating the chat.
           yield* sql`UPDATE kin_chats SET archived_at = ${ISO} WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
           const archivedRead = yield* TasksKeyChat.chatHistory(arjunKey, { task: task.key });
-          assert.isFalse(archivedRead.more);
-          assert.deepStrictEqual(archivedRead.messages, []);
+          assert.isTrue(
+            archivedRead.messages.some((m) => m.text === "Invented: after Arjun joined."),
+          );
+          assert.isFalse(
+            archivedRead.messages.some((m) => m.text === "Invented: public status update."),
+          );
+          const [stillArchived] = yield* sql<{ archivedAt: string | null }>`SELECT
+              archived_at AS "archivedAt"
+            FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+          assert.strictEqual(stillArchived?.archivedAt, ISO);
         }).pipe(Effect.provideContext(services));
       }).pipe(
         Effect.provide(
@@ -710,6 +719,309 @@ it.effect(
               Layer.provide(
                 ServerConfig.layerTest(process.cwd(), {
                   prefix: "neon-sn-key-read-",
+                }),
+              ),
+              Layer.provide(NodeServices.layer),
+            ),
+          ).pipe(Layer.provideMerge(environment), Layer.provideMerge(authorityLayer)),
+        ),
+      ),
+    ),
+);
+
+it.effect("H1: K276 does not resurrect notes or files an owner cleared from a K270 task chat", () =>
+  Effect.andThen(
+    TestClock.setTime(NOW),
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+
+      yield* runMigrations();
+      yield* migrateKinThrough(269);
+
+      const orgId = KinOrgId.make("kin-default");
+      const rheaId = KinPersonId.make("kin-default-owner");
+      const createdAt = NOW - 5 * 86_400_000;
+      const t1 = NOW - 3 * 86_400_000;
+      const t2 = NOW - 2 * 86_400_000;
+      const fileId = "kin-chat-00000000-0000-4000-8000-000000000099";
+
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at)
+          VALUES (${orgId}, 'Ambermill', ${ISO})`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${rheaId}, ${orgId}, 'owner', 'Rhea', ${ISO}, 'owner'),
+                 (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${ISO}, 'member')`;
+      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+          VALUES (${orgId}, 'work', 'Work', 'W', 1, ${createdAt})`;
+      yield* sql`INSERT INTO kin_records (
+            org_id, record_id, register_id, key, title, owner_kind, owner_id,
+            created_by_kind, created_by_id, asked_by_person_id, origin_key,
+            fields_json, created_at, updated_at
+          ) VALUES (
+            ${orgId}, 'rec-cleared-1', 'work', 'W-99', 'Invented: cleared task chat',
+            'person', ${arjunId}, 'person', ${rheaId}, ${rheaId}, 'owner:cleared-1',
+            '{}', ${createdAt}, ${createdAt}
+          )`;
+      yield* sql`INSERT INTO kin_record_comments (
+            org_id, comment_id, record_id, seq, author_kind, author_id, body,
+            files_json, request_hash, created_at, removed_at
+          ) VALUES
+            (${orgId}, 'cmt_clr_1', 'rec-cleared-1', 1, 'person', ${rheaId},
+              'Invented: cleared note 1',
+              ${JSON.stringify([{ type: "file", id: fileId, name: "gone.pdf", mimeType: "application/pdf", sizeBytes: 50 }])},
+              'hclr1', ${t1}, NULL),
+            (${orgId}, 'cmt_clr_2', 'rec-cleared-1', 2, 'person', ${arjunId},
+              'Invented: cleared note 2', '[]', 'hclr2', ${t2}, NULL)`;
+
+      // Run through K273 (includes K270, before K276).
+      yield* migrateKinThrough(273);
+
+      const [chatRow] = yield* sql<{ chatId: string; lastSeq: number }>`SELECT
+            chat_id AS "chatId", last_seq AS "lastSeq"
+          FROM kin_chats WHERE org_id = ${orgId} AND task_record_id = 'rec-cleared-1'`;
+      assert.isDefined(chatRow);
+      assert.strictEqual(chatRow!.lastSeq, 2);
+
+      // Simulate owner clearing the task chat (KinChatRepository.clearChat).
+      yield* sql`DELETE FROM kin_message_attachments WHERE org_id = ${orgId} AND chat_id = ${chatRow!.chatId}`;
+      yield* sql`DELETE FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatRow!.chatId}`;
+      yield* sql`UPDATE kin_chats SET cleared_seq = last_seq, last_message_at = NULL
+          WHERE org_id = ${orgId} AND chat_id = ${chatRow!.chatId}`;
+
+      // Now run K276.
+      yield* migrateSoloTaskCommentsToChats();
+
+      const [msgs] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = ${chatRow!.chatId}`;
+      const [files] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_message_attachments
+          WHERE org_id = ${orgId} AND chat_id = ${chatRow!.chatId}`;
+      const [after] = yield* sql<{ lastSeq: number }>`SELECT last_seq AS "lastSeq"
+          FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${chatRow!.chatId}`;
+      assert.strictEqual(msgs?.n, 0);
+      assert.strictEqual(files?.n, 0);
+      assert.strictEqual(after?.lastSeq, 2);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  ),
+);
+
+it.effect(
+  "N2: owner key not in a task chat matches web chat-owner role, and co-owner key matches member role when owner exists",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(NOW),
+      Effect.gen(function* () {
+        const services = Option.getOrThrow((yield* Kin.KinServer).services);
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const identity = yield* KinIdentity;
+          const chats = yield* KinChatService;
+          const repo = yield* KinChatRepository;
+          const owner = identity.owner;
+          const { orgId } = owner;
+          const miraId = KinPersonId.make("mira-coowner");
+
+          yield* sql`UPDATE kin_people SET display_name = 'Rhea' WHERE person_id = ${owner.personId}`;
+          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_clients)
+            VALUES (${miraId}, ${orgId}, 'mira', 'Mira', ${ISO}, 'co_owner', 1),
+                   (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${ISO}, 'member', 1),
+                   (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${ISO}, 'member', 1)`;
+          yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+            VALUES ('phone-mira', ${orgId}, ${miraId}, ${ISO}),
+                   ('phone-zoya', ${orgId}, ${zoyaId}, ${ISO}),
+                   ('phone-arjun', ${orgId}, ${arjunId}, ${ISO})`;
+
+          const rhea: PersonIdentity = { _tag: "person", orgId, personId: owner.personId };
+          const zoya: PersonIdentity = { _tag: "person", orgId, personId: zoyaId };
+          const arjun: PersonIdentity = { _tag: "person", orgId, personId: arjunId };
+
+          const rheaKeyId = AuthSessionId.make("key-rhea-n2");
+          const miraKeyId = AuthSessionId.make("key-mira-n2");
+          yield* sql`INSERT INTO auth_sessions (session_id, subject, method, scopes, issued_at, expires_at)
+            VALUES (${rheaKeyId}, 'kin-coding-agent-tasks', 'bearer-access-token', '["kin:tasks"]', ${ISO}, '2026-12-18T12:00:00.000Z'),
+                   (${miraKeyId}, 'kin-coding-agent-tasks', 'bearer-access-token', '["kin:tasks"]', ${ISO}, '2026-12-18T12:00:00.000Z')`;
+          yield* sql`INSERT INTO kin_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at, made_by_session_id)
+            VALUES (${rheaKeyId}, ${orgId}, ${owner.personId}, 'Rhea key', ${NOW}, ${Date.parse("2026-12-18T12:00:00.000Z")}, 'phone-mira'),
+                   (${miraKeyId}, ${orgId}, ${miraId}, 'Mira key', ${NOW}, ${Date.parse("2026-12-18T12:00:00.000Z")}, 'phone-mira')`;
+          const rheaKey = {
+            orgId,
+            personId: owner.personId,
+            sessionId: rheaKeyId,
+            reach: "tasks" as const,
+          };
+          const miraKey = {
+            orgId,
+            personId: miraId,
+            sessionId: miraKeyId,
+            reach: "tasks" as const,
+          };
+
+          // 1. Teammates Zoya and Arjun open a task chat (no owner member exists in chat yet).
+          const task = yield* OwnerWork.create([zoya], {
+            orgId,
+            title: "Invented: teammate late task",
+            owner: { _tag: "person", personId: arjunId },
+            dueAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 2 * 86_400_000)),
+            clientRequestId: "teammate-late-1",
+          });
+          const opened = yield* discuss([zoya], { orgId, key: task.key });
+          if (opened._tag !== "chat") return assert.fail("expected task chat");
+          const chatId = opened.chat.chatId;
+
+          yield* chats.send(arjun, {
+            chatId,
+            body: "Invented: holder note before Mira joined.",
+            clientMessageId: "holder-pre-1",
+          });
+          const members = yield* repo.listMembers({ orgId, chatId });
+          const zoyaMember = members.find(
+            (m) => m.principal._tag === "person" && m.principal.personId === zoyaId,
+          )!;
+          yield* sql`INSERT INTO kin_messages (
+              message_id, org_id, chat_id, seq, author_kind, author_person_id,
+              author_member_id, author_role, kind, body, mentions_json, status, created_at
+            ) VALUES
+              ('msg-n2-suggested', ${orgId}, ${chatId}, 2, 'human', ${zoyaId},
+                ${zoyaMember.memberId}, 'member', 'text', 'Invented: teammate suggested draft', '[]', 'suggested', ${ISO})`;
+          yield* sql`UPDATE kin_chats SET last_seq = 2 WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+
+          // Owner Rhea is NOT a member yet, and the chat has NO owner member:
+          // on web opening Discuss would make Rhea chat owner, so Rhea's key sees the suggested draft too,
+          // without mutating kin_chat_members.
+          const rheaKeyBefore = yield* TasksKeyChat.chatHistory(rheaKey, { task: task.key });
+          assert.deepStrictEqual(
+            rheaKeyBefore.messages.map((m) => m.text),
+            ["Invented: teammate suggested draft", "Invented: holder note before Mira joined."],
+          );
+          const rheaNotAdded = (yield* repo.listMembers({ orgId, chatId })).some(
+            (m) => m.principal._tag === "person" && m.principal.personId === owner.personId,
+          );
+          assert.isFalse(rheaNotAdded);
+
+          // Once Rhea actually joins on web as chat owner, co-owner Mira (not in chat) would join as
+          // "member" on web, so Mira's key does NOT see the suggested draft.
+          yield* discuss([rhea], { orgId, key: task.key });
+          const miraKeyBeforeJoin = yield* TasksKeyChat.chatHistory(miraKey, { task: task.key });
+          assert.deepStrictEqual(
+            miraKeyBeforeJoin.messages.map((m) => m.text),
+            ["Invented: holder note before Mira joined."],
+          );
+        }).pipe(Effect.provideContext(services));
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            Kin.layer.pipe(
+              Layer.provide(kinSecretsTest),
+              Layer.provide(
+                ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true })),
+              ),
+            ),
+            AttachmentStore.layer.pipe(
+              Layer.provide(Layer.mock(DocumentText.DocumentText)({})),
+              Layer.provide(
+                ServerConfig.layerTest(process.cwd(), {
+                  prefix: "neon-sn-n2-",
+                }),
+              ),
+              Layer.provide(NodeServices.layer),
+            ),
+          ).pipe(Layer.provideMerge(environment), Layer.provideMerge(authorityLayer)),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "late-task holder preview in workMoves (lastHolderMessageByTask) honors a later joiner's joined_seq",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(NOW),
+      Effect.gen(function* () {
+        const services = Option.getOrThrow((yield* Kin.KinServer).services);
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const identity = yield* KinIdentity;
+          const chats = yield* KinChatService;
+          const owner = identity.owner;
+          const { orgId } = owner;
+          const miraId = KinPersonId.make("mira-late-preview");
+
+          yield* sql`UPDATE kin_people SET display_name = 'Rhea' WHERE person_id = ${owner.personId}`;
+          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_clients)
+            VALUES (${miraId}, ${orgId}, 'mira', 'Mira', ${ISO}, 'co_owner', 1),
+                   (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${ISO}, 'member', 1),
+                   (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${ISO}, 'member', 1)`;
+          yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+            VALUES ('phone-mira-p', ${orgId}, ${miraId}, ${ISO}),
+                   ('phone-zoya-p', ${orgId}, ${zoyaId}, ${ISO}),
+                   ('phone-arjun-p', ${orgId}, ${arjunId}, ${ISO})`;
+
+          const rhea: PersonIdentity = { _tag: "person", orgId, personId: owner.personId };
+          const mira: PersonIdentity = { _tag: "person", orgId, personId: miraId };
+          const arjun: PersonIdentity = { _tag: "person", orgId, personId: arjunId };
+
+          const task = yield* OwnerWork.create([rhea], {
+            orgId,
+            title: "Invented: late task preview floor",
+            owner: { _tag: "person", personId: arjunId },
+            dueAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 2 * 86_400_000)),
+            clientRequestId: "late-preview-1",
+          });
+          const opened = yield* discuss([rhea], { orgId, key: task.key });
+          if (opened._tag !== "chat") return assert.fail("expected task chat");
+          const chatId = opened.chat.chatId;
+
+          yield* chats.send(arjun, {
+            chatId,
+            body: "Invented: holder note before Mira joined.",
+            clientMessageId: "holder-pre-preview-1",
+          });
+
+          // Put Mira on `alsoOn` so this late task lands in Mira's `needsYou` moves, while Mira's
+          // chat membership has joined_seq = 2 (showEarlier: false). Mira MUST NOT see Arjun's
+          // seq 1 message from before Mira joined.
+          yield* sql`INSERT INTO kin_chat_members (
+              member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, joined_seq
+            ) VALUES (
+              'm-mira-late-p', ${orgId}, ${chatId}, 'person', ${miraId}, 'member', ${ISO}, 2
+            )`;
+          yield* OwnerWork.update([rhea], {
+            orgId,
+            key: task.key,
+            rev: task.rev,
+            alsoOn: [{ _tag: "person", personId: miraId }],
+          });
+          const miraMoves = yield* OwnerWork.list([mira], {
+            orgId,
+            list: "work",
+            byMove: true,
+          });
+          const miraMove = miraMoves.moves?.find((m) => m.key === task.key);
+          assert.strictEqual(miraMove?.group, "needsYou");
+          assert.isUndefined(miraMove?.said);
+
+          // Rhea (not restricted by joined_seq) still gets the holder's preview.
+          const rheaMoves = yield* OwnerWork.list([rhea], {
+            orgId,
+            list: "work",
+            byMove: true,
+          });
+          const rheaMove = rheaMoves.moves?.find((m) => m.key === task.key);
+          assert.strictEqual(rheaMove?.said, "Invented: holder note before Mira joined.");
+        }).pipe(Effect.provideContext(services));
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            Kin.layer.pipe(
+              Layer.provide(kinSecretsTest),
+              Layer.provide(
+                ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true })),
+              ),
+            ),
+            AttachmentStore.layer.pipe(
+              Layer.provide(Layer.mock(DocumentText.DocumentText)({})),
+              Layer.provide(
+                ServerConfig.layerTest(process.cwd(), {
+                  prefix: "neon-sn-late-preview-",
                 }),
               ),
               Layer.provide(NodeServices.layer),

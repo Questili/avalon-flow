@@ -157,22 +157,17 @@ export const migrateSoloTaskCommentsToChats = Effect.fn("K276_SoloTaskCommentsTo
       WHERE r.register_id = 'work'
         AND c.removed_at IS NULL
         AND c.comment_id NOT GLOB 'pnote_*'
+        AND NOT EXISTS (
+          SELECT 1 FROM kin_chats ch
+          WHERE ch.org_id = c.org_id AND ch.task_record_id = c.record_id
+        )
       ORDER BY c.org_id ASC, c.record_id ASC, c.created_at ASC, c.seq ASC`;
     if (rows.length === 0) return;
-
-    const existingMigratedRows = yield* sql<{ orgId: string; messageId: string }>`SELECT
-        org_id AS "orgId", message_id AS "messageId"
-      FROM kin_messages
-      WHERE message_id GLOB 'migrated-cmt-*'`;
-    const existingMigrated = new Set(
-      existingMigratedRows.map((row) => `${row.orgId}\u0000${row.messageId}`),
-    );
 
     const byTask = new Map<string, Array<CommentRow & { readonly messageId: string }>>();
     const orgSet = new Set<string>();
     for (const row of rows) {
       const messageId = `migrated-cmt-${shortHash(`${row.orgId}:${row.commentId}`, 24)}`;
-      if (existingMigrated.has(`${row.orgId}\u0000${messageId}`)) continue;
       orgSet.add(row.orgId);
       const key = `${row.orgId}\u0000${row.recordId}`;
       let list = byTask.get(key);
@@ -292,85 +287,6 @@ export const migrateSoloTaskCommentsToChats = Effect.fn("K276_SoloTaskCommentsTo
       hiddenObligationRows.map((row) => `${row.orgId}\u0000${row.recordId}`),
     );
 
-    // Pre-load existing task chats, their members, and their current max message seq.
-    const existingChatRows = yield* sql<{
-      orgId: string;
-      taskRecordId: string;
-      chatId: string;
-    }>`SELECT org_id AS "orgId", task_record_id AS "taskRecordId", chat_id AS "chatId"
-      FROM kin_chats
-      WHERE org_id IN ${sql.in(orgIds)} AND task_record_id IS NOT NULL`;
-    const existingChatByTask = new Map<string, string>();
-    const existingChatIds: Array<string> = [];
-    for (const row of existingChatRows) {
-      const taskKey = `${row.orgId}\u0000${row.taskRecordId}`;
-      if (!byTask.has(taskKey)) continue;
-      existingChatByTask.set(taskKey, row.chatId);
-      existingChatIds.push(row.chatId);
-    }
-
-    const existingOwnerChats = new Set<string>();
-    const existingPersonMembers = new Map<
-      string,
-      { readonly memberId: string; readonly role: string; readonly leftAt: string | null }
-    >();
-    const existingAgentMembers = new Map<string, string>();
-    const existingActivePeopleByChat = new Map<
-      string,
-      Array<{ readonly personId: string; readonly memberId: string }>
-    >();
-    const existingMaxSeqByChat = new Map<string, number>();
-
-    if (existingChatIds.length > 0) {
-      for (const chatChunk of chunkOf(existingChatIds, 500)) {
-        const members = yield* sql<{
-          orgId: string;
-          chatId: string;
-          memberId: string;
-          role: string;
-          leftAt: string | null;
-          principalKind: string;
-          personId: string | null;
-          agentId: string | null;
-        }>`SELECT
-            org_id AS "orgId", chat_id AS "chatId", member_id AS "memberId", role,
-            left_at AS "leftAt", principal_kind AS "principalKind",
-            person_id AS "personId", agent_id AS "agentId"
-          FROM kin_chat_members
-          WHERE org_id IN ${sql.in(orgIds)} AND chat_id IN ${sql.in(chatChunk)}`;
-        for (const m of members) {
-          const chatKey = `${m.orgId}\u0000${m.chatId}`;
-          if (m.role === "owner" && m.leftAt === null) existingOwnerChats.add(chatKey);
-          if (m.principalKind === "person" && m.personId !== null) {
-            existingPersonMembers.set(`${chatKey}\u0000${m.personId}`, {
-              memberId: m.memberId,
-              role: m.role,
-              leftAt: m.leftAt,
-            });
-            if (m.leftAt === null) {
-              let list = existingActivePeopleByChat.get(chatKey);
-              if (list === undefined) {
-                list = [];
-                existingActivePeopleByChat.set(chatKey, list);
-              }
-              list.push({ personId: m.personId, memberId: m.memberId });
-            }
-          } else if (m.principalKind === "agent" && m.agentId !== null) {
-            existingAgentMembers.set(`${chatKey}\u0000${m.agentId}`, m.memberId);
-          }
-        }
-
-        const seqRows = yield* sql<{ orgId: string; chatId: string; maxSeq: number }>`SELECT
-            org_id AS "orgId", chat_id AS "chatId", COALESCE(MAX(seq), 0) AS "maxSeq"
-          FROM kin_messages
-          WHERE org_id IN ${sql.in(orgIds)} AND chat_id IN ${sql.in(chatChunk)}
-          GROUP BY org_id, chat_id`;
-        for (const s of seqRows) {
-          existingMaxSeqByChat.set(`${s.orgId}\u0000${s.chatId}`, s.maxSeq);
-        }
-      }
-    }
-
     const personSeesWork = (
       row: CommentRow,
       fields: ParsedTaskFields,
@@ -410,18 +326,12 @@ export const migrateSoloTaskCommentsToChats = Effect.fn("K276_SoloTaskCommentsTo
     const messagesToInsert: Array<Record<string, unknown>> = [];
     const attachmentsToInsert: Array<Record<string, unknown>> = [];
     const readStatesToInsert: Array<Record<string, unknown>> = [];
-    const chatsToUpdate: Array<{
-      readonly orgId: string;
-      readonly chatId: string;
-      readonly nextSeq: number;
-      readonly readAtIso: string;
-    }> = [];
 
     let skippedUnknownPerson = 0;
     let skippedMissingAgent = 0;
     let skippedUnexpectedAuthorKind = 0;
 
-    for (const [taskKey, comments] of byTask) {
+    for (const comments of byTask.values()) {
       const first = comments[0]!;
       const last = comments[comments.length - 1]!;
       const { orgId, recordId } = first;
@@ -480,12 +390,8 @@ export const migrateSoloTaskCommentsToChats = Effect.fn("K276_SoloTaskCommentsTo
         }
       }
 
-      const existingChatId = existingChatByTask.get(taskKey);
-      const chatId = existingChatId ?? `task-chat-${shortHash(`${orgId}:${recordId}`, 24)}`;
-      const chatKey = `${orgId}\u0000${chatId}`;
-      const chatOwnerId = existingOwnerChats.has(chatKey)
-        ? null
-        : (visibleActivePeople.find((p) => p.ownerLevel)?.personId ?? null);
+      const chatId = `task-chat-${shortHash(`${orgId}:${recordId}`, 24)}`;
+      const chatOwnerId = visibleActivePeople.find((p) => p.ownerLevel)?.personId ?? null;
 
       const personMemberId = new Map<
         string,
@@ -498,18 +404,6 @@ export const migrateSoloTaskCommentsToChats = Effect.fn("K276_SoloTaskCommentsTo
         const isVisibleActive = visibleActiveSet.has(personId);
         const isAuthor = commentAuthors.has(personId);
         if (!isVisibleActive && !isAuthor) continue;
-        const existingMember = existingPersonMembers.get(`${chatKey}\u0000${personId}`);
-        if (existingMember !== undefined) {
-          personMemberId.set(personId, {
-            memberId: existingMember.memberId,
-            role: existingMember.role,
-          });
-          if (existingMember.leftAt === null && !seenActiveMembers.has(existingMember.memberId)) {
-            seenActiveMembers.add(existingMember.memberId);
-            activeMemberIds.push({ personId, memberId: existingMember.memberId });
-          }
-          continue;
-        }
         const role = isVisibleActive && personId === chatOwnerId ? "owner" : "member";
         const leftAt = isVisibleActive ? null : firstAtIso;
         const memberId = `tcm-${shortHash(`${orgId}:${chatId}:p:${personId}`, 24)}`;
@@ -533,15 +427,6 @@ export const migrateSoloTaskCommentsToChats = Effect.fn("K276_SoloTaskCommentsTo
         }
       }
 
-      if (existingChatId !== undefined) {
-        for (const pre of existingActivePeopleByChat.get(chatKey) ?? []) {
-          if (!seenActiveMembers.has(pre.memberId)) {
-            seenActiveMembers.add(pre.memberId);
-            activeMemberIds.push(pre);
-          }
-        }
-      }
-
       const agentMemberInfo = new Map<
         string,
         { readonly memberId: string; readonly ownerPersonId: string; readonly threadId: string }
@@ -552,24 +437,20 @@ export const migrateSoloTaskCommentsToChats = Effect.fn("K276_SoloTaskCommentsTo
         seenAgents.add(comment.authorId);
         const agent = orgAgents.get(comment.authorId);
         if (agent === undefined) continue;
-        const existingMemberId = existingAgentMembers.get(`${chatKey}\u0000${comment.authorId}`);
-        const memberId =
-          existingMemberId ?? `tcm-${shortHash(`${orgId}:${chatId}:a:${comment.authorId}`, 24)}`;
-        if (existingMemberId === undefined) {
-          membersToInsert.push({
-            org_id: orgId,
-            chat_id: chatId,
-            member_id: memberId,
-            role: "member",
-            joined_at: firstAtIso,
-            left_at: firstAtIso,
-            muted_until: null,
-            principal_kind: "agent",
-            person_id: null,
-            agent_id: comment.authorId,
-            joined_seq: 0,
-          });
-        }
+        const memberId = `tcm-${shortHash(`${orgId}:${chatId}:a:${comment.authorId}`, 24)}`;
+        membersToInsert.push({
+          org_id: orgId,
+          chat_id: chatId,
+          member_id: memberId,
+          role: "member",
+          joined_at: firstAtIso,
+          left_at: firstAtIso,
+          muted_until: null,
+          principal_kind: "agent",
+          person_id: null,
+          agent_id: comment.authorId,
+          joined_seq: 0,
+        });
         agentMemberInfo.set(comment.authorId, {
           memberId,
           ownerPersonId: agent.ownerPersonId,
@@ -577,7 +458,7 @@ export const migrateSoloTaskCommentsToChats = Effect.fn("K276_SoloTaskCommentsTo
         });
       }
 
-      let nextSeq = existingChatId === undefined ? 0 : (existingMaxSeqByChat.get(chatKey) ?? 0);
+      let nextSeq = 0;
       let latestMessageAt: string | null = null;
       let insertedCount = 0;
 
@@ -684,28 +565,24 @@ export const migrateSoloTaskCommentsToChats = Effect.fn("K276_SoloTaskCommentsTo
       if (insertedCount === 0) continue;
 
       const readAtIso = latestMessageAt ?? lastAtIso;
-      if (existingChatId === undefined) {
-        const title = first.taskTitle.trim().slice(0, 120) || "Task discussion";
-        chatsToInsert.push({
-          chat_id: chatId,
-          org_id: orgId,
-          kind: "team_group",
-          title,
-          team_id: null,
-          direct_key: null,
-          last_seq: nextSeq,
-          last_message_at: readAtIso,
-          created_at: firstAtIso,
-          archived_at: null,
-          lead_agent_id: null,
-          default_answerer: 0,
-          shared_at: first.createdAt,
-          shared_from_seq: 1,
-          task_record_id: recordId,
-        });
-      } else {
-        chatsToUpdate.push({ orgId, chatId, nextSeq, readAtIso });
-      }
+      const title = first.taskTitle.trim().slice(0, 120) || "Task discussion";
+      chatsToInsert.push({
+        chat_id: chatId,
+        org_id: orgId,
+        kind: "team_group",
+        title,
+        team_id: null,
+        direct_key: null,
+        last_seq: nextSeq,
+        last_message_at: readAtIso,
+        created_at: firstAtIso,
+        archived_at: null,
+        lead_agent_id: null,
+        default_answerer: 0,
+        shared_at: first.createdAt,
+        shared_from_seq: 1,
+        task_record_id: recordId,
+      });
 
       for (const member of activeMemberIds) {
         readStatesToInsert.push({
@@ -730,16 +607,6 @@ export const migrateSoloTaskCommentsToChats = Effect.fn("K276_SoloTaskCommentsTo
     }
     for (const chunk of chunkOf(attachmentsToInsert, 500)) {
       yield* sql`INSERT INTO kin_message_attachments ${sql.insert(chunk)} ON CONFLICT DO NOTHING`;
-    }
-    for (const update of chatsToUpdate) {
-      yield* sql`UPDATE kin_chats
-        SET last_seq = MAX(last_seq, ${update.nextSeq}),
-            last_message_at = CASE
-              WHEN last_message_at IS NULL THEN ${update.readAtIso}
-              WHEN ${update.readAtIso} > last_message_at THEN ${update.readAtIso}
-              ELSE last_message_at
-            END
-        WHERE org_id = ${update.orgId} AND chat_id = ${update.chatId}`;
     }
     for (const chunk of chunkOf(readStatesToInsert, 500)) {
       yield* sql`INSERT INTO kin_read_state ${sql.insert(chunk)} ON CONFLICT (chat_id, member_id) DO NOTHING`;

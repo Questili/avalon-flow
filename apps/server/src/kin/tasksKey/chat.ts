@@ -280,7 +280,7 @@ export const chatHistory = Effect.fn("KinTasksKeyChat.history")(function* (
         const found = yield* repo
           .getChatByTask({ orgId: holder.orgId, taskRecordId: row.recordId })
           .pipe(workFailure);
-        if (Option.isNone(found) || found.value.archivedAt !== null) {
+        if (Option.isNone(found)) {
           return { messages: [], more: false, next: null, material: MATERIAL };
         }
         chatId = found.value.chatId;

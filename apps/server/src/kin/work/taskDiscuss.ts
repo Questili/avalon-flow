@@ -27,7 +27,7 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import { isKeySent } from "../chat/keySent.ts";
-import { actingPeopleForAgent } from "../chat/memberAccess.ts";
+import { actingPeopleForAgent, taskChatRoleFor } from "../chat/memberAccess.ts";
 import { readableFrom, visibleToPeople } from "../chat/sharing.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
@@ -153,11 +153,7 @@ const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* 
   if (existing !== undefined && existing.leftAt === null) return undefined;
   // Whoever opened the chat doesn't matter: its one owner is the first owner-level person in it,
   // so a teammate is a member like the rest and leaves it as the task moves on.
-  const role =
-    existing?.role ??
-    (!members.some((m) => m.role === "owner") && (yield* ownerLevel(chat.orgId, personId))
-      ? "owner"
-      : "member");
+  const role = yield* taskChatRoleFor(chat.orgId, members, personId);
   const member = yield* repo.addMember({
     orgId: chat.orgId,
     chatId: chat.chatId,
@@ -841,7 +837,7 @@ export const unreadTaskChats = Effect.fn("KinTaskDiscuss.unreadTaskChats")(funct
 
 /** Latest non-deleted message body sent by each task's holder in the task's linked chat. */
 export const lastHolderMessageByTask = Effect.fn("KinTaskDiscuss.lastHolderMessageByTask")(
-  function* (orgId: KinOrgId, recordIds: ReadonlyArray<string>) {
+  function* (orgId: KinOrgId, personId: KinPersonId, recordIds: ReadonlyArray<string>) {
     const saidBy = new Map<string, string>();
     if (recordIds.length === 0) return saidBy;
     const sql = yield* SqlClient.SqlClient;
@@ -854,6 +850,11 @@ export const lastHolderMessageByTask = Effect.fn("KinTaskDiscuss.lastHolderMessa
         AND c.archived_at IS NULL
         AND m.status = 'posted' AND m.kind = 'text' AND m.body <> ''
         AND ${visibleToPeople(sql, "m")}
+        AND m.seq >= COALESCE((
+          SELECT MAX(vm.joined_seq) FROM kin_chat_members vm
+          WHERE vm.org_id = m.org_id AND vm.chat_id = m.chat_id
+            AND vm.principal_kind = 'person' AND vm.person_id = ${personId}
+        ), 0)
         AND (
           (r.owner_kind = 'person' AND m.author_kind = 'human' AND m.author_person_id = r.owner_id)
           OR (r.owner_kind = 'agent' AND m.author_kind = 'agent' AND m.author_agent_id = r.owner_id)
