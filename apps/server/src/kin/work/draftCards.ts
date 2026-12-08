@@ -209,7 +209,7 @@ export const sendUp = Effect.fn("KinDraftCards.sendUp")(
       return yield* new KinChatError({
         reason: "invalid_state",
         message:
-          "This draft was deleted, so it can't go up. Bring it back from Docs › Deleted first.",
+          "This draft was deleted, so it can't go up. Bring it back from Files › Trash first.",
       });
     // What goes up is what the card holds: once its title, client or a long one's version moved,
     // it is another draft.

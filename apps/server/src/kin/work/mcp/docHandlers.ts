@@ -12,7 +12,7 @@ const isKinChatError = Schema.is(KinChatError);
 const failure = (error: unknown) =>
   isKinChatError(error)
     ? error
-    : new KinChatError({ reason: "unavailable", message: "Docs are unavailable right now." });
+    : new KinChatError({ reason: "unavailable", message: "Files is unavailable right now." });
 
 // Kin's service checks the persisted lead and wake-up, rather than T3 thread-control grants.
 export const handlers = McpToolAccess.toLayer(KinDocsToolkit, {

@@ -33,7 +33,7 @@ export const KinFilesReadToolkit = Toolkit.make(
   Tool.make("files_list", {
     ...shared,
     description:
-      "Find items in Files. List a folder by ID, list the top with no input, or search by name with query alone (if more is true, narrow the query). Only shows items the people in this turn can open. Keep sensitive items private.",
+      "Find items in Files. List a folder by ID, list the top with no input, or search by name with query alone (if more is true, narrow the query). Only shows items the people in this turn can open. A doc (an item with a key) is also read with doc_read, which gives its sections and history. Keep sensitive items private.",
     parameters: ListInput,
     success: ListResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

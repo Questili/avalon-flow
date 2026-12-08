@@ -64,7 +64,7 @@ export const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.
 
 /** Where a doc an approval made is, in words: with its key only for someone who may open it. */
 export const inDocs = (kind: DraftKind, key: string | undefined) =>
-  `the ${DRAFT_WORDS[kind]} ${kind === "terms" ? "are" : "is"} in Docs${key === undefined ? "" : `: ${key}`}`;
+  `the ${DRAFT_WORDS[kind]} ${kind === "terms" ? "are" : "is"} in Files${key === undefined ? "" : `: ${key}`}`;
 
 /**
  * At the end of the owner's turn that his Approve on a sent-up draft queued (`approveDraft`), the

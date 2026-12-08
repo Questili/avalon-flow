@@ -1157,7 +1157,7 @@ const notDeletable = (row: Pick<RecordRow, "originKey">) =>
     reason: "invalid_state",
     message: row.originKey.startsWith(CHARACTER_ORIGIN)
       ? "This is an agent's character. Change it on the agent's page; nothing was changed."
-      : "What we sell stays in Docs. Change what it says instead; nothing was changed.",
+      : "What we sell stays in Files. Change what it says instead; nothing was changed.",
   });
 
 type Deletable = Pick<RecordRow, "originKey" | "projectId" | "category">;

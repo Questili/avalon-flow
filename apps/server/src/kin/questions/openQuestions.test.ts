@@ -2540,14 +2540,14 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
       // Zoya hears it went, then where it is, once: no key, as she can't open it.
       assert.deepStrictEqual(yield* team.kinLines(zoya.chatId), [
         "Rhea Rao answered “Approve” to “Approve the Harbourline proposal?”",
-        "Rhea Rao approved; the proposal is in Docs.",
+        "Rhea Rao approved; the proposal is in Files.",
       ]);
       assert.deepInclude(
         (yield* team.widgetOf((yield* team.cardOf(zoya.questionId)).widgetId!)).state,
         {
           outcome: {
             title: "Approved",
-            text: `Sent to Zoya Sheikh. The proposal is in Docs: ${made!.key}.`,
+            text: `Sent to Zoya Sheikh. The proposal is in Files: ${made!.key}.`,
           },
         },
       );
@@ -2696,7 +2696,7 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
       });
       assert.strictEqual(
         (yield* team.kinLines(arjun.chatId)).at(-1),
-        "Rhea Rao approved; the proposal is in Docs.",
+        "Rhea Rao approved; the proposal is in Files.",
       );
       // Nothing claims until both are queued.
       yield* tap(owner, quoteUp.questionId, "option-1", "rhea-approve-quote");
@@ -2999,11 +2999,11 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
       });
       assert.deepStrictEqual(older, {
         title: "Approved",
-        text: `Sent to Arjun Nair. The client terms are in Docs: ${(yield* approvedDocs).at(-1)!.key}.`,
+        text: `Sent to Arjun Nair. The client terms are in Files: ${(yield* approvedDocs).at(-1)!.key}.`,
       });
       assert.strictEqual(
         (yield* team.kinLines(arjunChat)).at(-1),
-        "Rhea Rao approved; the client terms are in Docs.",
+        "Rhea Rao approved; the client terms are in Files.",
       );
 
       // A proposal for a deal is filed under the deal's client and linked to the deal.
@@ -3112,7 +3112,7 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
       });
       assert.strictEqual(
         (yield* team.kinLines(legacy.chatId)).at(-1),
-        "Rhea Rao approved; the proposal is in Docs.",
+        "Rhea Rao approved; the proposal is in Files.",
       );
       const afterLegacy = (yield* approvedDocs).length;
       assert.isTrue(yield* writeQueuedApproval(legacyTurn, chats));
@@ -3640,7 +3640,7 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
       assert.deepInclude(yield* Effect.flip(press("zoya", cards[1]!.widgetId)), {
         reason: "invalid_state",
         message:
-          "This draft was deleted, so it can't go up. Bring it back from Docs › Deleted first.",
+          "This draft was deleted, so it can't go up. Bring it back from Files › Trash first.",
       });
       yield* sql`UPDATE kin_records SET state = 'open' WHERE org_id = ${orgId}
         AND key = ${posts[1]!.key}`;
@@ -4646,7 +4646,7 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
       assert.strictEqual(written?.body, `${latest!.text}\n`);
       assert.match(
         (yield* team.kinLines(zoyaChat)).at(-1)!,
-        /^Rhea Rao approved; the proposal is in Docs/,
+        /^Rhea Rao approved; the proposal is in Files/,
       );
 
       // Two drafts waiting on her Changes first that this redraft could be: neither is raised.

@@ -106,7 +106,7 @@ import {
 
 const noDocs = new KinChatError({
   reason: "not_allowed",
-  message: "Only the owner or a co-owner can open Docs for you.",
+  message: "Only the owner or a co-owner can open Files for you.",
 });
 /** The caller, and who they are if not owner-level: only with the Docs place or a project they lead. */
 const readerOf = Effect.fn("KinDocs.reader")(function* (

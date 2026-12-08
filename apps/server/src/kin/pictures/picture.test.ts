@@ -330,7 +330,7 @@ describe("kin_picture", () => {
         assert.deepInclude(first, { doc: "D-1", version: 1 });
         assert.strictEqual(
           first.next,
-          "The picture shows under your reply and is in Docs as D-1, version 1.",
+          "The picture shows under your reply and is in Files as D-1, version 1.",
         );
         assert.lengthOf(placed, 1);
         assert.deepStrictEqual(
@@ -996,7 +996,7 @@ describe("kin_picture", () => {
         assert.deepInclude(made, { doc: "D-1", version: 1 });
         assert.strictEqual(
           made.next,
-          "The 2 pictures show under your reply and are in Docs as D-1, D-2. Made at 1024×1536, the picture service's nearest size to portrait (1080×1350).",
+          "The 2 pictures show under your reply and are in Files as D-1, D-2. Made at 1024×1536, the picture service's nearest size to portrait (1080×1350).",
         );
         assert.deepStrictEqual(
           placed.map((one) => [one.doc, one.attachment.name, one.attachment.mimeType]),
