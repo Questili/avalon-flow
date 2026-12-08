@@ -4,6 +4,7 @@ import {
   type KinChatId,
   type KinMailRule,
   type KinMailRuleCreateInput,
+  type KinMailRuleUpdateInput,
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -13,8 +14,11 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   kinMailRuleCreateSend,
   kinMailRuleDraftCheck,
+  kinMailRuleDraftOf,
+  kinMailRuleEditOffered,
   kinMailRuleEmptyDraft,
   kinMailRuleNewOffered,
+  kinMailRuleUpdateSend,
   type KinMailRuleDraft,
 } from "./kinMailRuleDraft.ts";
 import { KIN_MAIL_RULES } from "./kinMailRules.ts";
@@ -174,7 +178,115 @@ describe("kinMailRuleNewOffered: where New rule shows", () => {
     expect(kinMailRuleNewOffered({})).toBe(false);
   });
 
+  it("offers Edit where New rule shows, and on every mailbox's list only for a rule on a mailbox that is on", () => {
+    const rule = { connectionId: "conn_a" };
+    expect(kinMailRuleEditOffered(rule, { connectionId: "conn_a" })).toBe(true);
+    expect(
+      kinMailRuleEditOffered(rule, {
+        mailboxes: [{ connectionId: "conn_a", name: "a@ours.example" }],
+      }),
+    ).toBe(true);
+    expect(
+      kinMailRuleEditOffered(rule, {
+        mailboxes: [{ connectionId: "conn_b", name: "b@ours.example" }],
+      }),
+    ).toBe(false);
+    expect(kinMailRuleEditOffered(rule, { mailboxes: [] })).toBe(false);
+  });
+
   it("the phone, which has no New rule, never names it in its empty list", () => {
     expect(`${KIN_MAIL_RULES.emptyTitle}. ${KIN_MAIL_RULES.empty}`).not.toMatch(/New rule/i);
+  });
+});
+
+describe("Edit: the form filled in from a rule, saved onto the same rule", () => {
+  const stored = {
+    ruleId: "rule_1",
+    connectionId: "conn_mail",
+    agentId: "agent_finance",
+    match: {
+      from: [{ address: "billing@junipercold.example" }, { domain: "harbor.example" }],
+      subjectHas: ["invoice", "past due"],
+      withFile: true,
+      classes: ["known_biller", "automated"],
+    },
+    what: "File the bill.",
+    monthlyCap: 12,
+  } as unknown as KinMailRule;
+
+  it("fills every field from the rule, and checking it unchanged gives back its filters", () => {
+    const draft = kinMailRuleDraftOf(stored);
+    expect(draft).toEqual({
+      connectionId: "conn_mail",
+      agentId: "agent_finance",
+      from: "billing@junipercold.example, harbor.example",
+      subjectHas: "invoice\npast due",
+      withFile: true,
+      kinds: ["known_biller", "automated"],
+      what: "File the bill.",
+    });
+    const checked = kinMailRuleDraftCheck(orgId, draft);
+    expect(checked.ok && checked.input.match).toEqual(stored.match);
+  });
+
+  it("a rule changed outside Avalon Flow opens with empty filters", () => {
+    const draft = kinMailRuleDraftOf({ ...stored, match: null });
+    expect(draft).toMatchObject({ from: "", subjectHas: "", withFile: false, kinds: [] });
+  });
+
+  it("sends the rule's id with the new filters, and says the host's reason when it refuses", async () => {
+    const checked = kinMailRuleDraftCheck(orgId, {
+      ...kinMailRuleDraftOf(stored),
+      what: "File it and tell me.",
+    });
+    if (!checked.ok) throw new Error("draft should pass");
+    const sent: Array<KinMailRuleUpdateInput> = [];
+    const saved = await kinMailRuleUpdateSend({
+      ruleId: "rule_1",
+      rule: checked.input,
+      online: () => true,
+      update: async (input) => {
+        sent.push(input);
+        return AsyncResult.success(stored);
+      },
+    });
+    expect(saved).toEqual({ ok: true, rule: stored });
+    expect(sent).toEqual([
+      {
+        orgId,
+        ruleId: "rule_1",
+        match: checked.input.match,
+        what: "File it and tell me.",
+      },
+    ]);
+
+    const refused = await kinMailRuleUpdateSend({
+      ruleId: "rule_1",
+      rule: checked.input,
+      online: () => true,
+      update: async () =>
+        AsyncResult.failure(
+          Cause.fail(
+            new KinChatError({
+              reason: "invalid_state",
+              message:
+                "Use a company domain, such as junipercold.example, instead of a public suffix.",
+            }),
+          ),
+        ),
+    });
+    expect(refused).toEqual({
+      ok: false,
+      problem: "Use a company domain, such as junipercold.example, instead of a public suffix.",
+    });
+    const offline = await kinMailRuleUpdateSend({
+      ruleId: "rule_1",
+      rule: checked.input,
+      online: () => false,
+      update: async () => {
+        throw new Error("nothing is sent offline");
+      },
+    });
+    expect(offline).toEqual({ ok: false, problem: expect.any(String) });
   });
 });

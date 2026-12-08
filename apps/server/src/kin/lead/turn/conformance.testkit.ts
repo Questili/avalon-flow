@@ -24,6 +24,11 @@ export interface Observed {
   readonly deferredFindable: boolean;
   /** Any of the user's own skills, settings, plugins or MCP servers can reach the session. */
   readonly personalConfig: boolean;
+  /**
+   * Where the provider launches on a profile linked to the user's own (Antigravity's ~/.gemini):
+   * whether this session asks for one without their servers, rules and skills. Undefined elsewhere.
+   */
+  readonly withoutUserProfile?: boolean;
   /** A tool server other than T3's own is mounted: from T3's Tools settings or the user's config. */
   readonly outsideServers: boolean;
   /** Each way the provider starts a session (start, load, resume, fork): did another server reach it? */

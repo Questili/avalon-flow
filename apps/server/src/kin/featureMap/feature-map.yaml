@@ -191,24 +191,33 @@ features:
       - apps/server/src/kin/questions/openQuestions.test.ts
 
   - id: private-values
-    name: An agent asks the owner for a password on T3's secret card
+    name: An agent asks the owner or a co-owner for a password or a key on T3's secret card
     tab: chats
     web: [home, chat, card:Secret request]
     phone: [tab:chats, KinChat, card:Secret request]
-    roles: { owner: both, co_owner: none, lead: none, member: none }
-    tools: [request_secret]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    tools: [request_secret, kin_connection_key]
     note: >-
-      T3's own request_secret and its card, drawn in the owner's own chat with the agent and
-      waiting on them (so it rings). Refused in a group, a task's chat or a teammate's chat, and
-      not given to delegated tasks. The value goes to T3's secret store; the chat, the card's state,
-      the push and every record hold only what was asked and whether it was answered.
+      T3's own request_secret and its card, drawn in the owner's or a co-owner's own chat with the
+      agent on a turn their own typed message or tap started, waiting on them alone. Only their
+      session can answer it; anyone else is told it doesn't exist. A connection's key goes through
+      kin_connection_key: the card's one-use reference is spent by Avalon Flow in the same call and
+      saved as that connection's key, so no file and no agent ever holds it. Any other value goes
+      to a file deleted when the reply ends, at start after a restart, or by T3's own sweep within
+      25 hours. A teammate's chat gets no card (no seat a teammate's turn runs in can use a value):
+      the agent points them to Settings → Connections. Refused in a group, the Team room, a task's
+      chat, words Kin copied from a group, a scheduled run or a coding agent's message.
     proof:
       - apps/server/src/kin/lead/secretRequestGate.test.ts
+      - apps/server/src/kin/chat/secretAnswer.test.ts
+      - apps/server/src/kin/connections/ConnectionsService.test.ts
+      - apps/server/src/kin/connections/keyCard.test.ts
       - apps/server/src/kin/reply/KinReplyBridge.test.ts
       - apps/server/src/kin/push/KinPushSender.test.ts
       - packages/client-runtime/src/kin/kinCardPresentation.test.ts
       - apps/web/src/kin/KinCards.browser.test.tsx
       - apps/mobile/src/features/chats/widgets/KinChoiceCard.test.tsx
+      - apps/mobile/src/features/threads/SecretRequestCard.kin.test.tsx
 
   - id: open-questions
     name: An agent's question with its default and day, asked once
@@ -1298,6 +1307,23 @@ features:
     tools: [doc_move]
     proof: [apps/server/src/kin/work/docs.test.ts]
 
+  - id: list-new
+    name: Make a new list without asking an agent
+    tab: docs
+    web: [docs, dialog:New list]
+    phone: [tab:docs, KinListNew]
+    form: true
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    note: >-
+      Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's
+      list_define does. The tap is the agreement, so no proposal card is posted; the host's
+      refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show
+      as it says them.
+    proof:
+      - apps/server/src/kin/work/listNew.test.ts
+      - packages/client-runtime/src/kin/kinListNew.test.ts
+      - apps/web/src/kin/KinDocsList.browser.test.tsx
+
   - id: draft-cards
     name: Each draft its own card, kept in Docs, sent up to the owner
     tab: chats
@@ -1388,11 +1414,13 @@ features:
     note: >-
       Lists, with the count in the heading, every bank alert address Avalon Flow counts, is waiting on the owner for in chat, or declined,
       with its bank, approved account endings, recorded and held counts, and who decided and when.
-      The owner or a co-owner can add an address by hand or remove a counted one; waiting rows are
-      answered only on the owner's card in chat. Teammates do not see the section.
+      The owner or a co-owner can add an address by hand or remove a counted one, and Approve or
+      Decline a waiting one here as on the owner's card in chat; Approve counts the account endings
+      its alerts named. Teammates do not see the section.
     proof:
       - packages/client-runtime/src/kin/kinBankSenders.test.ts
       - apps/server/src/kin/work/statements/bankSenders.test.ts
+      - apps/web/src/kin/settings/KinBankSendersSection.browser.test.tsx
       - apps/web/src/kin/KinSettingsMoved.browser.test.tsx
 
   - id: billing-senders
@@ -1622,9 +1650,9 @@ features:
       it. New rule on either Rules list makes one from the same fields, run by the chosen lead. Its
       runs post in that chat. Connections' Mail rules row says how many wait and opens every
       company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with
-      Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed
-      in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees
-      none of it.
+      Edit (the New rule form filled in, keeping its lead, chat and runs), Pause, Resume, Remove,
+      Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days
+      read-only. A mailbox's own page lists its rules too. A teammate sees none of it.
     proof:
       - apps/server/src/kin/arrivals/KinMailRules.test.ts
       - apps/server/src/kin/connections/MailEndToEnd.test.ts

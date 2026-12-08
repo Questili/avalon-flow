@@ -318,15 +318,21 @@ export interface KinChatRowView {
 }
 
 /**
- * An agent or group is a blobatar drawn from `seed`, an id rather than a name, so a rename keeps
- * the face and web and mobile draw the same one. A person is their chosen picture, else their
- * initials on a colour from `seed`; both are looked up by `seed` in the org's profiles.
+ * An agent is a blobatar drawn from `seed`, an id rather than a name, so a rename keeps the face
+ * and web and mobile draw the same one. A person is their chosen picture, else their initials on a
+ * colour from `seed`; both are looked up by `seed` in the org's profiles. A group is a few of its
+ * members (`kinGroupCluster`).
  */
 export interface KinAvatarView {
   readonly kind: "agent" | "person" | "group";
   readonly seed: string;
   /** A person's name as this row knows it, for their initials where no profile names them yet. */
   readonly name?: string;
+  /** A group's picture: up to three of its members' own avatars, and how many it has. */
+  readonly members?: {
+    readonly shown: ReadonlyArray<KinAvatarView>;
+    readonly count: number;
+  };
 }
 
 /** An agent's avatar, the same wherever it shows: a chat row, the chat's title, its status line. */
@@ -347,7 +353,21 @@ export function kinAvatarView(
   });
   if (kinIsPeopleChat(chat) && principal?._tag === "person") return person(principal.personId);
   if (chat.kind === "team_group" || chat.kind === "project_group") {
-    return { kind: "group", seed: `chat:${chat.chatId}` };
+    const faces = chat.faces;
+    return {
+      kind: "group",
+      seed: `chat:${chat.chatId}`,
+      ...(faces === undefined
+        ? {}
+        : {
+            members: {
+              shown: faces.shown.map((one) =>
+                one._tag === "person" ? person(one.personId) : kinAgentAvatar(one.agentId),
+              ),
+              count: faces.count,
+            },
+          }),
+    };
   }
   if (principal?._tag === "person") return person(principal.personId);
   if (principal?._tag === "agent") return kinAgentAvatar(principal.agentId);

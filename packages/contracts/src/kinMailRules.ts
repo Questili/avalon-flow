@@ -222,6 +222,14 @@ export const KinMailRuleSetLimitInput = Schema.Struct({
 });
 export type KinMailRuleSetLimitInput = typeof KinMailRuleSetLimitInput.Type;
 
+/** Settings' Edit: new filters and instruction for the same rule, mailbox, lead, chat and limit. */
+export const KinMailRuleUpdateInput = Schema.Struct({
+  ...KinMailRuleRef.fields,
+  match: KinMailRuleMatch,
+  what: KinMailRuleCreateInput.fields.what,
+});
+export type KinMailRuleUpdateInput = typeof KinMailRuleUpdateInput.Type;
+
 export const KinMailRulesListInput = Schema.Struct({
   orgId: KinOrgId,
   connectionId: Schema.optional(id),
@@ -347,6 +355,11 @@ export const KinMailRuleRpcs = [
     success: KinMailRule,
     error,
   }),
+  Rpc.make("kin.mailRules.update", {
+    payload: KinMailRuleUpdateInput,
+    success: KinMailRule,
+    error,
+  }),
   Rpc.make("kin.mailRules.resume", {
     payload: KinMailRuleResumeInput,
     success: KinMailRule,
@@ -375,6 +388,7 @@ export const KIN_MAIL_RULE_RPC_SCOPES = {
   "kin.mailRules.create": AuthKinChatScope,
   "kin.mailRules.pause": AuthKinChatScope,
   "kin.mailRules.setLimit": AuthKinChatScope,
+  "kin.mailRules.update": AuthKinChatScope,
   "kin.mailRules.resume": AuthKinChatScope,
   "kin.mailRules.remove": AuthKinChatScope,
   "kin.mailRules.list": AuthKinChatScope,

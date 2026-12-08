@@ -91,6 +91,18 @@ export function kinStopRefusal(
     : null;
 }
 
+/**
+ * What a Stop's answer means here: a refusal in a group is said by its Stop dialog, never as a
+ * failed Stop; elsewhere (a direct chat, or a chat not read yet) it stays a failed Stop.
+ */
+export function kinStopOutcome(
+  outcome: boolean | KinStopRefused,
+  direct: boolean | undefined,
+): "sent" | "failed" | "refused" {
+  if (typeof outcome === "boolean") return outcome ? "sent" : "failed";
+  return direct === false ? "refused" : "failed";
+}
+
 /** The group Stop dialog's words, for web and phone alike. */
 export function kinStopDialogCopy(resolve: M = mFallback) {
   return {

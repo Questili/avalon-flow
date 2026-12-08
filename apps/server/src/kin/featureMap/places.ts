@@ -268,7 +268,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "private-values",
-    "name": "An agent asks the owner for a password on T3's secret card",
+    "name": "An agent asks the owner or a co-owner for a password or a key on T3's secret card",
     "web": [
       "home",
       "chat",
@@ -281,11 +281,11 @@ export const KIN_PLACES = [
     ],
     "roles": {
       "owner": "both",
-      "co_owner": "none",
+      "co_owner": "both",
       "lead": "none",
       "member": "none"
     },
-    "note": "T3's own request_secret and its card, drawn in the owner's own chat with the agent and waiting on them (so it rings). Refused in a group, a task's chat or a teammate's chat, and not given to delegated tasks. The value goes to T3's secret store; the chat, the card's state, the push and every record hold only what was asked and whether it was answered.",
+    "note": "T3's own request_secret and its card, drawn in the owner's or a co-owner's own chat with the agent on a turn their own typed message or tap started, waiting on them alone. Only their session can answer it; anyone else is told it doesn't exist. A connection's key goes through kin_connection_key: the card's one-use reference is spent by Avalon Flow in the same call and saved as that connection's key, so no file and no agent ever holds it. Any other value goes to a file deleted when the reply ends, at start after a restart, or by T3's own sweep within 25 hours. A teammate's chat gets no card (no seat a teammate's turn runs in can use a value): the agent points them to Settings → Connections. Refused in a group, the Team room, a task's chat, words Kin copied from a group, a scheduled run or a coding agent's message.",
     "form": false
   },
   {
@@ -1881,6 +1881,26 @@ export const KIN_PLACES = [
     "form": true
   },
   {
+    "id": "list-new",
+    "name": "Make a new list without asking an agent",
+    "web": [
+      "docs",
+      "dialog:New list"
+    ],
+    "phone": [
+      "tab:docs",
+      "KinListNew"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's list_define does. The tap is the agreement, so no proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show as it says them.",
+    "form": true
+  },
+  {
     "id": "draft-cards",
     "name": "Each draft its own card, kept in Docs, sent up to the owner",
     "web": [
@@ -2013,7 +2033,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Lists, with the count in the heading, every bank alert address Avalon Flow counts, is waiting on the owner for in chat, or declined, with its bank, approved account endings, recorded and held counts, and who decided and when. The owner or a co-owner can add an address by hand or remove a counted one; waiting rows are answered only on the owner's card in chat. Teammates do not see the section.",
+    "note": "Lists, with the count in the heading, every bank alert address Avalon Flow counts, is waiting on the owner for in chat, or declined, with its bank, approved account endings, recorded and held counts, and who decided and when. The owner or a co-owner can add an address by hand or remove a counted one, and Approve or Decline a waiting one here as on the owner's card in chat; Approve counts the account endings its alerts named. Teammates do not see the section.",
     "form": true
   },
   {
@@ -2280,7 +2300,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "A lead proposes a rule as a card in the asker's direct chat; only that person's Turn on makes it. New rule on either Rules list makes one from the same fields, run by the chosen lead. Its runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
+    "note": "A lead proposes a rule as a card in the asker's direct chat; only that person's Turn on makes it. New rule on either Rules list makes one from the same fields, run by the chosen lead. Its runs post in that chat. Connections' Mail rules row says how many wait and opens every company mailbox's rules: waiting, turned on, and paused folded, searchable once long, with Edit (the New rule form filled in, keeping its lead, chat and runs), Pause, Resume, Remove, Preview, Run now, Change limit and its last 30 days, and rules removed in the last 30 days read-only. A mailbox's own page lists its rules too. A teammate sees none of it.",
     "form": false
   },
   {

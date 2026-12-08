@@ -1,0 +1,60 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import { ProviderInstanceId } from "@t3tools/contracts";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+
+import { antigravitySeatProfile } from "../../kin/lead/turn/providers/antigravitySeatProfile.ts";
+import { resolveAntigravityInstanceDirectories } from "../antigravityAuthSupport.ts";
+import * as AntigravityUsage from "./AntigravityUsage.ts";
+
+const platform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
+
+it.layer(
+  AntigravityUsage.layer.pipe(
+    Layer.provideMerge(TestProviderHost.layer().pipe(Layer.provide(platform))),
+    Layer.provideMerge(platform),
+  ),
+)("Antigravity usage and company seats", (it) => {
+  it.effect("counts an allowed instance's seat profile and leaves an off instance's unread", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const host = yield* ProviderHost.ProviderHost;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "kin-ag-usage-home-" });
+      const profileOf = (id: string) =>
+        resolveAntigravityInstanceDirectories(
+          host.paths.stateDir,
+          ProviderInstanceId.make(id),
+        ).pipe(Effect.map((directories) => directories.profile));
+      const on = yield* profileOf("antigravity-on");
+      const off = yield* profileOf("antigravity-off");
+      for (const profile of [on, off])
+        for (const directory of [profile, antigravitySeatProfile(profile)])
+          yield* fs.makeDirectory(path.join(directory, "antigravity-acp", "conversations"), {
+            recursive: true,
+          });
+      const scanned = yield* (yield* AntigravityUsage.AntigravityUsage).scan({
+        instances: [
+          {
+            instanceId: ProviderInstanceId.make("antigravity-on"),
+            config: undefined,
+            environment: { ANTIGRAVITY_DATA_DIR: path.join(home, "none") },
+            configured: true,
+          },
+        ],
+        unreadInstanceIds: [ProviderInstanceId.make("antigravity-off")],
+        windowStartMs: 0,
+      });
+      const read = (profile: string) =>
+        scanned.some((scan) => scan.dir.startsWith(`${profile}${path.sep}`));
+      expect([read(on), read(antigravitySeatProfile(on))]).toEqual([true, true]);
+      expect([read(off), read(antigravitySeatProfile(off))]).toEqual([false, false]);
+    }),
+  );
+});
