@@ -2,7 +2,6 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import {
-  KIN_MEMORY_FORGET,
   KIN_MEMORY_FORGOTTEN,
   KIN_MEMORY_LOAD_FAILED,
   KIN_MEMORY_NO_EDITS,
@@ -29,7 +28,6 @@ import { Input } from "../components/ui/input";
 import { Switch } from "../components/ui/switch";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
-import { KinConfirm } from "./KinConfirm";
 import { kinClient } from "./kinClient";
 import { KinGateView } from "./KinWorkParts";
 import { KinSettingsFormDialog } from "./settings/KinSettingsControls";
@@ -89,7 +87,6 @@ function KinMemoryBody({
     kinClient.memorySetTeamMemory.permissionAtom(environmentId),
   );
   const [opened, setOpened] = useState<KinMemoryItemId | null>(null);
-  const [forgetting, setForgetting] = useState<KinMemoryItemView | null>(null);
   const [edits, setEdits] = useState(KIN_MEMORY_NO_EDITS);
   const [search, setSearch] = useState(find ?? "");
   // The sections whose every memory is shown, by key.
@@ -234,36 +231,21 @@ function KinMemoryBody({
             setOpened(null);
             void actions.change(list, open.itemId, to);
           }}
-          onForget={() => setForgetting(open)}
+          onForget={() => {
+            setChanged("items");
+            setOpened(null);
+            void actions.forget(list, open.itemId);
+          }}
           onClose={() => setOpened(null)}
         />
       )}
-      <KinConfirm
-        ask={
-          forgetting === null
-            ? null
-            : {
-                title: KIN_MEMORY_FORGET.title,
-                detail: KIN_MEMORY_FORGET.body(forgetting.title),
-                action: KIN_MEMORY_FORGET.action,
-                destructive: true,
-              }
-        }
-        onConfirm={() => {
-          if (forgetting === null) return;
-          setChanged("items");
-          setOpened(null);
-          void actions.forget(list, forgetting.itemId);
-        }}
-        onClose={() => setForgetting(null)}
-      />
     </KinSettingsPage>
   );
 }
 
 /**
  * One memory in full: its words, where it came from, and who may know it. The first way it can
- * go is the button; the other sits beside Cancel, and Forget asks first.
+ * go is the button; the other sits beside Cancel. Forget goes at once: Forgotten brings it back.
  */
 function KinMemoryItemDialog(
   props: KinMemoryTarget & {

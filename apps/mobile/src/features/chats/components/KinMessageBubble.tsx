@@ -17,7 +17,6 @@ import type { FilePreviewSource } from "../../../components/ui/FilePreviewModal"
 import { FilePreviewGallery } from "../../../components/ui/FilePreviewGallery";
 import { Button } from "../../../components/ui/Button";
 import { Chip } from "../../../components/ui/Chip";
-import * as Dialog from "../../../components/ui/Dialog";
 import * as Haptics from "expo-haptics";
 
 import { cn } from "../../../lib/cn";
@@ -1024,14 +1023,7 @@ export function KinPendingBubble(props: {
   // Edit keeps only the text, so a message with files or doc references is only deleted.
   const canEdit = editable && attachments.length === 0 && refs.length === 0;
   const hasBody = entry.body.trim().length > 0;
-  const remove = () =>
-    Dialog.confirm({
-      title: "Delete this message?",
-      message: failed ? "It was never sent." : "It hasn't been sent yet.",
-      confirmText: "Delete",
-      destructive: true,
-      onConfirm: props.onDiscard,
-    });
+  const remove = props.onDiscard;
   return (
     <View className={cn("items-end gap-1 px-4", rowSpacing(props.continues))}>
       {attachments.length > 0 ? (

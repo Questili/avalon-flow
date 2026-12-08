@@ -866,7 +866,7 @@ function KinChatPage(props: {
   const navigation = useNavigation();
   const lead = props.lead ?? null;
   const { mute } = props;
-  // A lead's details hold its mute; a chat without them asks about the mute directly.
+  // A lead's details hold its mute; a chat without them mutes on a tap (the chat's row shows the bell).
   const details: KinChatDetails | null =
     props.pair != null
       ? { open: props.pair.open, hint: "Opens their profile" }
@@ -877,16 +877,8 @@ function KinChatPage(props: {
           : mute == null
             ? null
             : {
-                hint: mute.muted ? "Offers to unmute this chat" : "Offers to mute this chat",
-                open: () =>
-                  Dialog.confirm({
-                    title: props.title,
-                    message: mute.muted
-                      ? "Notifications from this chat are muted."
-                      : "You get a notification for each new message in this chat.",
-                    confirmText: mute.muted ? "Unmute notifications" : "Mute notifications",
-                    onConfirm: mute.toggle,
-                  }),
+                hint: mute.muted ? "Unmutes this chat" : "Mutes this chat",
+                open: mute.toggle,
               };
   const topInset = useContentTopInset();
   const pageFocused = useIsFocused();

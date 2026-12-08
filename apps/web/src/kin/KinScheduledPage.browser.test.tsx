@@ -179,7 +179,7 @@ describe("Scheduled, list", () => {
 });
 
 describe("Scheduled, an item", () => {
-  it("shows only the actions its can allows, pauses with a note and deletes after asking", async () => {
+  it("shows only the actions its can allows, pauses on one tap and deletes after asking", async () => {
     const lastRun = {
       at: "2026-12-04T09:00:00.000Z",
       outcome: "could_not_run",
@@ -210,7 +210,7 @@ describe("Scheduled, an item", () => {
       ...item,
       pause: {
         by: { personId: KinPersonId.make("p-maya"), name: "Maya Rossi" },
-        note: "Away in Jan",
+        note: null,
       },
       can: { ...item.can, pause: false },
     };
@@ -219,9 +219,8 @@ describe("Scheduled, an item", () => {
       return undefined;
     };
     await userEvent.click(sheet.getByRole("button", { name: "Pause" }));
-    await userEvent.fill(page.getByRole("textbox", { name: "Note (optional)" }), " Away in Jan ");
-    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Pause" }));
     await expect.element(page.getByText("Paused", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     // Resumed elsewhere: the host says Scheduled moved, and "Paused" is no longer true.
     hostSays({ scheduled: 1, boot: "run-b" });
     state.detail = { ...(state.detail as object), item };
@@ -233,7 +232,7 @@ describe("Scheduled, an item", () => {
     await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
     await expect.element(page.getByText("Deleted")).toBeVisible();
     expect(state.calls).toEqual([
-      { name: "pause", input: { orgId: "org-1", id: "s-1", note: "Away in Jan" } },
+      { name: "pause", input: { orgId: "org-1", id: "s-1" } },
       { name: "delete", input: { orgId: "org-1", id: "s-1" } },
     ]);
   });

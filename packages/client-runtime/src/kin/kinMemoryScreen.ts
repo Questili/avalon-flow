@@ -41,12 +41,9 @@ const problemOf = (cause: unknown) =>
   isKinChatError(cause) && cause.reason === "not_found"
     ? "Your agents no longer remember that, so nothing changed."
     : kinFailureText(cause, KIN_MEMORY_CHANGE_FAILED);
-/** Forgetting is asked once more first: the page has no way to bring an item back. */
-export const KIN_MEMORY_FORGET = {
+/** Forgetting goes on one tap: Forgotten brings it back. */
+const KIN_MEMORY_FORGET = {
   action: "Forget",
-  title: "Forget this?",
-  body: (title: string) =>
-    `Your agents will stop using “${title}”. You can bring it back under Forgotten.`,
 };
 export const KIN_MEMORY_FORGOTTEN = {
   title: "Forgotten",
