@@ -1,4 +1,5 @@
 // @effect-diagnostics globalDate:off globalTimers:off - Pure view helpers format a mail thread's date, and a held press waits on the device's timer, outside an Effect runtime.
+import { mFallback, msg, type M } from "gt-i18n";
 import { formatAttachmentSize } from "../state/attachments.ts";
 import { kinNow } from "./kinNow.ts";
 import {
@@ -205,6 +206,61 @@ export interface KinSendView {
     readonly at: string;
     readonly confirmId: string | null;
   } | null;
+  /** A call's arguments, one labelled line each; null on other cards or arguments that aren't an object. */
+  readonly args: ReadonlyArray<KinSendArg> | null;
+}
+
+/** One of a call's arguments as a person reads it; a long one is clipped until pressed. */
+export interface KinSendArg {
+  readonly label: string;
+  readonly value: string;
+  readonly long: boolean;
+}
+
+/** "create_invoice" or "createInvoice" read "Create invoice". */
+function kinPlainName(name: string): string {
+  const words = name
+    .replace(/(\p{Ll}|\d)(\p{Lu})/gu, "$1 $2")
+    .replace(/[\s_\-.:/]+/gu, " ")
+    .trim();
+  const lower = words.replace(
+    /\b(\p{Lu})(\p{Ll})/gu,
+    (_, first: string, rest: string) => `${first.toLowerCase()}${rest}`,
+  );
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+const argText = (value: unknown): string =>
+  value === null
+    ? "None"
+    : typeof value === "string"
+      ? value
+      : Array.isArray(value) && value.every((one) => typeof one !== "object" || one === null)
+        ? value.map(argText).join(", ")
+        : typeof value === "object"
+          ? JSON.stringify(value)
+          : String(value);
+
+const parseArgs = (body: string): unknown => {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
+};
+
+/** A call's arguments as sent (`JSON.stringify`), as labelled lines; null when not an object. */
+function kinCallArgs(body: string): ReadonlyArray<KinSendArg> | null {
+  const args = parseArgs(body);
+  if (args === null || typeof args !== "object" || Array.isArray(args)) return null;
+  return Object.entries(args).map(([key, value]) => {
+    const text = argText(value);
+    return {
+      label: kinPlainName(key),
+      value: text,
+      long: text.length > 100 || text.includes("\n"),
+    };
+  });
 }
 
 /** A mail card's editable words, as its form holds them: addresses comma-separated. */
@@ -358,7 +414,7 @@ function kinSendView(send: KinSendCard, now: Date, confirmId: string | null): Ki
           { label: "Invites", value: send.to.length === 0 ? "No one" : send.to.join(", ") },
         ]
       : send.action === "call"
-        ? [{ label: "Tool", value: send.subject }]
+        ? [{ label: "Action", value: send.does ?? kinPlainName(send.subject) }]
         : [
             ...fromLines,
             { label: "To", value: send.to.join(", ") },
@@ -425,6 +481,7 @@ function kinSendView(send: KinSendCard, now: Date, confirmId: string | null): Ki
             at: send.mayHaveGone.at,
             confirmId,
           },
+    args: send.action === "call" && send.calendarDelete !== true ? kinCallArgs(send.body) : null,
   };
 }
 
@@ -444,12 +501,22 @@ const sentTitle = (send: KinSendCard) =>
         : send.action === "reply"
           ? "Reply sent"
           : "Email sent";
+/** The host asks "Run <tool> on <service>?"; the card asks it in words, keeping what follows. */
+const callQuestion = (question: string, send: KinSendCard | undefined, resolve: M) => {
+  if (send?.action !== "call" || send.calendarDelete === true) return question;
+  const raw = `Run ${send.subject} on ${send.service}?`;
+  const service = send.service;
+  return question.startsWith(raw)
+    ? `${resolve(msg`Do this in ${{ service }}?`)}${question.slice(raw.length)}`
+    : question;
+};
 // The lead writes these, so they are shown as plain text on one line.
 const line = (text: string) => text.replace(/\s+/g, " ").trim();
 
 export function kinChoiceCardView(
   widget: KinWidget,
   now: Date = kinNow(),
+  resolve: M = mFallback,
 ): KinChoiceCardView | null {
   const state = decode(widget.state);
   if (Option.isNone(state)) return null;
@@ -511,7 +578,7 @@ export function kinChoiceCardView(
         ? line(card.outcome.title)
         : card.send?.outcome != null && card.send.outcome.state !== "sending"
           ? sentTitle(card.send)
-          : line(card.question),
+          : line(callQuestion(card.question, card.send, resolve)),
     outcome:
       card.answer === null || card.outcome === undefined
         ? null

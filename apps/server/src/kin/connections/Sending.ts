@@ -20,7 +20,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
-import { capText, oneLine } from "../text.ts";
+import { capText, cutLine, oneLine } from "../text.ts";
 import { chatReaders, keysIn } from "../chat/messageLinks.ts";
 import { readStoredFile } from "../gendocs/brand.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -874,6 +874,8 @@ export const sendCard = (input: {
   readonly mail?: Pick<MailProvider, "mailService" | "calendarService">;
   readonly account: string | null;
   readonly tool: string;
+  /** The tool's description as the owner accepted it; a call card shows its first sentence. */
+  readonly toolDescription?: string | null;
   readonly prepared: Prepared;
   readonly choices?: ReadonlyArray<FromChoice>;
   /** The owner's zone, which an event's times are shown in, and the company's locale. */
@@ -1003,12 +1005,14 @@ const cardOf = (
     };
   }
   const args = JSON.stringify(prepared.args, null, 2);
+  const does = firstSentence(input.toolDescription ?? "");
   return {
     question: capText(`Run ${input.tool} on ${input.service}?`, 240),
     detail: capText(args, 2000),
     send: {
       service: input.service.slice(0, 80),
       action: "call",
+      ...(does === "" ? {} : { does }),
       from: input.account,
       to: [],
       cc: [],
@@ -1019,6 +1023,8 @@ const cardOf = (
     },
   };
 };
+const firstSentence = (text: string) =>
+  cutLine(oneLine(text).match(/^.*?[.!?](?=\s|$)/u)?.[0] ?? text, 200).trim();
 /** The most a call's arguments may hold and still show whole on its card. */
 export const MAX_CARD_ARGS = MAX_BODY;
 
