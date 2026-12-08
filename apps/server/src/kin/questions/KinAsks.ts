@@ -753,16 +753,17 @@ const make = Effect.gen(function* () {
     });
 
   /**
-   * Who may read this card, derived from `protects` so reading and tapping cannot drift:
-   * owner-level asks require every reader to be owner-level; personal protected asks are read only
-   * by their named person; unprotected asks may post where every chat reader can read what they show.
+   * Who may read this card, derived from `protects` so reading and tapping cannot drift: money and
+   * mail confirmations stay in the direct chat; other protected cards require matching chat readers.
    */
   const cardReaders = (card: CardContent, owner: boolean, entryFor: EntryFor) =>
-    protects(card, owner, entryFor)
-      ? owner
-        ? ("owner_level" as const)
-        : ("person_only" as const)
-      : ("chat_readers" as const);
+    isMoneyAsk(card) || isMailAsk(card)
+      ? ("direct_only" as const)
+      : protects(card, owner, entryFor)
+        ? owner
+          ? ("owner_level" as const)
+          : ("person_only" as const)
+        : ("chat_readers" as const);
 
   const cardVisibleText = (card: CardContent, about: ReadonlyArray<string>) => {
     const parts: Array<string> = [card.question, ...about];
@@ -851,6 +852,7 @@ const make = Effect.gen(function* () {
     readonly entryFor: EntryFor;
   }) {
     const audience = cardReaders(input.card, input.owner, input.entryFor);
+    if (audience === "direct_only") return false;
     const readers = yield* chatReaders(input.orgId, input.chatId, input.taskRecordId);
     if (readers.length === 0) return false;
     if (audience === "owner_level") {
