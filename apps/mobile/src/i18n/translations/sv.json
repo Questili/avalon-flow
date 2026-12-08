@@ -3032,6 +3032,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Nämner båda",
+  "a6077dae8344d8d2": ["Nämner alla ", ["count"]],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "Uppdatera",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -3192,6 +3194,21 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Sedd av ", ["name"]],
+  "6af136db3c9d994e": ["Sedd av ", ["first"], " och ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Sedd av ", ["count"]],
+  "8b976303a755b7d8": [["name"], " skriver"],
+  "fc37d58cf28ccb26": [["first"], " och ", ["second"], " skriver"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " person skriver"],
+        "other": [["count"], " personer skriver"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "Länken avvisas eftersom den börjar med http://. Öppna Avalon Flow på en adress som börjar med https:// och skapa länken där.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
