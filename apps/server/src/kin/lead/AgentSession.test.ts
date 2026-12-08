@@ -18,12 +18,8 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { nudgeMessageId, steerMessageId } from "../chat/KinIdentity.ts";
 import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
 import { answeredEventId } from "../questions/approval.ts";
-import {
-  delegatedTurn,
-  fullSessionRefusal,
-  isT3Tool,
-  visibleOnKinEndpoint,
-} from "./AgentSession.ts";
+import { companyWork, fullSessionRefusal, visibleOnKinEndpoint } from "./AgentSession.ts";
+import { isT3Tool } from "./t3Calls.ts";
 import { SESSION_REFUSAL } from "./Audience.ts";
 import { approvedWakeup, ownerOnlyWakeup } from "./Audience.testkit.ts";
 
@@ -51,7 +47,7 @@ const chain = Effect.fn("test.chain")(function* (root: string, run: string, pref
   return ThreadId.make(parent);
 });
 const turnOf = (threadId: string) =>
-  delegatedTurn(ThreadId.make(threadId)).pipe(Effect.map(({ turn }) => turn?.wakeupId));
+  companyWork(ThreadId.make(threadId)).pipe(Effect.map(({ turn }) => turn?.wakeupId));
 
 it.effect.each(["steer", "nudge"] as const)(
   "a task follows its asking run's wake-up provenance (%s)",
@@ -90,10 +86,10 @@ it.effect.each(["steer", "nudge"] as const)(
       yield* delegation(lead, "run-of-no-wakeup", "from-stray");
       assert.strictEqual(yield* turnOf("from-follow-up"), wakeupId);
       assert.strictEqual(yield* turnOf("from-own"), wakeupId);
-      assert.deepStrictEqual(yield* delegatedTurn(ThreadId.make("from-stray")), {
-        lineage: "kin",
-        delegated: true,
+      assert.deepStrictEqual(yield* companyWork(ThreadId.make("from-stray")), {
+        work: "task",
         turn: undefined,
+        agent: undefined,
       });
       // A finished wake-up still backs the tasks it asked for.
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
@@ -103,7 +99,7 @@ it.effect.each(["steer", "nudge"] as const)(
 );
 
 it.effect(
-  "a plain thread tree is never Kin's at any depth; one under a lead is, at any depth",
+  "a plain thread tree is never company work at any depth; one under a lead is, at any depth; links that never reach a root are treated as ended",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -112,23 +108,18 @@ it.effect(
       yield* sql`UPDATE kin_wakeups SET thread_id = ${lead}, run_id = ${own.id}, status = 'running'
       WHERE wakeup_id = 'wake-deep'`;
       const plain = yield* chain("plain-root", "plain-run", "plain");
-      assert.deepStrictEqual(yield* delegatedTurn(plain), {
-        lineage: "ordinary",
-        delegated: false,
-        turn: undefined,
-      });
+      assert.deepStrictEqual(yield* companyWork(plain), { work: "none", turn: undefined });
       const underKin = yield* chain(lead, own.id, "kin-task");
-      assert.deepStrictEqual(yield* delegatedTurn(underKin), {
-        lineage: "kin",
-        delegated: true,
+      assert.deepStrictEqual(yield* companyWork(underKin), {
+        work: "task",
         turn: { orgId, agentId, wakeupId: "wake-deep" },
+        agent: undefined,
       });
-      // Links that loop never reach a root, so the walk ends unresolved.
+      // Links that loop never reach a root: the strict answer.
       yield* delegation("loop-b", "loop-run", "loop-a");
       yield* delegation("loop-a", "loop-run", "loop-b");
-      assert.deepStrictEqual(yield* delegatedTurn(ThreadId.make("loop-a")), {
-        lineage: "unresolved",
-        delegated: true,
+      assert.deepStrictEqual(yield* companyWork(ThreadId.make("loop-a")), {
+        work: "ended",
         turn: undefined,
       });
     }).pipe(Effect.provide(authorityLayer)),
