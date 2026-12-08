@@ -116,7 +116,13 @@ import {
 } from "../connections/ConnectionRows.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { companyAccounts, companyRepo } from "../github/githubWatchStore.ts";
-import { inheritOutside, itemSource, renderSource, storedStamp } from "./OutsideContent.ts";
+import {
+  inheritOutside,
+  itemSource,
+  rememberTextLinks,
+  renderSource,
+  storedStamp,
+} from "./OutsideContent.ts";
 import { outsideTriage } from "./outsideTriage.ts";
 import { outsideReview } from "./outsideReview.ts";
 import { askedWhereOthersRead, wordsReadable } from "../triggers/deferralOrigin.ts";
@@ -1519,6 +1525,21 @@ export class KinLeadPrompt extends Context.Service<
               }),
           ),
         );
+        const outsidePromptTexts = input.events.flatMap((event) =>
+          event._tag === "pulse"
+            ? (event.outside ?? []).flatMap((line) => [line.subject, line.where])
+            : event._tag === "github"
+              ? [
+                  event.summary,
+                  event.trigger?.url,
+                  event.trigger?.title,
+                  event.trigger?.text,
+                  event.trigger?.pull?.diff,
+                ]
+              : [],
+        );
+        if (outsidePromptTexts.length > 0)
+          yield* rememberTextLinks({ orgId, wakeupId: input.wakeupId }, outsidePromptTexts);
         const outsideLine = yield* followsOutside(
           { orgId, agentId, wakeupId: input.wakeupId, ownerOnly },
           follows,

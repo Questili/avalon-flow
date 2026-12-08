@@ -742,16 +742,99 @@ export const followsOutsideRead = Effect.fn("KinOutsideContent.followsOutsideRea
 });
 
 const PAGES_TURNS = 200;
-const PAGES_PER_TURN = 2_000;
-/** Per wake-up, the page addresses it was given (`web_page`): the newest 200 turns, 2,000 each. */
-const pagesSeen = new Map<string, Set<string>>();
-const turnKey = (turn: Pick<Turn, "orgId" | "wakeupId">) => `${turn.orgId} ${turn.wakeupId}`;
-const pageKey = (address: string) => {
-  if (!URL.canParse(address)) return undefined;
-  const url = new URL(address);
+const URL_TOKEN = /(?:^|[\s([<"'`“‘«*_~])(https?:\/\/[^\s<>'"`“”‘’»]+)/gi;
+const HTML_HREF = /\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi;
+const TRAILING_PUNCT = /[.,;:!?'"`”’»>*]+$/;
+const CLOSERS = [
+  [")", "("],
+  ["]", "["],
+  ["}", "{"],
+] as const;
+
+const countChar = (text: string, char: string) => {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) if (text[i] === char) count += 1;
+  return count;
+};
+
+const stripTrailing = (raw: string) => {
+  let value = raw;
+  for (let step = 0; step < raw.length; step += 1) {
+    const trimmed = value.replace(TRAILING_PUNCT, "");
+    if (trimmed !== value) {
+      value = trimmed;
+      continue;
+    }
+    let changed = false;
+    for (const [close, open] of CLOSERS) {
+      if (value.endsWith(close) && countChar(value, close) > countChar(value, open)) {
+        value = value.slice(0, -1);
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return value;
+  }
+  return value;
+};
+
+const decodeHrefEntities = (raw: string) =>
+  raw.includes("&")
+    ? raw.replace(/&(?:amp|#38|#x26);/gi, "&").replace(/&(?:lt|gt|quot|apos|#39);/gi, (entity) => {
+        switch (entity.toLowerCase()) {
+          case "&lt;":
+            return "<";
+          case "&gt;":
+            return ">";
+          case "&quot;":
+            return '"';
+          default:
+            return "'";
+        }
+      })
+    : raw;
+
+/**
+ * Canonical web address for exact-token matching: lowercase scheme/host and default port via `URL`,
+ * fragment stripped, and at most one trailing slash removed from a non-root path.
+ */
+export const normalizeWebAddress = (raw: string): string | undefined => {
+  if (!URL.canParse(raw)) return undefined;
+  const url = new URL(raw);
+  if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
   url.hash = "";
+  if (url.pathname.length > 1 && url.pathname.endsWith("/"))
+    url.pathname = url.pathname.slice(0, -1);
   return url.href;
 };
+
+/**
+ * Extracts normalized http(s) URL tokens from text (and optionally HTML `href` values).
+ * Naturally bounded by the already-bounded size of the text read; no link-count cap.
+ */
+export const extractWebLinks = (
+  text: string,
+  options?: { readonly htmlHref?: boolean },
+): ReadonlyArray<string> => {
+  const found = new Set<string>();
+  const source =
+    options?.htmlHref === true && /href\s*=/i.test(text)
+      ? text.replace(HTML_HREF, (whole, doubleQ?: string, singleQ?: string, bare?: string) => {
+          const href = decodeHrefEntities((doubleQ ?? singleQ ?? bare ?? "").trim());
+          return /^https?:\/\//i.test(href) ? ` ${href} ` : whole;
+        })
+      : text;
+  for (const match of source.matchAll(URL_TOKEN)) {
+    const normalized = normalizeWebAddress(stripTrailing(match[1]!));
+    if (normalized !== undefined) found.add(normalized);
+  }
+  return [...found];
+};
+
+/** Per wake-up, the normalized web addresses it read (`web_page`, mail, files): newest 200 turns. */
+const pagesSeen = new Map<string, Set<string>>();
+const turnKey = (turn: Pick<Turn, "orgId" | "wakeupId">) => `${turn.orgId} ${turn.wakeupId}`;
+const pageKey = normalizeWebAddress;
 
 /** Pages the turn read, and the links they gave, which it may open after outside text. */
 export const rememberPages = (
@@ -764,7 +847,6 @@ export const rememberPages = (
     pagesSeen.delete(key);
     pagesSeen.set(key, seen);
     for (const address of addresses) {
-      if (seen.size >= PAGES_PER_TURN) break;
       const page = pageKey(address);
       if (page !== undefined) seen.add(page);
     }
@@ -774,7 +856,21 @@ export const rememberPages = (
     }
   });
 
-/** Whether the turn read this page, or a page it read links to it. */
+/** Extracts links from outside text shown to `turn` and stores them as seen. */
+export const rememberTextLinks = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  texts: ReadonlyArray<string | null | undefined>,
+) =>
+  Effect.suspend(() => {
+    const found = new Set<string>();
+    for (const text of texts) {
+      if (text === null || text === undefined || text === "") continue;
+      for (const link of extractWebLinks(text, { htmlHref: true })) found.add(link);
+    }
+    return found.size === 0 ? Effect.void : rememberPages(turn, [...found]);
+  });
+
+/** Whether the turn read this page, or something it read links to it. */
 export const pageSeen = (turn: Pick<Turn, "orgId" | "wakeupId">, address: string) => {
   const page = pageKey(address);
   return page !== undefined && pagesSeen.get(turnKey(turn))?.has(page) === true;

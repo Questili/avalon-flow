@@ -41,6 +41,14 @@ import type {
 import { ChevronDownIcon, MoreHorizontalIcon, PlusIcon, TrophyIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 
+import {
+  SPACE_HAIRLINE,
+  SPACE_RAISED,
+  SPACE_WELL,
+  SpaceCount,
+  SpaceRowSkeletons,
+} from "./space/surfaces";
+import { Amount, stageTone, ToneDot } from "./space/values";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -137,7 +145,7 @@ function DealRowButton(props: {
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1">
         {row.value === null ? null : (
-          <span className="text-sm tabular-nums text-foreground">{row.value}</span>
+          <Amount text={row.value} className="text-sm font-semibold text-foreground" />
         )}
         {props.pill === undefined ? null : <Badge variant="outline">{props.pill}</Badge>}
       </span>
@@ -401,7 +409,9 @@ export function KinDealsTab(
         role="status"
         aria-label={`Loading ${KIN_DEALS.title}`}
       >
-        <KinWorkRowSkeletons />
+        <div className="px-3 py-2">
+          <SpaceRowSkeletons />
+        </div>
       </div>
     );
   if (state._tag !== "ready") {
@@ -495,16 +505,34 @@ export function KinDealsTab(
           onLost={setLosing}
         />
       ) : filter.state === "open" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
-          {columns.map((column) =>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+          {columns.map((column, at) =>
             column.count === 0 ? null : (
-              <section key={column.id} aria-label={column.name} className="mb-3">
-                <h2 className="flex items-baseline gap-2 px-2 py-1 text-xs font-medium text-muted-foreground">
-                  <span className="text-foreground">{column.name}</span>
-                  <span>{column.count}</span>
-                  <span className="ms-auto tabular-nums">{column.total}</span>
+              <section
+                key={column.id}
+                aria-label={column.name}
+                className="mb-5 flex flex-col gap-2"
+              >
+                <h2 className="flex min-h-7 items-center gap-2 px-1">
+                  <ToneDot tone={stageTone(at, columns.length)} />
+                  <span className="truncate text-sm font-semibold text-foreground">
+                    {column.name}
+                  </span>
+                  <SpaceCount count={column.count} />
+                  {column.total === "" ? null : (
+                    <Amount
+                      text={column.total}
+                      className="ms-auto text-xs font-semibold text-foreground"
+                    />
+                  )}
                 </h2>
-                <ul className="flex flex-col">
+                <ul
+                  className={cn(
+                    "flex flex-col divide-y overflow-hidden rounded-xl p-1",
+                    SPACE_RAISED,
+                    "divide-border/70",
+                  )}
+                >
                   {column.rows.map((row) => (
                     <li key={row.key}>
                       <DealRowButton
@@ -520,25 +548,33 @@ export function KinDealsTab(
           )}
         </div>
       ) : (
-        <ul className="min-h-0 flex-1 overflow-y-auto p-2">
-          {result.deals.map((deal) => {
-            const row = kinDealRow(deal, props.directory.names, now);
-            return (
-              <li key={deal.key}>
-                <DealRowButton
-                  row={row}
-                  selected={props.selected === deal.key}
-                  onOpen={() => props.onOpen(deal.key)}
-                />
-                {deal.lostReason === undefined ? null : (
-                  <p className="px-2 pb-1 text-xs text-muted-foreground">
-                    {KIN_DEALS.lostWhy(deal.lostReason)}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+          <ul
+            className={cn(
+              "flex flex-col divide-y overflow-hidden rounded-xl p-1",
+              SPACE_RAISED,
+              "divide-border/70",
+            )}
+          >
+            {result.deals.map((deal) => {
+              const row = kinDealRow(deal, props.directory.names, now);
+              return (
+                <li key={deal.key}>
+                  <DealRowButton
+                    row={row}
+                    selected={props.selected === deal.key}
+                    onOpen={() => props.onOpen(deal.key)}
+                  />
+                  {deal.lostReason === undefined ? null : (
+                    <p className="px-2 pb-1 text-xs text-muted-foreground">
+                      {KIN_DEALS.lostWhy(deal.lostReason)}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
       {result.more === 0 ? null : (
         <p className="px-4 py-2 text-xs text-muted-foreground">{KIN_DEALS.more(result.more)}</p>
@@ -883,47 +919,60 @@ function DealsBoard(props: {
       role="list"
       aria-label={KIN_DEALS.title}
     >
-      {props.columns.map((column) => (
-        <section
+      {props.columns.map((column, at) => (
+        <div
           key={column.id}
           role="listitem"
           aria-label={`${column.name}, ${column.count}`}
-          className="flex min-h-0 w-64 shrink-0 flex-col rounded-lg bg-muted/50 data-over:bg-accent"
+          className="flex min-h-0 w-64 shrink-0 flex-col"
           {...zone(column.id)}
         >
-          <h2 className="flex items-baseline gap-2 px-3 py-2 text-xs font-medium">
-            <span className="text-foreground">{column.name}</span>
-            <span className="ms-auto text-muted-foreground tabular-nums">
-              {column.count}
-              {column.total === "" ? "" : ` · ${column.total}`}
-            </span>
-          </h2>
-          <ul className="flex min-h-12 flex-col gap-2 overflow-y-auto px-2 pb-2">
-            {column.deals.map((deal, index) => {
-              const row = column.rows[index];
-              if (row === undefined) return null;
-              return (
-                <li key={deal.key}>
-                  <DealCard
-                    deal={deal}
-                    row={row}
-                    stages={props.stages}
-                    busy={props.busy}
-                    pending={props.pending?.key === deal.key}
-                    selected={props.selected === deal.key}
-                    onOpen={() => props.onOpen(deal.key)}
-                    onMove={(to) => props.onMove(deal, to)}
-                    onLost={() => props.onLost(deal)}
-                    onDrag={(start) => {
-                      setDragging(start ? deal : null);
-                      if (!start) setOver(null);
-                    }}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+          <section
+            data-over={over === column.id ? true : undefined}
+            className={cn(
+              "flex max-h-full min-h-0 flex-col rounded-xl border border-border/60 p-1.5 transition-[background-color,border-color] duration-150 motion-reduce:transition-none dark:border-foreground/[0.06]",
+              SPACE_WELL,
+              "data-over:border-primary/50 data-over:bg-primary/[0.07] dark:data-over:border-primary/60 dark:data-over:bg-primary/[0.14]",
+            )}
+          >
+            <h2 className="flex min-h-8 items-center gap-2 px-2 pb-1 text-sm">
+              <ToneDot tone={stageTone(at, props.columns.length)} />
+              <span className="truncate font-semibold text-foreground">{column.name}</span>
+              <span className="text-xs tabular-nums text-foreground/70">{column.count}</span>
+              {column.total === "" ? null : (
+                <Amount
+                  text={column.total}
+                  className="ms-auto text-xs font-semibold text-foreground"
+                />
+              )}
+            </h2>
+            <ul className="flex min-h-12 flex-col gap-1.5 overflow-y-auto">
+              {column.deals.map((deal, index) => {
+                const row = column.rows[index];
+                if (row === undefined) return null;
+                return (
+                  <li key={deal.key}>
+                    <DealCard
+                      deal={deal}
+                      row={row}
+                      stages={props.stages}
+                      busy={props.busy}
+                      pending={props.pending?.key === deal.key}
+                      selected={props.selected === deal.key}
+                      onOpen={() => props.onOpen(deal.key)}
+                      onMove={(to) => props.onMove(deal, to)}
+                      onLost={() => props.onLost(deal)}
+                      onDrag={(start) => {
+                        setDragging(start ? deal : null);
+                        if (!start) setOver(null);
+                      }}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
       ))}
       <div className="flex w-40 shrink-0 flex-col gap-3">
         <div
@@ -961,7 +1010,11 @@ function DealCard(props: {
   const movable = deal.can.move && !props.busy;
   return (
     <div
-      className="group relative rounded-md border border-border bg-card shadow-xs/5 aria-busy:opacity-60 data-selected:ring-2 data-selected:ring-inset data-selected:ring-ring"
+      className={cn(
+        "group relative rounded-lg transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none",
+        SPACE_RAISED,
+        "pointer-fine:hover:border-foreground/25 pointer-fine:hover:shadow-sm aria-busy:opacity-60 data-selected:border-primary/45 data-selected:ring-1 data-selected:ring-inset data-selected:ring-primary/45",
+      )}
       aria-busy={props.pending || undefined}
       data-selected={props.selected || undefined}
       draggable={movable}
@@ -986,7 +1039,7 @@ function DealCard(props: {
           const to = kinDealStageBeside(deal, props.stages, step);
           if (to !== null) props.onMove({ _tag: "stage", stage: to.id });
         }}
-        className="flex w-full flex-col gap-0.5 rounded-md p-2.5 pe-8 text-start outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset"
+        className="flex w-full flex-col gap-0.5 rounded-lg p-3 pe-8 text-start outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset"
       >
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-sm font-medium text-foreground">{deal.title}</span>
@@ -994,10 +1047,10 @@ function DealCard(props: {
         </span>
         <span className="truncate text-xs text-muted-foreground">{deal.party.title}</span>
         <KinDealNextLine next={row.next} />
-        <span className="mt-1 flex items-center gap-2 text-xs">
+        <span className={cn("mt-2 flex items-center gap-2 border-t pt-2 text-xs", SPACE_HAIRLINE)}>
           <span className="truncate text-muted-foreground">{row.owner}</span>
           {row.value === null ? null : (
-            <span className="ms-auto tabular-nums text-foreground">{row.value}</span>
+            <Amount text={row.value} className="ms-auto text-sm font-semibold text-foreground" />
           )}
         </span>
       </button>

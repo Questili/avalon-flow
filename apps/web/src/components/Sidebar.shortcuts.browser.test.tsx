@@ -64,6 +64,7 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
     // AppRoot brings its own router.
     router: false,
   });
+  await expect.element(page.getByText(second.title)).toBeVisible();
   const composer = page.getByTestId("composer-editor");
   await userEvent.click(composer);
   await userEvent.keyboard("{Control>}e{/Control}");

@@ -130,6 +130,7 @@ import {
   type OutsideReadItem,
   outsideStamp,
   OUTSIDE_REFUSAL,
+  rememberTextLinks,
   stampKey,
 } from "../lead/OutsideContent.ts";
 import { sensitiveShown } from "../work/sensitiveReads.ts";
@@ -203,7 +204,7 @@ import {
   SERVICES,
   SIGN_IN_PRESETS,
 } from "./presets.ts";
-import { resultSource, resultText } from "./ResultText.ts";
+import { resultShownTexts, resultSource, resultText } from "./ResultText.ts";
 import { accessOf, accessSql, ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { viewVisible } from "../work/teamView.ts";
 import {
@@ -4557,6 +4558,8 @@ const make = Effect.gen(function* () {
           isChatError(error) ? error : fail("not_allowed", error.message),
         ),
       );
+    if (outcome.value.result.isError !== true)
+      yield* rememberTextLinks(turn, resultShownTexts(outcome.value.result));
     yield* touched(turn.orgId);
     return { quoted: outcome.value.text.quoted };
   });

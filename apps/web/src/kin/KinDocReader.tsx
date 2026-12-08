@@ -34,7 +34,7 @@ import { createPortal } from "react-dom";
 import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { kinDocFileId, kinDocMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { useMessages } from "gt-react";
-import ChatMarkdown from "../components/ChatMarkdown";
+import { KinMarkdown } from "./KinMarkdown";
 import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -530,7 +530,7 @@ export function KinDocReader(
             >
               {kinDocPieces(doc.body, doc).map((piece, index) =>
                 piece.type === "text" ? (
-                  <ChatMarkdown
+                  <KinMarkdown
                     key={kinDocPieceKey(piece, index)}
                     text={kinDocMarkdown(piece.text, fileImageSource)}
                     cwd={undefined}

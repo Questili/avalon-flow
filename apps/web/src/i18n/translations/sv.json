@@ -3097,7 +3097,6 @@
   "f19e9319e14f738a": "Changed",
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
-  "0b7212069279a896": ["Sparat efter läsning: ", ["source"]],
   "4c4a4ddceacb7931": "Rename it or delete it in Docs.",
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
@@ -3441,6 +3440,7 @@
   "9db018625ee17aef": "Det här utrymmet finns inte längre",
   "836000c7f1f89123": "Öppna ett annat från sidofältet.",
   "10da7d087cc8511f": "Stäng",
+  "3d7bbc303ccd2dd1": "Fler åtgärder",
   "956adcc722552806": "Borttagen",
   "9ce2ee375ccbe40c": "Återställd",
   "ba30007427030d21": "Ingen",
@@ -3452,6 +3452,7 @@
   "d4891938718928e2": "Kalender",
   "b3f641a942820a5b": "Tal",
   "08d3a0126b505350": "Antal",
+  "e050f4aa371e7fb9": "Summa",
   "f4d812a061594069": "Ångra senaste layoutändringen",
   "5935174f743cf138": "Tillbaka till startlayouten",
   "0106f11f45cb4a95": "Din layout",
@@ -23622,5 +23623,6 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "0b7212069279a896": ["Sparat efter läsning: ", ["source"]]
 }

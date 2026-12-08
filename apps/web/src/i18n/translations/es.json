@@ -3108,7 +3108,6 @@
   "f19e9319e14f738a": "Changed",
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
-  "0b7212069279a896": ["Guardado tras leer: ", ["source"]],
   "4c4a4ddceacb7931": "Rename it or delete it in Docs.",
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
@@ -3452,6 +3451,7 @@
   "9db018625ee17aef": "Este espacio ya no está aquí",
   "836000c7f1f89123": "Abre otro desde la barra lateral.",
   "10da7d087cc8511f": "Cerrar",
+  "3d7bbc303ccd2dd1": "Más acciones",
   "956adcc722552806": "Quitado",
   "9ce2ee375ccbe40c": "Recuperado",
   "ba30007427030d21": "Ninguno",
@@ -3463,6 +3463,7 @@
   "d4891938718928e2": "Calendario",
   "b3f641a942820a5b": "Número",
   "08d3a0126b505350": "Recuento",
+  "e050f4aa371e7fb9": "Total",
   "f4d812a061594069": "Deshacer el último cambio de diseño",
   "5935174f743cf138": "Volver al diseño inicial",
   "0106f11f45cb4a95": "Tu diseño",
@@ -23777,5 +23778,6 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "0b7212069279a896": ["Guardado tras leer: ", ["source"]]
 }

@@ -1,8 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { McpSchema } from "effect/ai";
 
+import { extractWebLinks } from "../lead/OutsideContent.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
-import { resultText } from "./ResultText.ts";
+import { resultShownTexts, resultText } from "./ResultText.ts";
 
 const tool = (inputSchema: Record<string, unknown> = { type: "object" }) =>
   new McpSchema.Tool({ name: "events", inputSchema });
@@ -70,5 +71,36 @@ describe("resultText", () => {
     });
     assert.include(added.quoted, '\\"total\\":2');
     assert.include(added.quoted, '"error":true');
+  });
+
+  it("decodes JSON string leaves for link extraction without dropping links past 500", () => {
+    const mail = new McpSchema.CallToolResult({
+      content: [
+        text(
+          JSON.stringify({
+            messages: [
+              {
+                text: 'Pay here:\nhttps://good.example/invoice/123\n<a href="https://good.example/pay?a=1&amp;b=2">Pay</a>',
+              },
+            ],
+          }),
+        ),
+        { type: "resource_link", uri: "https://good.example/resource", name: "res" },
+      ],
+    });
+    const links = resultShownTexts(mail).flatMap((chunk) =>
+      extractWebLinks(chunk, { htmlHref: true }),
+    );
+    assert.deepStrictEqual(links, [
+      "https://good.example/invoice/123",
+      "https://good.example/pay?a=1&b=2",
+      "https://good.example/resource",
+    ]);
+
+    const many = Array.from({ length: 550 }, (_, i) => `https://many.example/p/${i}`).join("\n");
+    const extracted = extractWebLinks(many, { htmlHref: true });
+    assert.lengthOf(extracted, 550);
+    assert.include(extracted, "https://many.example/p/500");
+    assert.include(extracted, "https://many.example/p/549");
   });
 });

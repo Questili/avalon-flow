@@ -2,7 +2,7 @@ import { KinChatError, KinFileId, KinFilesGetInput, KinFilesSearchInput } from "
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { markOutside } from "../lead/OutsideContent.ts";
+import { markOutside, rememberTextLinks } from "../lead/OutsideContent.ts";
 import { admitted, leadTool } from "../work/leadWork.ts";
 import { filesForTurn } from "./agentActor.ts";
 
@@ -99,8 +99,10 @@ export const read = leadTool(
       });
     const ref = id === undefined ? { path: path! } : { id };
     const result = yield* files.readForAgent(lead.orgId, actor, ref, input.offset ?? 0);
-    if (result.untrusted === true)
+    if (result.untrusted === true) {
       yield* markOutside(lead, "files-read", [{ k: "service", label: "an outside file" }]);
+      yield* rememberTextLinks(lead, [result.text]);
+    }
     return result;
   }),
 );

@@ -42,7 +42,12 @@ import { effectiveAudience, turnChat, turnPeople } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { docHeadStart } from "../pulse/draftWake.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import { markOutside, outsideStamp, renderSource } from "../lead/OutsideContent.ts";
+import {
+  markOutside,
+  outsideStamp,
+  rememberTextLinks,
+  renderSource,
+} from "../lead/OutsideContent.ts";
 import { ownTypedSql } from "../lead/awaySet.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { laneFor } from "../reply/replyLane.ts";
@@ -943,6 +948,11 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof ReadInput
           AND version = ${version.version} ORDER BY version`
     : undefined;
   const picture = pages === undefined ? undefined : (pages[0] ?? { page: null, prompt: null });
+  if (mail)
+    yield* rememberTextLinks(lead, [
+      ...(whole ? [version.body] : []),
+      ...(asked?.map((part) => part.text) ?? []),
+    ]);
   return {
     key: row.key,
     title: row.title,
@@ -1154,7 +1164,13 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
       WHERE v.org_id = ${lead.orgId} AND v.record_id IN ${sql.in(docs)}
         AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
           WHERE w.org_id = v.org_id AND w.record_id = v.record_id)`;
-    if (latestDocs.some((one) => one.isMailFile === 1)) yield* mailAttachmentShown(lead);
+    if (latestDocs.some((one) => one.isMailFile === 1)) {
+      yield* mailAttachmentShown(lead);
+      yield* rememberTextLinks(
+        lead,
+        hits.flatMap((hit) => [hit.title, hit.snippet]),
+      );
+    }
     for (const one of latestDocs) {
       if (one.outsideSource !== null)
         docOutside.set(
