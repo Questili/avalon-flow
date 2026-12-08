@@ -55,7 +55,7 @@ export const KIN_TASK_RECORD = {
   noActivity: "Nothing has happened here yet.",
   addNote: "Add a note…",
   removed: "removed this note",
-  older: "Show earlier notes",
+  older: "Show earlier changes",
   openDraft: "Open the draft",
   openQuestion: "Open the question",
   waitingSend: "A draft is waiting for your OK",
@@ -70,8 +70,8 @@ export const KIN_TASK_RECORD = {
   moreHint: "With, project, client and more",
   drop: "Drop this task",
   dropNote: "Takes it off every list. You can reopen it.",
-  earlierNotes: (count: number) => `Earlier notes · ${count.toLocaleString()}`,
-  hideEarlier: "Hide earlier notes",
+  earlierChanges: (count: number) => `Earlier changes · ${count.toLocaleString()}`,
+  hideEarlier: "Hide earlier changes",
   moreSteps: (count: number) => `Show ${count} more ${count === 1 ? "step" : "steps"}`,
   fewerSteps: "Show fewer",
   stepsDone: (count: number) => `${count} done`,
@@ -121,8 +121,8 @@ export function kinTaskStepsFold<S extends { readonly done: boolean }>(
   };
 }
 
-/** Activity lines shown before "Earlier notes". */
-const KIN_TASK_NOTES_SHOWN = 3;
+/** Activity lines shown before "Earlier changes". */
+const KIN_TASK_CHANGES_SHOWN = 3;
 
 /**
  * A task's Activity as its page draws it: the newest three lines, then all it holds once opened.
@@ -141,21 +141,21 @@ export function kinTaskActivityFold<L>(
   readonly earlier: { readonly label: string; readonly loads: boolean } | null;
   readonly hide: string | null;
 } {
-  const folded = !input.open && lines.length > KIN_TASK_NOTES_SHOWN;
-  const hidden = folded ? lines.length - KIN_TASK_NOTES_SHOWN : 0;
+  const folded = !input.open && lines.length > KIN_TASK_CHANGES_SHOWN;
+  const hidden = folded ? lines.length - KIN_TASK_CHANGES_SHOWN : 0;
   const older = input.older;
   const count = older === null ? null : hidden + older;
   return {
-    lines: folded ? lines.slice(-KIN_TASK_NOTES_SHOWN) : lines,
+    lines: folded ? lines.slice(-KIN_TASK_CHANGES_SHOWN) : lines,
     earlier:
       count === 0
         ? null
         : {
-            label: count === null ? KIN_TASK_RECORD.older : KIN_TASK_RECORD.earlierNotes(count),
+            label: count === null ? KIN_TASK_RECORD.older : KIN_TASK_RECORD.earlierChanges(count),
             // Opening shows what is held; only with nothing held unseen does it read a page.
             loads: hidden === 0,
           },
-    hide: input.open && lines.length > KIN_TASK_NOTES_SHOWN ? KIN_TASK_RECORD.hideEarlier : null,
+    hide: input.open && lines.length > KIN_TASK_CHANGES_SHOWN ? KIN_TASK_RECORD.hideEarlier : null,
   };
 }
 
@@ -183,7 +183,7 @@ export interface KinTaskEarlier {
 }
 
 /** Earlier pages, then the sheet's notes: a page never repeats one the sheet holds. */
-export function kinTaskNotesJoined(
+function kinTaskNotesJoined(
   sheet: ReadonlyArray<KinRecordComment>,
   sheetOlder: boolean,
   earlier: Pick<KinTaskEarlier, "comments" | "more"> | null,
@@ -294,7 +294,7 @@ export const KIN_TASK_NOTE_COPY = {
   tooMany: `A note takes up to ${KIN_RECORD_COMMENT_FILES_MAX} files.`,
   notAdded: "Your note wasn't added.",
   notRemoved: "The note wasn't removed.",
-  olderFailed: "Earlier notes didn't load.",
+  olderFailed: "Earlier changes didn't load.",
   soloDiscuss: "Add a teammate to discuss this task in a group chat.",
 } as const;
 

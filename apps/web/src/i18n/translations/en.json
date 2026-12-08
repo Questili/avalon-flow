@@ -8920,9 +8920,31 @@
   "09dee39aab1ced47": "Loading your briefs…",
   "c494fde8b0e73a6c": "You can't see your briefs here.",
   "7a321a89cb6e4084": "You don't get any briefs.",
+  "fa966f3aa19e55e6": "Task",
   "b3b87fb870e58948": "Unpin",
   "107ff5d9c23c6c12": "Pin",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "In progress",
+        "done": "Done",
+        "open": "Not started",
+        "other": "Dropped",
+        "waiting": "Waiting"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Late, due ", ["day"]],
+  "2d5f4160b3fae609": ["Due ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " of ", ["total"], " steps"],
+  "ff21dc1d868693ae": "The task this chat is about",
+  "66572d546ffcd6f8": "This task was dropped, so its chat is read only.",
   "3467c1409ffeabf9": "Back to chats",
+  "dc01acfd9ea3f2b4": "What you hadn't sent yet:",
+  "f8d2551d7d28bf3a": "Copy",
+  "25981ae47a5c0a6d": "Discard",
   "98445e1881643eb7": "Load earlier activity",
   "3adaf82acd298f8d": "Nothing was running",
   "9e79db8d37d87669": "People and agents you can name",
@@ -8947,6 +8969,7 @@
     ["name"],
     " answers a message that names no agent. Name another with @ to ask it instead."
   ],
+  "9f379f2c0e1adcd1": ["Anyone you add is put on ", ["title"], " too."],
   "ad83b97b10a0e223": "Open PDF",
   "46377bad527326ed": "Download",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
@@ -8972,6 +8995,55 @@
   ],
   "fab5426401966a29": "Back to the chat",
   "d04daddd8fa18b9a": "Chat",
+  "a272e78bfe34d287": ["You and ", ["first"]],
+  "509f8bc5c1e6f25b": ["You, ", ["first"], " and ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You, ", ["first"], " and ", ["count"], " other"],
+        "other": ["You, ", ["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " and ", ["count"], " other"],
+        "other": [["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "c25b4efee973f968": "Start a chat",
+  "5af7ede0e9fe1e05": ["Start a chat with ", ["first"]],
+  "b5bb7c0d95b093b4": ["Start a chat with ", ["first"], " and ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Start a chat with ", ["first"], " and ", ["count"], " other"],
+        "other": ["Start a chat with ", ["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "b0ca566b1855e33b": "The chat didn't open.",
+  "8d7e2dd491423d66": "Pick a teammate to talk it over with.",
+  "84e42e176a756607": "Discuss",
+  "4cc5324cb7ba4466": [["count"], " new"],
+  "d77dc946d3b31b93": "Only you are on this task. Pick who to talk it over with.",
+  "ed43484613789db4": "Your agent",
+  "83b0bbe539bba2fc": "A teammate",
+  "fc859072a76ba3d6": "Search people",
+  "3072a03c925c9612": "You're not in this chat yet. Opening it adds you.",
+  "d74f4ba44de83683": ["Discuss: ", ["count"], " new. Open the chat"],
+  "7c095ef50bb5d6aa": "Discuss: open the chat",
+  "283df0a47fa13e2b": "No messages yet.",
+  "9ea716844b099f1a": [["count"], " new in the chat about ", ["title"]],
+  "eb90df609a3e650c": "Earlier changes didn't load.",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
@@ -8982,6 +9054,7 @@
   "8467ff4782eb3d00": "Side panel",
   "2843b5e02c1d158e": "Main view",
   "e91952ce5869d80c": "now",
+  "12a12c5448ea77c7": "Task chat",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
   "0540b002fd0849ad": "Deals",
@@ -12759,7 +12832,6 @@
   "d195950285932ca0": "More labels exist than are listed here.",
   "7824baff79b90504": "Applied",
   "9018947918c188ee": "Change assignees",
-  "fc859072a76ba3d6": "Search people",
   "8dabcdb67e306bd5": "Nobody can be assigned here.",
   "863056f6e3edfd60": "Nobody matches that.",
   "07e4b3fa9dab4118": "The people could not be read.",

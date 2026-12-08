@@ -169,9 +169,9 @@ import {
   KinTaskActivity,
   KinTaskLinkAdd,
   KinTaskLinkRemove,
-  KinTaskNoteComposer,
   KinTaskWithLine,
 } from "./KinTaskRecord";
+import { KinTaskDiscussCard, useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { KinListEntry } from "./KinWorkEntry";
 import { KinPeoplePickerMenu } from "./KinPeoplePicker";
 import { KinWorkAudienceRow } from "./KinWorkShareRow";
@@ -281,7 +281,6 @@ export function KinWorkItemSheet(
   const result = useAtomValue(itemAtom);
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
-  const canComment = useAtomValue(kinClient.workDiscuss.permissionAtom(environmentId));
   const place = useKinWorkPlace(environmentId);
   const shell = useKinShell(environmentId);
   const ownerLevel = useKinOwnerLevel(environmentId);
@@ -392,7 +391,6 @@ export function KinWorkItemSheet(
         edit={changed.edit?.key === itemKey ? changed.edit : null}
         canChange={canChange}
         canGive={canGive}
-        canComment={canComment}
         onAct={(action) => void changes.run(state.item, action, names)}
         onLeave={(action) =>
           void changes.run(state.item, action, names).then((left) => {
@@ -729,8 +727,8 @@ function KinTaskSteps(props: {
 
 /**
  * A task as one page, in the order the phone draws it: where it stands and its title, the next
- * step with its one action, Details, the Brief, Activity with notes, and what it links to. The
- * less-used moves sit in the More menu; "Add a note…" is pinned at the foot.
+ * step with its one action, Discuss (its chat), steps, Details, the Brief, Activity, and what it
+ * links to. The less-used moves sit in the More menu.
  */
 function KinWorkItem(
   props: KinWorkTarget & {
@@ -747,7 +745,6 @@ function KinWorkItem(
     readonly edit: KinWorkEdit | null;
     readonly canChange: boolean;
     readonly canGive: boolean;
-    readonly canComment: boolean;
     readonly onAct: (action: KinWorkAction) => void;
     readonly onLeave: (action: KinWorkAction) => void;
     readonly onUndo: () => void;
@@ -763,6 +760,7 @@ function KinWorkItem(
     readonly onClose: () => void;
   },
 ) {
+  const taskChat = { environmentId: props.environmentId, onOpen: useKinOpenTaskChat(props) };
   const { view, environmentId, orgId, saving, edit, shown, frame: Frame } = props;
   const canAddLink = useAtomValue(kinClient.workLinkAdd.permissionAtom(environmentId));
   const { orgs, people, joined, invited, names } = props.directory;
@@ -1246,6 +1244,14 @@ function KinWorkItem(
             />
           )}
         </div>
+        <KinTaskDiscussCard
+          environmentId={environmentId}
+          orgId={orgId}
+          item={shown}
+          names={names}
+          now={props.now}
+          teammates={withChoices}
+        />
         {view.steps === null ? null : (
           <KinTaskSteps
             steps={view.steps}
@@ -1409,6 +1415,7 @@ function KinWorkItem(
                 {view.tasks.map((row) => (
                   <li key={row.key}>
                     <KinWorkRow
+                      chat={taskChat}
                       row={row}
                       saving={false}
                       onOpen={() => props.onOpenKey(row.key)}
@@ -1486,15 +1493,6 @@ function KinWorkItem(
           addLink={canAddLink && view.can.links === true}
         />
       </div>
-      {!props.canComment || edit !== null ? null : (
-        <div className="px-4 pt-2 pb-4">
-          <KinTaskNoteComposer
-            environmentId={environmentId}
-            orgId={orgId}
-            itemKey={props.item.key}
-          />
-        </div>
-      )}
       {pinning ? (
         <KinPinToChatDialog
           open={pinning}

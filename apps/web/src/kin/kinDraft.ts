@@ -81,6 +81,11 @@ export function hasUnsentKinDraft(): boolean {
 }
 export { kinDraftKey } from "@t3tools/client-runtime/kin/kinDraft";
 
+/** Empties one chat's box: what it held was copied, or let go with the chat. */
+export function clearKinDraft(draftKey: string) {
+  useComposerDraftStore.getState().clearComposerContent(kinAttachmentTarget(draftKey));
+}
+
 /** A host removed from this browser takes its unsent drafts with it (`kinDraftGoesWith`). */
 export function clearKinDraftsEnvironment(environmentId: EnvironmentId) {
   const store = useComposerDraftStore.getState();

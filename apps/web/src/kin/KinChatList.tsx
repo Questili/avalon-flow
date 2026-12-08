@@ -92,6 +92,7 @@ import { useKinInboxShown } from "./useKinAttention";
 import { useKinPausedAgents } from "./useKinStop";
 import { kinHostKeptTarget, useKinInbox } from "./useKinHost";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
+import { KinTaskChatFace } from "./KinWorkStateIcon";
 import { kinAgentAvatar } from "@t3tools/client-runtime/kin/kinScreenState";
 
 const OFFLINE_COPY = {
@@ -517,7 +518,7 @@ function KinRetiredChatItem(props: {
 }
 
 /** One chat: who, the last line, when, and whether it is unread, working or waiting on you. */
-function KinChatListItem(props: {
+export function KinChatListItem(props: {
   readonly row: KinChatListRow;
   /** Who "You" is in the company chat's line of who is there. */
   readonly me?: ReadonlySet<string>;
@@ -533,6 +534,7 @@ function KinChatListItem(props: {
   const { view, chat } = row;
   const unread = view.unread > 0;
   const messages = useMessages();
+  const taskWord = messages(msg({ context: "a chat about a task" })`Task`);
   // Read at the exact instant, as the phone row is, and re-rendered only when the words change.
   const relative = useRelativeTimeState(view.sentAt);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
@@ -584,13 +586,20 @@ function KinChatListItem(props: {
         to="/kin/$environmentId/$orgId/$chatId"
         params={{ environmentId: props.environmentId, orgId: chat.orgId, chatId: chat.chatId }}
         onContextMenu={openPinMenu}
-        aria-label={waiting === null ? label : `${label}, ${waiting}`}
+        aria-label={
+          (chat.task === undefined ? "" : `${taskWord}: `) +
+          (waiting === null ? label : `${label}, ${waiting}`)
+        }
         aria-current={props.active ? "page" : undefined}
         data-active={props.active}
         onClick={props.onOpen}
         className="flex items-center gap-2.5 rounded-md px-2 py-2 outline-none ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset data-[active=true]:bg-sidebar-row-selected"
       >
-        <KinAvatar avatar={view.avatar} />
+        {chat.task === undefined ? (
+          <KinAvatar avatar={view.avatar} />
+        ) : (
+          <KinTaskChatFace state={chat.task.state} />
+        )}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2">
             <span

@@ -9153,9 +9153,31 @@
   "09dee39aab1ced47": "Loading your briefs…",
   "c494fde8b0e73a6c": "You can't see your briefs here.",
   "7a321a89cb6e4084": "You don't get any briefs.",
+  "fa966f3aa19e55e6": "Aufgabe",
   "b3b87fb870e58948": "Loslösen",
   "107ff5d9c23c6c12": "Anheften",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "In Arbeit",
+        "done": "Erledigt",
+        "open": "Nicht begonnen",
+        "other": "Verworfen",
+        "waiting": "Wartet"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Überfällig, fällig ", ["day"]],
+  "2d5f4160b3fae609": ["Fällig ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " von ", ["total"], " Schritten"],
+  "ff21dc1d868693ae": "Die Aufgabe, um die es in diesem Chat geht",
+  "66572d546ffcd6f8": "Diese Aufgabe wurde verworfen, ihr Chat ist daher nur lesbar.",
   "3467c1409ffeabf9": "Zurück zu den Chats",
+  "dc01acfd9ea3f2b4": "Was du noch nicht gesendet hattest:",
+  "f8d2551d7d28bf3a": "Kopieren",
+  "25981ae47a5c0a6d": "Verwerfen",
   "98445e1881643eb7": "Frühere Aktivität laden",
   "3adaf82acd298f8d": "Es lief nichts",
   "9e79db8d37d87669": "Personen und Agenten, die du nennen kannst",
@@ -9180,6 +9202,7 @@
     ["name"],
     " antwortet auf eine Nachricht, die keinen Agenten nennt. Nenne einen anderen mit @, um stattdessen ihn zu fragen."
   ],
+  "9f379f2c0e1adcd1": ["Alle, die du hinzufügst, kommen auch zu ", ["title"], "."],
   "ad83b97b10a0e223": "PDF öffnen",
   "46377bad527326ed": "Herunterladen",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
@@ -9205,6 +9228,55 @@
   ],
   "fab5426401966a29": "Zurück zum Chat",
   "d04daddd8fa18b9a": "Chat",
+  "a272e78bfe34d287": ["Du und ", ["first"]],
+  "509f8bc5c1e6f25b": ["Du, ", ["first"], " und ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du, ", ["first"], " und ", ["count"], " weitere Person"],
+        "other": ["Du, ", ["first"], " und ", ["count"], " weitere Personen"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " und ", ["count"], " weitere Person"],
+        "other": [["first"], " und ", ["count"], " weitere Personen"]
+      }
+    ]
+  ],
+  "c25b4efee973f968": "Einen Chat starten",
+  "5af7ede0e9fe1e05": ["Einen Chat starten mit ", ["first"]],
+  "b5bb7c0d95b093b4": ["Einen Chat starten mit ", ["first"], " und ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Einen Chat starten mit ", ["first"], " und ", ["count"], " weitere Person"],
+        "other": ["Einen Chat starten mit ", ["first"], " und ", ["count"], " weitere Personen"]
+      }
+    ]
+  ],
+  "b0ca566b1855e33b": "Der Chat ließ sich nicht öffnen.",
+  "8d7e2dd491423d66": "Wähle eine Person aus dem Team, um es zu besprechen.",
+  "84e42e176a756607": "Besprechen",
+  "4cc5324cb7ba4466": [["count"], " neu"],
+  "d77dc946d3b31b93": "Nur du bist auf dieser Aufgabe. Wähle, mit wem du sie besprichst.",
+  "ed43484613789db4": "Dein Agent",
+  "83b0bbe539bba2fc": "Jemand aus dem Team",
+  "fc859072a76ba3d6": "Personen suchen",
+  "3072a03c925c9612": "Du bist noch nicht in diesem Chat. Beim Öffnen wirst du hinzugefügt.",
+  "d74f4ba44de83683": ["Besprechen: ", ["count"], " neu. Chat öffnen"],
+  "7c095ef50bb5d6aa": "Besprechen: Chat öffnen",
+  "283df0a47fa13e2b": "Noch keine Nachrichten.",
+  "9ea716844b099f1a": [["count"], " neu im Chat zu ", ["title"]],
+  "eb90df609a3e650c": "Frühere Änderungen ließen sich nicht laden.",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
@@ -9215,6 +9287,7 @@
   "8467ff4782eb3d00": "Seitenleiste",
   "2843b5e02c1d158e": "Hauptansicht",
   "e91952ce5869d80c": "jetzt",
+  "12a12c5448ea77c7": "Aufgaben-Chat",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
   "0540b002fd0849ad": "Deals",
@@ -13086,7 +13159,6 @@
   "d195950285932ca0": "Es gibt mehr Labels, als hier aufgeführt sind.",
   "7824baff79b90504": "Angewendet",
   "9018947918c188ee": "Zugewiesene Personen ändern",
-  "fc859072a76ba3d6": "Personen suchen",
   "8dabcdb67e306bd5": "Hier kann niemand zugewiesen werden.",
   "863056f6e3edfd60": "Niemand passt dazu.",
   "07e4b3fa9dab4118": "Die Personen konnten nicht gelesen werden.",

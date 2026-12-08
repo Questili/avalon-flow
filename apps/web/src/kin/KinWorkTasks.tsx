@@ -120,6 +120,7 @@ import {
 import { KinAttentionItem } from "./KinAttention";
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
+import { KinTaskRowChat, useKinOpenTaskChat } from "./KinTaskDiscuss";
 import { kinClient } from "./kinClient";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinAttention, useKinAttentionHandle } from "./useKinAttention";
@@ -189,6 +190,7 @@ export function KinWorkTaskList(
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId)) && hostEdits;
   const canAnswer = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const canNudge = useAtomValue(kinClient.workNudge.permissionAtom(environmentId));
+  const openTaskChat = useKinOpenTaskChat({ environmentId, orgId });
   const now = new Date(useNowMinuteMs());
   const [savedGroupBy, saveGroupBy] = useLocalStorage<KinTaskGroupBy, KinTaskGroupBy>(
     GROUP_BY_KEY,
@@ -585,6 +587,11 @@ export function KinWorkTaskList(
                     onOpenCard={() => (shown === null ? undefined : openCard(shown))}
                     onNudge={canNudge ? () => void steps.nudge(record.key) : null}
                     onGive={() => props.onOpen(record.key)}
+                    chat={
+                      record.discussion?.chatId == null
+                        ? undefined
+                        : { environmentId, discussion: record.discussion, onOpen: openTaskChat }
+                    }
                   />
                 </div>
               );
@@ -678,6 +685,8 @@ function KinTaskRow(props: {
   /** Null where this browser can't nudge. */
   readonly onNudge: (() => void) | null;
   readonly onGive: () => void;
+  /** Its chat's unread count and newest line, which open the chat itself; only with a chat. */
+  readonly chat?: Omit<Parameters<typeof KinTaskRowChat>[0], "task"> | undefined;
 }) {
   const { row, line, step, status, onAct } = props;
   const tick = onAct === null ? null : row.tick;
@@ -763,6 +772,9 @@ function KinTaskRow(props: {
             ) : null}
           </span>
         </button>
+        {props.chat === undefined ? null : (
+          <KinTaskRowChat {...props.chat} task={{ key: row.key, title: row.title }} />
+        )}
         {step === null || step.line === null ? null : (
           <p className="flex min-w-0 items-start gap-1.5 px-2 text-xs text-foreground">
             {step.kind === "send" ? (
@@ -1177,9 +1189,12 @@ export function KinWorkRow(props: {
   readonly onAct: ((action: KinWorkAction) => void) | null;
   /** A promise to or from a client: its "Promised" mark, or the mark given, such as "They owe". */
   readonly promised?: boolean | string;
+  /** Where the row's chat line opens, when the page has one; one per list. */
+  readonly chat?: Omit<Parameters<typeof KinTaskRowChat>[0], "task" | "discussion"> | undefined;
 }) {
   const { row, onAct } = props;
   const tick = onAct === null ? null : row.tick;
+  const discussion = row.discussion?.chatId == null ? undefined : row.discussion;
   return (
     <div className="flex items-start gap-1 py-1" aria-busy={props.saving}>
       {tick === null || onAct === null ? (
@@ -1205,51 +1220,60 @@ export function KinWorkRow(props: {
           </Button>
         </span>
       )}
-      <button
-        type="button"
-        aria-label={row.accessibilityLabel}
-        aria-current={props.selected === true ? true : undefined}
-        // Where focus goes back to when the task it opened closes.
-        data-kin-row={row.key}
-        onClick={props.onOpen}
-        className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
-      >
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="line-clamp-2 text-sm text-foreground">{row.title}</span>
-          {/* Who has it never gives way: the rest of the line cuts off before it does. */}
-          <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            {row.urgent ? (
-              <FlagIcon
-                aria-hidden
-                className="size-3 shrink-0 fill-current text-warning-foreground"
-              />
-            ) : null}
-            <KinAvatar avatar={row.ownerAvatar} size="xs" />
-            <span className="max-w-[60%] shrink-0 truncate text-foreground/80">{row.holder}</span>
-            {row.detail === "" ? null : (
-              <span className="min-w-0 truncate">
-                <span aria-hidden>· </span>
-                {row.detail}
-              </span>
-            )}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <button
+          type="button"
+          aria-label={row.accessibilityLabel}
+          aria-current={props.selected === true ? true : undefined}
+          // Where focus goes back to when the task it opened closes.
+          data-kin-row={row.key}
+          onClick={props.onOpen}
+          className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent"
+        >
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="line-clamp-2 text-sm text-foreground">{row.title}</span>
+            {/* Who has it never gives way: the rest of the line cuts off before it does. */}
+            <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+              {row.urgent ? (
+                <FlagIcon
+                  aria-hidden
+                  className="size-3 shrink-0 fill-current text-warning-foreground"
+                />
+              ) : null}
+              <KinAvatar avatar={row.ownerAvatar} size="xs" />
+              <span className="max-w-[60%] shrink-0 truncate text-foreground/80">{row.holder}</span>
+              {row.detail === "" ? null : (
+                <span className="min-w-0 truncate">
+                  <span aria-hidden>· </span>
+                  {row.detail}
+                </span>
+              )}
+            </span>
           </span>
-        </span>
-        {props.promised === undefined || props.promised === false ? null : (
-          <Badge size="sm" variant="info">
-            {props.promised === true ? KIN_PROMISES.mark : props.promised}
-          </Badge>
+          {props.promised === undefined || props.promised === false ? null : (
+            <Badge size="sm" variant="info">
+              {props.promised === true ? KIN_PROMISES.mark : props.promised}
+            </Badge>
+          )}
+          {row.markText === null ? null : (
+            <Badge
+              size="sm"
+              variant={
+                row.mark === "late" ? "error" : row.mark === "handed_back" ? "secondary" : "warning"
+              }
+            >
+              {row.markText}
+            </Badge>
+          )}
+        </button>
+        {props.chat === undefined || discussion === undefined ? null : (
+          <KinTaskRowChat
+            {...props.chat}
+            discussion={discussion}
+            task={{ key: row.key, title: row.title }}
+          />
         )}
-        {row.markText === null ? null : (
-          <Badge
-            size="sm"
-            variant={
-              row.mark === "late" ? "error" : row.mark === "handed_back" ? "secondary" : "warning"
-            }
-          >
-            {row.markText}
-          </Badge>
-        )}
-      </button>
+      </div>
       {row.suggested && onAct !== null ? (
         <span className="flex shrink-0 items-center gap-1 pt-1.5">
           <Button
