@@ -2,7 +2,12 @@
 import "../chat/KinChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { KinOrgId, KinPersonId, type KinListDefineInput } from "@t3tools/contracts";
+import {
+  type KinChatError,
+  KinOrgId,
+  KinPersonId,
+  type KinListDefineInput,
+} from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -32,7 +37,11 @@ const touched: Array<string> = [];
 const layer = Layer.mergeAll(
   KinRecords.layer,
   KinShell.layer,
-  Layer.mock(KinIdentity)({ owner: { _tag: "person" as const, orgId, personId: ownerId } }),
+  Layer.mock(KinIdentity)({
+    owner: { _tag: "person" as const, orgId, personId: ownerId },
+    isAgentThread: () => false,
+    isLeadThread: () => false,
+  }),
   Layer.succeed(KinRefreshObserver)({
     touch: (_orgId, topic) => Effect.sync(() => void touched.push(topic)),
   }),
@@ -67,7 +76,7 @@ const leave: KinListDefineInput = {
   categories: ["Design"],
 };
 
-const refusal = (effect: Effect.Effect<unknown, { readonly message: string }, never>) =>
+const refusal = <A, R>(effect: Effect.Effect<A, KinChatError, R>) =>
   Effect.flip(effect).pipe(Effect.map((error) => error.message));
 
 describe("a list made with New list", () => {

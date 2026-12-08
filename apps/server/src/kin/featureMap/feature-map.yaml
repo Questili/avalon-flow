@@ -1279,6 +1279,23 @@ features:
     tools: [doc_move]
     proof: [apps/server/src/kin/work/docs.test.ts]
 
+  - id: list-new
+    name: Make a new list without asking an agent
+    tab: docs
+    web: [docs, dialog:New list]
+    phone: [tab:docs, KinListNew]
+    form: true
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    note: >-
+      Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's
+      list_define does. The tap is the agreement, so no proposal card is posted; the host's
+      refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show
+      as it says them.
+    proof:
+      - apps/server/src/kin/work/listNew.test.ts
+      - packages/client-runtime/src/kin/kinListNew.test.ts
+      - apps/web/src/kin/KinDocsList.browser.test.tsx
+
   - id: draft-cards
     name: Each draft its own card, kept in Docs, sent up to the owner
     tab: chats
