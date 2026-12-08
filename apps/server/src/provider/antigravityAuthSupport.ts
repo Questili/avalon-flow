@@ -177,6 +177,8 @@ export function isAntigravitySignInRequiredError(error: unknown): boolean {
 
 export interface AntigravityInstanceDirectories {
   readonly profile: string;
+  /** Sessions that must not see the user's ~/.gemini configuration; signed in from `profile`. */
+  readonly isolatedProfile: string;
   /** Per-process temp folders from earlier releases; the driver only sweeps leftovers here. */
   readonly runtimeTemp: string;
 }
@@ -190,6 +192,7 @@ export const resolveAntigravityInstanceDirectories = Effect.fn(
   const key = Hex.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(instanceId)));
   return {
     profile: path.join(stateDir, "providers", "antigravity", key),
+    isolatedProfile: path.join(stateDir, "providers", "antigravity", `${key}-isolated`),
     runtimeTemp: path.join(stateDir, "antigravity-tmp", key.slice(0, 12)),
   } satisfies AntigravityInstanceDirectories;
 });
@@ -442,6 +445,30 @@ const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles
   },
 );
 
+const antigravitySignInFiles = ["antigravity-oauth-token", "acp_token.json"] as const;
+
+/** Google refresh tokens don't rotate, so a copy stays valid; a sign-out removes the copy next launch. */
+const copyAntigravitySignIn = Effect.fn("copyAntigravitySignIn")(function* (
+  fromAcpDirectory: string,
+  toAcpDirectory: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  for (const name of antigravitySignInFiles) {
+    const source = path.join(fromAcpDirectory, name);
+    const target = path.join(toAcpDirectory, name);
+    yield* Effect.gen(function* () {
+      if (!(yield* fs.exists(source))) return yield* fs.remove(target, { force: true });
+      // libuv creates the copy with the source's owner-only mode.
+      yield* fs.copyFile(source, target);
+    }).pipe(
+      Effect.mapError(() =>
+        authSupportError("The Antigravity sign-in could not be shared into the profile."),
+      ),
+    );
+  }
+});
+
 export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(function* (input: {
   readonly profileDirectory: string;
   readonly baseEnv?: NodeJS.ProcessEnv;
@@ -449,6 +476,8 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   readonly platform?: NodeJS.Platform;
   readonly auth?: AntigravityAuthConfig;
   readonly userHome?: string;
+  /** Links nothing from ~/.gemini and copies this profile's sign-in in on every launch instead. */
+  readonly signInFrom?: string;
 }) {
   const auth = input.auth ?? ANTIGRAVITY_PERSONAL_AUTH;
   const fs = yield* FileSystem.FileSystem;
@@ -565,6 +594,10 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
         authSupportError("The Antigravity profile settings could not be written."),
       ),
     );
+  if (input.signInFrom !== undefined) {
+    yield* copyAntigravitySignIn(path.join(input.signInFrom, "antigravity-acp"), acpDirectory);
+    return profile;
+  }
   yield* linkAntigravityUserConfig({ profileDirectory: geminiHome, userHome, platform });
   if (platform === "win32") {
     yield* copyAntigravityUserConfigFiles({ profileDirectory: geminiHome, userHome });
