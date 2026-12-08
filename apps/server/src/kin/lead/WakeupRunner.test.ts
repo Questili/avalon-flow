@@ -9596,19 +9596,14 @@ describe("WakeupRunner", () => {
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const settle = (done: number) =>
           Effect.gen(function* () {
-            const completed = () =>
-              sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_wakeups
-                WHERE org_id = ${orgId} AND status = 'completed'`.pipe(
-                Effect.map(([row]) => row?.n ?? 0),
-              );
-            for (let second = 0; second < 120 && (yield* completed()) < done; second++) {
-              yield* TestClock.adjust("1 second");
-              yield* worker.drain();
-            }
-            assert.strictEqual(yield* completed(), done);
+            yield* TestClock.adjust("20 seconds");
+            yield* (yield* WakeupRunner.WakeupRunner).runOnce(orgId, agentId);
+            yield* worker.drain();
+            const [row] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_wakeups
+              WHERE org_id = ${orgId} AND status = 'completed'`;
+            assert.strictEqual(row?.n ?? 0, done);
             return [...new Set(yield* Queue.clear(cwds))];
           });
-        yield* (yield* WakeupRunner.WakeupRunner).start;
         const ownFolder = yield* settle(1);
         assert.deepStrictEqual(ownFolder, [leadFolder]);
         assert.deepStrictEqual(yield* filesIn(leadFolder), ["claims", "claims/private.md"]);

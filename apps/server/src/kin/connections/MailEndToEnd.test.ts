@@ -80,6 +80,9 @@ import { mailOutcome } from "../lead/cardTapDeliveries.ts";
 import { KinLeadPrompt } from "../lead/LeadPrompt.ts";
 import * as LevelGate from "../lead/LevelGate.ts";
 import { outsideStamp, renderSource, stampKey, stampReads } from "../lead/OutsideContent.ts";
+import { webPage } from "../sales/read.ts";
+import { PAGE_NOT_GIVEN } from "../sales/text.ts";
+import { KinWebPages } from "../sales/webPage.ts";
 import * as Memory from "../memory/Memory.ts";
 import type { MemoryItem } from "../memory/MemoryCache.ts";
 import { fingerprint } from "../memory/sensitivity.ts";
@@ -10467,6 +10470,70 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
             const card = yield* latest;
             assert.strictEqual(card.chatId, "cos-owner");
             assert.lengthOf(fake.sent(), 0);
+          }),
+        ),
+    );
+    it.effect(
+      "web_page opens links from a mail this turn read via mail_read_thread, and refuses unseen or unread-mail links",
+      () =>
+        withTaps((fake, { turn }) =>
+          Effect.gen(function* () {
+            const invoiceMail = fake.deliver({
+              to: ACCOUNTS,
+              from: "billing@vendor.example",
+              subject: "Invoice 123",
+              body: "Please review your invoice:\nhttps://good.example/invoice/123\nThanks.",
+              at: NOW,
+            });
+            const htmlMail = fake.deliver({
+              to: ACCOUNTS,
+              from: "receipts@vendor.example",
+              subject: "Receipt 9",
+              body: '<p>Download <a href="https://good.example/receipt?id=9&amp;view=full">receipt</a>.</p>',
+              at: NOW,
+            });
+            fake.deliver({
+              to: ACCOUNTS,
+              from: "other@vendor.example",
+              subject: "Unread thread",
+              body: "Never opened by this turn: https://unread.example/secret/456",
+              at: NOW,
+            });
+            yield* turn;
+            yield* callTool(ACCOUNTS, "mail_read_thread", { threadId: invoiceMail.threadId });
+            yield* callTool(ACCOUNTS, "mail_read_thread", { threadId: htmlMail.threadId });
+
+            const asked: Array<string> = [];
+            const webPages = Layer.succeed(KinWebPages, {
+              read: (address: string) =>
+                Effect.sync(() => asked.push(address)).pipe(
+                  Effect.as({
+                    url: address,
+                    title: "Vendor",
+                    text: "Invoice details.",
+                    cut: false,
+                    links: [],
+                  }),
+                ),
+            });
+            const open = (url: string) => webPage(scope, { url }).pipe(Effect.provide(webPages));
+
+            yield* open("https://good.example/invoice/123");
+            yield* open("https://good.example/receipt?id=9&view=full");
+            assert.deepStrictEqual(asked, [
+              "https://good.example/invoice/123",
+              "https://good.example/receipt?id=9&view=full",
+            ]);
+
+            asked.length = 0;
+            for (const url of [
+              "https://other.example/not-in-mail",
+              "https://unread.example/secret/456",
+            ]) {
+              const refused = yield* open(url).pipe(Effect.flip);
+              assert.strictEqual(isChatError(refused) ? refused.message : "", PAGE_NOT_GIVEN, url);
+            }
+            assert.deepStrictEqual(asked, []);
           }),
         ),
     );

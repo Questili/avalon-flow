@@ -347,11 +347,14 @@ it.effect("starts the wake runner after a minute without chat readiness", () =>
   Effect.gen(function* () {
     yield* seed;
     const waiting = yield* Deferred.make<void>();
+    const waitingForChat = yield* Deferred.make<void>();
     const started = yield* Deferred.make<void>();
     const logs: Array<unknown> = [];
     const tracer = Tracer.make({
       span(options) {
         const span = new Tracer.NativeSpan(options);
+        if (span.name === "KinLead.waitForChatReady")
+          Deferred.doneUnsafe(waitingForChat, Effect.void);
         if (span.name === "WakeupRunner.start") Deferred.doneUnsafe(started, Effect.void);
         return span;
       },
@@ -377,6 +380,7 @@ it.effect("starts the wake runner after a minute without chat readiness", () =>
       Effect.withTracer(tracer),
     );
     yield* Deferred.await(waiting);
+    yield* Deferred.await(waitingForChat);
     yield* TestClock.adjust("59 seconds");
     assert.isFalse(yield* Deferred.isDone(started));
     yield* TestClock.adjust("1 second");
