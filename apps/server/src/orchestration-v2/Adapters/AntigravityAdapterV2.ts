@@ -386,7 +386,10 @@ export function makeAntigravityAcpAdapterFlavor(
             }),
           toolMayChangeOutlivingSubagents: antigravityToolMayChangeOutlivingSubagents,
           outlivingSubagentsAtWork: ({ sessionId }) =>
-            readAntigravityDetachedChildrenAtWork({ profileDirectory, rootSessionId: sessionId }),
+            readAntigravityDetachedChildrenAtWork({
+              profileDirectory: seats.profileOf(sessionId, profileDirectory),
+              rootSessionId: sessionId,
+            }),
           readSubagentTranscript: ({
             sessionId,
             nativeTaskId,
