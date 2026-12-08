@@ -14,7 +14,8 @@ import {
   decodeKinAskBlocks,
   KinAgentId,
   type KinAskId,
-  type KinChatId,
+  KinChatId,
+  KinMemberId,
   KinMessageId,
   KinWakeupId,
   type KinWidget,
@@ -2664,7 +2665,7 @@ it.effect(
       WHERE org_id = ${orgId} AND dedupe_key LIKE ${`ask:${asked.askId}:%`} ORDER BY rowid`;
       assert.deepStrictEqual(
         { ending: ask?.ending, told: told.map((one) => one.key.split(":").slice(2).join(":")) },
-        { ending: "moot", told: ["moot"] },
+        { ending: "moot", told: ["moot", "moot:receipt"] },
       );
     }).pipe(Effect.provide(layer)),
 );
@@ -2793,11 +2794,13 @@ it.effect(
       assert.include(text ?? "", 'Zoya answered "Approve launch banner?": Approve.');
       yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
 
-      // 2. A task.done work approval from the group also lands in the group, executes on tap, and refuses words.
+      // 2. A task.done work approval on a team-visible task from the group also lands in the group,
+      // executes on tap, and refuses words.
       const { row: task } = yield* records.create(orgId, writer, {
         title: "Ship launch banner",
         originKey: "s12-banner-done",
         owner: { _tag: "person", personId: rhea.personId },
+        team: true,
       });
       const doneAsk = yield* open({
         clientId: "s12-group-done",
@@ -2852,15 +2855,40 @@ it.effect(
 );
 
 it.effect(
-  "two owners on a group owners card: first tap wins and the second sees Already answered by <name>",
+  "two owners on a group owners card: posts in an owners-only group, first tap wins and the second sees Already answered by <name>",
   () =>
     Effect.gen(function* () {
-      const { chat, asks } = yield* seed();
+      const { chat, asks, repo } = yield* seed();
+      const ownersGroup = KinChatId.make("owners-only-group");
+      yield* repo.createChat({
+        orgId,
+        chatId: ownersGroup,
+        kind: "team_group",
+        title: "Owners room",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      for (const principal of [rhea, meera, { _tag: "agent", agentId } as const]) {
+        const id = principal._tag === "person" ? principal.personId : principal.agentId;
+        yield* repo.addMember({
+          orgId,
+          chatId: ownersGroup,
+          memberId: KinMemberId.make(`owners:${id}`),
+          principal,
+          role: id === "rhea" ? "owner" : "member",
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
       const opened = yield* asks.open({
         source: "host",
         orgId,
         agentId,
-        askerChatId: groupId,
+        askerChatId: ownersGroup,
         to: { level: "owner" },
         about: [],
         clientId: "s12-owners-group",
@@ -2869,12 +2897,16 @@ it.effect(
           options: [{ label: "Approve" }, { label: "Needs work" }],
         }),
       });
-      const history = yield* chat.history([arjun], { chatId: groupId, beforeSeq: 100, limit: 20 });
+      const history = yield* chat.history([rhea], {
+        chatId: ownersGroup,
+        beforeSeq: 100,
+        limit: 20,
+      });
       const widget = history.widgets.find((w) => decode(w.state).askId === opened.askId);
       assert.isDefined(widget);
-      assert.strictEqual(widget!.chatId, groupId);
+      assert.strictEqual(widget!.chatId, ownersGroup);
       assert.deepStrictEqual(decode(widget!.state).addressedTo, { kind: "owner_level" });
-      // Teammate in the group cannot tap an owners card.
+      // Teammate outside the owners group cannot tap an owners card.
       assert.propertyVal(
         yield* Effect.flip(chat.act([arjun], tap(widget!))),
         "reason",
@@ -2944,5 +2976,442 @@ it.effect(
         "not_allowed",
       );
       assert.isNull(widget.closedAt);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a draft quote card with a price asked from group work goes to the owner's private chat and the no-money member cannot read it",
+  () =>
+    Effect.gen(function* () {
+      const { chat, asks, direct } = yield* seed();
+      const opened = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: groupId,
+        to: { level: "owner" },
+        about: [],
+        clientId: "group-draft-quote-price",
+        render: () => ({
+          question: "Approve quote for Juniper ($18,500)?",
+          detail: "Two refrigerated shipments, $18,500 total, net 30.",
+          options: [{ label: "Approve" }, { label: "Changes first" }],
+          extras: { draft: "Quote for Juniper: $18,500, net 30." },
+        }),
+      });
+      const { chatId, widget } = yield* asks.read(opened.askId, [rhea]);
+      const arjunHistory = yield* chat.history([arjun], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.strictEqual(
+        chatId,
+        direct.chatId,
+        `expected draft card in owner direct chat, got ${chatId}; Arjun read widgets=${JSON.stringify(arjunHistory.widgets.map((w) => decode(w.state)))}`,
+      );
+      assert.isEmpty(arjunHistory.widgets);
+      assert.deepStrictEqual(
+        arjunHistory.messages.map((m) => m.body),
+        ["Finance asked the owners a question."],
+      );
+      for (const secret of ["18,500", "Juniper", "net 30", "Approve", "Changes first"]) {
+        assert.notInclude(JSON.stringify(arjunHistory), secret);
+      }
+      assert.isNull(widget.closedAt);
+
+      // Chat-list preview, Waiting on you, and replyTo carry none of the private draft card.
+      const inbox = yield* Stream.runHead(chat.subscribeChats([arjun], {}));
+      assert.isTrue(Option.isSome(inbox) && inbox.value._tag === "snapshot");
+      if (Option.isSome(inbox) && inbox.value._tag === "snapshot") {
+        const row = inbox.value.chats.find((c) => c.chatId === groupId);
+        assert.strictEqual(row?.lastMessage?.body, "Finance asked the owners a question.");
+        for (const secret of ["18,500", "Juniper", "net 30", "Approve"]) {
+          assert.notInclude(JSON.stringify(inbox.value), secret);
+        }
+      }
+      assert.isEmpty(yield* asks.waiting(arjun));
+      assert.propertyVal(
+        yield* Effect.flip(
+          chat.send(arjun, {
+            chatId: groupId,
+            body: "Replying to the private card",
+            clientMessageId: "reply-to-private-card",
+            replyTo: widget.messageId,
+          }),
+        ),
+        "reason",
+        "not_found",
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "enforces one readability rule across draftDoc, owner_level, personal protected, priced plain asks, task chats, and revise",
+  () =>
+    Effect.gen(function* () {
+      const { chat, asks, open, records, repo, direct } = yield* seed();
+
+      // 1. draftDoc card from mixed group goes private.
+      const draftDocAsk = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: groupId,
+        to: { level: "owner" },
+        about: [],
+        clientId: "group-draft-doc",
+        render: () => ({
+          question: "Approve terms doc for Beacon Logistics?",
+          detail: "Retainer $24,000/month, 60-day notice.",
+          options: [{ label: "Approve" }, { label: "Changes first" }],
+          extras: { draftDoc: { recordId: "doc-77", key: "D-77", version: 1 } },
+        }),
+      });
+      assert.strictEqual((yield* asks.read(draftDocAsk.askId, [rhea])).chatId, direct.chatId);
+
+      // 2. Plain owner_level ask (no draft, no money plan) in mixed group goes private.
+      const ownerPlain = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: groupId,
+        to: { level: "owner" },
+        about: [],
+        clientId: "mixed-owner-plain",
+        render: () => ({
+          question: "Raise annual retainer to $96,000?",
+          options: [{ label: "Yes" }, { label: "No" }],
+        }),
+      });
+      assert.strictEqual((yield* asks.read(ownerPlain.askId, [rhea])).chatId, direct.chatId);
+
+      // 3. Unprotected ask carrying a price, client terms, or private task key in mixed group goes private.
+      const pricedPlain = yield* open({
+        clientId: "mixed-priced-plain",
+        askerChatId: groupId,
+        to: rhea.personId,
+        question: "Confirm $14,200 quote for Beacon?",
+        options: [{ label: "Yes" }, { label: "No" }],
+      });
+      assert.strictEqual((yield* asks.read(pricedPlain.askId, [rhea])).chatId, direct.chatId);
+
+      yield* records.create(orgId, writer, {
+        list: "clients",
+        title: "Beacon Logistics",
+        originKey: "beacon-client-terms",
+        owner: { _tag: "person", personId: rhea.personId },
+        fields: { terms: "Net 45 with quarterly volume rebate" },
+      });
+      const termsPlain = yield* open({
+        clientId: "mixed-terms-plain",
+        askerChatId: groupId,
+        to: rhea.personId,
+        question: "Apply Net 45 with quarterly volume rebate?",
+        options: [{ label: "Yes" }, { label: "No" }],
+      });
+      assert.strictEqual((yield* asks.read(termsPlain.askId, [rhea])).chatId, direct.chatId);
+
+      const { row: privateTask } = yield* records.create(orgId, writer, {
+        title: "Board compensation review",
+        originKey: "private-comp-task",
+        owner: { _tag: "person", personId: rhea.personId },
+      });
+      const privateTaskAsk = yield* open({
+        clientId: "mixed-private-task",
+        askerChatId: groupId,
+        to: rhea.personId,
+        about: [privateTask.key],
+        question: `Close ${privateTask.key}?`,
+        options: [{ label: "Done" }, { label: "Keep open" }],
+        plans: [
+          {
+            plan: {
+              kind: "done" as const,
+              draw,
+              recordId: privateTask.recordId,
+              key: privateTask.key,
+              title: privateTask.title,
+              rev: privateTask.rev,
+            },
+            label: "Done",
+            line: `Mark ${privateTask.key} done`,
+          },
+        ],
+      });
+      assert.strictEqual((yield* asks.read(privateTaskAsk.askId, [rhea])).chatId, direct.chatId);
+
+      // 4. Personal protected ask (draft to rhea alone) in an owners-only group still goes private
+      // because Meera may not read Rhea's personal protected card.
+      const ownersGroup = KinChatId.make("owners-only-personal");
+      yield* repo.createChat({
+        orgId,
+        chatId: ownersGroup,
+        kind: "team_group",
+        title: "Owners only",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      for (const principal of [rhea, meera, { _tag: "agent", agentId } as const]) {
+        const id = principal._tag === "person" ? principal.personId : principal.agentId;
+        yield* repo.addMember({
+          orgId,
+          chatId: ownersGroup,
+          memberId: KinMemberId.make(`ownp:${id}`),
+          principal,
+          role: id === "rhea" ? "owner" : "member",
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      const personalDraft = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: ownersGroup,
+        to: rhea.personId,
+        about: [],
+        clientId: "owners-group-personal-draft",
+        render: () => ({
+          question: "Approve Rhea's private draft ($5,000)?",
+          options: [{ label: "Approve" }, { label: "Changes first" }],
+          extras: { draft: "Private quote: $5,000." },
+        }),
+      });
+      assert.strictEqual((yield* asks.read(personalDraft.askId, [rhea])).chatId, direct.chatId);
+      assert.propertyVal(
+        yield* Effect.flip(asks.read(personalDraft.askId, [meera])),
+        "reason",
+        "not_found",
+      );
+
+      // 5. Task chat whose only chat members are owners, but whose task is visible to Arjun,
+      // keeps owner-level cards private so read_chat(task) never leaks them.
+      const { row: sharedTask } = yield* records.create(orgId, writer, {
+        title: "Beacon onboarding",
+        originKey: "shared-task-chat",
+        owner: { _tag: "person", personId: rhea.personId },
+        team: true,
+      });
+      const taskChatId = KinChatId.make("task-chat-owners-only-members");
+      yield* repo.createChat({
+        orgId,
+        chatId: taskChatId,
+        kind: "team_group",
+        title: sharedTask.title,
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+        taskRecordId: sharedTask.recordId,
+      });
+      for (const principal of [rhea, meera, { _tag: "agent", agentId } as const]) {
+        const id = principal._tag === "person" ? principal.personId : principal.agentId;
+        yield* repo.addMember({
+          orgId,
+          chatId: taskChatId,
+          memberId: KinMemberId.make(`tc:${id}`),
+          principal,
+          role: id === "rhea" ? "owner" : "member",
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      const taskOwnerAsk = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: taskChatId,
+        to: { level: "owner" },
+        about: [sharedTask.key],
+        clientId: "task-chat-owner-quote",
+        render: () => ({
+          question: "Approve $32,000 onboarding fee?",
+          options: [{ label: "Approve" }, { label: "Changes first" }],
+          extras: { draft: "Onboarding fee: $32,000." },
+        }),
+      });
+      assert.strictEqual((yield* asks.read(taskOwnerAsk.askId, [rhea])).chatId, direct.chatId);
+      assert.isEmpty(
+        (yield* repo.history({ orgId, chatId: taskChatId, beforeSeq: 100, limit: 20 })).widgets,
+      );
+
+      // 6. Revising a group card to introduce a price is refused.
+      const safeGroupAsk = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: groupId,
+        to: zoya.personId,
+        about: [],
+        clientId: "revise-guard",
+        render: () => ({
+          question: "Ready for Tuesday dispatch?",
+          options: [{ label: "Yes" }, { label: "No" }],
+        }),
+      });
+      assert.strictEqual((yield* asks.read(safeGroupAsk.askId, [zoya])).chatId, groupId);
+      assert.propertyVal(
+        yield* Effect.flip(
+          asks.revise({
+            orgId,
+            askId: safeGroupAsk.askId,
+            render: () => ({
+              question: "Approve $9,900 dispatch fee?",
+              options: [{ label: "Yes" }, { label: "No" }],
+            }),
+          }),
+        ),
+        "reason",
+        "invalid_state",
+      );
+
+      // Arjun's group history has zero leaked figures or terms across all of the above.
+      const arjunGroup = yield* chat.history([arjun], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 50,
+      });
+      for (const secret of [
+        "24,000",
+        "96,000",
+        "14,200",
+        "9,900",
+        "quarterly volume rebate",
+        privateTask.key,
+        "Board compensation",
+      ]) {
+        assert.notInclude(JSON.stringify(arjunGroup), secret);
+      }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a non-owner who joins an owners-only group later with showEarlier cannot read earlier owner-only cards or live updates",
+  () =>
+    Effect.gen(function* () {
+      const { chat, asks, repo } = yield* seed();
+      const ownersGroup = KinChatId.make("owners-then-member");
+      yield* repo.createChat({
+        orgId,
+        chatId: ownersGroup,
+        kind: "team_group",
+        title: "Pricing desk",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      for (const principal of [rhea, meera, { _tag: "agent", agentId } as const]) {
+        const id = principal._tag === "person" ? principal.personId : principal.agentId;
+        yield* repo.addMember({
+          orgId,
+          chatId: ownersGroup,
+          memberId: KinMemberId.make(`otm:${id}`),
+          principal,
+          role: id === "rhea" ? "owner" : "member",
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      const quote = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: ownersGroup,
+        to: { level: "owner" },
+        about: [],
+        clientId: "owners-group-quote",
+        render: () => ({
+          question: "Approve $44,000 annual contract?",
+          detail: "Rate: $44,000/yr, net 15.",
+          options: [{ label: "Approve" }, { label: "Changes first" }],
+          extras: { draft: "Contract price: $44,000/yr." },
+        }),
+      });
+      assert.strictEqual((yield* asks.read(quote.askId, [rhea])).chatId, ownersGroup);
+
+      // Arjun (no-money member) joins later with showEarlier: true.
+      yield* repo.addMember({
+        orgId,
+        chatId: ownersGroup,
+        memberId: KinMemberId.make("otm:arjun"),
+        principal: { _tag: "person", personId: arjun.personId },
+        role: "member",
+        joinedAt: at,
+        leftAt: null,
+        mutedUntil: null,
+        showEarlier: true,
+      });
+      const arjunHistory = yield* chat.history([arjun], {
+        chatId: ownersGroup,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isEmpty(arjunHistory.messages);
+      assert.isEmpty(arjunHistory.widgets);
+
+      // Even if the older card closes while Arjun is subscribed, the live stream drops it.
+      const live = yield* Stream.toQueue(chat.subscribe([arjun], { chatId: ownersGroup }), {
+        capacity: "unbounded",
+      });
+      const backlog = yield* Queue.take(live);
+      assert.strictEqual(backlog._tag, "backlog");
+      if (backlog._tag === "backlog") {
+        assert.isEmpty(backlog.messages);
+        assert.isEmpty(backlog.widgets);
+      }
+      yield* asks.endWithCard({
+        orgId,
+        askId: quote.askId,
+        outcome: { title: "Closed", text: "Closed before sharing." },
+      });
+      yield* chat.send(rhea, {
+        chatId: ownersGroup,
+        body: "Welcome Arjun",
+        clientMessageId: "welcome-arjun",
+      });
+      let sawWelcome = false;
+      for (let i = 0; i < 10 && !sawWelcome; i++) {
+        const event = yield* Queue.take(live);
+        assert.notStrictEqual(event._tag, "widget");
+        assert.notInclude(JSON.stringify(event), "44,000");
+        if (event._tag === "message" && event.message.body === "Welcome Arjun") {
+          sawWelcome = true;
+        }
+      }
+      assert.isTrue(sawWelcome);
+
+      // A second non-owner joining later with showEarlier sees Welcome Arjun, never the earlier quote.
+      yield* repo.addMember({
+        orgId,
+        chatId: ownersGroup,
+        memberId: KinMemberId.make("otm:zoya"),
+        principal: { _tag: "person", personId: zoya.personId },
+        role: "member",
+        joinedAt: at,
+        leftAt: null,
+        mutedUntil: null,
+        showEarlier: true,
+      });
+      const zoyaHistory = yield* chat.history([zoya], {
+        chatId: ownersGroup,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.deepStrictEqual(
+        zoyaHistory.messages.map((m) => m.body),
+        ["Welcome Arjun"],
+      );
+      assert.isEmpty(zoyaHistory.widgets);
+      assert.notInclude(JSON.stringify(zoyaHistory), "44,000");
     }).pipe(Effect.provide(layer)),
 );
