@@ -506,6 +506,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_record_payments_paid" },
           { name: "idx_kin_record_payments_rate" },
           { name: "idx_kin_record_payments_record" },
+          { name: "idx_kin_records_clients_updated" },
           { name: "idx_kin_records_date" },
           { name: "idx_kin_records_due" },
           { name: "idx_kin_records_number" },

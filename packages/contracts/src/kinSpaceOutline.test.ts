@@ -124,6 +124,7 @@ describe("kinSpaceOutline", () => {
   it("warns what a reader would miss, and says how a phone shows it", () => {
     expect(warnings).toEqual([
       "[mine] 2 of 3 have no Value (only on the deals you look after), so they add nothing",
+      "[pipeline] screens don't draw a calendar yet; they ask to update Avalon Flow",
       "[pipeline] 2 of 3 have no Expected, so they aren't on it",
       "[clients] reads clients, which this person can't read, so it stays empty",
     ]);

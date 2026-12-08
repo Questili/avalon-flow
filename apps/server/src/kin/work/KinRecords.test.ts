@@ -1787,8 +1787,11 @@ it.effect(
         "dates_query",
         "deal_stages",
         "touch_log",
+        "space_catalogue",
+        "space_read",
+        "space_shape",
       ]);
-      assert.lengthOf(Object.keys(KinWorkToolkit.tools), 25);
+      assert.lengthOf(Object.keys(KinWorkToolkit.tools), 28);
       for (const tool of Object.keys(KinWorkToolkit.tools))
         assert.strictEqual(yield* sharedToolAllowed(shared, tool, {}), view.has(tool), tool);
       // G06: tasks made for the people there, whoever holds them, are shared with the team.

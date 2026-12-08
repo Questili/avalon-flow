@@ -388,7 +388,14 @@ function ContainerBlock(props: { readonly block: KinSpaceContainer; readonly kit
       <div className={cn("flex min-w-0 gap-3", row ? "flex-row flex-wrap" : "flex-col gap-6")}>
         {block.blocks.map((child) =>
           child.hidden === true ? null : (
-            <div key={child.id} className={cn("min-w-0", row && "min-w-40 flex-1 sm:max-w-sm")}>
+            <div
+              key={child.id}
+              className={cn(
+                "min-w-0",
+                row && "min-w-40 flex-1 sm:max-w-sm",
+                row && child.type === "figure" && child.groupBy !== undefined && "min-w-56",
+              )}
+            >
               <Block block={child} kit={kit} />
             </div>
           ),
@@ -459,7 +466,7 @@ function BlockHeader(props: {
                   }
                 >
                   {morphs.map((to) => (
-                    <MenuRadioItem key={to} value={to}>
+                    <MenuRadioItem key={to} value={to} closeOnClick>
                       {NAMES[to]}
                     </MenuRadioItem>
                   ))}
@@ -491,7 +498,8 @@ const totalText = (
   field: string | undefined,
   rows: ReadonlyArray<KinSpaceRow>,
 ): string | null =>
-  field === undefined
+  // Nothing to add up, such as values this reader can't see, shows no total rather than a 0.
+  field === undefined || rows.every((row) => kinSpaceValueKey(row.values[field]) === null)
     ? null
     : kinSpaceAggregate({ op: "sum", field }, rows)
         .map((one) => kit.amount(one.amount, one.currency))
@@ -874,11 +882,16 @@ function FigureBlock(props: { readonly block: KinSpaceFigure; readonly kit: Kit 
     kinSpaceAggregate(block.agg, some).map((one) => kit.amount(one.amount, one.currency));
   const groupField =
     block.groupBy === undefined ? undefined : fields.find((f) => f.name === block.groupBy);
-  const label =
+  const summed =
     block.agg.op === "count"
+      ? undefined
+      : fields.find((field) => field.name === (block.agg as { field: string }).field);
+  const label =
+    summed === undefined
       ? kit.m(KIN_SPACE_COPY.count)
-      : (fields.find((field) => field.name === (block.agg as { field: string }).field)?.label ??
-        "");
+      : summed.note === undefined
+        ? summed.label
+        : `${summed.label} · ${summed.note}`;
   return (
     <section
       className="flex min-w-0 flex-col gap-2"

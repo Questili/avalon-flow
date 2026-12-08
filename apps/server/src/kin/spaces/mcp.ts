@@ -70,7 +70,11 @@ const Outline = {
   warnings: Schema.Array(Schema.String),
 };
 
-export const SpaceCatalogueInput = Schema.Struct({});
+export const SpaceCatalogueInput = Schema.Struct({
+  space: Schema.optional(KinSpaceId).annotate({
+    description: "Only this space in spaces; the rest of the catalogue is the same for each.",
+  }),
+});
 export const SpaceReadInput = Schema.Struct({
   space: KinSpaceId.annotate({ description: "The space's id, such as prospects." }),
   behind: Schema.optional(Schema.String).annotate({
@@ -164,7 +168,10 @@ const runCatalogue = Effect.fnUntraced(function* (
 ) {
   yield* admitted(lead, "space_catalogue", input);
   const { orgId, people } = yield* personOf(lead);
-  return yield* KinSpaces.catalogue(people, orgId);
+  const all = yield* KinSpaces.catalogue(people, orgId);
+  return input.space === undefined
+    ? all
+    : { ...all, spaces: all.spaces.filter((one) => one.id === input.space) };
 });
 
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceReadInput.Type) {

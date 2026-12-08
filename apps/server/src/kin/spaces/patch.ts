@@ -419,8 +419,7 @@ export function applyOps(
       }
     }
   }
-  if (errors.length > 0) return { ok: false, errors };
-
+  const opErrors = errors.length;
   const { parts } = indexOf(next);
   for (const [id, at] of touched) {
     const found = parts.get(id);
@@ -446,22 +445,26 @@ export function applyOps(
       });
     }
   }
-  if (errors.length > 0) return { ok: false, errors };
-
+  // A part that decodes is checked against the lists even when other ops failed, so one
+  // answer names every problem; the whole body is decoded only once each part fits.
   const decoded = decodeBody(next);
-  if (Exit.isFailure(decoded))
+  if (Exit.isFailure(decoded) && errors.length === 0)
     return {
       ok: false,
       errors: [
         { code: "bad_value", message: `That doesn't fit a space: ${shortIssue(decoded.cause)}` },
       ],
     };
+  if (Exit.isFailure(decoded)) return { ok: false, errors };
+  const malformed = new Set(errors.slice(opErrors).map((one) => one.part));
   const misfits = kinSpaceMisfits(decoded.value, fieldsOf).flatMap((problem) => {
-    if (problem.part === undefined) return [problem];
+    if (problem.part === undefined) return errors.length > 0 ? [] : [problem];
     const at = touched.get(problem.part);
-    return at === undefined ? [] : [{ ...problem, at }];
+    return at === undefined || malformed.has(problem.part) ? [] : [{ ...problem, at }];
   });
-  return misfits.length > 0 ? { ok: false, errors: misfits } : { ok: true, body: decoded.value };
+  const order = (one: KinSpaceProblem) => Number(/\d+/.exec(one.at ?? "")?.[0] ?? -1);
+  const all = [...errors, ...misfits].sort((a, b) => order(a) - order(b));
+  return all.length > 0 ? { ok: false, errors: all } : { ok: true, body: decoded.value };
 }
 
 const tooMany = (block: Json) => {

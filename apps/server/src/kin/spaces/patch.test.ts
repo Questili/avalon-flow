@@ -133,6 +133,7 @@ describe("applyOps", () => {
     expect(out.ok).toBe(false);
     if (out.ok) return;
     expect(out.errors.map((one) => [one.at, one.code])).toEqual([
+      ["ops[0]", "socket_mismatch"],
       ["ops[1]", "unknown_part"],
       ["ops[2]", "bad_value"],
       ["ops[3]", "not_a_space_change"],
@@ -141,11 +142,11 @@ describe("applyOps", () => {
       ["ops[6]", "unknown_op"],
       ["ops[7]", "duplicate_id"],
     ]);
-    expect(out.errors[1]).toMatchObject({
+    expect(out.errors[2]).toMatchObject({
       fix: { op: "set", part: "prospects", props: { groupBy: "owner" } },
     });
-    expect(out.errors[2]!.message).toContain("Settings → Team");
-    expect(out.errors[6]).toMatchObject({ allowed: ["pipeline-2"] });
+    expect(out.errors[3]!.message).toContain("Settings → Team");
+    expect(out.errors[7]).toMatchObject({ allowed: ["pipeline-2"] });
   });
 
   it("refuses a group a field can't feed, naming the ones that can", () => {

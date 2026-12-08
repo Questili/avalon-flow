@@ -42,7 +42,7 @@ export interface KinSpaceOutline {
 const TITLES = 3;
 const PHONE =
   "On a phone: the side column follows the main one; a board scrolls sideways a column at a time; a table scrolls sideways; an opened record takes the whole screen.";
-const DRAWN_LATER = new Set(["chart", "slot"]);
+const DRAWN_LATER = new Set(["chart", "slot", "calendar"]);
 
 const amountText = (one: { readonly amount: number; readonly currency: string | null }) =>
   one.currency === null ? String(one.amount) : formatKinMoney(one.amount, one.currency);
@@ -106,8 +106,10 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
         parts.push({ id: block.id, kind: block.type, page: page.id, hidden: true, warnings: [] });
         return;
       }
-      if (DRAWN_LATER.has(block.type))
-        warn(`screens don't draw a ${block.type} yet; they ask to update Avalon Flow`);
+      const drawnLater =
+        block.type === "list" && block.layout === "calendar" ? "calendar" : block.type;
+      if (DRAWN_LATER.has(drawnLater))
+        warn(`screens don't draw a ${drawnLater} yet; they ask to update Avalon Flow`);
       const listName = kinSpaceListOf(block);
       const list = listName === null ? undefined : view.lists.find((one) => one.list === listName);
       if (listName !== null && list === undefined)
