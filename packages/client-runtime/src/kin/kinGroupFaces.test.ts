@@ -2,12 +2,15 @@ import {
   KinAgentId,
   KinChatId,
   KinPersonId,
+  KinMemberId,
   type KinChatSummary,
+  type KinInboxGroup,
   type KinOrgId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { kinGroupCluster } from "./kinFaces.ts";
+import { applyKinInboxEvent, emptyKinInbox } from "./kinInboxModel.ts";
 import { kinAgentAvatar, kinAvatarView, type KinAvatarView } from "./kinScreenState.ts";
 
 const at = "2026-12-01T09:00:00.000Z";
@@ -45,6 +48,49 @@ describe("kinAvatarView for a group", () => {
         count: 5,
       },
     });
+  });
+
+  it("keeps the members of a group the host sent as a compact row", () => {
+    const row = (id: string): KinInboxGroup["rows"][number] => [
+      KinChatId.make(id),
+      KinMemberId.make(`me-${id}`),
+      id,
+      0,
+      60_000,
+      1,
+      0,
+      "Hi",
+    ];
+    const compact: KinInboxGroup = {
+      orgId: "org-a" as KinOrgId,
+      personId: KinPersonId.make("me"),
+      role: "owner",
+      kind: "team_group",
+      since: Date.parse(at),
+      rows: [row("studio"), row("lumen"), row("quiet")],
+      principals: [meera, arjun, { _tag: "person", personId: KinPersonId.make("me") }],
+      faces: [[5, 0, 1, 2], [2, 0, 2], []],
+    };
+    const { chats } = applyKinInboxEvent(emptyKinInbox, {
+      _tag: "snapshot",
+      chats: [],
+      waiting: [],
+      groups: [compact],
+      cursor: null,
+    });
+    expect(chats.map((chat) => kinAvatarView(chat, null))).toEqual([
+      {
+        kind: "group",
+        seed: "chat:studio",
+        members: { shown: [person("meera"), person("arjun"), person("me")], count: 5 },
+      },
+      {
+        kind: "group",
+        seed: "chat:lumen",
+        members: { shown: [person("meera"), person("me")], count: 2 },
+      },
+      { kind: "group", seed: "chat:quiet" },
+    ]);
   });
 
   it("has no members from a host that sends none", () => {

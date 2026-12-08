@@ -7,6 +7,7 @@ import {
   KinReaction,
   KinWaitingItem,
   KinWidget,
+  kinInboxGroupFaces,
   type KinChatId,
   type KinChatListEvent,
   type KinInboxGroup,
@@ -71,20 +72,15 @@ export function kinInboxSettledSince(before: KinInboxState, after: KinInboxState
   );
 }
 
-function inboxGroupRows({ orgId, kind, role, personId, since, rows }: KinInboxGroup) {
+function inboxGroupRows(group: KinInboxGroup) {
+  const { orgId, kind, role, personId, since, rows } = group;
   return rows.map(
-    ([
-      chatId,
-      memberId,
-      title,
-      created,
-      activity,
-      lastSeq,
-      unread,
-      text,
-      author,
-    ]): KinChatSummary => {
+    (
+      [chatId, memberId, title, created, activity, lastSeq, unread, text, author],
+      index,
+    ): KinChatSummary => {
       const createdAt = new Date(since + created).toISOString();
+      const faces = kinInboxGroupFaces(group, index);
       return {
         chatId,
         orgId,
@@ -99,6 +95,7 @@ function inboxGroupRows({ orgId, kind, role, personId, since, rows }: KinInboxGr
         lastMessage: null,
         lastLine: { text, personId: author?.[0] ?? personId },
         ...(author?.[1] == null ? {} : { lastAuthorName: author[1] }),
+        ...(faces === undefined ? {} : { faces }),
         members: [
           {
             orgId,

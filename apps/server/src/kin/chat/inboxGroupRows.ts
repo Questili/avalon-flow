@@ -5,9 +5,24 @@ import {
   type KinChatSummary,
   type KinInboxGroup,
   type KinMessageId,
+  type KinPrincipal,
 } from "@t3tools/contracts";
 
 type Snapshot = Extract<KinChatListEvent, { _tag: "snapshot" }>;
+type Building = Omit<KinInboxGroup, "rows" | "principals" | "faces"> & {
+  rows: KinInboxGroup["rows"][number][];
+  principals: KinPrincipal[];
+  faces: number[][];
+};
+
+const principalIndex = (group: Building, face: KinPrincipal) => {
+  const index = group.principals.findIndex((held) =>
+    held._tag === "person"
+      ? face._tag === "person" && face.personId === held.personId
+      : face._tag === "agent" && face.agentId === held.agentId,
+  );
+  return index === -1 ? group.principals.push(face) - 1 : index;
+};
 
 export function compactInboxSnapshot(
   snapshot: Snapshot,
@@ -15,10 +30,7 @@ export function compactInboxSnapshot(
 ): Snapshot {
   const waitingChats = new Set(snapshot.waiting.map(({ orgId, chatId }) => `${orgId}:${chatId}`));
   const chats: KinChatSummary[] = [];
-  const groups = new Map<
-    string,
-    Omit<KinInboxGroup, "rows"> & { rows: KinInboxGroup["rows"][number][] }
-  >();
+  const groups = new Map<string, Building>();
   for (const chat of snapshot.chats) {
     const { kind, chatId, orgId, title, lastMessage: last } = chat;
     const [member] = chat.members;
@@ -66,9 +78,23 @@ export function compactInboxSnapshot(
     const key = JSON.stringify([orgId, personId, member.role, kind]);
     let group = groups.get(key);
     if (group === undefined) {
-      group = { orgId, personId, role: member.role, kind, since: created, rows: [] };
+      group = {
+        orgId,
+        personId,
+        role: member.role,
+        kind,
+        since: created,
+        rows: [],
+        principals: [],
+        faces: [],
+      };
       groups.set(key, group);
     }
+    group.faces.push(
+      chat.faces === undefined
+        ? []
+        : [chat.faces.count, ...chat.faces.shown.map((face) => principalIndex(group, face))],
+    );
     const base = [
       chatId,
       member.memberId,
@@ -85,5 +111,13 @@ export function compactInboxSnapshot(
         : [...base, [last.author.personId, chat.lastAuthorName ?? null]],
     );
   }
-  return groups.size === 0 ? snapshot : { ...snapshot, chats, groups: [...groups.values()] };
+  return groups.size === 0
+    ? snapshot
+    : {
+        ...snapshot,
+        chats,
+        groups: [...groups.values()].map(({ principals, faces, ...group }) =>
+          faces.every((face) => face.length === 0) ? group : { ...group, principals, faces },
+        ),
+      };
 }
