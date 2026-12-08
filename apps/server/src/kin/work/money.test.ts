@@ -2565,6 +2565,8 @@ describe("invoices", () => {
       assert.deepStrictEqual(summary.owed.total, [{ minor: 6_000_000, currency: "INR" }]);
       assert.deepStrictEqual(summary.owed.overdue, [{ minor: 6_000_000, currency: "INR" }]);
       assert.strictEqual(summary.owed.byClient[0]!.party?.title, "Invented Acme");
+      // The one invoice owed is named, so Money opens it from its row.
+      assert.strictEqual(summary.owed.only?.key, "INV-1");
       // Due the 1st, read the 12th in the company's zone: 11 calendar days.
       assert.strictEqual(summary.owed.byClient[0]!.oldestOverdueDays, 11);
       assert.deepStrictEqual(summary.received.thisMonth, [{ minor: 4_000_000, currency: "INR" }]);
@@ -4954,6 +4956,7 @@ describe("the owner's taps", () => {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_records SET confirmed = 0 WHERE org_id = ${orgId} AND key = 'INV-5'`;
       const summary = yield* OwnerMoney.money(people, { orgId });
+      assert.strictEqual(summary.owed.only, undefined);
       const open = (filter: Omit<Parameters<typeof OwnerWork.list>[1], "orgId" | "totalsBy">) =>
         OwnerWork.list(people, { orgId, totalsBy: "none", ...filter });
       const counted = (filter: Omit<Parameters<typeof OwnerWork.list>[1], "orgId" | "totalsBy">) =>

@@ -4,9 +4,19 @@ import type { AppSymbolName } from "./AppSymbol";
 /** Every header button, on both platforms: never shrunk to fit. */
 export const HEADER_BUTTON = 48;
 
-/** Room the title keeps beside a bar's buttons, growing with the text up to twice. */
-export function headerTitleRoom(fontScale: number) {
-  return Math.round(112 * Math.min(Math.max(fontScale, 1), 2));
+/** A bar's title grows with the text to 1.5×, so it keeps one readable line beside the buttons. */
+export const HEADER_TITLE_MAX_SCALE = 1.5;
+
+/** The title's own text scale: the system's, stopped at 1.5×. */
+export const headerTitleScale = (fontScale: number) =>
+  Math.min(Math.max(fontScale, 1), HEADER_TITLE_MAX_SCALE);
+
+/**
+ * Room the title keeps beside a bar's buttons: at least 112, or about its own width (11 per
+ * letter of a 21-point title, plus its inset), growing with its text.
+ */
+export function headerTitleRoom(fontScale: number, title = "") {
+  return Math.round(Math.max(112, title.length * 11 + 16) * headerTitleScale(fontScale));
 }
 
 /**
@@ -16,6 +26,7 @@ export function headerTitleRoom(fontScale: number) {
 export function headerButtonRoom(input: {
   readonly width: number;
   readonly fontScale: number;
+  readonly title?: string | undefined;
   readonly leading: number;
   readonly trailing: number;
   /** The bar's own side padding and the gap after its title. */
@@ -25,7 +36,7 @@ export function headerButtonRoom(input: {
     input.width -
     input.inset -
     (input.leading + input.trailing) * HEADER_BUTTON -
-    headerTitleRoom(input.fontScale);
+    headerTitleRoom(input.fontScale, input.title);
   return Math.max(0, Math.min(Math.floor(free / HEADER_BUTTON), input.width >= 600 ? 6 : 4));
 }
 

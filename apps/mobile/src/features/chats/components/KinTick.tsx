@@ -1,0 +1,29 @@
+import type { ReactNode } from "react";
+import { Pressable } from "react-native";
+
+import { cn } from "../../../lib/cn";
+
+/** A task row's first column: 48 wide, so its tick is a full touch target (classes count rem 14). */
+export const KIN_TICK_COLUMN = 48;
+
+/** The circle that marks a task done or open again, a 48×48 touch target beside the row's own. */
+export function KinTick(props: {
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly onPress: () => void;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      className={cn("items-center active:opacity-60", props.className)}
+      style={{ width: KIN_TICK_COLUMN, minHeight: KIN_TICK_COLUMN }}
+    >
+      {props.children}
+    </Pressable>
+  );
+}
