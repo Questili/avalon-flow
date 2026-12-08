@@ -26,6 +26,7 @@ import {
   settleKinDrafts,
 } from "./kinLive.ts";
 import { applyKinReaction, mergeKinReactions } from "./kinReactions.ts";
+import { KIN_TYPING_TTL_MS } from "./kinSeenBy.ts";
 
 export const KIN_CACHED_MESSAGE_LIMIT = 50;
 export const KIN_WAITING_TITLE = "Waiting on you";
@@ -346,6 +347,8 @@ export const KinChatState = Schema.Struct({
   memberChanges: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
   /** Ephemeral typing marks (memberId -> expiresAt ms); hub-only, never cached. */
   typing: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
+  /** Other people's read marks for "Seen by", from the backlog and batched `reads`; hub-only, never cached. */
+  seen: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
   /** The host's setting, from its latest backlog: a turn's updates go once its reply is posted. */
   clearUpdates: Schema.optional(Schema.Boolean),
 });
@@ -368,6 +371,8 @@ export const emptyKinChat: KinChatState = {
   memberChanges: 0,
   clearUpdates: false,
 };
+
+const NO_SEEN: Readonly<Record<string, number>> = {};
 
 function mergeReads(
   current: Readonly<Record<string, number>>,
@@ -480,11 +485,12 @@ export function applyKinChatEvent(
       const clearedSeq = event.clearedSeq ?? state.clearedSeq;
       const readSeq =
         event.readSeq === undefined ? state.readSeq : Math.max(event.readSeq, state.readSeq ?? 0);
-      const reads = mergeReads(state.reads, event.reads);
+      const seen = mergeReads(state.seen ?? NO_SEEN, event.reads);
       const clearUpdates = event.clearUpdates ?? state.clearUpdates;
       if (
+        state.typing === undefined &&
         readSeq === state.readSeq &&
-        reads === state.reads &&
+        seen === (state.seen ?? NO_SEEN) &&
         clearUpdates === state.clearUpdates &&
         clearedSeq === state.clearedSeq &&
         reactions === state.reactions &&
@@ -505,16 +511,19 @@ export function applyKinChatEvent(
         contiguousSeq,
         changeSeq,
         clearedSeq,
-        reads,
+        ...(seen === NO_SEEN ? {} : { seen }),
         readSeq,
         reactions,
         clearUpdates,
         ...live,
+        // A stream that comes back starts with nobody typing; a typer's next mark says so again.
+        typing: undefined,
       };
     }
     case "reset":
       return {
         ...state,
+        typing: undefined,
         messages: [],
         widgets: [],
         contiguousSeq: event.lastSeq,
@@ -570,8 +579,9 @@ export function applyKinChatEvent(
       return { ...state, reads: { ...state.reads, [event.memberId]: event.seq } };
     }
     case "reads": {
-      const reads = mergeReads(state.reads, event.marks);
-      return reads === state.reads ? state : { ...state, reads };
+      const held = state.seen ?? NO_SEEN;
+      const seen = mergeReads(held, event.marks);
+      return seen === held ? state : { ...state, seen };
     }
     case "typing": {
       const current = state.typing ?? {};
@@ -579,11 +589,13 @@ export function applyKinChatEvent(
         if (!(event.memberId in current)) return state;
         return { ...state, typing: omitKey(current, event.memberId) };
       }
-      const nowMs = Date.parse(now);
-      return {
-        ...state,
-        typing: { ...current, [event.memberId]: (Number.isNaN(nowMs) ? 0 : nowMs) + 6_000 },
-      };
+      const nowMs = Number.isNaN(Date.parse(now)) ? 0 : Date.parse(now);
+      // Lapsed marks go as the next one comes, so the record never outgrows who is typing now.
+      const typing: Record<string, number> = {};
+      for (const [memberId, expiresAt] of Object.entries(current))
+        if (expiresAt > nowMs) typing[memberId] = expiresAt;
+      typing[event.memberId] = nowMs + KIN_TYPING_TTL_MS;
+      return { ...state, typing };
     }
     case "draft": {
       const drafts = applyKinDraft(state.drafts, state.messages, event, now);
@@ -649,5 +661,7 @@ export function trimKinChatForCache(state: KinChatState): KinChatState {
     drafts: [],
     presence: [],
     memberChanges: 0,
+    typing: undefined,
+    seen: undefined,
   };
 }

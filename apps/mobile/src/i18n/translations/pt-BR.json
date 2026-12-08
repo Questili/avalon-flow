@@ -14342,5 +14342,23 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "c52549b81a010227": "Menciona os dois",
+  "a6077dae8344d8d2": ["Menciona os ", ["count"]],
+  "68a00e2e3f8f96af": ["Visto por ", ["name"]],
+  "6af136db3c9d994e": ["Visto por ", ["first"], " e ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Visto por ", ["count"]],
+  "8b976303a755b7d8": [["name"], " está digitando"],
+  "fc37d58cf28ccb26": [["first"], " e ", ["second"], " estão digitando"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pessoa está digitando"],
+        "other": [["count"], " pessoas estão digitando"]
+      }
+    ]
+  ],
+  "1d2837a414edb583": "Ajustes"
 }

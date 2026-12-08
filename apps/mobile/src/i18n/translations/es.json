@@ -18,7 +18,7 @@
   "0d58d7191072afa1": "Selecciona un hilo",
   "79dc52c991659484": "Elige un hilo de la barra lateral o inicia uno nuevo.",
   "27a6b1d0f7d6626c": "Nuevo hilo",
-  "7fff1526d95995cd": "Flujos de trabajo",
+  "7fff1526d95995cd": "Flujos",
   "7483448e11e2217a": "Selecciona una ejecución de flujo de trabajo",
   "b6f2c11f3498c3cd": "Elige una ejecución de flujo de trabajo de la barra lateral para inspeccionarla.",
   "6f8e69a7f5021c9c": "Selecciona una pull request",
@@ -14354,5 +14354,23 @@
   "1ab119761e56e578": "Define las apariencias clara y oscura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Apariencia ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "c52549b81a010227": "Nombra a ambos",
+  "a6077dae8344d8d2": ["Nombra a los ", ["count"]],
+  "68a00e2e3f8f96af": ["Visto por ", ["name"]],
+  "6af136db3c9d994e": ["Visto por ", ["first"], " y ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Visto por ", ["count"]],
+  "8b976303a755b7d8": [["name"], " está escribiendo"],
+  "fc37d58cf28ccb26": [["first"], " y ", ["second"], " están escribiendo"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " persona está escribiendo"],
+        "other": [["count"], " personas están escribiendo"]
+      }
+    ]
+  ],
+  "1d2837a414edb583": "Ajustes"
 }

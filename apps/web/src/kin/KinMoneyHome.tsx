@@ -342,6 +342,8 @@ export function KinMoneyOwed(props: {
   readonly lists: ReadonlyArray<KinListDefinition>;
   readonly invoicesOn: boolean;
   readonly onOpenList: (open: KinListOpen) => void;
+  /** The one invoice owed opens itself, where any record opens, not a list of one. */
+  readonly onOpenKey: (key: KinRecordKey) => void;
 }) {
   const { summary } = props;
   const rows = summary === null ? [] : kinOwedRows(summary, props.lists, props.invoicesOn);
@@ -358,7 +360,7 @@ export function KinMoneyOwed(props: {
         <PlainRow>{KIN_MONEY_HOME.nothingOwed}</PlainRow>
       ) : (
         rows.map((row) => {
-          const { open } = row;
+          const { open, entry } = row;
           return (
             <KinMoneyRow
               key={row.id}
@@ -367,7 +369,13 @@ export function KinMoneyOwed(props: {
               late={row.late}
               amounts={row.amounts}
               about={row.about}
-              onOpen={open === null ? null : () => props.onOpenList(open)}
+              onOpen={
+                entry !== null
+                  ? () => props.onOpenKey(entry)
+                  : open === null
+                    ? null
+                    : () => props.onOpenList(open)
+              }
             />
           );
         })

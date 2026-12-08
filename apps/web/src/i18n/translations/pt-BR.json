@@ -3123,6 +3123,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Menciona os dois",
+  "a6077dae8344d8d2": ["Menciona os ", ["count"]],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "Atualizar",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -3283,6 +3285,21 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Visto por ", ["name"]],
+  "6af136db3c9d994e": ["Visto por ", ["first"], " e ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Visto por ", ["count"]],
+  "8b976303a755b7d8": [["name"], " está digitando"],
+  "fc37d58cf28ccb26": [["first"], " e ", ["second"], " estão digitando"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pessoa está digitando"],
+        "other": [["count"], " pessoas estão digitando"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "Este link será recusado porque começa com http://. Abra o Avalon Flow em um endereço que comece com https:// e crie o link lá.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -9367,6 +9384,9 @@
   "107ff5d9c23c6c12": "Fixar",
   "3467c1409ffeabf9": "Voltar aos chats",
   "98445e1881643eb7": "Carregar atividade anterior",
+  "3adaf82acd298f8d": "Nada estava em andamento",
+  "9e79db8d37d87669": "Pessoas e agentes que você pode mencionar",
+  "04e275b137d23a5e": "Mencione um agente com @ para ter uma resposta",
   "4eb6c25012d3cca4": "Turn it on to run it now",
   "6830e0c8c5f82bd5": "Statement passwords",
   "d1781cf975ee2cf7": "Saved for locked bank statements",
@@ -9380,6 +9400,13 @@
   "2d01cb662c30d02e": "Abrindo o arquivo…",
   "c9c57ada4f259aae": "O arquivo não abriu",
   "54aa046892677e0e": "Tentar novamente",
+  "0ef451be9d70b523": "Aqui os agentes só respondem quando uma mensagem os menciona com @.",
+  "48915ca5f246d975": "Só quando mencionado",
+  "f6a455cd320d2694": "Uma mensagem que não menciona nenhum agente fica sem resposta. Mencione um com @ para perguntar a ele.",
+  "fa21a2239bb4785d": [
+    ["name"],
+    " responde a uma mensagem que não menciona nenhum agente. Mencione outro com @ para perguntar a ele."
+  ],
   "ad83b97b10a0e223": "Abrir PDF",
   "46377bad527326ed": "Baixar",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
@@ -9403,11 +9430,17 @@
       "v": "v"
     }
   ],
+  "fab5426401966a29": "Voltar ao chat",
   "d04daddd8fa18b9a": "Chat",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
   "be773595ce6b17fd": "Loading this question…",
+  "a51910a198939c9e": "Abrir de um chat em",
+  "59e07f30e19227d2": "Onde aparece um registro ou arquivo que você abre de um chat. Vale em todos os seus dispositivos.",
+  "e91808ffe30aa3d4": "Não foi possível salvar onde as coisas abrem.",
+  "8467ff4782eb3d00": "Painel lateral",
+  "2843b5e02c1d158e": "Visualização principal",
   "e91952ce5869d80c": "agora",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
@@ -19847,8 +19880,6 @@
     "-clique ou o clique do meio abre no painel lateral."
   ],
   "18b71ad624469523": "Redefinir onde subagentes e chats paralelos abrem para o padrão",
-  "8467ff4782eb3d00": "Painel lateral",
-  "2843b5e02c1d158e": "Visualização principal",
   "67ade6d93560c517": "Leitor de tela",
   "f81a46ae2bdf1781": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
   "d9507e2ba61f5d8a": "Redefinir as chamadas de ferramentas no chat para o padrão",
@@ -23353,6 +23384,8 @@
   "eeb1387135b7fac1": "Tempo esgotado aguardando a sessão autenticada após a inicialização.",
   "aee0d3fc14ca731a": "Informe um token de pareamento para continuar.",
   "819c3ca502415a0b": "O ambiente local está desativado.",
+  "e57c6bcaf24ddcb8": "A aparência do Avalon Flow e onde aparece o que você abre de um chat.",
+  "ca0ca8ef76cb6e40": "Somente neste navegador. Seus outros dispositivos mantêm a própria configuração.",
   "32a8a6575fc8bb32": "Only this machine can connect right now, so this link works only in a browser or app on this machine. To pair a phone or another computer, allow network access first.",
   "3e5e45243ecb88be": "Couldn't load saved passwords.",
   "cf6efdba6cbdf5d6": "Passwords for locked bank statements that Avalon Flow keeps so it can read the next one. The password itself is never shown.",
@@ -23518,11 +23551,5 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "a51910a198939c9e": "Abrir de um chat em",
-  "59e07f30e19227d2": "Onde aparece um registro ou arquivo que você abre de um chat. Vale em todos os seus dispositivos.",
-  "e91808ffe30aa3d4": "Não foi possível salvar onde as coisas abrem.",
-  "e57c6bcaf24ddcb8": "A aparência do Avalon Flow e onde aparece o que você abre de um chat.",
-  "ca0ca8ef76cb6e40": "Somente neste navegador. Seus outros dispositivos mantêm a própria configuração.",
-  "fab5426401966a29": "Voltar ao chat"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
 }

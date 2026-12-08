@@ -447,6 +447,9 @@ export function kinInboxStream(input: Omit<KinChatsSubscribeInput, "resumeFrom">
   );
 }
 
+/** Stream events this client draws: "Seen by" and typing. A host without them ignores the list. */
+const KIN_CHAT_ACCEPT_EVENTS = ["reads", "typing"];
+
 const kinCachedPartChanged = (a: KinChatState, b: KinChatState) =>
   a.messages !== b.messages ||
   a.widgets !== b.widgets ||
@@ -587,8 +590,9 @@ export function makeKinChatStream<E, R>(
                     chatId: input.chatId,
                     afterSeq: state.contiguousSeq,
                     afterChangeSeq: state.changeSeq,
+                    acceptEvents: KIN_CHAT_ACCEPT_EVENTS,
                   }
-                : { chatId: input.chatId },
+                : { chatId: input.chatId, acceptEvents: KIN_CHAT_ACCEPT_EVENTS },
             ),
           ).pipe(
             Stream.mapEffect(onEvent),

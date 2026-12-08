@@ -18,6 +18,7 @@ import {
   UnprovenWebCapture,
 } from "./web.ts";
 import { substituteRoute, webBaseRoute } from "./web-route.ts";
+import { needs } from "../kit/needs.ts";
 
 const nothing = async () => undefined;
 
@@ -175,7 +176,8 @@ describe("web proof", () => {
     ).toContain("Chrome Headless Shell renders it blank");
   });
 
-  it("accepts only an offline main-frame reload of the witnessed route", async () => {
+  it("accepts only an offline main-frame reload of the witnessed route", async (ctx) => {
+    needs(ctx, "chrome");
     const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
     try {
       const context = await browser.newContext();
@@ -234,7 +236,8 @@ describe("web proof", () => {
     }
   });
 
-  it("rejects clipped and covered witnesses and runs form and file actions in Chromium", async () => {
+  it("rejects clipped and covered witnesses and runs form and file actions in Chromium", async (ctx) => {
+    needs(ctx, "chrome");
     const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
     try {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

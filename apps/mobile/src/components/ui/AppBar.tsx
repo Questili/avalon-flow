@@ -128,6 +128,7 @@ export function AppBar(props: AppBarProps) {
     room: headerButtonRoom({
       width: screen.width,
       fontScale: screen.fontScale,
+      title: props.title,
       leading: props.onClose || props.onBack || props.onBackToList || sidebarToggle ? 1 : 0,
       trailing: props.confirm || closeInspector ? 1 : 0,
       inset: 32,

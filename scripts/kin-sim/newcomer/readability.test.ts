@@ -7,6 +7,7 @@ import {
   readabilityScreens,
 } from "./readability.ts";
 import { workerInput, words } from "./shell.ts";
+import { needs } from "../kit/needs.ts";
 
 it("accepts explicit region coordinates for look-closer and clamps to the viewport", async () => {
   expect(validate({ command: "look-closer", args: [64, 150, 260, 42] })).toEqual({
@@ -49,7 +50,8 @@ it("accepts explicit region coordinates for look-closer and clamps to the viewpo
   });
 });
 
-it("measures small-text readability before (quick look) and after (region zoom) with local OCR", async () => {
+it("measures small-text readability before (quick look) and after (region zoom) with local OCR", async (ctx) => {
+  needs(ctx, "tesseract");
   const report = await measureSmallTextReadability();
   expect(report.total).toBe(12);
   expect(report.zoomReadable).toBeGreaterThan(report.quickLookReadable);

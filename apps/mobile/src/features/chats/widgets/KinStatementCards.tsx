@@ -612,7 +612,7 @@ export const KinStatementPasswordCard = memo(function KinStatementPasswordCard(p
           <Button
             tone="primary"
             fullWidth
-            label="Open"
+            label="Unlock"
             loading={pending}
             disabled={value === ""}
             onPress={() => void open(value)}

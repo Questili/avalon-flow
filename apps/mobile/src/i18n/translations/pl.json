@@ -18,7 +18,7 @@
   "0d58d7191072afa1": "Wybierz wątek",
   "79dc52c991659484": "Wybierz wątek z paska bocznego albo zacznij nowy wątek.",
   "27a6b1d0f7d6626c": "Nowy wątek",
-  "7fff1526d95995cd": "Workflows",
+  "7fff1526d95995cd": "Procesy",
   "7483448e11e2217a": "Wybierz uruchomienie przepływu pracy",
   "b6f2c11f3498c3cd": "Wybierz uruchomienie przepływu pracy z paska bocznego, aby je sprawdzić.",
   "6f8e69a7f5021c9c": "Wybierz pull request",
@@ -15441,5 +15441,25 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "c52549b81a010227": "Wskazuje oboje",
+  "a6077dae8344d8d2": ["Wskazuje wszystkich (", ["count"], ")"],
+  "68a00e2e3f8f96af": ["Wyświetlone przez: ", ["name"]],
+  "6af136db3c9d994e": ["Wyświetlone przez: ", ["first"], " i ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Wyświetlone przez: ", ["count"]],
+  "8b976303a755b7d8": [["name"], " pisze"],
+  "fc37d58cf28ccb26": [["first"], " i ", ["second"], " piszą"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " osoba pisze"],
+        "few": [["count"], " osoby piszą"],
+        "many": [["count"], " osób pisze"],
+        "other": [["count"], " osoby piszą"]
+      }
+    ]
+  ],
+  "1d2837a414edb583": "Ustawienia"
 }

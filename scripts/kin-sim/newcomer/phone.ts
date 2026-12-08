@@ -180,6 +180,27 @@ export function notificationLink(value: string, scope: string) {
   return value;
 }
 
+export function matchesDeviceName(
+  platform: PhonePlatform,
+  reportedName: string | undefined,
+  requestedName: string,
+) {
+  return (
+    reportedName === requestedName ||
+    (platform === "android" && reportedName?.replaceAll(" ", "_") === requestedName)
+  );
+}
+
+export function hasInstalledApp(
+  platform: PhonePlatform,
+  apps: readonly string[] | undefined,
+  appId: string,
+) {
+  return platform === "android"
+    ? Boolean(apps?.some((entry) => entry === appId || entry.endsWith(`(${appId})`)))
+    : Boolean(apps?.includes(`${brandedIPhone.name} (${appId})`));
+}
+
 async function requireDevice(session: PhoneSession, name: string, target: PhoneSession["argv"]) {
   const kind = session.platform === "ios" ? "--udid" : "--serial";
   const index = target.indexOf(kind, 1);
@@ -190,7 +211,11 @@ async function requireDevice(session: PhoneSession, name: string, target: PhoneS
     devices?: readonly { id: string; platform: string; name: string; kind: string }[];
   };
   const device = list.devices?.find((one) => one.id === id && one.platform === session.platform);
-  if (device?.name !== name || !["simulator", "emulator"].includes(device.kind))
+  if (
+    !device ||
+    !matchesDeviceName(session.platform, device.name, name) ||
+    !["simulator", "emulator"].includes(device.kind)
+  )
     throw new Error("The pinned agent-device target is not the requested simulator or emulator");
 }
 
@@ -263,7 +288,7 @@ export const phoneSurface: SurfaceFactory = {
       throw new Error("Install Avalon Flow Dev before starting phone hands");
     await requireDevice(session, config.device, binding);
     const installed = (await session.run("apps")) as { apps?: readonly string[] };
-    if (!installed.apps?.includes(`${brandedIPhone.name} (${session.app})`))
+    if (!hasInstalledApp(config.platform, installed.apps, session.app))
       throw new Error("Install Avalon Flow Dev on the dedicated device first");
     if (!isBrandedPhoneMetro(await metroBrand(session)))
       throw new Error("Start managed branded Metro before starting phone hands");

@@ -65,7 +65,8 @@
     "evals/mcp-tool-use/margin.test.ts",
     "evals/mcp-tool-use/rubric.ts",
     "apps/desktop/src/kin/**",
-    "apps/mobile/src/components/ui/headerFit.ts"
+    "apps/mobile/src/components/ui/headerFit.ts",
+    "apps/mobile/src/components/ui/segmentFit.ts"
   ],
   "neutralReminders": {
     "neutralCodeExempt": [
@@ -330,6 +331,7 @@
     "apps/mobile/src/i18n/translations/ru.json",
     "apps/mobile/src/i18n/translations/sv.json",
     "apps/mobile/src/i18n/translations/zh.json",
+    "apps/mobile/src/lib/androidControlSizing.ts",
     "apps/mobile/src/lib/appLinking.ts",
     "apps/mobile/src/lib/attachmentUpload.ts",
     "apps/mobile/src/lib/authClientMetadata.ts",

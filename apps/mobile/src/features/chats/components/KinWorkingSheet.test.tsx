@@ -15,7 +15,6 @@ const STARTED_AT_MS = Date.parse(STARTED_AT);
 
 const screen = vi.hoisted(() => ({ fontScale: 1 }));
 
-vi.mock("../../../components/ui/useBarInset", () => ({ useUnadjustedBottomInset: () => 0 }));
 vi.mock("react-native", () => {
   const box = ({ children }: Props) => <div>{children}</div>;
   return {

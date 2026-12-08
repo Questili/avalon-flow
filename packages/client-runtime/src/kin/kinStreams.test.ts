@@ -206,6 +206,9 @@ const fact = (key: string, title = key) =>
     handled: null,
   }) as unknown as KinPulseFact;
 
+// What the chat stream asks a host for beyond its messages: "Seen by" and typing.
+const acceptEvents = ["reads", "typing"];
+
 describe("Kin streams", () => {
   it.each([
     [0, 1_000],
@@ -352,13 +355,18 @@ describe("Kin streams", () => {
             return yield* Queue.take(subscribed);
           });
 
-        expect(yield* Queue.take(subscribed)).toEqual({ chatId });
+        expect(yield* Queue.take(subscribed)).toEqual({ chatId, acceptEvents });
         for (const seconds of [1, 2, 4, 8, 16, 30]) {
-          expect(yield* resubscribesAfter(seconds)).toEqual({ chatId });
+          expect(yield* resubscribesAfter(seconds)).toEqual({ chatId, acceptEvents });
         }
         expect((yield* Queue.take(views)).value).toMatchObject({ contiguousSeq: 1, changeSeq: 4 });
         // Events flowed, so the next outage waits 1 s again.
-        expect(yield* resubscribesAfter(1)).toEqual({ chatId, afterSeq: 1, afterChangeSeq: 4 });
+        expect(yield* resubscribesAfter(1)).toEqual({
+          chatId,
+          afterSeq: 1,
+          afterChangeSeq: 4,
+          acceptEvents,
+        });
         expect((yield* Queue.take(views)).value).toMatchObject({ contiguousSeq: 2, changeSeq: 5 });
         expect((yield* Queue.take(views)).value.closed).toBe("limit");
         yield* Fiber.join(fiber);
@@ -387,12 +395,12 @@ describe("Kin streams", () => {
         provide,
         Effect.forkChild,
       );
-      expect(yield* Queue.take(subscribed)).toEqual({ chatId });
+      expect(yield* Queue.take(subscribed)).toEqual({ chatId, acceptEvents });
       yield* TestClock.adjust(1000);
-      expect(yield* Queue.take(subscribed)).toEqual({ chatId });
+      expect(yield* Queue.take(subscribed)).toEqual({ chatId, acceptEvents });
       // Now in the 2 s wait; the host comes back on a new session without the clock moving.
       yield* SubscriptionRef.set(activeSession, Option.some(session(Stream.never)));
-      expect(yield* Queue.take(subscribed)).toEqual({ chatId });
+      expect(yield* Queue.take(subscribed)).toEqual({ chatId, acceptEvents });
       yield* TestClock.adjust(30_000);
       expect(yield* Queue.size(subscribed)).toBe(0);
       yield* Fiber.interrupt(fiber);
@@ -627,7 +635,7 @@ describe("Kin streams", () => {
         provide,
         Effect.forkChild,
       );
-      expect(yield* Queue.take(subscribed)).toEqual({ chatId });
+      expect(yield* Queue.take(subscribed)).toEqual({ chatId, acceptEvents });
       expect((yield* Queue.take(chatViews)).value.contiguousSeq).toBe(1);
       expect((yield* Queue.take(chatViews)).value.closed).toBe("disabled");
 
@@ -670,7 +678,12 @@ describe("Kin streams", () => {
           }),
         ),
       );
-      expect(yield* Queue.take(subscribed)).toEqual({ chatId, afterSeq: 1, afterChangeSeq: 3 });
+      expect(yield* Queue.take(subscribed)).toEqual({
+        chatId,
+        afterSeq: 1,
+        afterChangeSeq: 3,
+        acceptEvents,
+      });
       expect(yield* Queue.take(chatViews)).toMatchObject({
         live: true,
         value: { closed: null, contiguousSeq: 1 },
@@ -802,7 +815,12 @@ describe("Kin streams", () => {
       const cachedView = yield* Queue.take(chatViews);
       expect(cachedView).toMatchObject({ live: false, savedAt: "cached-at" });
       expect(cachedView.value.messages.map((m) => m.seq)).toEqual([1, 2]);
-      expect(yield* Queue.take(subscribed)).toEqual({ chatId, afterSeq: 2, afterChangeSeq: 7 });
+      expect(yield* Queue.take(subscribed)).toEqual({
+        chatId,
+        afterSeq: 2,
+        afterChangeSeq: 7,
+        acceptEvents,
+      });
 
       // The backlog carries the offline edit itself; no history page is re-read for it.
       yield* Queue.offer(firstChat, {
@@ -821,7 +839,12 @@ describe("Kin streams", () => {
       ]);
 
       yield* SubscriptionRef.set(activeSession, Option.some(session(secondChat, Stream.never)));
-      expect(yield* Queue.take(subscribed)).toEqual({ chatId, afterSeq: 3, afterChangeSeq: 11 });
+      expect(yield* Queue.take(subscribed)).toEqual({
+        chatId,
+        afterSeq: 3,
+        afterChangeSeq: 11,
+        acceptEvents,
+      });
       expect(yield* Queue.size(historyReads)).toBe(0);
 
       yield* Queue.offer(secondChat, leftEvent);
@@ -933,7 +956,7 @@ describe("Kin streams", () => {
         since: at,
       } as const;
       const first = yield* watch;
-      expect(yield* Queue.take(subs)).toEqual({ chatId });
+      expect(yield* Queue.take(subs)).toEqual({ chatId, acceptEvents });
       yield* Queue.offer(events, {
         _tag: "backlog",
         messages: [message(1), ask],
@@ -948,7 +971,12 @@ describe("Kin streams", () => {
       expect(cached()).toMatchObject({ messages: [message(1)], contiguousSeq: 1 });
       const reopened = yield* watch;
       expect((yield* Queue.take(views)).value.messages).toHaveLength(1);
-      expect(yield* Queue.take(subs)).toEqual({ chatId, afterSeq: 1, afterChangeSeq: 5 });
+      expect(yield* Queue.take(subs)).toEqual({
+        chatId,
+        afterSeq: 1,
+        afterChangeSeq: 5,
+        acceptEvents,
+      });
       yield* Queue.offer(events, {
         _tag: "backlog",
         messages: [ask],

@@ -14392,5 +14392,23 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "c52549b81a010227": "Nennt beide",
+  "a6077dae8344d8d2": ["Nennt alle ", ["count"]],
+  "68a00e2e3f8f96af": ["Gesehen von ", ["name"]],
+  "6af136db3c9d994e": ["Gesehen von ", ["first"], " und ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Gesehen von ", ["count"]],
+  "8b976303a755b7d8": [["name"], " schreibt"],
+  "fc37d58cf28ccb26": [["first"], " und ", ["second"], " schreiben"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Person schreibt"],
+        "other": [["count"], " Personen schreiben"]
+      }
+    ]
+  ],
+  "1d2837a414edb583": "Einstellungen"
 }

@@ -1,5 +1,5 @@
 {
-  "1cddd78588e82fc5": "Discussions",
+  "1cddd78588e82fc5": "Messages",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Tickets",
   "3230b4dad06dff84": "Utilisation",
@@ -14399,5 +14399,23 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "c52549b81a010227": "Nomme les deux",
+  "a6077dae8344d8d2": ["Nomme les ", ["count"]],
+  "68a00e2e3f8f96af": ["Vu par ", ["name"]],
+  "6af136db3c9d994e": ["Vu par ", ["first"], " et ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Vu par ", ["count"]],
+  "8b976303a755b7d8": [["name"], " est en train d’écrire"],
+  "fc37d58cf28ccb26": [["first"], " et ", ["second"], " sont en train d’écrire"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " personne est en train d’écrire"],
+        "other": [["count"], " personnes sont en train d’écrire"]
+      }
+    ]
+  ],
+  "1d2837a414edb583": "Réglages"
 }

@@ -8,8 +8,10 @@ import { chromePath } from "../../kin-verify/web.ts";
 import { pageSurface } from "./browser.ts";
 import { readLines, sessionPaths, type Truth } from "./journal.ts";
 import { recorder } from "./record.ts";
+import { needs } from "../kit/needs.ts";
 
-it("classifies responded, decoration-only, nothing, and slow delayed responses honestly on a web page", async () => {
+it("classifies responded, decoration-only, nothing, and slow delayed responses honestly on a web page", async (ctx) => {
+  needs(ctx, "chrome");
   const parent = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "newcomer-web-"));
   try {
     const paths = await sessionPaths(NodePath.join(parent, "worker"));

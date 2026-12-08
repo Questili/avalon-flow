@@ -2,7 +2,7 @@
   "1cddd78588e82fc5": "Chattar",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Ärenden",
-  "3230b4dad06dff84": "Användning",
+  "3230b4dad06dff84": "Gränser",
   "1d27750e85c2b8dc": "Konto",
   "a959d634705a5dc5": "Ny chatt",
   "744985ab3a0d1e4e": "Avbryt",
@@ -18,7 +18,7 @@
   "0d58d7191072afa1": "Välj en tråd",
   "79dc52c991659484": "Välj en tråd i sidofältet eller starta en ny tråd.",
   "27a6b1d0f7d6626c": "Ny tråd",
-  "7fff1526d95995cd": "Arbetsflöden",
+  "7fff1526d95995cd": "Flöden",
   "7483448e11e2217a": "Välj en arbetsflödeskörning",
   "b6f2c11f3498c3cd": "Välj en arbetsflödeskörning i sidofältet för att granska den.",
   "6f8e69a7f5021c9c": "Välj en pull request",
@@ -14204,5 +14204,23 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "c52549b81a010227": "Nämner båda",
+  "a6077dae8344d8d2": ["Nämner alla ", ["count"]],
+  "68a00e2e3f8f96af": ["Sedd av ", ["name"]],
+  "6af136db3c9d994e": ["Sedd av ", ["first"], " och ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Sedd av ", ["count"]],
+  "8b976303a755b7d8": [["name"], " skriver"],
+  "fc37d58cf28ccb26": [["first"], " och ", ["second"], " skriver"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " person skriver"],
+        "other": [["count"], " personer skriver"]
+      }
+    ]
+  ],
+  "1d2837a414edb583": "Inställningar"
 }

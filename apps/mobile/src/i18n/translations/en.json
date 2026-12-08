@@ -14139,5 +14139,23 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "c52549b81a010227": "Names both",
+  "a6077dae8344d8d2": ["Names all ", ["count"]],
+  "68a00e2e3f8f96af": ["Seen by ", ["name"]],
+  "6af136db3c9d994e": ["Seen by ", ["first"], " and ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Seen by ", ["count"]],
+  "8b976303a755b7d8": [["name"], " is typing"],
+  "fc37d58cf28ccb26": [["first"], " and ", ["second"], " are typing"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " person is typing"],
+        "other": [["count"], " people are typing"]
+      }
+    ]
+  ],
+  "1d2837a414edb583": "Settings"
 }
