@@ -40,6 +40,8 @@ export const kinSpaceLiveStream = (input: KinSpaceInput) =>
 
 export const KIN_SPACE_COPY = {
   loadFailed: msg("Couldn't load this space"),
+  drawFailed: msg("Your layout couldn't be drawn"),
+  drawFailedDetail: msg("Go back to the starter layout. Undo brings this one back."),
   gone: msg("This space isn't here any more"),
   goneDetail: msg("Open another from the sidebar."),
   cancel: msg("Cancel"),

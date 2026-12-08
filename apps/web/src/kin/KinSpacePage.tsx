@@ -11,6 +11,7 @@ import {
 import {
   formatKinWhen,
   kinSpaceAggregate,
+  kinSpaceCurrencyOf,
   type KinSpaceOp,
   kinSpaceFits,
   kinSpaceGroups,
@@ -35,6 +36,7 @@ import { useLocale, useMessages } from "gt-react";
 import { EllipsisIcon, LayoutPanelTopIcon, PlusIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { RenderErrorBoundary } from "../components/RenderErrorBoundary";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { Badge } from "../components/ui/badge";
@@ -118,6 +120,15 @@ export function KinSpacePage(
   const state = useKinSpace(target, props.space);
   const send = useKinSpaceSend(target, props.space);
   const name = state._tag === "ready" ? state.value.body.name : "";
+  const reload = () => {
+    retryKinAccess(props.environmentId);
+    appAtomRegistry.refresh(
+      kinClient.spaceLive({
+        environmentId: props.environmentId,
+        input: { orgId: props.orgId, space: props.space },
+      }),
+    );
+  };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <WorkspacePageHeader electron={hasDesktopWindowChrome}>
@@ -136,26 +147,34 @@ export function KinSpacePage(
       ) : state._tag === "gone" ? (
         <KinWorkNotice title={m(KIN_SPACE_COPY.gone)} detail={m(KIN_SPACE_COPY.goneDetail)} />
       ) : state._tag === "failed" ? (
-        <KinLoadFailed
-          what={m(KIN_SPACE_COPY.loadFailed)}
-          cause={state.cause}
-          onRetry={() => {
-            retryKinAccess(props.environmentId);
-            appAtomRegistry.refresh(
-              kinClient.spaceLive({
-                environmentId: props.environmentId,
-                input: { orgId: props.orgId, space: props.space },
-              }),
-            );
-          }}
-          className="mx-auto w-full max-w-3xl p-4"
-        />
+        <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
+          <KinLoadFailed
+            what={m(KIN_SPACE_COPY.loadFailed)}
+            cause={state.cause}
+            onRetry={reload}
+            className="w-full"
+          />
+          <BackToStarter send={send} then={reload} />
+        </div>
       ) : state._tag === "loading" ? (
         <div className="mx-auto w-full max-w-3xl p-4">
           <KinWorkRowSkeletons />
         </div>
       ) : (
-        <SpaceBody {...props} view={state.value} send={send} />
+        <RenderErrorBoundary
+          resetKeys={[state.value.rev]}
+          fallback={
+            <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
+              <KinWorkNotice
+                title={m(KIN_SPACE_COPY.drawFailed)}
+                detail={m(KIN_SPACE_COPY.drawFailedDetail)}
+              />
+              <BackToStarter send={send} />
+            </div>
+          }
+        >
+          <SpaceBody {...props} view={state.value} send={send} />
+        </RenderErrorBoundary>
       )}
     </div>
   );
@@ -235,6 +254,26 @@ function useAgentReceipt(view: KinSpaceView, send: Send) {
       undo: async () => shapeProblem(await send.shape({ undo: true })),
     });
   }, [view.rev, view.history, m, send]);
+}
+
+/** Back to the starter layout when theirs can't be loaded or drawn; Undo brings theirs back. */
+function BackToStarter(props: { readonly send: Send; readonly then?: () => void }) {
+  const m = useMessages();
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() =>
+        void props.send.shape({ restore: 0 }).then((out) => {
+          const problem = shapeProblem(out);
+          if (problem !== null) toastKinDone("", problem);
+          else props.then?.();
+        })
+      }
+    >
+      {m(KIN_SPACE_COPY.reset)}
+    </Button>
+  );
 }
 
 /** This person's layout: Undo of their last change, and back to the starter one. */
@@ -783,7 +822,7 @@ function Board(props: Drawn) {
   return (
     <div className="flex flex-col gap-1.5">
       <div
-        className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-1"
+        className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-1 max-sm:snap-x max-sm:snap-mandatory max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden"
         role="list"
         aria-label={kinSpaceBlockTitle(block)}
       >
@@ -792,7 +831,7 @@ function Board(props: Drawn) {
             key={column.value ?? ""}
             role="listitem"
             aria-label={`${groupName(kit, groupField, column.value)}, ${column.rows.length}`}
-            className="flex w-64 shrink-0 flex-col rounded-lg bg-muted/50 data-over:bg-accent"
+            className="flex w-64 shrink-0 snap-start flex-col rounded-lg bg-muted/50 data-over:bg-accent"
             {...zone(column.value)}
           >
             <h3 className="flex items-baseline gap-2 px-3 py-2 text-xs font-medium">
@@ -878,8 +917,9 @@ function FigureBlock(props: { readonly block: KinSpaceFigure; readonly kit: Kit 
   const context = { me: kit.view.me, now: kit.now, param: kit.param };
   const kept = kinSpaceSourceRows(block.source, fields, rows, context);
   const groups = kinSpaceGroups(block.source, fields, kept, block.groupBy, context);
+  const currency = kinSpaceCurrencyOf(block.agg, rows);
   const big = (some: ReadonlyArray<KinSpaceRow>) =>
-    kinSpaceAggregate(block.agg, some).map((one) => kit.amount(one.amount, one.currency));
+    kinSpaceAggregate(block.agg, some, currency).map((one) => kit.amount(one.amount, one.currency));
   const groupField =
     block.groupBy === undefined ? undefined : fields.find((f) => f.name === block.groupBy);
   const summed =

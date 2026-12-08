@@ -610,7 +610,7 @@
       }
     ]
   ],
-  "1c4e9b198e796a3b": "List",
+  "1c4e9b198e796a3b": "Lista",
   "ec7b0cdfbad3781b": "Ostatnie wyszukiwania",
   "864ca44018ff0359": "Wyczyść historię wyszukiwania",
   "9b5fb6b0463a9e37": "Środowisko",
@@ -8744,6 +8744,8 @@
     ]
   ],
   "86e3c959bc93a789": "Nie udało się wczytać tej przestrzeni",
+  "3a4ab046cab77055": "Nie udało się wyświetlić twojego układu",
+  "a81ada50a1754156": "Wróć do układu startowego. Cofnij przywróci ten.",
   "9db018625ee17aef": "Tej przestrzeni już tu nie ma",
   "836000c7f1f89123": "Otwórz inną z paska bocznego.",
   "956adcc722552806": "Usunięto",

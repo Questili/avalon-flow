@@ -7,6 +7,7 @@ import {
   KinSpacePart,
   kinSpaceMisfits,
   kinSpacePropsOf,
+  kinSpaceTooBig,
   type KinSpaceBlockType,
   type KinSpaceField,
   type KinSpaceList,
@@ -100,6 +101,15 @@ const indexOf = (body: Json) => {
   return { pages, places, parts };
 };
 
+/** The parts inside a container, nested ones too, as deep as a space may nest. */
+const inside = (block: Json, level = 0): Array<Json> =>
+  block.type !== "container" || !Array.isArray(block.blocks) || level >= KIN_SPACE_LIMITS.depth
+    ? []
+    : (block.blocks as Array<unknown>)
+        .filter(isObject)
+        .flatMap((child) => [child, ...inside(child, level + 1)]);
+const problemKey = (one: KinSpaceProblem) => `${one.part ?? ""}\0${one.code}\0${one.message}`;
+
 // With `count` ids taken, one of the next `count + 1` suffixes is always free.
 const freeId = (taken: (id: string) => boolean, id: string, count: number) =>
   Array.from({ length: count + 1 }, (_, n) => `${id}-${n + 2}`).find((free) => !taken(free)) ??
@@ -128,6 +138,7 @@ export function applyOps(
   const next = structuredClone(body) as unknown as Json;
   const errors: Array<KinSpaceProblem> = [];
   const touched = new Map<string, string>();
+  const before = new Set(kinSpaceMisfits(body, fieldsOf).map(problemKey));
 
   for (const [index, raw] of ops.entries()) {
     const at = `ops[${index}]`;
@@ -314,6 +325,18 @@ export function applyOps(
           });
           break;
         }
+        const nested = inside(part).map((child) => String(child.id));
+        const clash = nested.find(
+          (one, n) => one === id || taken(one) || nested.indexOf(one) !== n,
+        );
+        if (clash !== undefined) {
+          fail({
+            code: "duplicate_id",
+            part: clash,
+            message: `${clash} is taken; every part in a space has its own id.`,
+          });
+          break;
+        }
         const place = places.get(op.into);
         if (place === undefined) {
           fail({
@@ -330,9 +353,7 @@ export function applyOps(
         if (where === null) break;
         place.blocks.splice(where, 0, structuredClone(part));
         touched.set(id, at);
-        if (part.type === "container" && Array.isArray(part.blocks))
-          for (const child of part.blocks as Array<Json>)
-            if (typeof child.id === "string") touched.set(child.id, at);
+        for (const child of nested) touched.set(child, at);
         break;
       }
       case "set": {
@@ -343,6 +364,14 @@ export function applyOps(
             code: "bad_value",
             part: op.part,
             message: "A part keeps its id; add a new one and remove this one instead.",
+          });
+          break;
+        }
+        if ("blocks" in op.props) {
+          fail({
+            code: "bad_value",
+            part: op.part,
+            message: "A container's parts change one at a time, with add, move and remove.",
           });
           break;
         }
@@ -372,12 +401,13 @@ export function applyOps(
         const found = findPart(op.part);
         const place = places.get(op.into);
         if (found === undefined) break;
-        if (place === undefined || op.into === op.part) {
+        const within = inside(found.block).map((child) => child.id);
+        if (place === undefined || op.into === op.part || within.includes(op.into)) {
           fail({
             code: "unknown_part",
             part: op.into,
             message: `There is no page or container ${op.into} to move it into.`,
-            allowed: [...places.keys()].filter((id) => id !== op.part),
+            allowed: [...places.keys()].filter((id) => id !== op.part && !within.includes(id)),
           });
           break;
         }
@@ -420,6 +450,9 @@ export function applyOps(
       }
     }
   }
+  const tooBig = kinSpaceTooBig(next as { pages: Array<{ blocks: Array<unknown> }> });
+  if (tooBig !== undefined)
+    return { ok: false, errors: [...errors, { code: "limit", message: tooBig }] };
   const opErrors = errors.length;
   const { parts } = indexOf(next);
   for (const [id, at] of touched) {
@@ -457,11 +490,14 @@ export function applyOps(
       ],
     };
   if (Exit.isFailure(decoded)) return { ok: false, errors };
+  // Every problem a change brings is reported, however deep; one already there before it only
+  // where the change touched its part, so a starter part over a list someone can't read stays.
   const malformed = new Set(errors.slice(opErrors).map((one) => one.part));
   const misfits = kinSpaceMisfits(decoded.value, fieldsOf).flatMap((problem) => {
-    if (problem.part === undefined) return errors.length > 0 ? [] : [problem];
-    const at = touched.get(problem.part);
-    return at === undefined || malformed.has(problem.part) ? [] : [{ ...problem, at }];
+    const at = problem.part === undefined ? undefined : touched.get(problem.part);
+    if (problem.part !== undefined && malformed.has(problem.part)) return [];
+    if (at === undefined && before.has(problemKey(problem))) return [];
+    return [at === undefined ? problem : { ...problem, at }];
   });
   const order = (one: KinSpaceProblem) => Number(/\d+/.exec(one.at ?? "")?.[0] ?? -1);
   const all = [...errors, ...misfits].sort((a, b) => order(a) - order(b));

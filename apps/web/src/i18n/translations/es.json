@@ -3361,10 +3361,12 @@
     ]
   ],
   "86e3c959bc93a789": "No se pudo cargar este espacio",
+  "3a4ab046cab77055": "No se pudo mostrar tu diseño",
+  "a81ada50a1754156": "Vuelve al diseño inicial. Deshacer recupera este.",
   "9db018625ee17aef": "Este espacio ya no está aquí",
   "836000c7f1f89123": "Abre otro desde la barra lateral.",
   "10da7d087cc8511f": "Cerrar",
-  "795f6b613f378165": "Remove",
+  "795f6b613f378165": "Quitar",
   "956adcc722552806": "Quitado",
   "9ce2ee375ccbe40c": "Recuperado",
   "ba30007427030d21": "Ninguno",

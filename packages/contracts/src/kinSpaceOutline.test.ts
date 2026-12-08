@@ -131,3 +131,28 @@ describe("kinSpaceOutline", () => {
     expect(text.split("\n").at(-1)).toMatch(/^On a phone: /);
   });
 });
+
+it("shows an empty group's sum in the figure's currency, never a bare 0", () => {
+  const byStage: KinSpaceView = {
+    ...view,
+    body: {
+      ...view.body,
+      pages: [
+        {
+          id: "home",
+          blocks: [
+            {
+              type: "figure",
+              id: "by-stage",
+              source: { list: "deals" },
+              agg: { op: "sum", field: "value" },
+              groupBy: "stage",
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const { text } = kinSpaceOutline(byStage, Date.parse("2026-12-08"));
+  expect(text).toContain("New €1,000; Won €0");
+});

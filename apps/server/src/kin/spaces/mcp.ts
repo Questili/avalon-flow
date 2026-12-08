@@ -1,4 +1,5 @@
 import {
+  KIN_SPACE_LIMITS,
   KinChatError,
   KinSpaceCatalogue,
   KinOrgId,
@@ -12,6 +13,7 @@ import {
   kinSpaceBlocks,
   kinSpaceOutline,
   kinSpaceRowsOf,
+  NonNegativeInt,
   OrchestratorMcpFailure,
   type KinSpaceView,
 } from "@t3tools/contracts";
@@ -27,10 +29,11 @@ import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { turnAsker } from "../lead/Audience.ts";
+import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { admitted, type Lead, leadTool } from "../work/leadWork.ts";
+import { sensitiveShown } from "../work/sensitiveReads.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
 /**
@@ -104,16 +107,18 @@ export const SpaceReadResult = Schema.Struct({
 
 export const SpaceShapeInput = Schema.Struct({
   space: KinSpaceId,
-  rev: Schema.optional(Schema.Number).annotate({
+  rev: Schema.optional(NonNegativeInt).annotate({
     description: "The rev from space_read or the last space_shape.",
   }),
-  ops: Schema.optional(Schema.Array(KinSpaceOpInput)).annotate({
+  ops: Schema.optional(
+    Schema.Array(KinSpaceOpInput).check(Schema.isMaxLength(KIN_SPACE_LIMITS.opsPerChange)),
+  ).annotate({
     description: "Small changes by id, applied in order, all or none.",
   }),
   undo: Schema.optional(Schema.Literal(true)).annotate({
     description: "Take back the last change.",
   }),
-  restore: Schema.optional(Schema.Number).annotate({
+  restore: Schema.optional(NonNegativeInt).annotate({
     description: "Go back to that rev from the history; 0 is the starter layout.",
   }),
   why: Schema.optional(Schema.String).annotate({
@@ -137,18 +142,21 @@ export const SpaceShapeResult = Schema.Union([
   }),
 ]);
 
-const askerOf = Effect.fn("KinSpaceTools.asker")(function* (lead: Lead) {
-  const asker = yield* turnAsker(lead);
-  if (asker === null) return yield* noAsker;
-  return KinPersonId.make(asker);
-});
-
+/** The one person whose own direct chat with this agent the turn is, as their mailbox is (`mailboxPerson`). */
 const personOf = Effect.fn("KinSpaceTools.person")(function* (lead: Lead) {
   const orgId = KinOrgId.make(lead.orgId);
-  const personId = yield* askerOf(lead);
+  const alone = yield* mailboxPerson(lead);
+  if (alone === null) return yield* noAsker;
+  const personId = KinPersonId.make(alone);
   const person = { _tag: "person" as const, orgId, personId };
   return { orgId, personId, person, people: [person] };
 });
+
+/** A view that counted a confidential row marks the turn, as reading that row would. */
+const marked = (lead: Lead, view: KinSpaceView) =>
+  view.lists.some((one) => one.rows.some((row) => row.sensitive === true))
+    ? sensitiveShown({ orgId: lead.orgId, wakeupId: lead.wakeupId })
+    : Effect.void;
 
 const outlineOf = (view: KinSpaceView, now: number) => {
   const { text, parts, warnings } = kinSpaceOutline(view, now);
@@ -178,6 +186,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceRead
   yield* admitted(lead, "space_read", input);
   const { orgId, people } = yield* personOf(lead);
   const view = yield* KinSpaces.view(people, { orgId, space: input.space });
+  yield* marked(lead, view);
   const now = yield* Clock.currentTimeMillis;
   const part =
     input.behind === undefined
@@ -241,6 +250,7 @@ const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceSha
   );
   if (!result.ok) return result;
   const view = yield* KinSpaces.view(people, { orgId, space: input.space });
+  yield* marked(lead, view);
   return { ...result, ...outlineOf(view, yield* Clock.currentTimeMillis) };
 });
 

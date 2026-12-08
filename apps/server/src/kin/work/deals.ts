@@ -787,16 +787,62 @@ const readsQuotes = Effect.fn("KinDeals.readsQuotes")(function* (
   return true;
 });
 
+/** Whose deal values a viewer reads: every one, or only on the deals they look after. */
+export type DealValuesSeen =
+  | { readonly all: true }
+  | { readonly all: false; readonly people: ReadonlyArray<KinPersonId> };
+const ALL_VALUES: DealValuesSeen = { all: true };
+
+/**
+ * A deal's value is company money: the owner level and those with Money read every one; anyone
+ * else reads it only on the deals they look after, so every total they see is their own. Every
+ * deal value and sum of values a person, a turn or a key reads goes through this.
+ */
+export const dealValuesSeen = Effect.fn("KinDeals.valuesSeen")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+) {
+  if (viewer._tag === "ownerLevel") return ALL_VALUES;
+  for (const personId of viewer.people)
+    if (!(yield* placesOf(orgId, personId).pipe(workFailure)).money)
+      return { all: false, people: viewer.people } satisfies DealValuesSeen;
+  return ALL_VALUES;
+});
+export const dealValueSeen = (
+  seen: DealValuesSeen,
+  row: { readonly ownerKind: string; readonly ownerId: string },
+) =>
+  seen.all ||
+  (seen.people.length > 0 &&
+    seen.people.every((person) => row.ownerKind === "person" && row.ownerId === person));
+/**
+ * A deal's value's minor units or currency over `r`, NULL where `seen` doesn't reach it. Group by
+ * this, not an alias: `kin_records` has its own `currency` column, which GROUP BY would take.
+ */
+const valueSql = (sql: SqlClient.SqlClient, seen: DealValuesSeen, part: "minor" | "currency") => {
+  const raw =
+    part === "minor"
+      ? sql`json_extract(r.fields_json, '$.value.minor')`
+      : sql`json_extract(r.fields_json, '$.value.currency')`;
+  if (seen.all) return raw;
+  if (seen.people.length === 0) return sql`NULL`;
+  const own = seen.people.map(
+    (person) => sql`(r.owner_kind = 'person' AND r.owner_id = ${person})`,
+  );
+  return sql`CASE WHEN ${sql.and(own)} THEN ${raw} END`;
+};
+
 const dealOf = (
   row: RecordRow,
   viewer: KinViewer,
   steps: ReadonlyArray<KinDealNext> | undefined,
   nextHidden: boolean,
   quote: KinDealQuote | undefined,
-  campaigns: ReadonlyMap<string, KinRecordRef> = new Map(),
+  campaigns: ReadonlyMap<string, KinRecordRef>,
+  seen: DealValuesSeen,
 ): KinDealRow => {
   const fields = parseFields(row.fieldsJson);
-  const value = fields.value;
+  const value = dealValueSeen(seen, row) ? fields.value : undefined;
   const source = fieldText(fields, "source");
   const lostReason = fieldText(fields, "lostReason");
   const concerns = fieldList(fields, "concerns").map(concernOf);
@@ -848,6 +894,7 @@ const dealsOut = Effect.fn("KinDeals.out")(function* (
     rows.map((row) => fieldText(parseFields(row.fieldsJson), "source")),
     viewer,
   );
+  const seen = yield* dealValuesSeen(orgId, viewer);
   return rows.map((row) =>
     dealOf(
       row,
@@ -856,6 +903,7 @@ const dealsOut = Effect.fn("KinDeals.out")(function* (
       hidden.has(row.recordId),
       quotes.get(row.recordId),
       campaigns,
+      seen,
     ),
   );
 });
@@ -981,13 +1029,14 @@ const openPipelineRows = Effect.fn("KinDeals.openPipelineRows")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const where = pipelineWhere(sql, orgId, viewer);
+  const seen = yield* dealValuesSeen(orgId, viewer);
   return yield* sql<Summed & { stage: string | null }>`SELECT
       json_extract(r.fields_json, '$.stage') AS stage,
-      json_extract(r.fields_json, '$.value.currency') AS currency,
-      SUM(json_extract(r.fields_json, '$.value.minor')) AS minor, COUNT(*) AS count
+      ${valueSql(sql, seen, "currency")} AS currency,
+      SUM(${valueSql(sql, seen, "minor")}) AS minor, COUNT(*) AS count
     FROM kin_records r WHERE ${sql.and([...where, sql`r.state = 'open'`])}
-    GROUP BY stage, json_extract(r.fields_json, '$.value.currency')
-    ORDER BY stage, json_extract(r.fields_json, '$.value.currency')`;
+    GROUP BY stage, ${valueSql(sql, seen, "currency")}
+    ORDER BY stage, ${valueSql(sql, seen, "currency")}`;
 });
 
 export const openPipelineValue = Effect.fn("KinDeals.openPipelineValue")(function* (
@@ -1007,12 +1056,13 @@ export const pipelineTotals = Effect.fn("KinDeals.pipelineTotals")(function* (
   const sql = yield* SqlClient.SqlClient;
   const where = pipelineWhere(sql, orgId, viewer);
   const open = yield* openPipelineRows(orgId, viewer);
+  const seen = yield* dealValuesSeen(orgId, viewer);
   const closed = yield* sql<Summed & { state: string }>`SELECT r.state,
-      json_extract(r.fields_json, '$.value.currency') AS currency,
-      SUM(json_extract(r.fields_json, '$.value.minor')) AS minor, COUNT(*) AS count
+      ${valueSql(sql, seen, "currency")} AS currency,
+      SUM(${valueSql(sql, seen, "minor")}) AS minor, COUNT(*) AS count
     FROM kin_records r WHERE ${sql.and([...where, sql`r.state IN ('done', 'dropped')`])}
-    GROUP BY r.state, json_extract(r.fields_json, '$.value.currency')
-    ORDER BY r.state, json_extract(r.fields_json, '$.value.currency')`;
+    GROUP BY r.state, ${valueSql(sql, seen, "currency")}
+    ORDER BY r.state, ${valueSql(sql, seen, "currency")}`;
   const { stages } = yield* stagesOf(orgId);
   const known = new Set(stages.map((stage) => stage.id));
   const byStage = [
@@ -1103,14 +1153,17 @@ const closedIn = (sql: SqlClient.SqlClient, state: "done" | "dropped", from: num
 
 type OwnedSum = Summed & { readonly kind: string | null; readonly id: string | null };
 /** Deals' values per currency and owner, for `where`. */
-const sumsOf = Effect.fnUntraced(function* (where: ReadonlyArray<Statement.Fragment>) {
+const sumsOf = Effect.fnUntraced(function* (
+  where: ReadonlyArray<Statement.Fragment>,
+  seen: DealValuesSeen,
+) {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql<OwnedSum>`SELECT r.owner_kind AS kind, r.owner_id AS id,
-      json_extract(r.fields_json, '$.value.currency') AS currency,
-      SUM(json_extract(r.fields_json, '$.value.minor')) AS minor, COUNT(*) AS count
+      ${valueSql(sql, seen, "currency")} AS currency,
+      SUM(${valueSql(sql, seen, "minor")}) AS minor, COUNT(*) AS count
     FROM kin_records r WHERE ${sql.and([...where])}
-    GROUP BY r.owner_kind, r.owner_id, json_extract(r.fields_json, '$.value.currency')
-    ORDER BY r.owner_kind, r.owner_id, currency`;
+    GROUP BY r.owner_kind, r.owner_id, ${valueSql(sql, seen, "currency")}
+    ORDER BY r.owner_kind, r.owner_id, ${valueSql(sql, seen, "currency")}`;
 });
 
 /**
@@ -1249,16 +1302,20 @@ export const summary = Effect.fn("KinDeals.summary")(function* (
     (SELECT 1 FROM kin_records r WHERE ${sql.and(where)} LIMIT 1)`;
   if (any === 0) return undefined;
   const totals = yield* pipelineTotals(orgId, viewer);
+  const seen = yield* dealValuesSeen(orgId, viewer);
   const owner = viewer._tag === "ownerLevel";
   const one = viewer._tag === "people" && viewer.people.length === 1 ? viewer.people[0] : undefined;
   const nextMonthAt = startOfDay(`${shiftMonth(days.month, 1)}-01`, zone);
-  const wonThisMonth = yield* sumsOf([...where, closedIn(sql, "done", days.monthAt, nextMonthAt)]);
-  const openSums = yield* sumsOf([...where, sql`r.state = 'open'`]);
+  const wonThisMonth = yield* sumsOf(
+    [...where, closedIn(sql, "done", days.monthAt, nextMonthAt)],
+    seen,
+  );
+  const openSums = yield* sumsOf([...where, sql`r.state = 'open'`], seen);
   const late = yield* lateOf(orgId, where, viewer, days.todayAt);
-  const lostThisMonth = yield* sumsOf([
-    ...where,
-    closedIn(sql, "dropped", days.monthAt, nextMonthAt),
-  ]);
+  const lostThisMonth = yield* sumsOf(
+    [...where, closedIn(sql, "dropped", days.monthAt, nextMonthAt)],
+    seen,
+  );
   // A person whose only deal was lost this month keeps their row, at zero.
   const people = new Map<string, { kind: string; id: string }>();
   for (const row of [...openSums, ...wonThisMonth, ...lostThisMonth, ...late])
@@ -1322,11 +1379,11 @@ export const summary = Effect.fn("KinDeals.summary")(function* (
   return {
     ...base,
     wonLastMonth: totalsOf(
-      yield* sumsOf([...where, closedIn(sql, "done", days.lastMonthAt, days.monthAt)]),
+      yield* sumsOf([...where, closedIn(sql, "done", days.lastMonthAt, days.monthAt)], seen),
     ),
     lostThisMonth: totalsOf(lostThisMonth),
     lostLastMonth: totalsOf(
-      yield* sumsOf([...where, closedIn(sql, "dropped", days.lastMonthAt, days.monthAt)]),
+      yield* sumsOf([...where, closedIn(sql, "dropped", days.lastMonthAt, days.monthAt)], seen),
     ),
     winRate: { won: count("done"), decided: count("done") + count("dropped") },
     sources: sourcesShown(sources, campaigns),
@@ -1458,11 +1515,12 @@ export const deals = Effect.fn("KinDeals.list")(function* (
     const [{ total } = { total: 0 }] = yield* sql<{
       total: number;
     }>`SELECT COUNT(*) AS total FROM kin_records r WHERE ${sql.and(filtered)}`;
+    const seen = yield* dealValuesSeen(input.orgId, viewer);
     const sums = yield* sql<{ currency: string | null; minor: number | null; count: number }>`
-      SELECT json_extract(r.fields_json, '$.value.currency') AS currency,
-        SUM(json_extract(r.fields_json, '$.value.minor')) AS minor, COUNT(*) AS count
+      SELECT ${valueSql(sql, seen, "currency")} AS currency,
+        SUM(${valueSql(sql, seen, "minor")}) AS minor, COUNT(*) AS count
       FROM kin_records r WHERE ${sql.and([...where, sql`r.state = 'open'`])}
-      GROUP BY json_extract(r.fields_json, '$.value.currency') ORDER BY currency`;
+      GROUP BY ${valueSql(sql, seen, "currency")} ORDER BY ${valueSql(sql, seen, "currency")}`;
     const { stages } = yield* stagesOf(input.orgId);
     const shown = rows;
     const numbers = party === undefined ? yield* summary(input.orgId, viewer) : undefined;
@@ -1513,11 +1571,13 @@ const dealChanges = (
   changes: ReadonlyArray<StoredChange>,
   stages: ReadonlyArray<KinDealStage>,
   viewer: KinViewer,
+  valueSeen: boolean,
 ) =>
   changes.flatMap((change): ReadonlyArray<KinRecordChange> => {
     if (viewer._tag !== "ownerLevel" && change.kind === "linked") return [];
     const fields = change.fields
       .filter((field) => viewer._tag === "ownerLevel" || dealSeesField(field.field))
+      .filter((field) => valueSeen || field.field !== "value")
       .map((field) =>
         field.field === "stage"
           ? stageLine(stages, field)
@@ -1551,7 +1611,12 @@ export const page = Effect.fn("KinDeals.page")(function* (
     deal: deal!,
     stages,
     notes: row.notes as KinDealPage["notes"],
-    changes: dealChanges(detail.changes, stages, viewer),
+    changes: dealChanges(
+      detail.changes,
+      stages,
+      viewer,
+      dealValueSeen(yield* dealValuesSeen(input.orgId, viewer), row),
+    ),
     steps: steps.get(row.recordId) ?? [],
     ...(quotes === undefined ? {} : { quotes }),
     promises: yield* promisesOf(input.orgId, viewer, row, now, readers).pipe(workFailure),

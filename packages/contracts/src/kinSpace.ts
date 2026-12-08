@@ -28,6 +28,11 @@ export const KIN_SPACE_LIMITS = {
   where: 8,
   actions: 4,
   opsPerChange: 40,
+  /** Parts in the whole space, containers nested at most this deep, and its stored size. */
+  parts: 100,
+  depth: 4,
+  bodyBytes: 32_768,
+  paramChars: 80,
 } as const;
 
 /** The lists a source may read; each is read and written by its own governed code on the host. */
@@ -81,11 +86,12 @@ export type KinSpaceWhere = typeof KinSpaceWhere.Type;
  * What a source may later be asked for besides its rows: changes since a moment, the state as of
  * one, a what-if scenario, or the records around one anchor. Accepted and kept; not used yet.
  */
+const Param = Schema.String.check(Schema.isMaxLength(KIN_SPACE_LIMITS.paramChars));
 export const KinSpaceSourceParams = Schema.Struct({
-  since: Schema.optional(Schema.String),
-  asOf: Schema.optional(Schema.String),
-  scenario: Schema.optional(Schema.String),
-  anchor: Schema.optional(Schema.String),
+  since: Schema.optional(Param),
+  asOf: Schema.optional(Param),
+  scenario: Schema.optional(Param),
+  anchor: Schema.optional(Param),
 });
 export type KinSpaceSourceParams = typeof KinSpaceSourceParams.Type;
 
@@ -274,8 +280,41 @@ export const KinSpaceBody = Schema.Struct({
   ),
   /** Left out of the dock; it still opens by its address, and `dock` true brings it back. */
   dock: Schema.optional(Schema.Literal(false)),
-});
+}).check(
+  Schema.makeFilter((body) => kinSpaceTooBig(body) === undefined, {
+    expected: "a space within its sizes",
+  }),
+);
 export type KinSpaceBody = typeof KinSpaceBody.Type;
+
+/**
+ * Which size a definition passes, in words, or undefined: its parts, how deep containers nest,
+ * its stored size. Read from plain data, so a change is measured before it decodes.
+ */
+export function kinSpaceTooBig(body: {
+  readonly pages: ReadonlyArray<{ readonly blocks: ReadonlyArray<unknown> }>;
+}): string | undefined {
+  let parts = 0;
+  let depth = 0;
+  const walk = (blocks: ReadonlyArray<unknown>, level: number): void => {
+    for (const block of blocks) {
+      parts += 1;
+      if (typeof block !== "object" || block === null || !("blocks" in block)) continue;
+      if (!Array.isArray(block.blocks)) continue;
+      depth = Math.max(depth, level + 1);
+      if (level < KIN_SPACE_LIMITS.depth) walk(block.blocks, level + 1);
+    }
+  };
+  for (const page of body.pages) walk(page.blocks, 0);
+  if (parts > KIN_SPACE_LIMITS.parts)
+    return `A space holds ${KIN_SPACE_LIMITS.parts} parts in all; this has ${parts}.`;
+  if (depth > KIN_SPACE_LIMITS.depth)
+    return `Containers nest ${KIN_SPACE_LIMITS.depth} deep at most.`;
+  const bytes = new TextEncoder().encode(JSON.stringify(body)).length;
+  if (bytes > KIN_SPACE_LIMITS.bodyBytes)
+    return `A space keeps to ${KIN_SPACE_LIMITS.bodyBytes} bytes; this is ${bytes}.`;
+  return undefined;
+}
 
 /** A value as a space carries it: text (a day ISO, a person `person:<id>`), a number, money, a link. */
 export const KinSpaceValue = Schema.Union([
@@ -497,6 +536,10 @@ export const KinSpaceCatalogue = Schema.Struct({
     where: Schema.Number,
     actions: Schema.Number,
     opsPerChange: Schema.Number,
+    parts: Schema.Number,
+    depth: Schema.Number,
+    bodyBytes: Schema.Number,
+    paramChars: Schema.Number,
   }),
 });
 export type KinSpaceCatalogue = typeof KinSpaceCatalogue.Type;
@@ -953,6 +996,8 @@ export function kinSpaceGroups(
 export function kinSpaceAggregate(
   agg: KinSpaceAgg,
   rows: ReadonlyArray<KinSpaceRow>,
+  /** The currency a sum with nothing in it shows, such as an empty stage's ₹0. */
+  empty: string | null = null,
 ): ReadonlyArray<{ readonly amount: number; readonly currency: string | null }> {
   if (agg.op === "count") return [{ amount: rows.length, currency: null }];
   const sums = new Map<string | null, number>();
@@ -962,6 +1007,16 @@ export function kinSpaceAggregate(
     else if (value !== null && typeof value === "object" && "minor" in value)
       sums.set(value.currency, (sums.get(value.currency) ?? 0) + value.minor);
   }
-  if (sums.size === 0) return [{ amount: 0, currency: null }];
+  if (sums.size === 0) return [{ amount: 0, currency: empty }];
   return [...sums].map(([currency, amount]) => ({ amount, currency }));
+}
+
+/** The first currency a sum over these rows meets, for its empty groups to show. */
+export function kinSpaceCurrencyOf(agg: KinSpaceAgg, rows: ReadonlyArray<KinSpaceRow>) {
+  if (agg.op === "count") return null;
+  for (const row of rows) {
+    const value = row.values[agg.field];
+    if (value !== null && typeof value === "object" && "currency" in value) return value.currency;
+  }
+  return null;
 }
