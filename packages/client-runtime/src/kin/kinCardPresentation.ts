@@ -631,7 +631,7 @@ function kinLiveCardView(
       return deferral === null ? unknown(widget) : { kind: "deferral", deferral };
     }
     case "choice": {
-      const choice = kinChoiceCardView(widget);
+      const choice = kinChoiceCardView(widget, undefined, resolve);
       return choice === null ? unknown(widget) : { kind: "choice", choice };
     }
     case "country": {

@@ -17,6 +17,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../kin/KinCommandPalette";
+import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
@@ -201,7 +202,9 @@ function RootRouteBranch() {
       {isElectron ? <RunningThreadKeepAlive /> : null}
       <SshPasswordPromptDialog />
       <ConfirmDialogHost />
+      <CustomSnoozeDialogHost />
       <ConnectDeviceApprovalCoordinator />
+      <UseInAnotherAppDialogHost />
       <KinCodingHosts primaryEnvironmentAuthenticated={primaryEnvironmentAuthenticated} />
     </>
   );

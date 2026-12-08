@@ -106,6 +106,9 @@ const OFFLINE_COPY = {
 const KinWaitingAsk = kinLazy(() =>
   import("./KinWaitingAsk").then((module) => ({ default: module.KinWaitingAsk })),
 );
+const KinAskDialog = kinLazy(() =>
+  import("./KinWaitingAsk").then((module) => ({ default: module.KinAskDialog })),
+);
 
 /** Every Kin chat in one list. It is the sidebar in Kin, and the page itself on a narrow window. */
 export function KinChatList() {
@@ -720,7 +723,7 @@ function KinRoomLine(props: {
  * they point there; everything else opens its chat. Then, folded, what waits on someone else
  * that the viewer may see, to look at only.
  */
-function KinWaiting(props: {
+export function KinWaiting(props: {
   /** The viewer's person in a company: who answers, which for an owner-level ask isn't the row's. */
   readonly meIn: (orgId: string) => KinPersonId | null;
   readonly waiting: ReadonlyArray<KinWaitingItem>;
@@ -731,6 +734,7 @@ function KinWaiting(props: {
   readonly onReread: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [inPlace, setInPlace] = useState<KinWaitingItem | null>(null);
   const nowMs = useNowMinuteMs();
   const banner = kinWaitingBannerView(props.waiting, props.waitsFor, props.chats);
   if (banner === null) return null;
@@ -796,9 +800,18 @@ function KinWaiting(props: {
                   >
                     {body}
                   </Link>
-                ) : (
-                  // A co-owner's owner-level ask lives in the owner's chat: answered here, not opened.
+                ) : item.askId === undefined ? (
                   <div className="flex flex-col gap-0.5 px-2 py-1.5">{body}</div>
+                ) : (
+                  // A co-owner's owner-level ask lives in the owner's chat: its card opens here.
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() => setInPlace(item)}
+                    className="flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    {body}
+                  </button>
                 )}
                 {ask === null ? null : (
                   <KinLazy fallback={<KinLoadingLine />}>
@@ -820,6 +833,25 @@ function KinWaiting(props: {
       {open ? (
         <KinWaitsForFolds groups={props.waitsFor} chats={props.chats} directory={props.directory} />
       ) : null}
+      {inPlace?.askId === undefined ? null : (
+        <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setInPlace(null)}>
+          <KinAskDialog
+            askId={inPlace.askId}
+            environmentId={props.environmentId}
+            orgId={inPlace.orgId}
+            viewerPersonId={props.meIn(inPlace.orgId)}
+            chats={props.chats}
+            label={
+              inPlace.question ??
+              kinWaitingRowView(inPlace, props.chats, props.directory.agentNames).label
+            }
+            open
+            onOpenChange={(next) => {
+              if (!next) setInPlace(null);
+            }}
+          />
+        </KinLazy>
+      )}
     </div>
   );
 }

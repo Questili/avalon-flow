@@ -4,9 +4,7 @@ import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog"
 import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
 import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
 import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstallDialog";
-import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
 import { DevReplayHost } from "../components/DevReplayHost";
-import { UseInAnotherAppDialogHost } from "../components/mcp/UseInAnotherAppDialog";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
@@ -21,13 +19,11 @@ export function T3CodingHosts(props: { readonly primaryEnvironmentAuthenticated:
       <ConnectOnboardingDialog />
       <ReopenClosedViewShortcut />
       <WorktreeLayoutApprovalDialogHost />
-      <CustomSnoozeDialogHost />
       <GuestShareDialogHost />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
       <AddProjectToMachineDialogHost />
-      <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && props.primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
     </>
   );

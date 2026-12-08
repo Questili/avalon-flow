@@ -14,6 +14,7 @@ import {
   resolveKinVisualFileReferences,
 } from "@t3tools/shared/kinVisual";
 import * as Clock from "effect/Clock";
+import type * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -42,7 +43,7 @@ export type AttachmentPolicyResponse = (
 ) => Effect.Effect<
   HttpServerResponse.HttpServerResponse,
   PlatformError | MediaFileStatError,
-  FileSystem.FileSystem | HttpPlatform.HttpPlatform | AssetSigner.AssetSigner
+  FileSystem.FileSystem | HttpPlatform.HttpPlatform | AssetSigner.AssetSigner | Digest.Digest
 >;
 
 export const issueReader = (attachmentId: string, reader: AuthSessionId | undefined) =>
@@ -88,7 +89,7 @@ const imageResponse = Effect.fn("KinAttachment.imageResponse")(function* (
 ): Effect.fn.Return<
   HttpServerResponse.HttpServerResponse,
   PlatformError | MediaFileStatError,
-  FileSystem.FileSystem | HttpPlatform.HttpPlatform
+  FileSystem.FileSystem | HttpPlatform.HttpPlatform | Digest.Digest
 > {
   const tile =
     url.searchParams.get(KIN_ATTACHMENT_TILE_QUERY) === String(KIN_ATTACHMENT_TILE_EDGE)

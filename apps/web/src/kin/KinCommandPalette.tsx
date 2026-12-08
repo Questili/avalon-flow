@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import {
   dispatchCommandPalette,
   useCommandPaletteMount,
+  useCommandPalettePopupMount,
   useCommandPaletteStore,
 } from "../commandPaletteStore";
 import { ComposerHandleContext } from "../composerHandleContext";
@@ -22,6 +23,12 @@ const CommandPaletteDialog = kinLazy(() =>
   })),
 );
 
+// These frames are the palette on screen too, for the shortcuts that ask whether it is open.
+function PopupMounted() {
+  useCommandPalettePopupMount();
+  return null;
+}
+
 /**
  * The palette's search box while its code is still arriving, so the keys typed right after
  * Cmd+K land somewhere and carry into the palette when it draws.
@@ -34,6 +41,7 @@ function CommandPaletteOpening(props: {
   const messages = useMessages();
   return (
     <CommandDialogPopup aria-label={gt`Command palette`} data-command-palette="true">
+      <PopupMounted />
       <Command items={[]} value={props.query} onValueChange={props.onQuery}>
         <CommandInput placeholder={getCommandPaletteInputPlaceholder("root", messages)} />
       </Command>
@@ -50,6 +58,7 @@ function CommandPaletteFrame(props: { readonly children: ReactNode }) {
   const gt = useGT();
   return (
     <CommandDialogPopup aria-label={gt`Command palette`} data-command-palette="true">
+      <PopupMounted />
       {props.children}
     </CommandDialogPopup>
   );
