@@ -77,7 +77,6 @@ describe("phone markdown has one path, and it loads no outside picture without a
     expect(elements.length).toBeGreaterThanOrEqual(2);
     for (const element of elements) {
       expect(element).toMatch(/\bresolveImageSource=\{resolveNativeImageSource\}/);
-      if (/\bonImagePress=/.test(element)) expect(element).toMatch(/\bopenImage\b/);
       expect(element).not.toMatch(/\{\s*\.\.\./);
     }
     // Used only as those elements (and their closing tags): never passed on as a value.
@@ -86,14 +85,14 @@ describe("phone markdown has one path, and it loads no outside picture without a
     expect(uses).toBe(1 + elements.length + closing);
   });
 
-  it("that view takes its image props from the gate, not from its caller", () => {
+  it("that view reads only the gate's props, never its caller's", () => {
     const view = source("native/EnrichedMarkdownText.tsx");
-    expect(view).toContain(
-      "const { renderImage, resolveImageSource, openImage } = useKinRemoteImages(props);",
+    expect(view).toMatch(
+      /export function MobileEnrichedMarkdownText\(input: SelectableMarkdownTextProps\) \{\n {2}const props = useKinRemoteImages\(input\);\n/,
     );
+    // The caller's props appear once, handed to the gate.
+    expect(view.match(/\binput\b/g)).toHaveLength(2);
     expect(view).toContain("useRetryingImageSource(resolveImageSource)");
-    expect(view).not.toMatch(/props\.(?:renderImage|resolveImageSource)\b/);
-    expect(view).not.toMatch(/\{[^}]*\b(?:renderImage|resolveImageSource)\b[^}]*\}\s*=\s*props\b/);
   });
 
   it("a pull request's lifted pictures and videos wait for the gate before anything loads", () => {

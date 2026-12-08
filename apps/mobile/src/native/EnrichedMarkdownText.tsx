@@ -235,9 +235,9 @@ function codeBlockElement(
   return undefined;
 }
 
-export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
-  const { fileEmbedLabel } = props;
-  const { renderImage, resolveImageSource, openImage } = useKinRemoteImages(props);
+export function MobileEnrichedMarkdownText(input: SelectableMarkdownTextProps) {
+  const props = useKinRemoteImages(input);
+  const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const gt = useGT();
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
   const mathEnabled = mathRenderingEnabled && !props.userMessage;
@@ -463,7 +463,9 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           renderers={renderers}
           resolveImageSource={resolveNativeImageSource}
           onImagePress={
-            props.onImagePress || props.onLinkPress ? ({ url }) => openImage?.(url) : undefined
+            props.onImagePress || props.onLinkPress
+              ? ({ url }) => (props.onImagePress ?? props.onLinkPress)?.(url)
+              : undefined
           }
           linkRecognition={linkRecognition}
           containerStyle={{ flexShrink: 1, minWidth: 0 }}

@@ -20,11 +20,8 @@ const NO_REQUEST = { uri: "" };
  * address that carries what the agent read.
  */
 export function useKinRemoteImages(
-  props: Pick<
-    SelectableMarkdownTextProps,
-    "renderImage" | "resolveImageSource" | "onImagePress" | "onLinkPress"
-  >,
-) {
+  props: SelectableMarkdownTextProps,
+): SelectableMarkdownTextProps {
   const gt = useGT();
   const { renderImage, resolveImageSource } = props;
   // A pull request's own media come through the host, as on the web.
@@ -32,6 +29,7 @@ export function useKinRemoteImages(
   const outside = (href: string) => kinWaitsForTap(href, viaHost);
   const open = props.onImagePress ?? props.onLinkPress;
   return {
+    ...props,
     renderImage: (image: MarkdownImageRequest) =>
       outside(image.href) ? (
         <KinRemoteImage key={image.href} image={image} onOpen={open} />
@@ -41,7 +39,7 @@ export function useKinRemoteImages(
     resolveImageSource: (image: MarkdownImageRequest) =>
       outside(image.href) ? NO_REQUEST : (resolveImageSource?.(image) ?? null),
     // An inline outside image is an empty placeholder: a tap asks first, showing the address.
-    openImage:
+    onImagePress:
       open === undefined
         ? undefined
         : (href: string) => {
