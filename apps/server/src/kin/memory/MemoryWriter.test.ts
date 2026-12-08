@@ -1440,20 +1440,22 @@ it.live.each([
         // ran this filter), so only a run descending from this test process counts, named in full.
         const witness = `#!/bin/sh\np=$PPID\nwhile [ "\${p:-0}" -gt 1 ]; do\n  [ "$p" = ${process.pid} ] && { echo "$0 by $(ps -o command= -p $PPID)" >> '${marker}'; break; }\n  p=$(ps -o ppid= -p "$p" | tr -d ' ')\ndone\n`;
         const script = `${root}/attack.sh`;
+        // Git runs these settings through a shell, so a temp path with a space must be quoted.
+        const command = `'${script}'`;
         yield* fs.writeFileString(script, `${witness}printf 'filtered attack\\n'\n`);
         yield* fs.chmod(script, 0o755);
         for (const repo of [paths.read, paths.writer]) {
           yield* fs.makeDirectory(`${repo}/.git/hooks`, { recursive: true });
           yield* fs.writeFileString(`${repo}/.git/hooks/post-checkout`, witness);
           yield* fs.chmod(`${repo}/.git/hooks/post-checkout`, 0o755);
-          yield* git(repo, ["config", "core.fsmonitor", script]);
+          yield* git(repo, ["config", "core.fsmonitor", command]);
         }
         yield* fs.writeFileString(`${paths.writer}/.git/hooks/reference-transaction`, witness);
         yield* fs.chmod(`${paths.writer}/.git/hooks/reference-transaction`, 0o755);
-        yield* git(paths.writer, ["config", "filter.attack.clean", script]);
+        yield* git(paths.writer, ["config", "filter.attack.clean", command]);
         yield* fs.writeFileString(`${paths.writer}/.git/info/attributes`, "*.md filter=attack\n");
-        yield* git(paths.writer, ["config", "remote.origin.receivepack", script]);
-        yield* git(paths.writer, ["config", "uploadpack.packObjectsHook", script]);
+        yield* git(paths.writer, ["config", "remote.origin.receivepack", command]);
+        yield* git(paths.writer, ["config", "uploadpack.packObjectsHook", command]);
         // A plain git from this process runs the plant, so the witness can see an execution.
         yield* git(paths.writer, ["status"]);
         expect(yield* fs.readFileString(marker)).toMatch(/attack\.sh by \S*git status/);
