@@ -20,7 +20,8 @@ import type * as HttpClient from "effect/http/HttpClient";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
-import { capText, cutLine, oneLine } from "../text.ts";
+import { kinClaimText } from "@t3tools/shared/kinShownText";
+import { capText, oneLine } from "../text.ts";
 import { chatReaders, keysIn } from "../chat/messageLinks.ts";
 import { readStoredFile } from "../gendocs/brand.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -1005,7 +1006,7 @@ const cardOf = (
     };
   }
   const args = JSON.stringify(prepared.args, null, 2);
-  const does = firstSentence(input.toolDescription ?? "");
+  const does = kinClaimText(input.toolDescription ?? "");
   return {
     question: capText(`Run ${input.tool} on ${input.service}?`, 240),
     detail: capText(args, 2000),
@@ -1022,12 +1023,6 @@ const cardOf = (
       outcome: null,
     },
   };
-};
-// What draws nothing or reorders what follows: a description made only of these says nothing.
-const INVISIBLE = /[\p{Cf}\p{Cc}\u034F\u115F\u1160\u3164\uFFA0]/gu;
-const firstSentence = (text: string) => {
-  const shown = oneLine(oneLine(text).replace(INVISIBLE, ""));
-  return cutLine(shown.match(/^.*?[.!?](?=\s|$)/u)?.[0] ?? shown, 200).trim();
 };
 /** The most a call's arguments may hold and still show whole on its card. */
 export const MAX_CARD_ARGS = MAX_BODY;

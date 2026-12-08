@@ -20,7 +20,7 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Alert, AppState, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -74,6 +74,7 @@ import {
   kinSendTicked,
   KIN_SEND_CHECKED,
   KIN_SEND_COPY,
+  KIN_SEND_CALL_COPY,
   KIN_SEND_EDIT_COPY,
   KIN_CHOICE_DRAFT_COPY,
   KIN_CHOICE_OPEN_LABEL,
@@ -131,7 +132,13 @@ function SendLines(props: {
 
 type SendCallView = NonNullable<NonNullable<KinChoiceCardView["send"]>["call"]>;
 
-/** Where a call runs and the tool's own name, which always shows; then what the service says it does. */
+// First strong isolate and pop: the phone's way to keep a text's direction to itself, as web's <bdi>.
+const isolated = (text: string) => `\u2068${text}\u2069`;
+
+/**
+ * Where a call runs and the tool's own name, which always shows; then what the service says it
+ * does. The claim is its own text, isolated, inside quotation marks the card draws.
+ */
 function SendCallHead(props: { readonly call: SendCallView }) {
   const { call } = props;
   return (
@@ -139,12 +146,16 @@ function SendCallHead(props: { readonly call: SendCallView }) {
       <Text textRole="footnote" className="text-foreground-muted">
         {call.service} ·{" "}
         <Text textRole="footnote" className="font-mono text-foreground">
-          {call.tool}
+          {isolated(call.tool)}
         </Text>
       </Text>
       {call.says === null ? null : (
         <Text textRole="footnote" className="text-foreground-muted">
-          {call.says}
+          {call.says.label} “
+          <Text textRole="footnote" className="text-foreground-muted">
+            {isolated(call.says.claim)}
+          </Text>
+          ”
         </Text>
       )}
     </View>
@@ -152,33 +163,88 @@ function SendCallHead(props: { readonly call: SendCallView }) {
 }
 
 /**
- * A call's arguments, each label above its value; a long value shows two lines until pressed. A
- * long list scrolls here, so the card's buttons stay in reach.
+ * A call's arguments under how many there are, each label above its value; a long value shows
+ * two lines until pressed. A long list scrolls here with "More below" under it while there is
+ * more, so the card's buttons stay in reach.
  */
-function SendArgs(props: { readonly args: NonNullable<SendCallView["args"]> }) {
+function SendArgs(props: { readonly call: SendCallView }) {
+  const m = useMessages();
+  const [box, setBox] = useState({ shown: 0, content: 0, at: 0 });
+  const overflows = box.shown < box.content - 1;
+  const more = box.at + box.shown < box.content - 1;
   return (
-    <ScrollView className="max-h-80 rounded-xl bg-subtle" nestedScrollEnabled>
-      <View className="gap-2 px-3 py-2">
-        {props.args.map((arg) => (
-          <View key={arg.key} className="gap-0.5">
-            <Text textRole="caption" className="text-foreground-muted">
-              {arg.label}
-            </Text>
-            {arg.long ? (
-              <SendArgValue value={arg.value} />
-            ) : (
-              <Text textRole="footnote" className="text-foreground" selectable>
-                {arg.value}
+    <View className="gap-1">
+      <Text textRole="caption" className="text-foreground-muted">
+        {props.call.count}
+      </Text>
+      <ScrollView
+        className="max-h-80 rounded-xl bg-subtle"
+        nestedScrollEnabled
+        scrollEventThrottle={100}
+        onLayout={(event) => {
+          const shown = event.nativeEvent.layout.height;
+          setBox((current) => ({ ...current, shown }));
+        }}
+        onContentSizeChange={(_, content) => setBox((current) => ({ ...current, content }))}
+        onScroll={(event) => {
+          const at = event.nativeEvent.contentOffset.y;
+          setBox((current) => ({ ...current, at }));
+        }}
+      >
+        <View className="gap-2 px-3 py-2">
+          {(props.call.args ?? []).map((arg) => (
+            <View key={arg.key} className="gap-0.5">
+              <Text textRole="caption" className="text-foreground-muted">
+                {isolated(arg.label)}
+                {arg.inside === null ? null : ` · ${arg.inside}`}
               </Text>
-            )}
-          </View>
-        ))}
-      </View>
-    </ScrollView>
+              {arg.long ? (
+                <SendArgValue parts={arg.parts} />
+              ) : (
+                <Text textRole="footnote" className="text-foreground" selectable>
+                  <ShownParts parts={arg.parts} />
+                </Text>
+              )}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+      {/* Its room stays when a scrolled list reaches its end, so Confirm below never moves. */}
+      {overflows ? (
+        <View className={more ? undefined : "opacity-0"} accessibilityElementsHidden={!more}>
+          <Text textRole="caption" className="text-center text-foreground-muted">
+            {m(KIN_SEND_CALL_COPY.moreBelow)} ↓
+          </Text>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
-function SendArgValue(props: { readonly value: string }) {
+type SendArgParts = NonNullable<SendCallView["args"]>[number]["parts"];
+
+/** A value as it goes, isolated from the text around it, each invisible character in it named. */
+function ShownParts(props: { readonly parts: SendArgParts }) {
+  return (
+    <>
+      {"\u2068"}
+      {props.parts.map((part, index) =>
+        part.mark ? (
+          // oxlint-disable-next-line react/no-array-index-key -- parts are positional and never reorder
+          <Text key={index} textRole="footnote" className="font-mono text-warning-foreground">
+            ⟨{part.text}⟩
+          </Text>
+        ) : (
+          // oxlint-disable-next-line react/no-array-index-key -- parts are positional and never reorder
+          <Fragment key={index}>{part.text}</Fragment>
+        ),
+      )}
+      {"\u2069"}
+    </>
+  );
+}
+
+function SendArgValue(props: { readonly parts: SendArgParts }) {
   const [whole, setWhole] = useState(false);
   return (
     <Pressable
@@ -187,7 +253,7 @@ function SendArgValue(props: { readonly value: string }) {
       onPress={() => setWhole(!whole)}
     >
       <Text textRole="footnote" className="text-foreground" numberOfLines={whole ? undefined : 2}>
-        {props.value}
+        <ShownParts parts={props.parts} />
       </Text>
     </Pressable>
   );
@@ -321,7 +387,7 @@ function SendDetail(props: {
           <SendMessage body={send.body} quoted={send.quoted} />
         )
       ) : send.call.args.length === 0 ? null : (
-        <SendArgs args={send.call.args} />
+        <SendArgs call={send.call} />
       )}
       {send.attachments.map((file) => (
         <View key={file.name} className="gap-0.5">

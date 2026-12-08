@@ -2842,7 +2842,38 @@
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
   "9d28d58651b90271": "Mark unread",
-  "a99b465a4a4e86c7": [["service"], " says: “", ["description"], "”"],
+  "2b7ebfc4e4112798": "More below",
+  "de3f2fa2c1500ee8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item"],
+        "other": [["count"], " items"]
+      }
+    ]
+  ],
+  "812339636e6dee60": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " field"],
+        "other": [["count"], " fields"]
+      }
+    ]
+  ],
+  "2dbe34dbdb71b624": [["service"], " says:"],
+  "b7c1692327ee3683": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " detail"],
+        "other": [["count"], " details"]
+      }
+    ]
+  ],
   "216536fd25102307": ["Do this in ", ["service"], "?"],
   "f00478933da55caf": "Waits for your tap",
   "5ad9f5add8506f4d": "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
@@ -18869,16 +18900,6 @@
     ]
   ],
   "414e3f6e0e5b0df9": "Empty",
-  "de3f2fa2c1500ee8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " item"],
-        "other": [["count"], " items"]
-      }
-    ]
-  ],
   "d75009ff8e9d41d5": "Custom",
   "636bd8a40cf879c5": "Inherits",
   "3c99f6570374198e": "Default",

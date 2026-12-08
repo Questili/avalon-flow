@@ -59,6 +59,7 @@ import {
   kinSendTicked,
   KIN_SEND_CHECKED,
   KIN_SEND_EDIT_COPY,
+  KIN_SEND_CALL_COPY,
   KIN_CHOICE_DRAFT_COPY,
   KIN_CHOICE_OPEN_LABEL,
   type KinChoiceDraftView,
@@ -136,7 +137,7 @@ import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
 import { AsyncResult } from "effect/reactivity";
-import { FileTextIcon } from "lucide-react";
+import { ChevronDownIcon, FileTextIcon } from "lucide-react";
 import {
   Menu,
   MenuGroup,
@@ -1520,8 +1521,12 @@ function KinSendLines(props: {
 }
 
 type KinSendCallView = NonNullable<NonNullable<KinChoiceCardView["send"]>["call"]>;
+type KinSendArgView = NonNullable<KinSendCallView["args"]>[number];
 
-/** Where a call runs and the tool's own name, which always shows; then what the service says it does. */
+/**
+ * Where a call runs and the tool's own name, which always shows; then what the service says it
+ * does. The claim is its own element, isolated, inside quotation marks the card draws.
+ */
 function KinSendCallHead(props: { readonly call: KinSendCallView }) {
   const { call } = props;
   return (
@@ -1529,48 +1534,106 @@ function KinSendCallHead(props: { readonly call: KinSendCallView }) {
       <p className="min-w-0 wrap-anywhere text-muted-foreground">
         {call.service} ·{" "}
         <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-foreground">
-          {call.tool}
+          <bdi>{call.tool}</bdi>
         </code>
       </p>
       {call.says === null ? null : (
-        <p className="min-w-0 wrap-anywhere text-muted-foreground">{call.says}</p>
+        <p className="min-w-0 wrap-anywhere text-muted-foreground">
+          {call.says.label} “<bdi data-kin-claim>{call.says.claim}</bdi>”
+        </p>
       )}
     </div>
   );
 }
 
 /**
- * A call's arguments, one labelled line each; a long value shows two lines until pressed. A long
- * label wraps within its share of the width, and a long list scrolls here, so the values and the
- * card's buttons stay in view.
+ * A call's arguments, one labelled line each, under how many there are; a long value shows two
+ * lines until pressed. A long label wraps within its share of the width, and a long list scrolls
+ * here with "More below" on its edge while there is more, so the values and the card's buttons
+ * stay in view.
  */
-function KinSendArgs(props: { readonly args: NonNullable<KinSendCallView["args"]> }) {
+function KinSendArgs(props: { readonly call: KinSendCallView }) {
   const m = useMessages();
+  const [scroll, setScroll] = useState({ overflows: false, more: false });
+  const measure = (list: HTMLElement | null) => {
+    if (list === null) return;
+    const overflows = list.clientHeight < list.scrollHeight - 1;
+    const more = list.scrollTop + list.clientHeight < list.scrollHeight - 1;
+    if (overflows !== scroll.overflows || more !== scroll.more) setScroll({ overflows, more });
+  };
   return (
-    <dl
-      tabIndex={0}
-      aria-label={m(KIN_SEND_ARGS_LABEL)}
-      className="grid max-h-80 grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1 overflow-y-auto rounded-md bg-muted/40 px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-    >
-      {props.args.map((arg) => (
-        <div key={arg.key} className="contents">
-          <dt className="min-w-0 wrap-anywhere text-muted-foreground">{arg.label}</dt>
-          <dd className="min-w-0">
-            {arg.long ? (
-              <KinSendArgValue value={arg.value} />
-            ) : (
-              <span className="wrap-anywhere text-foreground">{arg.value}</span>
-            )}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className="flex min-w-0 flex-col gap-1">
+      <p className="text-xs text-muted-foreground">{props.call.count}</p>
+      <div className="min-w-0">
+        <dl
+          ref={measure}
+          tabIndex={0}
+          aria-label={m(KIN_SEND_ARGS_LABEL)}
+          onScroll={(event) => measure(event.currentTarget)}
+          className="grid max-h-80 grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1 overflow-y-auto rounded-md bg-muted/40 px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          {(props.call.args ?? []).map((arg) => (
+            <div key={arg.key} className="contents">
+              <dt className="min-w-0 wrap-anywhere text-muted-foreground">
+                <bdi>{arg.label}</bdi>
+                {arg.inside === null ? null : <span className="block">{arg.inside}</span>}
+              </dt>
+              <dd className="min-w-0">
+                {arg.long ? (
+                  <KinSendArgValue parts={arg.parts} />
+                ) : (
+                  <span className="wrap-anywhere text-foreground">
+                    <KinShownParts parts={arg.parts} />
+                  </span>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      {/* Its room stays when a scrolled list reaches its end, so Confirm below never moves. */}
+      {scroll.overflows ? (
+        <p
+          aria-hidden={!scroll.more}
+          className={cn(
+            "flex items-center justify-center gap-1 text-xs text-muted-foreground",
+            !scroll.more && "invisible",
+          )}
+        >
+          {m(KIN_SEND_CALL_COPY.moreBelow)}
+          <ChevronDownIcon aria-hidden className="size-3" />
+        </p>
+      ) : null}
+    </div>
   );
 }
 
 const KIN_SEND_ARGS_LABEL = msg({ context: "what a connected tool is given to run with" })`Details`;
 
-function KinSendArgValue(props: { readonly value: string }) {
+/** A value as it goes, isolated from the text around it, each invisible character in it named. */
+function KinShownParts(props: { readonly parts: KinSendArgView["parts"] }) {
+  return (
+    <bdi>
+      {props.parts.map((part, index) =>
+        part.mark ? (
+          <span
+            // oxlint-disable-next-line react/no-array-index-key -- parts are positional and never reorder
+            key={index}
+            data-kin-mark
+            className="mx-px rounded-sm bg-warning/15 px-0.5 font-mono text-warning-foreground"
+          >
+            ⟨{part.text}⟩
+          </span>
+        ) : (
+          // oxlint-disable-next-line react/no-array-index-key -- parts are positional and never reorder
+          <Fragment key={index}>{part.text}</Fragment>
+        ),
+      )}
+    </bdi>
+  );
+}
+
+function KinSendArgValue(props: { readonly parts: KinSendArgView["parts"] }) {
   const [whole, setWhole] = useState(false);
   return (
     <button
@@ -1582,7 +1645,7 @@ function KinSendArgValue(props: { readonly value: string }) {
         whole ? "whitespace-pre-wrap" : "line-clamp-2",
       )}
     >
-      {props.value}
+      <KinShownParts parts={props.parts} />
     </button>
   );
 }
@@ -1706,7 +1769,7 @@ function KinSendDetail(props: {
       {send.call?.args == null ? (
         <KinSendMessage label="Message" body={send.body} quoted={send.quoted} />
       ) : send.call.args.length === 0 ? null : (
-        <KinSendArgs args={send.call.args} />
+        <KinSendArgs call={send.call} />
       )}
       {props.edited === null ? null : (
         <p className="text-xs text-muted-foreground">{props.edited}</p>

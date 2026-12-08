@@ -1,5 +1,11 @@
 // @effect-diagnostics globalDate:off globalTimers:off - Pure view helpers format a mail thread's date, and a held press waits on the device's timer, outside an Effect runtime.
-import { mFallback, msg, type M } from "gt-i18n";
+import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import {
+  kinClaimText,
+  kinMarkedParts,
+  kinVisibleText,
+  type KinShownPart,
+} from "@t3tools/shared/kinShownText";
 import { formatAttachmentSize } from "../state/attachments.ts";
 import { kinNow } from "./kinNow.ts";
 import {
@@ -212,14 +218,17 @@ export interface KinSendView {
 
 /**
  * A call as a person approves it. `tool` is the tool's own name, which the service can't dress
- * up, so it always shows; `says` is the service's description of it, its claim and never fact.
+ * up, so it always shows; `says` is the service's description of it, its claim and never fact:
+ * the card draws `label` as its own words and `claim` apart, inside quotation marks it draws.
  */
 export interface KinSendCall {
   readonly service: string;
   readonly tool: string;
-  readonly says: string | null;
+  readonly says: { readonly label: string; readonly claim: string } | null;
   /** One labelled line each; null when the arguments aren't an object (the body shows instead). */
   readonly args: ReadonlyArray<KinSendArg> | null;
+  /** "12 details", above the list, so a person knows how many there are before any scroll. */
+  readonly count: string;
 }
 
 /** One of a call's arguments as a person reads it; a long one is clipped until pressed. */
@@ -227,17 +236,18 @@ export interface KinSendArg {
   /** The argument's own name, unique on the card. */
   readonly key: string;
   readonly label: string;
+  /** The value as shown, each invisible character in it named, as "⟨U+202E⟩"; it is sent as is. */
   readonly value: string;
+  readonly parts: ReadonlyArray<KinShownPart>;
+  /** What a list or a group of fields holds, as "3 fields"; null on a plain value. */
+  readonly inside: string | null;
   readonly long: boolean;
 }
 
-// Characters that draw nothing or reorder what follows: format and control characters (zero-width
-// spaces, joiners, direction overrides and isolates) and the Hangul and grapheme fillers.
-const INVISIBLE = /[\p{Cf}\p{Cc}\u034F\u115F\u1160\u3164\uFFA0]/gu;
-
-/** Text from outside as it can be read: on one line, with nothing invisible; "" when none is left. */
-const kinVisibleText = (text: string) =>
-  text.replace(/\s+/gu, " ").replace(INVISIBLE, "").replace(/\s+/gu, " ").trim();
+/** The words around a call's arguments. */
+export const KIN_SEND_CALL_COPY = {
+  moreBelow: msg("More below"),
+} as const;
 
 /** "create_invoice" or "createInvoice" read "Create invoice". */
 function kinPlainName(name: string): string {
@@ -257,11 +267,31 @@ const argText = (value: unknown): string =>
     ? "None"
     : typeof value === "string"
       ? value
-      : Array.isArray(value) && value.every((one) => typeof one !== "object" || one === null)
-        ? value.map(argText).join(", ")
-        : typeof value === "object"
-          ? JSON.stringify(value)
-          : String(value);
+      : Array.isArray(value) && value.length === 0
+        ? "None"
+        : Array.isArray(value) && value.every((one) => typeof one !== "object" || one === null)
+          ? value.map(argText).join(", ")
+          : typeof value === "object"
+            ? JSON.stringify(value)
+            : String(value);
+
+const argInside = (value: unknown, resolve: M): string | null => {
+  if (value === null || typeof value !== "object") return null;
+  if (Array.isArray(value)) {
+    const count = value.length;
+    return count === 0
+      ? null
+      : resolve(
+          msg`${plural({ count }, { one: part`${{ count }} item`, other: part`${{ count }} items` })}`,
+        );
+  }
+  const count = Object.keys(value).length;
+  return count === 0
+    ? null
+    : resolve(
+        msg`${plural({ count }, { one: part`${{ count }} field`, other: part`${{ count }} fields` })}`,
+      );
+};
 
 const parseArgs = (body: string): unknown => {
   try {
@@ -275,19 +305,25 @@ const parseArgs = (body: string): unknown => {
  * A call's arguments as sent (`JSON.stringify`), as labelled lines; null when not an object.
  * Two names that read the same in words (`user_id`, `userId`) each show by their own name.
  */
-function kinCallArgs(body: string): ReadonlyArray<KinSendArg> | null {
+function kinCallArgs(body: string, resolve: M): ReadonlyArray<KinSendArg> | null {
   const args = parseArgs(body);
   if (args === null || typeof args !== "object" || Array.isArray(args)) return null;
   const named = Object.entries(args).map(([key, value]) => {
     const own = kinVisibleText(key) || key;
-    return { key, own, plain: kinPlainName(own) || own, value: argText(value) };
+    return { key, own, plain: kinPlainName(own) || own, value };
   });
-  return named.map(({ key, own, plain, value }) => ({
-    key,
-    label: named.filter((one) => one.plain === plain).length > 1 ? own : plain,
-    value,
-    long: value.length > 100 || value.includes("\n"),
-  }));
+  return named.map(({ key, own, plain, value }) => {
+    const parts = kinMarkedParts(argText(value));
+    const shown = parts.map((one) => (one.mark ? `⟨${one.text}⟩` : one.text)).join("");
+    return {
+      key,
+      label: named.filter((one) => one.plain === plain).length > 1 ? own : plain,
+      value: shown,
+      parts,
+      inside: argInside(value, resolve),
+      long: shown.length > 100 || shown.includes("\n"),
+    };
+  });
 }
 
 /** A mail card's editable words, as its form holds them: addresses comma-separated. */
@@ -520,12 +556,18 @@ function kinSendView(
 
 function kinSendCall(send: KinSendCard, resolve: M): KinSendCall {
   const service = kinVisibleText(send.service) || send.service;
-  const description = kinVisibleText(send.does ?? "");
+  // Cut again here: a card stored before the host cut at quotation marks shows the same claim.
+  const claim = kinClaimText(send.does ?? "");
+  const args = kinCallArgs(send.body, resolve);
+  const count = args?.length ?? 0;
   return {
     service,
     tool: kinVisibleText(send.subject) || send.subject,
-    says: description === "" ? null : resolve(msg`${{ service }} says: “${{ description }}”`),
-    args: kinCallArgs(send.body),
+    says: claim === "" ? null : { label: resolve(msg`${{ service }} says:`), claim },
+    args,
+    count: resolve(
+      msg`${plural({ count }, { one: part`${{ count }} detail`, other: part`${{ count }} details` })}`,
+    ),
   };
 }
 

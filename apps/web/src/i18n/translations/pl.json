@@ -3532,7 +3532,44 @@
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
   "9d28d58651b90271": "Oznacz jako nieprzeczytane",
-  "a99b465a4a4e86c7": [["service"], " podaje: „", ["description"], "”"],
+  "2b7ebfc4e4112798": "Więcej poniżej",
+  "de3f2fa2c1500ee8": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " elementy"],
+        "many": [["count"], " elementów"],
+        "one": [["count"], " element"],
+        "other": [["count"], " elementów"]
+      }
+    ]
+  ],
+  "812339636e6dee60": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " pola"],
+        "many": [["count"], " pól"],
+        "one": [["count"], " pole"],
+        "other": [["count"], " pól"]
+      }
+    ]
+  ],
+  "2dbe34dbdb71b624": [["service"], " podaje:"],
+  "b7c1692327ee3683": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " szczegóły"],
+        "many": [["count"], " szczegółów"],
+        "one": [["count"], " szczegół"],
+        "other": [["count"], " szczegółów"]
+      }
+    ]
+  ],
   "216536fd25102307": ["Wykonać to w ", ["service"], "?"],
   "f00478933da55caf": "Czeka na twoje stuknięcie",
   "5ad9f5add8506f4d": "„Off”: agenci nie mogą tego używać. „Allowed”: agenci używają tego, gdy potrzebują. Czeka na twoje stuknięcie: nic się nie dzieje, dopóki nie stukniesz „Confirm” na karcie, która dokładnie pokazuje, co to zrobi.",
@@ -20511,18 +20548,6 @@
     ]
   ],
   "414e3f6e0e5b0df9": "Puste",
-  "de3f2fa2c1500ee8": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " elementy"],
-        "many": [["count"], " elementów"],
-        "one": [["count"], " element"],
-        "other": [["count"], " elementów"]
-      }
-    ]
-  ],
   "d75009ff8e9d41d5": "Niestandardowe",
   "636bd8a40cf879c5": "Dziedziczy",
   "3c99f6570374198e": "Domyślne",
