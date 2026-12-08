@@ -13270,5 +13270,8 @@
   "729aee320c60dae6": "Dölj alla",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "02151734037e3161": ["Filen är större än ", ["megabytes"], " MB. Välj en mindre logotyp."],
+  "93f835e06e4d7ea7": "En logotyp är en PNG-, JPEG- eller SVG-bild.",
+  "ba7db3b5813aa038": "Filen är tom."
 }

@@ -12,7 +12,14 @@ import {
   KinPageInputFields,
   KinRequestId,
 } from "./kinSchemas.ts";
-import { KinChatError, KinLabelText, KinOrgId, KinTrimmedText, KinWidgetId } from "./kinChat.ts";
+import {
+  KinAttachment,
+  KinChatError,
+  KinLabelText,
+  KinOrgId,
+  KinTrimmedText,
+  KinWidgetId,
+} from "./kinChat.ts";
 import { KIN_DEFAULT_HOME_CURRENCY } from "./kinCurrency.ts";
 import {
   KinCurrency,
@@ -519,6 +526,8 @@ export const KinCompanyBank = Schema.Struct({
 export type KinCompanyBank = typeof KinCompanyBank.Type;
 /** Logo files a recipe may show: drawn as sent, never re-encoded. */
 const KIN_LOGO_MIME_TYPES = ["image/png", "image/jpeg", "image/svg+xml"] as const;
+/** The largest logo file the host keeps. */
+export const KIN_LOGO_MAX_BYTES = 10 * 1024 * 1024;
 /** The company's logo: Kin's own copy of an image the owner sent, kept with the profile. */
 export const KinCompanyLogo = Schema.Struct({
   attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
@@ -716,8 +725,8 @@ export const KinCompanyProfileSetInput = Schema.Struct({
       upi: Schema.optional(KinCompanyBank.fields.upi),
     }),
   ),
-  /** A client only clears the logo; a new one comes from a file the owner sent, by the agent's card. */
-  logo: Schema.optional(Schema.Null),
+  /** A fresh upload of the caller's own, which the host checks and keeps as the logo; null clears it. */
+  logo: Schema.optional(Schema.NullOr(KinAttachment)),
   brand: Schema.optional(
     Schema.Struct({
       primaryColor: Schema.optional(KinCompanyBrand.fields.primaryColor),

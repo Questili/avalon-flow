@@ -22729,5 +22729,13 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "02151734037e3161": ["Filen är större än ", ["megabytes"], " MB. Välj en mindre logotyp."],
+  "6465717565c12521": "Logotypfil",
+  "7ce86e97992f0ffe": "Logotypen laddades inte upp. Välj den igen.",
+  "806f2cfaf9997405": "Ta bort",
+  "8820bee130c69913": "Byt logotyp",
+  "93f835e06e4d7ea7": "En logotyp är en PNG-, JPEG- eller SVG-bild.",
+  "ba7db3b5813aa038": "Filen är tom.",
+  "c5af584674d4100e": "Lägg till logotyp"
 }

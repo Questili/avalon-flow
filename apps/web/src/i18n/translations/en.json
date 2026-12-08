@@ -22575,5 +22575,13 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "02151734037e3161": ["That file is over ", ["megabytes"], " MB. Choose a smaller logo."],
+  "6465717565c12521": "Logo file",
+  "7ce86e97992f0ffe": "The logo didn't upload. Choose it again.",
+  "806f2cfaf9997405": "Remove",
+  "8820bee130c69913": "Replace logo",
+  "93f835e06e4d7ea7": "A logo is a PNG, JPEG or SVG image.",
+  "ba7db3b5813aa038": "That file is empty.",
+  "c5af584674d4100e": "Add logo"
 }

@@ -388,7 +388,9 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
         return yield* call((people) => Money.companyProfile(people, input));
       }),
       "kin.work.setCompanyProfile": Effect.fn("KinWork.rpc.setCompanyProfile")(function* (input) {
-        return yield* call((people) => Money.setCompanyProfile(people, input));
+        return yield* call((people) =>
+          Money.setCompanyProfile(people, input, sessionUploadOwner(session)),
+        );
       }),
       "kin.work.answerCountryCard": (input) =>
         call((people) => CountryAsk.answerCountryCard(people, input)),

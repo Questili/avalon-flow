@@ -13450,5 +13450,8 @@
   "729aee320c60dae6": "Tout masquer",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Appels d’outils dans la discussion",
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "02151734037e3161": ["Ce fichier dépasse ", ["megabytes"], " Mo. Choisissez un logo plus léger."],
+  "93f835e06e4d7ea7": "Un logo est une image PNG, JPEG ou SVG.",
+  "ba7db3b5813aa038": "Ce fichier est vide."
 }
