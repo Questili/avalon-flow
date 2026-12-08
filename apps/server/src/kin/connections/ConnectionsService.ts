@@ -16,6 +16,7 @@ import {
   mergeChangedMarks,
   needsModelJudgment,
   operationMarkFromTool,
+  requiresOwnerLevelTool,
   toolHold,
   strictestMode,
   suggestedModeFromMarks,
@@ -247,6 +248,8 @@ import { SECRET_REQUEST_REFUSAL } from "../lead/SharedTools.ts";
 
 export const SHARED_CONNECTIONS =
   "I don't use the company's connected services in chats with other people.";
+export const OWNER_ONLY_TOOL = (toolName: string) =>
+  `${toolName} can only be run in an owner-level chat.`;
 export const ALWAYS_ASK =
   "This tool sends something out of the company: it can be Off or Ask me, never Read.";
 const sendOptions = [
@@ -3114,7 +3117,7 @@ const make = Effect.gen(function* () {
           COALESCE(
             t.mode,
             CASE
-              WHEN o.mark IN ('sendsMoney', 'sendsMail') THEN 'ask'
+              WHEN o.mark IN ('sendsMoney', 'sendsMail', 'unknown') THEN 'ask'
               WHEN o.mark = 'read' THEN 'read'
               ELSE NULL
             END
@@ -4013,17 +4016,31 @@ const make = Effect.gen(function* () {
       return yield* run(scope, input);
     }, settle);
 
-  const readable = (orgId: KinOrgId, row: ConnectionRow) =>
+  const toolVisibleToTurn = (row: ConnectionRow, tool: ToolRow, ownerOnly: boolean) =>
+    ownerOnly ||
+    row.personId != null ||
+    !requiresOwnerLevelTool(tool.marksJson, row.kind === "builtin");
+  const readable = (orgId: KinOrgId, row: ConnectionRow, ownerOnly: boolean) =>
     toolsOf(orgId, row.connectionId).pipe(
       provideSql,
-      Effect.map((tools) => tools.filter((tool) => callable(tool) && tool.mode === "read")),
+      Effect.map((tools) =>
+        tools.filter(
+          (tool) =>
+            callable(tool) && tool.mode === "read" && toolVisibleToTurn(row, tool, ownerOnly),
+        ),
+      ),
     );
-  const confirmable = (orgId: KinOrgId, row: ConnectionRow) =>
+  const confirmable = (orgId: KinOrgId, row: ConnectionRow, ownerOnly: boolean) =>
     toolsOf(orgId, row.connectionId).pipe(
       provideSql,
       Effect.map((tools) =>
         tools
-          .filter((tool) => callable(tool) && (tool.mode === "ask" || alwaysAsk(row, tool.name)))
+          .filter(
+            (tool) =>
+              callable(tool) &&
+              (tool.mode === "ask" || alwaysAsk(row, tool.name)) &&
+              toolVisibleToTurn(row, tool, ownerOnly),
+          )
           .map((tool) => tool.name),
       ),
     );
@@ -4051,7 +4068,10 @@ const make = Effect.gen(function* () {
       const rows = reach.rows;
       const voice = yield* voices(rows);
       const connections = yield* Effect.forEach(rows, (row) =>
-        Effect.all([readable(turn.orgId, row), confirmable(turn.orgId, row)]).pipe(
+        Effect.all([
+          readable(turn.orgId, row, ownerOnly),
+          confirmable(turn.orgId, row, ownerOnly),
+        ]).pipe(
           Effect.map(([read, withConfirm]) => {
             const sendsAs = sendAsOf(row).map((one) => one.address);
             const note = toolNote(row.note, voice.get(row.connectionId));
@@ -4118,7 +4138,7 @@ const make = Effect.gen(function* () {
       row = (yield* connectionById(turn.orgId, row.connectionId).pipe(provideSql)) ?? row;
     }
     const all = yield* toolsOf(turn.orgId, row.connectionId).pipe(provideSql);
-    const read = all.filter(usable);
+    const read = all.filter((tool) => usable(tool) && toolVisibleToTurn(row, tool, ownerOnly));
     // Instructions, names, descriptions and schemas are the server's words: the turn is
     // outside-read before any of them reaches it, even a listing with nothing to read.
     const connectionId = row.connectionId;
@@ -4168,6 +4188,25 @@ const make = Effect.gen(function* () {
       return {
         note: `${tool.name} is off. Only the owner can turn it on.`,
       };
+    if (!toolVisibleToTurn(row, tool, ownerOnly)) {
+      const opMark = operationMarkFromTool(
+        tool.marksJson,
+        tool.ownerMarksJson,
+        row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool.name),
+        tool.pinDigest,
+      );
+      return yield* refuse(
+        turn,
+        {
+          ...entry,
+          connectionId: row.connectionId,
+          toolName: tool.name,
+          mode: tool.mode,
+          mark: opMark,
+        },
+        fail("not_allowed", OWNER_ONLY_TOOL(tool.name)),
+      );
+    }
     const definition = stored(tool.definitionJson);
     yield* mark;
     const voice = (yield* voices([row])).get(connectionId);
@@ -4244,7 +4283,7 @@ const make = Effect.gen(function* () {
           "not_allowed",
           "Avalon Flow can no longer read this mailbox. Nothing was saved.",
         );
-      const reads = yield* readable(orgId, current);
+      const reads = yield* readable(orgId, current, reach.company);
       if (
         !reads.some((tool) => tool.name === MAIL_TOOL.read) ||
         !reads.some((tool) => tool.name === MAIL_TOOL.saveAttachment)
@@ -4369,6 +4408,7 @@ const make = Effect.gen(function* () {
     row: ConnectionRow,
     input: CallInput,
     base: Omit<Parameters<typeof record>[1], "status">,
+    ownerOnly: boolean,
   ) {
     const args = input.arguments ?? {};
     if (row.pausedAt !== null)
@@ -4413,6 +4453,13 @@ const make = Effect.gen(function* () {
       isBuiltinMailSend,
       tool.pinDigest,
     );
+    if (!toolVisibleToTurn(row, tool, ownerOnly)) {
+      return yield* refuse(
+        turn,
+        { ...entry, mark },
+        fail("not_allowed", OWNER_ONLY_TOOL(tool.name)),
+      );
+    }
     const opName = isBuiltinMailSend ? "mail.send" : "connection.call";
     const operation = isBuiltinMailSend ? "mail.send" : `mcp:${row.connectionId}/${tool.name}`;
     const mustHold =
@@ -4574,9 +4621,9 @@ const make = Effect.gen(function* () {
           args["threadId"],
           reach.rows,
         );
-        if (home !== undefined) return yield* callOn(turn, home, input, base);
+        if (home !== undefined) return yield* callOn(turn, home, input, base, ownerOnly);
       }
-      if (found._tag === "found") return yield* callOn(turn, found.row, input, base);
+      if (found._tag === "found") return yield* callOn(turn, found.row, input, base, ownerOnly);
       const several = found.live.filter(
         (row) =>
           row.preset === wanted ||
@@ -4591,7 +4638,7 @@ const make = Effect.gen(function* () {
         several.every((row) => mailProviderOf(row) !== undefined)
       ) {
         const parts = yield* Effect.forEach(several, (row) =>
-          callOn(turn, row, input, base).pipe(
+          callOn(turn, row, input, base, ownerOnly).pipe(
             Effect.map((result) => ({
               row,
               text: "quoted" in result ? result.quoted : result.note,
@@ -5579,9 +5626,15 @@ const make = Effect.gen(function* () {
         WHERE org_id = ${input.orgId} AND ask_id = ${row.askId} AND state = 'open'`;
       if (!input.confirmed) {
         yield* decide("declined", null);
-        yield* tx`UPDATE kin_operations SET status = 'refused', at = ${input.now},
-            tapped_by = COALESCE(${input.personId}, tapped_by), error = 'Cancelled on card.'
-          WHERE org_id = ${input.orgId} AND op_id = ${row.askId}`;
+        yield* Operations.syncAskOperations(
+          tx,
+          input.orgId,
+          [row.askId],
+          "refused",
+          "Cancelled on card.",
+          input.now,
+          input.personId,
+        );
         return { _tag: "declined" as const, askId: row.askId };
       }
       const drafted = Option.getOrUndefined(decodePrepared(row.payload));
@@ -5599,9 +5652,15 @@ const make = Effect.gen(function* () {
       if (reason !== null) {
         const { told, owes } = yield* staleTold(input.orgId, row.askId, reason, drafted);
         yield* decide("stale", told, owes);
-        yield* tx`UPDATE kin_operations SET status = 'refused', at = ${input.now},
-            tapped_by = COALESCE(${input.personId}, tapped_by), error = ${told}
-          WHERE org_id = ${input.orgId} AND op_id = ${row.askId}`;
+        yield* Operations.syncAskOperations(
+          tx,
+          input.orgId,
+          [row.askId],
+          "refused",
+          told,
+          input.now,
+          input.personId,
+        );
         return {
           _tag: "stale" as const,
           askId: row.askId,

@@ -33,8 +33,13 @@ The App's webhook exists only as a reason to look sooner: Avalon Flow points it 
 
 ## Audit
 
-`kin_audit` and `Audit.ts` are retired: governed actions are recorded in `kin_operations` through
-[Operations.ts](../../../apps/server/src/kin/operations/Operations.ts). `kin.audit.list` and
-`kin.audit.verify` stay registered in
-[retiredApprovals.ts](../../../apps/server/src/kin/retiredApprovals.ts) and return `unavailable`
-after the owner-level check; the `kin_audit` table remains in SQLite unwritten.
+`kin_operations` is the working log of governed actions through
+[Operations.ts](../../../apps/server/src/kin/operations/Operations.ts). Each settled governed
+operation also appends an entry to `kin_audit`'s per-company, trigger-protected hash chain via
+[Audit.ts](../../../apps/server/src/kin/audit/Audit.ts). Raw tool error text is never sealed into
+`kin_audit` (only its class and SHA-256 digest are sealed), and private calls (personal connections
+or `private_to` rows) seal a row digest plus non-private metadata only. `kin.audit.list` and
+`kin.audit.verify` are served through
+[retiredApprovals.ts](../../../apps/server/src/kin/retiredApprovals.ts) behind the owner-level
+check, with `kin.audit.list` scoped per caller to match Recent use while `kin.audit.verify` checks
+the entire chain.
