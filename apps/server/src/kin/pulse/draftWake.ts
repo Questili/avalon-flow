@@ -377,7 +377,8 @@ const stillPassed = Effect.fnUntraced(function* (
 /**
  * Once a stretch: an open deal or prospect they look after (`deals.ts` `hearer`; the owner's when
  * nobody does) and see, with no quiet or late mail of its own standing; or an open project, for
- * the owner. Never within `DECLINED_REST_MS` of an agent's task for it being dropped.
+ * the owner. Never within `DECLINED_REST_MS` of an agent's task for it being dropped, or of a
+ * deal's or prospect's step being closed.
  */
 const stillUnplanned = Effect.fnUntraced(function* (
   orgId: KinOrgId,
@@ -409,9 +410,10 @@ const stillUnplanned = Effect.fnUntraced(function* (
         AND f.subject_record_id = r.record_id AND f.cleared_at IS NULL
         AND f.sense IN ${sql.in([...DEAL_FOLLOW_UPS])}) AS mailed,
       EXISTS (SELECT 1 FROM kin_records w WHERE w.org_id = r.org_id
-        AND w.register_id IN ('work', 'milestones') AND w.state = 'dropped'
-        AND (w.confirmed = 0 OR w.created_by_kind = 'agent')
-        AND w.closed_at > ${at - DECLINED_REST_MS}
+        AND w.register_id IN ('work', 'milestones') AND w.closed_at > ${at - DECLINED_REST_MS}
+        -- A deal's or prospect's step closed either way is the person's answer to what is next.
+        AND ((w.state = 'dropped' AND (w.confirmed = 0 OR w.created_by_kind = 'agent'))
+          OR (r.register_id <> 'projects' AND w.state = 'done'))
         AND (w.project_id = r.record_id OR (r.register_id = 'clients' AND w.party_id = r.record_id)
           OR w.record_id IN (SELECT l.record_id FROM kin_record_links l WHERE l.org_id = r.org_id
             AND l.kind = 'record' AND l.target = r.record_id))) AS declined,

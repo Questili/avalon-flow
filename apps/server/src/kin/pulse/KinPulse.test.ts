@@ -1732,6 +1732,25 @@ describe("KinPulse", () => {
         assert.deepStrictEqual(yield* drafted(dropped + 14 * DAY + HOUR), [
           { personId: mate, key: step("DL-1", dropped) },
         ]);
+        // Its step made, then done by her: that is her answer, so no step is made again for it.
+        const done = dropped + 15 * DAY;
+        yield* insert({
+          id: "W-51",
+          title: "Send Ravi the pilot proposal",
+          ownerKind: "person",
+          ownerId: mate,
+          partyId: "r-C-1",
+          createdAt: dropped + 14 * DAY + 2 * HOUR,
+        });
+        yield* sql`UPDATE kin_records SET created_by_kind = 'agent' WHERE record_id = 'r-W-51'`;
+        yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation,
+            created_at)
+          VALUES (${orgId}, 'r-W-51', 'record', 'r-DL-1', 'relates', ${dropped + 14 * DAY})`;
+        yield* drafted(dropped + 14 * DAY + 3 * HOUR);
+        yield* sql`UPDATE kin_records SET state = 'done', closed_at = ${done}, updated_at = ${done}
+          WHERE record_id = 'r-W-51'`;
+        assert.deepStrictEqual(yield* drafted(done + MINUTE), []);
+        assert.deepStrictEqual(yield* drafted(done + DAY), []);
         // Deals off for the company: no step for a deal or a prospect.
         yield* insert({
           id: "DL-4",
