@@ -3185,6 +3185,45 @@ describe("KinPulse", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a task with linked output is not chased as late or stalled", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* insert({
+        id: "W-80",
+        list: "work",
+        title: "Research supplier terms",
+        ownerKind: "person",
+        ownerId: mate,
+        state: "doing",
+        dueAt: B + DAY,
+      });
+      const at = B + 10 * DAY;
+      // Before output is linked, it is reported both late and stalled.
+      const before = (yield* read(at)).facts;
+      assert.lengthOf(keyed(before, "task_late", "W-80"), 1);
+      assert.lengthOf(keyed(before, "task_stalled", "W-80"), 1);
+
+      // Linking saved output on the task clears both late and stalled checks.
+      yield* sql`INSERT INTO kin_files (file_id, org_id, serial, kind, parent_id, name, name_key, disk_name, disk_key,
+          owners_only, untrusted, created_at, changed_at, changed_by_kind, changed_by_id) VALUES
+        ('f-root', ${orgId}, 1, 'folder', NULL, '', '', '', '', 0, 0, ${B}, ${B}, 'system', NULL),
+        ('f-out-1', ${orgId}, 2, 'file', 'f-root', 'Research.md', 'research.md', 'Research.md', 'research.md',
+          0, 0, ${B + 2 * DAY}, ${B + 2 * DAY}, 'agent', ${chief})`;
+      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
+        VALUES (${orgId}, 'r-W-80', 'url', 'kin://file/f-out-1', 'evidence', 'Research.md', ${B + 2 * DAY})`;
+      const withOutput = (yield* read(at)).facts;
+      assert.lengthOf(keyed(withOutput, "task_late", "W-80"), 0);
+      assert.lengthOf(keyed(withOutput, "task_stalled", "W-80"), 0);
+
+      // If that output file is trashed, the task is checked again.
+      yield* sql`UPDATE kin_files SET trashed_at = ${B + 3 * DAY} WHERE org_id = ${orgId} AND file_id = 'f-out-1'`;
+      const trashed = (yield* read(at)).facts;
+      assert.lengthOf(keyed(trashed, "task_late", "W-80"), 1);
+      assert.lengthOf(keyed(trashed, "task_stalled", "W-80"), 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a missing month's statement is one line for the owner, its count Kin's own", () =>
     Effect.gen(function* () {
       yield* seed;

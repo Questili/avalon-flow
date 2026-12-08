@@ -52,6 +52,17 @@ const awayLine = (
   return holder === undefined ? "" : ` ${holder.name} is away until ${holder.day}.`;
 };
 
+const hasLinkedOutput = (sql: SqlClient.SqlClient, alias: string) =>
+  sql`EXISTS (
+    SELECT 1 FROM kin_record_links l
+    WHERE l.org_id = ${sql.literal(alias)}.org_id
+      AND l.record_id = ${sql.literal(alias)}.record_id
+      AND l.relation = 'evidence'
+      AND (l.kind <> 'url' OR l.target NOT LIKE 'kin://file/%'
+        OR EXISTS (SELECT 1 FROM kin_files f WHERE f.org_id = l.org_id
+          AND f.file_id = substr(l.target, 12) AND f.trashed_at IS NULL))
+  )`;
+
 export const workSenses = Effect.fn("KinPulse.workSenses")(function* (ctx: SenseContext) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, at } = ctx;
@@ -76,6 +87,7 @@ export const workSenses = Effect.fn("KinPulse.workSenses")(function* (ctx: Sense
     FROM ${entryJoins(sql)}
     WHERE r.org_id = ${orgId} AND r.register_id = 'work' AND r.state IN ${sql.in(OPEN)}
       AND r.due_at IS NOT NULL AND r.due_at <= ${at - toMs(grace)}
+      AND NOT ${hasLinkedOutput(sql, "r")}
     ORDER BY r.due_at, r.key`,
   );
   // A holder away right now: their late task says until when, so nobody chases them meanwhile.
@@ -174,7 +186,8 @@ export const workSenses = Effect.fn("KinPulse.workSenses")(function* (ctx: Sense
       COALESCE((SELECT MAX(ch.at) FROM kin_record_changes ch
         WHERE ch.org_id = r.org_id AND ch.record_id = r.record_id), r.updated_at) AS "lastAt"
     FROM ${entryJoins(sql)}
-    WHERE r.org_id = ${orgId} AND r.register_id = 'work' AND r.state = 'doing')
+    WHERE r.org_id = ${orgId} AND r.register_id = 'work' AND r.state = 'doing'
+      AND NOT ${hasLinkedOutput(sql, "r")})
     WHERE "lastAt" <= ${at - toMs(stalled)}
     ORDER BY "lastAt", key`,
   );
