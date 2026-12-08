@@ -184,7 +184,8 @@ export const outsideWorkRefusal = Effect.fn("KinOutsideWork.refusal")(
           const sql = yield* SqlClient.SqlClient;
           const [link] = yield* sql<{
             childThreadId: string | null;
-          }>`SELECT child_thread_id AS "childThreadId"
+            status: string | null;
+          }>`SELECT child_thread_id AS "childThreadId", status
             FROM orchestration_v2_projection_subagents
             WHERE thread_id = ${caller} AND subagent_id = ${taskId}
               AND origin = 'app_owned' LIMIT 1`;
@@ -197,7 +198,8 @@ export const outsideWorkRefusal = Effect.fn("KinOutsideWork.refusal")(
             childRoot === undefined
               ? undefined
               : yield* outsideStamp(taskOutsideTurn(callerWork.turn, childRoot));
-          yield* markOutside(callerTarget, childStamp ?? "delegated-task");
+          if (childStamp !== undefined || (link !== undefined && link.status !== "running"))
+            yield* markOutside(callerTarget, childStamp ?? "delegated-task");
         }
       } else if (READS_CHILD_THREAD.has(tool)) {
         const childTargets = named.filter(

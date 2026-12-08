@@ -88,9 +88,6 @@ export function kinPageShape(body: string): KinPageShape {
   return body.length > 600 && paragraphs >= 3 ? "page" : "bubble";
 }
 
-/** A reply with more paragraphs than this stays in one message. */
-export const KIN_REPLY_BUBBLES_MAX = 4;
-
 /** A finished reply's plain paragraphs, or its whole text when it reads as a page. */
 export function kinReplyBubbles(body: string): ReadonlyArray<string> {
   const text = body.trim();
@@ -113,7 +110,7 @@ export function kinReplyBubbles(body: string): ReadonlyArray<string> {
     .map((part) => part.trim())
     .filter((part) => part !== "");
   if (parts.some((part) => part.endsWith(":") || /^[^\n]{1,39},$/.test(part))) return [text];
-  return parts.length >= 2 && parts.length <= KIN_REPLY_BUBBLES_MAX ? parts : [text];
+  return parts.length >= 2 ? parts : [text];
 }
 
 /**
