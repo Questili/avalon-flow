@@ -1,0 +1,393 @@
+// @effect-diagnostics nodeBuiltinImport:off -- UUIDs and executable path resolution come from Node.
+import * as NodeCrypto from "node:crypto";
+
+import {
+  agentFenceLabel,
+  type AgentFenceBackend,
+  type AgentFenceInternetPolicy,
+  type AgentFenceRequest,
+  type AgentFenceStatus,
+  type AgentScopeCommand,
+  type AgentScopeShape,
+} from "@t3tools/shared/AgentScope";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveCommandPath } from "@t3tools/shared/shell";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+import * as ServerConfig from "../../config.ts";
+import * as ProcessRunner from "../../processRunner.ts";
+
+const FENCE_VERSION_PATH = "/etc/kin-agent/version";
+const FENCE_SOCKET_PATH = "/run/kin-agent/runner.sock";
+const DEFAULT_INTERNET: AgentFenceInternetPolicy = { mode: "full", trusted: [] };
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+export class AgentFenceUnavailableError extends Schema.TaggedError<AgentFenceUnavailableError>()(
+  "AgentFenceUnavailableError",
+  {
+    backend: Schema.Literals(["linux-runner", "local-sandbox", "none"]),
+    reason: Schema.String,
+  },
+) {}
+
+export interface AgentFenceProbeResult {
+  readonly ok: boolean;
+  readonly backend: AgentFenceBackend;
+  readonly lines: ReadonlyArray<string>;
+  readonly apparmor?: string | undefined;
+  readonly bwrapVersion?: string | undefined;
+  readonly error?: string | undefined;
+}
+
+export interface AgentFenceWrapInput {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly cwd: string;
+  readonly env?: NodeJS.ProcessEnv | undefined;
+  readonly fence: AgentFenceRequest;
+}
+
+export interface AgentFenceOptions {
+  readonly agentDir?: string | undefined;
+  readonly nodePath?: string | undefined;
+  readonly socketPath?: string | undefined;
+  readonly versionPath?: string | undefined;
+  readonly runtimeDir?: string | undefined;
+}
+
+export interface AgentFenceShape {
+  readonly status: Effect.Effect<AgentFenceStatus>;
+  readonly probe: (options?: {
+    readonly offline?: boolean | undefined;
+    readonly onlineUrl?: string | undefined;
+    readonly canaryPath?: string | undefined;
+  }) => Effect.Effect<AgentFenceProbeResult>;
+  readonly wrap: (
+    input: AgentFenceWrapInput,
+  ) => Effect.Effect<AgentScopeCommand, AgentFenceUnavailableError>;
+  readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
+  readonly clear: (threadId: string) => Effect.Effect<void>;
+  /** Decorates an AgentScope so calls carrying `fence` route through this service; unfenced calls pass through untouched. */
+  readonly decorateScope: (inner: AgentScopeShape) => AgentScopeShape;
+}
+
+export class AgentFence extends Context.Service<AgentFence, AgentFenceShape>()(
+  "t3/kin/fence/AgentFence",
+) {}
+
+export function parseFenceVersion(text: string): number | undefined {
+  const match = /^FENCE_VERSION=(\d+)$/m.exec(text.trim());
+  if (match === null) return undefined;
+  const parsed = Number(match[1]);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+export function parseProbeLines(
+  backend: AgentFenceBackend,
+  exitCode: number,
+  stdout: string,
+  stderr: string,
+): AgentFenceProbeResult {
+  const lines = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  let apparmor: string | undefined;
+  let bwrapVersion: string | undefined;
+  const failures: string[] = [];
+  for (const line of lines) {
+    if (line.startsWith("INFO apparmor:")) apparmor = line.slice("INFO apparmor:".length).trim();
+    else if (line.startsWith("INFO bwrap:")) bwrapVersion = line.slice("INFO bwrap:".length).trim();
+    else if (line.startsWith("FAIL ")) failures.push(line);
+  }
+  const ok = exitCode === 0 && failures.length === 0;
+  const error = ok
+    ? undefined
+    : failures[0] || stderr.trim() || `self-test exited with code ${exitCode}`;
+  return { ok, backend, lines, apparmor, bwrapVersion, error };
+}
+
+function sanitizeEnvMap(env: NodeJS.ProcessEnv | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!env) return out;
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value === "string") out[key] = value;
+  }
+  return out;
+}
+
+export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceOptions = {}) {
+  const platform = yield* HostProcess.Platform;
+  const hostEnv = yield* HostProcess.Environment;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const runner = yield* ProcessRunner.ProcessRunner;
+  const config = yield* ServerConfig.ServerConfig;
+
+  const agentDir = options.agentDir ?? path.resolve(config.cwd, "ops/kin/agent");
+  const nodePath = options.nodePath ?? process.execPath;
+  const socketPath = options.socketPath ?? FENCE_SOCKET_PATH;
+  const versionPath = options.versionPath ?? FENCE_VERSION_PATH;
+  const runtimeDir = options.runtimeDir ?? path.join(config.stateDir, "run", "agent-fence");
+
+  const clientScript = path.join(agentDir, "client.ts");
+  const runnerScript = path.join(agentDir, "runner.ts");
+  const runtimePkg = path.join(agentDir, "node_modules");
+
+  const resolveOnPath = (binary: string) =>
+    resolveCommandPath(binary, { env: hostEnv }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.provideService(HostProcess.Platform, platform),
+    );
+
+  const exists = (target: string) =>
+    fileSystem.exists(target).pipe(Effect.orElseSucceed(() => false));
+
+  const detectStatus = Effect.fn("AgentFence.status")(
+    function* (): Effect.fn.Return<AgentFenceStatus> {
+      const toggle = hostEnv.KIN_AGENT_FENCE?.trim().toLowerCase();
+      if (toggle === "off" || toggle === "false" || toggle === "0") {
+        const reason = "disabled by KIN_AGENT_FENCE=off";
+        return { backend: "none", label: agentFenceLabel("none", reason), reason };
+      }
+
+      if (platform !== "linux" && platform !== "darwin") {
+        const reason = "plain Windows has no agent fence; run inside WSL";
+        return { backend: "none", label: agentFenceLabel("none", reason), reason };
+      }
+
+      const hasRunner = (yield* exists(runnerScript)) && (yield* exists(clientScript));
+      if (!hasRunner) {
+        const reason = "agent runner files are not installed in this build";
+        return { backend: "none", label: agentFenceLabel("none", reason), reason };
+      }
+
+      if (platform === "linux") {
+        const versionText = yield* fileSystem
+          .readFileString(versionPath)
+          .pipe(Effect.orElseSucceed(() => ""));
+        const fenceVersion = parseFenceVersion(versionText);
+        const hasSocket = yield* exists(socketPath);
+        if (fenceVersion !== undefined && hasSocket) {
+          return {
+            backend: "linux-runner",
+            label: agentFenceLabel("linux-runner"),
+            fenceVersion,
+          };
+        }
+
+        const missingTools: string[] = [];
+        for (const bin of ["bwrap", "socat", "rg"] as const) {
+          if ((yield* resolveOnPath(bin)) === null) missingTools.push(bin);
+        }
+        if (missingTools.length > 0) {
+          const reason = `missing ${missingTools.join(", ")}`;
+          return { backend: "none", label: agentFenceLabel("none", reason), reason };
+        }
+        if (!(yield* exists(runtimePkg))) {
+          const reason = "sandbox runtime dependencies are not installed";
+          return { backend: "none", label: agentFenceLabel("none", reason), reason };
+        }
+        return {
+          backend: "local-sandbox",
+          label: agentFenceLabel("local-sandbox"),
+        };
+      }
+
+      // macOS: local-sandbox via Seatbelt (same user, no second account).
+      if (!(yield* exists(runtimePkg))) {
+        const reason = "sandbox runtime dependencies are not installed";
+        return { backend: "none", label: agentFenceLabel("none", reason), reason };
+      }
+      return {
+        backend: "local-sandbox",
+        label: agentFenceLabel("local-sandbox"),
+      };
+    },
+  );
+
+  const oomMarkerByThread = new Map<string, { readonly markerPath: string; oomKilled: boolean }>();
+
+  const wrap: AgentFenceShape["wrap"] = Effect.fn("AgentFence.wrap")(function* (input) {
+    const current = yield* detectStatus();
+    if (current.backend === "none") {
+      return yield* new AgentFenceUnavailableError({
+        backend: "none",
+        reason: current.reason ?? "agent fence is unavailable",
+      });
+    }
+
+    yield* fileSystem.makeDirectory(runtimeDir, { recursive: true, mode: 0o700 }).pipe(
+      Effect.mapError(
+        (err) =>
+          new AgentFenceUnavailableError({
+            backend: current.backend,
+            reason: `could not prepare fence runtime dir: ${err.message}`,
+          }),
+      ),
+    );
+
+    const token = NodeCrypto.randomUUID();
+    const requestPath = path.join(runtimeDir, `req-${input.fence.run}-${token}.json`);
+    const oomPath = path.join(runtimeDir, `oom-${input.fence.run}-${token}`);
+
+    const payload = {
+      type: "request",
+      kind: "run",
+      thread: input.fence.thread,
+      run: input.fence.run,
+      argv: [input.command, ...input.args],
+      cwd: input.cwd,
+      env: sanitizeEnvMap(input.env),
+      internet: input.fence.internet ?? DEFAULT_INTERNET,
+      provider: input.fence.provider,
+    };
+
+    const encodedPayload = yield* encodeJson(payload).pipe(
+      Effect.mapError(
+        (err) =>
+          new AgentFenceUnavailableError({
+            backend: current.backend,
+            reason: `could not encode fence request: ${err.message}`,
+          }),
+      ),
+    );
+
+    // Critique M6: write a 0600 request file in a kin-private runtime folder and pass
+    // `--request-file` (read then unlinked at once by client.ts / runner.ts --local).
+    yield* fileSystem.writeFileString(requestPath, encodedPayload, { mode: 0o600 }).pipe(
+      Effect.mapError(
+        (err) =>
+          new AgentFenceUnavailableError({
+            backend: current.backend,
+            reason: `could not write fence request file: ${err.message}`,
+          }),
+      ),
+    );
+
+    oomMarkerByThread.set(input.fence.thread, { markerPath: oomPath, oomKilled: false });
+
+    if (current.backend === "linux-runner") {
+      return {
+        command: nodePath,
+        args: [
+          clientScript,
+          "--request-file",
+          requestPath,
+          "--socket",
+          socketPath,
+          "--oom-file",
+          oomPath,
+        ],
+      } satisfies AgentScopeCommand;
+    }
+
+    return {
+      command: nodePath,
+      args: [runnerScript, "--local", "--request-file", requestPath, "--oom-file", oomPath],
+    } satisfies AgentScopeCommand;
+  });
+
+  const probe: AgentFenceShape["probe"] = Effect.fn("AgentFence.probe")(function* (probeOpts) {
+    const current = yield* detectStatus();
+    if (current.backend === "none") {
+      return {
+        ok: false,
+        backend: "none",
+        lines: [],
+        error: current.reason ?? "agent fence is unavailable",
+      };
+    }
+    const args: string[] = [clientScript, "--selftest", "--mcp-port", String(config.port)];
+    if (current.backend === "local-sandbox") {
+      args.push("--local");
+    } else {
+      args.push("--socket", socketPath);
+    }
+    if (probeOpts?.offline) args.push("--offline");
+    if (probeOpts?.onlineUrl) args.push("--online-url", probeOpts.onlineUrl);
+    if (probeOpts?.canaryPath) args.push("--canary", probeOpts.canaryPath);
+
+    const res = yield* runner.run({ command: nodePath, args }).pipe(Effect.option);
+    if (res._tag === "None") {
+      return {
+        ok: false,
+        backend: current.backend,
+        lines: [],
+        error: "self-test command failed to execute",
+      };
+    }
+    return parseProbeLines(
+      current.backend,
+      res.value.code ?? 1,
+      res.value.stdout,
+      res.value.stderr,
+    );
+  });
+
+  const oomKilled: AgentFenceShape["oomKilled"] = Effect.fn("AgentFence.oomKilled")(
+    function* (threadId) {
+      const tracked = oomMarkerByThread.get(threadId);
+      if (tracked === undefined) return false;
+      if (tracked.oomKilled) return true;
+      const marked = yield* exists(tracked.markerPath);
+      if (!marked) return false;
+      tracked.oomKilled = true;
+      yield* fileSystem.remove(tracked.markerPath).pipe(Effect.ignore);
+      return true;
+    },
+  );
+
+  const clear: AgentFenceShape["clear"] = Effect.fn("AgentFence.clear")(function* (threadId) {
+    const tracked = oomMarkerByThread.get(threadId);
+    oomMarkerByThread.delete(threadId);
+    if (tracked !== undefined) {
+      yield* fileSystem.remove(tracked.markerPath).pipe(Effect.ignore);
+    }
+  });
+
+  const decorateScope = (inner: AgentScopeShape): AgentScopeShape => ({
+    wrap: Effect.fn("AgentFence.decorateScope.wrap")(function* (input) {
+      if (input.fence === undefined) {
+        return yield* inner.wrap(input);
+      }
+      const cwd = input.cwd ?? config.cwd;
+      return yield* wrap({
+        command: input.command,
+        args: input.args,
+        cwd,
+        env: input.env,
+        fence: input.fence,
+      }).pipe(Effect.orDie);
+    }),
+    oomKilled: Effect.fn("AgentFence.decorateScope.oomKilled")(function* (threadId) {
+      if (yield* oomKilled(threadId)) return true;
+      return yield* inner.oomKilled(threadId);
+    }),
+    stop: inner.stop,
+    kill: inner.kill,
+    controlGroups: inner.controlGroups,
+    clear: Effect.fn("AgentFence.decorateScope.clear")(function* (threadId) {
+      yield* clear(threadId);
+      yield* inner.clear(threadId);
+    }),
+  });
+
+  return {
+    status: detectStatus(),
+    probe,
+    wrap,
+    oomKilled,
+    clear,
+    decorateScope,
+  } satisfies AgentFenceShape;
+});
+
+export const layer = (options: AgentFenceOptions = {}) =>
+  Layer.effect(AgentFence, make(options)).pipe(Layer.provide(ProcessRunner.layer));

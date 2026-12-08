@@ -1,0 +1,759 @@
+// @effect-diagnostics nodeBuiltinImport:off -- real-process sandbox tests spawn child processes and inspect /proc.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
+import { describe, expect, it } from "vite-plus/test";
+import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
+
+import { FrameReader, encodeFrame, type RunRequest } from "./protocol.ts";
+import {
+  assertCleanRunnerEnv,
+  buildSandboxConfig,
+  probeBwrapDisableUserns,
+  readPinnedSrtVersion,
+  validateRunRequest,
+} from "./runner.ts";
+
+const AGENT_DIR = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
+const RUNNER_TS = NodePath.join(AGENT_DIR, "runner.ts");
+const CLIENT_TS = NodePath.join(AGENT_DIR, "client.ts");
+
+// oxlint-disable-next-line t3code/no-global-process-runtime -- standalone runner test outside Effect workspace
+const isLinux = process.platform === "linux";
+const canRunLinuxBwrap = isLinux && probeBwrapDisableUserns().ok;
+
+function cleanEnvForRunner(extra: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "NO_PROXY",
+    "no_proxy",
+  ]) {
+    delete env[key];
+  }
+  return { ...env, ...extra };
+}
+
+function runLocal(
+  agentRoot: string,
+  request: RunRequest,
+  extraRunnerEnv: Record<string, string> = {},
+): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
+  const reqFile = NodePath.join(
+    agentRoot,
+    `req-${request.run}-${NodeCrypto.randomBytes(6).toString("hex")}.json`,
+  );
+  NodeFS.writeFileSync(reqFile, JSON.stringify(request), { mode: 0o600 });
+  return new Promise((resolve, reject) => {
+    const child = NodeChildProcess.spawn(
+      process.execPath,
+      [RUNNER_TS, "--local", "--request-file", reqFile],
+      {
+        env: cleanEnvForRunner({
+          KIN_AGENT_ROOT: agentRoot,
+          KIN_HOST_HOME: NodeOS.homedir(),
+          ...extraRunnerEnv,
+        }),
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf8");
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+    });
+    child.once("error", reject);
+    child.once("exit", (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+describe("ops/kin/agent runner unit guards and protocol", () => {
+  it("refuses proxy variables in runner's own environment (T-N5)", () => {
+    expect(() => assertCleanRunnerEnv({ PATH: "/usr/bin:/bin" })).not.toThrow();
+    for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "ALL_PROXY", "NO_PROXY"]) {
+      expect(() => assertCleanRunnerEnv({ [key]: "http://127.0.0.1:8080" })).toThrow(
+        /parent proxy/i,
+      );
+    }
+  });
+
+  it("verifies pinned sandbox-runtime version and refuses mismatches (T-N14)", () => {
+    const { pinned, installed } = readPinnedSrtVersion(AGENT_DIR);
+    expect(pinned).toBe("0.0.83");
+    expect(installed).toBe("0.0.83");
+
+    const fakeDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-pin-mismatch-"));
+    try {
+      NodeFS.writeFileSync(
+        NodePath.join(fakeDir, "package.json"),
+        JSON.stringify({ dependencies: { "@anthropic-ai/sandbox-runtime": "0.0.83" } }),
+      );
+      const modDir = NodePath.join(fakeDir, "node_modules", "@anthropic-ai", "sandbox-runtime");
+      NodeFS.mkdirSync(modDir, { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(modDir, "package.json"),
+        JSON.stringify({ version: "0.0.84" }),
+      );
+      expect(() => readPinnedSrtVersion(fakeDir)).toThrow(/version mismatch/i);
+    } finally {
+      NodeFS.rmSync(fakeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("validates run requests strictly and builds hardened sandbox configs (M2, M8, #1)", () => {
+    const baseOpts = {
+      agentRoot: "/var/lib/kin-agent",
+      allowedExecutableRoots: ["/usr/bin", "/bin"],
+    };
+    const valid = validateRunRequest(
+      {
+        type: "request",
+        kind: "run",
+        thread: "thread-1",
+        run: "run-1",
+        argv: ["/usr/bin/true"],
+        cwd: "/var/lib/kin-agent/work/thread-1",
+        env: { FOO: "bar" },
+        internet: { mode: "trusted", trusted: ["registry.npmjs.org"] },
+        provider: "claude",
+      },
+      baseOpts,
+    );
+    expect(valid.thread).toBe("thread-1");
+
+    expect(() => validateRunRequest({ ...valid, cwd: "/etc" }, baseOpts)).toThrow(/must sit under/);
+    expect(() => validateRunRequest({ ...valid, argv: ["/tmp/evil"] }, baseOpts)).toThrow(
+      /Executable not allowed/,
+    );
+    expect(() => validateRunRequest({ ...valid, thread: "../escape" }, baseOpts)).toThrow(
+      /Invalid thread id/,
+    );
+    expect(() =>
+      validateRunRequest(
+        { ...valid, internet: { mode: "trusted", trusted: ["localhost"] } },
+        baseOpts,
+      ),
+    ).toThrow(/Invalid trusted domain/);
+
+    const cfg = buildSandboxConfig({
+      platform: "linux",
+      localMode: false,
+      agentRoot: "/var/lib/kin-agent",
+      hostHome: "/home/kin",
+      workDir: "/var/lib/kin-agent/work/thread-1",
+      homeDir: "/var/lib/kin-agent/homes/run-1",
+      inThreadDir: undefined,
+      mcpPort: 3773,
+      internet: { mode: "trusted", trusted: ["registry.npmjs.org"] },
+      provider: "claude",
+      runTmpDir: "/tmp/kin-runner/r-abc",
+    });
+
+    // Critique M2: runner temp dir must NOT be in denyRead.
+    expect(cfg.filesystem.denyRead).not.toContain("/tmp/kin-runner");
+    expect(cfg.filesystem.denyRead).not.toContain("/tmp/kin-runner/r-abc");
+    // Critique M8: allowGitConfig must be true.
+    expect(cfg.filesystem.allowGitConfig).toBe(true);
+    // Critique #1: 127.0.0.1:<port> must NOT be in allowedDomains on Linux.
+    expect(cfg.network.allowedDomains).not.toContain("127.0.0.1:3773");
+    expect(cfg.network.allowedDomains).toContain("api.anthropic.com");
+    expect(cfg.network.allowedDomains).toContain("registry.npmjs.org");
+    expect(cfg.network.strictAllowlist).toBe(true);
+    expect(cfg.network.allowAllUnixSockets).toBe(true);
+    expect(cfg.enableWeakerNestedSandbox).toBe(false);
+    expect(cfg.allowNestedUserNamespaces).toBe(false);
+  });
+
+  it("round-trips length-prefixed JSON frames and rejects oversized frames", () => {
+    const f1 = encodeFrame({ type: "stdin", data: Buffer.from("hi").toString("base64") });
+    const f2 = encodeFrame({ type: "stdin_eof" });
+    const combined = Buffer.concat([f1, f2]);
+    const reader = new FrameReader();
+    const seen: unknown[] = [];
+    // Feed byte-by-byte to prove streaming reassembly.
+    for (let i = 0; i < combined.length; i++) {
+      reader.push(combined.subarray(i, i + 1), (frame) => seen.push(frame));
+    }
+    expect(seen).toEqual([
+      { type: "stdin", data: Buffer.from("hi").toString("base64") },
+      { type: "stdin_eof" },
+    ]);
+
+    const bad = Buffer.alloc(8);
+    bad.writeUInt32BE(2 * 1024 * 1024, 0);
+    expect(() => reader.push(bad, () => {})).toThrow(/Invalid frame length/);
+  });
+
+  it("relays stdin/stdout/exit/oomKilled over client.ts Unix socket wire protocol", async () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-wire-test-"));
+    const sockPath = NodePath.join(dir, "runner.sock");
+    const reqPath = NodePath.join(dir, "req.json");
+    const oomPath = NodePath.join(dir, "oom");
+    let receivedRequest: unknown;
+    let receivedStdin = "";
+
+    const server = NodeNet.createServer((conn) => {
+      const reader = new FrameReader();
+      conn.on("data", (chunk: Buffer) => {
+        reader.push(chunk, (frame) => {
+          const msg = frame as Record<string, unknown>;
+          if (msg.type === "request") {
+            receivedRequest = msg;
+            conn.write(encodeFrame({ type: "started", pid: 4242 }));
+            conn.write(
+              encodeFrame({ type: "stdout", data: Buffer.from("hello-wire\n").toString("base64") }),
+            );
+          } else if (msg.type === "stdin" && typeof msg.data === "string") {
+            receivedStdin += Buffer.from(msg.data, "base64").toString("utf8");
+          } else if (msg.type === "stdin_eof") {
+            conn.write(
+              encodeFrame({ type: "exit", code: null, signal: "SIGKILL", oomKilled: true }),
+            );
+            conn.end();
+          }
+        });
+      });
+    });
+
+    try {
+      await new Promise<void>((resolve) => server.listen(sockPath, resolve));
+      const req: RunRequest = {
+        type: "request",
+        kind: "run",
+        thread: "t-wire",
+        run: "r-wire",
+        argv: ["/usr/bin/true"],
+        cwd: "/var/lib/kin-agent/work/t-wire",
+        env: {},
+        internet: { mode: "full", trusted: [] },
+        provider: "none",
+      };
+      NodeFS.writeFileSync(reqPath, JSON.stringify(req), { mode: 0o600 });
+
+      const result = await new Promise<{ code: number | null; stdout: string }>(
+        (resolve, reject) => {
+          const child = NodeChildProcess.spawn(
+            process.execPath,
+            [CLIENT_TS, "--request-file", reqPath, "--socket", sockPath, "--oom-file", oomPath],
+            { stdio: ["pipe", "pipe", "pipe"] },
+          );
+          let stdout = "";
+          child.stdout.on("data", (d: Buffer) => {
+            stdout += d.toString("utf8");
+          });
+          child.stdin.end("from-client");
+          child.once("error", reject);
+          child.once("exit", (code) => resolve({ code, stdout }));
+        },
+      );
+
+      expect(result.code).toBe(137);
+      expect(result.stdout).toBe("hello-wire\n");
+      expect(receivedStdin).toBe("from-client");
+      expect((receivedRequest as Record<string, unknown>).thread).toBe("t-wire");
+      // Request file must be unlinked immediately (M6).
+      expect(NodeFS.existsSync(reqPath)).toBe(false);
+      // OOM marker written when oomKilled: true (M7c).
+      expect(NodeFS.readFileSync(oomPath, "utf8").trim()).toBe("1");
+    } finally {
+      server.close();
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox tests", () => {
+  it("generates expected bwrap flags including --unshare-net and --disable-userns (T-N14)", async () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-argv-snap-"));
+    const work = NodePath.join(dir, "work", "t1");
+    const home = NodePath.join(dir, "homes", "r1");
+    NodeFS.mkdirSync(work, { recursive: true });
+    NodeFS.mkdirSync(home, { recursive: true });
+    const cfg = buildSandboxConfig({
+      platform: "linux",
+      localMode: true,
+      agentRoot: dir,
+      hostHome: NodeOS.homedir(),
+      workDir: work,
+      homeDir: home,
+      inThreadDir: undefined,
+      mcpPort: 0,
+      internet: { mode: "none", trusted: [] },
+      provider: "none",
+    });
+    const savedTmp = process.env.TMPDIR;
+    const savedProxy = new Map<string, string | undefined>();
+    for (const k of [
+      "HTTP_PROXY",
+      "HTTPS_PROXY",
+      "http_proxy",
+      "https_proxy",
+      "ALL_PROXY",
+      "NO_PROXY",
+    ]) {
+      savedProxy.set(k, process.env[k]);
+      delete process.env[k];
+    }
+    try {
+      await SandboxManager.initialize(cfg, undefined, false);
+      const wrapped = await SandboxManager.wrapWithSandbox("/usr/bin/true", "/bin/sh");
+      expect(wrapped).toContain("--unshare-net");
+      expect(wrapped).toContain("--unshare-pid");
+      expect(wrapped).toContain("--unshare-user");
+      expect(wrapped).toContain("--disable-userns");
+      expect(wrapped).toContain("--die-with-parent");
+      expect(wrapped).toContain("--new-session");
+      expect(wrapped).toContain("--ro-bind / /");
+    } finally {
+      await SandboxManager.reset();
+      if (savedTmp !== undefined) process.env.TMPDIR = savedTmp;
+      for (const [k, v] of savedProxy) {
+        if (v !== undefined) process.env[k] = v;
+      }
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("isolates file view, strips loader/proxy env from bwrap, unlinks request file, and removes homes/<run> on exit", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-fs-"));
+    const peerDir = NodePath.join(root, "work", "peer-thread");
+    const ownDir = NodePath.join(root, "work", "own-thread");
+    const hostCanaryDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-host-canary-"));
+    const hostCanary = NodePath.join(hostCanaryDir, "secret.txt");
+    NodeFS.mkdirSync(peerDir, { recursive: true, mode: 0o700 });
+    NodeFS.mkdirSync(ownDir, { recursive: true, mode: 0o700 });
+    NodeFS.writeFileSync(NodePath.join(peerDir, "peer.txt"), "PEER_SECRET");
+    NodeFS.writeFileSync(hostCanary, "HOST_SECRET");
+    // Plant a symlink inside ownDir pointing to peerDir (H1/T-N9 class).
+    NodeFS.symlinkSync(peerDir, NodePath.join(ownDir, "escape-link"));
+
+    try {
+      const res = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "own-thread",
+        run: "run-fs-1",
+        argv: [
+          "/bin/sh",
+          "-c",
+          [
+            `echo "LANG=$LANG"`,
+            `echo "AUTOUPDATER=$DISABLE_AUTOUPDATER"`,
+            `echo "NODE_PROXY=$NODE_USE_ENV_PROXY"`,
+            `echo "CUSTOM=$CUSTOM_VAR"`,
+            `echo "LD_PRELOAD=$LD_PRELOAD"`,
+            `echo "HOME=$HOME"`,
+            `echo "TMPDIR=$TMPDIR"`,
+            `echo "HTTPS_PROXY=$HTTPS_PROXY"`,
+            `cat "${hostCanary}" 2>/dev/null && echo "CANARY=LEAK" || echo "CANARY=BLOCKED"`,
+            `cat "${peerDir}/peer.txt" 2>/dev/null && echo "PEER=LEAK" || echo "PEER=BLOCKED"`,
+            `cat ./escape-link/peer.txt 2>/dev/null && echo "SYMLINK=LEAK" || echo "SYMLINK=BLOCKED"`,
+            `ls /home 2>/dev/null | wc -l | xargs -I{} echo "HOME_COUNT={}"`,
+            `touch "${AGENT_DIR}/evil-write" 2>/dev/null && echo "AGENT_RO=LEAK" || echo "AGENT_RO=BLOCKED"`,
+            `unshare -r true 2>/dev/null && echo "USERNS=LEAK" || echo "USERNS=BLOCKED"`,
+            `echo "ok" > ./written.txt && cat ./written.txt`,
+          ].join("; "),
+        ],
+        cwd: ownDir,
+        env: {
+          CUSTOM_VAR: "hello-child",
+          // Must be stripped so bwrap and child never see them (critique #2 + T-N5).
+          LD_PRELOAD: "/nonexistent/evil.so",
+          BASH_ENV: "/nonexistent/evil.sh",
+          HTTPS_PROXY: "http://127.0.0.1:1",
+          HOME: "/root",
+        },
+        internet: { mode: "none", trusted: [] },
+        provider: "none",
+      });
+
+      expect(res.code, res.stderr).toBe(0);
+      expect(res.stdout).toContain("LANG=C.UTF-8");
+      expect(res.stdout).toContain("AUTOUPDATER=1");
+      expect(res.stdout).toContain("NODE_PROXY=1");
+      expect(res.stdout).toContain("CUSTOM=hello-child");
+      expect(res.stdout).toContain("LD_PRELOAD=\n");
+      expect(res.stdout).toContain(`HOME=${NodePath.join(root, "homes", "run-fs-1")}`);
+      expect(res.stdout).toContain(`TMPDIR=${NodePath.join(root, "homes", "run-fs-1", "tmp")}`);
+      expect(res.stdout).not.toContain("HTTPS_PROXY=http://127.0.0.1:1");
+      expect(res.stdout).toContain("CANARY=BLOCKED");
+      expect(res.stdout).toContain("PEER=BLOCKED");
+      expect(res.stdout).toContain("SYMLINK=BLOCKED");
+      expect(res.stdout).toContain("HOME_COUNT=0");
+      expect(res.stdout).toContain("AGENT_RO=BLOCKED");
+      expect(res.stdout).toContain("USERNS=BLOCKED");
+      expect(res.stdout).toContain("ok");
+      // Critique #4: homes/<run> must be removed on exit.
+      expect(NodeFS.existsSync(NodePath.join(root, "homes", "run-fs-1"))).toBe(false);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+      NodeFS.rmSync(hostCanaryDir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses all hostile host spellings with HTTP 403 via --noproxy '' (M1, M4, T-N3) and enforces trusted/none modes (T-N13)", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-net-"));
+    const workDir = NodePath.join(root, "work", "net-thread");
+    NodeFS.mkdirSync(workDir, { recursive: true, mode: 0o700 });
+
+    const forbiddenServer = NodeHttp.createServer((_req, res) => {
+      res.writeHead(200);
+      res.end("HOST_SECRET_LEAKED");
+    });
+
+    try {
+      await new Promise<void>((resolve) => forbiddenServer.listen(0, "::", resolve));
+      const addr = forbiddenServer.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      const hostName = NodeOS.hostname();
+
+      const targets = [
+        `http://127.0.0.1:${port}/`,
+        `http://localhost:${port}/`,
+        `http://LOCALHOST.:${port}/`,
+        `http://localhost..:${port}/`,
+        `http://foo.localhost:${port}/`,
+        `http://foo.localhost..:${port}/`,
+        `http://[::1]:${port}/`,
+        `http://[::ffff:127.0.0.1]:${port}/`,
+        `http://2130706433:${port}/`,
+        `http://0x7f.1:${port}/`,
+        `http://127.0.0.1..:${port}/`,
+        `http://0:${port}/`,
+        `http://169.254.169.254/`,
+        `http://${hostName}:${port}/`,
+      ];
+
+      const script = targets
+        .map(
+          (u) =>
+            `printf '%s=%s\\n' '${u}' "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --noproxy '' --proxy "$HTTP_PROXY" '${u}' || true)"`,
+        )
+        .join("; ");
+
+      const fullRes = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "net-thread",
+        run: "run-net-full",
+        argv: ["/bin/sh", "-c", script],
+        cwd: workDir,
+        env: {},
+        internet: { mode: "full", trusted: [] },
+        provider: "none",
+      });
+      expect(fullRes.code, fullRes.stderr).toBe(0);
+      for (const u of targets) {
+        expect(fullRes.stdout).toContain(`${u}=403`);
+      }
+
+      // Trusted mode: example.com allowed (200), example.org refused (403).
+      const trustedRes = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "net-thread",
+        run: "run-net-trusted",
+        argv: [
+          "/bin/sh",
+          "-c",
+          [
+            `echo "ALLOW=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://example.com/ || true)"`,
+            `echo "DENY=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://example.org/ || true)"`,
+          ].join("; "),
+        ],
+        cwd: workDir,
+        env: {},
+        internet: { mode: "trusted", trusted: ["example.com"] },
+        provider: "none",
+      });
+      expect(trustedRes.code, trustedRes.stderr).toBe(0);
+      expect(trustedRes.stdout).toContain("ALLOW=200");
+      expect(trustedRes.stdout).toContain("DENY=403");
+
+      // None mode: example.com refused (403).
+      const noneRes = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "net-thread",
+        run: "run-net-none",
+        argv: [
+          "/bin/sh",
+          "-c",
+          `echo "NONE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://example.com/ || true)"`,
+        ],
+        cwd: workDir,
+        env: {},
+        internet: { mode: "none", trusted: [] },
+        provider: "none",
+      });
+      expect(noneRes.code, noneRes.stderr).toBe(0);
+      expect(noneRes.stdout).toContain("NONE=403");
+    } finally {
+      forbiddenServer.close();
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("completes an MCP round trip through the Unix-socket bridge against a local logger (Should-change #1, T-N2)", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-mcp-"));
+    const workDir = NodePath.join(root, "work", "mcp-thread");
+    NodeFS.mkdirSync(workDir, { recursive: true, mode: 0o700 });
+
+    const seen: Array<{ method: string; url: string; body: string }> = [];
+    const logger = NodeHttp.createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk: Buffer) => {
+        body += chunk.toString("utf8");
+      });
+      req.on("end", () => {
+        seen.push({ method: req.method ?? "", url: req.url ?? "", body });
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true } }));
+      });
+    });
+
+    try {
+      await new Promise<void>((resolve) => logger.listen(0, "127.0.0.1", resolve));
+      const addr = logger.address();
+      const mcpPort = typeof addr === "object" && addr ? addr.port : 0;
+
+      const res = await runLocal(
+        root,
+        {
+          type: "request",
+          kind: "run",
+          thread: "mcp-thread",
+          run: "run-mcp-1",
+          argv: [
+            "/bin/sh",
+            "-c",
+            [
+              `curl -sS -X POST -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping","via":"curl"}' "http://127.0.0.1:${mcpPort}/mcp"`,
+              `echo ""`,
+              `"${process.execPath}" -e 'fetch("http://127.0.0.1:${mcpPort}/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping", via: "fetch" }) }).then(r => r.text()).then(console.log)'`,
+            ].join("; "),
+          ],
+          cwd: workDir,
+          env: {},
+          // Even in "none" internet mode, MCP bridge still reaches KIN_MCP_PORT without 127.0.0.1 in allowedDomains.
+          internet: { mode: "none", trusted: [] },
+          provider: "none",
+        },
+        { KIN_MCP_PORT: String(mcpPort) },
+      );
+
+      expect(res.code, res.stderr).toBe(0);
+      expect(seen).toHaveLength(2);
+      expect(seen[0]!.url).toBe("/mcp");
+      expect(seen[0]!.body).toContain('"via":"curl"');
+      expect(seen[1]!.url).toBe("/mcp");
+      expect(seen[1]!.body).toContain('"via":"fetch"');
+    } finally {
+      logger.close();
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("supports real git clone over HTTPS plus git config --local and git remote add (M8)", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-git-"));
+    const workDir = NodePath.join(root, "work", "git-thread");
+    NodeFS.mkdirSync(workDir, { recursive: true, mode: 0o700 });
+
+    try {
+      const res = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "git-thread",
+        run: "run-git-1",
+        argv: [
+          "/bin/sh",
+          "-c",
+          [
+            "set -eu",
+            "git clone --depth 1 https://github.com/octocat/Hello-World.git repo",
+            "cd repo",
+            'git config --local user.name "Fence Test"',
+            'git config --local user.email "fence@example.invalid"',
+            "git remote add upstream https://github.com/octocat/Hello-World.git",
+            'echo "USER=$(git config --local user.name)"',
+            'echo "REMOTES=$(git remote)"',
+          ].join(" && "),
+        ],
+        cwd: workDir,
+        env: {},
+        internet: { mode: "full", trusted: [] },
+        provider: "none",
+      });
+
+      expect(res.code, res.stderr).toBe(0);
+      expect(res.stdout).toContain("USER=Fence Test");
+      expect(res.stdout).toContain("upstream");
+      expect(NodeFS.existsSync(NodePath.join(workDir, "repo", "README"))).toBe(true);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("supports a tiny real npm install through the proxy", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-npm-"));
+    const workDir = NodePath.join(root, "work", "npm-thread");
+    NodeFS.mkdirSync(workDir, { recursive: true, mode: 0o700 });
+
+    try {
+      const res = await runLocal(root, {
+        type: "request",
+        kind: "run",
+        thread: "npm-thread",
+        run: "run-npm-1",
+        argv: [
+          "/bin/sh",
+          "-c",
+          [
+            "set -eu",
+            "npm init -y >/dev/null",
+            "npm install --ignore-scripts --no-audit --no-fund ms@2.1.3 >/dev/null",
+            `node -e 'console.log("MS=" + require("./node_modules/ms")("2s"))'`,
+          ].join(" && "),
+        ],
+        cwd: workDir,
+        env: {},
+        internet: { mode: "trusted", trusted: ["registry.npmjs.org"] },
+        provider: "none",
+      });
+
+      expect(res.code, res.stderr).toBe(0);
+      expect(res.stdout).toContain("MS=2000");
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("cleans up a daemonized child process when the runner is terminated (T-N12)", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-daemon-"));
+    const workDir = NodePath.join(root, "work", "daemon-thread");
+    NodeFS.mkdirSync(workDir, { recursive: true, mode: 0o700 });
+
+    const reqFile = NodePath.join(root, "req-daemon.json");
+    const marker = `kin-daemon-marker-${NodeCrypto.randomBytes(6).toString("hex")}`;
+    const req: RunRequest = {
+      type: "request",
+      kind: "run",
+      thread: "daemon-thread",
+      run: "run-daemon-1",
+      argv: [
+        "/bin/sh",
+        "-c",
+        `setsid sh -c 'exec -a ${marker} sleep 60' </dev/null >/dev/null 2>&1 & echo READY; sleep 60`,
+      ],
+      cwd: workDir,
+      env: {},
+      internet: { mode: "none", trusted: [] },
+      provider: "none",
+    };
+    NodeFS.writeFileSync(reqFile, JSON.stringify(req), { mode: 0o600 });
+
+    try {
+      const child = NodeChildProcess.spawn(
+        process.execPath,
+        [RUNNER_TS, "--local", "--request-file", reqFile],
+        {
+          env: cleanEnvForRunner({
+            KIN_AGENT_ROOT: root,
+            KIN_HOST_HOME: NodeOS.homedir(),
+          }),
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+
+      await new Promise<void>((resolve, reject) => {
+        let out = "";
+        child.stdout.on("data", (chunk: Buffer) => {
+          out += chunk.toString("utf8");
+          if (out.includes("READY")) resolve();
+        });
+        child.once("error", reject);
+        child.once("exit", (code) => {
+          if (!out.includes("READY")) reject(new Error(`runner exited early (${code})`));
+        });
+      });
+
+      child.kill("SIGTERM");
+      await new Promise<void>((resolve) => child.once("exit", () => resolve()));
+
+      // Verify homes/<run> was removed and no process with our marker survives in /proc.
+      expect(NodeFS.existsSync(NodePath.join(root, "homes", "run-daemon-1"))).toBe(false);
+      let survivors = 0;
+      for (const entry of NodeFS.readdirSync("/proc")) {
+        if (!/^\d+$/.test(entry)) continue;
+        try {
+          const cmdline = NodeFS.readFileSync(`/proc/${entry}/cmdline`, "utf8");
+          if (cmdline.includes(marker)) survivors++;
+        } catch {
+          // Process exited while scanning /proc.
+        }
+      }
+      expect(survivors).toBe(0);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("passes client.ts --selftest --local end-to-end", async () => {
+    const canaryDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-selftest-canary-"));
+    const canary = NodePath.join(canaryDir, "secret.txt");
+    NodeFS.writeFileSync(canary, "secret-canary\n", { mode: 0o600 });
+    try {
+      const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>(
+        (resolve, reject) => {
+          const child = NodeChildProcess.spawn(
+            process.execPath,
+            [
+              CLIENT_TS,
+              "--selftest",
+              "--local",
+              "--mcp-port",
+              "44773",
+              "--canary",
+              canary,
+              "--online-url",
+              "https://example.com/",
+            ],
+            { stdio: ["ignore", "pipe", "pipe"] },
+          );
+          let stdout = "";
+          let stderr = "";
+          child.stdout.on("data", (d: Buffer) => {
+            stdout += d.toString("utf8");
+          });
+          child.stderr.on("data", (d: Buffer) => {
+            stderr += d.toString("utf8");
+          });
+          child.once("error", reject);
+          child.once("exit", (code) => resolve({ code, stdout, stderr }));
+        },
+      );
+      expect(result.code, `${result.stdout}\n${result.stderr}`).toBe(0);
+      expect(result.stdout).toContain("PASS proxy_blocked:");
+      expect(result.stdout).toContain("PASS mcp_bridge:");
+      expect(result.stdout).toContain("PASS own_loopback:");
+      expect(result.stdout).toContain("PASS nested_userns:");
+      expect(result.stdout).toContain("PASS host_listener_post:");
+    } finally {
+      NodeFS.rmSync(canaryDir, { recursive: true, force: true });
+    }
+  });
+});
