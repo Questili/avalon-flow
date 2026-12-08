@@ -9657,6 +9657,50 @@ describe("WakeupRunner", () => {
           assert.notStrictEqual(folder, leadFolder, card);
           assert.deepStrictEqual(yield* filesIn(folder!), [], card);
         }
+        // The owner's own message or reaction in a room a teammate reads is shared: the turn
+        // answers there, so it gets that room's folder, never the lead's.
+        const ownerId = "owner-ask-team-room";
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+            author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES (${ownerId}, ${orgId}, 'team-room', 2, 'human', 'owner', 'owner-in-team-room',
+            'owner', 'text', 'Invented owner question', '[]', 'posted', ${at})`;
+        yield* sql`UPDATE kin_chats SET last_seq = 2 WHERE org_id = ${orgId} AND chat_id = 'team-room'`;
+        yield* (yield* Floor.KinFloor).open(
+          Option.getOrThrow(
+            yield* repo.getMessage({ orgId, messageId: KinMessageId.make(ownerId) }),
+          ),
+          Option.getOrThrow(yield* repo.getChat({ orgId, chatId: KinChatId.make("team-room") })),
+        );
+        yield* queue.enqueue({
+          ...laneMessage(ownerId, "team-room", "owner", "owner-in-team-room"),
+          receivedAt: yield* DateTime.now,
+        });
+        const [ownerFolder, ...moreOwner] = yield* settle(7);
+        assert.deepStrictEqual(moreOwner, []);
+        assert.notStrictEqual(ownerFolder, leadFolder);
+        assert.deepStrictEqual(yield* filesIn(ownerFolder!), []);
+        yield* queue.enqueue({
+          ...laneMessage("owner-reaction", "task-room", "owner", "owner-in-task-room"),
+          _tag: "chat.reaction",
+          messageId: KinMessageId.make("teammate-ask-task-room"),
+          emoji: "👍",
+          receivedAt: yield* DateTime.now,
+        });
+        const [reactionFolder, ...moreReaction] = yield* settle(8);
+        assert.deepStrictEqual(moreReaction, []);
+        assert.notStrictEqual(reactionFolder, leadFolder);
+        assert.deepStrictEqual(yield* filesIn(reactionFolder!), []);
+        const ownerTurns = yield* sql<{
+          events: string;
+          audience: string;
+        }>`SELECT event_ids AS events,
+            audience FROM kin_wakeups WHERE org_id = ${orgId}
+            AND (event_ids LIKE '%owner-ask-team-room%' OR event_ids LIKE '%owner-reaction%')
+          ORDER BY started_at`;
+        assert.deepStrictEqual(
+          ownerTurns.map(({ audience }) => audience),
+          ["shared", "shared"],
+        );
         const audiences = yield* sql<{
           events: string;
           audience: string;
@@ -9669,7 +9713,7 @@ describe("WakeupRunner", () => {
         );
         const [shared] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
           FROM kin_wakeups WHERE org_id = ${orgId} AND audience = 'shared'`;
-        assert.strictEqual(shared?.n, 4);
+        assert.strictEqual(shared?.n, 6);
       }).pipe(
         Effect.provide(
           harnessWith(

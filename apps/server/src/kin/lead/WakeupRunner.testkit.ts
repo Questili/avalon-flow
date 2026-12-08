@@ -8,6 +8,7 @@ import type {
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeOS from "node:os";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 import { EnvironmentId } from "@t3tools/contracts";
@@ -1044,7 +1045,9 @@ Tidewater Freight`
             indexAsOf: DateTime.makeUnsafe(timestamp),
             read: "/private/tmp",
           })),
-      chatCheckout: options.chatCheckout ?? (() => Effect.succeed("/private/tmp")),
+      // A shared turn's thread binds this folder, and a turn won't start in one that is missing
+      // (`/private/tmp` exists only on macOS).
+      chatCheckout: options.chatCheckout ?? (() => Effect.sync(() => NodeOS.tmpdir())),
       checkoutPaths: () => Effect.succeed({ writer: "/private/tmp", read: "/private/tmp" }),
       ensureCheckouts: () => Effect.succeed({ writer: "/private/tmp", read: "/private/tmp" }),
       rememberPublished: () => Effect.die("Unused"),

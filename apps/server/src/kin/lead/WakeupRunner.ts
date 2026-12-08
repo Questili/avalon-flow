@@ -2461,10 +2461,9 @@ const make = Effect.gen(function* () {
                 lane,
                 startedAt: row.startedAt,
               });
+            const bills = yield* billsOnly(row).pipe(provideSql);
             // A shared or bills-only turn has no file tools, so only another turn's refresh is for it.
-            const fileTools =
-              (yield* turnAudience(row).pipe(provideSql)) !== "shared" &&
-              !(yield* billsOnly(row).pipe(provideSql));
+            const fileTools = (yield* turnAudience(row).pipe(provideSql)) !== "shared" && !bills;
             const pinned = yield* memory
               .prepareWakeup(
                 orgId,
@@ -2631,7 +2630,6 @@ const make = Effect.gen(function* () {
               confinedCandidate && turnChatId !== null
                 ? yield* sessionAudience(orgId, turnChatId).pipe(provideSql)
                 : null;
-            const bills = yield* billsOnly(row).pipe(provideSql);
             const ownerReaders =
               initialAudience === "owner_only" &&
               !bills &&
