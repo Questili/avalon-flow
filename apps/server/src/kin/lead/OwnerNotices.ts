@@ -204,8 +204,9 @@ export const layer = Layer.effect(
                   },
                 ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
-              if (action === null) {
-                // Don't deliver a held review request after the review has closed or merged.
+              if (action === null || notice.rules === true) {
+                // Memory rules approvals stay one standing host-status item updated in place,
+                // never a chat line on restart or new commit.
                 if (notice.rules === true)
                   yield* sql`DELETE FROM kin_held_posts
                     WHERE org_id = ${orgId} AND kind = ${prefix} AND delivered_at IS NULL`;

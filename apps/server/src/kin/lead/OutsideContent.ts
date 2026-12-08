@@ -610,11 +610,12 @@ export const entryAfterReading = Effect.fn("KinOutsideContent.entryAfterReading"
   orgId: KinOrgId,
   recordId: string,
   detailed = false,
+  reader?: string,
 ) {
   const first = yield* firstOutsideChange(orgId, recordId);
   return first === undefined
     ? undefined
-    : { made: first.kind === "created", source: renderSource(first.source, detailed) };
+    : { made: first.kind === "created", source: renderSource(first.source, detailed, reader) };
 });
 
 /** The stamp stored under `key`: an event's, or a question's an outside-read turn asked. */

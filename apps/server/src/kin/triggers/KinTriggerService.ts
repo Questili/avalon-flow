@@ -274,7 +274,11 @@ const make = Effect.gen(function* () {
     // Only kin_defer items name a chat; other deferrals arm without a card. A remind or ask for
     // one person needs none: the lead's own reply already said when. A shared chat's has one.
     let chatId: KinChatId | null = own?.open === true ? own.chatId : null;
-    if (item.chat !== undefined && (plan.onDue === "start" || plan.onDue === "chase")) {
+    if (
+      item.chat !== undefined &&
+      (plan.onDue === "start" || plan.onDue === "chase") &&
+      !(item.trust === "member" && item.for_chat !== true)
+    ) {
       // Once its chat was shared, the card goes to the owner chat of the lead it fires with.
       const lead = yield* promiserLead(sql, orgId, item);
       chatId = yield* cardChatFor(sql, orgId, item.chat, lead?.ownerChatId ?? null);
@@ -305,7 +309,7 @@ const make = Effect.gen(function* () {
       agentReminder ? (agent ?? null) : undefined,
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     const personalSource =
-      plan.onDue === "remind" &&
+      (plan.onDue === "remind" || plan.onDue === "ask" || plan.onDue === "start") &&
       item.trust === "member" &&
       item.for_chat !== true &&
       item.chat !== undefined &&

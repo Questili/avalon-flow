@@ -32,6 +32,7 @@ import {
   makeDeferralStarter,
 } from "../../triggers/deferrals.ts";
 import { textLocale, type TextClock } from "../../work/companyProfile.ts";
+import { LOST_SETUP, personalSetter, privateDirectChat } from "../../scheduled/personal.ts";
 import { makeDeferralReads } from "./reminder.ts";
 
 // The lead runtime supplies the sweep without pulling its watchdog dependencies into the handler.
@@ -200,6 +201,41 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
         yield* setState("asked");
         return posted ? ({ outcome: "posted" } as const) : skipped;
       });
+
+      const ownSelfWake =
+        (onDue === "start" || onDue === "ask") &&
+        item !== undefined &&
+        item.trust === "member" &&
+        item.for_chat !== true &&
+        item.chat !== undefined;
+      if (ownSelfWake) {
+        const personal = yield* personalSetter(sql, orgId, itemId, "deferral", item.source_event);
+        if (personal === undefined)
+          return { outcome: "skipped", reason: LOST_SETUP, countsAsFailure: false } as const;
+        if (
+          lead === undefined ||
+          !(yield* privateDirectChat(sql, orgId, item.chat, personal, lead.agentId))
+        )
+          return {
+            outcome: "skipped",
+            reason: "The check-back can't reach its original chat.",
+            countsAsFailure: true,
+          } as const;
+        const started = yield* start({
+          orgId,
+          itemId,
+          dueAt,
+          card: card("started", ""),
+          provenance: { _tag: "system" },
+          at: Date.parse(fire.firedAt),
+          now,
+          from: run.state,
+          item,
+          chatId: item.chat,
+          silent: true,
+        });
+        return started ? handedOff : skipped;
+      }
 
       if (onDue === "start") {
         if (lead === undefined) reasons.push("there is no active agent");
