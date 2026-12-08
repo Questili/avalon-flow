@@ -41,3 +41,5 @@ Written before the code (one-ask C1, C2, F1, F2), as what that code may never do
 
 1. A retried `kin_ask` must find its ask by request key in any state, not only an open one: `dedupe-open-only` posts a second card after the first was answered or withdrawn (3 steps).
 2. Design §4.2 moved every open question onto the new life at deploy; that drops defaults the reconciled design says are honoured until they drain: `migrate-legacy` (5 steps). A version-0 question with a promised default stays on the legacy path.
+
+**Answered line** (2026-12-08, `carry/phone-avatar-answered-line`, re-confirmed, every rule holds, 207,587 states). `KinAsks.answer` now settles a card's line with each field's label and reads an all-blank submit as its button; the tap record carries that line. What the line says changes, not when an ask ends, who may answer it or what the asking agent is told (`askTurnText`), so the model is unchanged.

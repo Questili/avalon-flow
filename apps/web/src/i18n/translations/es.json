@@ -452,11 +452,7 @@
     ["number"],
     " necesita una ruta dentro de body, headers o query, y un valor."
   ],
-  "56bee13ecd65205d": "Guardado de forma segura, nunca se muestra al agente",
-  "8e204ff0a93b163a": "Fuera del chat, en un archivo privado que los comandos de este agente pueden leer durante 24 horas",
-  "a378af4be3c2c500": "Fuera del chat, en archivos privados que los comandos de este agente pueden leer durante 24 horas",
   "a5d0450a81e31cfa": "Pega el secreto",
-  "5b9acf8a434c232e": "Guardado de forma segura y privada",
   "383ec0d25615ca90": ["Usa una referencia de 1Password como ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2857,6 +2853,10 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "7077440eb88e4644": "Descartaste esto.",
+  "722a60728c372f98": [["name"], " descartó esto."],
+  "4b3d8dbf30d7171c": ["Respondiste: “", ["value"], "”"],
+  "e55c3184df4622d5": [["name"], " respondió: “", ["value"], "”"],
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -10576,7 +10576,6 @@
   "9d4dd7d1d3c2c1bf": "Issues no disponibles",
   "c9036646186708d6": "Actualiza el servidor de T3 Code de este entorno para explorar issues.",
   "d11234c744676a1e": ["Mostrar ", ["label"]],
-  "993dcd04611f9571": "Guardar de forma segura",
   "c4e024a0269050de": ["¿Eliminar el chat lateral \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "Esto borra de forma permanente su historial de conversación.",
   "a35ead4a249eb413": "No se pudo eliminar el chat lateral",
@@ -22763,5 +22762,12 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "2428f72fe953e28e": "Todos en este chat verán tu respuesta.",
+  "1b3c687b6d1c3986": "En un archivo que el agente puede leer durante 24 horas. No se muestra en el chat.",
+  "aab7149f8865b2e9": "En archivos que el agente puede leer durante 24 horas. No se muestran en el chat.",
+  "65fab2f9707ac1f1": "Guardado para un solo uso. No se muestra en el chat.",
+  "6023ff547deece18": "Se guarda para un solo uso. No se muestra al agente ni en el chat.",
+  "31293286f8944aa9": "Se guarda en un archivo que el agente puede leer durante 24 horas. No se muestra en el chat.",
+  "52371597d0bb5477": "Se guarda en archivos que el agente puede leer durante 24 horas. No se muestra en el chat."
 }

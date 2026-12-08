@@ -56,14 +56,22 @@ function KinPersonAvatar(props: { readonly avatar: KinAvatarView; readonly size:
       ? null
       : { _tag: "attachment", attachmentId: pictureId, fileName: "picture" },
   );
+  // The circle clips the picture, and the picture is rounded too: an Image's own borderRadius
+  // didn't clip a non-square photo on iOS, and a parent's clip alone may not on Android.
   if (url !== null)
     return (
-      <Image
-        source={{ uri: url }}
-        style={{ width: size, height: size, borderRadius: size / 2 }}
-        contentFit="cover"
-        cachePolicy="memory-disk"
-      />
+      <View
+        testID="kin-avatar-picture"
+        style={{ width: size, height: size, borderRadius: size / 2, overflow: "hidden" }}
+      >
+        <Image
+          source={{ uri: url }}
+          style={{ width: size, height: size, borderRadius: size / 2 }}
+          contentFit="cover"
+          recyclingKey={url}
+          cachePolicy="memory-disk"
+        />
+      </View>
     );
   // Until the org's profiles load, a person with no name on the row is their colour alone.
   const name = profile?.displayName ?? props.avatar.name;

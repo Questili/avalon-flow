@@ -457,11 +457,7 @@
     ["number"],
     " a besoin d’un chemin sous body, headers ou query, et d’une valeur."
   ],
-  "56bee13ecd65205d": "Stocké de façon sécurisée, jamais montré à l’agent",
-  "8e204ff0a93b163a": "Hors de la discussion, dans un fichier privé que les commandes de cet agent peuvent lire pendant 24 heures",
-  "a378af4be3c2c500": "Hors de la discussion, dans des fichiers privés que les commandes de cet agent peuvent lire pendant 24 heures",
   "a5d0450a81e31cfa": "Collez le secret",
-  "5b9acf8a434c232e": "Enregistré de façon sécurisée et gardé privé",
   "383ec0d25615ca90": ["Utilisez une référence 1Password comme ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2870,6 +2866,10 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "7077440eb88e4644": "Vous avez ignoré ceci.",
+  "722a60728c372f98": [["name"], " a ignoré ceci."],
+  "4b3d8dbf30d7171c": ["Vous avez répondu : « ", ["value"], " »"],
+  "e55c3184df4622d5": [["name"], " a répondu : « ", ["value"], " »"],
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -11453,7 +11453,6 @@
   "68cefbce5ffdea09": ["Ouvrir ", ["host"]],
   "3dc0cbed875782b8": "Valeur",
   "7a107d22578ec4fd": ["Référence de ", ["label"], " dans ", ["source"]],
-  "22aa380db6f12f31": "Enregistrer de façon sécurisée",
   "11635de46626cc0f": "Refuser",
   "82da957e7e4f0b27": "Impossible d’arrêter le workflow",
   "00dc6c25d399e444": "Impossible d’arrêter l’agent",
@@ -13340,5 +13339,12 @@
   "729aee320c60dae6": "Tout masquer",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Appels d’outils dans la discussion",
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "2428f72fe953e28e": "Tout le monde dans ce chat verra ta réponse.",
+  "1b3c687b6d1c3986": "Dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
+  "aab7149f8865b2e9": "Dans des fichiers que l'agent peut lire pendant 24 heures. Non affichés dans le chat.",
+  "65fab2f9707ac1f1": "Conservé pour un seul usage. Non affiché dans le chat.",
+  "6023ff547deece18": "Conservé pour un seul usage. Ni montré à l'agent, ni affiché dans le chat.",
+  "31293286f8944aa9": "Va dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
+  "52371597d0bb5477": "Va dans des fichiers que l'agent peut lire pendant 24 heures. Non affiché dans le chat."
 }

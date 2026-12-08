@@ -1,4 +1,5 @@
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
+import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { KinComposerNotice } from "./KinComposerNotice";
 import { openKinProfile } from "./KinProfileSheet";
@@ -583,7 +584,7 @@ export function KinChatView(props: {
           charter={screen.charter}
           setsUp={screen.setsUp}
           members={group?.members ?? summary?.members ?? []}
-          direct={summary?.kind === "direct"}
+          direct={kinChatDirect(summary)}
           waitingChat={kinWaitingChat(summary)}
           waiting={inbox?._tag === "Success" ? inbox.value.value.waiting : null}
           teamRoomId={teamRoomId}
@@ -779,7 +780,8 @@ function KinChatFeed(props: {
   readonly onlyWhenNamed: boolean;
   /** Stops every agent answering here that this person may stop; null where it can't be asked. */
   readonly stopAll: (() => Promise<"stopped" | "nothing" | "unanswered">) | null;
-  readonly direct: boolean;
+  /** Undefined until the chat is read: its cards show their neutral form meanwhile. */
+  readonly direct: boolean | undefined;
   /** A direct chat's agent, which messages can wait on; null until the chat is known. */
   readonly waitingChat: KinWaitingChat;
   /** The viewer's open waiting items from the inbox; null until it is read. */
@@ -860,7 +862,7 @@ function KinChatFeed(props: {
     expandedRuns,
     dayStart,
     teamRoomId: props.teamRoomId,
-    direct: props.direct,
+    direct: props.direct === true,
     formatTime: formatKinMessageTime,
     follow,
     landOn: props.landOn,
@@ -1397,7 +1399,7 @@ function KinChatFeed(props: {
             row={item}
             environmentId={props.environmentId}
             orgId={props.orgId}
-            direct={props.direct}
+            direct={props.direct === true}
           />
         );
     }
@@ -1554,9 +1556,9 @@ function KinChatFeed(props: {
                 environmentId={props.environmentId}
                 presence={props.presence}
                 held={props.held}
-                direct={props.direct}
+                direct={props.direct === true}
                 messages={props.chat.value.messages}
-                showName={!props.direct}
+                showName={props.direct !== true}
                 stops={stops}
                 agentNames={props.viewer.agentNames}
               />

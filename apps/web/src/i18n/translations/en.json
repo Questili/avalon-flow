@@ -422,11 +422,7 @@
     ["number"],
     " needs a path under body, headers or query, and a value."
   ],
-  "56bee13ecd65205d": "Stored securely, never shown to the agent",
-  "8e204ff0a93b163a": "Kept out of chat, in a private file this agent's commands can read for 24 hours",
-  "a378af4be3c2c500": "Kept out of chat, in private files this agent's commands can read for 24 hours",
   "a5d0450a81e31cfa": "Paste the secret",
-  "5b9acf8a434c232e": "Saved securely and kept private",
   "383ec0d25615ca90": ["Use a 1Password reference like ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2795,6 +2791,10 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "7077440eb88e4644": "You dismissed this.",
+  "722a60728c372f98": [["name"], " dismissed this."],
+  "4b3d8dbf30d7171c": ["You answered: “", ["value"], "”"],
+  "e55c3184df4622d5": [["name"], " answered: “", ["value"], "”"],
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -10419,7 +10419,6 @@
   "9d4dd7d1d3c2c1bf": "Issues unavailable",
   "c9036646186708d6": "Update this environment's T3 Code server to browse issues.",
   "d11234c744676a1e": ["Show ", ["label"]],
-  "993dcd04611f9571": "Save securely",
   "c4e024a0269050de": ["Delete side chat \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "This permanently clears its conversation history.",
   "a35ead4a249eb413": "Could not delete the side chat",
@@ -22473,5 +22472,12 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "2428f72fe953e28e": "Everyone in this chat will see your answer.",
+  "1b3c687b6d1c3986": "In a file the agent can read for 24 hours. Not shown in chat.",
+  "aab7149f8865b2e9": "In files the agent can read for 24 hours. Not shown in chat.",
+  "65fab2f9707ac1f1": "Kept for one use. Not shown in chat.",
+  "6023ff547deece18": "Kept for one use. Not shown to the agent or in chat.",
+  "31293286f8944aa9": "Goes into a file the agent can read for 24 hours. Not shown in chat.",
+  "52371597d0bb5477": "Goes into files the agent can read for 24 hours. Not shown in chat."
 }

@@ -452,11 +452,7 @@
     ["number"],
     " precisa de um caminho em body, headers ou query e de um valor."
   ],
-  "56bee13ecd65205d": "Armazenado com segurança, nunca mostrado ao agente",
-  "8e204ff0a93b163a": "Fora do chat, em um arquivo privado que os comandos deste agente podem ler por 24 horas",
-  "a378af4be3c2c500": "Fora do chat, em arquivos privados que os comandos deste agente podem ler por 24 horas",
   "a5d0450a81e31cfa": "Cole o segredo",
-  "5b9acf8a434c232e": "Salvo com segurança e mantido privado",
   "383ec0d25615ca90": ["Use uma referência do 1Password como ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2847,6 +2843,10 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "7077440eb88e4644": "Você dispensou isto.",
+  "722a60728c372f98": [["name"], " dispensou isto."],
+  "4b3d8dbf30d7171c": ["Você respondeu: “", ["value"], "”"],
+  "e55c3184df4622d5": [["name"], " respondeu: “", ["value"], "”"],
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -11399,7 +11399,6 @@
   "68cefbce5ffdea09": ["Abrir ", ["host"]],
   "3dc0cbed875782b8": "Valor",
   "7a107d22578ec4fd": ["Referência de ", ["label"], " em ", ["source"]],
-  "22aa380db6f12f31": "Salvar com segurança",
   "11635de46626cc0f": "Recusar",
   "82da957e7e4f0b27": "Não foi possível parar o workflow",
   "00dc6c25d399e444": "Não foi possível parar o agente",
@@ -13287,5 +13286,12 @@
   "729aee320c60dae6": "Ocultar todas",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Chamadas de ferramentas no chat",
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "2428f72fe953e28e": "Todos neste chat verão sua resposta.",
+  "1b3c687b6d1c3986": "Em um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
+  "aab7149f8865b2e9": "Em arquivos que o agente pode ler por 24 horas. Não aparecem no chat.",
+  "65fab2f9707ac1f1": "Guardado para um único uso. Não aparece no chat.",
+  "6023ff547deece18": "Guardado para um único uso. Não aparece para o agente nem no chat.",
+  "31293286f8944aa9": "Vai para um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
+  "52371597d0bb5477": "Vai para arquivos que o agente pode ler por 24 horas. Não aparece no chat."
 }

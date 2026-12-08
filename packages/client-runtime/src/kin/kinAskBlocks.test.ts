@@ -1,4 +1,5 @@
 import {
+  KIN_CHOICE_DISMISS_ACTION,
   KinChatError,
   type KinChoiceCardState,
   type KinPersonId,
@@ -14,6 +15,7 @@ import {
   kinAskTapInput,
   kinAskView,
   kinAskWidgetView,
+  kinChatDirect,
   makeKinAskCards,
   type KinAskCard,
   type KinAsksGetResult,
@@ -219,6 +221,37 @@ describe("kinAskView", () => {
         closedLine: "Replied in words",
       }).outcome,
     ).toBe("Rhea replied: “Friday works, after the audit.”");
+
+    // Dismiss and a filled-in submit say what the person did, never the button's id or label.
+    const by = (optionId: string, more: Partial<KinChoiceCardState> = {}) =>
+      card(payment, {
+        answer: {
+          optionId,
+          personId: "rhea",
+          via: "tap",
+          emoji: null,
+          answeredAt: "2026-11-30T08:00:00.000Z",
+        },
+        decidedBy: { personId: "rhea", name: "Rhea" },
+        ...more,
+      } as Partial<KinChoiceCardState>);
+    const said = (state: KinChoiceCardState, label: string, viewer: KinAskViewer) =>
+      kinAskEnded(blocksOf(kinAskView(state, viewer, to("rhea"))), viewer.personId, {
+        answer: { label, personId: "rhea" as KinPersonId },
+        outcome: { text: state.outcome?.text ?? label, refused: false },
+        closedLine: "Expired",
+      }).outcome;
+    const dismissed = by(KIN_CHOICE_DISMISS_ACTION, {
+      outcome: { title: "Answered", text: "Dismissed" },
+    });
+    expect(said(dismissed, KIN_CHOICE_DISMISS_ACTION, rhea)).toBe("You dismissed this.");
+    expect(said(dismissed, KIN_CHOICE_DISMISS_ACTION, zoya)).toBe("Rhea dismissed this.");
+    const filled = by("record", {
+      answerWords: "Monday, 9 Dec",
+      outcome: { title: "Answered", text: "Record it" },
+    });
+    expect(said(filled, "Record it", rhea)).toBe("You answered: “Monday, 9 Dec”");
+    expect(said(filled, "Record it", zoya)).toBe("Rhea answered: “Monday, 9 Dec”");
     expect(
       kinAskEnded(blocksOf(kinAskView(card(payment), rhea, to("rhea"))), rhea.personId, {
         answer: null,
@@ -334,6 +367,15 @@ describe("kinAskView", () => {
       actionId: "choose",
       value: "later",
     });
+  });
+});
+
+describe("whether a card's chat is someone's own", () => {
+  it("is unknown until the chat is read, so the card shows neither form", () => {
+    expect(kinChatDirect(undefined)).toBeUndefined();
+    expect(kinChatDirect(null)).toBeUndefined();
+    expect(kinChatDirect({ kind: "direct" })).toBe(true);
+    expect(kinChatDirect({ kind: "team_group" })).toBe(false);
   });
 });
 
