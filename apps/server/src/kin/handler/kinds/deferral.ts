@@ -25,6 +25,7 @@ import {
   deferralLead,
   deferralOpen,
   memoryCloseReason,
+  startsAtLevel,
   makeDeferralCards,
   makeDeferralStarter,
 } from "../../triggers/deferrals.ts";
@@ -221,6 +222,7 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
           return skipped;
         }
         if (lead === undefined) return yield* ask(["there is no active agent"]);
+        if (!startsAtLevel(lead.level)) return yield* ask(["starting work isn't open to me here"]);
         const started = yield* start({
           orgId,
           itemId,

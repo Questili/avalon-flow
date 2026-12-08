@@ -186,6 +186,9 @@ export const KinDeferralStopSwitch = Context.Reference<{
   defaultValue: () => ({ isStopped: () => Effect.succeed(true) }),
 });
 
+/** The lead level work may start at by itself; an owner-level person's own [Start now] needs none. */
+export const startsAtLevel = (level: string) => level === "L2" || level === "L3";
+
 /** What a deferral's due work is traced back by: the chat it names and the event it came from. */
 
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);

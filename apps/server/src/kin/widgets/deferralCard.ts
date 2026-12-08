@@ -39,9 +39,7 @@ import {
 export type DeferralCommitted = Option.Option<{
   readonly head: MemoryItemHead;
   readonly body: string;
-  readonly githubAtMove?: ReadonlyArray<GithubLinkState> | null;
 }>;
-import type { GithubLinkState } from "../triggers/deferralGithub.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { iso } from "../dayText.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
@@ -193,7 +191,7 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
       const { graceEndsAt: _grace, ...rest } = snapshot;
       const moved = yield* encodeSnapshot({
         ...rest,
-        ...deferralSnapshot(item.head, item.githubAtMove ?? null),
+        ...deferralSnapshot(item.head, null),
         movedFrom: snapshot.movedFrom ?? dueAt,
       });
       yield* sql`UPDATE kin_deferral_runs SET state = 'armed', due_at = ${monday},
