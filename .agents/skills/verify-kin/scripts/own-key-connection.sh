@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Zoya (a member) and Dev (a lead) each add a key connection of their own in Settings and have
+# Chief ask for its new key on the private card in their own chat. Only that person can answer;
+# the value lands only as their connection's key. Chief uses it in their own chat and nowhere
+# else; the owner and Meera see it, switch it off and remove it, but can't re-key or use it.
+source "$(dirname "$0")/lib.sh"
+HOME_DIR="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}"
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+SECRETS="$(dirname "$(find "$HOME_DIR" -type d -name secrets -print -quit)")/secrets"
+[[ -d "$SECRETS" ]] || fail "no secrets directory under $HOME_DIR"
+PROOF="${SECRET_PROOF_DIR:-}"
+shot() {
+  kv as "$1" web screenshot "$PROOF/$2-1440-light.png" --width 1440 --light >/dev/null
+  kv as "$1" web screenshot "$PROOF/$2-390-dark.png" --width 390 --dark >/dev/null
+}
+result_of() { node -e 'for (const line of require("fs").readFileSync(process.argv[1], "utf8").split("\n")) { try { const r = JSON.parse(line); if (r.name === process.argv[2]) { const v = process.argv[3].split(".").reduce((a, k) => a?.[k], r); process.stdout.write(typeof v === "string" ? v : JSON.stringify(v ?? "")); break } } catch {} }' "$1" "$2" "$3"; }
+id_of() { kv people | awk -F'\t' -v k="$1" '$1 == k { print $3 }'; }
+answer_as() { kv as "$1" rpc secrets.answerRequest "{\"threadId\":\"$2\",\"turnItemId\":\"$3\",\"answer\":{\"type\":\"save\",\"secret\":\"Wrong-$RUN\"}}" 2>&1 || true; }
+owner="$(id_of owner)"
+kv vendor set '{"tools":[{"name":"pickups_list","description":"List booked pickups.","verdicts":{"sendsMoney":"no"}}]}' >/dev/null
+
+own_key() {
+  local who="$1" person label old secret added connection card thread item awaiting chat
+  person="$(id_of "$who")"
+  label="Courier $who $RUN"
+  old="Old-Invented-$who-$RUN"
+  secret="cr-Invented-Key-$who-$RUN"
+
+  added="$(kv as "$who" rpc kin.connections.mineAdd "{\"service\":\"custom\",\"label\":\"$label\",\"url\":\"$(kv vendor url)\",\"auth\":\"key\",\"key\":\"$old\"}")"
+  connection="$(node -e 'const v = JSON.parse(process.argv[1]); process.stdout.write((v.keyConnections ?? []).find((c) => c.label === process.argv[2])?.connectionId ?? "")' "$added" "$label")"
+  [[ -n "$connection" ]] || fail "$who's own connection wasn't added: $added"
+  expect_not_in "$added" "$old" "adding answered with the key"
+  expect_row "select 1 from kin_connections where connection_id = '$connection' and person_id = '$person'" "the connection isn't $who's"
+  expect_row "select 1 from kin_operations where operation = 'connections.ownAdded' and actor_id = '$person' and target = '$connection'" \
+    "adding isn't recorded as $who's"
+
+  # The owner and Meera see it, whose and on, with no key; they can't re-key, read or use it.
+  for boss in owner meera; do
+    view="$(kv as "$boss" rpc kin.connections.list)"
+    expect_in "$view" "$label" "$boss doesn't see $who's connection"
+    expect_not_in "$view" "$old" "$boss's list carries $who's key"
+    rekey="{\"connectionId\":\"$connection\",\"key\":\"Boss-$RUN\"}"
+    expect_in "$(kv as "$boss" rpc kin.connections.setKey "$rekey" 2>&1 || true)" "not_found" "$boss could replace $who's key"
+    expect_in "$(kv as "$boss" rpc kin.connections.get "{\"connectionId\":\"$connection\"}" 2>&1 || true)" "not_found" "$boss could open $who's connection"
+  done
+  printf '%s' "{\"calls\":[{\"name\":\"kin_connection_call\",\"arguments\":{\"connection\":\"$label\",\"tool\":\"pickups_list\",\"arguments\":{},\"reason\":\"Pickups.\"}},{\"name\":\"kin_connection_key\",\"arguments\":{\"connection\":\"$label\",\"reason\":\"It expired.\"}}]}" >"$OUT/script-owner.json"
+  kv tool chief --script "$OUT/script-owner.json" --as-turn-of owner --raw >"$OUT/turn-owner.json" 2>&1 || true
+  for tool in kin_connection_call kin_connection_key; do
+    [[ "$(result_of "$OUT/turn-owner.json" $tool response.result.isError)" == true ]] \
+      || fail "the owner's agent got through $tool on $who's connection: $(head -c 600 "$OUT/turn-owner.json")"
+  done
+  expect_no_row "select 1 from kin_widgets where type = 'secret_request' and json_extract(state_json, '$.use.label') = '$label'" \
+    "a card for $who's key was drawn outside $who's chat"
+
+  # Chief, in their own chat: uses it, then asks for the new key on the card.
+  printf '%s' "{\"calls\":[{\"name\":\"kin_connection_call\",\"arguments\":{\"connection\":\"$label\",\"tool\":\"pickups_list\",\"arguments\":{},\"reason\":\"Pickups.\"}},{\"name\":\"kin_connection_key\",\"arguments\":{\"connection\":\"$label\",\"reason\":\"It expired; make a new one in the courier portal.\"}}]}" >"$OUT/script-$who.json"
+  kv tool chief --script "$OUT/script-$who.json" --as-turn-of "$who" --hold 3 --raw >"$OUT/turn-$who.json" 2>&1 &
+  local turn=$!
+  card=""
+  for _ in $(seq 1 240); do
+    card="$(rows "select json_extract(state_json, '$.threadId') || ' ' || json_extract(state_json, '$.id') || ' ' || awaiting_json || ' ' || chat_id from kin_widgets where type = 'secret_request' and json_extract(state_json, '$.use.label') = '$label' and json_extract(state_json, '$.secretStatus') = 'pending'")"
+    [[ -n "$card" ]] && break
+    kill -0 "$turn" 2>/dev/null || break
+    sleep 0.5
+  done
+  [[ -n "$card" ]] || fail "no pending key card for $who: $(head -c 800 "$OUT/turn-$who.json")"
+  read -r thread item awaiting chat <<<"$card"
+  [[ "$awaiting" == "[\"$person\"]" ]] || fail "$who's key card waits on $awaiting"
+  expect_no_row "select 1 from kin_chat_members where chat_id = '$chat' and principal_kind = 'person' and left_at is null and person_id <> '$person'" \
+    "$who's key card sits in a chat someone else reads"
+  if [[ "$who" == zoya && -n "$PROOF" ]]; then
+    kv as zoya web open chat:chief >/dev/null
+    kv as zoya web wait "Courier zoya $RUN" --timeout 20 >/dev/null || true
+    shot zoya member-card-pending
+  fi
+
+  for other in owner meera zoya dev; do
+    [[ "$other" == "$who" ]] && continue
+    expect_in "$(answer_as "$other" "$thread" "$item")" "not_found" "$other could answer $who's key card"
+  done
+  kv as "$who" wire secrets.answerRequest "{\"threadId\":\"$thread\",\"turnItemId\":\"$item\",\"answer\":{\"type\":\"save\",\"secret\":\"$secret\"}}" \
+    --watch "$who,owner" --find "$secret" --settle 8 >"$OUT/wire-$who.txt" 2>&1 \
+    || fail "$who's own answer was refused: $(head -c 400 "$OUT/wire-$who.txt")"
+  wait "$turn" || fail "Chief's turn for $who did not finish: $(head -c 400 "$OUT/turn-$who.json")"
+  [[ "$(result_of "$OUT/turn-$who.json" kin_connection_call response.result.isError)" != true ]] \
+    || fail "Chief couldn't use $who's connection in $who's chat: $(head -c 600 "$OUT/turn-$who.json")"
+  [[ "$(result_of "$OUT/turn-$who.json" kin_connection_key response.result.structuredContent.status)" == saved ]] \
+    || fail "kin_connection_key didn't save for $who: $(head -c 600 "$OUT/turn-$who.json")"
+  expect_not_in "$(cat "$OUT/turn-$who.json")" "$secret" "Chief's turn saw $who's value"
+  # pickups_list was judged "wait for a tap" with no model to judge it; the tap is the person's alone.
+  [[ "$(rows "select awaiting_json from kin_widgets where type = 'choice' and chat_id = '$chat' and state_json like '%on $label?%'")" == "[\"$person\"]" ]] \
+    || fail "the call on $who's connection doesn't wait on $who alone"
+  expect_row "select 1 from kin_operations where operation = 'connections.keyReplaced' and via = 'secret-card' and actor_id = '$person' and target = '$connection'" \
+    "the key change isn't recorded as $who's, from the card"
+  expect_not_in "$(rows "select args_json || ifnull(error, '') from kin_operations where target = '$connection'")" "$secret" "the operations record holds the value"
+  for watcher in "$who" owner; do
+    line="$(grep "\"person\":\"$watcher\"" "$OUT/wire-$who.txt")" || fail "no wire count for $watcher"
+    expect_in "$line" '"found":0' "$watcher's open page was sent $who's value"
+  done
+  rm -f "$HOME_DIR"/verify/turns/*.result.json
+  hits="$(grep -rlaF -- "$secret" "$HOME_DIR" 2>/dev/null || true)"
+  [[ "$hits" == "$SECRETS/kin-connection-$connection.bin" ]] \
+    || fail "$who's value isn't only the connection's key on disk: ${hits:-nowhere}"
+  if [[ "$who" == zoya && -n "$PROOF" ]]; then
+    kv as zoya web open chat:chief >/dev/null
+    shot zoya member-card-answered
+    kv as zoya web open /settings/kin-connections >/dev/null
+    kv as zoya web wait "Courier zoya $RUN" --timeout 20 >/dev/null
+    shot zoya member-connections
+    kv as owner web open /settings/kin-connections >/dev/null
+    kv as owner web wait "Courier zoya $RUN" --timeout 20 >/dev/null
+    shot owner owner-sees-member-connection
+  fi
+  pass "$who: added, used and re-keyed in their own chat only; the value is only $label's key"
+
+  # Meera switches it off: recorded, and Chief can't use it even in its person's chat; they switch it on.
+  kv as meera rpc kin.connections.switchOffTheirs "{\"connectionId\":\"$connection\"}" >/dev/null
+  expect_row "select 1 from kin_operations where operation = 'connections.ownSwitched' and actor_id = '$(id_of meera)' and target = '$connection'" \
+    "Meera's switch-off isn't recorded"
+  printf '%s' "{\"calls\":[{\"name\":\"kin_connection_call\",\"arguments\":{\"connection\":\"$label\",\"tool\":\"pickups_list\",\"arguments\":{},\"reason\":\"Pickups.\"}}]}" >"$OUT/script-off.json"
+  kv tool chief --script "$OUT/script-off.json" --as-turn-of "$who" --raw >"$OUT/turn-off.json" 2>&1 || true
+  [[ "$(result_of "$OUT/turn-off.json" kin_connection_call response.result.isError)" == true ]] \
+    || fail "a switched-off connection of $who's was used: $(head -c 400 "$OUT/turn-off.json")"
+  kv as "$who" rpc kin.connections.mineSwitch "{\"connectionId\":\"$connection\",\"on\":true}" >/dev/null
+  OWN_CONNECTION="$connection"
+}
+
+own_key zoya
+zoya_conn="$OWN_CONNECTION"
+own_key dev
+dev_conn="$OWN_CONNECTION"
+
+# The owner removes Zoya's: the row and its key file go, recorded as the owner's.
+kv as owner rpc kin.connections.remove "{\"connectionId\":\"$zoya_conn\"}" >/dev/null
+expect_no_row "select 1 from kin_connections where connection_id = '$zoya_conn' and removed_at is null" "the owner's remove left Zoya's connection"
+[[ ! -e "$SECRETS/kin-connection-$zoya_conn.bin" ]] || fail "Zoya's key outlived the owner's remove"
+expect_row "select 1 from kin_operations where operation = 'connections.ownRemoved' and actor_id = '$owner' and target = '$zoya_conn'" \
+  "the owner's remove isn't recorded"
+# Dev removes his own.
+kv as dev rpc kin.connections.mineRemove "{\"connectionId\":\"$dev_conn\"}" >/dev/null
+expect_no_row "select 1 from kin_connections where connection_id = '$dev_conn' and removed_at is null" "Dev's remove left his connection"
+[[ ! -e "$SECRETS/kin-connection-$dev_conn.bin" ]] || fail "Dev's key outlived his remove"
+expect_row "select 1 from kin_operations where operation = 'connections.ownRemoved' and actor_id = '$(id_of dev)' and target = '$dev_conn'" \
+  "Dev's remove isn't recorded"
+pass "the owner removed Zoya's and Dev removed his own; each key went with it"
