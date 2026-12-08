@@ -2897,6 +2897,7 @@
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
   "9d28d58651b90271": "Markera som oläst",
+  "a99b465a4a4e86c7": [["service"], " säger: ”", ["description"], "”"],
   "216536fd25102307": ["Gör detta i ", ["service"], "?"],
   "f00478933da55caf": "Väntar på ditt tryck",
   "5ad9f5add8506f4d": "”Off”: agenter kan inte använda det. ”Allowed”: agenter använder det när de behöver. Väntar på ditt tryck: inget händer förrän du trycker på ”Confirm” på ett kort som visar exakt vad det kommer att göra.",

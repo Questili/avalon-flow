@@ -2,7 +2,7 @@ import { kinSentences } from "@t3tools/client-runtime/kin/kinScreenState";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { useMessages } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_BILLS,
@@ -1501,6 +1501,7 @@ function KinSendLines(props: {
   readonly lines: NonNullable<KinChoiceCardView["send"]>["lines"];
   readonly fromAction?: ReactNode;
 }) {
+  if (props.lines.length === 0) return null;
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
       {props.lines.map((line) => (
@@ -1518,20 +1519,47 @@ function KinSendLines(props: {
   );
 }
 
-/** A call's arguments, one labelled line each; a long value shows two lines until pressed. */
-function KinSendArgs(props: {
-  readonly args: NonNullable<NonNullable<KinChoiceCardView["send"]>["args"]>;
-}) {
+type KinSendCallView = NonNullable<NonNullable<KinChoiceCardView["send"]>["call"]>;
+
+/** Where a call runs and the tool's own name, which always shows; then what the service says it does. */
+function KinSendCallHead(props: { readonly call: KinSendCallView }) {
+  const { call } = props;
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md bg-muted/40 px-3 py-2 text-xs">
+    <div className="flex min-w-0 flex-col gap-1 text-xs">
+      <p className="min-w-0 wrap-anywhere text-muted-foreground">
+        {call.service} ·{" "}
+        <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-foreground">
+          {call.tool}
+        </code>
+      </p>
+      {call.says === null ? null : (
+        <p className="min-w-0 wrap-anywhere text-muted-foreground">{call.says}</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A call's arguments, one labelled line each; a long value shows two lines until pressed. A long
+ * label wraps within its share of the width, and a long list scrolls here, so the values and the
+ * card's buttons stay in view.
+ */
+function KinSendArgs(props: { readonly args: NonNullable<KinSendCallView["args"]> }) {
+  const m = useMessages();
+  return (
+    <dl
+      tabIndex={0}
+      aria-label={m(KIN_SEND_ARGS_LABEL)}
+      className="grid max-h-80 grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1 overflow-y-auto rounded-md bg-muted/40 px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+    >
       {props.args.map((arg) => (
-        <div key={arg.label} className="contents">
-          <dt className="text-muted-foreground">{arg.label}</dt>
+        <div key={arg.key} className="contents">
+          <dt className="min-w-0 wrap-anywhere text-muted-foreground">{arg.label}</dt>
           <dd className="min-w-0">
             {arg.long ? (
               <KinSendArgValue value={arg.value} />
             ) : (
-              <span className="break-words text-foreground">{arg.value}</span>
+              <span className="wrap-anywhere text-foreground">{arg.value}</span>
             )}
           </dd>
         </div>
@@ -1539,6 +1567,8 @@ function KinSendArgs(props: {
     </dl>
   );
 }
+
+const KIN_SEND_ARGS_LABEL = msg({ context: "what a connected tool is given to run with" })`Details`;
 
 function KinSendArgValue(props: { readonly value: string }) {
   const [whole, setWhole] = useState(false);
@@ -1611,7 +1641,11 @@ function KinSendDetail(props: {
   const accounts = [...new Set(send.fromChoices.map((one) => one.account))];
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-xs text-muted-foreground">{send.heading}</p>
+      {send.call === null ? (
+        <p className="text-xs text-muted-foreground">{send.heading}</p>
+      ) : (
+        <KinSendCallHead call={send.call} />
+      )}
       {send.thread === null ? null : (
         <div className="flex flex-col gap-0.5 rounded-md border border-border px-3 py-2 text-xs">
           <p className="font-medium text-foreground">{send.thread.subject}</p>
@@ -1669,10 +1703,10 @@ function KinSendDetail(props: {
           {pickFrom.problem}
         </p>
       )}
-      {send.args === null ? (
+      {send.call?.args == null ? (
         <KinSendMessage label="Message" body={send.body} quoted={send.quoted} />
-      ) : send.args.length === 0 ? null : (
-        <KinSendArgs args={send.args} />
+      ) : send.call.args.length === 0 ? null : (
+        <KinSendArgs args={send.call.args} />
       )}
       {props.edited === null ? null : (
         <p className="text-xs text-muted-foreground">{props.edited}</p>

@@ -1023,8 +1023,12 @@ const cardOf = (
     },
   };
 };
-const firstSentence = (text: string) =>
-  cutLine(oneLine(text).match(/^.*?[.!?](?=\s|$)/u)?.[0] ?? text, 200).trim();
+// What draws nothing or reorders what follows: a description made only of these says nothing.
+const INVISIBLE = /[\p{Cf}\p{Cc}\u034F\u115F\u1160\u3164\uFFA0]/gu;
+const firstSentence = (text: string) => {
+  const shown = oneLine(oneLine(text).replace(INVISIBLE, ""));
+  return cutLine(shown.match(/^.*?[.!?](?=\s|$)/u)?.[0] ?? shown, 200).trim();
+};
 /** The most a call's arguments may hold and still show whole on its card. */
 export const MAX_CARD_ARGS = MAX_BODY;
 

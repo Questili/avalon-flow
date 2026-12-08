@@ -2483,6 +2483,7 @@
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
   "9d28d58651b90271": "标为未读",
+  "a99b465a4a4e86c7": [["service"], " 称：“", ["description"], "”"],
   "216536fd25102307": ["在 ", ["service"], " 中执行此操作?"],
   "f00478933da55caf": "等待你点按",
   "5ad9f5add8506f4d": "“Off”：代理不能使用。“Allowed”：代理在需要时使用。等待你点按：在一张准确显示它将做什么的卡片上点按“Confirm”之前，什么都不会发生。",

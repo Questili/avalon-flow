@@ -206,16 +206,38 @@ export interface KinSendView {
     readonly at: string;
     readonly confirmId: string | null;
   } | null;
-  /** A call's arguments, one labelled line each; null on other cards or arguments that aren't an object. */
+  /** A connected tool's call: where it runs, the tool, and its arguments; null on other cards. */
+  readonly call: KinSendCall | null;
+}
+
+/**
+ * A call as a person approves it. `tool` is the tool's own name, which the service can't dress
+ * up, so it always shows; `says` is the service's description of it, its claim and never fact.
+ */
+export interface KinSendCall {
+  readonly service: string;
+  readonly tool: string;
+  readonly says: string | null;
+  /** One labelled line each; null when the arguments aren't an object (the body shows instead). */
   readonly args: ReadonlyArray<KinSendArg> | null;
 }
 
 /** One of a call's arguments as a person reads it; a long one is clipped until pressed. */
 export interface KinSendArg {
+  /** The argument's own name, unique on the card. */
+  readonly key: string;
   readonly label: string;
   readonly value: string;
   readonly long: boolean;
 }
+
+// Characters that draw nothing or reorder what follows: format and control characters (zero-width
+// spaces, joiners, direction overrides and isolates) and the Hangul and grapheme fillers.
+const INVISIBLE = /[\p{Cf}\p{Cc}\u034F\u115F\u1160\u3164\uFFA0]/gu;
+
+/** Text from outside as it can be read: on one line, with nothing invisible; "" when none is left. */
+const kinVisibleText = (text: string) =>
+  text.replace(/\s+/gu, " ").replace(INVISIBLE, "").replace(/\s+/gu, " ").trim();
 
 /** "create_invoice" or "createInvoice" read "Create invoice". */
 function kinPlainName(name: string): string {
@@ -249,18 +271,23 @@ const parseArgs = (body: string): unknown => {
   }
 };
 
-/** A call's arguments as sent (`JSON.stringify`), as labelled lines; null when not an object. */
+/**
+ * A call's arguments as sent (`JSON.stringify`), as labelled lines; null when not an object.
+ * Two names that read the same in words (`user_id`, `userId`) each show by their own name.
+ */
 function kinCallArgs(body: string): ReadonlyArray<KinSendArg> | null {
   const args = parseArgs(body);
   if (args === null || typeof args !== "object" || Array.isArray(args)) return null;
-  return Object.entries(args).map(([key, value]) => {
-    const text = argText(value);
-    return {
-      label: kinPlainName(key),
-      value: text,
-      long: text.length > 100 || text.includes("\n"),
-    };
+  const named = Object.entries(args).map(([key, value]) => {
+    const own = kinVisibleText(key) || key;
+    return { key, own, plain: kinPlainName(own) || own, value: argText(value) };
   });
+  return named.map(({ key, own, plain, value }) => ({
+    key,
+    label: named.filter((one) => one.plain === plain).length > 1 ? own : plain,
+    value,
+    long: value.length > 100 || value.includes("\n"),
+  }));
 }
 
 /** A mail card's editable words, as its form holds them: addresses comma-separated. */
@@ -385,7 +412,12 @@ export function kinQuotedInZone(quoted: string, raw: string | null): string {
   return `On ${day} at ${time}, ${quoted.slice(`On ${raw}, `.length)}`;
 }
 
-function kinSendView(send: KinSendCard, now: Date, confirmId: string | null): KinSendView {
+function kinSendView(
+  send: KinSendCard,
+  now: Date,
+  confirmId: string | null,
+  resolve: M,
+): KinSendView {
   // Cards from before accounts carry only the account, in `from`.
   const account = send.account === undefined ? send.from : send.account;
   const legacy = send.account === undefined ? (send.from === null ? "" : ` from ${send.from}`) : "";
@@ -414,7 +446,7 @@ function kinSendView(send: KinSendCard, now: Date, confirmId: string | null): Ki
           { label: "Invites", value: send.to.length === 0 ? "No one" : send.to.join(", ") },
         ]
       : send.action === "call"
-        ? [{ label: "Action", value: send.does ?? kinPlainName(send.subject) }]
+        ? []
         : [
             ...fromLines,
             { label: "To", value: send.to.join(", ") },
@@ -481,7 +513,19 @@ function kinSendView(send: KinSendCard, now: Date, confirmId: string | null): Ki
             at: send.mayHaveGone.at,
             confirmId,
           },
-    args: send.action === "call" && send.calendarDelete !== true ? kinCallArgs(send.body) : null,
+    call:
+      send.action === "call" && send.calendarDelete !== true ? kinSendCall(send, resolve) : null,
+  };
+}
+
+function kinSendCall(send: KinSendCard, resolve: M): KinSendCall {
+  const service = kinVisibleText(send.service) || send.service;
+  const description = kinVisibleText(send.does ?? "");
+  return {
+    service,
+    tool: kinVisibleText(send.subject) || send.subject,
+    says: description === "" ? null : resolve(msg`${{ service }} says: “${{ description }}”`),
+    args: kinCallArgs(send.body),
   };
 }
 
@@ -566,6 +610,7 @@ export function kinChoiceCardView(
           card.send,
           now,
           card.options.find((option) => option.kind === "yes")?.optionId ?? null,
+          resolve,
         );
   return {
     orgId: widget.orgId,

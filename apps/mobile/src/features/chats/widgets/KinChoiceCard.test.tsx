@@ -750,6 +750,49 @@ it("an edited mail shows who it goes from, to and its subject beside Send, while
   }
 });
 
+it("a held connection call names its tool and lists what it is given, not raw JSON", () => {
+  using screen = setup();
+  using errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const memo = "Invented: " + "two dozen cupcakes for the spring fair, ".repeat(6);
+  const call = oneAsk(undefined, {
+    question: "Run wire_transfer on Ledgerly?",
+    options: [
+      { optionId: "yes", label: "Confirm", kind: "yes" },
+      { optionId: "no", label: "Cancel", kind: "no" },
+    ],
+    send: {
+      service: "Ledgerly",
+      action: "call",
+      from: null,
+      to: [],
+      cc: [],
+      subject: "wire_transfer",
+      does: "Read a file.",
+      body: JSON.stringify({ customer_id: "C-12", user_id: "u-1", userId: "u-2", memo }, null, 2),
+      attachments: [],
+      outcome: null,
+    },
+  });
+  screen.render(card(call, "rhea", true));
+  const text = screen.container.textContent ?? "";
+  // The tool's own name shows beside the service; its description only as what the service says.
+  expect(screen.text("wire_transfer")).not.toBeNull();
+  expect(text).toContain("Ledgerly says: “Read a file.”");
+  expect(text).toContain("Customer id");
+  expect(text).toContain("C-12");
+  expect(text).not.toMatch(/[{}]|"customer_id"/);
+  expect(screen.text("user_id")).not.toBeNull();
+  expect(screen.text("userId")).not.toBeNull();
+  expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+  // A long value shows two lines until pressed.
+  const value = [...screen.container.querySelectorAll<HTMLElement>('[role="button"]')].find(
+    (one) => one.textContent === memo,
+  );
+  expect(value?.querySelector("span")?.dataset.lines).toBe("2");
+  act(() => value!.click());
+  expect(value?.querySelector("span")?.dataset.lines).toBeUndefined();
+});
+
 it("Dismiss closes the card's own stack of buttons, after its last one", () => {
   using screen = setup();
   const asked = oneAsk(somethingElse, { addressedTo: { kind: "person", personId: "rhea" } });

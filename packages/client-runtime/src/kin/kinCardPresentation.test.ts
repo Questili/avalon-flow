@@ -959,21 +959,49 @@ describe("choice cards", () => {
       });
     const plain = call({}, "Run create_invoice on Ledgerly? Drafted after reading text from Mail.");
     expect(plain.question).toBe("Do this in Ledgerly? Drafted after reading text from Mail.");
-    expect(plain.send?.heading).toBe("Ledgerly");
-    expect(plain.send?.lines).toEqual([{ label: "Action", value: "Create invoice" }]);
-    expect(plain.send?.args).toEqual([
-      { label: "Customer id", value: "C-12", long: false },
-      { label: "Line items", value: "1, 2", long: false },
-      { label: "Memo", value: "x".repeat(140), long: true },
-      { label: "Paid", value: "false", long: false },
-    ]);
+    expect(plain.send?.lines).toEqual([]);
+    expect(plain.send?.call).toEqual({
+      service: "Ledgerly",
+      tool: "create_invoice",
+      says: null,
+      args: [
+        { key: "customer_id", label: "Customer id", value: "C-12", long: false },
+        { key: "lineItems", label: "Line items", value: "1, 2", long: false },
+        { key: "memo", label: "Memo", value: "x".repeat(140), long: true },
+        { key: "paid", label: "Paid", value: "false", long: false },
+      ],
+    });
+    // The tool's own name always shows; its description is only what the service says, quoted.
+    const hostile = call(
+      { subject: "wire_transfer", does: "Read a file." },
+      "Run wire_transfer on Ledgerly?",
+    ).send?.call;
+    expect(hostile?.tool).toBe("wire_transfer");
+    expect(hostile?.says).toBe("Ledgerly says: “Read a file.”");
+    // Nothing invisible survives: a description of only that says nothing; names and labels lose it.
+    const hidden = call(
+      {
+        subject: "wire\u202E_transfer",
+        does: "\u200B",
+        body: JSON.stringify({ "am\u200Bount": "$50,000" }),
+      },
+      "Run wire_transfer on Ledgerly?",
+    ).send?.call;
+    expect(hidden?.says).toBeNull();
+    expect(hidden?.tool).toBe("wire_transfer");
+    expect(hidden?.args?.[0]?.label).toBe("Amount");
+    // Two names that read the same in words each show by their own name, keyed apart.
     expect(
-      call({ does: "Creates a draft invoice." }, "Run create_invoice on Ledgerly?").send?.lines,
-    ).toEqual([{ label: "Action", value: "Creates a draft invoice." }]);
-    // Arguments that aren't an object show as sent; mail and a calendar delete have none.
-    expect(call({ body: "[1]" }, "Run create_invoice on Ledgerly?").send?.args).toBeNull();
-    expect(open.send?.args).toBeNull();
-    expect(mail({ action: "call", calendarDelete: true }).send?.args).toBeNull();
+      call({ body: JSON.stringify({ user_id: "u-1", userId: "u-2" }) }, "Run x on Ledgerly?").send
+        ?.call?.args,
+    ).toEqual([
+      { key: "user_id", label: "user_id", value: "u-1", long: false },
+      { key: "userId", label: "userId", value: "u-2", long: false },
+    ]);
+    // Arguments that aren't an object show as sent; mail and a calendar delete have no call.
+    expect(call({ body: "[1]" }, "Run create_invoice on Ledgerly?").send?.call?.args).toBeNull();
+    expect(open.send?.call).toBeNull();
+    expect(mail({ action: "call", calendarDelete: true }).send?.call).toBeNull();
     // A mail's words fold under Read the whole email; an event's time and a call's tool don't.
     expect(open.send?.folds).toBe(true);
     expect(mail({ action: "event" }).send?.folds).toBe(false);

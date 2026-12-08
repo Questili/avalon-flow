@@ -21,7 +21,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { Alert, AppState, Pressable, TextInput, View } from "react-native";
+import { Alert, AppState, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -111,6 +111,7 @@ function SendLines(props: {
   readonly lines: NonNullable<KinChoiceCardView["send"]>["lines"];
   readonly fromAction?: ReactNode;
 }) {
+  if (props.lines.length === 0) return null;
   return (
     <View className="gap-0.5">
       {props.lines.map((line) => (
@@ -125,6 +126,70 @@ function SendLines(props: {
         </View>
       ))}
     </View>
+  );
+}
+
+type SendCallView = NonNullable<NonNullable<KinChoiceCardView["send"]>["call"]>;
+
+/** Where a call runs and the tool's own name, which always shows; then what the service says it does. */
+function SendCallHead(props: { readonly call: SendCallView }) {
+  const { call } = props;
+  return (
+    <View className="gap-1">
+      <Text textRole="footnote" className="text-foreground-muted">
+        {call.service} ·{" "}
+        <Text textRole="footnote" className="font-mono text-foreground">
+          {call.tool}
+        </Text>
+      </Text>
+      {call.says === null ? null : (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {call.says}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/**
+ * A call's arguments, each label above its value; a long value shows two lines until pressed. A
+ * long list scrolls here, so the card's buttons stay in reach.
+ */
+function SendArgs(props: { readonly args: NonNullable<SendCallView["args"]> }) {
+  return (
+    <ScrollView className="max-h-80 rounded-xl bg-subtle" nestedScrollEnabled>
+      <View className="gap-2 px-3 py-2">
+        {props.args.map((arg) => (
+          <View key={arg.key} className="gap-0.5">
+            <Text textRole="caption" className="text-foreground-muted">
+              {arg.label}
+            </Text>
+            {arg.long ? (
+              <SendArgValue value={arg.value} />
+            ) : (
+              <Text textRole="footnote" className="text-foreground" selectable>
+                {arg.value}
+              </Text>
+            )}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+function SendArgValue(props: { readonly value: string }) {
+  const [whole, setWhole] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: whole }}
+      onPress={() => setWhole(!whole)}
+    >
+      <Text textRole="footnote" className="text-foreground" numberOfLines={whole ? undefined : 2}>
+        {props.value}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -167,9 +232,13 @@ function SendDetail(props: {
   const accounts = [...new Set(send.fromChoices.map((one) => one.account))];
   return (
     <View className="gap-2">
-      <Text textRole="footnote" className="text-foreground-muted">
-        {send.heading}
-      </Text>
+      {send.call === null ? (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {send.heading}
+        </Text>
+      ) : (
+        <SendCallHead call={send.call} />
+      )}
       {send.thread === null ? null : (
         <View className="gap-0.5 rounded-xl border border-border px-3 py-2">
           <Text textRole="footnote" className="font-t3-medium text-foreground">
@@ -247,7 +316,13 @@ function SendDetail(props: {
           {pickFrom.problem}
         </Text>
       )}
-      {send.folds ? null : <SendMessage body={send.body} quoted={send.quoted} />}
+      {send.call?.args == null ? (
+        send.folds ? null : (
+          <SendMessage body={send.body} quoted={send.quoted} />
+        )
+      ) : send.call.args.length === 0 ? null : (
+        <SendArgs args={send.call.args} />
+      )}
       {send.attachments.map((file) => (
         <View key={file.name} className="gap-0.5">
           <Text textRole="footnote" className="font-t3-medium text-foreground">
