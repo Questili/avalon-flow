@@ -47,19 +47,17 @@ const catalog = {
 };
 
 /** A Codex client that records what reaches the app-server and answers config/read and model/list. */
-const recordingClient = (sent: Array<Sent>) =>
+const recordingClient = (
+  sent: Array<Sent>,
+  servers: () => Record<string, unknown> = () => ({ chrome: {}, sentry: {}, "t3-code": {} }),
+) =>
   ({
     raw: {
       request: (method: string, params: Record<string, unknown>) =>
         Effect.sync(() => {
           sent.push({ method, params });
           return method === "config/read"
-            ? {
-                config: {
-                  mcp_servers: { chrome: {}, sentry: {}, "t3-code": {} },
-                  model_provider: "gateway",
-                },
-              }
+            ? { config: { mcp_servers: servers(), model_provider: "gateway" } }
             : {};
         }),
     },
@@ -125,13 +123,14 @@ const session = (
   enabled = true,
   input: ReadonlyArray<unknown> = t3TurnStart.input,
   model = t3ThreadStart.model,
+  servers?: () => Record<string, unknown>,
 ) =>
   Effect.gen(function* () {
     const sent: Array<Sent> = [];
     const base = Layer.succeed(
       CodexAdapterV2.CodexAppServerClientFactory,
       CodexAdapterV2.CodexAppServerClientFactory.of({
-        open: () => Effect.succeed(recordingClient(sent)),
+        open: () => Effect.succeed(recordingClient(sent, servers)),
       }),
     );
     yield* Effect.gen(function* () {
@@ -182,8 +181,12 @@ it.effect(
       // Both known and uncatalogued models get the same fixed proxy toolbox.
       for (const model of ["gpt-6.1-sol", "gpt-unlisted-1"]) {
         const sent = yield* session("kin-shared:finance", memory, true, t3TurnStart.input, model);
-        const [read, start, resume, turn] = sent;
-        assert.deepStrictEqual(read, { method: "config/read", params: { cwd: memory } });
+        // The person's config is read again for each thread started or resumed.
+        const read = { method: "config/read", params: { cwd: memory } };
+        assert.deepStrictEqual([sent[0], sent[2]], [read, read]);
+        const [start, resume, turn, injected] = sent.filter(
+          ({ method }) => method !== "config/read",
+        );
         for (const thread of [start, resume]) {
           const params = thread!.params;
           expect
@@ -231,10 +234,10 @@ it.effect(
           },
         });
         // T3 puts its guidance back after a compaction; a Kin thread keeps only the rest.
-        assert.deepStrictEqual(sent[4]?.params.items, [
+        assert.deepStrictEqual(injected?.params.items, [
           { type: "message", role: "user", content: [{ type: "input_text", text: "kept" }] },
         ]);
-        assert.lengthOf(sent, 5);
+        assert.lengthOf(sent, 6);
       }
     }).pipe(
       Effect.provide(
@@ -250,7 +253,9 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { stateDir } = yield* ServerConfig.ServerConfig;
-      const [, delegated, resumed] = yield* session("task-from-lead", "/work/scratch");
+      const [delegated, resumed] = (yield* session("task-from-lead", "/work/scratch")).filter(
+        ({ method }) => method !== "config/read",
+      );
       expect
         .soft(yield* pinnedParams(delegated?.params, stateDir))
         .toMatchSnapshot("delegated thread/start");
@@ -318,6 +323,42 @@ it.effect(
     }).pipe(
       Effect.provide(
         ServerConfig.layerTest(process.cwd(), { prefix: "kin-codex-own-servers-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "a server the person adds to config.toml while Codex runs, or names like T3's, is off for a company thread too",
+  () =>
+    Effect.gen(function* () {
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      for (const [thread, cwd] of [
+        ["kin-shared:finance", `${stateDir}/kin/demo-a/memory-read`],
+        ["task-from-lead", "/work/scratch"],
+        ["kin-dream:fixture:extract", `${stateDir}/kin/demo-a/dreams/fixture`],
+      ] as const) {
+        // Codex reads config.toml again for each thread; the person adds "late" after the first.
+        let reads = 0;
+        const sent = yield* session(thread, cwd, true, t3TurnStart.input, t3ThreadStart.model, () =>
+          reads++ === 0
+            ? { "t3-code-notes": {}, "t3-code": {} }
+            : { "t3-code-notes": {}, late: {}, "t3-code": {} },
+        );
+        const [started, resumed] = sent
+          .filter(({ method }) => ["thread/start", "thread/resume"].includes(method))
+          .map(({ params }) => params.config as Record<string, unknown>);
+        for (const config of [started, resumed]) {
+          assert.strictEqual(config?.["mcp_servers.t3-code-notes.enabled"], false, thread);
+          assert.notProperty(config, "mcp_servers.t3-code.enabled", thread);
+        }
+        assert.notProperty(started, "mcp_servers.late.enabled", thread);
+        assert.strictEqual(resumed?.["mcp_servers.late.enabled"], false, thread);
+      }
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "kin-codex-late-servers-" }).pipe(
           Layer.provideMerge(NodeServices.layer),
         ),
       ),

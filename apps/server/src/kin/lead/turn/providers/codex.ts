@@ -21,6 +21,8 @@ type Client = CodexClient.CodexAppServerClient["Service"];
 
 /** The ordinary T3 mount carries Kin’s endpoint in a company-agent session. */
 const KIN_SERVER = "t3-code";
+/** T3's own servers on a Codex session: Codex also gets a direct-only `t3-code-direct`. */
+const T3_SERVERS: ReadonlySet<string> = new Set([KIN_SERVER, "t3-code-direct"]);
 
 /**
  * Codex's own tools and the user's Codex extensions that a Kin session never gets (codex-cli 0.169).
@@ -97,7 +99,7 @@ const kinServersOnly = (params: Params, userServers: ReadonlyArray<string>) => {
 const withoutSettingsServers = (config: Readonly<Record<string, Json>> | null | undefined) =>
   Object.fromEntries(
     Object.entries(config ?? {}).filter(
-      ([key]) => !key.startsWith("mcp_servers.") || key.split(".")[1]!.startsWith(KIN_SERVER),
+      ([key]) => !key.startsWith("mcp_servers.") || T3_SERVERS.has(key.split(".")[1]!),
     ),
   );
 
@@ -150,7 +152,7 @@ const threadParams = (params: Params, plan: KinSessionPlan, user: UserConfig) =>
     ...withoutSettingsServers(params.config as Readonly<Record<string, Json>> | null | undefined),
     ...Object.fromEntries(
       user.servers
-        .filter((name) => !name.startsWith(KIN_SERVER))
+        .filter((name) => !T3_SERVERS.has(name))
         .map((name) => [`mcp_servers.${name}.enabled`, false] as const),
     ),
   };
@@ -402,18 +404,15 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
       return CodexAdapterV2.CodexAppServerClientFactory.of({
         open: Effect.fn("KinCodex.open")(function* (input) {
           const client = yield* factory.open(input);
-          const userConfigs = new Map<string, UserConfig>();
-          const userConfig = Effect.fn("KinCodex.userConfig")(function* (cwd: string) {
-            const known = userConfigs.get(cwd);
-            if (known !== undefined) return known;
+          // Read per thread, never cached: Codex reads config.toml again for each thread it starts,
+          // so a server the person adds while this app-server runs would otherwise stay on.
+          const userConfig = Effect.fn("KinCodex.userConfig")(function* (cwd: string | null) {
             const answer = yield* client.raw.request("config/read", { cwd });
             const read = yield* decodeConfigRead(answer).pipe(Effect.orDie);
-            const found: UserConfig = {
+            return {
               servers: Object.keys(read.config.mcp_servers ?? {}),
               provider: read.config.model_provider ?? undefined,
-            };
-            userConfigs.set(cwd, found);
-            return found;
+            } satisfies UserConfig;
           });
           const seats = new Map<string, KinSessionPlan>();
           const starting = new Map<ThreadId, KinSessionPlan>();
@@ -472,8 +471,7 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
                 ),
               );
             if (plan === undefined) return null;
-            const user =
-              cwd == null ? { servers: [], provider: undefined } : yield* userConfig(cwd);
+            const user = yield* userConfig(cwd ?? null);
             // A dream gets no seat: nothing it runs is asked about, as before.
             if (plan.seat === "dream") return threadParams(params, plan, user);
             starting.set(thread, plan);
