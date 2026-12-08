@@ -5663,18 +5663,27 @@ describe("T3's secret request in a company chat", () => {
         const { fake, runId, services, sql } = yield* setup({ ask: "Renew the Ledgerline key." });
         fake.items = [text("a", 3, "Done.", runId)];
         const keyItem = secretItem(runId, "pending");
-        const release = markAsked(keyItem.threadId, "GST portal password", {
-          kind: "connection_key",
+        const use = {
+          kind: "connection_key" as const,
           label: "Ledgerline",
-        });
+          connectionId: "conn-ledgerline",
+        };
+        const release = markAsked(keyItem.threadId, "GST portal password", use);
         const opened = yield* settled(Context.get(services, KinChatHub), false);
         yield* Queue.offer(fake.live, itemEvent(keyItem));
         yield* Fiber.join(opened);
         release();
         const [card] = yield* cardOf(sql);
         const state = JSON.parse(card!.state);
-        assert.deepStrictEqual(state.use, { kind: "connection_key", label: "Ledgerline" });
+        assert.deepStrictEqual(state.use, use);
         assert.notProperty(state, "lifetime");
+        // T3's saved event can land after kin_connection_key let go: the answer keeps its use.
+        const answered = yield* settled(Context.get(services, KinChatHub), true);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
+        yield* Fiber.join(answered);
+        const [saved] = yield* cardOf(sql);
+        assert.strictEqual(JSON.parse(saved!.state).secretStatus, "saved");
+        assert.deepStrictEqual(JSON.parse(saved!.state).use, use);
         const fileItem = {
           ...secretItem(runId, "pending"),
           id: "secret-2",

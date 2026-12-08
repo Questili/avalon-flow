@@ -7,7 +7,7 @@ import {
   KIN_DOC_CARD,
   KIN_SECRET_REQUEST_CARD,
   type KinSecretRequestCardState,
-  type KinWidgetId,
+  KinWidgetId,
   KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_REPLY_BUBBLES_MAX,
   KIN_REPLY_FAILURE_KIND,
@@ -1712,7 +1712,9 @@ const make = Effect.gen(function* () {
    */
   const secretCard = Effect.fn("KinReplyBridge.secretCard")(
     function* (wake: Wake, item: Extract<OrchestrationV2TurnItem, { type: "secret_request" }>) {
-      const use = askedUse(item.threadId, item.label);
+      const cardId = KinWidgetId.make(`kin-secret-request:${item.id}`);
+      // A pending card's use stays on its answer, whenever `kin_connection_key` lets go of it.
+      const use = askedUse(item.threadId, item.label) ?? wake.secrets.get(cardId)?.state.use;
       const state: KinSecretRequestCardState = {
         type: "secret_request",
         threadId: item.threadId,
@@ -1736,7 +1738,7 @@ const make = Effect.gen(function* () {
         orgId: wake.orgId,
         chatId: wake.lane.chatId,
         agentId: wake.agentId,
-        widgetId: `kin-secret-request:${item.id}`,
+        widgetId: cardId,
         type: KIN_SECRET_REQUEST_CARD,
         text: `Asked for: ${item.label}`,
         state,

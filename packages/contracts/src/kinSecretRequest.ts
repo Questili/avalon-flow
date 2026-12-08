@@ -28,7 +28,12 @@ export const KinSecretRequestCardState = Schema.Struct({
   lifetime: Schema.optional(Schema.Literal("reply")),
   /** Avalon Flow uses the value once itself (`kin_connection_key`); the agent never gets it. */
   use: Schema.optional(
-    Schema.Struct({ kind: Schema.Literal("connection_key"), label: TrimmedNonEmptyString }),
+    Schema.Struct({
+      kind: Schema.Literal("connection_key"),
+      label: TrimmedNonEmptyString,
+      /** The one connection the value may become the key of, checked again when it is spent. */
+      connectionId: Schema.optional(TrimmedNonEmptyString),
+    }),
   ),
 });
 export type KinSecretRequestCardState = typeof KinSecretRequestCardState.Type;
