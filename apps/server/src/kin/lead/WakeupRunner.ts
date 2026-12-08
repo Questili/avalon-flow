@@ -2461,14 +2461,17 @@ const make = Effect.gen(function* () {
                 lane,
                 startedAt: row.startedAt,
               });
-            // A shared turn has no file tools, so only another turn's checkout refresh is for it.
-            const fileTools = (yield* turnAudience(row).pipe(provideSql)) !== "shared";
+            // Another chat's turn gets a checkout of its own, which no turn but that chat's reads.
+            const [keyed] = yield* sql<{ chatId: string | null }>`SELECT w.reply_chat_id AS "chatId"
+              FROM kin_wakeups w JOIN kin_leads l ON l.org_id = w.org_id AND l.agent_id = w.agent_id
+              WHERE w.org_id = ${orgId} AND w.wakeup_id = ${wakeupId}
+                AND w.reply_chat_id IS NOT l.owner_chat_id`;
             const pinned = yield* memory
               .prepareWakeup(
                 orgId,
                 wakeupId,
-                { lead: agentId },
-                { scope: yield* Effect.scope, files: fileTools },
+                { lead: agentId, chat: keyed?.chatId ?? undefined },
+                { scope: yield* Effect.scope },
               )
               .pipe(
                 Effect.tapError((error) =>
@@ -2784,11 +2787,11 @@ const make = Effect.gen(function* () {
                     offersBillsAdd: canAddBills,
                   })
                 : undefined;
-            // A project per lead, since its root is the provider's cwd: the lead's own checkout.
+            // A project per lead, rooted at its own checkout, where the owner's chat runs.
             const { project } = yield* bootstrapLeadProject(projects, {
               orgId,
               agentId,
-              workspaceRoot: pinned.read,
+              workspaceRoot: pinned.root ?? pinned.read,
               orgName: record.orgName,
               name: record.name,
             });
@@ -2857,8 +2860,13 @@ const make = Effect.gen(function* () {
               const existing = yield* threads
                 .getThreadRecords(existingThreadId, [])
                 .pipe(Effect.option);
-              // A thread keeps its cwd: one from another project ends so this launches its own.
-              if (Option.isSome(existing) && existing.value.thread.projectId !== project.id) {
+              // A thread keeps its cwd: one from another project or folder ends so this launches its own.
+              const folder = pinned.root === undefined ? null : pinned.read;
+              if (
+                Option.isSome(existing) &&
+                (existing.value.thread.projectId !== project.id ||
+                  existing.value.thread.worktreePath !== folder)
+              ) {
                 if (existingThreadId === forkCandidate) parentMatchesProject = false;
                 else {
                   yield* identity.endAgentThread({ orgId, threadId: existingThreadId });
@@ -3398,7 +3406,10 @@ const make = Effect.gen(function* () {
                       modelSelection,
                       runtimeMode: "full-access",
                       interactionMode: "default",
-                      workspaceStrategy: { type: "root" },
+                      workspaceStrategy:
+                        pinned.root === undefined
+                          ? { type: "root" }
+                          : { type: "existing_worktree", worktreePath: pinned.read },
                       initialMessage: { messageId, text, attachments },
                       createdBy: "system",
                       creationSource: "server",

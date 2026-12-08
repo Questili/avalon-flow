@@ -9359,6 +9359,15 @@ describe("WakeupRunner", () => {
       const ownerRunning = yield* Deferred.make<void>();
       const prompts: KinLeadPromptInput[] = [];
       const chatOf = new Map<ThreadId, string>();
+      // Provider sessions open only in a folder that exists.
+      const fs = yield* FileSystem.FileSystem;
+      const folders = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const leadFolder = `${folders}/memory-read-lead`;
+      const teammateFolder = `${folders}/memory-read-lead-cteammate`;
+      yield* fs.makeDirectory(leadFolder);
+      yield* fs.makeDirectory(teammateFolder);
+      const cwds = yield* Queue.unbounded<string | null>();
+      const pinnedChats: string[] = [];
       const answer = (chat: string | undefined) =>
         chat === "teammate-direct"
           ? "Invented answer for the teammate."
@@ -9482,11 +9491,36 @@ describe("WakeupRunner", () => {
         });
         assert.notInclude(JSON.stringify(own), "Invented question");
         assert.notInclude(JSON.stringify(own), answer("direct"));
+        // The owner's turn runs in the lead's own folder; the teammate's in its chat's folder,
+        // which its thread keeps and its provider session opens in.
+        const done = yield* wakeups();
+        const threads = yield* sql<{ threadId: string; folder: string | null }>`
+          SELECT thread_id AS "threadId", json_extract(payload_json, '$.worktreePath') AS "folder"
+          FROM orchestration_v2_projection_threads WHERE thread_id IN (${done[0]!.threadId}, ${done[1]!.threadId})
+          ORDER BY thread_id = ${done[1]!.threadId}`;
+        assert.deepStrictEqual(threads, [
+          { threadId: done[0]!.threadId, folder: null },
+          { threadId: done[1]!.threadId, folder: teammateFolder },
+        ]);
+        assert.sameMembers([...new Set(yield* Queue.clear(cwds))], [leadFolder, teammateFolder]);
+        assert.deepStrictEqual(pinnedChats.toSorted(), ["", "teammate-direct"]);
       }).pipe(
         Effect.provide(
           harnessWith(
             {
               prompts,
+              realProjects: cwds,
+              prepare: (_orgId, _wakeupId, view) =>
+                Effect.sync(() => {
+                  pinnedChats.push(view?.chat ?? "");
+                  return {
+                    head: "abc",
+                    indexAsOf: DateTime.makeUnsafe(0),
+                    ...(view?.chat === undefined
+                      ? { read: leadFolder }
+                      : { read: teammateFolder, root: leadFolder }),
+                  };
+                }),
               // A teammate's turn is shared and runs on a shared thread; the owner's does not.
               beforeTurn: (input) =>
                 Effect.sync(() => {
@@ -9508,7 +9542,7 @@ describe("WakeupRunner", () => {
         ),
         Effect.provideService(KinEventQueue.KinTurnOverlap, 2),
       );
-    }).pipe(provideDeterministicTestRuntime),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), provideDeterministicTestRuntime),
   );
 
   it.effect.each(["fails", "never returns"] as const)(
