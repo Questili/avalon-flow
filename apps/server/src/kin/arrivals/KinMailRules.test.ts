@@ -1576,6 +1576,48 @@ it.effect(
 );
 
 it.effect(
+  "picks the primary wake in a same-poll batch by receipt and message order, not arrival_id",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const rules = yield* MailRules.KinMailRules;
+      const now = Date.parse("2026-11-27T12:00:00Z");
+      yield* TestClock.setTime(now);
+      yield* sql`UPDATE kin_people SET time_zone = 'UTC', hold_outside_hours = 0 WHERE person_id = ${meera}`;
+      yield* rules.createFromTap(owners, { ...tap, monthlyCap: 10 });
+
+      // Force the bad arrival_id hash order: earlier mail (msg-1) has a larger arrival_id ('arr_z')
+      // than the later mail (msg-2, 'arr_a') in the same poll (same noticed_at).
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const matches = yield* matchingRules(orgId, connectionId);
+          yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id,
+          from_address, received_at, noticed_at, class, state, sender_check)
+          VALUES
+            ('org', 'arr_z', 'mail', 'msg-1', 'bill@juniper.example', ${now - 10_000}, ${now}, 'known_biller', 'settled', 'passed'),
+            ('org', 'arr_a', 'mail', 'msg-2', 'bill@juniper.example', ${now}, ${now}, 'known_biller', 'settled', 'passed')`;
+          yield* claimRuleMail(matches[0]!.rule, "arr_z", null, "match", null);
+          yield* claimRuleMail(matches[0]!.rule, "arr_a", null, "match", null);
+          yield* flushRuleMail(matches, now);
+        }),
+      );
+
+      const rows = yield* sql<{ messageId: string; state: string; eventId: string | null }>`
+      SELECT message_id AS "messageId", rule_state AS state, event_id AS "eventId"
+      FROM kin_arrivals WHERE org_id = ${orgId} ORDER BY noticed_at, message_id`;
+      assert.deepStrictEqual(
+        rows.map(({ messageId, state }) => [messageId, state]),
+        [
+          ["msg-1", "woke"],
+          ["msg-2", "batched"],
+        ],
+      );
+      assert.isNotNull(rows[0]?.eventId);
+      assert.strictEqual(rows[0]?.eventId, rows[1]?.eventId);
+    }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
+it.effect(
   "allows an owner's direct-chat turn that read an email to propose a rule card, and refuses other turns with the real reason",
   () =>
     Effect.gen(function* () {

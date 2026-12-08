@@ -268,7 +268,7 @@ const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: num
   const [first, ...rest] = yield* sql<WakeMail & { total: number }>`
     SELECT ${sql.literal(mailColumns)}, COUNT(*) OVER () AS total
     FROM kin_arrivals WHERE ${pending}
-    ORDER BY noticed_at, arrival_id LIMIT ${LIST_SIZE}`;
+    ORDER BY noticed_at, COALESCE(received_at, noticed_at), message_id, arrival_id LIMIT ${LIST_SIZE}`;
   if (first === undefined) return;
   const record = (id: "cap.mail_rule" | "mail.rule_paused", detail?: "first_notice" | "silent") =>
     KinBlocks.record({
