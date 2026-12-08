@@ -113,7 +113,7 @@ import { KinLoadingLine } from "./KinPageLine";
 import { useKinNextTaskCode } from "./kinNextCode";
 import { cn } from "../lib/utils";
 import { KinLazy } from "./KinLazy";
-import { SPACE_CANVAS, SPACE_VARS } from "./space/surfaces";
+import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "./space/surfaces";
 import { KinTaskOpening } from "./KinTaskOpening";
 import {
   KinDocPage,
@@ -1127,7 +1127,7 @@ export function KinPlaceView({
             role="status"
             aria-label={`Loading ${title}`}
           >
-            <KinWorkRowSkeletons />
+            {SPACED_PLACES.has(place) ? <SpaceRowSkeletons /> : <KinWorkRowSkeletons />}
           </div>
         ) : importing ? (
           <KinLazy fallback={<KinWorkRowSkeletons />}>
@@ -1148,7 +1148,19 @@ export function KinPlaceView({
                     : "flex min-h-0 w-96 shrink-0 flex-col border-e border-border"
                 }
               >
-                <KinLazy fallback={<KinWorkRowSkeletons />}>{placeList()}</KinLazy>
+                <KinLazy
+                  fallback={
+                    SPACED_PLACES.has(place) ? (
+                      <div className="mx-auto w-full max-w-3xl p-4">
+                        <SpaceRowSkeletons />
+                      </div>
+                    ) : (
+                      <KinWorkRowSkeletons />
+                    )
+                  }
+                >
+                  {placeList()}
+                </KinLazy>
               </div>
             )}
             {!opening ? null : (
