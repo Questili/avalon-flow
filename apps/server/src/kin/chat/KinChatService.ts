@@ -132,11 +132,7 @@ import * as CardPlans from "../widgets/cardPlans.ts";
 import * as Asks from "../questions/KinAsks.ts";
 import * as ChoiceCard from "../widgets/choiceCard.ts";
 import { answerByReply, askedForCard, questionForCard } from "../questions/openQuestions.ts";
-import {
-  asPersonWaits,
-  KinDeferralGithubReader,
-  readGithubLinks,
-} from "../triggers/deferralGithub.ts";
+import { asPersonWaits, type KinDeferralGithubReader } from "../triggers/deferralGithub.ts";
 import { undoDeferral } from "../triggers/KinTriggerService.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
@@ -1001,7 +997,6 @@ const make = Effect.gen(function* () {
   let deferralItems:
     | {
         readonly read: DeferralItemReader;
-        readonly github: typeof KinDeferralGithubReader.Service | undefined;
       }
     | undefined;
   const instanceClock = yield* Clock.Clock;
@@ -2518,33 +2513,11 @@ const make = Effect.gen(function* () {
     if (Option.isNone(identity)) return undefined;
     const itemId = kinDeferralItemIdFromWidgetId(identity.value.orgId, input.widgetId);
     if (itemId === null) return undefined;
-    const { orgId, personId } = identity.value;
-    const item = yield* attached.read(orgId, KinMemoryItemId.make(itemId)).pipe(
+    const { orgId } = identity.value;
+    return yield* attached.read(orgId, KinMemoryItemId.make(itemId)).pipe(
       asPersonWaits,
       Effect.orElseSucceed(() => undefined),
     );
-    if (item === undefined || Option.isNone(item) || input.actionId !== "monday") return item;
-    const target = yield* tapTarget(identity.value, input.widgetId).pipe(Effect.option);
-    if (Option.isNone(target)) return item;
-    const { widget } = target.value;
-    const card = Option.getOrUndefined(decodeDeferralCardOption(widget.state));
-    if (
-      widget.type !== "deferral" ||
-      widget.revision !== input.revision ||
-      widget.closedAt !== null ||
-      card?.actions?.includes("monday") !== true ||
-      !(yield* ownerLevel(orgId, personId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.orElseSucceed(() => false),
-      ))
-    )
-      return item;
-    const reader = attached.github ?? (yield* KinDeferralGithubReader);
-    const githubAtMove = yield* readGithubLinks(orgId, item.value.head.links).pipe(
-      Effect.provideService(KinDeferralGithubReader, reader),
-      asPersonWaits,
-    );
-    return Option.some({ ...item.value, githubAtMove });
   });
   /** The cards a newer one replaced say what was chosen on it, once (`closeReplaced`'s `by`). */
   const tellReplaced = Effect.fn("KinChatService.tellReplaced")(function* (
@@ -5478,8 +5451,8 @@ const make = Effect.gen(function* () {
         input,
       );
     }),
-    attachDeferralItems: Effect.fn("KinChatService.attachDeferralItems")(function* (read, github) {
-      const attached = { read, github };
+    attachDeferralItems: Effect.fn("KinChatService.attachDeferralItems")(function* (read, _github) {
+      const attached = { read };
       yield* Effect.acquireRelease(
         Effect.sync(() => {
           deferralItems = attached;

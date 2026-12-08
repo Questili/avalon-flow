@@ -36,12 +36,6 @@ import {
   type DeferralPhase,
   type DeferralPlan,
 } from "./deferrals.ts";
-import {
-  type GithubLinkState,
-  KinDeferralGithubReader,
-  readGithubLinks,
-  readGithubLinkSets,
-} from "./deferralGithub.ts";
 import { askerOf, cardChatFor, sharedChatOf, wordsReadable } from "./deferralOrigin.ts";
 import { isScheduledTask, syncScheduledTasks } from "./scheduledTasks.ts";
 import { pauseTriggers } from "./KinTriggerStore.ts";
@@ -345,7 +339,6 @@ const make = Effect.gen(function* () {
     plan: DeferralPlan,
     timeZone: string,
     now: number,
-    github: ReadonlyArray<GithubLinkState> | null,
   ) {
     return yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -365,7 +358,7 @@ const make = Effect.gen(function* () {
         }
         if (plan.armed && item !== undefined) {
           const snapshot = yield* encodeSnapshot({
-            ...deferralSnapshot(item, github),
+            ...deferralSnapshot(item, null),
             ...(reminder?.personalSource === undefined ? {} : { source: reminder.personalSource }),
             ...(reminder?.agentId === undefined ? {} : { reminderAgent: reminder.agentId }),
           });
@@ -407,13 +400,9 @@ const make = Effect.gen(function* () {
       const timeZone = yield* cache.ownerTimeZone(item.orgId);
       const now = yield* Clock.currentTimeMillis;
       const plan = planDeferral(item);
-      // GitHub is read only when the run will be (re-)armed, not on every head.
       const stored = yield* readStored(item.orgId, item.id).pipe(wrap(item.orgId));
       if (isCurrent(plan, stored.get(item.id))) return "unchanged" as const;
-      const github = plan.armed ? yield* readGithubLinks(item.orgId, item.links) : null;
-      return yield* apply(item.orgId, item.id, item, plan, timeZone, now, github).pipe(
-        wrap(item.orgId),
-      );
+      return yield* apply(item.orgId, item.id, item, plan, timeZone, now).pipe(wrap(item.orgId));
     }),
     syncOrg: Effect.fn("KinTriggerService.syncOrg")(function* (orgId, items) {
       const stored = yield* readStored(orgId).pipe(wrap(orgId));
@@ -439,22 +428,9 @@ const make = Effect.gen(function* () {
       if (pending.length === 0) return;
       const timeZone = yield* cache.ownerTimeZone(orgId);
       const now = yield* Clock.currentTimeMillis;
-      // Every read happens before any write, so the memory lock waits on GitHub at most once.
-      const github = yield* readGithubLinkSets(
-        orgId,
-        pending.map(([, item, plan]) => (plan.armed && item !== undefined ? item.links : [])),
-      );
       const failures: Array<KinTriggerSyncError> = [];
-      for (const [index, [itemId, item, plan]] of pending.entries())
-        yield* apply(
-          orgId,
-          itemId,
-          item,
-          plan,
-          timeZone,
-          now,
-          plan.armed && item !== undefined ? (github[index] ?? null) : null,
-        ).pipe(
+      for (const [itemId, item, plan] of pending)
+        yield* apply(orgId, itemId, item, plan, timeZone, now).pipe(
           wrap(orgId),
           Effect.catch((error) => {
             failures.push(error);
@@ -527,7 +503,6 @@ export const syncHooksLayer = Layer.effect(
   Memory.MemorySyncHooks,
   Effect.gen(function* () {
     const service = yield* KinTriggerService;
-    const githubReader = yield* KinDeferralGithubReader;
     const syncedHeads = new Map<KinOrgId, string>();
     const failedAttempts = new Map<KinOrgId, { head: string; count: number }>();
     return {
@@ -544,7 +519,6 @@ export const syncHooksLayer = Layer.effect(
             })),
           )
           .pipe(
-            Effect.provideService(KinDeferralGithubReader, githubReader),
             Effect.tap(() =>
               Effect.sync(() => {
                 syncedHeads.set(orgId, snapshot.head);
