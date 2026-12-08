@@ -1324,6 +1324,53 @@ it.effect("submit stores only fields the card actually solicits", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a submit with several fields settles as labelled values; blank fields drop out", () =>
+  Effect.gen(function* () {
+    const { chat, open, asks, direct } = yield* seed();
+    const ask = (question: string) =>
+      open({
+        question,
+        askerChatId: direct.chatId,
+        to: rhea.personId,
+        options: [{ label: "Submit" }],
+        blocks: {
+          v: 1,
+          show: [],
+          ask: [
+            { type: "value", id: "amount", label: "Amount", fallback: "Amount" },
+            { type: "value", id: "terms", label: "Terms", fallback: "Terms" },
+            { type: "value", id: "note", label: "Note", fallback: "Note" },
+          ],
+          buttons: [{ id: "submit", label: "Submit", does: "submit" }],
+        },
+      });
+    const submit = function* (askId: string, values: Record<string, string>) {
+      const { widget } = yield* asks.read(askId, [rhea]);
+      const sent = yield* chat.act([rhea], {
+        ...tap(widget),
+        actionId: KIN_ASK_SUBMIT_ACTION,
+        value: { button: "submit", values },
+      });
+      const settled = decode((yield* asks.read(askId, [rhea])).widget.state);
+      return { said: JSON.parse(sent.body).answer, answerWords: settled.answerWords };
+    };
+
+    const both = yield* ask("What were the amount and terms?");
+    assert.deepStrictEqual(
+      yield* submit(both.askId, { terms: "30 days", amount: "1,18,000", note: " " }),
+      // What the agent is told keeps its plain join; only the card's line is labelled.
+      { said: "30 days, 1,18,000,  ", answerWords: "Amount: 1,18,000 · Terms: 30 days" },
+    );
+    const one = yield* ask("When does it start?");
+    assert.strictEqual(
+      (yield* submit(one.askId, { amount: "", terms: "Monday", note: "" })).answerWords,
+      "Monday",
+    );
+    const blank = yield* ask("Anything to add?");
+    assert.isUndefined((yield* submit(blank.askId, { amount: "", terms: " " })).answerWords);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "an already sealed legacy Start closes without starting while deferrals are stopped",
   () =>

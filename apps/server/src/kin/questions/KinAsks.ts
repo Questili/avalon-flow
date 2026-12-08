@@ -234,6 +234,30 @@ const answerTyped = (answer: {
   readonly words?: string | undefined;
   readonly values?: Readonly<Record<string, string>> | undefined;
 }) => answer.words?.trim() || Object.values(answer.values ?? {}).join(", ");
+const optionalBlocks = Schema.decodeUnknownOption(KinAskBlocks);
+/** The settled card's line: their words, else the filled-in values, each labelled when several. */
+const answerShown = (answer: typeof StoredAnswer.Type, blocksJson: unknown) => {
+  const words = answer.words?.trim();
+  if (words) return words;
+  const labels = new Map(
+    Option.match(optionalBlocks(blocksJson), {
+      onNone: () => [],
+      onSome: (blocks) =>
+        blocks.ask.flatMap((one) =>
+          one.type === "value" && "id" in one ? [[one.id, one.label] as const] : [],
+        ),
+    }),
+  );
+  const values = answer.values ?? {};
+  const filled = [...labels.keys(), ...Object.keys(values).filter((id) => !labels.has(id))].flatMap(
+    (id) => {
+      const value = values[id]?.trim();
+      return value ? [{ id, value }] : [];
+    },
+  );
+  if (filled.length < 2) return filled[0]?.value ?? "";
+  return filled.map(({ id, value }) => `${labels.get(id) ?? id}: ${value}`).join(" · ");
+};
 const encodePlan = Schema.encodeEffect(CardPlan);
 const AnswerJson = Schema.fromJsonString(StoredAnswer);
 const encodeAnswer = Schema.encodeEffect(AnswerJson);
@@ -557,9 +581,9 @@ const make = Effect.gen(function* () {
             ? {}
             : {
                 ...(toldTo === undefined ? {} : { toldTo }),
-                ...(answerTyped(answer.saved) === ""
+                ...(answerShown(answer.saved, card.blocks) === ""
                   ? {}
-                  : { answerWords: capText(answerTyped(answer.saved), 2000) }),
+                  : { answerWords: capText(answerShown(answer.saved, card.blocks), 2000) }),
                 decidedBy: {
                   personId: answer.saved.personId,
                   name: capText(answer.saved.name, 200),
