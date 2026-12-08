@@ -8,7 +8,7 @@ import { turnChat } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { mailboxPerson } from "./turnMailbox.ts";
-import { keySentSql } from "../chat/keySent.ts";
+import { typedBy } from "../chat/keySent.ts";
 
 type Turn = {
   readonly orgId: KinOrgId;
@@ -90,9 +90,7 @@ export const startedBy = Effect.fn("KinPrivateTurn.startedBy")(function* (
       AND json_extract(e.json, '$.origin') IS NULL
       AND ((e.tag IN ('chat.message', 'widget.action') AND EXISTS (SELECT 1 FROM kin_messages m
           WHERE m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
-            AND m.chat_id = c.chat_id AND m.author_kind = 'human'
-            AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
-            AND m.author_person_id = ${personId}))
+            AND ${typedBy(sql, "m", personId, sql.literal("c.chat_id"))}))
         OR (e.tag = 'chat.reaction' AND json_extract(e.json, '$.provenance._tag') = 'human'
           AND json_extract(e.json, '$.provenance.personId') = ${personId}))
     LIMIT 1`;

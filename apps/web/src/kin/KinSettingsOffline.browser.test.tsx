@@ -53,7 +53,7 @@ import { KIN_SECTIONS_PAGE } from "@t3tools/client-runtime/kin/kinShell";
 
 import { render } from "../../test/render";
 import { SidebarProvider } from "../components/ui/sidebar";
-import { KinSettingsModalHost } from "./KinSettingsView";
+import { KinSettingsModalHost } from "./settings/KinSettingsModalFrame";
 
 describe("Kin's Settings while its host is offline", () => {
   it("stays open on the page being typed into, with the typing kept", async () => {
@@ -64,6 +64,7 @@ describe("Kin's Settings while its host is offline", () => {
       { router: "/kin?settings=rules" },
     );
     const rules = page.getByRole("textbox", { name: "Standing rules" });
+    await expect.element(rules).toBeVisible();
     await userEvent.fill(rules.element(), "Invented rule: mine.");
     await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await expect.element(rules).toHaveValue("Invented rule: mine.");

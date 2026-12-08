@@ -41,7 +41,6 @@ import {
 import { cn } from "~/lib/utils";
 import { getRestingComposerImagePreviewCounts } from "../composerFooterLayout";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
-import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -62,6 +61,7 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { LazyAttachmentFilePreview } from "../../kin/KinLazyFilePreview";
 
 function ComposerAttachmentUploadProgress({
   id,
@@ -587,7 +587,7 @@ export function ComposerFilePreviewDialog({
         showCloseButton={false}
       >
         <DialogTitle className="sr-only">{file.name}</DialogTitle>
-        <AttachmentFilePreview
+        <LazyAttachmentFilePreview
           key={file.id}
           name={file.name}
           mimeType={file.mimeType}

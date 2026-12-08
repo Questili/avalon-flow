@@ -122,9 +122,14 @@ export const postQuietRunCard = Effect.fn("KinQuietRun.postCard")(function* (
     .findLast((text) => classifySegment(text, "tool") === "note");
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      const [lead] = yield* sql<{ ownerPersonId: KinPersonId; audience: string | null }>`
-      SELECT a.owner_person_id AS "ownerPersonId", w.audience FROM kin_wakeups w
+      const [lead] = yield* sql<{
+        ownerPersonId: KinPersonId;
+        audience: string | null;
+        name: string | null;
+      }>`
+      SELECT a.owner_person_id AS "ownerPersonId", w.audience, l.name FROM kin_wakeups w
       JOIN kin_agents a ON a.org_id = w.org_id AND a.agent_id = w.agent_id
+      LEFT JOIN kin_leads l ON l.org_id = w.org_id AND l.agent_id = w.agent_id
       WHERE w.org_id = ${orgId} AND w.wakeup_id = ${wakeupId} AND w.agent_id = ${agentId}
         AND w.status = 'running' AND w.aborted_at IS NULL AND w.thread_id = ${run.threadId}
         AND a.retired_at IS NULL ORDER BY w.wakeup_id`;
@@ -180,7 +185,8 @@ export const postQuietRunCard = Effect.fn("KinQuietRun.postCard")(function* (
         {
           chatId: lane.chatId,
           clientMessageId: clientId(wakeupId, ask),
-          question: `Still working on ${what === "" ? "this" : `“${what}”`}: no sign of progress for ${ask === 1 ? "15 minutes" : "an hour"}. Keep going or stop?`,
+          // Named in its own words: two agents' cards stacked in a group otherwise read alike.
+          question: `${lead.name ?? "It"} is still working on ${what === "" ? "this" : `“${what}”`}: no sign of progress for ${ask === 1 ? "15 minutes" : "an hour"}. Keep going or stop?`,
           // Only the audience used to build the run's prompt is safe for its progress notes.
           ...(lead.audience === "shared" && note !== undefined
             ? { detail: `Last note: “${note.trim()}”` }

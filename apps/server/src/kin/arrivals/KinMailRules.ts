@@ -344,7 +344,7 @@ const make = Effect.gen(function* () {
     input: KinMailRuleUpdateInput,
   ) {
     const { orgId, ruleId } = input;
-    yield* owner(people, orgId);
+    const personId = yield* owner(people, orgId);
     if (!isUpdate(input)) return yield* badRule;
     const ref = { orgId, ruleId };
     const row = yield* one(ref);
@@ -355,7 +355,7 @@ const make = Effect.gen(function* () {
     if (hash !== row.contentHash || matchJson !== row.matchJson || input.what !== row.what) {
       const now = yield* Clock.currentTimeMillis;
       yield* sql`UPDATE kin_mail_rules SET match_json = ${matchJson}, what = ${input.what},
-        content_sha256 = ${hash}, updated_at = ${now}
+        content_sha256 = ${hash}, edited_by = ${personId}, updated_at = ${now}
         WHERE org_id = ${orgId} AND rule_id = ${ruleId}`;
       yield* refresh.touch(orgId, "connections");
     }

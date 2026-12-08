@@ -309,20 +309,13 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
         return yield* invalid(`There is already a list called ${same.name}. Choose another name.`);
       const proposal = yield* proposalFor(input.orgId, {
         name: input.name,
+        autoPrefix: true,
         fields: input.fields,
         categories: input.categories,
         amount: input.amount,
         currency: input.currency,
         team: input.team,
       });
-      if (proposal._tag === "new") {
-        const [sharing] = yield* sql<{ name: string }>`SELECT name FROM kin_registers
-          WHERE org_id = ${input.orgId} AND key_prefix = ${proposal.prefix}`;
-        if (sharing !== undefined)
-          return yield* invalid(
-            `${sharing.name} already numbers its entries ${proposal.prefix}-1, ${proposal.prefix}-2 and on, and a new list takes its numbers from its name. Choose a name that starts with different letters.`,
-          );
-      }
       yield* sectionOffRefusal(input.orgId, proposal);
       yield* makeList(input.orgId, proposal, yield* Clock.currentTimeMillis, person.personId);
       const stored = yield* listDef(input.orgId, proposal.id);
@@ -705,11 +698,24 @@ export const setCompanyProfile = Effect.fn("KinMoney.setCompanyProfile")(functio
       claimed === undefined || Option.isNone(store) ? Effect.void : store.value.release(claimed),
     ),
   );
-  if (claimed !== undefined && Option.isSome(store) && upload != null)
-    yield* Effect.andThen(
-      store.value.remove(claimed.attachments.map(({ id }) => id)),
-      store.value.discardPending([upload]),
+  if (claimed !== undefined && Option.isSome(store) && upload != null) {
+    yield* store.value.remove(claimed.attachments.map(({ id }) => id)).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin couldn't remove the claimed logo upload after saving the profile", {
+          orgId,
+          cause,
+        }),
+      ),
     );
+    yield* store.value.discardPending([upload]).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin couldn't discard the pending logo upload after saving the profile", {
+          orgId,
+          cause,
+        }),
+      ),
+    );
+  }
   return saved;
 }, workFailure);
 

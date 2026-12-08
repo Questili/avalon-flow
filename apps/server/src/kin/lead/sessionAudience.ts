@@ -3,6 +3,7 @@ import { KinPersonId, type KinAgentId, type KinOrgId } from "@t3tools/contracts"
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { takenPrivateSql } from "../chat/keySent.ts";
 import { linkAccessStamp } from "../chat/messageLinks.ts";
 import { historyFloor, visibleToPeople } from "../chat/sharing.ts";
 import { accessSql } from "../people/KinAccess.ts";
@@ -68,7 +69,7 @@ export const singleChatWake = Effect.fn("KinSessionAudience.singleChatWake")(fun
           AND member.member_id = json_extract(e.json, '$.provenance.memberId'))
       AND m.chat_id = ${chatId} AND m.origin_json IS NULL AND m.relay_json IS NULL
       AND m.discussion_id IS NULL AND m.status = 'posted'
-      AND COALESCE(m.client_message_id, '') NOT LIKE 'send:private:%' AND ${visibleToPeople(sql, "m")}
+      AND NOT ${sql.literal(takenPrivateSql("m"))} AND ${visibleToPeople(sql, "m")}
       AND (e.tag = 'chat.reaction' OR (m.author_kind = 'human'
         AND m.author_person_id = json_extract(e.json, '$.provenance.personId')))
       THEN 1 ELSE 0 END) AS allowed
@@ -178,7 +179,7 @@ export const ownerSessionWake = Effect.fn("KinSessionAudience.ownerWake")(functi
       WHEN e.tag IN ('chat.message', 'widget.action', 'chat.reaction') THEN CASE WHEN
         json_extract(e.json, '$.chatId') = ${chatId} AND json_type(e.json, '$.origin') IS NULL
         AND m.chat_id = ${chatId} AND m.status = 'posted' AND m.origin_json IS NULL AND m.relay_json IS NULL
-        AND COALESCE(m.client_message_id, '') NOT LIKE 'send:private:%' AND ${visibleToPeople(sql, "m")}
+        AND NOT ${sql.literal(takenPrivateSql("m"))} AND ${visibleToPeople(sql, "m")}
         AND (m.discussion_id IS NULL OR EXISTS (SELECT 1 FROM kin_discussions d
           WHERE d.org_id = m.org_id AND d.discussion_id = m.discussion_id
             AND d.chat_id = m.chat_id

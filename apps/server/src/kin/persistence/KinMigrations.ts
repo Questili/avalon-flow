@@ -192,7 +192,8 @@ import RunningWakeupScopes from "./migrations/K269_RunningWakeupScopes.ts";
 import TaskDiscussChats from "./migrations/K270_TaskDiscussChats.ts";
 import RunningChatKey from "./migrations/K271_RunningChatKey.ts";
 import MessageGroupManager from "./migrations/K272_MessageGroupManager.ts";
-import SoloTaskCommentsToChats from "./migrations/K277_SoloTaskCommentsToChats.ts";
+import MailRuleEditedBy from "./migrations/K273_MailRuleEditedBy.ts";
+import SoloTaskCommentsToChats from "./migrations/K276_SoloTaskCommentsToChats.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -468,7 +469,8 @@ const migrations = {
   "270_TaskDiscussChats": TaskDiscussChats,
   "271_RunningChatKey": RunningChatKey,
   "272_MessageGroupManager": MessageGroupManager,
-  "277_SoloTaskCommentsToChats": SoloTaskCommentsToChats,
+  "273_MailRuleEditedBy": MailRuleEditedBy,
+  "276_SoloTaskCommentsToChats": SoloTaskCommentsToChats,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

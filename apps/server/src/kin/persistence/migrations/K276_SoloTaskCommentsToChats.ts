@@ -108,7 +108,7 @@ const chunkOf = <T>(
  * active task-people left) into the task's own linked discussion chat so nobody loses sight of
  * notes or files after upgrade. Safe to run repeatedly; leaves kin_record_comments untouched.
  */
-export const migrateSoloTaskCommentsToChats = Effect.fn("K277_SoloTaskCommentsToChats.migrate")(
+export const migrateSoloTaskCommentsToChats = Effect.fn("K276_SoloTaskCommentsToChats.migrate")(
   function* () {
     const sql = yield* SqlClient.SqlClient;
 
@@ -746,7 +746,7 @@ export const migrateSoloTaskCommentsToChats = Effect.fn("K277_SoloTaskCommentsTo
     }
 
     if (skippedUnknownPerson + skippedMissingAgent + skippedUnexpectedAuthorKind > 0) {
-      yield* Effect.logWarning("K277 skipped comments with missing or unknown authors", {
+      yield* Effect.logWarning("K276 skipped comments with missing or unknown authors", {
         unknownPerson: skippedUnknownPerson,
         missingAgent: skippedMissingAgent,
         unexpectedAuthorKind: skippedUnexpectedAuthorKind,

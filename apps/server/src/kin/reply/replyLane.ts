@@ -10,7 +10,7 @@ import {
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { keySentSql } from "../chat/keySent.ts";
+import { typedSql } from "../chat/keySent.ts";
 import { owedNotice } from "../floor/KinFloor.ts";
 import { CHAT_ANSWER_TAGS } from "../lead/Audience.ts";
 import { billsOnly } from "../lead/billsOnly.ts";
@@ -64,9 +64,7 @@ export const stopStarter = Effect.fn("KinReplyBridge.stopStarter")(function* (
     JOIN kin_chats c ON c.org_id = e.org_id AND c.chat_id = json_extract(e.json, '$.chatId')
       AND c.archived_at IS NULL
     LEFT JOIN kin_messages m ON m.org_id = e.org_id AND m.chat_id = c.chat_id
-      AND m.message_id = json_extract(e.json, '$.messageId') AND m.author_kind = 'human'
-      AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
-      AND COALESCE(m.client_message_id, '') NOT LIKE 'send:private:%'
+      AND m.message_id = json_extract(e.json, '$.messageId') AND ${sql.literal(typedSql("m"))}
     JOIN kin_chat_members cm ON cm.org_id = c.org_id AND cm.chat_id = c.chat_id AND cm.left_at IS NULL
       AND cm.principal_kind = 'person' AND cm.person_id = CASE
         WHEN e.tag IN ('chat.message', 'widget.action') THEN m.author_person_id

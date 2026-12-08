@@ -72,7 +72,7 @@ import { askedReviewMayStart } from "../github/reviewAsk.ts";
 import { offTurnTexts } from "../pulse/senses/numbers.ts";
 import { isPrepareWake, prepareWakeText, wakeHeldUntil } from "../pulse/prepareWake.ts";
 import { reportRuleWordingChanged } from "../arrivals/ruleWake.ts";
-import { holdRuleWake } from "../arrivals/ruleRunStore.ts";
+import { dropRuleWake, holdRuleWake } from "../arrivals/ruleRunStore.ts";
 import { draftWakeGone, isDraftWake } from "../pulse/draftWake.ts";
 import { feedOf } from "../numbers/numberRows.ts";
 import { askTurnText } from "../questions/KinAsks.ts";
@@ -2713,12 +2713,25 @@ const make = Effect.gen(function* () {
                 KinLeadPromptError: (error) =>
                   error.silent === true
                     ? Effect.succeed("skipped" as const)
-                    : error.mailRuleHold === undefined
-                      ? Effect.fail(error)
-                      : Effect.succeed(error.mailRuleHold),
+                    : error.mailRuleDrop !== undefined
+                      ? Effect.succeed({ dropped: error.mailRuleDrop.eventId } as const)
+                      : error.mailRuleHold === undefined
+                        ? Effect.fail(error)
+                        : Effect.succeed(error.mailRuleHold),
               }),
             );
             if (rendered === "skipped") {
+              yield* finishWakeup(row, "skipped");
+              return;
+            }
+            if ("dropped" in rendered) {
+              yield* sql
+                .withTransaction(
+                  dropRuleWake(orgId, rendered.dropped).pipe(
+                    Effect.provideService(KinRefreshObserver, refresh),
+                  ),
+                )
+                .pipe(provideSql);
               yield* finishWakeup(row, "skipped");
               return;
             }
