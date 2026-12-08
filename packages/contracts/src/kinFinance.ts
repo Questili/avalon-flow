@@ -300,6 +300,8 @@ export const KinMoneySummary = Schema.Struct({
     ),
     /** Owing clients past the first 20 a screen is sent, when there are more; absent otherwise. */
     byClientMore: Schema.optional(NonNegativeInt),
+    /** The invoice owed when it is the only one, so Money can open it from its row. */
+    only: Schema.optional(KinRecordRef),
   }),
   toPay: Schema.optional(
     Schema.Struct({

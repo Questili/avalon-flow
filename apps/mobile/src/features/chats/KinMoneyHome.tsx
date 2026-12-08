@@ -17,7 +17,7 @@ import {
   type KinBankFigureView,
 } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import { kinWorkReadUnreachable } from "@t3tools/client-runtime/kin/kinWorkForms";
-import type { KinListDefinition, KinMoneySummary } from "@t3tools/contracts";
+import type { KinListDefinition, KinMoneySummary, KinRecordKey } from "@t3tools/contracts";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -339,6 +339,7 @@ export function KinMoneyOwed(props: {
   readonly lists: ReadonlyArray<KinListDefinition>;
   readonly invoicesOn: boolean;
   readonly onOpenList: (open: KinListOpen) => void;
+  readonly onOpenEntry: (key: KinRecordKey) => void;
 }) {
   const rows = kinOwedRows(props.summary, props.lists, props.invoicesOn);
   return (
@@ -347,7 +348,7 @@ export function KinMoneyOwed(props: {
         <Plain>{KIN_MONEY_HOME.nothingOwed}</Plain>
       ) : (
         rows.map((row) => {
-          const { open } = row;
+          const { open, entry } = row;
           return (
             <KinMoneyRow
               key={row.id}
@@ -356,7 +357,13 @@ export function KinMoneyOwed(props: {
               late={row.late}
               amounts={row.amounts}
               about={row.about}
-              onPress={open === null ? null : () => props.onOpenList(open)}
+              onPress={
+                entry !== null
+                  ? () => props.onOpenEntry(entry)
+                  : open === null
+                    ? null
+                    : () => props.onOpenList(open)
+              }
             />
           );
         })

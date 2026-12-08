@@ -3048,6 +3048,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Nombra a ambos",
+  "a6077dae8344d8d2": ["Nombra a los ", ["count"]],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "Actualizar",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -3208,6 +3210,21 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Visto por ", ["name"]],
+  "6af136db3c9d994e": ["Visto por ", ["first"], " y ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Visto por ", ["count"]],
+  "8b976303a755b7d8": [["name"], " está escribiendo"],
+  "fc37d58cf28ccb26": [["first"], " y ", ["second"], " están escribiendo"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " persona está escribiendo"],
+        "other": [["count"], " personas están escribiendo"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "Este enlace se rechazará porque empieza por http://. Abre Avalon Flow en una dirección que empiece por https:// y crea el enlace allí.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -9062,6 +9079,9 @@
   "107ff5d9c23c6c12": "Fijar",
   "3467c1409ffeabf9": "Volver a los chats",
   "98445e1881643eb7": "Cargar actividad anterior",
+  "3adaf82acd298f8d": "No había nada en marcha",
+  "9e79db8d37d87669": "Personas y agentes que puedes nombrar",
+  "04e275b137d23a5e": "Nombra a un agente con @ para obtener respuesta",
   "4eb6c25012d3cca4": "Turn it on to run it now",
   "6830e0c8c5f82bd5": "Statement passwords",
   "d1781cf975ee2cf7": "Saved for locked bank statements",
@@ -9075,6 +9095,13 @@
   "2d01cb662c30d02e": "Abriendo el archivo…",
   "c9c57ada4f259aae": "El archivo no se abrió",
   "54aa046892677e0e": "Volver a intentar",
+  "0ef451be9d70b523": "Aquí los agentes solo responden cuando un mensaje los nombra con @.",
+  "48915ca5f246d975": "Solo cuando se le nombra",
+  "f6a455cd320d2694": "Un mensaje que no nombra a ningún agente no recibe respuesta. Nombra a uno con @ para preguntarle.",
+  "fa21a2239bb4785d": [
+    ["name"],
+    " responde a un mensaje que no nombra a ningún agente. Nombra a otro con @ para preguntarle a él."
+  ],
   "ad83b97b10a0e223": "Abrir PDF",
   "46377bad527326ed": "Descargar",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",

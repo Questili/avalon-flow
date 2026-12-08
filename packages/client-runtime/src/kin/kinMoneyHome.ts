@@ -714,11 +714,23 @@ export interface KinOwedRowView {
   /** The host's "about" total across currencies. */
   readonly about: string | null;
   readonly open: KinListOpen | null;
+  /** The one invoice owed, which the row opens itself instead of a list of one. */
+  readonly entry: KinRecordKey | null;
 }
 
-/** The red part after a row's line, in spaces that never break so "₹1,07,200 overdue" wraps whole. */
+/**
+ * The red part after a row's line, in spaces that never break: "₹1,07,200 overdue" wraps whole,
+ * and its "·" goes with the line's last word, never alone at either end of a line.
+ */
 export const kinMoneyLatePart = (line: string | null, late: string) =>
-  `${line === null ? "" : " · "}${late.replaceAll(" ", "\u00A0")}`;
+  `${line === null ? "" : "\u00A0·\u00A0"}${late.replaceAll(" ", "\u00A0")}`;
+
+/** The one invoice owed, named with its client unless its title already says who. */
+const kinOnlyInvoice = (summary: KinMoneySummary) => {
+  const title = summary.owed.only?.title ?? "";
+  const client = summary.owed.byClient[0]?.party?.title ?? summary.owed.byClient[0]?.billTo;
+  return client === undefined || title.includes(client) ? title : `${title} · ${client}`;
+};
 
 /** Clients owe you (overdue inside it), then You owe; empty when nothing is owed either way. */
 export function kinOwedRows(
@@ -736,7 +748,10 @@ export function kinOwedRows(
             id: "clients",
             title: KIN_MONEY_HOME.clientsOwe,
             amounts: kinTotalsLines(owed.total),
-            line: kinCount(owed.invoices, "invoice"),
+            line:
+              owed.only === undefined
+                ? kinCount(owed.invoices, "invoice")
+                : kinOnlyInvoice(summary),
             late:
               owed.overdueInvoices === 0 || owed.overdue.length === 0
                 ? null
@@ -746,6 +761,7 @@ export function kinOwedRows(
                 ? null
                 : `about ${kinMoneyText(summary.about.owed.total)} in all`,
             open: view.owed.open,
+            entry: owed.only?.key ?? null,
           },
         ];
   const you: ReadonlyArray<KinOwedRowView> =
@@ -765,6 +781,7 @@ export function kinOwedRows(
             late: toPay.lateBills === 0 ? null : KIN_MONEY_HOME.late(toPay.lateBills),
             about: null,
             open: view.toPay?.open ?? null,
+            entry: null,
           },
         ];
   return [...clients, ...you];
