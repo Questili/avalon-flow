@@ -111,7 +111,9 @@ import { useKinDestinations } from "./useKinPlaces";
 import { useKinMoneyPageTitle } from "./useKinMoneyPageTitle";
 import { KinLoadingLine } from "./KinPageLine";
 import { useKinNextTaskCode } from "./kinNextCode";
+import { cn } from "../lib/utils";
 import { KinLazy } from "./KinLazy";
+import { SPACE_CANVAS, SPACE_VARS } from "./space/surfaces";
 import { KinTaskOpening } from "./KinTaskOpening";
 import {
   KinDocPage,
@@ -238,6 +240,9 @@ function useKinUnavailableLink(
 }
 
 /** The layout over Tasks, Money, Clients and Docs: one view, so moving between them keeps it. */
+/** Places drawn in the space kit's look: its canvas, raised groups and quiet people. */
+const SPACED_PLACES: ReadonlySet<KinPlace> = new Set<KinPlace>(["tasks"]);
+
 export function KinPlacesRoute() {
   const { environmentId, orgId } = useParams({ from: PLACES_ROUTE });
   const search = useSearch({ from: PLACES_ROUTE });
@@ -622,7 +627,10 @@ export function KinPlaceView({
     sectionOff === null &&
     ((record === null && !taskPage) || wide);
   const header = (
-    <WorkspacePageHeader electron={hasDesktopWindowChrome}>
+    <WorkspacePageHeader
+      electron={hasDesktopWindowChrome}
+      className={SPACED_PLACES.has(place) ? "border-b border-border/70" : undefined}
+    >
       {/* A place is reached from the sidebar, so only a record has a Back. */}
       {(record === null && !taskPage) || (wide && !moneyPage) ? null : (
         <Button
@@ -1086,191 +1094,201 @@ export function KinPlaceView({
           )}
         />
       )}
-      {state._tag === "refused" ? (
-        <KinWorkNotice {...kinSectionNamedWords(shell, kinWorkOnlyOwner(place))} />
-      ) : sectionOff !== null && !opening ? (
-        <KinWorkNotice {...sectionOff} />
-      ) : placeRefused && !opening ? (
-        <KinWorkNotice
-          {...(place === "money"
-            ? KIN_MONEY.onlyOwner
-            : kinSectionNamedWords(shell, kinWorkOnlyOwner(place)))}
-        />
-      ) : state._tag === "offline" ? (
-        <KinWorkNotice {...kinSectionNamedWords(shell, kinWorkOffline(place))} />
-      ) : state._tag === "failed" ? (
-        <KinLoadFailed
-          what={KIN_WORK_LOAD_FAILED}
-          cause={null}
-          onRetry={() => {
-            retryKinAccess(props.environmentId);
-            appAtomRegistry.refresh(kinWorkLiveAtom(props));
-          }}
-          className="mx-auto w-full max-w-3xl p-4"
-        />
-      ) : state._tag === "loading" ? (
-        <div className="mx-auto w-full max-w-3xl p-4" role="status" aria-label={`Loading ${title}`}>
-          <KinWorkRowSkeletons />
-        </div>
-      ) : importing ? (
-        <KinLazy fallback={<KinWorkRowSkeletons />}>
-          <KinImportView
-            {...props}
-            directory={directory.names}
-            onOpenDeals={seesDeals ? () => onTab("deals") : null}
-          />
-        </KinLazy>
-      ) : (
-        <div className="flex min-h-0 flex-1">
-          {/* A record under a place taken away says for itself that it isn't theirs; no list beside it. */}
-          {opening && (!wide || placeRefused || sectionOff !== null || moneyPage) ? null : (
-            <div
-              className={
-                !opening
-                  ? "flex min-h-0 min-w-0 flex-1 flex-col"
-                  : "flex min-h-0 w-96 shrink-0 flex-col border-e border-border"
-              }
-            >
-              <KinLazy fallback={<KinWorkRowSkeletons />}>{placeList()}</KinLazy>
-            </div>
-          )}
-          {!opening ? null : (
-            <section
-              aria-label={
-                record !== null && !taskPage && place === "money" && "list" in record
-                  ? KIN_MONEY.title
-                  : title
-              }
-              className="flex min-h-0 min-w-0 flex-1 flex-col"
-            >
-              {/* The record stays mounted under a task opened from it, so closing the task costs no read. */}
-              {record === null ? null : (
-                <div className={taskPage ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
-                  <KinSectionOffNote line={offLine(recordSection(record))} />
-                  <KinLazy fallback={<KinWorkRowSkeletons />}>{recordView(record)}</KinLazy>
-                </div>
-              )}
-              {taskPage && openKey !== null ? (
-                <>
-                  {/* A deal's page says it for itself. */}
-                  {kinIsDealKey(openKey) ? null : (
-                    <KinSectionOffNote line={offLine(kinSectionOf({ key: openKey }))} />
-                  )}
-                  <KinLazy
-                    fallback={
-                      <KinTaskOpening
-                        itemKey={openKey}
-                        noun={named(kinWorkEntryKind(openKey).noun)}
-                      />
-                    }
-                  >
-                    {task(openKey, wide ? "pane" : "page", fromRecord, () => setOpenKey(null))}
-                  </KinLazy>
-                </>
-              ) : null}
-            </section>
-          )}
-        </div>
-      )}
-      <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => onDialog(null)}>
-        {!searching ? null : (
-          <KinSearchDialog
-            {...props}
-            onClose={() => onDialog(null)}
-            // Whatever a hit opens takes the dialog's place in the address.
-            onOpen={(hit) => {
-              const away = kinSearchDialogPlace({ place, tab }, hit);
-              if (away !== null) onLeave(away);
-              else if (hit.kind === "docs") openDoc(hit.key, hit.section?.id);
-              else if (hit.kind === "clients") openClient(hit.key);
-              else if (hit.kind === "projects") openProject(hit.key);
-              else if (hit.kind === "memory")
-                openKinMemoryInstead(router.history, hit.title, "open");
-              // A contact has no page of its own: its client's opens.
-              else if (hit.clientKey !== null) openClient(hit.clientKey);
-              // A money entry opens on its sheet.
-              else setOpenKey(hit.key);
-            }}
-          />
-        )}
-      </KinLazy>
-      <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setOpenKey(null)}>
-        {openKey === null || !ready || taskPage
-          ? null
-          : task(openKey, "sheet", fromList, () => setOpenKey(null))}
-      </KinLazy>
-      <KinLazy
-        line
-        fallback={<KinLoadingLine />}
-        onDismiss={() => {
-          setAdding(null);
-          if (dialog === "new") onDialog(null);
-        }}
+      {/* The places drawn in the space kit's look sit on its canvas, every state alike. */}
+      <div
+        className={cn("flex min-h-0 flex-1 flex-col", SPACED_PLACES.has(place) && SPACE_CANVAS)}
+        style={SPACED_PLACES.has(place) ? SPACE_VARS : undefined}
       >
-        {adding?.type === "task" && dialog === "new" ? (
-          <KinWorkNewDialog
-            {...props}
-            directory={directory}
-            choices={pickers ? taskChoices : null}
-            start={adding.draft}
-            onAdded={(key) => {
-              const fromDeal = adding.draft.deal != null;
-              setAdding(null);
-              // Added from a client, project or deal, it shows up there: the record stays put.
-              if (record === null && !fromDeal) setOpenKey(key);
-              else onDialog(null);
-            }}
-            onClose={() => {
-              setAdding(null);
-              onDialog(null);
-            }}
+        {state._tag === "refused" ? (
+          <KinWorkNotice {...kinSectionNamedWords(shell, kinWorkOnlyOwner(place))} />
+        ) : sectionOff !== null && !opening ? (
+          <KinWorkNotice {...sectionOff} />
+        ) : placeRefused && !opening ? (
+          <KinWorkNotice
+            {...(place === "money"
+              ? KIN_MONEY.onlyOwner
+              : kinSectionNamedWords(shell, kinWorkOnlyOwner(place)))}
           />
-        ) : adding?.type === "client" ? (
-          <KinClientDialog
-            {...props}
-            editing={null}
-            start={adding.start}
-            onSaved={(key) => {
-              setAdding(null);
-              openClient(key);
+        ) : state._tag === "offline" ? (
+          <KinWorkNotice {...kinSectionNamedWords(shell, kinWorkOffline(place))} />
+        ) : state._tag === "failed" ? (
+          <KinLoadFailed
+            what={KIN_WORK_LOAD_FAILED}
+            cause={null}
+            onRetry={() => {
+              retryKinAccess(props.environmentId);
+              appAtomRegistry.refresh(kinWorkLiveAtom(props));
             }}
-            onOpenExisting={(key) => {
-              setAdding(null);
-              openClient(key);
-            }}
-            onClose={() => setAdding(null)}
+            className="mx-auto w-full max-w-3xl p-4"
           />
-        ) : adding?.type === "deal" ? (
-          <KinDealNewDialog
-            {...props}
-            party={adding.party}
-            choices={choices}
-            directory={directory}
-            onAdded={(key) => {
-              setAdding(null);
-              setOpenKey(key);
-            }}
-            onClose={() => setAdding(null)}
-          />
-        ) : adding?.type === "project" ? (
-          <KinProjectDialog
-            {...props}
-            editing={null}
-            party={adding.party ?? null}
-            choices={choices}
-            directory={directory}
-            onSaved={(key) => {
-              setAdding(null);
-              openProject(key);
-            }}
-            onOpenExisting={(key) => {
-              setAdding(null);
-              openProject(key);
-            }}
-            onClose={() => setAdding(null)}
-          />
-        ) : null}
-      </KinLazy>
+        ) : state._tag === "loading" ? (
+          <div
+            className="mx-auto w-full max-w-3xl p-4"
+            role="status"
+            aria-label={`Loading ${title}`}
+          >
+            <KinWorkRowSkeletons />
+          </div>
+        ) : importing ? (
+          <KinLazy fallback={<KinWorkRowSkeletons />}>
+            <KinImportView
+              {...props}
+              directory={directory.names}
+              onOpenDeals={seesDeals ? () => onTab("deals") : null}
+            />
+          </KinLazy>
+        ) : (
+          <div className="flex min-h-0 flex-1">
+            {/* A record under a place taken away says for itself that it isn't theirs; no list beside it. */}
+            {opening && (!wide || placeRefused || sectionOff !== null || moneyPage) ? null : (
+              <div
+                className={
+                  !opening
+                    ? "flex min-h-0 min-w-0 flex-1 flex-col"
+                    : "flex min-h-0 w-96 shrink-0 flex-col border-e border-border"
+                }
+              >
+                <KinLazy fallback={<KinWorkRowSkeletons />}>{placeList()}</KinLazy>
+              </div>
+            )}
+            {!opening ? null : (
+              <section
+                aria-label={
+                  record !== null && !taskPage && place === "money" && "list" in record
+                    ? KIN_MONEY.title
+                    : title
+                }
+                className="flex min-h-0 min-w-0 flex-1 flex-col"
+              >
+                {/* The record stays mounted under a task opened from it, so closing the task costs no read. */}
+                {record === null ? null : (
+                  <div className={taskPage ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
+                    <KinSectionOffNote line={offLine(recordSection(record))} />
+                    <KinLazy fallback={<KinWorkRowSkeletons />}>{recordView(record)}</KinLazy>
+                  </div>
+                )}
+                {taskPage && openKey !== null ? (
+                  <>
+                    {/* A deal's page says it for itself. */}
+                    {kinIsDealKey(openKey) ? null : (
+                      <KinSectionOffNote line={offLine(kinSectionOf({ key: openKey }))} />
+                    )}
+                    <KinLazy
+                      fallback={
+                        <KinTaskOpening
+                          itemKey={openKey}
+                          noun={named(kinWorkEntryKind(openKey).noun)}
+                        />
+                      }
+                    >
+                      {task(openKey, wide ? "pane" : "page", fromRecord, () => setOpenKey(null))}
+                    </KinLazy>
+                  </>
+                ) : null}
+              </section>
+            )}
+          </div>
+        )}
+        <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => onDialog(null)}>
+          {!searching ? null : (
+            <KinSearchDialog
+              {...props}
+              onClose={() => onDialog(null)}
+              // Whatever a hit opens takes the dialog's place in the address.
+              onOpen={(hit) => {
+                const away = kinSearchDialogPlace({ place, tab }, hit);
+                if (away !== null) onLeave(away);
+                else if (hit.kind === "docs") openDoc(hit.key, hit.section?.id);
+                else if (hit.kind === "clients") openClient(hit.key);
+                else if (hit.kind === "projects") openProject(hit.key);
+                else if (hit.kind === "memory")
+                  openKinMemoryInstead(router.history, hit.title, "open");
+                // A contact has no page of its own: its client's opens.
+                else if (hit.clientKey !== null) openClient(hit.clientKey);
+                // A money entry opens on its sheet.
+                else setOpenKey(hit.key);
+              }}
+            />
+          )}
+        </KinLazy>
+        <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setOpenKey(null)}>
+          {openKey === null || !ready || taskPage
+            ? null
+            : task(openKey, "sheet", fromList, () => setOpenKey(null))}
+        </KinLazy>
+        <KinLazy
+          line
+          fallback={<KinLoadingLine />}
+          onDismiss={() => {
+            setAdding(null);
+            if (dialog === "new") onDialog(null);
+          }}
+        >
+          {adding?.type === "task" && dialog === "new" ? (
+            <KinWorkNewDialog
+              {...props}
+              directory={directory}
+              choices={pickers ? taskChoices : null}
+              start={adding.draft}
+              onAdded={(key) => {
+                const fromDeal = adding.draft.deal != null;
+                setAdding(null);
+                // Added from a client, project or deal, it shows up there: the record stays put.
+                if (record === null && !fromDeal) setOpenKey(key);
+                else onDialog(null);
+              }}
+              onClose={() => {
+                setAdding(null);
+                onDialog(null);
+              }}
+            />
+          ) : adding?.type === "client" ? (
+            <KinClientDialog
+              {...props}
+              editing={null}
+              start={adding.start}
+              onSaved={(key) => {
+                setAdding(null);
+                openClient(key);
+              }}
+              onOpenExisting={(key) => {
+                setAdding(null);
+                openClient(key);
+              }}
+              onClose={() => setAdding(null)}
+            />
+          ) : adding?.type === "deal" ? (
+            <KinDealNewDialog
+              {...props}
+              party={adding.party}
+              choices={choices}
+              directory={directory}
+              onAdded={(key) => {
+                setAdding(null);
+                setOpenKey(key);
+              }}
+              onClose={() => setAdding(null)}
+            />
+          ) : adding?.type === "project" ? (
+            <KinProjectDialog
+              {...props}
+              editing={null}
+              party={adding.party ?? null}
+              choices={choices}
+              directory={directory}
+              onSaved={(key) => {
+                setAdding(null);
+                openProject(key);
+              }}
+              onOpenExisting={(key) => {
+                setAdding(null);
+                openProject(key);
+              }}
+              onClose={() => setAdding(null)}
+            />
+          ) : null}
+        </KinLazy>
+      </div>
     </>
   );
 }
