@@ -777,7 +777,9 @@ const make = Effect.gen(function* () {
       for (const block of card.blocks.show) {
         if ("fallback" in block && typeof block.fallback === "string") parts.push(block.fallback);
         if ("text" in block && typeof block.text === "string") parts.push(block.text);
+        if ("name" in block && typeof block.name === "string") parts.push(block.name);
         if ("label" in block && typeof block.label === "string") parts.push(block.label);
+        if ("value" in block && typeof block.value === "string") parts.push(block.value);
         if ("rows" in block && Array.isArray(block.rows)) {
           for (const row of block.rows) {
             parts.push(row.label, row.value);
@@ -794,10 +796,10 @@ const make = Effect.gen(function* () {
         parts.push(block.label);
         if (block.line !== undefined) parts.push(block.line);
       }
+      if (card.blocks.status !== undefined) parts.push(card.blocks.status.text);
     }
     if (card.extras?.whileOpen !== undefined) parts.push(card.extras.whileOpen);
     if (card.extras?.askedBy !== undefined) parts.push(card.extras.askedBy);
-    if (card.extras?.image?.caption !== undefined) parts.push(card.extras.image.caption);
     return parts.filter(Boolean).join("\n");
   };
 

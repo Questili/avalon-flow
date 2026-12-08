@@ -2464,7 +2464,7 @@ it.effect(
       const asked = yield* say(priya, chatId, "@Tech lead @Growth lead check the invoice");
       yield* wake(tech);
       const err = yield* Effect.flip(stop.stopAll([owner], { chatId }));
-      assert.strictEqual(err.reason, "unavailable");
+      assert.strictEqual(err._tag === "KinChatError" ? err.reason : undefined, "unavailable");
       assert.deepStrictEqual(
         yield* sql<{ state: string }>`SELECT state FROM kin_events
           WHERE org_id = ${orgId} AND agent_id = ${growth}
