@@ -476,6 +476,8 @@ export const KinMessage = Schema.Struct({
   withdrawn: Schema.optional(KinMessageWithdrawn),
   /** A question this message asked that nobody answered by its day; nothing more was done about it. Absent from older hosts. */
   lapsedQuestion: Schema.optional(Schema.Struct({ question: Schema.String, at: IsoDateTime })),
+  /** Kin's line that this person now manages the group, said in the reader's language from it. Absent from older hosts. */
+  groupManager: Schema.optional(Schema.Struct({ name: Schema.String })),
 });
 export type KinMessage = typeof KinMessage.Type;
 

@@ -639,6 +639,7 @@ describe("Kin migrations", () => {
       yield* sql`DROP INDEX kin_message_wakeup_cards`;
       yield* sql`DROP INDEX idx_kin_record_changes_wakeup`;
       yield* undoWhy;
+      yield* sql`ALTER TABLE kin_messages DROP COLUMN group_manager_json`;
       yield* sql`ALTER TABLE kin_tasks_keys DROP COLUMN made_by_session_id`;
       yield* sql`ALTER TABLE kin_handoffs DROP COLUMN asked_message_id`;
       yield* sql`ALTER TABLE kin_handoffs DROP COLUMN route_widget_id`;

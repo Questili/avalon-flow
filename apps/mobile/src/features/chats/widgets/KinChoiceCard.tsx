@@ -3,7 +3,13 @@ import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, KinPersonId, KinSendTry } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  KinChatId,
+  KinChatMembersResult,
+  KinPersonId,
+  KinSendTry,
+} from "@t3tools/contracts";
 import { Image as ExpoImage } from "expo-image";
 import {
   kinAskEnded,
@@ -17,8 +23,10 @@ import {
   type KinAskFilled,
   type KinAskView,
 } from "@t3tools/client-runtime/kin/kinAskBlocks";
+import { kinCardStopOptions, kinStopDialogCopy } from "@t3tools/client-runtime/kin/kinStopDialog";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Alert, AppState, Pressable, ScrollView, TextInput, View } from "react-native";
@@ -735,6 +743,9 @@ function ChoiceImage(props: {
   );
 }
 
+type KinMembersRead = AsyncResult.AsyncResult<KinChatMembersResult, unknown> | null;
+const noMembersAtom: Atom.Atom<KinMembersRead> = Atom.make<KinMembersRead>(null);
+
 /** A lead's question with 2-4 answers. The owner's tap is their reply; it never approves anything. */
 export const KinChoiceCard = memo(function KinChoiceCard(props: {
   readonly choice: KinChoiceCardView;
@@ -748,10 +759,24 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   readonly onTapped?: () => void;
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
   readonly direct?: boolean | undefined;
+  /** The card's chat, whose answer says whether this viewer may take an option that stops an agent. */
+  readonly chatId?: KinChatId | null | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const { choice, environmentId } = props;
+  // A Stop on a card follows the one stopping rule: the group's answer says whether to offer it.
+  const membersAtom: Atom.Atom<KinMembersRead> =
+    props.chatId != null &&
+    props.direct !== true &&
+    choice.options.some((option) => option.stopsAgent)
+      ? kinClient.chatMembers({ environmentId, input: { chatId: props.chatId } })
+      : noMembersAtom;
+  const members = useAtomValue(membersAtom);
+  const stopOptions = kinCardStopOptions(
+    choice.options,
+    members === null ? undefined : Option.getOrNull(AsyncResult.value(members))?.canStopAgents,
+  );
   const blocks = props.ask?.kind === "blocks" && choice.send === null ? props.ask : null;
   const [filled, setFilled] = useState<KinAskFilled>({});
   const wordsOnTap = blocks === null ? null : kinAskWordsOnTap(blocks);
@@ -1312,7 +1337,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
         <>
           {notice}
           <View className="gap-2 pt-1">
-            {(status?.behind === true ? [] : choice.options).map((option) => (
+            {(status?.behind === true ? [] : stopOptions.options).map((option) => (
               <View key={option.id} className="gap-0.5">
                 <Button
                   label={option.label}
@@ -1335,6 +1360,11 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 )}
               </View>
             ))}
+            {stopOptions.stopNote && status?.behind !== true ? (
+              <Text textRole="footnote" className="px-1 text-foreground-muted">
+                {kinStopDialogCopy(messages).cardStopOnly}
+              </Text>
+            ) : null}
             {editable && status?.behind !== true ? (
               <Button
                 label={KIN_SEND_EDIT_COPY.edit}
