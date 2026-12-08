@@ -1805,3 +1805,60 @@ describe("kinChatStatusLine", () => {
     ).toBe("Working on 2 tasks");
   });
 });
+
+describe("withheld ask system notices", () => {
+  it("renders consecutive withheld card system notices as separate system rows, never agent bubbles", async () => {
+    const { kinFeedDisplay } = await import("./kinFeedDisplay.ts");
+    const { kinSystemLineText } = await import("./kinGroups.ts");
+    const makeNotice = (seq: number, askId: string, ended?: "answered") =>
+      ({
+        orgId: "org-1",
+        chatId: "group-1",
+        messageId: `withheld-${seq}`,
+        seq,
+        author: { _tag: "system" as const },
+        kind: "system" as const,
+        body: "Finance asked the owners a question.",
+        intent: null,
+        mentions: [],
+        replyTo: null,
+        widgetId: null,
+        floorRunId: null,
+        status: "posted" as const,
+        sentBy: null,
+        createdAt: `2026-11-08T09:0${seq}:00.000Z`,
+        editedAt: null,
+        askRef: {
+          askId,
+          personId: "rhea",
+          ownerLevel: true as const,
+          ...(ended === undefined
+            ? {}
+            : { ended: { ending: ended, at: "2026-11-08T09:10:00.000Z" } }),
+        },
+      }) as unknown as KinMessage;
+    const rows = buildKinFeedRows(
+      [makeNotice(1, "ASK-11111"), makeNotice(2, "ASK-22222", "answered")],
+      {
+        personId: "arjun" as KinPersonId,
+        agentNames: new Map(),
+      },
+      new Set(),
+      new Date("2026-11-08T10:00:00.000Z"),
+    );
+    const systemRows = rows.filter((r) => r.type === "system");
+    expect(systemRows).toHaveLength(2);
+    expect(rows.some((r) => r.type === "message")).toBe(false);
+    const display = kinFeedDisplay({
+      rows,
+      direct: false,
+      formatTime: () => "09:00",
+    });
+    expect(display.get("withheld-1")?.hidden).not.toBe(true);
+    expect(display.get("withheld-2")?.hidden).not.toBe(true);
+    expect(kinSystemLineText(systemRows[0]!)).toBe("Finance asked the owners a question.");
+    expect(kinSystemLineText(systemRows[1]!)).toBe(
+      "Finance asked the owners a question. · Answered",
+    );
+  });
+});

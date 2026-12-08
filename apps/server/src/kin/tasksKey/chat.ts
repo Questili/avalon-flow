@@ -26,6 +26,8 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { keySentClientId } from "../chat/keySent.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
+import { cardsForViewer } from "../chat/privateCards.ts";
+import { docsForViewer } from "../chat/privateDocs.ts";
 import { CATCH_UP_WINDOW, wakeEvent } from "../lead/ChatWake.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
 import { connectionReaches } from "../work/codingAgent.ts";
@@ -297,7 +299,7 @@ export const chatHistory = Effect.fn("KinTasksKeyChat.history")(function* (
         ))
       )
         return yield* notFound;
-      const page = useRepoFallback
+      const rawPage = useRepoFallback
         ? yield* repo
             .history({
               orgId: holder.orgId,
@@ -311,6 +313,15 @@ export const chatHistory = Effect.fn("KinTasksKeyChat.history")(function* (
             beforeSeq,
             limit: input.limit ?? 10,
           });
+      const page = useRepoFallback
+        ? {
+            ...rawPage,
+            ...(yield* docsForViewer(holder.orgId, personOf(holder), rawPage).pipe(
+              Effect.flatMap((next) => cardsForViewer(holder.orgId, personOf(holder), next)),
+              workFailure,
+            )),
+          }
+        : rawPage;
       const messages = yield* Effect.forEach(page.messages.toReversed(), (m) =>
         projectMessage(holder, m, page.widgets),
       );

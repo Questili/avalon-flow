@@ -1,6 +1,7 @@
 import { sha256Hex } from "../shortHash.ts";
 import { capText } from "../text.ts";
 import {
+  IsoDateTime,
   KIN_ASK_BLOCKS_VERSION,
   KIN_CHOICE_DISMISS_ACTION,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -10,6 +11,7 @@ import {
   KinChatError,
   KinChatId,
   KinChoiceCardState,
+  KinMemberId,
   KinMessageId,
   KinPersonId,
   type KinAgentId,
@@ -36,13 +38,14 @@ import * as NodeCrypto from "node:crypto";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
-import { chatShared } from "../chat/sharing.ts";
+import { canChatAudienceReadWidget } from "../chat/privateCards.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService, type ServiceError } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { markPrivate, privateTo } from "../connections/privateTurn.ts";
 import { DAY_MS } from "../durations.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
+import * as LeadAccess from "../lead/LeadAccess.ts";
 import { mailOutcome } from "../lead/cardTapDeliveries.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import { mayReadChat, turnAsker } from "../lead/Audience.ts";
@@ -50,7 +53,7 @@ import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/Outs
 import { retell } from "../pulse/retell.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
-import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
+import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/KinAccess.ts";
 import { holdFor } from "../triggers/quietHold.ts";
 import { hoursStartAfter } from "../triggers/quietHours.ts";
 import {
@@ -65,7 +68,6 @@ import {
   CardPlan,
 } from "../widgets/cardPlans.ts";
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
-import { personSees, unreadableBy, viewVisible } from "../work/teamView.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
 
@@ -176,6 +178,7 @@ type AskRow = {
   recipient: "person" | "owner_level";
   chatId: KinChatId;
   widgetId: KinWidgetId;
+  aboutJson: string;
   question: string;
   dueAt: number;
   expiresAt: number;
@@ -191,7 +194,7 @@ type AskRow = {
 };
 const columns = `org_id AS "orgId", json_extract(request_key, '$[0]') AS source, ask_id AS "askId", agent_id AS "agentId",
   asker_chat_id AS "askerChatId", person_id AS "personId", recipient, chat_id AS "chatId",
-  widget_id AS "widgetId", question, due_at AS "dueAt", expires_at AS "expiresAt",
+  widget_id AS "widgetId", about_json AS "aboutJson", question, due_at AS "dueAt", expires_at AS "expiresAt",
   asked_at AS "askedAt", agent_name AS "agentName", person_name AS "personName",
   chat_name AS "chatName", buttons_json AS buttons, protected, ending, answer_json AS answer,
   client_action_id AS "clientActionId"`;
@@ -214,6 +217,9 @@ const revisedSince = new KinChatError({
 });
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const day = (ms: number) => iso(ms).slice(0, 10);
+const decodeChatId = Schema.decodeEffect(KinChatId);
+const decodeMemberId = Schema.decodeEffect(KinMemberId);
+const decodeIsoDateTime = Schema.decodeEffect(IsoDateTime);
 const decodeCard = Schema.decodeUnknownEffect(KinChoiceCardState);
 const decodeBlocks = Schema.decodeUnknownEffect(KinAskBlocks);
 const wordsOnly = (blocks: KinAskBlocks) =>
@@ -292,6 +298,21 @@ export const newAskId = (bytesOf: (length: number) => Uint8Array = NodeCrypto.ra
     ).join("");
     if (/[A-Z]/.test(code)) return `ASK-${code}`;
   }
+};
+
+const PLAIN_APPROVED =
+  /^(?:approve|approved|confirm|confirmed|yes|go ahead|ok|okay|accept|accepted)$/i;
+const PLAIN_DECLINED =
+  /^(?:decline|declined|reject|rejected|cancel|cancelled|no|not now|pass|deny|denied)$/i;
+const PLAIN_CHANGED =
+  /^(?:changes first|request changes|needs changes|revise|redraft|change|changed)$/i;
+
+const plainOutcomeWord = (button: string) => {
+  const trimmed = button.trim();
+  if (PLAIN_APPROVED.test(trimmed)) return "approved" as const;
+  if (PLAIN_DECLINED.test(trimmed)) return "declined" as const;
+  if (PLAIN_CHANGED.test(trimmed)) return "changes requested" as const;
+  return undefined;
 };
 
 const CLOSE_TEXT_MAX = 200;
@@ -461,6 +482,7 @@ const make = Effect.gen(function* () {
     ending: Told | "due",
     now: number,
     mode: "normal" | "passive" | "settled-send" = "normal",
+    answerButton?: string,
   ) {
     // No agent asked Kin's own card, so none is told of it. The one named exception is not the
     // ask's: an action its tap runs may change a record an agent holds, and that agent hears its
@@ -497,9 +519,90 @@ const make = Effect.gen(function* () {
     if (ending === "withdrawn" || ending === "replaced") {
       yield* publish(row.askerChatId);
     } else {
-      yield* publish(row.chatId, false, mode === "passive");
-      if (row.chatId !== row.askerChatId && mode !== "settled-send")
-        yield* publish(row.askerChatId, true);
+      const canReadCardChat = yield* canChatAudienceReadWidget({
+        orgId: row.orgId,
+        chatId: row.chatId,
+        widgetId: row.widgetId,
+        ask: row,
+      });
+      let fullChatId = row.chatId;
+      if (!canReadCardChat) {
+        const [directRow] =
+          row.recipient === "owner_level"
+            ? yield* sql<{ chatId: KinChatId }>`SELECT owner_chat_id AS "chatId"
+                FROM kin_leads WHERE org_id = ${row.orgId} AND agent_id = ${row.agentId} LIMIT 1`
+            : yield* sql<{ chatId: KinChatId }>`SELECT c.chat_id AS "chatId"
+                FROM kin_chats c
+                JOIN kin_chat_members mp ON mp.org_id = c.org_id AND mp.chat_id = c.chat_id
+                  AND mp.principal_kind = 'person' AND mp.person_id = ${row.personId}
+                  AND mp.left_at IS NULL
+                JOIN kin_chat_members ma ON ma.org_id = c.org_id AND ma.chat_id = c.chat_id
+                  AND ma.principal_kind = 'agent' AND ma.agent_id = ${row.agentId}
+                  AND ma.left_at IS NULL
+                WHERE c.org_id = ${row.orgId} AND c.kind = 'direct' AND c.archived_at IS NULL
+                LIMIT 1`;
+        if (directRow !== undefined) {
+          fullChatId = directRow.chatId;
+        } else {
+          const [lead] = yield* sql<{
+            ownerPersonId: KinPersonId;
+          }>`SELECT owner_person_id AS "ownerPersonId"
+            FROM kin_agents WHERE org_id = ${row.orgId} AND agent_id = ${row.agentId} LIMIT 1`;
+          const chatId = yield* decodeChatId(NodeCrypto.randomUUID()).pipe(Effect.orDie);
+          const createdAt = yield* decodeIsoDateTime(iso(now)).pipe(Effect.orDie);
+          const direct = yield* repo.createChat({
+            orgId: row.orgId,
+            chatId,
+            kind: "direct",
+            directKey: LeadAccess.directKey(row.personId, row.agentId),
+            title: null,
+            teamId: null,
+            lastMessageAt: null,
+            createdAt,
+            archivedAt: null,
+          });
+          if (direct.chatId === chatId) {
+            const personRole =
+              lead !== undefined && ownsAgent(lead, row.personId) ? "owner" : "member";
+            for (const principal of [
+              { _tag: "person", personId: row.personId },
+              { _tag: "agent", agentId: row.agentId },
+            ] as const) {
+              yield* repo.addMember({
+                orgId: row.orgId,
+                chatId: direct.chatId,
+                memberId: yield* decodeMemberId(NodeCrypto.randomUUID()).pipe(Effect.orDie),
+                principal,
+                role: principal._tag === "person" ? personRole : "member",
+                joinedAt: direct.createdAt,
+                leftAt: null,
+                mutedUntil: null,
+              });
+            }
+            yield* hub.publish({ type: "chat.created", orgId: row.orgId, chat: direct });
+          }
+          fullChatId = direct.chatId;
+        }
+      }
+      yield* publish(fullChatId, false, mode === "passive");
+      if (fullChatId !== row.askerChatId && mode !== "settled-send") {
+        let wakeGroup = false;
+        if (ending === "answered" && outside === undefined && privatePerson === undefined) {
+          const [asker] = yield* sql<{ kind: string }>`SELECT kind FROM kin_chats
+            WHERE org_id = ${row.orgId} AND chat_id = ${row.askerChatId} LIMIT 1`;
+          if (asker !== undefined && asker.kind !== "direct") {
+            let button = answerButton;
+            if (button === undefined && row.answer !== null) {
+              const parsed = yield* decodeAnswer(row.answer).pipe(Effect.option);
+              if (Option.isSome(parsed)) button = parsed.value.button;
+            }
+            if (button !== undefined && plainOutcomeWord(button) !== undefined) {
+              wakeGroup = true;
+            }
+          }
+        }
+        yield* publish(row.askerChatId, true, !wakeGroup);
+      }
     }
   });
 
@@ -638,7 +741,7 @@ const make = Effect.gen(function* () {
         );
     }
     if (!extra?.retiring && !extra?.awaitSend && !answer?.saved.dismissed)
-      yield* outbox(row, ending, now, extra?.passive ? "passive" : "normal");
+      yield* outbox(row, ending, now, extra?.passive ? "passive" : "normal", answer?.saved.button);
   });
 
   const end = Effect.fn("KinAsks.end")(function* (
@@ -733,6 +836,7 @@ const make = Effect.gen(function* () {
   const isMailAsk = (card: CardContent) =>
     card.extras?.send !== undefined ||
     (card.plans ?? []).some((one) => one !== undefined && isMailAskPlan(one.plan));
+  const isPrivateOnlyAsk = (card: CardContent) => isMoneyAsk(card) || isMailAsk(card);
 
   /**
    * The owners' decisions and a draft review are tapped by an owner or co-owner, never in words: as
@@ -740,8 +844,7 @@ const make = Effect.gen(function* () {
    */
   const protects = (card: CardContent, owner: boolean, entryFor: EntryFor) =>
     owner ||
-    isMoneyAsk(card) ||
-    isMailAsk(card) ||
+    isPrivateOnlyAsk(card) ||
     card.extras?.draft !== undefined ||
     card.extras?.draftDoc !== undefined ||
     (card.plans ?? []).some((one) => {
@@ -754,137 +857,6 @@ const make = Effect.gen(function* () {
         entry?.tapper === "owner_level"
       );
     });
-
-  /**
-   * Who may read this card, derived from `protects` so reading and tapping cannot drift: money and
-   * mail confirmations stay in the direct chat; other protected cards require matching chat readers.
-   */
-  const cardReaders = (card: CardContent, owner: boolean, entryFor: EntryFor) =>
-    isMoneyAsk(card) || isMailAsk(card)
-      ? ("direct_only" as const)
-      : protects(card, owner, entryFor)
-        ? owner
-          ? ("owner_level" as const)
-          : ("person_only" as const)
-        : ("chat_readers" as const);
-
-  const cardVisibleText = (card: CardContent, about: ReadonlyArray<string>) => {
-    const parts: Array<string> = [card.question, ...about];
-    if (card.detail !== undefined) parts.push(card.detail);
-    for (const option of card.options) parts.push(option.label);
-    for (const one of card.plans ?? []) {
-      if (one === undefined) continue;
-      parts.push(one.label, one.line);
-    }
-    if (card.blocks !== undefined) {
-      for (const block of card.blocks.show) {
-        if ("fallback" in block && typeof block.fallback === "string") parts.push(block.fallback);
-        if ("text" in block && typeof block.text === "string") parts.push(block.text);
-        if ("name" in block && typeof block.name === "string") parts.push(block.name);
-        if ("label" in block && typeof block.label === "string") parts.push(block.label);
-        if ("value" in block && typeof block.value === "string") parts.push(block.value);
-        if ("rows" in block && Array.isArray(block.rows)) {
-          for (const row of block.rows) {
-            parts.push(row.label, row.value);
-            if (row.was !== undefined) parts.push(row.was);
-          }
-        }
-      }
-      for (const block of card.blocks.ask) {
-        if ("fallback" in block && typeof block.fallback === "string") parts.push(block.fallback);
-        if ("label" in block && typeof block.label === "string") parts.push(block.label);
-        if ("value" in block && typeof block.value === "string") parts.push(block.value);
-      }
-      for (const block of card.blocks.buttons) {
-        parts.push(block.label);
-        if (block.line !== undefined) parts.push(block.line);
-      }
-      if (card.blocks.status !== undefined) parts.push(card.blocks.status.text);
-    }
-    if (card.extras?.whileOpen !== undefined) parts.push(card.extras.whileOpen);
-    if (card.extras?.askedBy !== undefined) parts.push(card.extras.askedBy);
-    return parts.filter(Boolean).join("\n");
-  };
-
-  const cardPlanRecordIds = (card: CardContent) =>
-    (card.plans ?? []).flatMap((one) =>
-      one !== undefined && "recordId" in one.plan && typeof one.plan.recordId === "string"
-        ? [one.plan.recordId]
-        : [],
-    );
-
-  const chatReaders = Effect.fn("KinAsks.chatReaders")(function* (
-    orgId: KinOrgId,
-    chatId: KinChatId,
-    taskRecordId: string | null,
-  ) {
-    const members = yield* sql<{ personId: KinPersonId; isOwner: number }>`
-      SELECT DISTINCT p.person_id AS "personId",
-        CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 1 ELSE 0 END AS "isOwner"
-      FROM kin_chat_members m
-      JOIN kin_people p USING (org_id, person_id)
-      WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId}
-        AND m.principal_kind = 'person' AND m.left_at IS NULL
-        AND p.removed_at IS NULL
-      ORDER BY p.person_id`;
-    if (taskRecordId === null) return members;
-    const taskReaders = yield* sql<{ personId: KinPersonId; isOwner: number }>`
-      SELECT DISTINCT p.person_id AS "personId",
-        CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 1 ELSE 0 END AS "isOwner"
-      FROM kin_people p
-      JOIN kin_records r ON r.org_id = p.org_id AND r.record_id = ${taskRecordId}
-      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
-        AND (${sql.literal(isOwnerLevelSql("p"))} OR ${personSees(sql, sql`p.person_id`)})
-      ORDER BY p.person_id`;
-    const byId = new Map<KinPersonId, { personId: KinPersonId; isOwner: number }>();
-    for (const row of members) byId.set(row.personId, row);
-    for (const row of taskReaders) byId.set(row.personId, row);
-    return [...byId.values()];
-  });
-
-  /**
-   * One rule for posting or revising a card in a group chat: every person who can read the chat
-   * must be allowed to read everything the card shows.
-   */
-  const everyChatReaderMayRead = Effect.fn("KinAsks.everyChatReaderMayRead")(function* (input: {
-    readonly orgId: KinOrgId;
-    readonly chatId: KinChatId;
-    readonly taskRecordId: string | null;
-    readonly card: CardContent;
-    readonly about: ReadonlyArray<string>;
-    readonly owner: boolean;
-    readonly personId: KinPersonId;
-    readonly entryFor: EntryFor;
-  }) {
-    const audience = cardReaders(input.card, input.owner, input.entryFor);
-    if (audience === "direct_only") return false;
-    const readers = yield* chatReaders(input.orgId, input.chatId, input.taskRecordId);
-    if (readers.length === 0) return false;
-    if (audience === "owner_level") {
-      // Task chats expose full history to anyone later added to the task; previously shared groups
-      // keep a non-owner floor. Only a pure owner-level group may hold an owner-level card.
-      if (input.taskRecordId !== null) return false;
-      if (readers.some((reader) => reader.isOwner !== 1)) return false;
-      return !(yield* chatShared(sql, { orgId: input.orgId, chatId: input.chatId }));
-    }
-    if (audience === "person_only") {
-      if (input.taskRecordId !== null) return false;
-      if (readers.some((reader) => reader.personId !== input.personId || reader.isOwner !== 1))
-        return false;
-      return !(yield* chatShared(sql, { orgId: input.orgId, chatId: input.chatId }));
-    }
-    const nonOwners = readers.filter((reader) => reader.isOwner !== 1);
-    if (nonOwners.length === 0) return true;
-    const text = cardVisibleText(input.card, input.about);
-    const recordIds = cardPlanRecordIds(input.card);
-    for (const reader of nonOwners) {
-      if ((yield* unreadableBy(input.orgId, reader.personId, text)) !== undefined) return false;
-      for (const recordId of recordIds) {
-        if (!(yield* viewVisible(input.orgId, [reader.personId], recordId))) return false;
-      }
-    }
-    return true;
-  });
   /** A connection's Confirm card: only its host-sealed send plan carries what it sends. */
   const sendsMail = (card: CardContent) =>
     (card.plans ?? []).some((one) => one?.plan.kind === "mail_send");
@@ -1031,34 +1003,20 @@ const make = Effect.gen(function* () {
     const [askerChat] =
       asked === undefined
         ? []
-        : yield* sql<{
-            kind: string;
-            title: string | null;
-            teamId: string | null;
-            taskRecordId: string | null;
-          }>`
-            SELECT kind, title, team_id AS "teamId", task_record_id AS "taskRecordId"
+        : yield* sql<{ kind: string; title: string | null; teamId: string | null }>`
+            SELECT kind, title, team_id AS "teamId"
             FROM kin_chats
             WHERE org_id = ${orgId} AND chat_id = ${asked} AND archived_at IS NULL`;
-    // A card posts in the asking group only when every reader of the chat may read everything it
-    // shows; otherwise it goes to the decider's private chat and the group gets a figure-free line.
+    // Cards stay in the asking group when the decider is there; each reader's view is decided at
+    // read time (`cardsForViewer`). Only payment and outbound mail confirmations use a direct chat.
     const groupEligible =
       asked !== undefined &&
       askerChat !== undefined &&
       askerChat.kind !== "direct" &&
       askerChat.teamId !== KIN_TEAM_ROOM_TEAM_ID &&
+      !isPrivateOnlyAsk(card) &&
       outside === undefined &&
-      privatePerson === null &&
-      (yield* everyChatReaderMayRead({
-        orgId,
-        chatId: asked,
-        taskRecordId: askerChat.taskRecordId,
-        card,
-        about,
-        owner,
-        personId,
-        entryFor,
-      }));
+      privatePerson === null;
     let groupWaitingPerson: PersonIdentity | undefined;
     if (groupEligible) {
       if (!owner) {
@@ -1238,7 +1196,6 @@ const make = Effect.gen(function* () {
       yield* chat.notice({
         orgId,
         chatId: askerChatId,
-        from: agentId,
         audience: "chat",
         messageId: KinMessageId.make(`kin-ask-ref:${orgId}:${askId}`),
         body,
@@ -1281,27 +1238,6 @@ const make = Effect.gen(function* () {
       return yield* invalid("This action can't run from an ask.");
     if ((protects(card, owner, entryFor) ? 1 : 0) !== row.protected)
       return yield* invalid("A revised card keeps who may answer it.");
-    if ((yield* personOfChat(row.orgId, row.chatId)) === undefined) {
-      const [meta] = yield* sql<{ about: string; taskRecordId: string | null }>`
-        SELECT a.about_json AS about, c.task_record_id AS "taskRecordId"
-        FROM kin_asks a
-        JOIN kin_chats c ON c.org_id = a.org_id AND c.chat_id = a.chat_id
-        WHERE a.org_id = ${row.orgId} AND a.ask_id = ${row.askId}`;
-      const about = meta === undefined ? [] : yield* decodeButtons(meta.about);
-      if (
-        !(yield* everyChatReaderMayRead({
-          orgId: row.orgId,
-          chatId: row.chatId,
-          taskRecordId: meta?.taskRecordId ?? null,
-          card,
-          about,
-          owner,
-          personId: row.personId,
-          entryFor,
-        }))
-      )
-        return yield* invalid("A revised card can only show what everyone in this chat may read.");
-    }
     const { state, blocks } = yield* draw(card, {
       orgId: row.orgId,
       chatId: row.chatId,
@@ -1796,10 +1732,21 @@ export const openAskLines = Effect.fn("KinAsks.openLines")(function* (input: {
     WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(agentsOwn)}
       AND ending IS NULL AND (asker_chat_id = ${input.chatId} OR chat_id = ${input.chatId})
     ORDER BY asked_at DESC, serial DESC LIMIT 8`;
-  const lines = rows.map((row) =>
-    (target === undefined || row.personId === target) && row.chatId === input.chatId
-      ? `${row.askId}: "${row.question}" is waiting on ${row.personName}; expires ${day(row.expiresAt)}.`
-      : `${row.askId}: asked ${row.personName} a question; the card is still open.`,
+  const lines = yield* Effect.forEach(rows, (row) =>
+    Effect.gen(function* () {
+      const readableHere =
+        (target === undefined || row.personId === target) &&
+        row.chatId === input.chatId &&
+        (yield* canChatAudienceReadWidget({
+          orgId: input.orgId,
+          chatId: input.chatId,
+          widgetId: row.widgetId,
+          ask: row,
+        }));
+      return readableHere
+        ? `${row.askId}: "${row.question}" is waiting on ${row.personName}; expires ${day(row.expiresAt)}.`
+        : `${row.askId}: asked ${row.personName} a question; the card is still open.`;
+    }),
   );
   // In a co-owner's own chat, an ask to the owner level waits on her too, though its card is not here.
   if (target === undefined || !(yield* ownerLevel(input.orgId, target))) return lines;
@@ -1827,22 +1774,49 @@ export const askTurnText = Effect.fn("KinAsks.turnText")(function* (input: {
   readonly ending: Told | "due";
 }) {
   const sql = yield* SqlClient.SqlClient;
+  const targetPerson = yield* personOfChat(input.orgId, input.chatId);
   const [row] = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
     WHERE org_id = ${input.orgId} AND ask_id = ${input.askId} AND agent_id = ${input.agentId}
-      AND ${sql.literal(tellsAgent)} AND (chat_id = ${input.chatId} OR asker_chat_id = ${input.chatId})
+      AND ${sql.literal(tellsAgent)}
+      AND (chat_id = ${input.chatId} OR asker_chat_id = ${input.chatId}
+        OR (recipient = 'owner_level' AND EXISTS (
+          SELECT 1 FROM kin_leads l WHERE l.org_id = kin_asks.org_id
+            AND l.agent_id = kin_asks.agent_id AND l.owner_chat_id = ${input.chatId}
+        ))
+        OR (recipient = 'person' AND ${targetPerson ?? null} = person_id))
       AND EXISTS (SELECT 1 FROM kin_chats c JOIN kin_chat_members m
         ON c.org_id = m.org_id AND c.chat_id = m.chat_id
         WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId}
           AND c.archived_at IS NULL AND m.agent_id = ${input.agentId} AND m.left_at IS NULL)`;
   if (row === undefined || (input.ending === "due" && row.ending !== null)) return undefined;
-  // An outcome in a different chat is only a receipt for the reference line, not the answer.
+  // An outcome in a chat whose audience may not read the card carries only a figure-free receipt.
   const directPerson = yield* personOfChat(row.orgId, row.chatId);
-  if (row.chatId !== input.chatId || (directPerson !== undefined && directPerson !== row.personId))
-    return input.ending === "stale"
-      ? `${row.askId}: the private ask ended: ${STALE_WORDS}.`
-      : `${row.askId}: the private ask is ${input.ending === "due" ? "still waiting" : input.ending}.`;
+  const inEntitledDirect =
+    targetPerson !== undefined &&
+    (row.recipient === "owner_level"
+      ? yield* ownerLevel(row.orgId, targetPerson)
+      : targetPerson === row.personId);
+  const fullAllowed =
+    (row.chatId === input.chatId &&
+      (directPerson === undefined || directPerson === row.personId) &&
+      (yield* canChatAudienceReadWidget({
+        orgId: row.orgId,
+        chatId: input.chatId,
+        widgetId: row.widgetId,
+        ask: row,
+      }))) ||
+    (row.chatId !== input.chatId && inEntitledDirect);
+  if (!fullAllowed) {
+    if (input.ending === "stale") return `${row.askId}: the private ask ended: ${STALE_WORDS}.`;
+    if (input.ending === "answered" && row.answer !== null) {
+      const parsed = yield* decodeAnswer(row.answer).pipe(Effect.option);
+      const plain = Option.isSome(parsed) ? plainOutcomeWord(parsed.value.button) : undefined;
+      if (plain !== undefined) return `${row.askId}: the private ask was ${plain}.`;
+    }
+    return `${row.askId}: the private ask is ${input.ending === "due" ? "still waiting" : input.ending}.`;
+  }
   let raisedFrom: string | undefined;
-  if (row.askerChatId !== row.chatId) {
+  if (row.askerChatId !== input.chatId) {
     // A group is named; someone's own chat never is, to another person's lane.
     const [source] = yield* sql<{ title: string | null; kind: string }>`SELECT title, kind
       FROM kin_chats WHERE org_id = ${row.orgId} AND chat_id = ${row.askerChatId}`;

@@ -1880,6 +1880,11 @@ function KinChatFeed(props: {
                 orgId: props.orgId,
               })
             }
+            askContext={{
+              environmentId: props.environmentId,
+              viewerPersonId: props.viewer.personId,
+              direct: props.direct,
+            }}
             retryDisabled={!props.connected || replyRetry.busy}
             onRetry={
               retry === null || !replyRetry.allowed || readOnly !== null || props.retired !== null

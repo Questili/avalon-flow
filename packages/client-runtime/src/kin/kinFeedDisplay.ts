@@ -34,8 +34,13 @@ export function kinFeedDisplay(input: {
       continue;
     }
     if (row.type === "system") {
-      // The host repeats a notice on every failed retry; the last one stands for the run.
-      if (previousNotice !== null && previousNotice.text === row.text) {
+      // The host repeats a notice on every failed retry; distinct ask notices stay separate.
+      if (
+        previousNotice !== null &&
+        previousNotice.text === row.text &&
+        previousNotice.message.askRef === undefined &&
+        row.message.askRef === undefined
+      ) {
         display.set(previousNotice.key, HIDDEN);
       }
       previousNotice = row;

@@ -94,14 +94,7 @@ import { KinRecords, type Writer } from "../work/KinRecords.ts";
 import { placeRefusals } from "../work/ownerWork.ts";
 import { KIN_OWNER_LEVEL, placesOf, viewerOfPeople } from "../work/teamView.ts";
 import { shellFor } from "../shell/listSections.ts";
-import {
-  accessOf,
-  accessSql,
-  isOwnerHimself,
-  mayActAsOwner,
-  ownerLevel,
-  ownerLevelSql,
-} from "./KinAccess.ts";
+import { accessOf, accessSql, isOwnerHimself, mayActAsOwner, ownerLevel } from "./KinAccess.ts";
 import { KIN_DEFAULT_QUIET_HOURS, stillAway, storedWorkHours } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
@@ -1621,25 +1614,8 @@ export const make = Effect.gen(function* () {
             Effect.mapError(toPersistenceSqlError("KinPeople.setAccess")),
           );
           yield* viewMoved(input.orgId, input.personId);
-          if (before === "co_owner" && input.access === "member") {
-            const demotedAt = yield* Clock.currentTimeMillis;
-            // Advance the history floor of owner-level groups they belong to, so a later
-            // `showEarlier` joiner never reads messages or cards from before the demotion.
-            yield* sql`UPDATE kin_chats AS c SET
-                shared_at = COALESCE(c.shared_at, ${demotedAt}),
-                shared_from_seq = MAX(COALESCE(c.shared_from_seq, 0), c.last_seq + 1)
-              WHERE c.org_id = ${input.orgId} AND c.kind <> 'direct' AND c.archived_at IS NULL
-                AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id
-                  AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
-                  AND m.person_id = ${input.personId} AND m.left_at IS NULL)
-                AND NOT EXISTS (SELECT 1 FROM kin_chat_members o WHERE o.org_id = c.org_id
-                  AND o.chat_id = c.chat_id AND o.principal_kind = 'person'
-                  AND o.person_id <> ${input.personId}
-                  AND NOT ${sql.literal(ownerLevelSql("o.org_id", "o.person_id"))})`.pipe(
-              Effect.mapError(toPersistenceSqlError("KinPeople.setAccessFloor")),
-            );
+          if (before === "co_owner" && input.access === "member")
             yield* closeStranded(input.orgId, was);
-          }
           if (input.access === "co_owner") {
             // A demoted member can retain their Team row, but could not read the room at that level.
             const rooms = yield* sql<{ chatId: string; memberId: string }>`

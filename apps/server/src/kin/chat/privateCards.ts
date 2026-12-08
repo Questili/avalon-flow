@@ -1,0 +1,471 @@
+import {
+  decodeKinAskBlocks,
+  KinChoiceCardState,
+  type KinAskId,
+  type KinChatId,
+  type KinMessage,
+  type KinOrgId,
+  type KinPersonId,
+  type KinWidget,
+  type KinWidgetId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { iso } from "../dayText.ts";
+import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
+import { CardPlan, isCompanyAskPlan, isMailAskPlan, isMoneyAskPlan } from "../widgets/cardPlans.ts";
+import { unreadableBy, viewVisible } from "../work/teamView.ts";
+import { chatShared } from "./sharing.ts";
+
+const decodeChoiceCard = Schema.decodeUnknownOption(KinChoiceCardState);
+const decodeChoiceJson = Schema.decodeUnknownOption(Schema.fromJsonString(KinChoiceCardState));
+const decodePlanJson = Schema.decodeUnknownOption(Schema.fromJsonString(CardPlan));
+const decodeStringsJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+
+type ChoiceCard = KinChoiceCardState;
+type StoredEnding = "answered" | "withdrawn" | "replaced" | "expired" | "moot";
+
+interface AskRowMeta {
+  readonly askId: KinAskId;
+  readonly widgetId: KinWidgetId;
+  readonly recipient: "person" | "owner_level";
+  readonly personId: KinPersonId;
+  readonly agentName: string;
+  readonly personName: string;
+  readonly aboutJson: string;
+  readonly ending: string | null;
+  readonly endedAt: number | null;
+  readonly expiresAt: number;
+}
+
+const isStoredEnding = (value: string | null): value is StoredEnding =>
+  value === "answered" ||
+  value === "withdrawn" ||
+  value === "replaced" ||
+  value === "expired" ||
+  value === "moot";
+
+const cardVisibleText = (
+  card: ChoiceCard,
+  about: ReadonlyArray<string>,
+  plans: ReadonlyArray<CardPlan>,
+) => {
+  const parts: Array<string> = [card.question, ...about];
+  if (card.detail != null) parts.push(card.detail);
+  if (card.draft !== undefined) parts.push(card.draft);
+  if (card.whileOpen !== undefined) parts.push(card.whileOpen);
+  if (card.askedBy !== undefined) parts.push(card.askedBy);
+  if (card.answerWords !== undefined) parts.push(card.answerWords);
+  if (card.outcome !== undefined) {
+    parts.push(card.outcome.title, card.outcome.text);
+  }
+  for (const option of card.options) parts.push(option.label);
+  for (const plan of plans) {
+    if ("key" in plan && typeof plan.key === "string") parts.push(plan.key);
+    if ("title" in plan && typeof plan.title === "string") parts.push(plan.title);
+  }
+  const blocks = decodeKinAskBlocks(card.blocks);
+  if (blocks !== null) {
+    for (const block of blocks.show) {
+      if ("fallback" in block && typeof block.fallback === "string") parts.push(block.fallback);
+      if ("text" in block && typeof block.text === "string") parts.push(block.text);
+      if ("name" in block && typeof block.name === "string") parts.push(block.name);
+      if ("label" in block && typeof block.label === "string") parts.push(block.label);
+      if ("value" in block && typeof block.value === "string") parts.push(block.value);
+      if ("rows" in block && Array.isArray(block.rows)) {
+        for (const row of block.rows) {
+          parts.push(row.label, row.value);
+          if (row.was !== undefined) parts.push(row.was);
+        }
+      }
+    }
+    for (const block of blocks.ask) {
+      if ("fallback" in block && typeof block.fallback === "string") parts.push(block.fallback);
+      if ("label" in block && typeof block.label === "string") parts.push(block.label);
+      if ("value" in block && typeof block.value === "string") parts.push(block.value);
+    }
+    for (const block of blocks.buttons) {
+      parts.push(block.label);
+      if (block.line !== undefined) parts.push(block.line);
+    }
+    if (blocks.status !== undefined) parts.push(blocks.status.text);
+  }
+  return parts.filter(Boolean).join("\n");
+};
+
+const cardRecordIds = (card: ChoiceCard, plans: ReadonlyArray<CardPlan>) => {
+  const ids = new Set<string>();
+  if (card.draftDoc !== undefined) ids.add(card.draftDoc.recordId);
+  for (const plan of plans) {
+    if ("recordId" in plan && typeof plan.recordId === "string") ids.add(plan.recordId);
+  }
+  return [...ids];
+};
+
+const isMoneyOrMail = (card: ChoiceCard, plans: ReadonlyArray<CardPlan>) =>
+  card.send !== undefined ||
+  plans.some((plan) => isMoneyAskPlan(plan) || isMailAskPlan(plan) || isCompanyAskPlan(plan));
+
+const isOwnerOnlyCard = (
+  card: ChoiceCard,
+  ask: Pick<AskRowMeta, "recipient"> | undefined,
+  plans: ReadonlyArray<CardPlan>,
+) =>
+  ask?.recipient === "owner_level" ||
+  card.addressedTo?.kind === "owner_level" ||
+  isMoneyOrMail(card, plans);
+
+const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly personId: KinPersonId;
+  readonly isOwner: boolean;
+  readonly card: ChoiceCard;
+  readonly ask: AskRowMeta | undefined;
+  readonly plans: ReadonlyArray<CardPlan>;
+}) {
+  if (input.isOwner) {
+    if (
+      input.card.send !== undefined &&
+      input.ask?.recipient === "person" &&
+      input.ask.personId !== input.personId
+    )
+      return false;
+    return true;
+  }
+  if (
+    input.card.send !== undefined &&
+    input.ask?.recipient === "person" &&
+    input.ask.personId === input.personId
+  )
+    return true;
+  if (isOwnerOnlyCard(input.card, input.ask, input.plans)) return false;
+  for (const recordId of cardRecordIds(input.card, input.plans)) {
+    if (!(yield* viewVisible(input.orgId, [input.personId], recordId))) return false;
+  }
+  const about =
+    input.ask === undefined
+      ? []
+      : Option.getOrElse(decodeStringsJson(input.ask.aboutJson), () => []);
+  const text = cardVisibleText(input.card, about, input.plans);
+  return (yield* unreadableBy(input.orgId, input.personId, text)) === undefined;
+});
+
+const withheldNotice = (
+  card: ChoiceCard,
+  ask: AskRowMeta | undefined,
+  plans: ReadonlyArray<CardPlan>,
+  viewerPersonId: KinPersonId | undefined,
+): { readonly body: string; readonly askRef?: KinMessage["askRef"] } => {
+  if (ask === undefined) {
+    return {
+      body:
+        card.addressedTo?.kind === "owner_level"
+          ? "A question for the owners is here."
+          : "A card for someone else is here.",
+    };
+  }
+  const body = plans.some(isMoneyAskPlan)
+    ? `${ask.agentName} asked ${ask.personName} to decide a payment.`
+    : card.send !== undefined || plans.some(isMailAskPlan)
+      ? `${ask.agentName} asked ${ask.personName} to approve an email.`
+      : ask.recipient === "owner_level"
+        ? `${ask.agentName} asked the owners a question.`
+        : `${ask.agentName} asked ${ask.personName} a question.`;
+  const ended = isStoredEnding(ask.ending)
+    ? {
+        ending: ask.ending,
+        at: iso(ask.ending === "expired" ? ask.expiresAt : (ask.endedAt ?? ask.expiresAt)),
+      }
+    : undefined;
+  const ownerLevelRef = ask.recipient === "owner_level" || ask.personId === viewerPersonId;
+  return {
+    body,
+    askRef: ownerLevelRef
+      ? {
+          askId: ask.askId,
+          personId: ask.personId,
+          ownerLevel: true as const,
+          ...(ended === undefined ? {} : { ended }),
+        }
+      : {
+          askId: ask.askId,
+          personId: ask.personId,
+          ...(ended === undefined ? {} : { ended }),
+        },
+  };
+};
+
+const loadPlansByWidget = Effect.fn("KinPrivateCards.loadPlans")(function* (
+  orgId: KinOrgId,
+  widgetIds: ReadonlyArray<KinWidgetId>,
+) {
+  const map = new Map<KinWidgetId, Array<CardPlan>>();
+  if (widgetIds.length === 0) return map;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ widgetId: KinWidgetId; planJson: string }>`
+    SELECT widget_id AS "widgetId", plan_json AS "planJson"
+    FROM kin_card_plans
+    WHERE org_id = ${orgId} AND widget_id IN ${sql.in(widgetIds)}
+    ORDER BY widget_id, option_id`;
+  for (const row of rows) {
+    const parsed = decodePlanJson(row.planJson);
+    if (Option.isNone(parsed)) continue;
+    const list = map.get(row.widgetId);
+    if (list === undefined) map.set(row.widgetId, [parsed.value]);
+    else list.push(parsed.value);
+  }
+  return map;
+});
+
+const loadAsksByWidget = Effect.fn("KinPrivateCards.loadAsks")(function* (
+  orgId: KinOrgId,
+  widgetIds: ReadonlyArray<KinWidgetId>,
+) {
+  const map = new Map<KinWidgetId, AskRowMeta>();
+  if (widgetIds.length === 0) return map;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<AskRowMeta>`
+    SELECT ask_id AS "askId", widget_id AS "widgetId", recipient, person_id AS "personId",
+      agent_name AS "agentName", person_name AS "personName", about_json AS "aboutJson",
+      ending, ended_at AS "endedAt", expires_at AS "expiresAt"
+    FROM kin_asks
+    WHERE org_id = ${orgId} AND widget_id IN ${sql.in(widgetIds)}`;
+  for (const row of rows) map.set(row.widgetId, row);
+  return map;
+});
+
+const nonOwnerMembers = Effect.fn("KinPrivateCards.nonOwnerMembers")(function* (
+  orgId: KinOrgId,
+  chatId: KinChatId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ personId: KinPersonId }>`
+    SELECT DISTINCT p.person_id AS "personId"
+    FROM kin_chat_members m
+    JOIN kin_people p USING (org_id, person_id)
+    WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId}
+      AND m.principal_kind = 'person' AND m.left_at IS NULL
+      AND p.removed_at IS NULL AND NOT ${sql.literal(isOwnerLevelSql("p"))}
+    ORDER BY p.person_id`;
+  return rows.map((row) => row.personId);
+});
+
+/**
+ * Whether a choice card can be read by every reader of a chat's turn audience (used by `outbox`,
+ * `askTurnText`, `openAskLines`, and shared-turn chat reads). Checks current chat sharing and
+ * non-owner visibility so an owners-only or priced card never leaks into a shared room turn.
+ */
+export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudienceReadWidget")(
+  function* (input: {
+    readonly orgId: KinOrgId;
+    readonly chatId: KinChatId;
+    readonly widgetId: KinWidgetId;
+    readonly ask?: Pick<AskRowMeta, "recipient" | "personId" | "aboutJson"> | undefined;
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const [chat] = yield* sql<{ kind: string }>`
+      SELECT kind FROM kin_chats
+      WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} LIMIT 1`;
+    if (chat === undefined) return false;
+    if (chat.kind === "direct") {
+      const [member] = yield* sql<{ personId: KinPersonId }>`
+        SELECT person_id AS "personId" FROM kin_chat_members
+        WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
+          AND principal_kind = 'person' AND left_at IS NULL
+        ORDER BY member_id LIMIT 1`;
+      if (member === undefined) return false;
+      if (input.ask?.recipient === "owner_level") {
+        return yield* ownerLevel(input.orgId, member.personId);
+      }
+      if (input.ask?.recipient === "person") {
+        return member.personId === input.ask.personId;
+      }
+      return true;
+    }
+    const shared = yield* chatShared(sql, { orgId: input.orgId, chatId: input.chatId });
+    if (!shared) return true;
+    if (input.ask?.recipient === "owner_level") return false;
+    const [widgetRow] = yield* sql<{ stateJson: string }>`
+      SELECT state_json AS "stateJson" FROM kin_widgets
+      WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId} AND type = 'choice' LIMIT 1`;
+    if (widgetRow === undefined) return true;
+    const parsed = decodeChoiceJson(widgetRow.stateJson);
+    if (Option.isNone(parsed)) return true;
+    const card = parsed.value;
+    const plans =
+      (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId) ?? [];
+    if (isOwnerOnlyCard(card, input.ask, plans)) return false;
+    const others = yield* nonOwnerMembers(input.orgId, input.chatId);
+    for (const personId of others) {
+      const readable = yield* canPersonReadCard({
+        orgId: input.orgId,
+        personId,
+        isOwner: false,
+        card,
+        ask:
+          input.ask === undefined
+            ? undefined
+            : {
+                askId: "" as KinAskId,
+                widgetId: input.widgetId,
+                recipient: input.ask.recipient,
+                personId: input.ask.personId,
+                agentName: "",
+                personName: "",
+                aboutJson: input.ask.aboutJson,
+                ending: null,
+                endedAt: null,
+                expiresAt: 0,
+              },
+        plans,
+      });
+      if (!readable) return false;
+    }
+    return true;
+  },
+);
+
+/** Whether `personId` may currently receive a push for a choice ask widget. */
+export const canPersonPushChoiceWidget = Effect.fn("KinPrivateCards.canPersonPushChoiceWidget")(
+  function* (orgId: KinOrgId, personId: KinPersonId, widgetId: KinWidgetId) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ type: string; stateJson: string }>`
+      SELECT type, state_json AS "stateJson" FROM kin_widgets
+      WHERE org_id = ${orgId} AND widget_id = ${widgetId} LIMIT 1`;
+    if (row === undefined || row.type !== "choice") return true;
+    const parsed = decodeChoiceJson(row.stateJson);
+    if (Option.isNone(parsed)) return true;
+    const ask = (yield* loadAsksByWidget(orgId, [widgetId])).get(widgetId);
+    if (ask === undefined) {
+      return parsed.value.addressedTo?.kind === "owner_level"
+        ? yield* ownerLevel(orgId, personId)
+        : true;
+    }
+    const isOwner = yield* ownerLevel(orgId, personId);
+    const plans = (yield* loadPlansByWidget(orgId, [widgetId])).get(widgetId) ?? [];
+    return yield* canPersonReadCard({
+      orgId,
+      personId,
+      isOwner,
+      card: parsed.value,
+      ask,
+      plans,
+    });
+  },
+);
+
+/**
+ * Messages and choice cards as `viewer` may read them right now, decided from current role and
+ * existing visibility rules (`ownerLevel`, `unreadableBy`, `viewVisible`, `chatShared`). Withheld
+ * cards become figure-free system notices for that reader and their tap records are omitted.
+ */
+export const cardsForViewer = Effect.fn("KinPrivateCards.forViewer")(function* (
+  orgId: KinOrgId,
+  viewer: { readonly personId: KinPersonId } | { readonly sharedTurn: boolean },
+  page: {
+    readonly messages: ReadonlyArray<KinMessage>;
+    readonly widgets: ReadonlyArray<KinWidget>;
+  },
+) {
+  const widgetMap = new Map<
+    KinWidgetId,
+    { readonly chatId: KinChatId; readonly card: ChoiceCard }
+  >();
+  const missingIds = new Set<KinWidgetId>();
+  for (const widget of page.widgets) {
+    if (widget.type !== "choice") continue;
+    const parsed = decodeChoiceCard(widget.state);
+    if (Option.isSome(parsed))
+      widgetMap.set(widget.widgetId, { chatId: widget.chatId, card: parsed.value });
+  }
+  for (const message of page.messages) {
+    if (message.widgetId !== null && !widgetMap.has(message.widgetId)) {
+      missingIds.add(message.widgetId);
+    }
+  }
+  if (missingIds.size > 0) {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ widgetId: KinWidgetId; chatId: KinChatId; stateJson: string }>`
+      SELECT widget_id AS "widgetId", chat_id AS "chatId", state_json AS "stateJson"
+      FROM kin_widgets
+      WHERE org_id = ${orgId} AND type = 'choice' AND widget_id IN ${sql.in([...missingIds])}`;
+    for (const row of rows) {
+      const parsed = decodeChoiceJson(row.stateJson);
+      if (Option.isSome(parsed))
+        widgetMap.set(row.widgetId, { chatId: row.chatId, card: parsed.value });
+    }
+  }
+  if (widgetMap.size === 0) return page;
+  if ("sharedTurn" in viewer && !viewer.sharedTurn) return page;
+
+  const widgetIds = [...widgetMap.keys()];
+  const asksByWidget = yield* loadAsksByWidget(orgId, widgetIds);
+  const plansByWidget = yield* loadPlansByWidget(orgId, widgetIds);
+  const isOwner = "personId" in viewer ? yield* ownerLevel(orgId, viewer.personId) : false;
+
+  const withheld = new Map<
+    KinWidgetId,
+    { readonly body: string; readonly askRef?: KinMessage["askRef"] }
+  >();
+  for (const [widgetId, { chatId, card }] of widgetMap) {
+    const ask = asksByWidget.get(widgetId);
+    const plans = plansByWidget.get(widgetId) ?? [];
+    const readable =
+      "personId" in viewer
+        ? yield* canPersonReadCard({
+            orgId,
+            personId: viewer.personId,
+            isOwner,
+            card,
+            ask,
+            plans,
+          })
+        : yield* canChatAudienceReadWidget({
+            orgId,
+            chatId,
+            widgetId,
+            ask,
+          });
+    if (!readable) {
+      withheld.set(
+        widgetId,
+        withheldNotice(card, ask, plans, "personId" in viewer ? viewer.personId : undefined),
+      );
+    }
+  }
+  if (withheld.size === 0) return page;
+
+  return {
+    widgets: page.widgets.filter((widget) => !withheld.has(widget.widgetId)),
+    messages: page.messages.flatMap((message): ReadonlyArray<KinMessage> => {
+      if (message.widgetId === null) return [message];
+      const notice = withheld.get(message.widgetId);
+      if (notice === undefined) return [message];
+      if (message.kind === "widget_action") return [];
+      const {
+        attachments: _a,
+        refs: _r,
+        fileRefs: _f,
+        embeds: _e,
+        links: _l,
+        askRef: _ar,
+        ...rest
+      } = message;
+      return [
+        {
+          ...rest,
+          author: { _tag: "system" },
+          kind: "system",
+          widgetId: null,
+          body: notice.body,
+          ...(notice.askRef === undefined ? {} : { askRef: notice.askRef }),
+        },
+      ];
+    }),
+  };
+});

@@ -55,26 +55,11 @@ export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
 ) {
   const now = yield* Clock.currentTimeMillis;
   const showEarlier = input.showEarlier === true ? 1 : 0;
-  // Another non-owner-level person already in or formerly in the chat proves it was shared below
-  // owner level before this join; protected asks still cap how far back a non-owner may read.
-  const otherNonOwnerSql = `EXISTS (SELECT 1 FROM kin_chat_members o WHERE o.org_id = c.org_id
-    AND o.chat_id = c.chat_id AND o.member_id <> m.member_id AND o.principal_kind = 'person'
-    AND NOT ${ownerLevelSql("o.org_id", "o.person_id")})`;
-  const protectedAskCeilingSql = `COALESCE((SELECT MAX(am.seq) + 1 FROM kin_asks a
-    JOIN kin_widgets aw ON aw.org_id = a.org_id AND aw.widget_id = a.widget_id
-    JOIN kin_messages am ON am.org_id = aw.org_id AND am.message_id = aw.message_id
-    WHERE a.org_id = c.org_id AND a.chat_id = c.chat_id AND a.protected = 1), 0)`;
   if (input.preserveHistory !== true)
     yield* sql`UPDATE kin_chat_members AS m SET joined_seq = CASE
       WHEN m.principal_kind = 'person' AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))}
       THEN (SELECT CASE
-        WHEN ${showEarlier} = 1 AND c.shared_at IS NOT NULL
-          AND (${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))} OR ${sql.literal(otherNonOwnerSql)})
-          THEN CASE
-            WHEN ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))}
-              THEN COALESCE(c.shared_from_seq, c.last_seq + 1)
-            ELSE MAX(COALESCE(c.shared_from_seq, c.last_seq + 1), ${sql.literal(protectedAskCeilingSql)})
-          END
+        WHEN ${showEarlier} = 1 AND c.shared_at IS NOT NULL THEN COALESCE(c.shared_from_seq, c.last_seq + 1)
         ELSE c.last_seq + 1 END
         FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id)
       WHEN m.principal_kind = 'agent'
@@ -82,18 +67,12 @@ export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
         FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id)
       ELSE 0 END
     WHERE m.org_id = ${input.orgId} AND m.member_id = ${input.memberId} AND m.left_at IS NULL`;
-  const shared = yield* sql`UPDATE kin_chats AS c SET
-      shared_at = COALESCE(c.shared_at, ${now}),
-      shared_from_seq = CASE
-        WHEN c.shared_at IS NULL THEN c.last_seq + 1
-        ELSE MAX(COALESCE(c.shared_from_seq, 0), c.last_seq + 1)
-      END
-    WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId}
+  const shared = yield* sql`UPDATE kin_chats AS c SET shared_at = ${now},
+      shared_from_seq = c.last_seq + 1
+    WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId} AND c.shared_at IS NULL
       AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id
         AND m.chat_id = c.chat_id AND m.member_id = ${input.memberId} AND m.left_at IS NULL
-        AND m.principal_kind = 'person' AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))}
-        AND (c.shared_at IS NULL
-          OR (NOT ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))} AND NOT ${sql.literal(otherNonOwnerSql)})))
+        AND m.principal_kind = 'person' AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))})
     RETURNING chat_id`;
   return shared.length > 0;
 });

@@ -26,6 +26,7 @@ import { fakeTimers, render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinCard } from "./KinCards";
 import { KinWaiting } from "./KinChatList";
+import { KinSystemRow } from "./KinMessageRows";
 import { KinAskDialog, KinWaitingAsk } from "./KinWaitingAsk";
 
 const POSTED = Date.parse("2026-11-19T09:00:00.000Z");
@@ -1660,5 +1661,23 @@ describe("a stalled run's card", () => {
     await using _screen = await render(view(stalled("direct-rhea"), true));
     await expect.element(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
     expect(state.membersRead).toEqual([]);
+  });
+});
+
+describe("withheld group card system notice", () => {
+  it("renders a withheld owners-only card as a quiet system line with no card or agent bubble", async () => {
+    setup();
+    await using screen = await render(
+      <KinSystemRow
+        title={null}
+        body="Finance asked the owners a question. · Answered"
+        onRetry={null}
+        retryDisabled={false}
+      />,
+    );
+    await expect
+      .element(screen.getByText("Finance asked the owners a question. · Answered"))
+      .toBeVisible();
+    expect(screen.getByRole("article").query()).toBeNull();
   });
 });

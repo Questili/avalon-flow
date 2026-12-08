@@ -212,6 +212,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinGroups";
 import { kinChatQuiet, type KinChatPeers } from "@t3tools/client-runtime/kin/kinChatQuiet";
 import { kinMentionNames, type KinMentionName } from "@t3tools/client-runtime/kin/kinMentions";
+import { kinAskInPlace } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { kinLatestOwnMessage, kinSeenByMembers } from "@t3tools/client-runtime/kin/kinSeenBy";
 import { KinSeenByLine, KinTypingLine, useKinTypingSender } from "./KinGroupLive";
 import { deliverKinOutbox, kinLocalPreviews, kinOutbox, startKinOutbox } from "./kinOutbox";
@@ -235,6 +236,7 @@ import {
   KinMessageRow,
   KinReplyFooter,
   KinPendingRow,
+  KinAskInPlaceCard,
   KinSystemRow,
 } from "./KinMessageRows";
 import { useKinDeveloperHints } from "./KinDeveloper";
@@ -1434,40 +1436,60 @@ function KinChatFeed(props: {
         return renderMessage(item.first, item);
       case "system": {
         const { retry } = item;
+        const inPlace = kinAskInPlace(item.message, { personId: props.viewer.personId });
         return (
-          <KinSystemRow
-            title={item.title}
-            body={kinSystemLineText(item, lineWords)}
-            onOpenAgents={item.openAgents ? () => openKinSettings(router.history, "agents") : null}
-            retryDisabled={!props.connected || replyRetry.busy}
-            onRetry={
-              retry === null ||
-              !replyRetry.allowed ||
-              props.readOnly !== null ||
-              props.retired !== null
-                ? null
-                : () => {
-                    void replyRetry.run(retry).then((failure) => {
-                      if (failure !== null) toastManager.add({ type: "error", title: failure });
-                    });
-                  }
-            }
-            open={
-              item.open === null
-                ? null
-                : { target: item.open, environmentId: props.environmentId, orgId: props.orgId }
-            }
-            discussion={
-              item.discussionId === null || props.teamRoomId === null
-                ? null
-                : {
-                    discussionId: item.discussionId,
-                    teamRoomId: props.teamRoomId,
-                    environmentId: props.environmentId,
-                    orgId: props.orgId,
-                  }
-            }
-          />
+          <>
+            <KinSystemRow
+              title={item.title}
+              body={kinSystemLineText(item, lineWords)}
+              onOpenAgents={
+                item.openAgents ? () => openKinSettings(router.history, "agents") : null
+              }
+              retryDisabled={!props.connected || replyRetry.busy}
+              onRetry={
+                retry === null ||
+                !replyRetry.allowed ||
+                props.readOnly !== null ||
+                props.retired !== null
+                  ? null
+                  : () => {
+                      void replyRetry.run(retry).then((failure) => {
+                        if (failure !== null) toastManager.add({ type: "error", title: failure });
+                      });
+                    }
+              }
+              open={
+                item.open === null
+                  ? null
+                  : { target: item.open, environmentId: props.environmentId, orgId: props.orgId }
+              }
+              discussion={
+                item.discussionId === null || props.teamRoomId === null
+                  ? null
+                  : {
+                      discussionId: item.discussionId,
+                      teamRoomId: props.teamRoomId,
+                      environmentId: props.environmentId,
+                      orgId: props.orgId,
+                    }
+              }
+            />
+            {inPlace.kind === "card" ? (
+              <div className="mx-auto w-full max-w-3xl px-4 pb-1">
+                <div className="min-w-0 w-full max-w-[85%]">
+                  <KinAskInPlaceCard
+                    askId={inPlace.askId}
+                    ended={item.message.askRef?.ended?.ending ?? null}
+                    environmentId={props.environmentId}
+                    orgId={props.orgId}
+                    viewerPersonId={props.viewer.personId}
+                    chatId={item.message.chatId}
+                    direct={props.direct}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </>
         );
       }
       case "fold":

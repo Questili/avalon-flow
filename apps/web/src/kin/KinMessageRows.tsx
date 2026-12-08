@@ -441,7 +441,7 @@ export function KinMessageRow(props: {
 }
 
 /** A private ask drawn where its group line is, read once from the host for the asked person. */
-function KinAskInPlaceCard(props: {
+export function KinAskInPlaceCard(props: {
   readonly askId: string;
   /** How the line says the ask ended; a change reads the card again, so it drops its buttons. */
   readonly ended: string | null;

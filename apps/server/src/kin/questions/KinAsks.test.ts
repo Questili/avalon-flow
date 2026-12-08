@@ -19,6 +19,7 @@ import {
   KinMessageId,
   KinWakeupId,
   type KinWidget,
+  KinWidgetId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -3005,10 +3006,10 @@ it.effect(
 );
 
 it.effect(
-  "a draft quote card with a price asked from group work goes to the owner's private chat and the no-money member cannot read it",
+  "a draft quote card with a price asked from group work stays posted once in the group and is withheld as a figure-free system notice from the no-money member",
   () =>
     Effect.gen(function* () {
-      const { chat, asks, direct } = yield* seed();
+      const { chat, asks } = yield* seed();
       const opened = yield* asks.open({
         source: "host",
         orgId,
@@ -3025,27 +3026,42 @@ it.effect(
         }),
       });
       const { chatId, widget } = yield* asks.read(opened.askId, [rhea]);
+      assert.strictEqual(chatId, groupId);
+      const rheaHistory = yield* chat.history([rhea], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isTrue(rheaHistory.widgets.some((w) => decode(w.state).askId === opened.askId));
+
       const arjunHistory = yield* chat.history([arjun], {
         chatId: groupId,
         beforeSeq: 100,
         limit: 20,
       });
-      assert.strictEqual(
-        chatId,
-        direct.chatId,
-        `expected draft card in owner direct chat, got ${chatId}; Arjun read widgets=${JSON.stringify(arjunHistory.widgets.map((w) => decode(w.state)))}`,
-      );
       assert.isEmpty(arjunHistory.widgets);
       assert.deepStrictEqual(
-        arjunHistory.messages.map((m) => m.body),
-        ["Finance asked the owners a question."],
+        arjunHistory.messages.map((m) => ({
+          author: m.author._tag,
+          kind: m.kind,
+          body: m.body,
+          widgetId: m.widgetId,
+        })),
+        [
+          {
+            author: "system",
+            kind: "system",
+            body: "Finance asked the owners a question.",
+            widgetId: null,
+          },
+        ],
       );
       for (const secret of ["18,500", "Juniper", "net 30", "Approve", "Changes first"]) {
         assert.notInclude(JSON.stringify(arjunHistory), secret);
       }
       assert.isNull(widget.closedAt);
 
-      // Chat-list preview, Waiting on you, and replyTo carry none of the private draft card.
+      // Chat-list preview and Waiting on you carry none of the withheld draft card.
       const inbox = yield* Stream.runHead(chat.subscribeChats([arjun], {}));
       assert.isTrue(Option.isSome(inbox) && inbox.value._tag === "snapshot");
       if (Option.isSome(inbox) && inbox.value._tag === "snapshot") {
@@ -3056,28 +3072,35 @@ it.effect(
         }
       }
       assert.isEmpty(yield* asks.waiting(arjun));
-      assert.propertyVal(
-        yield* Effect.flip(
-          chat.send(arjun, {
-            chatId: groupId,
-            body: "Replying to the private card",
-            clientMessageId: "reply-to-private-card",
-            replyTo: widget.messageId,
-          }),
-        ),
-        "reason",
-        "not_found",
-      );
+
+      // Even after Rhea taps Approve, Arjun's history and inbox preview still hide the tap and figure.
+      yield* chat.act([rhea], tap(widget));
+      const arjunAfterTap = yield* chat.history([arjun], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isEmpty(arjunAfterTap.widgets);
+      assert.isEmpty(arjunAfterTap.messages.filter((m) => m.kind === "widget_action"));
+      for (const secret of ["18,500", "Juniper", "net 30", "Approve"]) {
+        assert.notInclude(JSON.stringify(arjunAfterTap), secret);
+      }
+      const inboxAfterTap = yield* Stream.runHead(chat.subscribeChats([arjun], {}));
+      if (Option.isSome(inboxAfterTap) && inboxAfterTap.value._tag === "snapshot") {
+        const row = inboxAfterTap.value.chats.find((c) => c.chatId === groupId);
+        assert.strictEqual(row?.lastMessage?.body, "Finance asked the owners a question.");
+        assert.notInclude(JSON.stringify(inboxAfterTap.value), "18,500");
+      }
     }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
-  "enforces one readability rule across draftDoc, owner_level, personal protected, priced plain asks, task chats, and revise",
+  "enforces read-time card visibility across draftDoc, owner_level, priced plain asks, client terms, private tasks, and revise",
   () =>
     Effect.gen(function* () {
-      const { chat, asks, open, records, repo, direct } = yield* seed();
+      const { chat, asks, open, records } = yield* seed();
 
-      // 1. draftDoc card from mixed group goes private.
+      // 1. draftDoc card from mixed group stays posted once in group, withheld from Arjun.
       const draftDocAsk = yield* asks.open({
         source: "host",
         orgId,
@@ -3093,9 +3116,9 @@ it.effect(
           extras: { draftDoc: { recordId: "doc-77", key: "D-77", version: 1 } },
         }),
       });
-      assert.strictEqual((yield* asks.read(draftDocAsk.askId, [rhea])).chatId, direct.chatId);
+      assert.strictEqual((yield* asks.read(draftDocAsk.askId, [rhea])).chatId, groupId);
 
-      // 2. Plain owner_level ask (no draft, no money plan) in mixed group goes private.
+      // 2. Plain owner_level ask in mixed group stays posted once in group, withheld from Arjun.
       const ownerPlain = yield* asks.open({
         source: "host",
         orgId,
@@ -3109,9 +3132,10 @@ it.effect(
           options: [{ label: "Yes" }, { label: "No" }],
         }),
       });
-      assert.strictEqual((yield* asks.read(ownerPlain.askId, [rhea])).chatId, direct.chatId);
+      assert.strictEqual((yield* asks.read(ownerPlain.askId, [rhea])).chatId, groupId);
 
-      // 3. Unprotected ask carrying a price, client terms, or private task key in mixed group goes private.
+      // 3. Unprotected asks carrying a price, client terms, or private task stay posted once in
+      // group and are withheld at read time from Arjun.
       const pricedPlain = yield* open({
         clientId: "mixed-priced-plain",
         askerChatId: groupId,
@@ -3119,7 +3143,7 @@ it.effect(
         question: "Confirm $14,200 quote for Beacon?",
         options: [{ label: "Yes" }, { label: "No" }],
       });
-      assert.strictEqual((yield* asks.read(pricedPlain.askId, [rhea])).chatId, direct.chatId);
+      assert.strictEqual((yield* asks.read(pricedPlain.askId, [rhea])).chatId, groupId);
 
       yield* records.create(orgId, writer, {
         list: "clients",
@@ -3135,7 +3159,7 @@ it.effect(
         question: "Apply Net 45 with quarterly volume rebate?",
         options: [{ label: "Yes" }, { label: "No" }],
       });
-      assert.strictEqual((yield* asks.read(termsPlain.askId, [rhea])).chatId, direct.chatId);
+      assert.strictEqual((yield* asks.read(termsPlain.askId, [rhea])).chatId, groupId);
 
       const { row: privateTask } = yield* records.create(orgId, writer, {
         title: "Board compensation review",
@@ -3164,145 +3188,44 @@ it.effect(
           },
         ],
       });
-      assert.strictEqual((yield* asks.read(privateTaskAsk.askId, [rhea])).chatId, direct.chatId);
+      assert.strictEqual((yield* asks.read(privateTaskAsk.askId, [rhea])).chatId, groupId);
 
-      // 4. Personal protected ask (draft to rhea alone) in an owners-only group still goes private
-      // because Meera may not read Rhea's personal protected card.
-      const ownersGroup = KinChatId.make("owners-only-personal");
-      yield* repo.createChat({
-        orgId,
-        chatId: ownersGroup,
-        kind: "team_group",
-        title: "Owners only",
-        teamId: null,
-        directKey: null,
-        lastMessageAt: null,
-        createdAt: at,
-        archivedAt: null,
-      });
-      for (const principal of [rhea, meera, { _tag: "agent", agentId } as const]) {
-        const id = principal._tag === "person" ? principal.personId : principal.agentId;
-        yield* repo.addMember({
-          orgId,
-          chatId: ownersGroup,
-          memberId: KinMemberId.make(`ownp:${id}`),
-          principal,
-          role: id === "rhea" ? "owner" : "member",
-          joinedAt: at,
-          leftAt: null,
-          mutedUntil: null,
-        });
-      }
-      const personalDraft = yield* asks.open({
-        source: "host",
-        orgId,
-        agentId,
-        askerChatId: ownersGroup,
-        to: rhea.personId,
-        about: [],
-        clientId: "owners-group-personal-draft",
-        render: () => ({
-          question: "Approve Rhea's private draft ($5,000)?",
-          options: [{ label: "Approve" }, { label: "Changes first" }],
-          extras: { draft: "Private quote: $5,000." },
-        }),
-      });
-      assert.strictEqual((yield* asks.read(personalDraft.askId, [rhea])).chatId, direct.chatId);
-      assert.propertyVal(
-        yield* Effect.flip(asks.read(personalDraft.askId, [meera])),
-        "reason",
-        "not_found",
-      );
-
-      // 5. Task chat whose only chat members are owners, but whose task is visible to Arjun,
-      // keeps owner-level cards private so read_chat(task) never leaks them.
-      const { row: sharedTask } = yield* records.create(orgId, writer, {
-        title: "Beacon onboarding",
-        originKey: "shared-task-chat",
-        owner: { _tag: "person", personId: rhea.personId },
-        team: true,
-      });
-      const taskChatId = KinChatId.make("task-chat-owners-only-members");
-      yield* repo.createChat({
-        orgId,
-        chatId: taskChatId,
-        kind: "team_group",
-        title: sharedTask.title,
-        teamId: null,
-        directKey: null,
-        lastMessageAt: null,
-        createdAt: at,
-        archivedAt: null,
-        taskRecordId: sharedTask.recordId,
-      });
-      for (const principal of [rhea, meera, { _tag: "agent", agentId } as const]) {
-        const id = principal._tag === "person" ? principal.personId : principal.agentId;
-        yield* repo.addMember({
-          orgId,
-          chatId: taskChatId,
-          memberId: KinMemberId.make(`tc:${id}`),
-          principal,
-          role: id === "rhea" ? "owner" : "member",
-          joinedAt: at,
-          leftAt: null,
-          mutedUntil: null,
-        });
-      }
-      const taskOwnerAsk = yield* asks.open({
-        source: "host",
-        orgId,
-        agentId,
-        askerChatId: taskChatId,
-        to: { level: "owner" },
-        about: [sharedTask.key],
-        clientId: "task-chat-owner-quote",
-        render: () => ({
-          question: "Approve $32,000 onboarding fee?",
-          options: [{ label: "Approve" }, { label: "Changes first" }],
-          extras: { draft: "Onboarding fee: $32,000." },
-        }),
-      });
-      assert.strictEqual((yield* asks.read(taskOwnerAsk.askId, [rhea])).chatId, direct.chatId);
-      assert.isEmpty(
-        (yield* repo.history({ orgId, chatId: taskChatId, beforeSeq: 100, limit: 20 })).widgets,
-      );
-
-      // 6. Revising a group card to introduce a price is refused.
+      // 4. Revising a safe group card to add a price immediately withholds it from Arjun at read time.
       const safeGroupAsk = yield* asks.open({
         source: "host",
         orgId,
         agentId,
         askerChatId: groupId,
-        to: zoya.personId,
+        to: rhea.personId,
         about: [],
-        clientId: "revise-guard",
+        clientId: "revise-read-time",
         render: () => ({
           question: "Ready for Tuesday dispatch?",
           options: [{ label: "Yes" }, { label: "No" }],
         }),
       });
-      assert.strictEqual((yield* asks.read(safeGroupAsk.askId, [zoya])).chatId, groupId);
-      assert.propertyVal(
-        yield* Effect.flip(
-          asks.revise({
-            orgId,
-            askId: safeGroupAsk.askId,
-            render: () => ({
-              question: "Approve $9,900 dispatch fee?",
-              options: [{ label: "Yes" }, { label: "No" }],
-            }),
-          }),
-        ),
-        "reason",
-        "invalid_state",
-      );
+      const beforeRevise = yield* chat.history([arjun], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 50,
+      });
+      assert.isTrue(beforeRevise.widgets.some((w) => decode(w.state).askId === safeGroupAsk.askId));
+      yield* asks.revise({
+        orgId,
+        askId: safeGroupAsk.askId,
+        render: () => ({
+          question: "Approve $9,900 dispatch fee?",
+          options: [{ label: "Yes" }, { label: "No" }],
+        }),
+      });
 
-      // Arjun's group history has zero leaked figures or terms across all of the above.
+      // Arjun's group history has zero widgets and zero leaked figures, terms, or private task keys.
       const arjunGroup = yield* chat.history([arjun], {
         chatId: groupId,
         beforeSeq: 100,
         limit: 50,
       });
+      assert.isEmpty(arjunGroup.widgets);
       for (const secret of [
         "24,000",
         "96,000",
@@ -3314,11 +3237,18 @@ it.effect(
       ]) {
         assert.notInclude(JSON.stringify(arjunGroup), secret);
       }
+      // Rhea (owner) sees all 6 cards in the group.
+      const rheaGroup = yield* chat.history([rhea], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 50,
+      });
+      assert.lengthOf(rheaGroup.widgets, 6);
     }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
-  "a non-owner who joins an owners-only group later with showEarlier cannot read earlier owner-only cards or live updates",
+  "a non-owner who joins an owners-only group later with showEarlier sees only a figure-free system notice and gets no live widget leaks",
   () =>
     Effect.gen(function* () {
       const { chat, asks, repo } = yield* seed();
@@ -3381,18 +3311,18 @@ it.effect(
         beforeSeq: 100,
         limit: 20,
       });
-      assert.isEmpty(arjunHistory.messages);
       assert.isEmpty(arjunHistory.widgets);
+      assert.notInclude(JSON.stringify(arjunHistory), "44,000");
 
-      // Even if the older card closes while Arjun is subscribed, the live stream drops it.
+      // Even if the older card closes while Arjun is subscribed, the live stream drops the widget.
       const live = yield* Stream.toQueue(chat.subscribe([arjun], { chatId: ownersGroup }), {
         capacity: "unbounded",
       });
       const backlog = yield* Queue.take(live);
       assert.strictEqual(backlog._tag, "backlog");
       if (backlog._tag === "backlog") {
-        assert.isEmpty(backlog.messages);
         assert.isEmpty(backlog.widgets);
+        assert.notInclude(JSON.stringify(backlog), "44,000");
       }
       yield* asks.endWithCard({
         orgId,
@@ -3415,7 +3345,7 @@ it.effect(
       }
       assert.isTrue(sawWelcome);
 
-      // A second non-owner joining later with showEarlier sees Welcome Arjun, never the earlier quote.
+      // A second non-owner joining later with showEarlier sees Welcome Arjun and never the quote.
       yield* repo.addMember({
         orgId,
         chatId: ownersGroup,
@@ -3432,9 +3362,9 @@ it.effect(
         beforeSeq: 100,
         limit: 20,
       });
-      assert.deepStrictEqual(
+      assert.include(
         zoyaHistory.messages.map((m) => m.body),
-        ["Welcome Arjun"],
+        "Welcome Arjun",
       );
       assert.isEmpty(zoyaHistory.widgets);
       assert.notInclude(JSON.stringify(zoyaHistory), "44,000");
@@ -3442,17 +3372,17 @@ it.effect(
 );
 
 it.effect(
-  "an owner's agent asking a non-owner-level person in their own chat posts for that chat (directly and when redirected from a group)",
+  "an owner's agent asking a non-owner-level person in their own chat posts for that chat (directly and cross-chat)",
   () =>
     Effect.gen(function* () {
-      const { asks, chat, records, repo, arjun, zoya, groupId } = yield* seed;
+      const { asks, chat, repo } = yield* seed();
       const arjunDirect = yield* chat.createDirect(arjun, { orgId, agentId });
       const directAsk = yield* asks.open({
         source: "host",
         orgId,
         agentId,
         askerChatId: arjunDirect.chatId,
-        to: { personId: arjun.personId },
+        to: arjun.personId,
         about: [],
         clientId: "direct-to-arjun",
         render: () => ({
@@ -3462,63 +3392,539 @@ it.effect(
       });
       assert.strictEqual((yield* asks.read(directAsk.askId, [arjun])).chatId, arjunDirect.chatId);
 
-      // Even when redirected out of a group (Zoya cannot read Arjun's private task), the card
-      // posts in Arjun's own chat with forChat instead of failing ownerOnly.
-      yield* repo.addMember({
+      // Cross-chat ask from a group Arjun isn't in posts to Arjun's own chat with forChat.
+      const otherGroup = KinChatId.make("forchat-other-group");
+      yield* repo.createChat({
         orgId,
-        chatId: groupId,
-        memberId: KinMemberId.make("m:zoya-forchat"),
-        principal: { _tag: "person", personId: zoya.personId },
-        role: "member",
-        joinedAt: at,
-        leftAt: null,
-        mutedUntil: null,
+        chatId: otherGroup,
+        kind: "team_group",
+        title: "Dispatch desk",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
       });
-      const writer = { _tag: "agent" as const, agentId, name: "Finance" };
-      const { row: arjunTask } = yield* records.create(orgId, writer, {
-        title: "Arjun personal handover checklist",
-        originKey: "arjun-private-handover",
-        owner: { _tag: "person", personId: arjun.personId },
-      });
-      const redirected = yield* asks.open({
+      for (const [id, principal, role] of [
+        ["rhea", { _tag: "person" as const, personId: rhea.personId }, "owner" as const],
+        ["agent", { _tag: "agent" as const, agentId }, "member" as const],
+      ] as const) {
+        yield* repo.addMember({
+          orgId,
+          chatId: otherGroup,
+          memberId: KinMemberId.make(`fc:${id}`),
+          principal,
+          role,
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      const crossChat = yield* asks.open({
         source: "host",
         orgId,
         agentId,
-        askerChatId: groupId,
-        to: { personId: arjun.personId },
-        about: [arjunTask.key],
-        clientId: "group-redirect-to-arjun",
+        askerChatId: otherGroup,
+        to: arjun.personId,
+        about: [],
+        clientId: "cross-chat-to-arjun",
         render: () => ({
-          question: `Mark ${arjunTask.key} done?`,
-          options: [{ label: "Done" }, { label: "Keep open" }],
-          plans: [
-            {
-              plan: {
-                kind: "done" as const,
-                draw,
-                recordId: arjunTask.recordId,
-                key: arjunTask.key,
-                title: arjunTask.title,
-                rev: arjunTask.rev,
-              },
-              label: "Done",
-              line: `Mark ${arjunTask.key} done`,
-            },
-          ],
+          question: "Confirm Tuesday pallet count?",
+          options: [{ label: "Confirmed" }, { label: "Need more" }],
         }),
       });
-      assert.strictEqual((yield* asks.read(redirected.askId, [arjun])).chatId, arjunDirect.chatId);
+      assert.strictEqual((yield* asks.read(crossChat.askId, [arjun])).chatId, arjunDirect.chatId);
       const arjunHistory = yield* chat.history([arjun], {
         chatId: arjunDirect.chatId,
         beforeSeq: 100,
         limit: 20,
       });
       assert.isAtLeast(arjunHistory.widgets.length, 2);
-      const zoyaGroup = yield* chat.history([zoya], {
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "harm 1: when a member joins while an owners-only card is open, its answer wakes the owner-only lane and leaks no figure into the shared room",
+  () =>
+    Effect.gen(function* () {
+      const { asks, chat, direct, repo, sql } = yield* seed();
+      const ownersGroup = KinChatId.make("harm1-owners-group");
+      yield* repo.createChat({
+        orgId,
+        chatId: ownersGroup,
+        kind: "team_group",
+        title: "Executive desk",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      for (const [id, principal, role] of [
+        ["rhea", { _tag: "person" as const, personId: rhea.personId }, "owner" as const],
+        ["meera", { _tag: "person" as const, personId: meera.personId }, "member" as const],
+        ["agent", { _tag: "agent" as const, agentId }, "member" as const],
+      ] as const) {
+        yield* repo.addMember({
+          orgId,
+          chatId: ownersGroup,
+          memberId: KinMemberId.make(`h1:${id}`),
+          principal,
+          role,
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      const quote = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: ownersGroup,
+        to: { level: "owner" },
+        about: [],
+        clientId: "harm1-quote",
+        render: () => ({
+          question: "Approve $44,000 cold-chain contract?",
+          detail: "Rate: $44,000/yr, net 15.",
+          options: [{ label: "Approve" }, { label: "Decline" }],
+          extras: { draft: "Contract price: $44,000/yr." },
+        }),
+      });
+      const { widget } = yield* asks.read(quote.askId, [rhea]);
+      // Arjun (no-money member) joins while the card is still open.
+      yield* repo.addMember({
+        orgId,
+        chatId: ownersGroup,
+        memberId: KinMemberId.make("h1:arjun"),
+        principal: { _tag: "person", personId: arjun.personId },
+        role: "member",
+        joinedAt: at,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      // While open, openAskLines for the now-shared group must not include the figure.
+      const lines = yield* openAskLines({ orgId, agentId, chatId: ownersGroup });
+      assert.notInclude(lines.join("\n"), "44,000");
+
+      // Rhea answers the card.
+      yield* chat.act([rhea], tap(widget));
+      // The full answer event must route to Rhea's owner-only direct chat, not the shared group.
+      const events = yield* sql<{ key: string; chatId: KinChatId }>`
+        SELECT dedupe_key AS key, json_extract(json, '$.chatId') AS "chatId"
+        FROM kin_events WHERE org_id = ${orgId} AND dedupe_key LIKE ${`ask:${quote.askId}:%`}
+        ORDER BY rowid`;
+      const fullEvent = events.find((e) => e.key === `ask:${quote.askId}:answered`);
+      assert.strictEqual(fullEvent?.chatId, direct.chatId);
+      const ownerTurn = yield* askTurnText({
+        orgId,
+        agentId,
+        askId: quote.askId,
+        chatId: direct.chatId,
+        ending: "answered",
+      });
+      assert.include(ownerTurn ?? "", "44,000");
+      // The shared group's askTurnText must never carry the figure or question text.
+      const groupTurn = yield* askTurnText({
+        orgId,
+        agentId,
+        askId: quote.askId,
+        chatId: ownersGroup,
+        ending: "answered",
+      });
+      assert.isDefined(groupTurn);
+      assert.notInclude(groupTurn!, "44,000");
+      assert.notInclude(groupTurn!, "cold-chain");
+      assert.include(groupTurn!, "approved");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "harm 2: a demoted co-owner immediately loses sight of owners-only cards on current role, and regains it if promoted back",
+  () =>
+    Effect.gen(function* () {
+      const { asks, chat, repo, sql } = yield* seed();
+      const ownersGroup = KinChatId.make("harm2-demote-group");
+      yield* repo.createChat({
+        orgId,
+        chatId: ownersGroup,
+        kind: "team_group",
+        title: "Finance circle",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      for (const [id, principal, role] of [
+        ["rhea", { _tag: "person" as const, personId: rhea.personId }, "owner" as const],
+        ["meera", { _tag: "person" as const, personId: meera.personId }, "member" as const],
+        ["agent", { _tag: "agent" as const, agentId }, "member" as const],
+      ] as const) {
+        yield* repo.addMember({
+          orgId,
+          chatId: ownersGroup,
+          memberId: KinMemberId.make(`h2:${id}`),
+          principal,
+          role,
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      const quote = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: ownersGroup,
+        to: { level: "owner" },
+        about: [],
+        clientId: "harm2-quote",
+        render: () => ({
+          question: "Approve $52,000 warehouse lease?",
+          detail: "Lease rate: $52,000/yr.",
+          options: [{ label: "Approve" }, { label: "Decline" }],
+          extras: { draft: "Lease terms: $52,000/yr." },
+        }),
+      });
+      // As co-owner, Meera sees the full card.
+      const before = yield* chat.history([meera], {
+        chatId: ownersGroup,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isTrue(before.widgets.some((w) => decode(w.state).askId === quote.askId));
+
+      // Demote Meera to member: she immediately cannot read the card on history or asks.read.
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${meera.personId}`;
+      const after = yield* chat.history([meera], {
+        chatId: ownersGroup,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isEmpty(after.widgets);
+      assert.notInclude(JSON.stringify(after), "52,000");
+      assert.strictEqual(after.messages[0]?.author._tag, "system");
+      assert.strictEqual(after.messages[0]?.kind, "system");
+      assert.propertyVal(
+        yield* Effect.flip(asks.read(quote.askId, [meera])),
+        "reason",
+        "not_found",
+      );
+
+      // Promote Meera back to co-owner: she reads the card again.
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${meera.personId}`;
+      const restored = yield* chat.history([meera], {
+        chatId: ownersGroup,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isTrue(restored.widgets.some((w) => decode(w.state).askId === quote.askId));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "harm 3: showEarlier keeps earlier shared messages above an old protected card while withholding only the card",
+  () =>
+    Effect.gen(function* () {
+      const { asks, chat, repo } = yield* seed();
+      const sharedGroup = KinChatId.make("harm3-shared-group");
+      yield* repo.createChat({
+        orgId,
+        chatId: sharedGroup,
+        kind: "team_group",
+        title: "Dispatch ops",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      for (const [id, principal, role] of [
+        ["rhea", { _tag: "person" as const, personId: rhea.personId }, "owner" as const],
+        ["arjun", { _tag: "person" as const, personId: arjun.personId }, "member" as const],
+        ["agent", { _tag: "agent" as const, agentId }, "member" as const],
+      ] as const) {
+        yield* repo.addMember({
+          orgId,
+          chatId: sharedGroup,
+          memberId: KinMemberId.make(`h3:${id}`),
+          principal,
+          role,
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      yield* chat.send(rhea, {
+        chatId: sharedGroup,
+        body: "Kickoff notes for everyone",
+        clientMessageId: "h3-before",
+      });
+      yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: sharedGroup,
+        to: { level: "owner" },
+        about: [],
+        clientId: "h3-protected-card",
+        render: () => ({
+          question: "Approve $61,000 carrier rate?",
+          detail: "Rate: $61,000/yr.",
+          options: [{ label: "Approve" }, { label: "Decline" }],
+          extras: { draft: "Carrier rate: $61,000/yr." },
+        }),
+      });
+      yield* chat.send(rhea, {
+        chatId: sharedGroup,
+        body: "Shipping window opens Monday",
+        clientMessageId: "h3-after",
+      });
+
+      // Zoya joins later with showEarlier: true — she sees BOTH earlier and later messages,
+      // and sees the protected card only as a figure-free system notice.
+      yield* repo.addMember({
+        orgId,
+        chatId: sharedGroup,
+        memberId: KinMemberId.make("h3:zoya"),
+        principal: { _tag: "person", personId: zoya.personId },
+        role: "member",
+        joinedAt: at,
+        leftAt: null,
+        mutedUntil: null,
+        showEarlier: true,
+      });
+      const zoyaHistory = yield* chat.history([zoya], {
+        chatId: sharedGroup,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      const bodies = zoyaHistory.messages.map((m) => m.body);
+      assert.include(bodies, "Kickoff notes for everyone");
+      assert.include(bodies, "Shipping window opens Monday");
+      assert.isEmpty(zoyaHistory.widgets);
+      assert.notInclude(JSON.stringify(zoyaHistory), "61,000");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("harm 4: group ask reference notices are system notices, never agent messages", () =>
+  Effect.gen(function* () {
+    const { chat, open, repo } = yield* seed();
+    const crossGroup = KinChatId.make("harm4-cross-group");
+    yield* repo.createChat({
+      orgId,
+      chatId: crossGroup,
+      kind: "team_group",
+      title: "Warehouse floor",
+      teamId: null,
+      directKey: null,
+      lastMessageAt: null,
+      createdAt: at,
+      archivedAt: null,
+    });
+    for (const [id, principal, role] of [
+      ["rhea", { _tag: "person" as const, personId: rhea.personId }, "owner" as const],
+      ["arjun", { _tag: "person" as const, personId: arjun.personId }, "member" as const],
+      ["agent", { _tag: "agent" as const, agentId }, "member" as const],
+    ] as const) {
+      yield* repo.addMember({
+        orgId,
+        chatId: crossGroup,
+        memberId: KinMemberId.make(`h4:${id}`),
+        principal,
+        role,
+        joinedAt: at,
+        leftAt: null,
+        mutedUntil: null,
+      });
+    }
+    // Zoya is not in crossGroup, so asking Zoya posts a cross-chat reference line in crossGroup.
+    yield* open({
+      to: zoya.personId,
+      askerChatId: crossGroup,
+      clientId: "h4-ref",
+      question: "Which dock is ready?",
+      options: [{ label: "North" }, { label: "South" }],
+    });
+    const history = yield* chat.history([arjun], {
+      chatId: crossGroup,
+      beforeSeq: 100,
+      limit: 20,
+    });
+    assert.lengthOf(history.messages, 1);
+    assert.strictEqual(history.messages[0]?.author._tag, "system");
+    assert.strictEqual(history.messages[0]?.kind, "system");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "harm 5: pre-existing choice cards stored before the fix are withheld at read time for non-owners without data rewrite",
+  () =>
+    Effect.gen(function* () {
+      const { chat, sql } = yield* seed();
+      // Insert a legacy choice card directly into kin_messages + kin_widgets (no kin_asks row).
+      const msgId = KinMessageId.make("legacy-priced-card-msg");
+      const widId = KinWidgetId.make("choice:legacy-priced-card-msg");
+      const legacyState = {
+        question: "Approve legacy $73,000 vendor quote?",
+        detail: "Annual rate $73,000 net 30.",
+        options: [
+          { optionId: "yes", label: "Approve", kind: "yes" },
+          { optionId: "no", label: "Decline", kind: "no" },
+        ],
+        answer: null,
+        draft: "Legacy quote: $73,000 net 30.",
+      };
+      yield* sql`UPDATE kin_chats SET last_seq = last_seq + 1 WHERE org_id = ${orgId} AND chat_id = ${groupId}`;
+      const [c] = yield* sql<{ seq: number }>`SELECT last_seq AS seq FROM kin_chats
+        WHERE org_id = ${orgId} AND chat_id = ${groupId}`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
+          author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
+          mentions_json, widget_id, status, created_at)
+        VALUES (${msgId}, ${orgId}, ${groupId}, ${c!.seq}, 'agent', ${agentId}, ${rhea.personId},
+          ${threadId}, 'group:finance', 'member', 'text', '', '[]', ${widId}, 'posted', ${at})`;
+      yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+          revision, state_json, awaiting_json, updated_at)
+        VALUES (${widId}, ${orgId}, ${groupId}, ${msgId}, 'native', 'choice', 1,
+          ${JSON.stringify(legacyState)}, ${JSON.stringify([rhea.personId])}, ${at})`;
+
+      const arjunView = yield* chat.history([arjun], {
         chatId: groupId,
         beforeSeq: 100,
         limit: 20,
       });
-      assert.notInclude(JSON.stringify(zoyaGroup), arjunTask.key);
+      assert.isEmpty(arjunView.widgets);
+      assert.notInclude(JSON.stringify(arjunView), "73,000");
+      assert.strictEqual(arjunView.messages[0]?.author._tag, "system");
+      assert.strictEqual(arjunView.messages[0]?.kind, "system");
+
+      const rheaView = yield* chat.history([rhea], { chatId: groupId, beforeSeq: 100, limit: 20 });
+      assert.lengthOf(rheaView.widgets, 1);
+      assert.include(JSON.stringify(rheaView.widgets[0]?.state), "73,000");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "removal 1: a plain draft and a list proposal with no figure stay posted in a mixed group and remain readable",
+  () =>
+    Effect.gen(function* () {
+      const { asks, chat } = yield* seed();
+      const plainDraft = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: groupId,
+        to: rhea.personId,
+        about: [],
+        clientId: "rem1-plain-draft",
+        render: () => ({
+          question: "Approve the spring release blog post?",
+          detail: "Short post about faster startup.",
+          options: [{ label: "Approve" }, { label: "Changes first" }],
+          extras: { draft: "Spring release: faster startup and cleaner layout." },
+        }),
+      });
+      assert.strictEqual((yield* asks.read(plainDraft.askId, [rhea])).chatId, groupId);
+
+      const listProposal = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: groupId,
+        to: rhea.personId,
+        about: [],
+        clientId: "rem1-list-proposal",
+        render: () => ({
+          question: "Create the Suppliers list?",
+          detail: "Tracks carrier contacts and dock hours.",
+          options: [{ label: "Create it" }, { label: "Not now" }],
+          plans: [
+            {
+              plan: {
+                kind: "create_list" as const,
+                draw,
+                proposalId: "proposal-suppliers",
+                definition: '{"name":"Suppliers","fields":[]}',
+                name: "Suppliers",
+              },
+              label: "Create it",
+              line: "Create Suppliers list",
+            },
+          ],
+        }),
+      });
+      assert.strictEqual((yield* asks.read(listProposal.askId, [rhea])).chatId, groupId);
+
+      // Arjun can read both plain cards in the group, though tapping still requires owner-level.
+      const arjunView = yield* chat.history([arjun], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.lengthOf(arjunView.widgets, 2);
+      assert.propertyVal(
+        yield* Effect.flip(chat.act([arjun], tap(arjunView.widgets[0]!))),
+        "reason",
+        "not_allowed",
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "removal 2: when a group's protected card is answered privately, the group's agent turn receives the plain outcome (approved/declined/changes requested) without figures",
+  () =>
+    Effect.gen(function* () {
+      const { asks, chat, direct, sql } = yield* seed();
+      for (const [label, expectedOutcome] of [
+        ["Approve", "approved"],
+        ["Changes first", "changes requested"],
+        ["Decline", "declined"],
+      ] as const) {
+        const quote = yield* asks.open({
+          source: "host",
+          orgId,
+          agentId,
+          askerChatId: groupId,
+          to: { level: "owner" },
+          about: [],
+          clientId: `rem2-${expectedOutcome}`,
+          render: () => ({
+            question: `Approve $88,000 ${expectedOutcome} test quote?`,
+            detail: "Rate: $88,000 net 30.",
+            options: [{ label: "Approve" }, { label: "Changes first" }, { label: "Decline" }],
+            extras: { draft: "Quote: $88,000 net 30." },
+          }),
+        });
+        const { widget } = yield* asks.read(quote.askId, [rhea]);
+        const idx = ["Approve", "Changes first", "Decline"].indexOf(label);
+        yield* chat.act([rhea], {
+          ...tap(widget),
+          value: `option-${idx + 1}`,
+        });
+        // Full answer wakes Rhea's direct chat; group gets a waking event with the plain outcome only.
+        const [groupEv] = yield* sql<{ receipt: number | null }>`
+          SELECT json_extract(json, '$.subject.receipt') AS receipt FROM kin_events
+          WHERE org_id = ${orgId} AND dedupe_key = ${`ask:${quote.askId}:answered:receipt`}`;
+        assert.isNotNull(groupEv);
+        assert.isNull(groupEv!.receipt);
+        const groupText = yield* askTurnText({
+          orgId,
+          agentId,
+          askId: quote.askId,
+          chatId: groupId,
+          ending: "answered",
+        });
+        assert.include(groupText ?? "", expectedOutcome);
+        assert.notInclude(groupText ?? "", "88,000");
+        const ownerText = yield* askTurnText({
+          orgId,
+          agentId,
+          askId: quote.askId,
+          chatId: direct.chatId,
+          ending: "answered",
+        });
+        assert.include(ownerText ?? "", "88,000");
+      }
     }).pipe(Effect.provide(layer)),
 );

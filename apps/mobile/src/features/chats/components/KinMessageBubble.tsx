@@ -741,10 +741,22 @@ export function KinSystemLine(props: {
   readonly onLinkPress: (href: string) => void;
   /** Opens Agents, for the notice that no agent is running. */
   readonly onOpenAgents: () => void;
+  /** When this notice points to a private ask addressed to the viewer, lets them open its card. */
+  readonly askContext?: {
+    readonly environmentId: EnvironmentId;
+    readonly viewerPersonId: KinPersonId | null;
+    readonly direct: boolean | undefined;
+  };
 }) {
   const { open, discussionId, title } = props.row;
   const onOpenDiscussion = props.onOpenDiscussion;
   const resolve = useMessages();
+  const [asking, setAsking] = useState(false);
+  const inPlace =
+    props.askContext === undefined
+      ? { kind: "line" as const }
+      : kinAskInPlace(props.row.message, { personId: props.askContext.viewerPersonId });
+  const askId = inPlace.kind === "card" ? inPlace.askId : undefined;
   if (title !== null)
     return (
       <View className="px-4 py-2">
@@ -763,26 +775,35 @@ export function KinSystemLine(props: {
         </View>
       </View>
     );
+  const lineText = (
+    <Text textRole="caption" className="text-center text-foreground-muted">
+      {kinNoteParts(kinSystemLineText(props.row, resolve)).map((part, index) => {
+        const { href } = part;
+        return href === null ? (
+          part.text
+        ) : (
+          <Text
+            // oxlint-disable-next-line react/no-array-index-key -- a note's parts never move
+            key={index}
+            accessibilityRole="link"
+            className="underline"
+            onPress={() => props.onLinkPress(href)}
+          >
+            {part.text}
+          </Text>
+        );
+      })}
+    </Text>
+  );
   return (
     <View className="items-center gap-2 px-8 py-2">
-      <Text textRole="caption" className="text-center text-foreground-muted">
-        {kinNoteParts(kinSystemLineText(props.row, resolve)).map((part, index) => {
-          const { href } = part;
-          return href === null ? (
-            part.text
-          ) : (
-            <Text
-              // oxlint-disable-next-line react/no-array-index-key -- a note's parts never move
-              key={index}
-              accessibilityRole="link"
-              className="underline"
-              onPress={() => props.onLinkPress(href)}
-            >
-              {part.text}
-            </Text>
-          );
-        })}
-      </Text>
+      {askId === undefined ? (
+        lineText
+      ) : (
+        <Pressable accessibilityRole="button" onPress={() => setAsking(true)}>
+          {lineText}
+        </Pressable>
+      )}
       {open === null ? null : (
         <Chip
           label={open.label}
@@ -805,6 +826,18 @@ export function KinSystemLine(props: {
           onPress={props.onRetry}
         />
       )}
+      {asking && askId !== undefined && props.askContext !== undefined ? (
+        <KinAskSheet
+          askId={askId}
+          ended={props.row.message.askRef?.ended?.ending ?? null}
+          environmentId={props.askContext.environmentId}
+          viewerPersonId={props.askContext.viewerPersonId}
+          chatId={props.row.message.chatId}
+          direct={props.askContext.direct}
+          onOpenLink={props.onLinkPress}
+          onClose={() => setAsking(false)}
+        />
+      ) : null}
     </View>
   );
 }
