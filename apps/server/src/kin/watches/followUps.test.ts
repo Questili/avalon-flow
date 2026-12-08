@@ -254,10 +254,7 @@ it.effect(
       assert.deepStrictEqual(
         yield* sql`SELECT enabled, next_run_at FROM kin_triggers WHERE org_id = ${orgId}
         AND trigger_id IN (${`deferral:${own.id}:heads_up`}, ${`deferral:${own.id}:due`}) ORDER BY trigger_id`,
-        [
-          { enabled: 0, next_run_at: null },
-          { enabled: 0, next_run_at: null },
-        ],
+        [{ enabled: 0, next_run_at: null }],
       );
       assert.equal((yield* withRuns(orgId, [own]))[0]?.status, "cancelled");
       assert.deepInclude(
