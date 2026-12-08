@@ -48,7 +48,7 @@ export const KIN_PROFILE_COPY = {
   timeZoneLabel: "Time zone",
   quietLabel: "Quiet hours",
   quietHint:
-    "Nothing that can wait reaches you then, on your own clock. Something urgent, with its reason, still does.",
+    "Notifications arrive without sound during these hours, on your own clock. Messages still post to chat right away.",
   holdLabel: "Hold non-urgent messages outside my working hours",
   holdHint:
     "Agents' notes, passed-on messages and task hand-overs wait for your next working hours, in order. Replies to what you just wrote and messages from people arrive as usual.",
@@ -219,17 +219,16 @@ export interface KinProfileHolding {
 
 const KIN_QUIET_DEFAULT: KinPersonQuietHours = { from: "22:00", to: "07:00" };
 
-/** Their quiet hours and whether they hold messages outside their working hours, as they stand. */
+/** Their quiet hours, as they stand. Quiet hours mute alerts only; off-hours holding is off. */
 function kinProfileHolding(profile: KinPersonProfile, holding: KinProfileHolding) {
   return {
     quiet: profile.quietHours ?? holding.companyQuiet ?? KIN_QUIET_DEFAULT,
-    holdOutside: profile.holdOutsideHours ?? !holding.isOwner,
+    holdOutside: profile.holdOutsideHours ?? false,
   };
 }
 
 /**
- * "The company's, 10:00 PM – 7:00 AM · Holds non-urgent messages outside working hours"; their own
- * hours read as the times alone.
+ * "The company's, 10:00 PM – 7:00 AM"; their own hours read as the times alone.
  */
 export function kinQuietLine(
   profile: KinPersonProfile,
@@ -241,10 +240,7 @@ export function kinQuietLine(
     profile.quietHours === undefined
       ? `The company's, ${kinClockSpan(held.quiet.from, held.quiet.to, locale)}`
       : kinClockSpan(held.quiet.from, held.quiet.to, locale),
-    held.holdOutside && profile.workHours !== null ? KIN_PROFILE_COPY.holding : null,
-  ]
-    .filter((part) => part !== null)
-    .join(" · ");
+  ].join(" · ");
 }
 
 /** Settings › Notifications: the quiet hours that apply to someone, and the one switch for them. */

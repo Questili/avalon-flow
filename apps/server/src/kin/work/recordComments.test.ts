@@ -220,16 +220,11 @@ it.effect(
 
       const quiet = yield* addForZoya("Invented: check the artwork");
       yield* tellHolding({ ...turn, wakeupId: "routine" }, movedNotices(undefined, quiet.row));
-      const held = yield* sql<{ kind: string }>`SELECT kind FROM kin_held_posts
-      WHERE org_id = ${orgId} AND person_id = ${zoyaId} AND kind LIKE 'kin-assign-participant:%'
-      ORDER BY held_at, rowid`;
-      assert.strictEqual(
-        yield* heldGivenBody(
-          orgId,
-          zoyaId,
-          held.map((one) => one.kind),
-        ),
-        `Chief put you on ${quiet.row.key} Invented: check the artwork.`,
+      // Quiet hours mute alerts only; the participant notice posts immediately.
+      assert.deepStrictEqual(
+        yield* sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = 'zoya-chat' AND body LIKE ${`%put you on ${quiet.row.key} %`}`,
+        [{ body: `Chief put you on ${quiet.row.key} Invented: check the artwork.` }],
       );
       yield* OwnerWork.update([rhea], {
         orgId,
@@ -238,11 +233,7 @@ it.effect(
         alsoOn: [],
       });
       assert.isUndefined(
-        yield* heldGivenBody(
-          orgId,
-          zoyaId,
-          held.map((one) => one.kind),
-        ),
+        yield* heldGivenBody(orgId, zoyaId, [`kin-assign-participant:${quiet.row.recordId}`]),
       );
     }).pipe(Effect.provide(Layer.provideMerge(ChatRepository.layer, layer))),
 );

@@ -52,7 +52,7 @@ import * as KinLevels from "./KinLevels.ts";
 import { directKey } from "./LeadAccess.ts";
 import { OUTSIDE_ASK, outsideStamp } from "./OutsideContent.ts";
 import { queuePersonPush } from "../push/personPost.ts";
-import { holdFor, holdLine, urgentNow } from "../triggers/quietHold.ts";
+import { urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
 
 type PostInput = KinMessagesSendInput & {
@@ -62,9 +62,9 @@ type PostInput = KinMessagesSendInput & {
   readonly silent?: true;
 };
 type PostToInput = PostInput & {
-  /** Why it can't wait for their quiet hours: logged, and it posts now. */
+  /** Why it should alert through quiet hours: logged, and its push rings now. */
   readonly urgent?: string | undefined;
-  /** It waits at least until then, as a nudge does for their working hours. */
+  /** Kept for caller compatibility; messages post immediately. */
   readonly notBefore?: number | undefined;
   readonly heldWords?: "relay_delivery" | "recipient_not_signed_in" | undefined;
   /** Another person's words the agent passes on (`kin_relay`), drawn as sent by them. */
@@ -120,8 +120,8 @@ export class KinLevelGate extends Context.Service<
     /**
      * A message written for one teammate, in their own direct chat with the lead. An owner-level
      * turn may send it, though they are not the owner, when its text holds nothing they can't
-     * see (`unreadableBy`): a nudge, a relayed answer, a question about their work. In their
-     * quiet hours it is held to their end, unless urgent or it answers what they just wrote.
+     * see (`unreadableBy`): a nudge, a relayed answer, a question about their work. Posts
+     * immediately; quiet hours only mute alerts.
      */
     readonly postTo: (
       agent: AgentIdentity,
@@ -670,34 +670,6 @@ const make = Effect.gen(function* () {
           const turn = yield* turnOf(agent);
           const senderId =
             input.relay?.personId ?? (turn === undefined ? null : yield* turnAsker(turn));
-          const held =
-            input.urgent === undefined
-              ? yield* holdFor({ ...where, notBefore: input.notBefore })
-              : undefined;
-          if (
-            held !== undefined &&
-            (senderId === null || senderId === personId || held.why === "away")
-          ) {
-            const scheduled = input.notBefore !== undefined && held.at === input.notBefore;
-            return {
-              _tag: "held" as const,
-              zone: held.zone,
-              why: held.why,
-              at: yield* holdLine({
-                ...where,
-                key: input.clientMessageId,
-                body: input.body,
-                audience: "chat",
-                at: held.at,
-                quiet: scheduled ? undefined : held.why,
-                deferred: scheduled ? "scheduled" : undefined,
-                told: input.heldWords,
-                wakeupId: agent.wakeupId,
-                agentId: agent.agentId,
-                relay: input.relay,
-              }),
-            };
-          }
           const sent = yield* chat.send(agent, {
             chatId: input.chatId,
             clientMessageId: input.clientMessageId,

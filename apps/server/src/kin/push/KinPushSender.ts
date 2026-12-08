@@ -41,7 +41,6 @@ import {
   kinThreadLinksAsWords,
   kinWhenParts,
 } from "@t3tools/contracts";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -61,7 +60,7 @@ import { memberReads, visibleToPeople } from "../chat/sharing.ts";
 import { MemoryCache } from "../memory/MemoryCache.ts";
 import { isHolderNotice } from "../pulse/holderNotice.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
-import { answerRings, personHoldNow, personQuietUntil } from "../triggers/quietHold.ts";
+import { personHoldNow } from "../triggers/quietHold.ts";
 import { canHearRecord } from "../work/recordSight.ts";
 import { aboutOf } from "./pushAbout.ts";
 import { taskMoveNews, taskNewsBanner } from "../work/assignNotices.ts";
@@ -134,8 +133,8 @@ export type KinPushOutcome = {
 
 /**
  * How a push reaches someone's phones: `ring` with sound and a banner; `quiet` listed in their
- * notifications with no sound, banner or lit screen (their quiet hours, or off hours they hold
- * to); `badge` only the badge (a chat they muted).
+ * notifications with no sound, banner or lit screen (their quiet hours); `badge` only the badge
+ * (a chat they muted).
  */
 export type KinPushDelivery = "ring" | "quiet" | "badge";
 
@@ -143,11 +142,6 @@ type Recipient = {
   readonly reason?: KinWhyCode | undefined;
   readonly personId: KinPersonId;
   readonly delivery: KinPushDelivery;
-  /**
-   * A rationed ring: once per half hour, or with `since` once since then (a turn's start),
-   * claimed only when the push reaches a phone of theirs (`deliver`). Spent, it goes as `spent`.
-   */
-  readonly capped?: { readonly since?: number; readonly spent: "quiet" | "badge" };
   /** What a tap opens for them, from what they may open. */
   readonly subject?: KinPushSubject;
   readonly landing?: KinPushLanding | undefined;
@@ -417,7 +411,6 @@ const kinPushCollapseId = (orgId: KinOrgId, chatId: KinChatId, messageId: KinMes
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeIds = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeState = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
-const UNPROMPTED_RING_GAP_MS = 30 * 60_000;
 /** Withdrawals for one person wait this long, so many settling at once make one silent push. */
 export const KIN_WITHDRAW_BATCH = Duration.seconds(3);
 /** The recovery pass runs at start and this often, over at most `RECOVER_ROWS` live rows. */
@@ -533,56 +526,17 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /**
-   * Whether `personId` is in their quiet hours, or outside the working hours they hold to, now:
-   * the rule that holds lines to them (`quietHold.ts`), on their own clock.
-   */
+  /** Whether `personId` is currently in their quiet hours (alerts muted), on their own clock. */
   const holdNow = (orgId: KinOrgId, personId: KinPersonId) =>
     personHoldNow(orgId, personId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   /** Whose asks a turn carries out (`turnAsks`). */
   const turnOf = (orgId: KinOrgId, wakeupId: string) =>
     turnAsks(orgId, wakeupId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-  /** In their quiet hours, whether an answer to what they asked at `askedAt` rings. */
-  const quietAnswerRings = (orgId: KinOrgId, personId: KinPersonId, askedAt: number) =>
-    answerRings(orgId, personId, askedAt).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
   /** The hour of the owner's day, for a brief's greeting: check-ins are his. */
   const ownerHour = Effect.fn("KinPushSender.ownerHour")(function* (orgId: KinOrgId) {
     const zone = yield* cache.ownerTimeZone(orgId);
     return kinWhenParts(yield* Clock.currentTimeMillis, zone).hour;
-  });
-
-  /**
-   * Whether a rationed post may ring `personId` now: an unprompted one at most once per half hour
-   * across every agent, an answer in their quiet hours once since `since` (its turn's start). One
-   * that may not still lands, without a ring. Claimed here, when the push is decided.
-   */
-  const mayRing = Effect.fn("KinPushSender.mayRing")(function* (
-    orgId: KinOrgId,
-    personId: KinPersonId,
-    since: number | undefined,
-  ) {
-    const now = yield* Clock.currentTimeMillis;
-    const claimed = yield* sql`INSERT INTO kin_push_rings (org_id, person_id, rang_at)
-      VALUES (${orgId}, ${personId}, ${now})
-      ON CONFLICT (org_id, person_id) DO UPDATE SET rang_at = excluded.rang_at
-        WHERE kin_push_rings.rang_at < ${since ?? now - UNPROMPTED_RING_GAP_MS + 1}
-      RETURNING rang_at`;
-    return claimed.length > 0;
-  });
-
-  /** Whether a capped push rang `personId` since `messageId` was posted (`mayRing`'s claim). */
-  const rangSince = Effect.fn("KinPushSender.rangSince")(function* (
-    orgId: KinOrgId,
-    personId: KinPersonId,
-    messageId: KinMessageId,
-  ) {
-    const [row] = yield* sql<{ rangAt: number; createdAt: string }>`SELECT r.rang_at AS "rangAt",
-        m.created_at AS "createdAt"
-      FROM kin_push_rings r JOIN kin_messages m ON m.org_id = r.org_id
-        AND m.message_id = ${messageId}
-      WHERE r.org_id = ${orgId} AND r.person_id = ${personId}`;
-    return row !== undefined && row.rangAt >= Date.parse(row.createdAt);
   });
 
   const linkedDevicePerson = Effect.fn("KinPushSender.linkedDevicePerson")(function* (
@@ -890,14 +844,9 @@ const make = Effect.gen(function* () {
           }),
       )
       .map((person) => ({ personId: person.personId, muted: person.muted }));
-    // On their own clock: what someone timed rings at any hour. In quiet hours only an answer to
-    // what they asked lately rings, once a turn; the rest arrives quietly (a teammate's word rings
-    // at their end, `later`). Off hours, only a person or an answer rings. Their own work's word
-    // passes the half-hour cap on Kin and agents; a muted chat sets only the badge.
+    // Per-chat mute sets only the badge; quiet hours delivers silently; otherwise it rings.
     const recipients: Array<Recipient> = [];
-    const later: Array<KinPersonId> = [];
     let answersAnyone = false;
-    const now = yield* Clock.currentTimeMillis;
     for (const recipient of candidates) {
       if (releasedFor !== undefined && releasedFor !== recipient.personId) continue;
       const mode =
@@ -910,13 +859,10 @@ const make = Effect.gen(function* () {
       const asked = askedAt(recipient.personId);
       const answers = asked !== undefined;
       answersAnyone ||= answers;
-      const direct = (chat.people || twoPersonTask) && row.author_kind === "human";
-      // In a chat with other people each reader keeps their own quiet hours.
       const hold =
         mode === "urgent" || (ownerTimed && chat.direct)
           ? undefined
           : yield* holdNow(orgId, recipient.personId);
-      if (direct && hold === "quiet" && !recipient.muted) later.push(recipient.personId);
       // A brief opens at itself; a reply whose turn left a card waiting on them, at the card.
       // Task chat messages always land in the task chat at the message itself.
       const card = turnCards.find((one) => one.awaiting.includes(recipient.personId));
@@ -949,23 +895,8 @@ const make = Effect.gen(function* () {
         recipient.muted
           ? { ...told, delivery: "badge", reason: "muted" }
           : hold === "quiet"
-            ? asked !== undefined && (yield* quietAnswerRings(orgId, recipient.personId, asked))
-              ? {
-                  ...told,
-                  delivery: "ring",
-                  capped: { since: turn?.startedAt ?? now, spent: "quiet" },
-                }
-              : { ...told, delivery: "quiet", reason: "quiet_hours" }
-            : hold === "off" && !fromPerson && !answers
-              ? { ...told, delivery: "quiet", reason: "off_hours" }
-              : mode === "urgent" ||
-                  fromPerson ||
-                  answers ||
-                  ownerTimed ||
-                  own !== undefined ||
-                  trouble !== undefined
-                ? { ...told, delivery: "ring" }
-                : { ...told, delivery: "ring", capped: { spent: "badge" } },
+            ? { ...told, delivery: "quiet", reason: "quiet_hours" }
+            : { ...told, delivery: "ring" },
       );
     }
     const told = recipients.find((recipient) => recipient.subject !== undefined)?.subject;
@@ -997,7 +928,7 @@ const make = Effect.gen(function* () {
       },
       recipients,
     };
-    return { ...push, later: { chatId: row.chat_id, people: later } };
+    return push;
   });
 
   const widgetPush = Effect.fn("KinPushSender.widgetPush")(function* (
@@ -1082,18 +1013,11 @@ const make = Effect.gen(function* () {
     if (kind === undefined) return undefined;
     const awaiting = new Set<string>(yield* decodeIds(row.awaiting_json));
     // Whoever the turn's own words reached, rung or listed quietly, heard of the card with them:
-    // one event, one notification. A word that only set their badge (muted, the half hour's ring
-    // spent) told nothing.
+    // one event, one notification. A word that only set their badge (muted) told nothing.
     for (const messageId of covered) {
       const said = yield* messagePush(orgId, messageId);
       for (const recipient of said?.recipients ?? [])
-        if (
-          recipient.delivery === "quiet" ||
-          (recipient.delivery === "ring" &&
-            (recipient.capped === undefined ||
-              recipient.capped.spent === "quiet" ||
-              (yield* rangSince(orgId, recipient.personId, messageId))))
-        ) {
+        if (recipient.delivery === "quiet" || recipient.delivery === "ring") {
           awaiting.delete(recipient.personId);
           yield* decisions.record({
             orgId,
@@ -1115,8 +1039,6 @@ const make = Effect.gen(function* () {
               Effect.provideService(SqlClient.SqlClient, sql),
             ),
           );
-    const turn = row.turn_id === null ? undefined : yield* turnOf(orgId, row.turn_id);
-    const now = yield* Clock.currentTimeMillis;
     const recipients: Array<Recipient> = [];
     for (const person of people) {
       if (person.joinedSeq > row.seq || !awaiting.has(person.personId)) continue;
@@ -1133,29 +1055,18 @@ const make = Effect.gen(function* () {
         mode === "urgent" || row.phase === "heads_up"
           ? undefined
           : yield* holdNow(orgId, person.personId);
-      // A card its turn posted for what they asked answers them, as that turn's words do.
-      const asked = lastAsk(turn?.asks ?? [], person.personId, row.chat_id);
       const subject = { _tag: "message", messageId: row.message_id } as const;
       recipients.push(
-        person.muted || (row.silent === 1 && mode !== "urgent") || held === "away"
+        person.muted || (row.silent === 1 && mode !== "urgent")
           ? {
               personId: person.personId,
               delivery: "badge",
               subject,
-              reason: person.muted ? "muted" : held === "away" ? "away" : "card_silent",
+              reason: person.muted ? "muted" : "card_silent",
             }
           : held === "quiet"
-            ? asked !== undefined && (yield* quietAnswerRings(orgId, person.personId, asked))
-              ? {
-                  personId: person.personId,
-                  delivery: "ring",
-                  capped: { since: turn?.startedAt ?? now, spent: "quiet" },
-                  subject,
-                }
-              : { personId: person.personId, delivery: "quiet", subject, reason: "quiet_hours" }
-            : held === "off" && asked === undefined
-              ? { personId: person.personId, delivery: "quiet", subject, reason: "off_hours" }
-              : { personId: person.personId, delivery: "ring", subject },
+            ? { personId: person.personId, delivery: "quiet", subject, reason: "quiet_hours" }
+            : { personId: person.personId, delivery: "ring", subject },
       );
     }
     const cardKind =
@@ -1518,7 +1429,6 @@ const make = Effect.gen(function* () {
       {
         delivery: KinPushDelivery;
         reason: KinWhyCode | undefined;
-        replaceBanner: boolean;
         badge: number;
         subject: KinPushSubject | undefined;
         landing: KinPushLanding | undefined;
@@ -1535,38 +1445,11 @@ const make = Effect.gen(function* () {
         ? push.chatId
         : undefined;
     for (const recipient of push.recipients) {
-      let delivery = recipient.delivery;
-      let reason = recipient.reason;
-      let replaceBanner = false;
-      // A rationed ring is spent only when a phone can show it or a desktop is listening.
-      if (recipient.capped !== undefined && delivery === "ring") {
-        let shows = false;
-        for (const device of targets)
-          if (
-            device.personId === recipient.personId &&
-            (push.chatId === undefined ||
-              !(yield* presence.isWatching(device.sessionId, push.chatId)))
-          )
-            shows = true;
-        if (!shows && (yield* desktop.listening(orgId, recipient.personId))) shows = true;
-        if (shows && !(yield* mayRing(orgId, recipient.personId, recipient.capped.since))) {
-          delivery = recipient.capped.spent;
-          reason = "ring_rationed";
-          if (delivery === "badge" && counted !== undefined) {
-            const [banner] = yield* topics.live(orgId, {
-              topics: [push.topic],
-              personId: recipient.personId,
-            });
-            replaceBanner = banner !== undefined && (yield* topics.stands(orgId, banner));
-          }
-        }
-      }
       const unread =
         counted === undefined ? 0 : yield* topics.unreadIn(orgId, recipient.personId, counted);
       recipients.set(recipient.personId, {
-        delivery,
-        reason,
-        replaceBanner,
+        delivery: recipient.delivery,
+        reason: recipient.reason,
         badge: yield* badgeFor(orgId, recipient.personId),
         subject: recipient.subject,
         landing: recipient.landing,
@@ -1622,10 +1505,7 @@ const make = Effect.gen(function* () {
         const recipient = recipients.get(device.personId);
         return recipient === undefined
           ? Effect.succeed("failed" as const)
-          : sendTo(orgId, push, device, {
-              ...recipient,
-              delivery: recipient.replaceBanner && device.withdraws ? "quiet" : recipient.delivery,
-            });
+          : sendTo(orgId, push, device, recipient);
       },
       { concurrency: SEND_CONCURRENCY },
     );
@@ -1989,12 +1869,14 @@ const make = Effect.gen(function* () {
             ? `${base}/work`
             : `${base}/${news.opens.project ? "projects" : "work"}/${segment(news.opens.key)}`,
       },
-      // Work now theirs always rings; the rest of what was done to their tasks, once a half hour.
       recipients: [
         {
           personId: news.personId,
-          delivery: muted ? "badge" : "ring",
-          ...(news.gives ? {} : { capped: { spent: "badge" } }),
+          delivery: muted
+            ? "badge"
+            : (yield* holdNow(orgId, news.personId)) === "quiet"
+              ? "quiet"
+              : "ring",
           subject,
         },
       ],
@@ -2053,7 +1935,11 @@ const make = Effect.gen(function* () {
       recipients: [
         {
           personId: first.personId,
-          delivery: reader.muted ? "badge" : "ring",
+          delivery: reader.muted
+            ? "badge"
+            : (yield* holdNow(orgId, first.personId)) === "quiet"
+              ? "quiet"
+              : "ring",
           subject: { _tag: "message", messageId: oldest.messageId },
         },
       ],
@@ -2112,27 +1998,6 @@ const make = Effect.gen(function* () {
       total.failed += outcome.failed;
     }
     return total;
-  });
-
-  /** Holds a ring `messagePush` kept from a reader in their quiet hours, for `deliverHeld`. */
-  const holdDm = Effect.fn("KinPushSender.holdDm")(function* (
-    orgId: KinOrgId,
-    personId: KinPersonId,
-    chatId: KinChatId,
-    messageId: KinMessageId,
-  ) {
-    const now = yield* Clock.currentTimeMillis;
-    const at = yield* personQuietUntil(orgId, personId, now).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    );
-    if (at === undefined) return;
-    const kind = `${DM_NEWS}${messageId}`;
-    yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
-        audience, held_at, deliver_at)
-      SELECT ${SecureRandom.uuidV4Unsafe()}, ${orgId}, ${chatId}, ${personId}, ${kind},
-        ${messageId}, 'chat', ${now}, ${at}
-      WHERE NOT EXISTS (SELECT 1 FROM kin_held_posts WHERE org_id = ${orgId}
-        AND person_id = ${personId} AND kind = ${kind})`;
   });
 
   const devicePush = Effect.fn("KinPushSender.devicePush")(function* (
@@ -2235,21 +2100,7 @@ const make = Effect.gen(function* () {
           : notification._tag === "tasks"
             ? yield* tasksPush(notification.orgId, notification.holdIds)
             : notification._tag === "message"
-              ? yield* messagePush(notification.orgId, notification.messageId).pipe(
-                  // A ring a teammate's message waits on, until the reader's quiet hours end.
-                  Effect.tap((said) =>
-                    said === undefined || off
-                      ? Effect.void
-                      : Effect.forEach(said.later.people, (personId) =>
-                          holdDm(
-                            notification.orgId,
-                            personId,
-                            said.later.chatId,
-                            notification.messageId,
-                          ),
-                        ),
-                  ),
-                )
+              ? yield* messagePush(notification.orgId, notification.messageId)
               : yield* widgetPush(
                   notification.orgId,
                   notification.widgetId,

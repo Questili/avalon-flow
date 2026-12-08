@@ -1854,10 +1854,10 @@ it.effect("remind, ask and chase act at due, noting lateness", () => {
       sql`SELECT body FROM kin_messages WHERE org_id = ${orgId}
         AND body LIKE '%def-q was due%' ORDER BY seq`;
 
-    // A chase due in quiet hours waits for a later tick, then pings once.
+    // A chase due in quiet hours posts immediately (quiet hours mute alerts only).
     yield* tick(Date.parse("2026-11-13T01:30:00.000Z"));
     assert.equal((yield* runOf("def-q"))?.state, "chased");
-    assert.lengthOf(yield* quietPings(), 0);
+    assert.lengthOf(yield* quietPings(), 1);
     yield* tick(Date.parse("2026-11-13T02:35:00.000Z"));
     assert.lengthOf(yield* quietPings(), 1);
 

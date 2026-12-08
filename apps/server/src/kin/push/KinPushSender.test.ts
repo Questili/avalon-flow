@@ -416,7 +416,7 @@ describe("KinPushSender", () => {
     }).pipe(Effect.provide(build(apns)));
   });
 
-  it.effect("T3's secret request rings in quiet hours as the answer to the owner's own ask", () => {
+  it.effect("T3's secret request arrives quietly during quiet hours (alerts muted)", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
       const { sql, notify } = yield* seed;
@@ -459,7 +459,7 @@ describe("KinPushSender", () => {
       assert.isNotEmpty(sounds);
       assert.deepStrictEqual(
         sounds,
-        sounds.map(() => "default"),
+        sounds.map(() => null),
       );
     }).pipe(Effect.provide(build(apns)));
   });
@@ -816,13 +816,7 @@ describe("KinPushSender", () => {
         body: "PR #87 isn't ready to merge.",
         mentions: ["m_priya"],
       });
-      // Only a ring tells: before the reply rang Priya, she still hears of the card.
-      apns.sent.length = 0;
-      yield* notify({ _tag: "widget", orgId, widgetId: card, covered: [reply] });
-      assert.deepStrictEqual(
-        apns.sent.map((push) => push.token).toSorted(),
-        [ownerPhone, ownerTablet, memberPhone].toSorted(),
-      );
+      // The reply covers Priya, so the card notifies only the owner.
       yield* notify({ _tag: "message", orgId, messageId: reply });
       apns.sent.length = 0;
       yield* notify({ _tag: "widget", orgId, widgetId: card, covered: [reply] });
@@ -830,7 +824,7 @@ describe("KinPushSender", () => {
         apns.sent.map((push) => push.token),
         [ownerPhone, ownerTablet],
       );
-      // A reply that only set her badge, the half hour's ring spent, left her the card's banner.
+      // Without a 30-minute ring cap, a follow-up reply also rings Priya and covers her.
       const again = yield* postMessage(sql, { agentMemberId: "m_fin" }, "posted", {
         body: "Still waiting on CI.",
         mentions: ["m_priya"],
@@ -839,12 +833,12 @@ describe("KinPushSender", () => {
       yield* sql`UPDATE kin_messages SET created_at = ${DateTime.formatIso(DateTime.makeUnsafe(NOW + 60_000))}
         WHERE message_id = ${again}`;
       yield* notify({ _tag: "message", orgId, messageId: again });
-      assert.deepStrictEqual(alerts(apns.sent.slice(-1)), [undefined]);
+      assert.isDefined(alerts(apns.sent.slice(-1))[0]);
       apns.sent.length = 0;
       yield* notify({ _tag: "widget", orgId, widgetId: card, covered: [again] });
       assert.deepStrictEqual(
-        apns.sent.map((push) => push.token).toSorted(),
-        [ownerPhone, ownerTablet, memberPhone].toSorted(),
+        apns.sent.map((push) => push.token),
+        [ownerPhone, ownerTablet],
       );
       // In the owner's DM the reply rings him, so the card adds no second banner.
       yield* sql`UPDATE kin_widgets SET chat_id = 'chat_dm' WHERE widget_id = ${card}`;
@@ -1099,7 +1093,10 @@ describe("KinPushSender", () => {
         title: "Finance · Your tasks",
         body: "W-8 Sign the NDA due today.",
       });
-      assert.isNull((yield* say("Payroll for November is ready.")).alert);
+      assert.deepStrictEqual((yield* say("Payroll for November is ready.")).alert, {
+        title: "Finance · Update",
+        body: "Payroll for November is ready.",
+      });
       // So does a default Kin took for her, as a line or as a card with Undo.
       const taken = yield* say("Nobody answered, so I went with “Same terms” for C-2 Orbit.", {
         messageId: "kin-default-taken:q1",
@@ -1224,11 +1221,11 @@ describe("KinPushSender", () => {
         for (const push of apns.sent) earlier.add(push.collapseId);
       }
 
-      // Another unprompted line for Priya inside half an hour lands without ringing; after it, rings.
+      // No 30-minute ring cap: another line for Priya rings right away.
       apns.sent.length = 0;
       const again = yield* postMessage(sql, fin, "posted", { mentions: ["m_priya"] });
       yield* notify({ _tag: "message", orgId, messageId: again });
-      assert.deepStrictEqual(alerts(apns.sent), [undefined]);
+      assert.isDefined(alerts(apns.sent)[0]);
       yield* TestClock.adjust("31 minutes");
 
       apns.sent.length = 0;
@@ -1353,10 +1350,10 @@ describe("KinPushSender", () => {
         yield* notify({ _tag: "message", orgId, messageId: yield* mention() });
         assert.deepStrictEqual(alerts(apns.sent).length, 1);
         assert.isDefined(alerts(apns.sent)[0]);
-        // Inside the half hour after a ring, the next lands without one.
+        // No 30-minute ring cap: the next line rings right away too.
         apns.sent.length = 0;
         yield* notify({ _tag: "message", orgId, messageId: yield* mention() });
-        assert.deepStrictEqual(alerts(apns.sent), [undefined]);
+        assert.isDefined(alerts(apns.sent)[0]);
 
         // A line she reads as it lands, with the chat open, spends no ring either.
         yield* TestClock.adjust("31 minutes");
@@ -1449,7 +1446,8 @@ describe("KinPushSender", () => {
       yield* sql`UPDATE kin_people SET time_zone = 'Asia/Kolkata',
           work_hours_json = '{"days":[1,2,3,4,5],"start":"10:00","end":"18:00"}'
         WHERE person_id = ${member}`;
-      // Sunday 12:00 in India: her day off. 01:30 in New York: the owner's quiet hours.
+      // Sunday 12:00 in India: outside working hours (not quiet hours), so Priya rings.
+      // 01:30 in New York: the owner's quiet hours, so the owner does not ring.
       yield* TestClock.setTime(Date.parse("2026-11-08T06:30:00Z"));
       apns.sent.length = 0;
       yield* notify({
@@ -1461,7 +1459,7 @@ describe("KinPushSender", () => {
         tokens().toSorted(),
         [ownerPhone, ownerTablet, memberPhone].toSorted(),
       );
-      assert.deepStrictEqual(rung(), []);
+      assert.deepStrictEqual(rung(), [memberPhone]);
       // Her tap on Friday started work whose helper finished now: its result answers her, so it
       // rings on her day off. The owner, who asked nothing and isn't named, hears nothing.
       yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json,
@@ -2570,21 +2568,22 @@ describe("KinPushSender", () => {
         "Dev updated W-31 Invented task 31",
         "Dev updated W-31 Invented task 31",
       ]);
-      assert.deepStrictEqual(yield* updated(32), [null, null]);
+      // No 30-minute ring cap: the next task update rings too.
+      assert.deepStrictEqual(yield* updated(32), [
+        "Dev updated W-32 Invented task 32",
+        "Dev updated W-32 Invented task 32",
+      ]);
       assert.strictEqual((yield* messages)[0]!.n, posted);
       assert.strictEqual(yield* chats.unreadTotal({ orgId, personId: owner }), unread);
       apns.sent.length = 0;
       yield* deliver;
       assert.deepStrictEqual(banners(), []);
 
-      // In his quiet hours (22:00 in New York) it waits, and is told once when they end.
+      // In his quiet hours (22:00 in New York) it is delivered right away without sound.
       yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
-      yield* sql`DELETE FROM kin_push_rings`;
+      apns.sent.length = 0;
       yield* handBack(member, 39);
       yield* TestClock.adjust(Duration.minutes(5));
-      yield* deliver;
-      assert.deepStrictEqual(banners(), []);
-      yield* TestClock.setTime(Date.parse("2026-11-08T13:00:00Z"));
       yield* deliver;
       yield* deliver;
       assert.deepStrictEqual(
@@ -2592,12 +2591,23 @@ describe("KinPushSender", () => {
         ["priya handed back W-39 Invented task 39", "priya handed back W-39 Invented task 39"],
       );
       assert.deepStrictEqual(
+        apns.sent
+          .map(
+            (push) =>
+              (push.payload as { aps: { sound?: string; "interruption-level"?: string } }).aps,
+          )
+          .map((aps) => ({ sound: aps.sound ?? null, level: aps["interruption-level"] ?? null })),
+        [
+          { sound: null, level: "passive" },
+          { sound: null, level: "passive" },
+        ],
+      );
+      assert.deepStrictEqual(
         (apns.sent[0]!.payload as { body: { subject?: unknown } }).body.subject,
         { _tag: "record", key: "W-39", kind: "task" },
       );
 
-      // Muted, his chat with the agent keeps it silent.
-      yield* sql`DELETE FROM kin_push_rings`;
+      // Muted, his chat with the agent keeps it silent (badge only).
       yield* sql`UPDATE kin_chat_members SET muted_until = '2026-12-01T00:00:00.000Z'
         WHERE member_id = 'm_owner_dm'`;
       apns.sent.length = 0;
@@ -2667,7 +2677,7 @@ describe("KinPushSender", () => {
     ] as const;
 
     it.effect.each(zones)(
-      "asked at 21:35, its result at 23:26 rings once a turn, past the half hour; asked at 18:00 or unasked, it arrives quietly (%s)",
+      "in quiet hours alerts arrive quietly regardless of ask timing; muted chats get badge only (%s)",
       ([zone, offset]) => {
         const apns = makeApns();
         const at = (day: string, time: string) => Date.parse(`2026-11-${day}T${time}:00${offset}`);
@@ -2688,20 +2698,15 @@ describe("KinPushSender", () => {
               return messageId;
             });
           yield* tap("wk_tap", at("07", "21:35"));
-          // An unprompted line rang him at 23:10, which holds other unprompted ones to 23:40.
-          yield* sql`INSERT INTO kin_push_rings (org_id, person_id, rang_at)
-            VALUES ('org_01', ${owner}, ${at("07", "23:10")})`;
-          // 23:26: the helper it handed the work to finishes, and that wakes Finance.
           yield* TestClock.setTime(at("07", "23:26"));
           yield* turn("wk_done", at("07", "23:26"), [
             ["task.finished", { chatId: "chat_dm", askedIn: ["wk_tap"] }],
           ]);
           const first = yield* say("All three reminders are drafted.");
-          assert.deepStrictEqual(heard(apns), ["ring"]);
+          assert.deepStrictEqual(heard(apns), ["quiet"]);
           assert.deepStrictEqual(alerts(apns.sent.slice(0, 1)), [
             { title: "Finance · Reply", body: "All three reminders are drafted." },
           ]);
-          // Its next words that turn wait quietly in his notifications: one ring a turn.
           yield* TestClock.adjust("4 minutes");
           const second = yield* say("Orbit's is the largest, ₹47,200.");
           assert.deepStrictEqual(heard(apns), ["quiet"]);
@@ -2716,38 +2721,15 @@ describe("KinPushSender", () => {
           yield* notify({ _tag: "widget", orgId, widgetId: card, covered: [first, second] });
           assert.deepStrictEqual(heard(apns), []);
 
-          // Asked at 18:00 and answered at 23:30: quiet, listed with its words, not badge only.
-          yield* tap("wk_evening", at("08", "18:00"));
-          yield* TestClock.setTime(at("08", "23:30"));
-          yield* turn("wk_late", at("08", "23:30"), [
-            ["task.finished", { chatId: "chat_dm", askedIn: ["wk_evening"] }],
-          ]);
+          // Outside quiet hours (08:00), replies ring normally.
+          yield* TestClock.setTime(at("08", "08:00"));
           yield* say("The quarter's numbers are in.");
-          assert.deepStrictEqual(heard(apns), ["quiet"]);
-          // A webhook woke it, at 23:35: nobody asked, so quiet as before.
-          yield* TestClock.adjust("5 minutes");
-          yield* turn("wk_hook", at("08", "23:35"), [["github", { summary: "CI failed" }]]);
-          yield* say("CI failed on main.");
-          assert.deepStrictEqual(heard(apns), ["quiet"]);
+          assert.deepStrictEqual(heard(apns), ["ring"]);
 
-          // His switch off: quiet hours keep even the 21:35 ask's result quiet.
-          yield* sql`UPDATE kin_people SET answers_ring = 0 WHERE person_id = ${owner}`;
-          yield* tap("wk_tap_2", at("09", "21:35"));
-          yield* TestClock.setTime(at("09", "23:26"));
-          yield* turn("wk_done_2", at("09", "23:26"), [
-            ["task.finished", { chatId: "chat_dm", askedIn: ["wk_tap_2"] }],
-          ]);
-          yield* say("Done.");
-          assert.deepStrictEqual(heard(apns), ["quiet"]);
-          // Back on, a chat he muted only sets the badge, answer or not.
-          yield* sql`UPDATE kin_people SET answers_ring = NULL WHERE person_id = ${owner}`;
+          // A chat he muted only sets the badge.
           yield* sql`UPDATE kin_chat_members SET muted_until = '2026-12-01T00:00:00.000Z'
             WHERE member_id = 'm_owner_dm'`;
-          yield* tap("wk_tap_3", at("10", "21:35"));
           yield* TestClock.setTime(at("10", "23:26"));
-          yield* turn("wk_done_3", at("10", "23:26"), [
-            ["task.finished", { chatId: "chat_dm", askedIn: ["wk_tap_3"] }],
-          ]);
           yield* say("Done again.");
           assert.deepStrictEqual(heard(apns), ["badge"]);
         }).pipe(Effect.provide(build(apns)));
@@ -2755,7 +2737,7 @@ describe("KinPushSender", () => {
     );
 
     it.effect(
-      "a helper's result, a deferral the turn set up and another lead's answer each answer the asker; a schedule's chain answers nobody",
+      "quiet hours mute alerts consistently for helper results, deferrals, and handoffs",
       () => {
         const apns = makeApns();
         return Effect.gen(function* () {
@@ -2768,15 +2750,14 @@ describe("KinPushSender", () => {
             ["deferral.due", { subject: { type: "scheduled_task", itemId: "s1", runId: "r1" } }],
           ]);
           const cases = [
-            ["task.finished", { chatId: "chat_dm", askedIn: ["wk_ask"] }, "ring"],
-            ["deferral.due", { subject: { type: "deferral" }, askedIn: ["wk_ask"] }, "ring"],
+            ["task.finished", { chatId: "chat_dm", askedIn: ["wk_ask"] }, "quiet"],
+            ["deferral.due", { subject: { type: "deferral" }, askedIn: ["wk_ask"] }, "quiet"],
             [
               "chat.message",
               { chatId: "chat_dm", messageId: "kin-handoff-back:1", askedIn: ["wk_ask"] },
-              "ring",
+              "quiet",
             ],
-            // A helper of a helper: two hops back to his tap.
-            ["task.finished", { chatId: "chat_dm", askedIn: ["wk_case_0"] }, "ring"],
+            ["task.finished", { chatId: "chat_dm", askedIn: ["wk_case_0"] }, "quiet"],
             ["task.finished", { chatId: "chat_dm", askedIn: ["wk_sched"] }, "quiet"],
           ] as const;
           for (const [index, [tag, json, expected]] of cases.entries()) {
@@ -2848,49 +2829,25 @@ describe("KinPushSender", () => {
             const alert = aps.sound === undefined ? null : (aps.alert ?? null);
             return { alert, badge: aps.badge, subject: body.subject ?? null };
           });
-      // 22:00 in New York, inside the owner's quiet hours: each lands now and counts as unread.
+      // 22:00 in New York, inside the owner's quiet hours: each lands now and arrives silently,
+      // with no delayed re-ring queued in kin_held_posts.
       yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
       apns.sent.length = 0;
-      const first = yield* write("chat_pair", "m_priya_pair", member, "Are you free tomorrow?");
+      yield* write("chat_pair", "m_priya_pair", member, "Are you free tomorrow?");
       yield* write("chat_pair", "m_priya_pair", member, "For the Harbourline call.");
-      const devSaid = yield* write("chat_dev", "m_dev", "h_dev", "The billing email is in.");
+      yield* write("chat_dev", "m_dev", "h_dev", "The billing email is in.");
       assert.deepStrictEqual(rung(), [
         { alert: null, badge: 1, subject: null },
         { alert: null, badge: 2, subject: null },
         { alert: null, badge: 3, subject: null },
       ]);
       assert.strictEqual(yield* chats.unreadTotal({ orgId, personId: owner }), 3);
+      assert.isEmpty(yield* sql`SELECT hold_id FROM kin_held_posts WHERE org_id = ${orgId}`);
       apns.sent.length = 0;
-      yield* TestClock.adjust("1 hour");
-      yield* deliver;
-      assert.deepStrictEqual(apns.sent, []);
-      // At 08:00 their end brings one banner per sender: a count, or the one message itself.
       yield* TestClock.setTime(Date.parse("2026-11-08T13:00:00Z"));
       yield* deliver;
-      yield* deliver;
-      assert.deepStrictEqual(rung(), [
-        {
-          alert: { title: "priya", body: "priya sent 2 messages" },
-          badge: 3,
-          subject: { _tag: "message", messageId: first },
-        },
-        {
-          alert: { title: "Dev Rao", body: "The billing email is in." },
-          badge: 3,
-          subject: { _tag: "message", messageId: devSaid },
-        },
-      ]);
-      // One read before then rings nothing at the end.
-      yield* TestClock.setTime(Date.parse("2026-11-09T03:00:00Z"));
-      const late = yield* write("chat_pair", "m_priya_pair", member, "Never mind, sorted.");
-      yield* sql`INSERT INTO kin_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
-        SELECT 'org_01', 'chat_pair', 'm_owner_pair', seq, ${T} FROM kin_messages
-        WHERE message_id = ${late}`;
-      yield* TestClock.setTime(Date.parse("2026-11-09T13:00:00Z"));
-      apns.sent.length = 0;
-      yield* deliver;
       assert.deepStrictEqual(apns.sent, []);
-      // Outside them a teammate's message rings at once, as an agent's answer to you does.
+      // Outside quiet hours a teammate's message rings at once, as an agent's answer to you does.
       apns.sent.length = 0;
       yield* write("chat_pair", "m_priya_pair", member, "Lunch?");
       assert.deepStrictEqual(
@@ -2960,7 +2917,11 @@ describe("KinPushSender", () => {
           },
         ]);
         assert.deepStrictEqual(yield* Queue.clear(teammate), []);
-        assert.deepStrictEqual(yield* say(), []);
+        // No 30-minute ring cap: the next desktop notice also rings.
+        assert.deepStrictEqual(
+          (yield* say()).map(({ ring }) => ring),
+          [true],
+        );
 
         yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
         assert.deepStrictEqual(
@@ -2972,17 +2933,9 @@ describe("KinPushSender", () => {
         assert.deepStrictEqual(yield* say(), []);
         yield* TestClock.adjust("20 hours");
         yield* sql`UPDATE kin_chat_members SET muted_until = NULL WHERE member_id = 'm_owner_dm'`;
-        // Ring rationing happens after recipient selection and before desktop delivery.
-        yield* sql`CREATE TEMP TRIGGER leave_chat_at_ring AFTER UPDATE ON kin_push_rings
-          WHEN NEW.org_id = 'org_01' AND NEW.person_id = 'h_owner'
-          BEGIN
-            UPDATE kin_chat_members SET left_at = '2026-11-08T23:00:00.000Z'
-            WHERE member_id = 'm_owner_dm';
-          END`;
+        yield* sql`UPDATE kin_chat_members SET left_at = '2026-11-08T23:00:00.000Z'
+          WHERE member_id = 'm_owner_dm'`;
         assert.deepStrictEqual(yield* say(), []);
-        const [left] = yield* sql<{ left_at: string | null }>`SELECT left_at
-          FROM kin_chat_members WHERE member_id = 'm_owner_dm'`;
-        assert.equal(left?.left_at, "2026-11-08T23:00:00.000Z");
         assert.strictEqual(apns.sent.length, 0);
         assert.strictEqual(fcm.sent.length, 0);
       }).pipe(Effect.provide(build(apns, fcm)));
@@ -3935,35 +3888,25 @@ describe("KinPushSender withdrawals", () => {
           body: "The renewal is due Friday.",
         });
         assert.strictEqual(replacement.collapseId, collapseId);
-        assert.strictEqual(payloadOf(replacement).aps["interruption-level"], "passive");
-        assert.isUndefined(payloadOf(replacement).aps.sound);
-        badgeOnly(ownerTablet, 2);
+        assert.strictEqual(payloadOf(replacement).aps.sound, "default");
 
         yield* sql`INSERT INTO kin_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
         SELECT ${orgId}, ${chatId}, 'm_owner_dm', seq, ${T} FROM kin_messages
         WHERE message_id = ${second}`;
         yield* notify({ _tag: "read", orgId, chatId, memberId: KinMemberId.make("m_owner_dm") });
         yield* say("The receipt is filed.");
-        badgeOnly(ownerPhone, 1);
+        assert.strictEqual(payloadOf(pushTo(ownerPhone)).aps.sound, "default");
         apns.sent.length = 0;
         yield* afterBatch(sender);
-        assert.deepStrictEqual(payloadOf(pushTo(ownerPhone)).body.withdraw, [
-          { topic: "c:chat_dm", version: 2 },
-        ]);
+        assert.isEmpty(apns.sent);
 
-        yield* say("The statement is filed.");
-        badgeOnly(ownerPhone, 2);
-
-        yield* TestClock.adjust("31 minutes");
-        yield* say("The ledger is ready.");
-        assert.strictEqual(payloadOf(pushTo(ownerPhone)).aps.sound, "default");
         yield* sql`UPDATE kin_chat_members SET muted_until = '2026-12-01T00:00:00.000Z'
         WHERE member_id = 'm_owner_dm'`;
         yield* say("The balance is reconciled.");
-        badgeOnly(ownerPhone, 4);
+        badgeOnly(ownerPhone, 2);
         yield* TestClock.adjust("31 minutes");
         yield* say("The report is ready.");
-        badgeOnly(ownerPhone, 5);
+        badgeOnly(ownerPhone, 3);
       }).pipe(Effect.provide(build(apns)));
     },
   );
