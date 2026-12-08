@@ -1,8 +1,5 @@
 import * as KinBlocks from "../blocks/KinBlocks.ts";
-import { capText } from "../text.ts";
-import { isEngineeringDomain, LEAD_T3_TOOLS } from "../lead/t3Tools.ts";
-import { BILL_TO_FIELDS } from "../work/billTo.ts";
-import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
+import { isEngineeringDomain } from "../lead/t3Tools.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -24,7 +21,7 @@ import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocat
 import { KinServer, type Services } from "../KinServer.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { OWN_MESSAGE_REFUSALS } from "../chat/ownMessages.ts";
-import { effectiveAudience, SHARED_REFUSAL, turnPeople } from "../lead/Audience.ts";
+import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import {
   OUTSIDE_REFUSAL,
   OUTSIDE_SCHEDULE_REFUSAL,
@@ -33,7 +30,6 @@ import {
   REPO_READ_REFUSAL,
 } from "../lead/OutsideContent.ts";
 import { MONEY_IN_CHECK_REFUSAL, toolAdmitted, toolRefusal } from "../lead/SharedTools.ts";
-import { readCallArguments } from "../connections/callArguments.ts";
 import { PRIVATE_WRITE, privateRefusal } from "../connections/privateTurn.ts";
 import { COMMENT_REFUSAL, boundIssue } from "../github/boundIssue.ts";
 import {
@@ -65,15 +61,6 @@ import {
 import { helperModelRefusal, isDevServer, kinHelperProviders } from "../lead/leadModels.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import * as KinShell from "../shell/KinShell.ts";
-import {
-  looksLikeRecordReference,
-  resolveSections,
-  SECTIONS,
-  sectionOfList,
-  sectionOfTool,
-  type SectionId,
-} from "../shell/sections.ts";
 import * as ReadTools from "./readTools.ts";
 import { isT3Tool, t3CallArguments } from "../lead/t3Calls.ts";
 import { actsOutsideWork, outsideWork, outsideWorkRefusal } from "../lead/outsideWork.ts";
@@ -464,122 +451,6 @@ const besideReview =
     confinedDecides(turn, tool, args).pipe(
       Effect.flatMap((confined) => (confined ? Effect.succeed(true) : check(turn, tool, args))),
     );
-const sectionsOfArguments = (
-  args: unknown,
-  sectionOfReference: (value: string, field: string) => SectionId | null,
-  skipForeignArguments = false,
-) => {
-  const sections = new Set<SectionId>();
-  const pending = [{ value: args, field: "" }];
-  while (pending.length > 0) {
-    const { value, field } = pending.pop()!;
-    if (typeof value === "string") {
-      if (Object.hasOwn(BILL_TO_FIELDS, field)) continue;
-      const section =
-        sectionOfReference(value.trim(), field) ??
-        (field === "list" || field === "lists" ? sectionOfList(value) : null) ??
-        ((field === "client" || field === "project") && value.trim() !== "" ? "clients" : null);
-      if (section !== null) sections.add(section);
-    } else if (Array.isArray(value)) {
-      for (const item of value) pending.push({ value: item, field });
-    } else if (Predicate.isReadonlyObject(value)) {
-      for (const [key, child] of Object.entries(value))
-        if (!skipForeignArguments || key !== "arguments")
-          pending.push({ value: child, field: key });
-    }
-  }
-  return sections;
-};
-
-const sectionRefusal = (
-  message: string,
-  args: unknown,
-  section: SectionId,
-  sectionOfReference: (value: string, field: string) => SectionId | null,
-) => {
-  if (!Predicate.hasProperty(args, "records") || !Array.isArray(args.records)) return message;
-  const index = args.records.findIndex((row: unknown) =>
-    sectionsOfArguments(row, sectionOfReference).has(section),
-  );
-  if (index < 0) return message;
-  const row: unknown = args.records[index];
-  const named =
-    Predicate.hasProperty(row, "title") && typeof row.title === "string"
-      ? ` (${JSON.stringify(capText(row.title, 60))})`
-      : "";
-  return `Row ${index + 1}${named}: ${message} Nothing was saved.`;
-};
-
-/** A connection call as `KinConnections.call` reads it, a reason swallowed into text included. */
-const asCalled = (args: unknown) => {
-  if (!Predicate.isReadonlyObject(args)) return args;
-  const read = readCallArguments(
-    args.arguments,
-    typeof args.reason === "string" ? args.reason : undefined,
-  );
-  return read === undefined ? args : { ...args, ...read };
-};
-
-const referenceFields = new Set(["key", "keys", "entry", "against", "record", "attachments"]);
-const forwardedTools: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
-const sectionAdmitted = McpToolPolicy.toolCallRefusal(
-  Effect.succeed((name: string, given: unknown) => {
-    if (!Object.hasOwn(SECTIONS.tools, name) || forwardedTools.has(name)) return Effect.undefined;
-    // Names, nouns and sources are words a company chose, never record references.
-    if (name === "company_sections" || name === "numbers_watch") return Effect.undefined;
-    const foreign = name === "kin_connection_call";
-    const args = foreign ? asCalled(given) : given;
-    const references = new Set<string>();
-    const sections = sectionsOfArguments(
-      args,
-      (value, field) => {
-        if (looksLikeRecordReference(value, referenceFields.has(field))) references.add(value);
-        return null;
-      },
-      foreign,
-    );
-    const tool = sectionOfTool(name);
-    const template =
-      name === "list_define" &&
-      Predicate.hasProperty(args, "template") &&
-      typeof args.template === "string"
-        ? sectionOfList(args.template)
-        : null;
-    if (tool !== null) sections.add(tool);
-    if (template !== null) sections.add(template);
-    if (sections.size === 0 && references.size === 0) return Effect.undefined;
-    const unavailable = {
-      message: "Avalon Flow couldn't check this company's sections. Nothing was done.",
-      detail: "lookup_failed",
-    } as const;
-    return inRunningTurn(
-      "KinToolGate.section",
-      (turn) =>
-        Effect.gen(function* () {
-          const shell = yield* KinShell.get(turn.orgId);
-          if (KinShell.builtInsOn(shell)) return undefined;
-          const viewer =
-            references.size === 0 || (yield* effectiveAudience(turn)) === "owner_only"
-              ? KIN_OWNER_LEVEL
-              : viewerOfPeople((yield* turnPeople(turn))?.people ?? []);
-          const sectionOfReference = yield* resolveSections(turn.orgId, references, viewer);
-          const off =
-            tool !== null && !KinShell.sectionOn(shell, tool)
-              ? tool
-              : [...sectionsOfArguments(args, sectionOfReference, foreign), ...sections].find(
-                  (id) => !KinShell.sectionOn(shell, id),
-                );
-          if (off === undefined) return undefined;
-          const words = `${KinShell.sectionName(shell, off)} is turned off for this company.`;
-          const message = sectionRefusal(words, args, off, sectionOfReference);
-          const detail: KinBlockDetail = message === words ? `${off}.off` : `${off}.row`;
-          return { message, detail };
-        }).pipe(Effect.orElseSucceed(() => unavailable)),
-      unavailable,
-    )(name, args);
-  }),
-  recordTool("tool.section"),
-);
 
 /** A lead's T3 tools stay inside its own work (`outsideWork`). */
 const outsideWorkGate = Effect.fn("KinToolGate.outsideWork")(function* (
@@ -858,7 +729,6 @@ export const layer = ReadTools.layer.pipe(
       leadCallRefusal(Effect.succeed(privateGate), recordTool("tool.private")),
       gate("cap.daily_task", taskAdmitted, TASK_LIMIT_REFUSAL),
       helperModels,
-      sectionAdmitted,
       leadCallRefusal(
         Effect.succeed(inRunningTurn("KinToolGate.triage", triageRefusal, TRIAGE_REFUSAL)),
         recordTool("tool.triage"),

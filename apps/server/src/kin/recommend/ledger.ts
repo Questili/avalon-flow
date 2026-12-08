@@ -10,21 +10,17 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { shortHash } from "../shortHash.ts";
 import { accessSql, isOwnerHimself, mayDo } from "../people/KinAccess.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { RecommendChange } from "../widgets/cardPlans.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { DAY_MS, type RuleContext } from "./rules.ts";
+import { type RuleContext } from "./rules.ts";
 
 /*
  * The stored side of recommendations (`kin_recommendations`): what Kin asked and offered, what
- * the owner answered, and until when a rule stays quiet. Never the chat.
+ * the owner answered, and whether a rule stays quiet until its facts change. Never the chat.
  */
-
-/** Not now: 30 days, then 90, then for good. */
-export const DECLINE_QUIET_MS = [30 * DAY_MS, 90 * DAY_MS] as const;
-/** A card that ran out unanswered is neither a yes nor a no: a week's quiet. */
-const RAN_OUT_QUIET_MS = 7 * DAY_MS;
 
 type Row = {
   readonly recId: string;
@@ -63,7 +59,7 @@ export const storedRows = Effect.fn("KinRecommendLedger.rows")(function* (
       ${where.recId === undefined ? sql`` : sql`AND r.rec_id = ${where.recId}`}
       ${where.rule === undefined ? sql`` : sql`AND r.rule = ${where.rule}`}
       ${where.subject === undefined ? sql`` : sql`AND r.subject = ${where.subject}`}
-    ORDER BY r.posted_at DESC, r.rec_id DESC LIMIT ${limit}`;
+    ORDER BY r.posted_at DESC, r.rowid DESC LIMIT ${limit}`;
   return rows.map(({ changeJson, ...row }): StoredRow => ({
     ...row,
     change: Option.getOrUndefined(decodeChange(changeJson)),
@@ -81,25 +77,55 @@ export const ranOutAt = (row: Pick<StoredRow, "state" | "postedAt" | "endedAt">,
   return expires <= at ? expires : undefined;
 };
 
+/** Stable domain-fact hash: excludes volatile timestamps so unchanged facts stay quiet. */
+export const factFingerprint = (change: RecommendChange): string => {
+  switch (change.kind) {
+    case "daily_limit":
+      return shortHash(
+        `daily_limit\0${change.fromLeadUnits}\0${change.fromWorkerUnits}\0${change.toLeadUnits}\0${change.toWorkerUnits}`,
+        32,
+      );
+    case "connection_resume":
+      return shortHash(`connection_resume\0${change.connectionId}\0${change.pausedAt}`, 32);
+    case "agent_resume":
+      return shortHash(`agent_resume\0${change.agentId}\0${change.pausedAt}`, 32);
+    case "bank_sender":
+      return shortHash(
+        `bank_sender\0${change.address}\0${change.bankName}\0${[...change.accounts].toSorted().join(",")}\0${change.siblingAddress ?? ""}`,
+        32,
+      );
+    case "lead_access":
+      return shortHash(`lead_access\0${change.personId}\0${change.agentId}`, 32);
+  }
+};
+
 /**
- * Until when this rule and subject stay quiet after `row`, its latest: an open card, for as long
- * as it waits; after Not now or a card that ran out, its stored or default quiet. `null`
- * is for good; `undefined` is not quiet.
+ * Whether a settled or ran-out row is currently silenced for its facts: declined or unanswered
+ * rows stay quiet until facts change or the owner taps Ask again (which sets `quiet_until = at`).
  */
-export const quietAfter = (row: StoredRow | undefined, at: number): number | null | undefined => {
-  if (row === undefined) return undefined;
-  const ran = ranOutAt(row, at);
-  const until =
-    row.state === "open"
-      ? ran === undefined
-        ? null
-        : (row.quietUntil ?? ran + RAN_OUT_QUIET_MS)
-      : row.state === "declined"
-        ? row.quietUntil
-        : undefined;
-  if (until === undefined) return undefined;
-  if (until === null) return null;
-  return until > at ? until : undefined;
+export const isQuieted = (row: StoredRow, at: number): boolean => {
+  if (row.state === "open") {
+    if (ranOutAt(row, at) === undefined) return false;
+    return row.quietUntil === null || row.quietUntil > at;
+  }
+  if (row.state === "declined") return row.quietUntil === null || row.quietUntil > at;
+  return false;
+};
+
+/**
+ * Whether `row` (the latest for this rule and subject) silences a candidate with `change` at `at`.
+ * An open card always holds it; a quieted row holds only while its stable domain facts match.
+ */
+export const quietForCandidate = (
+  row: StoredRow | undefined,
+  change: RecommendChange,
+  at: number,
+): boolean => {
+  if (row === undefined) return false;
+  if (row.state === "open" && ranOutAt(row, at) === undefined) return true;
+  if (!isQuieted(row, at)) return false;
+  if (row.change === undefined) return true;
+  return factFingerprint(row.change) === factFingerprint(change);
 };
 
 const currentOwner = Effect.fn("KinRecommendLedger.currentOwner")(function* (orgId: KinOrgId) {

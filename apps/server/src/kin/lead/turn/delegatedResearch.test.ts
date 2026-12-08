@@ -51,6 +51,7 @@ import * as KinMcp from "../../mcp/layer.ts";
 import { registerToolkit } from "../../mcp/registerToolkit.ts";
 import { handlers as docHandlers } from "../../work/mcp/docHandlers.ts";
 import { KinDocsToolkit } from "../../work/mcp/docTools.ts";
+import { PAGE_NOT_GIVEN } from "../../sales/text.ts";
 import { fullSessionRefusal } from "../AgentSession.ts";
 import { wakeupRun } from "../Audience.testkit.ts";
 import { SESSION_REFUSAL } from "../Audience.ts";
@@ -412,6 +413,43 @@ it.effect(
         "allowed",
         "child first WebSearch",
       );
+      // Claude's PostToolUse hook records URLs returned by WebSearch so WebFetch may open them.
+      const postSearch = childOptions.hooks?.PostToolUse ?? [];
+      for (const matcher of postSearch) {
+        for (const hook of matcher.hooks) {
+          yield* Effect.promise(() =>
+            hook(
+              {
+                session_id: "child-session",
+                transcript_path: "",
+                cwd,
+                hook_event_name: "PostToolUse",
+                tool_name: "WebSearch",
+                tool_input: { query: "cloud backup pricing studio" },
+                tool_response: {
+                  query: "cloud backup pricing studio",
+                  results: [
+                    {
+                      tool_use_id: "srvtoolu_child_1",
+                      content: [
+                        {
+                          title: "VaultCraft Pricing",
+                          url: searchResultUrl,
+                          snippet: "Plans from $15/seat",
+                        },
+                      ],
+                    },
+                  ],
+                  durationSeconds: 0.8,
+                },
+                tool_use_id: "tool-child-search-1",
+              },
+              "tool-child-search-1",
+              { signal: new AbortController().signal },
+            ),
+          );
+        }
+      }
       assert.strictEqual(
         yield* Effect.promise(() =>
           hookDecision(childOptions, "WebSearch", { query: "cloud backup macos restore" }),
@@ -425,6 +463,13 @@ it.effect(
         ),
         "allowed",
         "child page read from search results",
+      );
+      assert.deepStrictEqual(
+        yield* Effect.promise(() =>
+          hookDecision(childOptions, "WebFetch", { url: "https://unshown.example/secret" }),
+        ),
+        { refused: PAGE_NOT_GIVEN },
+        "child arbitrary unshown WebFetch stays refused under main's address rule",
       );
       assert.deepStrictEqual(
         yield* Effect.promise(() => hookDecision(childOptions, "Bash", { command: "ls" })),
