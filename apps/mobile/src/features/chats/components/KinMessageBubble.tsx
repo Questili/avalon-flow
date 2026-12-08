@@ -61,7 +61,8 @@ import {
   type KinAvatarView,
   kinTableWiderThan,
 } from "@t3tools/client-runtime/kin/kinScreenState";
-import { kinAuthorAvatar } from "@t3tools/client-runtime/kin/kinGroups";
+import { kinAuthorAvatar, kinSystemLineText } from "@t3tools/client-runtime/kin/kinGroups";
+import { useMessages } from "gt-react-native";
 import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
 import { kinTurnReceiptOpen, kinTurnReceiptLine } from "@t3tools/client-runtime/kin/kinTurnReceipt";
 import { kinCardDraws, KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
@@ -743,6 +744,7 @@ export function KinSystemLine(props: {
 }) {
   const { open, discussionId, title } = props.row;
   const onOpenDiscussion = props.onOpenDiscussion;
+  const resolve = useMessages();
   if (title !== null)
     return (
       <View className="px-4 py-2">
@@ -764,7 +766,7 @@ export function KinSystemLine(props: {
   return (
     <View className="items-center gap-2 px-8 py-2">
       <Text textRole="caption" className="text-center text-foreground-muted">
-        {kinNoteParts(props.row.text).map((part, index) => {
+        {kinNoteParts(kinSystemLineText(props.row, resolve)).map((part, index) => {
           const { href } = part;
           return href === null ? (
             part.text

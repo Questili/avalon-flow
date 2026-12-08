@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
-import { readAntigravityChildWork } from "../provider/acp/AntigravityChildWork.ts";
+import { readAntigravityChildWorkOfSeatOrOwn } from "../kin/lead/turn/providers/antigravitySeatProfile.ts";
 import { resolveAntigravityInstanceDirectories } from "../provider/antigravityAuthSupport.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -97,7 +97,7 @@ const make = Effect.gen(function* () {
         stateDir,
         subagent.providerInstanceId,
       ).pipe(Effect.provideService(Digest.Digest, digest), Effect.provideService(Path.Path, path));
-      const children = yield* readAntigravityChildWork({
+      const children = yield* readAntigravityChildWorkOfSeatOrOwn({
         profileDirectory: directories.profile,
         rootSessionId,
         nativeTaskId,
