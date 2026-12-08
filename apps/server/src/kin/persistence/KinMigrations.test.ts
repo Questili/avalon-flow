@@ -3620,7 +3620,7 @@ describe("Kin migrations", () => {
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* migrateThrough(272);
+        yield* migrateThrough(273);
         yield* sql`INSERT INTO kin_orgs VALUES ('org', 'Fixture company', ${timestamp})`;
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('owner', 'org', 'owner', 'Owner', ${timestamp})`;

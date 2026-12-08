@@ -29,6 +29,7 @@ import { companyRuleMailbox, directRuleLead, ruleSetter } from "./ruleAccess.ts"
 import { mailRuleContentHash } from "./ruleContent.ts";
 import { holdRuleMail, pendingRuleMail } from "./ruleLifecycle.ts";
 import { monthlyMailRuleLimit, recordMailRuleWake } from "./ruleLimit.ts";
+import { mailRulePhrase, matchMailRule } from "./ruleMatch.ts";
 import { mailRulesMoved } from "./ruleRunStore.ts";
 
 const WINDOW_MS = 10 * MINUTE_MS;
@@ -43,6 +44,7 @@ type WakeRule = {
   readonly agentId: KinAgentId;
   readonly chatId: KinChatId;
   readonly saidBy: KinPersonId;
+  readonly editedBy: KinPersonId | null;
   readonly state: string;
   readonly contentHash: string;
   readonly matchJson: string;
@@ -65,7 +67,7 @@ export type WakeMail = {
 
 const ruleColumns = `org_id AS "orgId", rule_id AS "ruleId",
   connection_id AS "connectionId", agent_id AS "agentId", chat_id AS "chatId",
-  said_by AS "saidBy", state, content_sha256 AS "contentHash",
+  said_by AS "saidBy", edited_by AS "editedBy", state, content_sha256 AS "contentHash",
   match_json AS "matchJson", what, month, fired, monthly_cap AS "monthlyCap",
   last_wake_at AS "lastWakeAt", activation, paused_why AS "pausedWhy"`;
 
@@ -124,6 +126,12 @@ const checked = Effect.fn("KinMailRules.checkWake")(function* (rule: WakeRule) {
   const setter = yield* ruleSetter(rule.orgId, rule.saidBy);
   if (setter === undefined) return held("setter_left");
   if (!setter.owner) return held("setter_demoted");
+  const author =
+    rule.editedBy === null || rule.editedBy === rule.saidBy
+      ? setter
+      : yield* ruleSetter(rule.orgId, rule.editedBy);
+  if (author === undefined) return held("setter_left");
+  if (!author.owner) return held("setter_demoted");
   const mailbox = yield* companyRuleMailbox(rule.orgId, rule.connectionId);
   if (mailbox === undefined) return held("mailbox_unavailable");
   if ((yield* directRuleLead(rule.orgId, rule.saidBy, rule.agentId, rule.chatId)) === undefined)
@@ -131,7 +139,7 @@ const checked = Effect.fn("KinMailRules.checkWake")(function* (rule: WakeRule) {
   const match = Option.getOrUndefined(decodeMatch(rule.matchJson));
   if (mailRuleContentHash(rule.matchJson, rule.what) !== rule.contentHash || match === undefined)
     return held("wording_changed");
-  return { mailbox, setterName: setter.name, match };
+  return { mailbox, setterName: author.name, match };
 });
 
 export const alreadyClaimedRuleMail = Effect.fn("KinMailRules.alreadyClaimedMail")(function* (
@@ -199,7 +207,10 @@ const notice = Effect.fn("KinMailRules.notice")(function* (
 });
 
 export const wakeRuleMail = Effect.fn("KinMailRules.wakeMail")(function* (
-  rule: Pick<WakeRule, "orgId" | "ruleId" | "agentId" | "chatId" | "saidBy" | "activation">,
+  rule: Pick<
+    WakeRule,
+    "orgId" | "ruleId" | "agentId" | "chatId" | "saidBy" | "activation" | "matchJson"
+  >,
   mailbox: { readonly label: string; readonly account: string | null },
   first: WakeMail,
   rest: ReadonlyArray<WakeMail>,
@@ -207,6 +218,7 @@ export const wakeRuleMail = Effect.fn("KinMailRules.wakeMail")(function* (
   at: number,
   manual = false,
 ) {
+  const match = Option.getOrUndefined(decodeMatch(rule.matchJson));
   const lineOf = (mail: WakeMail) => ({
     ...mailLine(mailbox.label, mailbox.account, {
       from: mail.fromAddress,
@@ -233,6 +245,7 @@ export const wakeRuleMail = Effect.fn("KinMailRules.wakeMail")(function* (
         activation: rule.activation,
         key: manual ? `${key}:manual:${SecureRandom.uuidV4Unsafe()}` : key,
         ...(manual ? { manual: true } : {}),
+        ...(match === undefined ? {} : { subjectHas: match.subjectHas }),
       },
     },
   ]);
@@ -358,6 +371,17 @@ export const flushRuleMail = Effect.fn("KinMailRules.flushMailbox")(function* (
   for (const { rule } of rules) yield* flush(rule, at);
 });
 
+const subjectMatches = (
+  queuedPhrases: ReadonlyArray<string> | undefined,
+  currentPhrases: ReadonlyArray<string>,
+) => {
+  if (currentPhrases.length === 0) return true;
+  if (queuedPhrases === undefined) return true;
+  if (queuedPhrases.length === 0) return false;
+  const allowed = new Set(currentPhrases.map(mailRulePhrase));
+  return queuedPhrases.every((phrase) => allowed.has(mailRulePhrase(phrase)));
+};
+
 export const checkRuleWake = Effect.fn("KinMailRules.checkQueuedWake")(function* (
   pulse: Extract<KinEvent, { readonly _tag: "pulse" }>,
 ) {
@@ -374,7 +398,34 @@ export const checkRuleWake = Effect.fn("KinMailRules.checkQueuedWake")(function*
       if (rule.agentId !== pulse.agentId || rule.chatId !== chatId)
         return held("destination_unavailable");
       const access = yield* checked(rule);
-      return "held" in access ? access : { setterName: access.setterName, what: rule.what };
+      if ("held" in access) return access;
+      if (!subjectMatches(queued.subjectHas, access.match.subjectHas))
+        return { dropped: true as const };
+      const arrivals = yield* sql<{
+        readonly connectionId: string;
+        readonly fromAddress: string | null;
+        readonly class: string | null;
+        readonly hasFile: 0 | 1 | null;
+        readonly senderCheck: "passed" | "failed" | "not checked" | null;
+      }>`SELECT a.connection_id AS "connectionId", a.from_address AS "fromAddress",
+          a.class, a.has_file AS "hasFile", a.sender_check AS "senderCheck"
+        FROM kin_mail_rule_runs run
+        JOIN kin_arrivals a ON a.org_id = run.org_id AND a.arrival_id = run.arrival_id
+        WHERE run.org_id = ${pulse.orgId} AND run.event_id = ${pulse.eventId}
+          AND run.rule_id = ${queued.ruleId}`;
+      if (arrivals.length > 0) {
+        const filter = { connectionId: rule.connectionId, ...access.match };
+        const stillMatches = arrivals.some(
+          (row) =>
+            matchMailRule(
+              filter,
+              { ...row, hasFile: row.hasFile === null ? null : row.hasFile === 1 },
+              { subject: "defer" },
+            ) === "match",
+        );
+        if (!stillMatches) return { dropped: true as const };
+      }
+      return { setterName: access.setterName, what: rule.what };
     }),
   );
 });

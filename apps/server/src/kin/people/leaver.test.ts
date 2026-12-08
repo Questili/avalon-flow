@@ -1247,7 +1247,7 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_lead_access: "agent_id granted_by person_id",
   kin_lead_deliveries: "agent_id",
   kin_leads: "agent_id created_by_person_id",
-  kin_mail_rules: "agent_id said_by",
+  kin_mail_rules: "agent_id edited_by said_by",
   kin_list_proposals: "agent_id",
   // A person's own last-looked marks, read only for that person; kept like kin_read_state for a rejoin.
   kin_looks: "person_id",

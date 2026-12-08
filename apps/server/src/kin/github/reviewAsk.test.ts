@@ -915,6 +915,35 @@ it.effect(
   },
 );
 
+it.effect("escapes terminal control bytes other than tab and newline in review diffs", () => {
+  const { github, layer } = harness();
+  return Effect.gen(function* () {
+    const raw = "diff --git a/term.patch b/term.patch\n+\tctrl \x04 \x07 \x1b[31mred\x1b[0m\n";
+    const expected =
+      "diff --git a/term.patch b/term.patch\n+\tctrl \\x04 \\x07 \\x1b[31mred\\x1b[0m\n";
+    const number = github.openItem({
+      repo: LEDGER,
+      pull: true,
+      author: "dev-gh",
+      association: "COLLABORATOR",
+      title: "Terminal patch",
+      diff: raw,
+    });
+    const { review, ask, runReview, directOf, githubEvents } = yield* ambermill(github);
+    const chatId = yield* directOf("dev");
+    yield* ask("dev", chatId, "Review my PR");
+    assert.deepStrictEqual(outcomes((yield* review({ repo: LEDGER, number })).value), [
+      [`${LEDGER}#${number}`, "queued"],
+    ]);
+    const [event] = yield* githubEvents;
+    assert.strictEqual(event?.trigger.pull?.diff, expected);
+    yield* runReview(event!.eventId);
+    const read = yield* callAs("tech", "kin_github_diff", {});
+    assert.isTrue(read.ok);
+    assert.strictEqual(read.value.diff, expected);
+  }).pipe(Effect.provide(layer));
+});
+
 it.effect(
   "a teammate's own GitHub username cannot grant private review access or match an actor",
   () => {
