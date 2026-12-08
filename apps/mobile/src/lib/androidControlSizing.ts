@@ -35,3 +35,7 @@ export function androidTabBarSizing(appScale: number, fontScale: number) {
     height: Math.ceil(80 * Math.max(1, appScale) + 16 * appScale * Math.max(0, shown - 1)),
   };
 }
+
+/** Larger system text widens a menu so its items keep whole lines; placement caps it at the screen. */
+export const androidMenuWidth = (menuWidth: number, fontScale: number) =>
+  Math.round(menuWidth * Math.max(1, fontScale));
