@@ -35,12 +35,11 @@ export function kinLazy<C extends ComponentType<never>>(
 ): KinLazyPart<C> {
   // React's own types take any component here; the part's props come back typed as `C`'s.
   const loadPart = load as unknown as () => Promise<{ default: ComponentType<object> }>;
-  let loaded: ComponentType<object> | null = null;
   let loading: Promise<{ default: ComponentType<object> }> | null = null;
   const start = () =>
     (loading ??= loadPart().then(
       (module) => {
-        loaded = module.default;
+        part.loaded = module.default;
         return module;
       },
       (error: unknown) => {
@@ -49,15 +48,25 @@ export function kinLazy<C extends ComponentType<never>>(
         throw error;
       },
     ));
-  const make = () => lazy(start);
-  let current = make();
+  const part: PartState = { loaded: null, current: lazy(start) };
   const fresh = () => {
-    current = make();
+    part.current = lazy(start);
   };
-  // A retry remounts the part (see `KinLazy`), so each mount reads the lazy current at that time.
-  const KinLazyPart = (props: object) => createElement(loaded ?? current, props);
+  const KinLazyPart = (props: object) => createElement(KinLazyMount, { part, props });
   KinLazyPart.load = () => start().catch(() => undefined);
   return KinLazyPart as unknown as KinLazyPart<C>;
+}
+
+interface PartState {
+  loaded: ComponentType<object> | null;
+  current: ComponentType<object>;
+}
+
+// Each mount keeps the type it started with: switching from the lazy to the loaded component on a
+// later render would remount the part. A retry or a reopen mounts afresh (see `KinLazy`).
+function KinLazyMount(props: { readonly part: PartState; readonly props: object }) {
+  const [type] = useState(() => props.part.loaded ?? props.part.current);
+  return createElement(type, props.props);
 }
 
 type Shape = "line" | "compact" | "block";

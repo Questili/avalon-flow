@@ -91,12 +91,12 @@ describe("Settings, the palette and New agent reopened after an offline failure"
     );
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect.element(dialog.getByText(FAILED)).toBeVisible();
-    await act(() => screen.router.navigate({ to: "/kin", search: {} as never }));
+    const router = screen.router;
+    if (router === undefined) throw new Error("rendered without a router");
+    await act(() => router.navigate({ to: "/kin", search: {} as never }));
     await expect.element(dialog).not.toBeInTheDocument();
     await commands.routeOffline([]);
-    await act(() =>
-      screen.router.navigate({ to: "/kin", search: { settings: "profile" } as never }),
-    );
+    await act(() => router.navigate({ to: "/kin", search: { settings: "profile" } as never }));
     await expect.element(dialog.getByRole("heading", { name: "Profile" })).toBeVisible();
     await expect.element(dialog.getByText(FAILED)).not.toBeInTheDocument();
   });

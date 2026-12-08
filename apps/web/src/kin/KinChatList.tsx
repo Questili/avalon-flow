@@ -56,6 +56,7 @@ import * as Schema from "effect/Schema";
 import { BellOffIcon, ChevronDownIcon, ChevronRightIcon, BotIcon, PinIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { type MouseEvent as ReactMouseEvent, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
@@ -103,11 +104,15 @@ const OFFLINE_COPY = {
   detail: "Your chats come back when the connection does.",
 };
 
-const KinWaitingAsk = kinLazy(() =>
-  import("./KinWaitingAsk").then((module) => ({ default: module.KinWaitingAsk })),
-);
 const KinAskDialog = kinLazy(() =>
   import("./KinWaitingAsk").then((module) => ({ default: module.KinAskDialog })),
+);
+// The row's card opens the ask dialog from the same file: ready by then, it draws at once.
+const KinWaitingAsk = kinLazy(() =>
+  import("./KinWaitingAsk").then((module) => {
+    void KinAskDialog.load();
+    return { default: module.KinWaitingAsk };
+  }),
 );
 
 /** Every Kin chat in one list. It is the sidebar in Kin, and the page itself on a narrow window. */
@@ -746,7 +751,13 @@ export function KinWaiting(props: {
         aria-expanded={open}
         aria-label={banner.accessibilityLabel}
         className="justify-start"
-        onClick={() => setOpen((current) => !current)}
+        // Its asks' code first, then the rows in one synchronous update, as a click would: drawn
+        // while the code arrives or on a deferred update, an ask is read from the host twice.
+        onClick={() =>
+          open
+            ? setOpen(false)
+            : void KinWaitingAsk.load().then(() => flushSync(() => setOpen(true)))
+        }
       >
         {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
         <span className="flex min-w-0 flex-1 flex-col items-start text-start">

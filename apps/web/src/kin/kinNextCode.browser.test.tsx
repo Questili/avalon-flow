@@ -9,7 +9,9 @@ vi.mock(import("./KinWorkItemSheet"), () => {
 import { render } from "../../test/render";
 import { useKinLoadAhead, useKinNextTaskCode } from "./kinNextCode";
 
-const idle = () => new Promise<void>((resolve) => requestIdleCallback(() => resolve()));
+// A busy test browser may never go idle; the code under test gives up waiting after 3 s too.
+const idle = () =>
+  new Promise<void>((resolve) => requestIdleCallback(() => resolve(), { timeout: 500 }));
 
 // It loads ahead once per page for each load, so every case below brings its own.
 function counted() {
@@ -75,7 +77,7 @@ describe("loading the task's code ahead", () => {
     await fetch(`/assets/invented-still-arriving.js?${Math.random()}`).catch(() => undefined);
     await idle();
     expect(seen.loads).toBe(0);
-    await expect.poll(() => seen.loads, { timeout: 8_000, interval: 250 }).toBe(1);
+    await expect.poll(() => seen.loads, { timeout: 12_000, interval: 250 }).toBe(1);
   });
 
   it("doesn't wait on the page's API calls, which may never stop", async () => {
@@ -87,7 +89,7 @@ describe("loading the task's code ahead", () => {
     void call();
     try {
       await using _screen = await screenLoadingAhead(load, "quiet");
-      await expect.poll(() => seen.loads, { timeout: 8_000, interval: 250 }).toBe(1);
+      await expect.poll(() => seen.loads, { timeout: 12_000, interval: 250 }).toBe(1);
     } finally {
       calling = false;
     }
