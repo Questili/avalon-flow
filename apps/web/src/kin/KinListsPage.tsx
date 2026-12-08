@@ -25,12 +25,20 @@ import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/Work
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinListNewButton } from "./KinListNew";
-import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
+import { cn } from "../lib/utils";
+import { KinLoadFailed, KinWorkNotice } from "./KinWorkParts";
+import {
+  SPACE_CANVAS,
+  SPACE_RAISED,
+  SPACE_ROW_STATES,
+  SPACE_VARS,
+  SpaceCount,
+  SpaceRowSkeletons,
+} from "./space/surfaces";
 import { useKinAskAgent, useKinListNew, useKinLists } from "./useKinMoney";
 import type { KinWorkTarget } from "./useKinWork";
 
-const ROW =
-  "flex w-full items-start gap-3 rounded-md px-2 py-2 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
+const ROW = cn("flex w-full items-start gap-3 px-4 py-3 text-start", SPACE_ROW_STATES);
 
 /**
  * Lists: every list the company keeps, by name, each opening its own page. The owner level makes a
@@ -74,7 +82,7 @@ export function KinListsPage(
   if (state._tag === "loading") {
     body = (
       <div role="status" aria-label={m(KIN_LISTS_PAGE.loading)}>
-        <KinWorkRowSkeletons />
+        <SpaceRowSkeletons />
       </div>
     );
   } else if (state._tag === "refused") {
@@ -113,7 +121,12 @@ export function KinListsPage(
       );
     } else {
       const rows = (shown: ReadonlyArray<KinListIndexRow>) => (
-        <ul className="flex flex-col">
+        <ul
+          className={cn(
+            "flex flex-col divide-y divide-border/70 overflow-hidden rounded-xl dark:divide-foreground/[0.08]",
+            SPACE_RAISED,
+          )}
+        >
           {shown.map((row) => (
             <li key={row.list}>
               <button type="button" onClick={() => props.onOpenList(row.list)} className={ROW}>
@@ -148,7 +161,7 @@ export function KinListsPage(
             rows(active)
           )}
           {archived.length === 0 ? null : (
-            <section className="mt-4">
+            <section className="mt-4 flex flex-col items-start gap-2">
               <Button
                 size="xs"
                 variant="ghost"
@@ -158,9 +171,12 @@ export function KinListsPage(
                 <ChevronDownIcon
                   className={showArchived || wanted !== "" ? undefined : "-rotate-90"}
                 />
-                {KIN_LISTS.archived} · {archived.length}
+                {KIN_LISTS.archived}
+                <SpaceCount count={archived.length} />
               </Button>
-              {showArchived || wanted !== "" ? rows(archived) : null}
+              {showArchived || wanted !== "" ? (
+                <div className="w-full">{rows(archived)}</div>
+              ) : null}
             </section>
           )}
         </>
@@ -171,7 +187,13 @@ export function KinListsPage(
   return (
     <>
       {header}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both",
+          SPACE_CANVAS,
+        )}
+        style={SPACE_VARS}
+      >
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4">{body}</div>
       </div>
     </>
