@@ -1,7 +1,11 @@
 import { kinImageText } from "@t3tools/client-runtime/kin/kinChatFeed";
 import type { MarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { kinLoadsFromOutside, kinResolvedAddress } from "@t3tools/shared/kinOutsideAddress";
+import {
+  kinLoadsFromOutside,
+  kinResolvedAddress,
+  kinUserInfo,
+} from "@t3tools/shared/kinOutsideAddress";
 import { createContext, use } from "react";
 
 import { MarkdownLinkContext } from "../components/chat/ChatMarkdownMedia";
@@ -47,7 +51,7 @@ export function KinBlockedImage(props: { readonly alt: string; readonly src: str
       )}
       {web === null ? null : (
         <span className="min-w-0 break-all text-muted-foreground text-xs">
-          {`${web.protocol}//`}
+          {`${web.protocol}//${kinUserInfo(web)}`}
           <strong className="font-semibold text-foreground">{web.host}</strong>
           {`${web.pathname}${web.search}${web.hash}`}
         </span>

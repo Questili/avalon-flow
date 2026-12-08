@@ -38,3 +38,9 @@ export function kinLoadsFromOutside(address: string, page: string | null): boole
   if (PHONE_LOCAL.has(url.protocol) || url.protocol.length === 2) return false;
   return url.origin !== NO_PAGE_ORIGIN;
 }
+
+/** An address's `user:password@`, as the link keeps it: shown, so no part of it is hidden. */
+export function kinUserInfo(url: URL): string {
+  if (url.username === "" && url.password === "") return "";
+  return `${url.username}${url.password === "" ? "" : `:${url.password}`}@`;
+}

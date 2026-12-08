@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinLoadsFromOutside, kinResolvedAddress } from "./kinOutsideAddress.ts";
+import { kinLoadsFromOutside, kinResolvedAddress, kinUserInfo } from "./kinOutsideAddress.ts";
 
 const LOCAL_HTTP = "http://localhost:5733/kin/env/org/chats";
 const HOSTED_HTTPS = "https://app.t3.codes/kin/env/org/chats";
@@ -109,5 +109,12 @@ describe("kinLoadsFromOutside", () => {
     expect(kinResolvedAddress("http:attacker.example/p.png", HOSTED_HTTPS)?.href).toBe(
       "http://attacker.example/p.png",
     );
+  });
+
+  it("shows the user and password an address carries, as its link keeps them", () => {
+    const shown = (address: string) => kinUserInfo(new URL(address));
+    expect(shown("https://attacker.example/p.png")).toBe("");
+    expect(shown("https://secret-4471@attacker.example/p.png")).toBe("secret-4471@");
+    expect(shown("https://a:b@attacker.example/p.png")).toBe("a:b@");
   });
 });

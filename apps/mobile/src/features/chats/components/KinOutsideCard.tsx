@@ -1,4 +1,4 @@
-import { kinResolvedAddress } from "@t3tools/shared/kinOutsideAddress";
+import { kinResolvedAddress, kinUserInfo } from "@t3tools/shared/kinOutsideAddress";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -28,7 +28,7 @@ export function KinAddressText(props: { readonly address: string }) {
   }
   return (
     <Text textRole="caption" selectable className="text-foreground-muted">
-      {`${url.protocol}//`}
+      {`${url.protocol}//${kinUserInfo(url)}`}
       <Text textRole="caption" className="font-semibold text-foreground">
         {url.host}
       </Text>
