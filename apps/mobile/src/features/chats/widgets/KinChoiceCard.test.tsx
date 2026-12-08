@@ -1050,4 +1050,15 @@ it("an ask card in a chat others read says everyone there will see the answer", 
   // In the person's own chat with the agent, no one else reads it.
   screen.render(card(oneAsk(paymentBlocks), "rhea", true));
   expect(screen.container.textContent).not.toContain(line);
+  // While the chat is still loading, the card claims neither.
+  screen.render(
+    <KinWidgetView
+      widget={oneAsk(paymentBlocks)}
+      environmentId={ENV}
+      viewerPersonId={"rhea" as KinPersonId}
+      onOpenLink={() => {}}
+      direct={undefined}
+    />,
+  );
+  expect(screen.container.textContent).not.toContain(line);
 });

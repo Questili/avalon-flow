@@ -76,6 +76,7 @@ const reactTests = [
   "src/features/devices/device-stream.browser.test.ts",
   "src/features/keyboard/keyboardControllerState.test.tsx",
   "src/features/chats/widgets/KinChoiceCard.test.tsx",
+  "src/features/threads/SecretRequestCard.kin.test.tsx",
   "src/features/chats/widgets/KinDeferralCard.test.tsx",
   "src/features/chats/components/KinWorkingSheet.test.tsx",
   "src/features/chats/components/KinAttachmentImage.test.tsx",

@@ -40,14 +40,10 @@ export const secretRequestPrivacyNote = (
   resolve: M = mFallback,
 ) =>
   item.delivery !== "file"
-    ? resolve(msg("Kept for one use, never shown to the agent"))
+    ? resolve(msg("Kept for one use. Not shown to the agent or in chat."))
     : item.fields === undefined
-      ? resolve(
-          msg("Kept out of chat, in a private file this agent's commands can read for 24 hours"),
-        )
-      : resolve(
-          msg("Kept out of chat, in private files this agent's commands can read for 24 hours"),
-        );
+      ? resolve(msg("Goes into a file the agent can read for 24 hours. Not shown in chat."))
+      : resolve(msg("Goes into files the agent can read for 24 hours. Not shown in chat."));
 const SECRET_REQUEST_DEFAULT_PLACEHOLDER = msg("Paste the secret");
 
 export interface SecretRequestInput {

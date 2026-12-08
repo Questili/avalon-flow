@@ -457,8 +457,6 @@
     ["number"],
     " a besoin d’un chemin sous body, headers ou query, et d’une valeur."
   ],
-  "8e204ff0a93b163a": "Hors de la discussion, dans un fichier privé que les commandes de cet agent peuvent lire pendant 24 heures",
-  "a378af4be3c2c500": "Hors de la discussion, dans des fichiers privés que les commandes de cet agent peuvent lire pendant 24 heures",
   "a5d0450a81e31cfa": "Collez le secret",
   "383ec0d25615ca90": ["Utilisez une référence 1Password comme ", ["example"], "."],
   "449bdf8b5897d197": [
@@ -10655,7 +10653,6 @@
   "9d4dd7d1d3c2c1bf": "Tickets indisponibles",
   "c9036646186708d6": "Mettez à jour le serveur T3 Code de cet environnement pour parcourir les tickets.",
   "d11234c744676a1e": ["Afficher ", ["label"]],
-  "993dcd04611f9571": "Enregistrer de façon sécurisée",
   "c4e024a0269050de": ["Supprimer la discussion annexe « ", ["title"], " » ?"],
   "a64b88f40d61fcbb": "Cela efface définitivement son historique de conversation.",
   "a35ead4a249eb413": "Impossible de supprimer la discussion annexe",
@@ -22875,15 +22872,11 @@
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
   "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "a51910a198939c9e": "Ouvrir depuis un chat dans",
-  "59e07f30e19227d2": "Où s’affiche une fiche ou un fichier que vous ouvrez depuis un chat. Vous suit sur tous vos appareils.",
-  "e91808ffe30aa3d4": "Impossible d’enregistrer où les éléments s’ouvrent.",
-  "e57c6bcaf24ddcb8": "L’apparence d’Avalon Flow, et où s’affiche ce que vous ouvrez depuis un chat.",
-  "ca0ca8ef76cb6e40": "Sur ce navigateur uniquement. Vos autres appareils gardent leur propre réglage.",
-  "fab5426401966a29": "Retour au chat",
   "2428f72fe953e28e": "Tout le monde dans ce chat verra ta réponse.",
   "1b3c687b6d1c3986": "Dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
   "aab7149f8865b2e9": "Dans des fichiers que l'agent peut lire pendant 24 heures. Non affichés dans le chat.",
   "65fab2f9707ac1f1": "Conservé pour un seul usage. Non affiché dans le chat.",
-  "60391c44bc941271": "Conservé pour un seul usage, jamais montré à l'agent"
+  "6023ff547deece18": "Conservé pour un seul usage. Ni montré à l'agent, ni affiché dans le chat.",
+  "31293286f8944aa9": "Va dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
+  "52371597d0bb5477": "Va dans des fichiers que l'agent peut lire pendant 24 heures. Non affiché dans le chat."
 }

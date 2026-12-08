@@ -40,6 +40,8 @@ interface KinWaitingAskProps {
   /** Who answers: the viewer, not always the row's person (a co-owner's owner-level ask). */
   readonly viewerPersonId: KinPersonId | null;
   readonly environmentId: EnvironmentId;
+  /** Whether the ask's chat is someone's own with the agent; undefined until the inbox is read. */
+  readonly direct: boolean | undefined;
   /** Reads Waiting on you again from the host. */
   readonly onReread: () => void;
 }
@@ -86,6 +88,8 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
           askId={props.askId}
           environmentId={environmentId}
           viewerPersonId={props.viewerPersonId}
+          chatId={props.item.chatId}
+          direct={props.direct}
           onOpenLink={NO_LINK}
           onClose={() => setOpen(false)}
           onTapped={props.onReread}

@@ -447,8 +447,6 @@
     ["number"],
     " behöver en sökväg under body, headers eller query och ett värde."
   ],
-  "8e204ff0a93b163a": "Hålls utanför chatten, i en privat fil som den här agentens kommandon kan läsa i 24 timmar",
-  "a378af4be3c2c500": "Hålls utanför chatten, i privata filer som den här agentens kommandon kan läsa i 24 timmar",
   "a5d0450a81e31cfa": "Klistra in hemligheten",
   "383ec0d25615ca90": ["Använd en 1Password-referens som ", ["example"], "."],
   "449bdf8b5897d197": [
@@ -10543,7 +10541,6 @@
   "9d4dd7d1d3c2c1bf": "Ärenden är inte tillgängliga",
   "c9036646186708d6": "Uppdatera T3 Code-servern i den här miljön för att bläddra bland ärenden.",
   "d11234c744676a1e": ["Visa ", ["label"]],
-  "993dcd04611f9571": "Spara säkert",
   "c4e024a0269050de": ["Ta bort sidochatten ”", ["title"], "”?"],
   "a64b88f40d61fcbb": "Det här rensar dess konversationshistorik permanent.",
   "a35ead4a249eb413": "Kunde inte ta bort sidochatten",
@@ -22630,15 +22627,11 @@
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
   "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "a51910a198939c9e": "Öppna från en chatt i",
-  "59e07f30e19227d2": "Var en post eller fil som du öppnar från en chatt visas. Gäller på alla dina enheter.",
-  "e91808ffe30aa3d4": "Det gick inte att spara var saker öppnas.",
-  "e57c6bcaf24ddcb8": "Hur Avalon Flow ser ut och var det du öppnar från en chatt visas.",
-  "ca0ca8ef76cb6e40": "Bara i den här webbläsaren. Dina andra enheter behåller sin egen.",
-  "fab5426401966a29": "Tillbaka till chatten",
   "2428f72fe953e28e": "Alla i den här chatten ser ditt svar.",
   "1b3c687b6d1c3986": "I en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
   "aab7149f8865b2e9": "I filer som agenten kan läsa i 24 timmar. Visas inte i chatten.",
   "65fab2f9707ac1f1": "Sparas för en enda användning. Visas inte i chatten.",
-  "60391c44bc941271": "Sparas för en enda användning och visas aldrig för agenten"
+  "6023ff547deece18": "Sparas för en enda användning. Visas inte för agenten eller i chatten.",
+  "31293286f8944aa9": "Hamnar i en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
+  "52371597d0bb5477": "Hamnar i filer som agenten kan läsa i 24 timmar. Visas inte i chatten."
 }

@@ -254,6 +254,13 @@ export const KIN_ASK_SHARED_COPY = msg("Everyone in this chat will see your answ
 export const kinAskSharedShown = (direct: boolean | undefined, mayTap: boolean) =>
   direct === false && mayTap;
 
+/**
+ * Whether a card's chat is one person's own chat with the agent; undefined while that chat is not
+ * read yet, so a card shows its neutral form instead of a guess.
+ */
+export const kinChatDirect = (chat: { readonly kind: string } | null | undefined) =>
+  chat == null ? undefined : chat.kind === "direct";
+
 export const KIN_ASK_WORDS_COPY = {
   send: "Send",
   cancel: "Cancel",

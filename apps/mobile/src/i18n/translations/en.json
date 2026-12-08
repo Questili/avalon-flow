@@ -422,8 +422,6 @@
     ["number"],
     " needs a path under body, headers or query, and a value."
   ],
-  "8e204ff0a93b163a": "Kept out of chat, in a private file this agent's commands can read for 24 hours",
-  "a378af4be3c2c500": "Kept out of chat, in private files this agent's commands can read for 24 hours",
   "a5d0450a81e31cfa": "Paste the secret",
   "383ec0d25615ca90": ["Use a 1Password reference like ", ["example"], "."],
   "449bdf8b5897d197": [
@@ -11218,7 +11216,6 @@
   "68cefbce5ffdea09": ["Open ", ["host"]],
   "3dc0cbed875782b8": "Value",
   "7a107d22578ec4fd": [["label"], " reference in ", ["source"]],
-  "22aa380db6f12f31": "Save securely",
   "11635de46626cc0f": "Decline",
   "82da957e7e4f0b27": "Could not stop workflow",
   "00dc6c25d399e444": "Could not stop agent",
@@ -13094,5 +13091,7 @@
   "1b3c687b6d1c3986": "In a file the agent can read for 24 hours. Not shown in chat.",
   "aab7149f8865b2e9": "In files the agent can read for 24 hours. Not shown in chat.",
   "65fab2f9707ac1f1": "Kept for one use. Not shown in chat.",
-  "60391c44bc941271": "Kept for one use, never shown to the agent"
+  "6023ff547deece18": "Kept for one use. Not shown to the agent or in chat.",
+  "31293286f8944aa9": "Goes into a file the agent can read for 24 hours. Not shown in chat.",
+  "52371597d0bb5477": "Goes into files the agent can read for 24 hours. Not shown in chat."
 }

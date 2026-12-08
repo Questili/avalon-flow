@@ -447,8 +447,6 @@
     ["number"],
     " behöver en sökväg under body, headers eller query och ett värde."
   ],
-  "8e204ff0a93b163a": "Hålls utanför chatten, i en privat fil som den här agentens kommandon kan läsa i 24 timmar",
-  "a378af4be3c2c500": "Hålls utanför chatten, i privata filer som den här agentens kommandon kan läsa i 24 timmar",
   "a5d0450a81e31cfa": "Klistra in hemligheten",
   "383ec0d25615ca90": ["Använd en 1Password-referens som ", ["example"], "."],
   "449bdf8b5897d197": [
@@ -11316,7 +11314,6 @@
   "68cefbce5ffdea09": ["Öppna ", ["host"]],
   "3dc0cbed875782b8": "Värde",
   "7a107d22578ec4fd": ["Referens för ", ["label"], " i ", ["source"]],
-  "22aa380db6f12f31": "Spara säkert",
   "11635de46626cc0f": "Avböj",
   "82da957e7e4f0b27": "Kunde inte stoppa arbetsflödet",
   "00dc6c25d399e444": "Kunde inte stoppa agenten",
@@ -13167,5 +13164,7 @@
   "1b3c687b6d1c3986": "I en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
   "aab7149f8865b2e9": "I filer som agenten kan läsa i 24 timmar. Visas inte i chatten.",
   "65fab2f9707ac1f1": "Sparas för en enda användning. Visas inte i chatten.",
-  "60391c44bc941271": "Sparas för en enda användning och visas aldrig för agenten"
+  "6023ff547deece18": "Sparas för en enda användning. Visas inte för agenten eller i chatten.",
+  "31293286f8944aa9": "Hamnar i en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
+  "52371597d0bb5477": "Hamnar i filer som agenten kan läsa i 24 timmar. Visas inte i chatten."
 }

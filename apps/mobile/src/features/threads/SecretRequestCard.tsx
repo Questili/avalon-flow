@@ -39,7 +39,7 @@ import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
-const PRIVATE_SYMBOL: AppSymbolName = { ios: "checkmark.shield", android: "lock" };
+const HIDDEN_SYMBOL: AppSymbolName = "eye.slash";
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
 export function SecretRequestCard(props: {
@@ -72,7 +72,7 @@ export function SecretRequestCard(props: {
   return (
     <View className="mb-3 min-h-9 flex-row items-center gap-2 px-1">
       <SymbolView name={icon} size={13} tintColor={props.iconColor} type="monochrome" />
-      <Text className="flex-1 font-sans text-sm text-foreground-muted" numberOfLines={2}>
+      <Text className="flex-1 font-sans text-sm text-foreground-muted">
         {item.label} · {display.label}
       </Text>
     </View>
@@ -268,7 +268,7 @@ function PendingSecretRequestForm(props: {
         </Text>
       ) : null}
       <Button
-        label={gt`Save securely`}
+        label={gt`Save`}
         tone="primary"
         fullWidth
         disabled={submitting || !canSave}
@@ -277,7 +277,7 @@ function PendingSecretRequestForm(props: {
       <View className="flex-row items-center justify-between gap-2">
         <View className="flex-1 flex-row items-center gap-1.5">
           <SymbolView
-            name={PRIVATE_SYMBOL}
+            name={HIDDEN_SYMBOL}
             size={13}
             tintColor={props.iconColor}
             type="monochrome"

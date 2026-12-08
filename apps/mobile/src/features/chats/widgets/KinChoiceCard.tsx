@@ -606,7 +606,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   /** After a tap here: a card read by id gets no newer card on a chat's stream. */
   readonly onTapped?: () => void;
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
-  readonly direct?: boolean;
+  readonly direct?: boolean | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();

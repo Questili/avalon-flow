@@ -3,6 +3,7 @@ import {
   KinChatError,
   KinOrgId,
   KinPersonId,
+  type KinChatSummary,
   type KinConnectionSaveEditedInput,
   type KinConnectionSendEditedInput,
   type KinWaitingItem,
@@ -1249,6 +1250,7 @@ describe("an ask in Waiting on you", () => {
           item={item}
           viewerPersonId={item.personId}
           environmentId={EnvironmentId.make("env-1")}
+          chats={[]}
           onReread={() => {}}
         />
       </AppAtomRegistryProvider>,
@@ -1270,6 +1272,59 @@ describe("an ask in Waiting on you", () => {
       .element(dialog.getByRole("button", { name: "Leave it as recorded" }))
       .toBeVisible();
     expect(state.askReads).toEqual(["ask-1"]);
+  });
+
+  it.each([
+    { where: "a chat not read yet", kind: null, shown: false },
+    { where: "the person's own chat", kind: "direct", shown: false },
+    { where: "a group", kind: "team_group", shown: true },
+  ] as const)("Waiting on you warns of a shared answer only in $where", async ({ kind, shown }) => {
+    setup();
+    state.asks.set("ask-1", { chatId: "finance-rhea", widget: oneAsk(paymentBlocks) });
+    const item = {
+      waitingId: "waiting-1",
+      orgId: "org-1",
+      personId: "rhea",
+      chatId: "finance-rhea",
+      messageId: "a1",
+      widgetId: "choice:a1",
+      reason: "question",
+      createdAt: "2026-11-19T02:30:00.000Z",
+      resolvedAt: null,
+      resolution: null,
+      question: "Correct the Juniper Cold Chain payment?",
+      askId: "ask-1",
+      ask: {
+        agent: "Finance",
+        default: null,
+        by: "2026-11-26T09:00:00.000Z",
+        revision: 1,
+        options: [
+          { optionId: "record", label: "Record correction" },
+          { optionId: "leave", label: "Leave it as recorded" },
+        ],
+      },
+    } as unknown as KinWaitingItem;
+    const chats = kind === null ? [] : [{ chatId: "finance-rhea", kind } as KinChatSummary];
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <KinWaitingAsk
+          ask={kinWaitingAskView(item, POSTED)!}
+          item={item}
+          viewerPersonId={item.personId}
+          environmentId={EnvironmentId.make("env-1")}
+          chats={chats}
+          onReread={() => {}}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    const line = "Everyone in this chat will see your answer.";
+    await expect.element(screen.getByText(PAYMENT_LINE)).toBeVisible();
+    expect(screen.container.textContent?.includes(line)).toBe(shown);
+    await userEvent.click(page.getByRole("button", { name: "Open" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("For owner or co-owner")).toBeVisible();
+    expect(dialog.element().textContent?.includes(line)).toBe(shown);
   });
 });
 
@@ -1294,7 +1349,14 @@ describe("T3's secret request in a company chat", () => {
   it("draws T3's own card to answer, and once answered says so without the value", async () => {
     const screen = await render(view(asked("pending"), true));
     await expect.element(screen.getByText("GST portal password")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Save securely" })).toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    // Before the answer, it says what the answered card will: where the value goes, no more.
+    await expect
+      .element(
+        screen.getByText("Goes into a file the agent can read for 24 hours. Not shown in chat."),
+      )
+      .toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/secur|privat/i);
     await screen.unmount();
 
     // Answered, it says where the value went, in full even on a phone-wide screen.

@@ -191,7 +191,7 @@ features:
       - apps/server/src/kin/questions/openQuestions.test.ts
 
   - id: private-values
-    name: An agent asks the owner for a password on T3's private card
+    name: An agent asks the owner for a password on T3's secret card
     tab: chats
     web: [home, chat, card:Secret request]
     phone: [tab:chats, KinChat, card:Secret request]

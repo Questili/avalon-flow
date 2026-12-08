@@ -260,7 +260,7 @@ export const KinCard = memo(function KinCard(props: {
   /** After a tap here: a card read in place gets no newer card on this chat's stream. */
   readonly onTapped?: () => void;
   /** The card sits in a direct chat, where a question for the reader alone needn't say so. */
-  readonly direct?: boolean;
+  readonly direct?: boolean | undefined;
 }) {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const ownerLevel = useKinOwnerLevelKnown(props.environmentId);

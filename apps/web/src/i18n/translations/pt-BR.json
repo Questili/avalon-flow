@@ -452,8 +452,6 @@
     ["number"],
     " precisa de um caminho em body, headers ou query e de um valor."
   ],
-  "8e204ff0a93b163a": "Fora do chat, em um arquivo privado que os comandos deste agente podem ler por 24 horas",
-  "a378af4be3c2c500": "Fora do chat, em arquivos privados que os comandos deste agente podem ler por 24 horas",
   "a5d0450a81e31cfa": "Cole o segredo",
   "383ec0d25615ca90": ["Use uma referência do 1Password como ", ["example"], "."],
   "449bdf8b5897d197": [
@@ -10619,7 +10617,6 @@
   "9d4dd7d1d3c2c1bf": "Issues indisponíveis",
   "c9036646186708d6": "Atualize o servidor do T3 Code deste ambiente para navegar pelas issues.",
   "d11234c744676a1e": ["Mostrar ", ["label"]],
-  "993dcd04611f9571": "Salvar com segurança",
   "c4e024a0269050de": ["Excluir o chat paralelo \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "Isso apaga permanentemente o histórico dele.",
   "a35ead4a249eb413": "Não foi possível excluir o chat paralelo",
@@ -22781,15 +22778,11 @@
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
   "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "a51910a198939c9e": "Abrir de um chat em",
-  "59e07f30e19227d2": "Onde aparece um registro ou arquivo que você abre de um chat. Vale em todos os seus dispositivos.",
-  "e91808ffe30aa3d4": "Não foi possível salvar onde as coisas abrem.",
-  "e57c6bcaf24ddcb8": "A aparência do Avalon Flow e onde aparece o que você abre de um chat.",
-  "ca0ca8ef76cb6e40": "Somente neste navegador. Seus outros dispositivos mantêm a própria configuração.",
-  "fab5426401966a29": "Voltar ao chat",
   "2428f72fe953e28e": "Todos neste chat verão sua resposta.",
   "1b3c687b6d1c3986": "Em um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
   "aab7149f8865b2e9": "Em arquivos que o agente pode ler por 24 horas. Não aparecem no chat.",
   "65fab2f9707ac1f1": "Guardado para um único uso. Não aparece no chat.",
-  "60391c44bc941271": "Guardado para um único uso, nunca mostrado ao agente"
+  "6023ff547deece18": "Guardado para um único uso. Não aparece para o agente nem no chat.",
+  "31293286f8944aa9": "Vai para um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
+  "52371597d0bb5477": "Vai para arquivos que o agente pode ler por 24 horas. Não aparece no chat."
 }

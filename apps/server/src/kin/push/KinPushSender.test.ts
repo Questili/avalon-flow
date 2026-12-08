@@ -391,13 +391,13 @@ describe("KinPushSender", () => {
         "secret_request",
         state,
         [owner],
-        "Asked privately: GST portal password",
+        "Asked for: GST portal password",
       );
       yield* notify({ _tag: "widget", orgId, widgetId });
       // One push to each of the owner's two phones.
       assert.deepStrictEqual(alerts(apns.sent), [
-        { title: "Payments team", body: "Asked privately: GST portal password" },
-        { title: "Payments team", body: "Asked privately: GST portal password" },
+        { title: "Payments team", body: "Asked for: GST portal password" },
+        { title: "Payments team", body: "Asked for: GST portal password" },
       ]);
       assert.notInclude(JSON.stringify(apns.sent), "Invented-Pa55-7731");
     }).pipe(Effect.provide(build(apns)));
@@ -430,7 +430,7 @@ describe("KinPushSender", () => {
       const card = yield* postMessage(sql, "system", "posted", {
         chatId: "chat_dm",
         kind: "system",
-        body: "Asked privately: GST portal password",
+        body: "Asked for: GST portal password",
       });
       yield* sql`UPDATE kin_messages SET source_wakeup_id = 'wk_gst' WHERE message_id = ${card}`;
       const widgetId = KinWidgetId.make(`w_${card}`);

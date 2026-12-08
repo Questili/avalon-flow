@@ -5,8 +5,11 @@ import {
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import { createKinCardActions } from "@t3tools/client-runtime/kin/kinDeferralPresentation";
 import {
+  KIN_ASK_SHARED_COPY,
+  kinAskSharedShown,
   kinAskTapInput,
   kinAskWidgetView,
+  kinChatDirect,
   type KinAskButtonView,
 } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import {
@@ -19,12 +22,13 @@ import {
   KIN_CHOICE_DISMISS_ACTION,
   type EnvironmentId,
   type KinAskId,
+  type KinChatSummary,
   type KinPersonId,
   type KinWaitingItem,
   type KinWidget,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { AsyncResult } from "effect/reactivity";
 import { useRef, useState } from "react";
 
@@ -46,6 +50,8 @@ interface KinWaitingAskProps {
   /** Who answers: the viewer, not always the row's person (a co-owner's owner-level ask). */
   readonly viewerPersonId: KinPersonId | null;
   readonly environmentId: EnvironmentId;
+  /** The inbox's chats, to tell whether the ask's chat is someone's own; empty until read. */
+  readonly chats: ReadonlyArray<KinChatSummary>;
   /** Reads Waiting on you again from the host. */
   readonly onReread: () => void;
 }
@@ -77,6 +83,8 @@ function KinWaitingAskFacts(props: { readonly ask: KinWaitingAskView }) {
 function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId }) {
   const { environmentId, item } = props;
   const gt = useGT();
+  const m = useMessages();
+  const direct = kinChatDirect(props.chats.find((chat) => chat.chatId === item.chatId));
   const read = kinClient.askCard({ environmentId, input: { askId: props.askId } });
   const result = useAtomValue(read);
   const card = Option.getOrNull(AsyncResult.value(result));
@@ -130,6 +138,9 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
       ) : widget === null ? null : (
         <div className="flex flex-col gap-1.5">
           {main?.line == null ? null : <p className="text-xs text-muted-foreground">{main.line}</p>}
+          {main === null || !canAct || !kinAskSharedShown(direct, main.mayTap) ? null : (
+            <p className="text-xs text-muted-foreground">{m(KIN_ASK_SHARED_COPY)}</p>
+          )}
           <div className="flex flex-wrap gap-1.5">
             {main === null || !canAct ? null : (
               <Button
@@ -163,6 +174,7 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
           environmentId={environmentId}
           orgId={item.orgId}
           viewerPersonId={props.viewerPersonId}
+          chats={props.chats}
           label={item.question ?? KIN_WAITING_ONE_ASK_COPY.open}
           open={open}
           onOpenChange={setOpen}
@@ -181,6 +193,8 @@ export function KinAskDialog(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly viewerPersonId: KinPersonId | null;
+  /** The inbox's chats: the card's own chat says whether everyone in it sees the answer. */
+  readonly chats: ReadonlyArray<KinChatSummary>;
   readonly label: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -214,6 +228,7 @@ export function KinAskDialog(props: {
                 orgId={props.orgId}
                 viewerPersonId={props.viewerPersonId}
                 heldFor={null}
+                direct={kinChatDirect(props.chats.find((chat) => chat.chatId === card.ask.chatId))}
                 onTapped={() => appAtomRegistry.refresh(read)}
               />
             ) : card?.kind === "line" ? (

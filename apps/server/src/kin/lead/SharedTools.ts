@@ -339,7 +339,7 @@ const asksForRef = (args: unknown) =>
   (args.fields === undefined && args.value === undefined && args.delivery !== "file");
 
 /**
- * T3's private card is answered through the owner's own session, so it is asked only in the
+ * T3's secret card is answered through the owner's own session, so it is asked only in the
  * owner's direct chat with the agent, with no other person in it, in a turn the owner started
  * there by a message or a tap of their own: never in a group, the Team room, a task's chat, an
  * unattended run, a turn another lead passed on, or a message a key or coding agent sent.

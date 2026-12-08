@@ -457,8 +457,6 @@
     ["number"],
     " braucht einen Pfad unter body, headers oder query und einen Wert."
   ],
-  "8e204ff0a93b163a": "Nicht im Chat, sondern in einer privaten Datei, die die Befehle dieses Agenten 24 Stunden lang lesen können",
-  "a378af4be3c2c500": "Nicht im Chat, sondern in privaten Dateien, die die Befehle dieses Agenten 24 Stunden lang lesen können",
   "a5d0450a81e31cfa": "Geheimnis einfügen",
   "383ec0d25615ca90": ["Verwende eine 1Password-Referenz wie ", ["example"], "."],
   "449bdf8b5897d197": [
@@ -11429,7 +11427,6 @@
   "68cefbce5ffdea09": [["host"], " öffnen"],
   "3dc0cbed875782b8": "Wert",
   "7a107d22578ec4fd": ["Referenz für ", ["label"], " in ", ["source"]],
-  "22aa380db6f12f31": "Sicher speichern",
   "11635de46626cc0f": "Ablehnen",
   "82da957e7e4f0b27": "Workflow konnte nicht gestoppt werden",
   "00dc6c25d399e444": "Agent konnte nicht gestoppt werden",
@@ -13339,5 +13336,7 @@
   "1b3c687b6d1c3986": "In einer Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
   "aab7149f8865b2e9": "In Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
   "65fab2f9707ac1f1": "Für eine einmalige Verwendung aufbewahrt. Nicht im Chat angezeigt.",
-  "60391c44bc941271": "Für eine einmalige Verwendung aufbewahrt, nie dem Agenten gezeigt"
+  "6023ff547deece18": "Für eine einmalige Verwendung aufbewahrt. Weder dem Agenten noch im Chat angezeigt.",
+  "31293286f8944aa9": "Kommt in eine Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
+  "52371597d0bb5477": "Kommt in Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt."
 }

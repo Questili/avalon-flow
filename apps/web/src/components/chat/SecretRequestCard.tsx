@@ -34,7 +34,6 @@ import {
   EyeOffIcon,
   LockIcon,
   MinusIcon,
-  ShieldCheckIcon,
 } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
@@ -182,7 +181,7 @@ function PendingSecretRequestForm(props: {
   );
   const saveButton = (
     <Button type="submit" disabled={submitting || !canSave}>
-      <T>Save securely</T>
+      <T>Save</T>
     </Button>
   );
 
@@ -285,7 +284,7 @@ function PendingSecretRequestForm(props: {
           id={privacyId}
           className="flex min-w-0 grow basis-52 items-center gap-1.5 text-xs text-muted-foreground"
         >
-          <ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden />
+          <EyeOffIcon className="size-3.5 shrink-0" aria-hidden />
           {secretRequestPrivacyNote(item, messages)}
         </p>
         <div className="ms-auto flex shrink-0 items-center gap-2">

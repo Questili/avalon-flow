@@ -1691,7 +1691,7 @@ const make = Effect.gen(function* () {
         agentId: wake.agentId,
         widgetId: `kin-secret-request:${item.id}`,
         type: KIN_SECRET_REQUEST_CARD,
-        text: `Asked privately: ${item.label}`,
+        text: `Asked for: ${item.label}`,
         state,
         sourceWakeupId: wake.wakeupId,
       });

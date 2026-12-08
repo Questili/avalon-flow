@@ -5560,7 +5560,7 @@ describe("T3's secret request in a company chat", () => {
         assert.deepInclude(pending, { type: "secret_request", closed: null });
         assert.deepStrictEqual(JSON.parse(pending!.awaiting), [owner.personId]);
         // The chat list and the push read the card's message: what is asked, nothing typed.
-        assert.strictEqual(pending!.body, "Asked privately: GST portal password");
+        assert.strictEqual(pending!.body, "Asked for: GST portal password");
         assert.deepInclude(JSON.parse(pending!.state), {
           type: "secret_request",
           threadId,

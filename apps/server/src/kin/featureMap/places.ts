@@ -268,7 +268,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "private-values",
-    "name": "An agent asks the owner for a password on T3's private card",
+    "name": "An agent asks the owner for a password on T3's secret card",
     "web": [
       "home",
       "chat",

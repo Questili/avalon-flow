@@ -452,8 +452,6 @@
     ["number"],
     " precisa de um caminho em body, headers ou query e de um valor."
   ],
-  "8e204ff0a93b163a": "Fora do chat, em um arquivo privado que os comandos deste agente podem ler por 24 horas",
-  "a378af4be3c2c500": "Fora do chat, em arquivos privados que os comandos deste agente podem ler por 24 horas",
   "a5d0450a81e31cfa": "Cole o segredo",
   "383ec0d25615ca90": ["Use uma referência do 1Password como ", ["example"], "."],
   "449bdf8b5897d197": [
@@ -11401,7 +11399,6 @@
   "68cefbce5ffdea09": ["Abrir ", ["host"]],
   "3dc0cbed875782b8": "Valor",
   "7a107d22578ec4fd": ["Referência de ", ["label"], " em ", ["source"]],
-  "22aa380db6f12f31": "Salvar com segurança",
   "11635de46626cc0f": "Recusar",
   "82da957e7e4f0b27": "Não foi possível parar o workflow",
   "00dc6c25d399e444": "Não foi possível parar o agente",
@@ -13294,5 +13291,7 @@
   "1b3c687b6d1c3986": "Em um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
   "aab7149f8865b2e9": "Em arquivos que o agente pode ler por 24 horas. Não aparecem no chat.",
   "65fab2f9707ac1f1": "Guardado para um único uso. Não aparece no chat.",
-  "60391c44bc941271": "Guardado para um único uso, nunca mostrado ao agente"
+  "6023ff547deece18": "Guardado para um único uso. Não aparece para o agente nem no chat.",
+  "31293286f8944aa9": "Vai para um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
+  "52371597d0bb5477": "Vai para arquivos que o agente pode ler por 24 horas. Não aparece no chat."
 }

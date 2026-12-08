@@ -452,8 +452,6 @@
     ["number"],
     " necesita una ruta dentro de body, headers o query, y un valor."
   ],
-  "8e204ff0a93b163a": "Fuera del chat, en un archivo privado que los comandos de este agente pueden leer durante 24 horas",
-  "a378af4be3c2c500": "Fuera del chat, en archivos privados que los comandos de este agente pueden leer durante 24 horas",
   "a5d0450a81e31cfa": "Pega el secreto",
   "383ec0d25615ca90": ["Usa una referencia de 1Password como ", ["example"], "."],
   "449bdf8b5897d197": [
@@ -11409,7 +11407,6 @@
   "68cefbce5ffdea09": ["Abrir ", ["host"]],
   "3dc0cbed875782b8": "Valor",
   "7a107d22578ec4fd": ["Referencia de ", ["label"], " en ", ["source"]],
-  "22aa380db6f12f31": "Guardar de forma segura",
   "11635de46626cc0f": "Rechazar",
   "82da957e7e4f0b27": "No se pudo detener el flujo de trabajo",
   "00dc6c25d399e444": "No se pudo detener el agente",
@@ -13302,5 +13299,7 @@
   "1b3c687b6d1c3986": "En un archivo que el agente puede leer durante 24 horas. No se muestra en el chat.",
   "aab7149f8865b2e9": "En archivos que el agente puede leer durante 24 horas. No se muestran en el chat.",
   "65fab2f9707ac1f1": "Guardado para un solo uso. No se muestra en el chat.",
-  "60391c44bc941271": "Guardado para un solo uso, nunca se muestra al agente"
+  "6023ff547deece18": "Se guarda para un solo uso. No se muestra al agente ni en el chat.",
+  "31293286f8944aa9": "Se guarda en un archivo que el agente puede leer durante 24 horas. No se muestra en el chat.",
+  "52371597d0bb5477": "Se guarda en archivos que el agente puede leer durante 24 horas. No se muestra en el chat."
 }

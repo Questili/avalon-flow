@@ -15,6 +15,7 @@ import {
   kinAskTapInput,
   kinAskView,
   kinAskWidgetView,
+  kinChatDirect,
   makeKinAskCards,
   type KinAskCard,
   type KinAsksGetResult,
@@ -366,6 +367,15 @@ describe("kinAskView", () => {
       actionId: "choose",
       value: "later",
     });
+  });
+});
+
+describe("whether a card's chat is someone's own", () => {
+  it("is unknown until the chat is read, so the card shows neither form", () => {
+    expect(kinChatDirect(undefined)).toBeUndefined();
+    expect(kinChatDirect(null)).toBeUndefined();
+    expect(kinChatDirect({ kind: "direct" })).toBe(true);
+    expect(kinChatDirect({ kind: "team_group" })).toBe(false);
   });
 });
 
