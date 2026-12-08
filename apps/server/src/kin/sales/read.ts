@@ -11,6 +11,7 @@ import {
   outsideRead,
   pageSeen,
   rememberPages,
+  rememberTextLinks,
 } from "../lead/OutsideContent.ts";
 import { leadTool, type Lead } from "../work/leadWork.ts";
 import { PAGE_NOT_GIVEN, PAGE_QUOTE_LABEL, pageLine } from "./text.ts";
@@ -47,16 +48,20 @@ const stripFragment = (address: string) => {
   return hash < 0 ? address : address.slice(0, hash);
 };
 
-// Pasted emails land in `kin_messages.body` as plain text, so skip `>` quotes and fenced blocks
-// and stop at forwarded/reply markers (anything below has no reliable end delimiter).
+const unquote = (line: string) => line.replace(/^[ \t]*(?:>[ \t]*)+/, "");
+
+// Pasted emails land in `kin_messages.body` as plain text, so separate `>` quotes, fenced blocks,
+// and forwarded/reply blocks (anything below has no reliable end delimiter) from the person's own
+// typed lines. Links in the quoted part are recorded as shown (exact match only).
 const splitTypedText = (body: string) => {
   const lines = body.split(/\r?\n/);
-  const kept: Array<string> = [];
-  let hasQuoted = false;
+  const typed: Array<string> = [];
+  const quoted: Array<string> = [];
   let fence: { readonly char: string; readonly length: number } | undefined;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
     if (fence !== undefined) {
+      quoted.push(line);
       const close = FENCE_LINE.exec(line)?.[1];
       if (
         close !== undefined &&
@@ -68,12 +73,12 @@ const splitTypedText = (body: string) => {
       continue;
     }
     if (QUOTE_LINE.test(line)) {
-      hasQuoted = true;
+      quoted.push(unquote(line));
       continue;
     }
     const open = FENCE_LINE.exec(line)?.[1];
     if (open !== undefined) {
-      hasQuoted = true;
+      quoted.push(line);
       fence = { char: open[0]!, length: open.length };
       continue;
     }
@@ -83,7 +88,7 @@ const splitTypedText = (body: string) => {
       FROM_HEADER.test(line) ||
       ON_WROTE_LINE.test(line)
     ) {
-      hasQuoted = true;
+      quoted.push(...lines.slice(i).map(unquote));
       break;
     }
     const next = lines[i + 1];
@@ -97,12 +102,16 @@ const splitTypedText = (body: string) => {
           MAIL_HEADER_ANY.test(next) &&
           (MAIL_HEADER_STRONG.test(line) || MAIL_HEADER_STRONG.test(next))))
     ) {
-      hasQuoted = true;
+      quoted.push(...lines.slice(i).map(unquote));
       break;
     }
-    kept.push(line);
+    typed.push(line);
   }
-  return { typedText: kept.join("\n"), hasQuoted };
+  return {
+    typedText: typed.join("\n"),
+    quotedText: quoted.join("\n"),
+    hasQuoted: quoted.length > 0,
+  };
 };
 
 /** Chat messages that woke this turn, split into the person's own text and any pasted/quoted part. */
@@ -123,21 +132,27 @@ const wakingMessages = Effect.fnUntraced(function* (lead: Lead) {
  * One public page, read through the guard; the turn is marked outside-read before its text
  * returns. Once outside text is in the turn — read by a tool or pasted/forwarded into chat — an
  * address could carry what the turn knows to whoever owns the site, so only one a person typed
- * this turn outside quoted blocks or a link something this turn read gave, goes.
+ * this turn outside quoted blocks or a link something this turn read or pasted gave verbatim, goes.
  */
 const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPageInput.Type) {
   const address = stripFragment(input.url.trim());
   if (!pageSeen(lead, address)) {
     const outside = yield* outsideRead(lead);
     const messages = yield* wakingMessages(lead);
-    if (outside || messages.some((message) => message.hasQuoted)) {
+    const hasQuoted = messages.some((message) => message.hasQuoted);
+    const quotedTexts = messages
+      .filter((message) => message.typed && message.hasQuoted)
+      .map((message) => message.quotedText);
+    if (quotedTexts.length > 0) yield* rememberTextLinks(lead, quotedTexts);
+    if (outside || hasQuoted) {
       const wanted = normalizeWebAddress(address);
       const gave =
         wanted !== undefined &&
         messages.some(
           (message) => message.typed && extractWebLinks(message.typedText).includes(wanted),
         );
-      if (!gave) return yield* new KinChatError({ reason: "not_allowed", message: PAGE_NOT_GIVEN });
+      if (!pageSeen(lead, address) && !gave)
+        return yield* new KinChatError({ reason: "not_allowed", message: PAGE_NOT_GIVEN });
     }
   }
   const page = yield* (yield* KinWebPages).read(address);
