@@ -2,8 +2,13 @@ import { useState } from "react";
 
 import type { SidebarRouteReveal } from "../components/sidebar/routeReveal";
 import { kinLazy, KinLazy } from "./KinLazy";
+import { kinListAt } from "./kinListSwitch";
 
 const ThreadSidebar = kinLazy(() => import("../components/Sidebar"));
+
+// Opened on a coding screen, the list draws with the page, not a suspended frame later (its code
+// is already on its way: `kinCodingStartup`).
+if (kinListAt(window.location.pathname) !== "kin") void ThreadSidebar.load();
 
 /**
  * T3's thread list, loaded the first time it is shown and then kept mounted (hidden) under Avalon

@@ -17,27 +17,42 @@ import { KinPageLine } from "./KinPageLine";
 /** Parts whose code failed to arrive, each able to ask for it again. */
 const failedParts = new Set<() => void>();
 
+/** A part from `kinLazy`; `load` fetches its code ahead of the first render. */
+export type KinLazyPart<C> = C & { readonly load: () => Promise<unknown> };
+
 /**
  * `React.lazy` that can ask for its code again: React keeps a failed lazy component failed, so a
- * part whose code didn't arrive (offline, say) gets a fresh one when its `KinLazy` retries.
+ * part whose code didn't arrive (offline, say) gets a fresh one when its `KinLazy` retries. Once
+ * the code is here it renders the part directly: React holds a suspended part back ~300 ms.
  */
-export function kinLazy<C extends ComponentType<never>>(load: () => Promise<{ default: C }>): C {
+export function kinLazy<C extends ComponentType<never>>(
+  load: () => Promise<{ default: C }>,
+): KinLazyPart<C> {
   // React's own types take any component here; the part's props come back typed as `C`'s.
   const loadPart = load as unknown as () => Promise<{ default: ComponentType<object> }>;
-  const make = () =>
-    lazy(() =>
-      loadPart().catch((error: unknown) => {
+  let loaded: ComponentType<object> | null = null;
+  let loading: Promise<{ default: ComponentType<object> }> | null = null;
+  const start = () =>
+    (loading ??= loadPart().then(
+      (module) => {
+        loaded = module.default;
+        return module;
+      },
+      (error: unknown) => {
+        loading = null;
         failedParts.add(fresh);
         throw error;
-      }),
-    );
+      },
+    ));
+  const make = () => lazy(start);
   let current = make();
   const fresh = () => {
     current = make();
   };
   // A retry remounts the part (see `KinLazy`), so each mount reads the lazy current at that time.
-  const KinLazyPart = (props: object) => createElement(current, props);
-  return KinLazyPart as unknown as C;
+  const KinLazyPart = (props: object) => createElement(loaded ?? current, props);
+  KinLazyPart.load = () => start().catch(() => undefined);
+  return KinLazyPart as unknown as KinLazyPart<C>;
 }
 
 type Shape = "line" | "compact" | "block";

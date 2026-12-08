@@ -5,7 +5,6 @@ import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDia
 import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDialog";
 import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstallDialog";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
-import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { DevReplayHost } from "../components/DevReplayHost";
 import { UseInAnotherAppDialogHost } from "../components/mcp/UseInAnotherAppDialog";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
@@ -13,14 +12,13 @@ import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
 
-/** T3's hosts that only a coding screen opens; `KinCodingHosts` loads them with the first one. */
+/** T3's hosts that only a coding screen opens; `KinCodingHosts` loads them with the first one (and the desktop's capture coordinator on its own). */
 export function T3CodingHosts(props: { readonly primaryEnvironmentAuthenticated: boolean }) {
   return (
     <>
       <ChatGptWelcomeCoordinator />
       <RelayClientInstallDialog />
       <ConnectOnboardingDialog />
-      <SnapShotCoordinator />
       <ReopenClosedViewShortcut />
       <WorktreeLayoutApprovalDialogHost />
       <CustomSnoozeDialogHost />

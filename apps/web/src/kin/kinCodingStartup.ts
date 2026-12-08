@@ -5,6 +5,8 @@ import { kinListAt } from "./kinListSwitch";
 type CodingService = (router: AppRouter) => Promise<unknown>;
 
 const CODING_SERVICES: ReadonlyArray<CodingService> = [
+  // The thread list's code, asked for with the page's own so the list doesn't wait to mount first.
+  () => import("../components/Sidebar"),
   () =>
     import("../browser/BrowserProfileReporter").then((module) =>
       module.startBrowserProfileReporting(),
@@ -24,7 +26,7 @@ const CODING_SERVICES: ReadonlyArray<CodingService> = [
 ];
 
 /**
- * Starts T3's coding-only services on the first coding screen: over Avalon Flow's screens they do
+ * Starts T3's coding-only services, and fetches the thread list, on the first coding screen: over Avalon Flow's screens they do
  * nothing (see `CODING_COMMANDS` in kinListSwitch), so Chats and Tasks never download them. One
  * whose code failed to arrive is tried again on the next coding screen.
  */

@@ -31,4 +31,10 @@ describe("hosts mounted on every route", () => {
     expect(root).toContain("<KinCodingHosts ");
     expect(root).not.toMatch(/from "\.\.\/kin\/T3CodingHosts"/);
   });
+
+  it("the desktop's capture shortcut is answered on every route, not after a coding screen", () => {
+    const gate = read("kin/KinCodingHosts.tsx");
+    expect(gate).toMatch(/\{isElectron \? \(\s*<KinLazy[^>]*>\s*<SnapShotCoordinator \/>/);
+    expect(codingHosts).not.toContain("SnapShotCoordinator");
+  });
 });
