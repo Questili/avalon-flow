@@ -8453,6 +8453,17 @@ describe("WakeupRunner", () => {
         assert.deepStrictEqual(yield* cards, []);
         yield* TestClock.adjust("1 minute");
         assert.deepStrictEqual(yield* cards, [first]);
+        // Each card names its agent, so two stacked in a group don't read alike.
+        assert.deepStrictEqual(
+          yield* sql`SELECT json_extract(state_json, '$.question') AS question FROM kin_widgets
+            WHERE org_id = ${orgId}`,
+          [
+            {
+              question:
+                "Lead is still working on “Invented question”: no sign of progress for 15 minutes. Keep going or stop?",
+            },
+          ],
+        );
         assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups WHERE org_id = ${orgId}`, [
           { status: "running" },
         ]);

@@ -14,7 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { iso } from "../dayText.ts";
 import { KinChatHub } from "./KinChatHub.ts";
-import { KinChatRepository } from "./KinChatRepository.ts";
+import { KinChatRepository, type WriteAudience } from "./KinChatRepository.ts";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
@@ -32,7 +32,10 @@ export const ownerOf = Effect.fn("KinOwnerCards.ownerOf")(function* (
   return KinPersonId.make(row.personId);
 });
 
-/** Posts a card of Kin's own, for the owner alone, waiting on them; the same id twice is one card. */
+/**
+ * Posts a card of Kin's own, for the owner alone, waiting on them; the same id twice is one card.
+ * With `to`, it waits on that person instead, in a chat only they read (`chat` when not the owner).
+ */
 export const postCard = Effect.fn("KinOwnerCards.postCard")(function* (input: {
   readonly orgId: KinOrgId;
   readonly chatId: string;
@@ -42,6 +45,7 @@ export const postCard = Effect.fn("KinOwnerCards.postCard")(function* (input: {
   readonly text: string;
   readonly state: unknown;
   readonly needsAnswer?: false;
+  readonly to?: KinPersonId;
   /** The turn the card answers, so its push follows that turn's rules (an answer to an ask rings). */
   readonly sourceWakeupId?: KinWakeupId;
 }) {
@@ -50,13 +54,16 @@ export const postCard = Effect.fn("KinOwnerCards.postCard")(function* (input: {
   const sql = yield* SqlClient.SqlClient;
   const widgetId = KinWidgetId.make(input.widgetId);
   if (Option.isSome(yield* repo.getWidget({ orgId: input.orgId, widgetId }))) return widgetId;
-  const awaiting = input.needsAnswer === false ? [] : [yield* ownerOf(input.orgId, input.agentId)];
+  const owner = yield* ownerOf(input.orgId, input.agentId);
+  const to = input.to ?? owner;
+  const awaiting = input.needsAnswer === false ? [] : [to];
+  const audience: WriteAudience = to === owner ? "owner" : "chat";
   const at = iso(yield* Clock.currentTimeMillis);
   const chatId = KinChatId.make(input.chatId);
   const message = yield* repo.insertMessage({
     orgId: input.orgId,
     chatId,
-    audience: "owner",
+    audience,
     messageId: KinMessageId.make(input.widgetId),
     author: { _tag: "system" },
     kind: "system",
@@ -88,7 +95,7 @@ export const postCard = Effect.fn("KinOwnerCards.postCard")(function* (input: {
     closedAt: null,
     updatedAt: at,
   };
-  yield* repo.insertWidget({ ...widget, audience: "owner" });
+  yield* repo.insertWidget({ ...widget, audience });
   yield* sql.afterCommit(
     hub.publish({ type: "message.posted", orgId: input.orgId, message: { ...message, widgetId } }),
   );
@@ -108,6 +115,7 @@ export const updateCard = Effect.fn("KinOwnerCards.updateCard")(function* (
   state: unknown,
   closed: boolean,
   awaiting?: ReadonlyArray<KinPersonId>,
+  audience: WriteAudience = "owner",
 ) {
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
@@ -118,7 +126,7 @@ export const updateCard = Effect.fn("KinOwnerCards.updateCard")(function* (
   const owner = found.value.awaiting.length > 0 ? found.value.awaiting : (awaiting ?? []);
   const widget = yield* repo.updateWidget({
     ...found.value,
-    audience: "owner",
+    audience,
     state,
     awaiting: closed ? [] : owner,
     expectedRevision: found.value.revision,

@@ -199,10 +199,12 @@ async function takeBackPush(environmentId: EnvironmentId) {
       : null;
   const team = (live ?? cached)?.orgs.find((org) => orgIds.includes(org.orgId))?.name ?? null;
   const answer = async () => {
-    if (orgIds.length === 0 || !isConnected(environmentId)) return null;
-    await fenced;
+    if (orgIds.length === 0) return null;
     const token = await deviceToken();
-    if (token === null) return null;
+    // Registration needs the same token, so without one the host holds nothing to take back.
+    if (token === null) return "no token" as const;
+    if (!isConnected(environmentId)) return null;
+    await fenced;
     return Promise.all(
       orgIds.map(async (orgId) => {
         const result = await runAtomCommand(

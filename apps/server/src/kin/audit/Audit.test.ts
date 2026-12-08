@@ -29,7 +29,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as Kin from "../layer.ts";
 import * as Operations from "../operations/Operations.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import K276BackfillConnectionCalls from "../persistence/migrations/K276_BackfillConnectionCalls.ts";
+import K277BackfillConnectionCalls from "../persistence/migrations/K277_BackfillConnectionCalls.ts";
 import { makeKinRetiredApprovalHandlers } from "../retiredApprovals.ts";
 import { KinAudit, kinAuditHash, layer as auditLayer } from "./Audit.ts";
 
@@ -329,25 +329,38 @@ describe("KinAudit", () => {
           { orgId: org, actor: { kind: "person", personId: ownerPerson }, via: "rpc" },
           { target: "w-1", execute: () => Effect.void },
         );
+        // 4. Key-card replacement (changesAccess via secret-card) also seals into kin_audit.
+        yield* ops.run(
+          "connections.keyReplaced",
+          { orgId: org, actor: { kind: "person", personId: ownerPerson }, via: "secret-card" },
+          {
+            target: "conn_1",
+            args: { actorName: "Rhea", lapsed: [] },
+            execute: () => Effect.void,
+          },
+        );
         const cutoff = (yield* Clock.currentTimeMillis) + 10_000;
         const pruned = yield* Operations.pruneOldOperations(sql, cutoff);
-        assert.isAtLeast(pruned, 2);
+        assert.isAtLeast(pruned, 3);
         assert.lengthOf(yield* sql`SELECT 1 FROM kin_operations WHERE org_id = ${org}`, 0);
         assert.deepStrictEqual(yield* audit.verify({ orgId: org }), {
           ok: true,
-          checked: 2,
+          checked: 3,
           firstBadSeq: null,
         });
         const listed = yield* listIntact(audit, { orgId: org, limit: 10 });
         assert.deepStrictEqual(
           listed.entries.map((e) => e.event),
-          ["execution_finished", "watch_restarted"],
+          ["execution_finished", "watch_restarted", "execution_finished"],
         );
+        assert.include(listed.entries[2]!.result ?? "", '"operation":"connections.keyReplaced"');
+        assert.include(listed.entries[2]!.result ?? "", '"mark":"changesAccess"');
+        assert.include(listed.entries[2]!.result ?? "", '"via":"secret-card"');
       }).pipe(Effect.provide(layer)),
   );
 
   it.effect(
-    "K276 backfills kin_connection_calls into kin_operations idempotently without dropping the old table",
+    "K277 backfills kin_connection_calls into kin_operations idempotently without dropping the old table",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -366,9 +379,9 @@ describe("KinAudit", () => {
             (${org}, 'call_offered', NULL, 'github', 'chief', 'wake-4', NULL, NULL,
               NULL, NULL, 'offered', NULL, NULL, NULL, NULL, 4000, NULL)`;
 
-        yield* K276BackfillConnectionCalls;
+        yield* K277BackfillConnectionCalls;
         // Safe to run twice.
-        yield* K276BackfillConnectionCalls;
+        yield* K277BackfillConnectionCalls;
 
         const ops = yield* sql<{
           opId: string;

@@ -1016,6 +1016,7 @@ export const KinEvent = Schema.Union([
         ruleId: Schema.String.check(Schema.isMaxLength(128)),
         manual: Schema.optional(Schema.Literal(true)),
         activation: Schema.optional(PositiveInt),
+        subjectHas: Schema.optional(Schema.Array(Schema.String)),
       }),
     ),
     // A wake for one person's own follow-up (`pulse/draftWake.ts`): it answers in their direct

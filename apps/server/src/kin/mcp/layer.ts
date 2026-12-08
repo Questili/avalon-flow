@@ -31,6 +31,7 @@ import * as DevClock from "../DevClock.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import * as OrchestratorMcpService from "../../mcp/OrchestratorMcpService.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import { KinServer } from "../KinServer.ts";
 import { cacheSessionsOf } from "../host/cacheSessions.ts";
@@ -289,6 +290,8 @@ export const transport = (base: typeof McpHttpServer.layer) =>
                 )
               : Layer.empty,
             KinLead.layerRuntimeWithConnections.pipe(
+              // kin_connection_key asks on T3's own secret card, through T3's own service.
+              Layer.provide(OrchestratorMcpService.layer),
               Layer.provide(Layer.succeed(KinBoot, boot)),
               // Agents' turns run on Kin's clock; T3's orchestration keeps the one its worker reads.
               Layer.provide(

@@ -124,6 +124,8 @@ describe("leaving a host", () => {
     // Refused, timed out, or not sent because the host was offline.
     expect(kinPushLeaveOutcome({ orgs: 2, answers: [true, false] })).toBe("unconfirmed");
     expect(kinPushLeaveOutcome({ orgs: 1, answers: null })).toBe("unconfirmed");
+    // A phone the OS gives no push token (a build without FCM, a simulator) never registered one.
+    expect(kinPushLeaveOutcome({ orgs: 2, answers: "no token" })).toBe("nothing");
 
     // Signing out of a team leaves each of its computers: one notice at most, naming who didn't answer.
     const left = [

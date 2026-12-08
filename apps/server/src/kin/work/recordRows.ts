@@ -39,7 +39,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { REFUSAL_WORDS } from "../refusalWords.ts";
-import { keySentSql } from "../chat/keySent.ts";
+import { typedBy } from "../chat/keySent.ts";
 import { ownerLevelPeople, ownerLevelSql } from "../people/KinAccess.ts";
 import { billedParty, billingClientFromProject } from "./billTo.ts";
 import { fieldList, fieldText, listNameOf, parseFields } from "./lists.ts";
@@ -945,9 +945,9 @@ export const notBouncedBack = Effect.fn("KinWorkTools.notBouncedBack")(function*
       JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
         AND m.chat_id = json_extract(e.json, '$.chatId')
       WHERE e.org_id = ${orgId} AND e.agent_id = ${turn.agentId}
-        AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message' AND m.author_kind = 'human'
-        AND m.origin_json IS NULL AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+        AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message'
         AND m.author_person_id IN ${sql.in(owners.length === 0 ? [""] : owners)}
+        AND ${typedBy(sql, "m", sql.literal("m.author_person_id"), sql.literal("json_extract(e.json, '$.chatId')"))}
       LIMIT 1`;
     if (said.length > 0) return;
   }

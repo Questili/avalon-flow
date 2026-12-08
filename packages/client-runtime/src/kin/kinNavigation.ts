@@ -87,6 +87,13 @@ export function kinDockSelection<Tab extends string = KinDestination>(input: {
 }
 
 /**
+ * Where system Back goes from the home's dock: from any other tab to Chats, the start tab, and
+ * only from Chats out of the app (null).
+ */
+export const kinDockBack = <Tab extends string>(shown: Tab | "chats"): "chats" | null =>
+  shown === "chats" ? null : "chats";
+
+/**
  * The web's rule for the place in its address, where the phone has `kinDockSelection`: it never
  * navigates. The page follows the host both ways where it is: its content while the place is this
  * person's, its refusal once the host has said it isn't, its own loading until the host has said.

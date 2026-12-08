@@ -1,5 +1,4 @@
 import { KIN_SEARCH } from "@t3tools/client-runtime/kin/kinDocs";
-import { KIN_JOINED } from "@t3tools/client-runtime/kin/kinJoin";
 import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { LegendList } from "@legendapp/list/react-native";
@@ -31,6 +30,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { KinJoinedBanner } from "./components/KinJoinedBanner";
 import { KinScrollView, useKinBottomInset } from "./components/KinScrollView";
 import { useAppActive } from "../../lib/appState";
 import { KIN_ONLY } from "../../lib/kinOnly";
@@ -301,25 +301,18 @@ function KinJoinedName(props: {
   const mine = held?.profiles.find((profile) => profile.personId === props.personId) ?? null;
   if (!joined || mine === null) return null;
   return (
-    <View className="px-4 pb-2 pt-2">
-      <Notice
-        icon="person.crop.circle"
-        message={KIN_JOINED.banner(mine.displayName)}
-        dismissLabel={KIN_JOINED.keep}
-        onDismiss={() => setJoined(null)}
-        action={{
-          label: KIN_JOINED.change,
-          onPress: () => {
-            setJoined(null);
-            navigation.navigate("KinProfileEdit", {
-              environmentId: props.environmentId,
-              orgId: props.orgId,
-              personId: mine.personId,
-            });
-          },
-        }}
-      />
-    </View>
+    <KinJoinedBanner
+      name={mine.displayName}
+      onKeep={() => setJoined(null)}
+      onChange={() => {
+        setJoined(null);
+        navigation.navigate("KinProfileEdit", {
+          environmentId: props.environmentId,
+          orgId: props.orgId,
+          personId: mine.personId,
+        });
+      }}
+    />
   );
 }
 

@@ -69,7 +69,7 @@ import { makeKinWatchHandlers } from "../watches/rpcHandlers.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as Work from "../work/ownerWork.ts";
 import * as Operations from "./Operations.ts";
-import K276BackfillConnectionCalls from "../persistence/migrations/K276_BackfillConnectionCalls.ts";
+import K277BackfillConnectionCalls from "../persistence/migrations/K277_BackfillConnectionCalls.ts";
 
 const at = "2026-11-15T09:00:00.000Z";
 const KEY = "phx_INVENTED_backbone_key_9f2a";
@@ -1105,12 +1105,12 @@ describe("Spaces Backbone Step 1 proofs", () => {
             "unsure",
           );
 
-          // 6. K276 backfill surfaces pre-upgrade kin_connection_calls through kin.connections.calls.
+          // 6. K277 backfill surfaces pre-upgrade kin_connection_calls through kin.connections.calls.
           yield* sql`INSERT INTO kin_connection_calls (org_id, call_id, connection_id, tool_name,
               agent_id, wakeup_id, mode, status, refused_reason, result_bytes, duration_ms, created_at)
             VALUES (${orgId}, 'legacy_call_1', ${companyId}, 'list_orders', ${agentId},
               'wake-legacy', 'read', 'refused', 'The owner paused PostHog.', 0, 4, 9000)`;
-          yield* K276BackfillConnectionCalls;
+          yield* K277BackfillConnectionCalls;
           const recent = yield* connections.calls(owner, { orgId, connectionId: companyId });
           const legacy = recent.calls.find((c) => c.callId === "legacy_call_1");
           assert.isDefined(legacy);
