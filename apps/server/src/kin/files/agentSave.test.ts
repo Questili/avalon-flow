@@ -8,7 +8,7 @@ import { KinChatError } from "@t3tools/contracts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { KinFiles } from "./KinFiles.ts";
 import { read } from "./agentReads.ts";
-import { save, SaveInput } from "./agentSave.ts";
+import { save, SaveInput, SaveResult } from "./agentSave.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
 
 import {
@@ -30,6 +30,7 @@ import type { FilesActor } from "./visibility.ts";
 const freshFiles = makeFilesTestLayer();
 const test = filesTest(freshFiles);
 const isKinChatError = Schema.is(KinChatError);
+const decodeSave = Schema.decodeUnknownSync(SaveResult);
 const clientFolder = Effect.fn("test.clientFolder")(function* (
   files: KinFiles["Service"],
   sql: SqlClient.SqlClient,
