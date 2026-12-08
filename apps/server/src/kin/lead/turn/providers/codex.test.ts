@@ -212,6 +212,8 @@ it.effect(
           assert.notProperty(config, "mcp_servers.t3-code-direct");
           // No skills: Claude's Kin sessions load no setting sources.
           assert.strictEqual(config["skills.include_instructions"], false);
+          // Nor an instruction file someone else's turn left in the shared folder.
+          assert.strictEqual(config["project_doc_max_bytes"], 0);
           const servers = Object.entries(config).filter(
             ([key, value]) =>
               key.startsWith("mcp_servers.") && typeof value === "object" && value !== null,

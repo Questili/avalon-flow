@@ -50,6 +50,9 @@ export const CONFINED_CONFIG: Readonly<Record<string, Json>> = {
   "features.default_mode_request_user_input": false,
   "features.context_management": false,
   "context_management.experimental_mode": false,
+  // No AGENTS.md from the working folder: Kin's checkout never holds one, and a turn beside an
+  // owner's full-access turn shares that turn's folder, which it can write into.
+  project_doc_max_bytes: 0,
 };
 
 /**

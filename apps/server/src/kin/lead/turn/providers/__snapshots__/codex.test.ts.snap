@@ -4,12 +4,12 @@ exports[`a Codex task a lead delegated posts on GitHub through the signing gh an
 
 exports[`a Codex task a lead delegated posts on GitHub through the signing gh and asks Kin before each command, as a Claude task does; other Codex threads, and Kin off, are untouched > delegated thread/start 1`] = `"efa67a9a9c66201b45c579cefd007ea47a32cd280f414df7983e0f532002eb86"`;
 
-exports[`a Kin agent's turn others read runs on Codex with no environment, no network and only Kin's MCP endpoint > gpt-6.1-sol thread/resume 1`] = `"091f8e70fc6432af42aabfa2e549eddb54b7eaf7b5ca9853694e20196551f91d"`;
+exports[`a Kin agent's turn others read runs on Codex with no environment, no network and only Kin's MCP endpoint > gpt-6.1-sol thread/resume 1`] = `"23173ef514281a2153e7dd7c4f6a48356c32761e1cf5b0886fc203b8003ed29c"`;
 
-exports[`a Kin agent's turn others read runs on Codex with no environment, no network and only Kin's MCP endpoint > gpt-6.1-sol thread/start 1`] = `"df67b218c4ceb51c4636b493ccf3af1cc9df5966c0cb30e9717a15dc76e1baf4"`;
+exports[`a Kin agent's turn others read runs on Codex with no environment, no network and only Kin's MCP endpoint > gpt-6.1-sol thread/start 1`] = `"a77c2b9225bfd1c1c57017394e874687177c4a079749b2bcee99d92d407597ab"`;
 
-exports[`a Kin agent's turn others read runs on Codex with no environment, no network and only Kin's MCP endpoint > gpt-unlisted-1 thread/resume 1`] = `"c4a4d493e980c6ac82046ea8d55fcae7aff019f6509abb1b11bf6306404a2471"`;
+exports[`a Kin agent's turn others read runs on Codex with no environment, no network and only Kin's MCP endpoint > gpt-unlisted-1 thread/resume 1`] = `"e55af163844fde4303b199f06bf2489b57965a3249be44ee2b507dd70e0fbd92"`;
 
-exports[`a Kin agent's turn others read runs on Codex with no environment, no network and only Kin's MCP endpoint > gpt-unlisted-1 thread/start 1`] = `"eb7e64aa0a865518cbbdc5c2d9801bbbf7f434ed07feb26eb53f7edde7a2db18"`;
+exports[`a Kin agent's turn others read runs on Codex with no environment, no network and only Kin's MCP endpoint > gpt-unlisted-1 thread/start 1`] = `"cfa4188ec35d6923ed184e77284195b78449890b85bc1829419ff33427ca17f7"`;
 
-exports[`on one Codex app-server, opened by any thread, the owner's thread gets a full session, the shared one stays confined and others are untouched; Kin decides each command, patch, network call and sub-agent's ask from its own thread's turn > owner thread/start 1`] = `"86bd39c569fde120f85968521cd979071b7ccd4bce8104ba9537bc141ca193f5"`;
+exports[`on one Codex app-server, opened by any thread, the owner's thread gets a full session, the shared one stays confined and others are untouched; Kin decides each command, patch, network call and sub-agent's ask from its own thread's turn > owner thread/start 1`] = `"77d5be55d5705495a94df49947878e9f99bc6d3ed6881e6df905922afb0cf633"`;
