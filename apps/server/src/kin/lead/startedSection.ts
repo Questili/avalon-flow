@@ -1,7 +1,8 @@
-import type { KinAgentId, KinOrgId } from "@t3tools/contracts";
+import type { KinAgentId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { typedBy } from "../chat/keySent.ts";
 import { heldWork } from "./KinBudget.ts";
 import { DAY_MS } from "../durations.ts";
 import { iso } from "../dayText.ts";
@@ -16,6 +17,7 @@ export const STARTED_RULE =
 const TASKS_CAP = 8;
 const HANDOFFS_CAP = 5;
 const ASSIGNED_CAP = 8;
+const RELAYS_CAP = 8;
 const SUMMARY_CHARS = 240;
 
 const cut = (text: string) => {
@@ -32,6 +34,74 @@ const HANDOFF_STATE: Record<string, string> = {
   expired: "never picked up",
   failed: "their turn on it failed",
 };
+
+/**
+ * Tracked relays (`kin_waiting`) this agent sent, with whether each is still open or answered.
+ * Passing `personId` scopes the list to relays that person themselves asked for.
+ */
+export const relaysFor = Effect.fn("KinLeadPrompt.relays")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly agentId: KinAgentId;
+  readonly now: number;
+  readonly personId?: KinPersonId;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const { orgId, agentId, personId } = input;
+  const sinceIso = iso(input.now - DAY_MS);
+  const rows = yield* sql<{
+    waitingId: string;
+    chatId: string;
+    personId: string;
+    toName: string;
+    messageSeq: number;
+    body: string;
+    createdAt: string;
+    resolvedAt: string | null;
+    resolution: string | null;
+  }>`SELECT w.waiting_id AS "waitingId", w.chat_id AS "chatId", w.person_id AS "personId",
+      COALESCE(p.display_name, w.person_id) AS "toName",
+      m.seq AS "messageSeq", m.body, w.created_at AS "createdAt",
+      w.resolved_at AS "resolvedAt", w.resolution
+    FROM kin_waiting w
+    JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
+    LEFT JOIN kin_people p ON p.org_id = w.org_id AND p.person_id = w.person_id
+    WHERE w.org_id = ${orgId} AND w.reason = 'question' AND w.widget_id IS NULL
+      AND json_extract(m.relay_json, '$.kind') = 'sent_by'
+      AND json_extract(m.relay_json, '$.agentId') = ${agentId}
+      ${personId === undefined ? sql`` : sql`AND json_extract(m.relay_json, '$.personId') = ${personId}`}
+      AND (w.resolved_at IS NULL OR w.resolved_at >= ${sinceIso})
+    ORDER BY w.created_at DESC, w.waiting_id LIMIT ${RELAYS_CAP}`;
+  const out: Array<{
+    readonly to: string;
+    readonly asked: string;
+    readonly at: string;
+    readonly state: string;
+  }> = [];
+  for (const row of rows) {
+    let state: string;
+    if (row.resolvedAt !== null && row.resolution !== "answered") {
+      state = row.resolution ?? "closed";
+    } else if (personId !== undefined) {
+      // The asker never gets the other person's words from here: nothing ties what they typed
+      // next in their own chat to this ask.
+      state = row.resolvedAt === null ? "open" : "answered";
+    } else {
+      const [reply] = yield* sql<{ body: string }>`SELECT m.body FROM kin_messages m
+        WHERE m.org_id = ${orgId} AND ${typedBy(sql, "m", row.personId, row.chatId)}
+          AND m.status = 'posted' AND m.kind = 'text' AND m.seq > ${row.messageSeq}
+          ${row.resolvedAt === null ? sql`` : sql`AND m.created_at <= ${row.resolvedAt}`}
+        ORDER BY m.seq DESC LIMIT 1`;
+      state =
+        reply !== undefined
+          ? `answered: ${cut(reply.body)}`
+          : row.resolvedAt === null
+            ? "open"
+            : "answered";
+    }
+    out.push({ to: row.toName, asked: cut(row.body), at: row.createdAt, state });
+  }
+  return out;
+});
 
 export const buildStartedSection = Effect.fn("KinLeadPrompt.started")(function* (input: {
   readonly orgId: KinOrgId;
@@ -79,11 +149,13 @@ export const buildStartedSection = Effect.fn("KinLeadPrompt.started")(function* 
       AND NOT (r.owner_kind = 'agent' AND r.owner_id = ${agentId})
       AND r.state NOT IN ('done', 'dropped') AND r.sensitive = 0
     ORDER BY r.rev DESC, r.record_id LIMIT ${ASSIGNED_CAP}`;
+  const relays = yield* relaysFor(input);
   const held = yield* heldWork(orgId);
   if (
     tasks.length === 0 &&
     handoffs.length === 0 &&
     assigned.length === 0 &&
+    relays.length === 0 &&
     held.agents.length === 0
   )
     return undefined;
@@ -100,6 +172,7 @@ export const buildStartedSection = Effect.fn("KinLeadPrompt.started")(function* 
       state: HANDOFF_STATE[handoff.state ?? ""] ?? "unknown",
     })),
     assignedToOthers: assigned,
+    ...(relays.length === 0 ? {} : { relays }),
     waitingOnDailyLimit: {
       until: held.until,
       agents: held.agents.map(({ agentId: _id, ...agent }) => agent),

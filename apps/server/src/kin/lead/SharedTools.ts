@@ -76,7 +76,9 @@ const inAskedChat: Condition = Effect.fnUntraced(function* (turn, args) {
  */
 const ownReminder: Condition = Effect.fnUntraced(function* (turn, args) {
   const chatId = field(args, "chatId");
-  if (field(args, "onDue") !== "remind") return false;
+  const onDue = field(args, "onDue");
+  if (onDue !== "remind" && onDue !== "ask" && onDue !== "start") return false;
+  if (onDue !== "remind" && field(args, "ask") !== undefined) return false;
   return typeof chatId === "string" && (yield* askersDirectChat(turn, chatId));
 });
 
@@ -94,9 +96,10 @@ const sharedAsked = Effect.fnUntraced(function* (turn: Turn, chatId: unknown) {
  * the asker alone; `LeadMemory.placeFor` checks the speaker and source in the write.
  */
 const chatReminder: Condition = Effect.fnUntraced(function* (turn, args) {
+  if (yield* ownReminder(turn, args)) return true;
   if (field(args, "onDue") !== "remind") return false;
   if (field(args, "alone") === true) return true;
-  return (yield* ownReminder(turn, args)) || (yield* sharedAsked(turn, field(args, "chatId")));
+  return yield* sharedAsked(turn, field(args, "chatId"));
 });
 
 /** A routine for the chat it was asked in, or the asker alone; who may set one is `LeadMemory`'s. */
@@ -282,13 +285,14 @@ export const SHARED_TOOLS = {
   kin_issue: "refused",
   kin_recipe_undo: "refused",
   kin_receipt: "refused",
-  // Connected services are the owner's accounts, and a person's own mailbox theirs alone, in a
-  // turn that is theirs alone; the service decides which again (`turnMailboxes`).
+  // Connected services are the owner's accounts, and a person's own mailboxes and connections
+  // theirs alone, in a turn that is theirs alone; the service decides which again
+  // (`turnMailboxes`), and a key only on their own connection's card (`keyFromCard`).
   kin_connection_tools: ownDirectTurn,
   kin_connection_call: ownDirectTurn,
   kin_connection_offer: "refused",
   kin_connection_note: "refused",
-  kin_connection_key: "refused",
+  kin_connection_key: ownDirectTurn,
   mail_rule: "refused",
   // Only making a draft is available outside the owner's Social turn.
   social_read: "refused",
@@ -339,9 +343,14 @@ export const SECRET_REQUEST_REFUSAL =
 export const SECRET_REF_REFUSAL =
   'In a company chat, ask with delivery: "file" for a command, or replace a connection\'s key with kin_connection_key: no other tool here takes a secretRef. Use the file only inside a command, as "$(cat <file>)", and never print it.';
 
-/** A teammate's turn: nothing a teammate may set up takes a key or password from them. */
+/** A teammate's turn without a key connection of their own: nothing here takes one from them. */
 export const TEAMMATE_SECRET_REFUSAL =
-  "Nothing here can use a key or password from a teammate. The owner or a co-owner enters keys in Settings → Connections; tell them that, and never ask for it in chat.";
+  "Nothing here can use a key or password from a teammate. The owner or a co-owner enters the company's keys in Settings → Connections, and a teammate adds a service of their own there with its key. Tell them that, and never ask for it in chat.";
+/** A teammate's turn: only the key of one of their own connections is asked for, on its card. */
+export const teammateSecretRefusal = (keys: ReadonlyArray<string>) =>
+  keys.length === 0
+    ? TEAMMATE_SECRET_REFUSAL
+    : `Only the key of one of their own connections is asked for here: ${keys.map((key) => JSON.stringify(key)).join(", ")}. Ask for it with kin_connection_key, never with request_secret or in chat. Anything else: the owner or a co-owner enters the company's keys in Settings → Connections.`;
 
 export const PASTED_SECRET_REFUSAL =
   'A value written in chat isn\'t saved to a file here. Ask with request_secret and delivery: "file", so they type it on the card.';
@@ -368,8 +377,12 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     const bills = yield* billToolAllowed(turn, name, args);
     if (bills !== undefined) return bills ? undefined : refusal;
     if (name === SECRET_TOOL) {
-      if ((yield* secretAddressee(turn)) === undefined)
-        return (yield* teammateAlone(turn)) ? TEAMMATE_SECRET_REFUSAL : SECRET_REQUEST_REFUSAL;
+      if ((yield* secretAddressee(turn)) === undefined) {
+        const teammate = yield* teammateAlone(turn);
+        return teammate === undefined
+          ? SECRET_REQUEST_REFUSAL
+          : teammateSecretRefusal(teammate.keys);
+      }
       if (Predicate.isReadonlyObject(args) && args.value !== undefined)
         return PASTED_SECRET_REFUSAL;
       return asksForRef(args) ? SECRET_REF_REFUSAL : undefined;

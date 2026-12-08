@@ -2346,6 +2346,54 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "own-key-connection",
+    "name": "Add a connection of your own",
+    "synonyms": [
+      "Connect a service of your own",
+      "Add my own connection"
+    ],
+    "web": [
+      "settings",
+      "section:Your own connections",
+      "dialog:Add a connection of your own"
+    ],
+    "phone": [
+      "SettingsKin",
+      "KinMyMailbox",
+      "KinOwnConnectionAdd"
+    ],
+    "roles": {
+      "owner": "none",
+      "co_owner": "none",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "A lead or member adds a service, with a key or none; only their own agent uses it, in their own chat with it. The owner level sees it and can remove it, never read or use the key.",
+    "form": true
+  },
+  {
+    "id": "own-key-connection-key",
+    "name": "Replace the key of your own connection",
+    "web": [
+      "settings",
+      "section:Your own connections",
+      "dialog:Replace key"
+    ],
+    "phone": [
+      "SettingsKin",
+      "KinMyMailbox",
+      "KinOwnConnectionKey"
+    ],
+    "roles": {
+      "owner": "none",
+      "co_owner": "none",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Their agent can also ask for a new key on a card only they answer, in their own chat.",
+    "form": true
+  },
+  {
     "id": "social-accounts",
     "name": "Social accounts, our own and each client's",
     "web": [
@@ -2688,7 +2736,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner pairs devices through T3 Code's Sharing & access, so a link is a teammate's. Removing a device signs out every device linked from it; the owner removes a teammate's devices from the teammate's sheet.",
+    "note": "The owner pairs devices through Avalon Flow's Sharing & access, so a link is a teammate's. Removing a device signs out every device linked from it; the owner removes a teammate's devices from the teammate's sheet.",
     "form": true
   },
   {
@@ -2712,7 +2760,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "On the host computer, T3 Code creates pairing links and revokes paired sessions under Authorized clients.",
+    "note": "On the host computer, Avalon Flow creates pairing links and revokes paired sessions under Authorized clients.",
     "form": false
   },
   {

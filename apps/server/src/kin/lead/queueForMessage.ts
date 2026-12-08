@@ -95,7 +95,7 @@ const unansweredBody = (
           : `${noticeExcerpt(reason.agentName)} can no longer receive messages from you in that group.`;
       case "recovery":
         return direct
-          ? "Your message wasn't answered because Kin couldn't recover it after restarting."
+          ? "Your message wasn't answered because Avalon Flow couldn't recover it after restarting."
           : "Avalon Flow couldn't recover it after restarting.";
       case "limit":
         return direct ? LIMIT_NOTICE : "You've reached today's limit for agent replies.";

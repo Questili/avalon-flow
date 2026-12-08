@@ -21,7 +21,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { shortHash } from "../shortHash.ts";
-import { personConnections, proposalWaits } from "../connections/ConnectionRows.ts";
+import { isOwnService, personConnections, proposalWaits } from "../connections/ConnectionRows.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -927,7 +927,7 @@ export const cardTapText = Effect.fn("KinPulse.cardTapText")(function* (
     WHERE p.org_id = ${orgId} AND p.record_id = ${plan.recordId}`;
   const contact = yield* contactOf(orgId, client?.partyId ?? null, crmSeenBy(sql, viewer));
   const addresses = (yield* personConnections(orgId, personId))
-    .filter((row) => row.state === "active" && row.pausedAt === null)
+    .filter((row) => row.state === "active" && row.pausedAt === null && !isOwnService(row))
     .map((row) => row.accountLabel ?? row.label);
   const chief = own
     ? undefined
@@ -999,7 +999,7 @@ export const draftWakeText = Effect.fn("KinPulse.draftWakeText")(function* (
     WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
   if (person === undefined) return undefined;
   const addresses = (yield* personConnections(orgId, personId))
-    .filter((row) => row.state === "active" && row.pausedAt === null)
+    .filter((row) => row.state === "active" && row.pausedAt === null && !isOwnService(row))
     .map((row) => row.accountLabel ?? row.label);
   const from =
     addresses.length === 0

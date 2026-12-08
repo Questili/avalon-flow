@@ -6,7 +6,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { teamAgent } from "../lead/LeadAccess.ts";
 import { shortHash } from "../shortHash.ts";
 import { DM_NEWS } from "../triggers/heldDelivery.ts";
 import { holdFor, theirTime } from "../triggers/quietHold.ts";
@@ -66,38 +65,39 @@ export const tellWhenNotified = Effect.fn("KinPush.tellWhenNotified")(function* 
   held: { readonly at: number; readonly zone: string },
   chat: Pick<KinChatService["Service"], "notice" | "createDirect">,
 ) {
-  if (input.senderId === input.personId) return;
+  if (input.senderId === input.personId || input.sourceChatId === undefined) return;
   const sql = yield* SqlClient.SqlClient;
   const [to] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
     WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`;
   if (to === undefined) return;
-  const [source] = yield* sql<{ chatId: KinChatId }>`SELECT c.chat_id AS "chatId" FROM kin_chats c
+  const [member] = yield* sql`SELECT 1 FROM kin_chats c
     JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
-    WHERE c.org_id = ${input.orgId} AND c.kind = 'direct'
-      AND m.person_id = ${input.senderId} AND m.left_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM kin_chat_members other WHERE other.org_id = c.org_id
-        AND other.chat_id = c.chat_id AND other.principal_kind = 'person'
-        AND other.person_id != ${input.senderId} AND other.left_at IS NULL)
-    ORDER BY c.chat_id = ${input.sourceChatId ?? null} DESC, c.chat_id LIMIT 1`;
+    WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.sourceChatId}
+      AND c.archived_at IS NULL AND m.principal_kind = 'person'
+      AND m.person_id = ${input.senderId} AND m.left_at IS NULL LIMIT 1`;
+  if (member === undefined) return;
+  // Post the hold line only directly after the sender's own message, in the chat where it was sent.
+  const [latest] = yield* sql<{
+    authorKind: string;
+    authorPersonId: string | null;
+    kind: string;
+  }>`SELECT author_kind AS "authorKind", author_person_id AS "authorPersonId", kind
+    FROM kin_messages
+    WHERE org_id = ${input.orgId} AND chat_id = ${input.sourceChatId}
+      AND status = 'posted' AND substr(message_id, 1, ${notePrefix.length}) <> ${notePrefix}
+    ORDER BY seq DESC LIMIT 1`;
+  if (
+    latest === undefined ||
+    latest.kind !== "text" ||
+    latest.authorKind !== "human" ||
+    latest.authorPersonId !== input.senderId
+  )
+    return;
   const messageId = notificationTimeNoteId(input.orgId, input.senderId, input.personId, held.at);
   const [already] = yield* sql`SELECT 1 FROM kin_messages
     WHERE org_id = ${input.orgId} AND message_id = ${messageId}`;
   if (already !== undefined) return;
-  const agentId = source === undefined ? yield* teamAgent(input.orgId) : null;
-  const chatId =
-    source?.chatId ??
-    (agentId === null
-      ? undefined
-      : yield* chat
-          .createDirect(
-            { _tag: "person", orgId: input.orgId, personId: input.senderId },
-            { orgId: input.orgId, agentId },
-          )
-          .pipe(
-            Effect.map((direct) => direct.chatId),
-            Effect.orElseSucceed(() => undefined),
-          ));
-  if (chatId === undefined) return;
+  const chatId = input.sourceChatId;
   const text = theirTime(held.at, held.zone, yield* textLocale(input.orgId));
   yield* chat
     .notice({

@@ -301,6 +301,15 @@ describe("Download everything", () => {
       const reader = "co-owner-session";
       const link = yield* exportLink(as(coOwner), reader, signer, { orgId: from });
       const token = link.url.split("/").at(-2)!;
+      // A company with no usable name still downloads under Avalon Flow's name, not the old one.
+      const [named] = yield* sql<{
+        name: string;
+      }>`SELECT name FROM kin_orgs WHERE org_id = ${from}`;
+      yield* sql`UPDATE kin_orgs SET name = '***' WHERE org_id = ${from}`;
+      const unnamed = yield* exportLink(as(coOwner), reader, signer, { orgId: from });
+      assert.match(unnamed.fileName, /^avalon-flow-\d{4}-\d{2}-\d{2}\.zip$/);
+      assert.include(unnamed.url, `/${unnamed.fileName}`);
+      yield* sql`UPDATE kin_orgs SET name = ${named!.name} WHERE org_id = ${from}`;
       assert.include(Option.getOrThrow(yield* readExportToken(token, signer)), {
         orgId: from,
         reader,
@@ -335,7 +344,7 @@ describe("Download everything", () => {
         [...zip.keys()],
         [
           "README.txt",
-          "kin.jsonl",
+          "avalon-flow.jsonl",
           "comments.jsonl",
           "contacts.jsonl",
           "docs/D-1 Brand guide.md",
@@ -388,7 +397,7 @@ describe("Download everything", () => {
       ]);
 
       // Restore is kin import, into a company that has nothing yet.
-      const lines = zip.get("kin.jsonl")!.toString().trimEnd().split("\n");
+      const lines = zip.get("avalon-flow.jsonl")!.toString().trimEnd().split("\n");
       assert.isTrue(lines.some((line) => line.includes('"amount":"-0.05"')));
       assert.deepInclude(
         JSON.parse(lines.find((line) => line.includes('"title":"Send the welcome pack"'))!).entry,

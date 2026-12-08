@@ -73,6 +73,21 @@ export const OPERATION_REGISTRY = {
     transactional: true,
     humanOnly: true,
   },
+  // A person's own key connection: added, switched or removed by them, or by the owner level.
+  "connections.ownAdded": {
+    name: "connections.ownAdded",
+    rpcTag: "kin.connections.mineAdd",
+    access: accessFromRpc("kin.connections.mineAdd"),
+    mark: "changesAccess",
+    transactional: true,
+  },
+  "connections.ownRemoved": {
+    name: "connections.ownRemoved",
+    rpcTag: "kin.connections.mineRemove",
+    access: accessFromRpc("kin.connections.mineRemove"),
+    mark: "changesAccess",
+    transactional: true,
+  },
   "connections.toolLapsed": {
     name: "connections.toolLapsed",
     rpcTag: undefined,
