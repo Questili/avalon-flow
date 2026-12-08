@@ -43,6 +43,8 @@ import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { environment } from "../../chat/TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup } from "../../chat/WakeupAuthority.testkit.ts";
 import * as Connections from "../../connections/mcp.ts";
+import { KinDevFakes } from "../../connections/DevFakes.ts";
+import { kinDevFakes } from "../../connections/DevFakeVendors.ts";
 import { fileStore, makeFakeMail } from "../../connections/FakeMail.ts";
 import * as Kin from "../../layer.ts";
 import * as KinMcp from "../../mcp/layer.ts";
@@ -74,10 +76,10 @@ export const journeyLayer = Kin.layer.pipe(
     ConfigProvider.layer(
       ConfigProvider.fromUnknown({
         KIN_ENABLED: true,
-        KIN_DEV_FAKE_MAIL: `google:${mailbox}`,
       }),
     ),
   ),
+  Layer.provide(Layer.succeed(KinDevFakes, kinDevFakes({ mail: `google:${mailbox}` }))),
   Layer.provideMerge(environment),
   Layer.provideMerge(authorityLayer),
   Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer)),

@@ -73,11 +73,15 @@ vi.mock("../widgets/KinAskBlocks", () => ({
   },
 }));
 vi.mock("../widgets/KinWidgetView", () => ({
-  KinWidgetView: () => <article>the card, its answers and Dismiss</article>,
+  KinWidgetView: ({ direct }: Props) => (
+    <article data-direct={String(direct)}>the card, its answers and Dismiss</article>
+  ),
 }));
 vi.mock("./kinTextGrows", () => ({ useKinTextGrows: () => phone.grows }));
 
 import { KinAskSheet } from "./KinAskSheet";
+
+const OWN_CHAT = { chatId: "finance-rhea", direct: true };
 
 // An ask with plain options and no blocks: the older card shape.
 const ask = {
@@ -107,7 +111,7 @@ const ask = {
   updatedAt: "2026-11-30T08:00:00.000Z",
 };
 
-async function sheet() {
+async function sheet(chat: { chatId: string; direct: boolean | undefined } = OWN_CHAT) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement("div");
   const root = createRoot(host);
@@ -117,6 +121,8 @@ async function sheet() {
         askId={"ask-1" as never}
         environmentId={"env-1" as never}
         viewerPersonId={null}
+        chatId={chat.chatId}
+        direct={chat.direct}
         onOpenLink={() => {}}
         onClose={() => {}}
       />,
@@ -207,4 +213,27 @@ it("a refused read gives its reason and no Try again", async () => {
   await using screen = await sheet();
   expect(screen.html()).toContain("This ask isn't yours.");
   expect(screen.html()).not.toContain("Try again");
+});
+
+it.each([
+  {
+    where: "a chat not read yet",
+    chat: { chatId: "finance-rhea", direct: undefined },
+    seen: "undefined",
+  },
+  { where: "the person's own chat", chat: { chatId: "finance-rhea", direct: true }, seen: "true" },
+  { where: "a group", chat: { chatId: "finance-rhea", direct: false }, seen: "false" },
+  {
+    where: "another chat than the card's",
+    chat: { chatId: "dispatch", direct: false },
+    seen: "undefined",
+  },
+])("the sheet tells its card the chat it sits in: $where", async ({ chat, seen }) => {
+  phone.result = AsyncResult.success({
+    kind: "card",
+    ask: { chatId: "finance-rhea", widget: ask },
+  });
+  phone.grows = false;
+  await using screen = await sheet(chat);
+  expect(screen.html()).toContain(`data-direct="${seen}"`);
 });

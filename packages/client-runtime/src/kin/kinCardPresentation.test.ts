@@ -215,6 +215,27 @@ describe("kinCardView", () => {
     );
   });
 
+  it("draws T3's secret request from what it asks, and drops anything else the state carries", () => {
+    const asked = {
+      type: "secret_request",
+      threadId: "thread-1",
+      id: "secret-1",
+      label: "GST portal password",
+      reason: "To file this month's return.",
+      secretStatus: "saved",
+    };
+    const view = kinCardView(
+      widget({ type: "secret_request", state: { ...asked, secret: "Invented-Pa55-7731" } }),
+      HOST,
+      known(),
+    );
+    expect(view).toEqual({ kind: "secret_request", item: asked });
+    expect(
+      kinCardView(widget({ type: "secret_request", state: { ...asked, label: "" } }), HOST, known())
+        .kind,
+    ).toBe("unknown");
+  });
+
   it("labels every status", () => {
     const statuses = [
       "working",

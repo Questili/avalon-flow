@@ -173,7 +173,9 @@ vi.mock("../../../state/atom-registry", () => ({
   },
 }));
 vi.mock("../../../components/ui/AppText", () => ({
-  AppText: ({ children }: Props) => <span>{children}</span>,
+  AppText: ({ children, numberOfLines }: Props) => (
+    <span data-lines={numberOfLines as number | undefined}>{children}</span>
+  ),
 }));
 vi.mock("../../../components/ui/Button", () => ({
   Button: (props: Props) => (
@@ -280,6 +282,15 @@ vi.mock("../../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: () => {}
 vi.mock("../../threads/ThreadFeed", () => ({
   AgentMessageFoldHeader: () => null,
   MessageAttachmentList: () => null,
+}));
+vi.mock("../../../components/ui/useBarInset", () => ({
+  useBarInset: () => 0,
+  useUnadjustedBottomInset: () => 0,
+}));
+vi.mock("../../threads/SecretRequestCard", () => ({
+  SecretRequestCard: ({ projectedItem }: Props) => (
+    <output data-secret-request>{JSON.stringify(projectedItem)}</output>
+  ),
 }));
 vi.mock("../../threads/messageImageGallery", () => ({ attachmentImageGallery: () => [] }));
 vi.mock("uniwind", () => ({ useResolveClassNames: () => ({}) }));
@@ -885,6 +896,80 @@ it("an ended ask keeps what was asked and says who chose it; words keep the pers
   expect(screen.text("Correct the Juniper Cold Chain payment?")).not.toBeNull();
   expect(screen.text("You replied: “Leave it, the fee is theirs to cover.”")).not.toBeNull();
   expect(screen.text("Replied in words")).toBeNull();
+
+  const tappedBy = (optionId: string, more: Record<string, unknown>) =>
+    ended({
+      answer: {
+        optionId,
+        personId: "rhea",
+        via: "tap",
+        emoji: null,
+        answeredAt: "2026-11-30T09:00:00.000Z",
+      },
+      decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
+      ...more,
+    });
+  screen.render(card(tappedBy("dismiss", { outcome: { title: "Answered", text: "Dismissed" } })));
+  expect(screen.text("You dismissed this.")).not.toBeNull();
+  expect(screen.text("Correct the Juniper Cold Chain payment?")).not.toBeNull();
+
+  screen.render(
+    card(
+      tappedBy("leave", {
+        answerWords: "₹1,16,820",
+        outcome: { title: "Answered", text: "Leave it as recorded" },
+      }),
+    ),
+  );
+  expect(screen.text("You answered: “₹1,16,820”")).not.toBeNull();
+});
+
+it("a long answered line shows two lines until pressed, then the whole of it", () => {
+  using screen = setup();
+  const said =
+    "Amount received: 1,18,000 · Payment terms: 30 days from the invoice date, paid by bank transfer";
+  screen.render(
+    card({
+      ...oneAsk(paymentBlocks, {
+        answer: {
+          optionId: "record",
+          personId: "rhea",
+          via: "tap",
+          emoji: null,
+          answeredAt: "2026-11-30T09:00:00.000Z",
+        },
+        decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
+        answerWords: said,
+        outcome: { title: "Answered", text: "Record correction" },
+      }),
+      revision: 2,
+      closedAt: "2026-11-30T09:00:00.000Z",
+    } as KinWidget),
+  );
+  const line = () => screen.text(`You answered: “${said}”`)!;
+  expect(line().dataset.lines).toBe("2");
+  act(() => (line().parentElement as HTMLElement).click());
+  expect(line().dataset.lines).toBeUndefined();
+
+  screen.render(
+    card({
+      ...oneAsk(paymentBlocks, {
+        decidedBy: { personId: "rhea", name: "Rhea Kapoor" },
+        answerWords: "₹1,16,820",
+        answer: {
+          optionId: "leave",
+          personId: "rhea",
+          via: "tap",
+          emoji: null,
+          answeredAt: "2026-11-30T09:00:00.000Z",
+        },
+        outcome: { title: "Answered", text: "Leave it as recorded" },
+      }),
+      revision: 3,
+      closedAt: "2026-11-30T09:00:00.000Z",
+    } as KinWidget),
+  );
+  expect(screen.text("You answered: “₹1,16,820”")!.dataset.lines).toBeUndefined();
 });
 
 it("Zoya's tap on the line in the group opens the ask in a sheet; Arjun's line has no tap target", async () => {
@@ -929,4 +1014,51 @@ it("malformed blocks draw the legacy question and options", () => {
       ["Leave it as recorded", "outline"],
     ],
   );
+});
+
+it("a company chat draws T3's own secret card, waiting or answered, from what it asks", () => {
+  using screen = setup();
+  const asked = {
+    type: "secret_request",
+    threadId: "finance-thread",
+    id: "secret-1",
+    label: "GST portal password",
+    reason: "To file this month's return.",
+    secretStatus: "saved",
+  };
+  screen.render(
+    card(
+      {
+        ...oneAsk({ v: 1, show: [], ask: [], buttons: [] }),
+        widgetId: "kin-secret-request:secret-1",
+        type: "secret_request",
+        state: asked,
+      } as never,
+      "rhea",
+      true,
+    ),
+  );
+  const drawn = screen.container.querySelector("[data-secret-request]");
+  expect(JSON.parse(drawn?.textContent ?? "null")).toEqual({ item: asked, visibility: "local" });
+});
+
+it("an ask card in a chat others read says everyone there will see the answer", () => {
+  using screen = setup();
+  const line = "Everyone in this chat will see your answer.";
+  screen.render(card(oneAsk(paymentBlocks), "rhea", false));
+  expect(screen.container.textContent).toContain(line);
+  // In the person's own chat with the agent, no one else reads it.
+  screen.render(card(oneAsk(paymentBlocks), "rhea", true));
+  expect(screen.container.textContent).not.toContain(line);
+  // While the chat is still loading, the card claims neither.
+  screen.render(
+    <KinWidgetView
+      widget={oneAsk(paymentBlocks)}
+      environmentId={ENV}
+      viewerPersonId={"rhea" as KinPersonId}
+      onOpenLink={() => {}}
+      direct={undefined}
+    />,
+  );
+  expect(screen.container.textContent).not.toContain(line);
 });

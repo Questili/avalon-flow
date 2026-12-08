@@ -51,6 +51,7 @@ import { daysAgoText, daysText, type SenseContext, type SensedFact } from "./sen
 import { handledOf, storedRows } from "./factState.ts";
 import { markTold } from "./told.ts";
 import { DAY_MS, thresholds, toMs } from "./thresholds.ts";
+import { turnThreadFor } from "../lead/turnThread.ts";
 
 /*
  * Kin's own card about a pulse fact, posted to the one person who can answer it, in their direct
@@ -342,8 +343,7 @@ export const postFactCard = Effect.fn("KinFactCards.post")(function* (input: {
   const sql = yield* SqlClient.SqlClient;
   const via = yield* Reach.carrierFor(orgId, personId, input.agentId);
   if (via === null) return undefined;
-  const [lead] = yield* sql<{ threadId: string; ownerPersonId: string }>`SELECT
-      l.thread_id AS "threadId", a.owner_person_id AS "ownerPersonId"
+  const [lead] = yield* sql<{ ownerPersonId: string }>`SELECT a.owner_person_id AS "ownerPersonId"
     FROM kin_leads l JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
       AND a.retired_at IS NULL
     WHERE l.org_id = ${orgId} AND l.agent_id = ${via} AND l.thread_id IS NOT NULL`;
@@ -411,6 +411,8 @@ export const postFactCard = Effect.fn("KinFactCards.post")(function* (input: {
           });
           return { widgetId: card.widgetId, messageId: card.messageId };
         }
+        const thread = yield* turnThreadFor({ orgId, agentId: via, chatId });
+        if (thread === undefined) return undefined;
         const shown = input.options.map((one) =>
           one.plan === undefined ||
           (one.plan.kind === "invoice_choice" && one.plan.payment === null)
@@ -424,7 +426,7 @@ export const postFactCard = Effect.fn("KinFactCards.post")(function* (input: {
             orgId,
             agentId: via,
             ownerPersonId: KinPersonId.make(lead.ownerPersonId),
-            threadId: ThreadId.make(lead.threadId),
+            threadId: ThreadId.make(thread),
           },
           {
             chatId,

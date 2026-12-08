@@ -1,4 +1,5 @@
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
+import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { KinCardGroupRow } from "@t3tools/client-runtime/kin/kinCardGroups";
 import {
   KIN_LAND_MARK_MS,
@@ -512,7 +513,7 @@ function KinLiveChat(props: {
                   chatId: summary.chatId,
                 })
         }
-        direct={summary?.kind === "direct"}
+        direct={kinChatDirect(summary)}
         waitingChat={kinWaitingChat(summary)}
         waiting={inbox?._tag === "Success" ? inbox.value.value.waiting : null}
         ownsLead={ownedAgentId !== null}
@@ -897,7 +898,7 @@ function KinChatPage(props: {
             mayStop={props.mayStop ?? noStop}
             stopLead={props.stopLead ?? null}
             members={props.members ?? []}
-            direct={props.direct ?? false}
+            direct={props.direct}
             waitingChat={props.waitingChat ?? null}
             waiting={props.waiting ?? null}
             ownsLead={props.ownsLead ?? false}
@@ -1074,7 +1075,8 @@ function KinChatFeed(props: {
   readonly mayStop: (agentId: string, presence?: KinPresence) => boolean;
   readonly stopLead: StopLead | null;
   readonly members: ReadonlyArray<KinChatMember>;
-  readonly direct: boolean;
+  /** Undefined until the chat is read: its cards show their neutral form meanwhile. */
+  readonly direct: boolean | undefined;
   readonly waitingChat: KinWaitingChat;
   readonly waiting: ReadonlyArray<KinWaitingItem> | null;
   readonly ownsLead: boolean;
@@ -1228,7 +1230,7 @@ function KinChatFeed(props: {
     expandedRuns,
     dayStart: new Date(dayStartMs),
     teamRoomId: props.teamRoomId,
-    direct: props.direct,
+    direct: props.direct === true,
     formatTime: NO_HEAD_TIME,
     landOn,
     caughtUp: props.chat.live,
@@ -1845,7 +1847,7 @@ function KinChatFeed(props: {
             row={item}
             markdownStyle={markdownStyle}
             onLinkPress={onLinkPress}
-            direct={props.direct}
+            direct={props.direct === true}
           />
         );
     }
@@ -2128,7 +2130,7 @@ function KinChatFeed(props: {
               environmentId={props.environmentId}
               presence={props.presence}
               held={props.held}
-              direct={props.direct}
+              direct={props.direct === true}
               messages={props.chat.value.messages}
               visible={focused && followsEnd}
               showName={!props.direct}

@@ -45,6 +45,7 @@ import { comment } from "../work/workComments.ts";
 import { commentResult, MATERIAL, taskRows, taskSheet } from "../you/projection.ts";
 import { whoNamed } from "./people.ts";
 import type { LiveTasksKey, TasksKeyHolder } from "./TasksKeys.ts";
+import * as Operations from "../operations/Operations.ts";
 
 /** The states a coding agent may set: start, finish, or put a task back to open. */
 export type TaskState = Extract<KinRecordState, "open" | "doing" | "done">;
@@ -184,11 +185,28 @@ export const setStateMine = Effect.fn("KinTasksKey.setState")(function* (
   const sql = yield* SqlClient.SqlClient;
   const { connection } = asPerson(holder);
   return yield* taskWrite(holder, input.key, (people) =>
-    update(people, { orgId: holder.orgId, key: input.key, state: input.state }, connection).pipe(
-      Effect.flatMap((sheet) => taskSheet(connection, sheet)),
-      sql.withTransaction,
-      workFailure,
-    ),
+    Effect.gen(function* () {
+      const ops = yield* Operations.resolve();
+      const outcome = yield* ops.run(
+        "work.update",
+        {
+          orgId: holder.orgId,
+          actor: { kind: "person", personId: holder.personId },
+          via: `key:${holder.sessionId}`,
+        },
+        {
+          target: input.key,
+          args: Operations.summarizeWorkUpdateArgs(input.key, input),
+          execute: () =>
+            update(
+              people,
+              { orgId: holder.orgId, key: input.key, state: input.state },
+              connection,
+            ).pipe(Effect.flatMap((sheet) => taskSheet(connection, sheet))),
+        },
+      );
+      return outcome.value;
+    }).pipe(sql.withTransaction, workFailure),
   );
 });
 
@@ -443,7 +461,30 @@ export const updateTask = Effect.fn("KinTasksKey.updateTask")(function* (
   yield* withTask(holder, input.key, (people, viewer) =>
     checkTaskProject(viewer, project).pipe(
       Effect.andThen(
-        updateAndGive(people, { orgId: holder.orgId, key: input.key, ...patch }, to, connection),
+        Effect.gen(function* () {
+          const ops = yield* Operations.resolve();
+          yield* ops
+            .run(
+              "work.update",
+              {
+                orgId: holder.orgId,
+                actor: { kind: "person", personId: holder.personId },
+                via: `key:${holder.sessionId}`,
+              },
+              {
+                target: input.key,
+                args: Operations.summarizeWorkUpdateArgs(input.key, input),
+                execute: () =>
+                  updateAndGive(
+                    people,
+                    { orgId: holder.orgId, key: input.key, ...patch },
+                    to,
+                    connection,
+                  ),
+              },
+            )
+            .pipe(workFailure);
+        }),
       ),
     ),
   );

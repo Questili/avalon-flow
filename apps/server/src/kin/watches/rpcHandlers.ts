@@ -1,4 +1,9 @@
-import { KinChatError, KinWatchRpcs, type KinOrgId } from "@t3tools/contracts";
+import {
+  EnvironmentAuthorizationError,
+  KinChatError,
+  KinWatchRpcs,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -10,10 +15,12 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../KinServer.ts";
 import * as FollowUps from "./followUps.ts";
 import * as KinWatches from "./KinWatches.ts";
+import * as Operations from "../operations/Operations.ts";
 import * as WatchReads from "./readRpcs.ts";
 
 const group = RpcGroup.make(...KinWatchRpcs);
 const isKinError = Schema.is(KinChatError);
+const isAuthError = Schema.is(EnvironmentAuthorizationError);
 const unavailable = new KinChatError({
   reason: "unavailable",
   message: "Avalon Flow is unavailable.",
@@ -37,7 +44,13 @@ export const makeKinWatchHandlers = Effect.fn("makeKinWatchHandlers")(function* 
         Effect.provideContext(services.value),
       );
     },
-    Effect.mapError((error) => (isKinError(error) ? error : unavailable)),
+    Effect.mapError((error) =>
+      isKinError(error)
+        ? error
+        : isAuthError(error)
+          ? new KinChatError({ reason: "not_allowed", message: error.message })
+          : unavailable,
+    ),
   );
   return group.of({
     "kin.watches.followUps": (input) =>
@@ -53,6 +66,25 @@ export const makeKinWatchHandlers = Effect.fn("makeKinWatchHandlers")(function* 
     "kin.watches.stop": (input) =>
       run(input.orgId, (reader) => KinWatches.stop(input.orgId, reader, input.watchId)),
     "kin.watches.again": (input) =>
-      run(input.orgId, (reader) => KinWatches.again(input.orgId, reader, input.watchId)),
+      run(input.orgId, (reader) =>
+        Effect.gen(function* () {
+          const ops = yield* Operations.resolve();
+          const outcome = yield* ops.run(
+            "watches.again",
+            {
+              orgId: input.orgId,
+              actor: { kind: "person", personId: reader.personId },
+              via: "rpc",
+              rpcTag: "kin.watches.again",
+            },
+            {
+              target: input.watchId,
+              args: { watchId: input.watchId },
+              execute: () => KinWatches.again(input.orgId, reader, input.watchId),
+            },
+          );
+          return outcome.value;
+        }),
+      ),
   });
 });

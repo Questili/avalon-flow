@@ -19,20 +19,31 @@ export type SecretRequestItem = Extract<
   { readonly type: "secret_request" }
 >;
 
+/** What a secret request card reads of its request, wherever the card is drawn. */
+export type SecretRequestCardItem = Pick<
+  SecretRequestItem,
+  | "type"
+  | "id"
+  | "threadId"
+  | "label"
+  | "reason"
+  | "url"
+  | "placeholder"
+  | "delivery"
+  | "fields"
+  | "secretStatus"
+>;
+
 /** A `file` request lets the agent's commands read the value, so its card must not promise more. */
 export const secretRequestPrivacyNote = (
   item: Pick<SecretRequestItem, "delivery" | "fields">,
   resolve: M = mFallback,
 ) =>
   item.delivery !== "file"
-    ? resolve(msg("Stored securely, never shown to the agent"))
+    ? resolve(msg("Kept for one use. Not shown to the agent or in chat."))
     : item.fields === undefined
-      ? resolve(
-          msg("Kept out of chat, in a private file this agent's commands can read for 24 hours"),
-        )
-      : resolve(
-          msg("Kept out of chat, in private files this agent's commands can read for 24 hours"),
-        );
+      ? resolve(msg("Goes into a file the agent can read for 24 hours. Not shown in chat."))
+      : resolve(msg("Goes into files the agent can read for 24 hours. Not shown in chat."));
 const SECRET_REQUEST_DEFAULT_PLACEHOLDER = msg("Paste the secret");
 
 export interface SecretRequestInput {
@@ -135,7 +146,7 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
-  item: Pick<SecretRequestItem, "secretStatus">,
+  item: Pick<SecretRequestItem, "secretStatus" | "delivery" | "fields">,
   visibility: "local" | "inherited" | "synthetic",
   resolve: M = mFallback,
 ): SecretRequestDisplay {
@@ -151,7 +162,13 @@ export function secretRequestDisplay(
       return {
         kind: "answered",
         outcome: "saved",
-        label: resolve(msg("Saved securely and kept private")),
+        // Says what happened to the value, as the pending note does, and nothing more.
+        label:
+          item.delivery !== "file"
+            ? resolve(msg("Kept for one use. Not shown in chat."))
+            : item.fields === undefined
+              ? resolve(msg("In a file the agent can read for 24 hours. Not shown in chat."))
+              : resolve(msg("In files the agent can read for 24 hours. Not shown in chat.")),
       };
     case "declined":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };

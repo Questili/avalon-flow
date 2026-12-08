@@ -4,8 +4,6 @@ import {
   KIN_STATEMENT_PASSWORD_CARD,
   KIN_STATEMENT_REVIEW_CARD,
   KinChatError,
-  KinChatId,
-  KinMessageId,
   KinPersonId,
   type KinOrgId,
   type KinRecordState,
@@ -30,7 +28,6 @@ import { resolveAttachmentPathById } from "../../../attachmentStore.ts";
 import { billedParty } from "../billTo.ts";
 import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../../config.ts";
-import { KinChatHub } from "../../chat/KinChatHub.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { KinRefreshObserver } from "../../chat/KinRefreshHub.ts";
 import { KinChatRepository } from "../../chat/KinChatRepository.ts";
@@ -66,6 +63,7 @@ import {
 } from "./statementCard.ts";
 import type { Statement } from "./statementTable.ts";
 import { iso } from "../../dayText.ts";
+import { ownerOf, postCard, updateCard } from "../../chat/ownerCards.ts";
 import { DAY_MS } from "../../durations.ts";
 
 /**
@@ -612,109 +610,7 @@ const clamp = (text: string, max: number) => {
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : chars.join("");
 };
 
-/** The owner and their direct chat with the lead, where a statement's cards go. */
-const ownerOf = Effect.fn("KinStatements.ownerOf")(function* (orgId: KinOrgId, agentId: string) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{
-    personId: string;
-  }>`SELECT owner_person_id AS "personId" FROM kin_agents
-    WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
-  if (row === undefined) return yield* invalid("No owner found.");
-  return KinPersonId.make(row.personId);
-});
-
-/** Posts a card of Kin's own, for the owner alone, waiting on them; the same id twice is one card. */
-export const postCard = Effect.fn("KinStatements.postCard")(function* (input: {
-  readonly orgId: KinOrgId;
-  readonly chatId: string;
-  readonly agentId: string;
-  readonly widgetId: string;
-  readonly type: string;
-  readonly text: string;
-  readonly state: unknown;
-  readonly needsAnswer?: false;
-}) {
-  const repo = yield* KinChatRepository;
-  const hub = yield* KinChatHub;
-  const sql = yield* SqlClient.SqlClient;
-  const widgetId = KinWidgetId.make(input.widgetId);
-  if (Option.isSome(yield* repo.getWidget({ orgId: input.orgId, widgetId }))) return widgetId;
-  const awaiting = input.needsAnswer === false ? [] : [yield* ownerOf(input.orgId, input.agentId)];
-  const at = iso(yield* Clock.currentTimeMillis);
-  const chatId = KinChatId.make(input.chatId);
-  const message = yield* repo.insertMessage({
-    orgId: input.orgId,
-    chatId,
-    audience: "owner",
-    messageId: KinMessageId.make(input.widgetId),
-    author: { _tag: "system" },
-    kind: "system",
-    body: input.text,
-    intent: null,
-    mentions: [],
-    replyTo: null,
-    widgetId: null,
-    floorRunId: null,
-    status: "posted",
-    sentBy: null,
-    clientMessageId: null,
-    createdAt: at,
-    editedAt: null,
-  });
-  const widget = {
-    orgId: input.orgId,
-    chatId,
-    messageId: message.messageId,
-    widgetId,
-    widgetClass: "native" as const,
-    type: input.type,
-    state: input.state,
-    source: null,
-    feed: null,
-    awaiting,
-    pinnedAt: null,
-    closedAt: null,
-    updatedAt: at,
-  };
-  yield* repo.insertWidget({ ...widget, audience: "owner" });
-  yield* sql.afterCommit(
-    hub.publish({ type: "message.posted", orgId: input.orgId, message: { ...message, widgetId } }),
-  );
-  yield* sql.afterCommit(
-    hub.publish({ type: "widget.updated", orgId: input.orgId, widget: { ...widget, revision: 1 } }),
-  );
-  return widgetId;
-});
-
-/**
- * Replaces a card's state, closing it when the owner has nothing more to do on it; reopened, it
- * waits on `awaiting` again when given.
- */
-export const updateCard = Effect.fn("KinStatements.updateCard")(function* (
-  orgId: KinOrgId,
-  widgetId: string,
-  state: unknown,
-  closed: boolean,
-  awaiting?: ReadonlyArray<KinPersonId>,
-) {
-  const repo = yield* KinChatRepository;
-  const hub = yield* KinChatHub;
-  const sql = yield* SqlClient.SqlClient;
-  const found = yield* repo.getWidget({ orgId, widgetId: KinWidgetId.make(widgetId) });
-  if (Option.isNone(found)) return;
-  const at = iso(yield* Clock.currentTimeMillis);
-  const owner = found.value.awaiting.length > 0 ? found.value.awaiting : (awaiting ?? []);
-  const widget = yield* repo.updateWidget({
-    ...found.value,
-    audience: "owner",
-    state,
-    awaiting: closed ? [] : owner,
-    expectedRevision: found.value.revision,
-    closedAt: closed ? at : null,
-    updatedAt: at,
-  });
-  yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId, widget }));
-});
+export { postCard, updateCard };
 
 /** The Expenses categories a new expense may take, or the preset's when there is no list yet. */
 export const expenseCategories = Effect.fn("KinStatements.expenseCategories")(function* (

@@ -38,7 +38,7 @@ export class EgressRefused extends Error {
   override readonly name = "EgressRefused";
 }
 
-type Resolve = (
+export type Resolve = (
   hostname: string,
   options: NodeDns.LookupAllOptions,
   callback: (error: NodeJS.ErrnoException | null, addresses: Array<NodeDns.LookupAddress>) => void,

@@ -98,7 +98,7 @@ Set up the repo as upstream's [development runbook](../operations/00_development
 
    With no `KIN_MEMORY_REPOSITORIES`, the dev server makes a local memory repo, `kin-dev-memory.git` in its state directory, seeded with `rules.md`, and pushes to it directly. To use your own repo instead, set `KIN_MEMORY_REPOSITORIES='[{"orgId":"kin-default","repoUrl":"/path/to/kin-memory.git"}]'` and `KIN_MEMORY_DIRECT_PUSH=true`; the repo needs a commit on `main`. An installed host has no such default: without `KIN_MEMORY_REPOSITORIES` its agents don't start, and the server log and each agent chat say why.
 
-2. `KIN_DEV_FAKE_MAIL=google:a@x.example,microsoft:b@x.example` connects fake mail accounts that answer in process, so mail can be tested with no vendor.
+2. Fake mail accounts that answer in process, so mail can be tested with no vendor, come only with the kin-verify rig (`KIN_VERIFY_FAKE_MAIL=google:a@x.example,microsoft:b@x.example`, read by its own server entry `apps/server/scripts/kin-verify-server.ts`); the server itself has no switch for them.
 
 3. Pair a browser, then create a lead from another shell. Point `--base-dir` at the dev server's home (in a worktree, its `.t3`):
 

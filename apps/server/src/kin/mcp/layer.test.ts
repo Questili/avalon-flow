@@ -1934,7 +1934,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         // Host features narrow the role's roster on real discovery requests.
         assert.isFalse(yield* discoverable("t3_environment_links"));
         assert.deepStrictEqual((yield* seatList("tech-lead")).t3, engineering.t3);
-        // Any other lead keeps delegation, threads, figures and attachments; code goes to a task.
+        // Any other lead keeps delegation, threads, figures, attachments and T3's secret card; code
+        // goes to a task.
         for (const seat of Object.values(seats))
           assert.deepStrictEqual(seat.t3, [
             "orchestrator_capabilities",
@@ -1958,6 +1959,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             "t3_attachment_prepare_upload",
             "t3_attachment_discard",
             "t3_thread_send_attachments",
+            "request_secret",
           ]);
         // With a Finance and a sales lead in the company, engineering and social leave money and
         // the pipeline to them; any other lead keeps them, as every lead does without them.
@@ -2581,7 +2583,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const text = yield* Effect.promise(() => HttpServerResponse.toWeb(result).text());
         assert.include(text, "Production composition");
         assert.notInclude(text, '"isError":true');
-        // On by default: no host switch, so the call reaches the lead check, which refuses this caller.
+        // The caller still owns its wake-up after the lead pointer is cleared.
         const visual = yield* request(
           "/kin/mcp",
           issued.config.authorizationHeader,
@@ -2589,9 +2591,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           { name: "kin_visual", arguments: { title: "Flow", html: "<p>Flow</p>" } },
           initialized.headers["mcp-session-id"],
         );
-        const refusal = yield* Effect.promise(() => HttpServerResponse.toWeb(visual).text());
-        assert.include(refusal, "not_allowed");
-        assert.include(refusal, '"isError":true');
+        const figure = yield* Effect.promise(() => HttpServerResponse.toWeb(visual).text());
+        assert.include(figure, "kin-figure:");
+        assert.include(figure, '"isError":false');
         yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
           SELECT org_id, wakeup_id, 0, 'conn_fixture' FROM kin_wakeups WHERE agent_id = ${agentId}
             AND status = 'running'`;

@@ -18,6 +18,8 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -27,6 +29,9 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import { endOfDay } from "../work/recordRows.ts";
 import * as KinWhy from "../why/KinWhy.ts";
 import { holdLine } from "../triggers/quietHold.ts";
+import { PHASE_LABELS } from "../reply/classify.ts";
+import { KinPresence, queueLabel } from "../reply/KinPresence.ts";
+import { showQueuedLine } from "./queueForMessage.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
@@ -1901,11 +1906,11 @@ describe("KinEventQueue", () => {
         yield* TestClock.adjust("20 seconds");
         const recovered = yield* Effect.gen(function* () {
           const restarted = yield* KinEventQueue.KinEventQueue;
-          const overlapping = yield* Effect.scoped(restarted.claim(input("overlapping"))).pipe(
-            Effect.exit,
-          );
-          assert.isTrue(Exit.isFailure(overlapping));
-          assert.include(String(overlapping), "KinEventQueueBusy");
+          // Another process's turn holds this one back: the claim looks again, claiming nothing.
+          const overlapping = yield* restarted.claim(input("overlapping")).pipe(Effect.forkChild);
+          yield* TestClock.adjust("6 seconds");
+          assert.isUndefined(overlapping.pollUnsafe());
+          yield* Fiber.interrupt(overlapping);
           assert.deepStrictEqual(
             yield* sql`SELECT state, attempts FROM kin_events WHERE event_id = 'waiting'`,
             [{ state: "queued", attempts: 0 }],
@@ -2275,4 +2280,402 @@ it.effect(
       const second = yield* diagnostics.held({ orgId, chatId });
       assert.isEmpty(second.entries);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  ["a teammate's direct chat runs beside the owner's", "owner-dm", "mate-dm", "", true],
+  ["two teammates' direct chats run together", "mate-dm", "mate2-dm", "", true],
+  ["a co-owner's direct chat waits for the owner's", "owner-dm", "co-dm", "", false],
+  ["a group waits for the owner's direct chat", "owner-dm", "chat-lead-a", "", false],
+  ["two direct chats one teammate reads wait in turn", "mate-dm", "mate2-dm", "reads-both", false],
+  ["a teammate behind an older group message waits", "owner-dm", "mate-dm", "older-group", false],
+  [
+    "a scheduled run in the owner's chat runs alone",
+    "owner-dm",
+    "mate-dm",
+    "background-running",
+    false,
+  ],
+  [
+    "the owner's background work waits for a teammate",
+    "mate-dm",
+    "owner-dm",
+    "background-next",
+    false,
+  ],
+  ["a message another lead passed on waits", "owner-dm", "mate-dm", "passed-on", false],
+] as const)("with two turns allowed, %s", ([, running, next, twist, overlaps]) =>
+  Effect.gen(function* () {
+    yield* seed();
+    const queue = yield* KinEventQueue.KinEventQueue;
+    const sql = yield* SqlClient.SqlClient;
+    // The later release drops the old one-turn-per-agent index (K034).
+    yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member'),
+          ('mate2', 'a', 'mate2', 'Mate Two', '2026-11-07T00:00:00.000Z', 'member'),
+          ('co', 'a', 'co', 'Co', '2026-11-07T00:00:00.000Z', 'co_owner')`;
+    const author: Record<string, string> = {
+      "owner-dm": "person-lead-a",
+      "mate-dm": "mate",
+      "mate2-dm": "mate2",
+      "co-dm": "co",
+      "chat-lead-a": "mate",
+    };
+    for (const chat of ["owner-dm", "mate-dm", "mate2-dm", "co-dm"])
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES (${chat}, 'a', 'direct', ${`${author[chat]}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
+    if (twist === "reads-both") yield* stored("mate-in-mate2-dm", "mate2-dm", "mate");
+    const message = (id: string, chatId: string) =>
+      Effect.gen(function* () {
+        const personId = author[chatId]!;
+        yield* stored(id, chatId, personId);
+        const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+            FROM kin_chat_members WHERE chat_id = ${chatId} AND person_id = ${personId}`;
+        return {
+          ...(yield* event(id, "chat.message")),
+          chatId: KinChatId.make(chatId),
+          provenance: {
+            _tag: "human" as const,
+            personId: KinPersonId.make(personId),
+            memberId: KinMemberId.make(member!.memberId),
+          },
+        };
+      });
+    // Background work (a scheduled run) answers the owner's chat.
+    yield* sql`UPDATE kin_leads SET owner_chat_id = 'owner-dm' WHERE agent_id = 'lead-a'`;
+    yield* queue.enqueue(
+      twist === "background-running"
+        ? yield* event("first", "routine")
+        : yield* message("first", running),
+    );
+    yield* TestClock.adjust("20 seconds");
+    yield* Effect.scoped(queue.claim(input("running")));
+    if (twist === "older-group") yield* queue.enqueue(yield* message("group", "chat-lead-a"));
+    yield* TestClock.adjust("1 second");
+    const asked = yield* message("next", next);
+    const passedOn = {
+      ...asked,
+      origin: { agentId: KinAgentId.make("lead-b"), chatId: KinChatId.make("chat-lead-b") },
+    };
+    yield* queue.enqueue(
+      twist === "background-next"
+        ? yield* event("next", "routine")
+        : twist === "passed-on"
+          ? passedOn
+          : asked,
+    );
+    yield* TestClock.adjust("20 seconds");
+    const agentId = KinAgentId.make("lead-a");
+    // The waiting chat's line says whether it waits on the running turn, as the claim decides,
+    // both as computed and as the line a new message shows.
+    const label = overlaps ? PHASE_LABELS.preparing : PHASE_LABELS.queued;
+    assert.strictEqual(yield* queueLabel(KinOrgId.make("a"), agentId, KinChatId.make(next)), label);
+    const shown: Array<[string, string]> = [];
+    const presence = yield* KinPresence.pipe(
+      Effect.provide(
+        Layer.mock(KinPresence)({
+          queued: (_orgId, chatId, _agentId, line) => Effect.sync(() => shown.push([chatId, line])),
+          lines: () => [],
+        }),
+      ),
+    );
+    yield* showQueuedLine(Option.some(presence), KinOrgId.make("a"), KinChatId.make(next), agentId);
+    assert.deepStrictEqual(shown, [[next, label]]);
+    // A turn that can't run beside the other waits for it.
+    const second = yield* queue.claim(input("second")).pipe(Effect.forkChild);
+    yield* TestClock.adjust("1 second");
+    assert.strictEqual(second.pollUnsafe() !== undefined, overlaps);
+    assert.strictEqual(
+      (yield* sql`SELECT 1 FROM kin_wakeups WHERE status = 'running'`).length,
+      overlaps ? 2 : 1,
+    );
+    yield* Fiber.interrupt(second);
+  }).pipe(Effect.provide(layer), Effect.provideService(KinEventQueue.KinTurnOverlap, 2)),
+);
+
+it.effect("keeps one turn per agent while overlap is off", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const queue = yield* KinEventQueue.KinEventQueue;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
+    for (const [chat, person] of [
+      ["owner-dm", "person-lead-a"],
+      ["mate-dm", "mate"],
+    ] as const) {
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${chat}, 'a', 'direct', ${`${person}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
+      yield* stored(`${chat}-ask`, chat, person);
+      const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members WHERE chat_id = ${chat} AND person_id = ${person}`;
+      const ask = {
+        ...(yield* event(`${chat}-ask`, "chat.message")),
+        chatId: KinChatId.make(chat),
+        provenance: {
+          _tag: "human" as const,
+          personId: KinPersonId.make(person),
+          memberId: KinMemberId.make(member!.memberId),
+        },
+      };
+      yield* queue.enqueue(ask);
+      yield* TestClock.adjust("20 seconds");
+    }
+    yield* Effect.scoped(queue.claim(input("running")));
+    assert.strictEqual(
+      yield* queueLabel(KinOrgId.make("a"), KinAgentId.make("lead-a"), KinChatId.make("mate-dm")),
+      PHASE_LABELS.queued,
+    );
+    const asked: string[] = [];
+    const second = yield* queue
+      .claim(input("second"), (asker) => Effect.sync(() => asked.push(asker)).pipe(Effect.as(true)))
+      .pipe(Effect.forkChild);
+    yield* TestClock.adjust("6 seconds");
+    assert.isUndefined(second.pollUnsafe());
+    assert.deepStrictEqual(asked, []);
+    // When the running turn finishes, the waiting one starts.
+    yield* finish("running");
+    assert.deepStrictEqual(
+      (yield* Fiber.join(second)).map(({ eventId }) => eventId),
+      ["mate-dm-ask"],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+// Two turns of one agent run at once. Each takes in only what its own person writes next, and a
+// crash in one gives back only its own work while the other keeps running.
+it.effect(
+  "with two turns running, each steers in its own chat and a crash requeues only its own",
+  () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
+      const person = { "owner-dm": "person-lead-a", "mate-dm": "mate" } as const;
+      for (const [chat, who] of Object.entries(person))
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${chat}, 'a', 'direct', ${`${who}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
+      const ask = (id: string, chat: keyof typeof person) =>
+        Effect.gen(function* () {
+          yield* stored(id, chat, person[chat]);
+          const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+          FROM kin_chat_members WHERE chat_id = ${chat} AND person_id = ${person[chat]}`;
+          const asked = {
+            ...(yield* event(id, "chat.message")),
+            chatId: KinChatId.make(chat),
+            provenance: {
+              _tag: "human" as const,
+              personId: KinPersonId.make(person[chat]),
+              memberId: KinMemberId.make(member!.memberId),
+            },
+          };
+          yield* queue.enqueue(asked);
+        });
+      const ids = (events: ReadonlyArray<{ readonly eventId: string }>) =>
+        events.map(({ eventId }) => eventId);
+      yield* ask("owner-1", "owner-dm");
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(ids(yield* queue.claim(input("owner-turn"))), ["owner-1"]);
+      yield* ask("mate-1", "mate-dm");
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(ids(yield* queue.claim(input("mate-turn"))), ["mate-1"]);
+      yield* sql`UPDATE kin_wakeups SET run_id = 'run-' || wakeup_id`;
+      yield* ask("owner-2", "owner-dm");
+      yield* ask("mate-2", "mate-dm");
+      assert.deepStrictEqual(ids(yield* queue.steer(input("owner-turn"))), ["owner-2"]);
+      assert.deepStrictEqual(ids(yield* queue.steer(input("mate-turn"))), ["mate-2"]);
+      // The teammate's turn's process died; recovery gives back only that turn's messages.
+      yield* queue.requeueUnfinished(KinOrgId.make("a"), KinWakeupId.make("mate-turn"));
+      assert.deepStrictEqual(
+        yield* sql`SELECT event_id, state, wakeup_id FROM kin_events ORDER BY event_id`,
+        [
+          { event_id: "mate-1", state: "queued", wakeup_id: null },
+          { event_id: "mate-2", state: "queued", wakeup_id: null },
+          { event_id: "owner-1", state: "claimed", wakeup_id: "owner-turn" },
+          { event_id: "owner-2", state: "claimed", wakeup_id: "owner-turn" },
+        ],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT wakeup_id, status FROM kin_wakeups ORDER BY wakeup_id`,
+        [
+          { wakeup_id: "mate-turn", status: "interrupted" },
+          { wakeup_id: "owner-turn", status: "running" },
+        ],
+      );
+      // The teammate's next turn starts again beside the owner's, from the same messages.
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(ids(yield* queue.claim(input("mate-again"))), ["mate-1", "mate-2"]);
+    }).pipe(Effect.provide(layer), Effect.provideService(KinEventQueue.KinTurnOverlap, 2)),
+);
+
+// The claim alone decides; the budget is asked only beside another turn, with whose limit pays.
+it.effect.each([true, false])(
+  "beside a running turn, the claim starts it when the budget says %s",
+  (allowed) =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
+      for (const [chat, person] of [
+        ["owner-dm", "person-lead-a"],
+        ["mate-dm", "mate"],
+      ] as const) {
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES (${chat}, 'a', 'direct', ${`${person}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
+        yield* stored(`${chat}-ask`, chat, person);
+        const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members WHERE chat_id = ${chat} AND person_id = ${person}`;
+        const ask = {
+          ...(yield* event(`${chat}-ask`, "chat.message")),
+          chatId: KinChatId.make(chat),
+          provenance: {
+            _tag: "human" as const,
+            personId: KinPersonId.make(person),
+            memberId: KinMemberId.make(member!.memberId),
+          },
+        };
+        yield* queue.enqueue(ask);
+        yield* TestClock.adjust("20 seconds");
+      }
+      const asked: string[] = [];
+      const budget = (asker: "owner" | "teammate") =>
+        Effect.sync(() => asked.push(asker)).pipe(Effect.as(allowed));
+      yield* queue.claim(input("running"), budget);
+      assert.deepStrictEqual(asked, []);
+      const second = yield* queue.claim(input("second"), budget).pipe(Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual(second.pollUnsafe() !== undefined, allowed);
+      assert.deepStrictEqual(asked, ["teammate"]);
+      yield* Fiber.interrupt(second);
+    }).pipe(Effect.provide(layer), Effect.provideService(KinEventQueue.KinTurnOverlap, 2)),
+);
+
+// Main's one-turn rule, copied from `leadThreadBusy` before overlap existed: the agent waits while
+// its last thread has a queued or active run or an unfinished provider turn.
+const MAIN_LEAD_BUSY = `SELECT l.thread_id AS "threadId" FROM kin_leads l
+  WHERE l.org_id = 'a' AND l.agent_id = 'lead-a' AND l.thread_id IS NOT NULL
+    AND (EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
+        WHERE r.thread_id = l.thread_id AND r.status IN ('queued', 'preparing', 'starting', 'running', 'waiting'))
+      OR EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns t
+        WHERE t.thread_id = l.thread_id AND t.completed_at IS NULL))
+    AND NOT EXISTS (SELECT 1 FROM kin_events f WHERE f.org_id = l.org_id
+      AND f.agent_id = l.agent_id AND f.tag = 'task.finished'
+      AND f.state = 'queued' AND json_extract(f.json, '$.threadId') = l.thread_id)`;
+
+it.effect.each([
+  ["another chat's unfinished provider turn", "thread-owner", ["thread-owner"], "mate-dm", false],
+  [
+    "a not-yet-due message while the owner's chat is busy",
+    "thread-mate",
+    ["thread-owner"],
+    "mate-dm",
+    true,
+  ],
+  ["a busy last thread with nothing due yet", "thread-owner", ["thread-owner"], "mate-dm", true],
+  ["an idle agent", "thread-owner", [], "mate-dm", false],
+  ["a message in the busy chat itself", "thread-owner", ["thread-owner"], "owner-dm", false],
+] as const)(
+  "at one turn per agent, decides busy as main did with %s",
+  ([, last, unfinished, chat, notYetDue]) =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
+      const author = { "owner-dm": "person-lead-a", "mate-dm": "mate" } as const;
+      for (const [dm, person] of Object.entries(author)) {
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES (${dm}, 'a', 'direct', ${`${person}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
+        yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
+          VALUES (${dm === "owner-dm" ? "thread-owner" : "thread-mate"}, 'a', 'lead-a', 0, ${dm})`;
+      }
+      yield* sql`UPDATE kin_leads SET thread_id = ${last}, owner_chat_id = 'owner-dm' WHERE agent_id = 'lead-a'`;
+      for (const thread of unfinished)
+        yield* sql`INSERT INTO orchestration_v2_projection_provider_turns (provider_turn_id, thread_id,
+            provider_thread_id, node_id, ordinal, status, started_at, payload_json)
+          VALUES (${`turn-${thread}`}, ${thread}, ${`provider-${thread}`}, 'node', 1, 'running',
+            '2026-11-07T00:00:00.000Z', '{}')`;
+      const personId = author[chat];
+      yield* stored("ask", chat, personId);
+      const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members WHERE chat_id = ${chat} AND person_id = ${personId}`;
+      const message = {
+        ...(yield* event("ask", "chat.message")),
+        chatId: KinChatId.make(chat),
+        provenance: {
+          _tag: "human" as const,
+          personId: KinPersonId.make(personId),
+          memberId: KinMemberId.make(member!.memberId),
+        },
+      };
+      yield* queue.enqueue(message);
+      if (notYetDue) yield* sql`UPDATE kin_events SET not_before = ${10 * ONE_MINUTE}`;
+      yield* TestClock.adjust("20 seconds");
+      const [main] = yield* sql.unsafe<{ threadId: string }>(MAIN_LEAD_BUSY);
+      const orgId = KinOrgId.make("a");
+      assert.strictEqual(
+        (yield* queue.readyLeads(orgId)).some(({ agentId }) => agentId === "lead-a"),
+        main === undefined,
+      );
+      // A due message's claim refuses exactly when main's busy rule does.
+      if (!notYetDue) {
+        const claimed = yield* Effect.result(Effect.scoped(queue.claim(input("next"))));
+        assert.strictEqual(
+          Result.isFailure(claimed) && claimed.failure._tag === "KinEventQueueBusy",
+          main !== undefined,
+        );
+      }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([false, true])(
+  "a budget-held message answers its own chat when limits = %s",
+  (limited) =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('mate-dm', 'a', 'direct', 'mate:lead-a', 0, '2026-11-07T00:00:00.000Z')`;
+      yield* stored("held", "mate-dm", "mate");
+      const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members WHERE chat_id = 'mate-dm' AND person_id = 'mate'`;
+      const message = {
+        ...(yield* event("held", "chat.message")),
+        chatId: KinChatId.make("mate-dm"),
+        provenance: {
+          _tag: "human" as const,
+          personId: KinPersonId.make("mate"),
+          memberId: KinMemberId.make(member!.memberId),
+        },
+      };
+      yield* queue.enqueue(message);
+      yield* sql`UPDATE kin_events SET not_before = ${10 * ONE_MINUTE}, budget_deferred = 1`;
+      yield* TestClock.adjust("20 seconds");
+      if (limited) {
+        const [ready] = yield* queue.readyLeads(KinOrgId.make("a"));
+        assert.strictEqual(ready?.readyAt, 10 * ONE_MINUTE);
+        return;
+      }
+      // Limits off: a budget hold no longer holds, and the turn's reply chat is the message's own.
+      const claimed = yield* Effect.scoped(queue.claim(input("now")));
+      assert.deepStrictEqual(
+        claimed.map(({ eventId }) => eventId),
+        ["held"],
+      );
+      assert.deepStrictEqual(yield* sql`SELECT reply_chat_id FROM kin_wakeups`, [
+        { reply_chat_id: "mate-dm" },
+      ]);
+    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
 );

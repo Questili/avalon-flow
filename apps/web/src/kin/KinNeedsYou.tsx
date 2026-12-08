@@ -458,6 +458,7 @@ function KinNeedsBlock(
             environmentId={environmentId}
             orgId={orgId}
             viewerPersonId={props.viewerPersonId}
+            chats={props.chats}
             label={
               rows.find((row) => row.open.type === "ask" && row.open.askId === ask)?.detail ?? ""
             }

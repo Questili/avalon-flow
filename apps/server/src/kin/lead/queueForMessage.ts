@@ -178,7 +178,7 @@ export const showQueuedLine = Effect.fn("KinChatWake.showQueued")(
   ) {
     if (Option.isNone(presence)) return;
     const sql = yield* SqlClient.SqlClient;
-    const label = yield* queueLabel(orgId, agentId).pipe(
+    const label = yield* queueLabel(orgId, agentId, chatId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
     yield* presence.value.queued(orgId, chatId, agentId, label, yield* Clock.currentTimeMillis);

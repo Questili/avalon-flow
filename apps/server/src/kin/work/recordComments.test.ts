@@ -1434,13 +1434,15 @@ it.effect(
       yield* setStateMine(zoyaKey, { key, state: "done" });
       const after = yield* counts;
       // No wake-up (kin_events), card (kin_widgets), mail, memory or payment: the two rows, the
-      // note's search entry, the open screens' refresh count and Rhea's banner of the note.
+      // note's search entry, the open screens' refresh count and Rhea's banner of the note. The
+      // state change, a governed action, is also its own one row in the operations record.
       assert.deepStrictEqual(
         [...after].flatMap(([name, n]) =>
           n === before.get(name) ? [] : [[name, n - (before.get(name) ?? 0)]],
         ),
         [
           ["kin_held_posts", 1],
+          ["kin_operations", 1],
           ["kin_record_changes", 1],
           ["kin_record_comments", 1],
           ["kin_search_data", 2],

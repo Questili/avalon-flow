@@ -15,6 +15,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
+import { shiftedClock } from "../fixtureClock.testkit.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -494,6 +495,12 @@ it.live.each([
     }).pipe(
       Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
       Effect.scoped,
+      // Its deferral was recorded on 2026-11-01 and leaves the index 8 weeks unread, so wall time
+      // starts at a fixed date rather than today's.
+      Effect.provideServiceEffect(
+        Clock.Clock,
+        shiftedClock(Date.parse("2026-12-08T00:00:00.000Z")),
+      ),
     ),
 );
 
@@ -1443,6 +1450,148 @@ it.live(
     }).pipe(
       Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
       Effect.scoped,
+    ),
+);
+
+it.live("pins two running wake-ups without replacing their shared working directory", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const sql = yield* SqlClient.SqlClient;
+    const { root, source, commit } = yield* fixtureRepository();
+    const lead = KinAgentId.make("lead-a");
+    yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "first" });
+    yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "second" });
+    yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+    yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = 'one' WHERE wakeup_id = 'first'`;
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* memory.prepareWakeup(
+            orgA,
+            "first",
+            { lead },
+            { scope: yield* Effect.scope, files: true },
+          );
+          const cwd = (yield* fs.stat(first.read)).ino;
+          const note = "deferrals/def-001.md";
+          const old = yield* fs.readFileString(`${first.read}/${note}`);
+          const prompt = yield* memory.readPromptSnapshot(orgA, first.head, {
+            lead,
+            wakeup: "first",
+          });
+          yield* fs.writeFileString(`${source}/${note}`, `${old}\nSecond version.\n`);
+          yield* fs.writeFileString(`${source}/rules.md`, "Second rules.\n");
+          const head = yield* commit(source);
+          yield* memory.syncCheckout(orgA);
+          yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = 'two'
+            WHERE wakeup_id = 'second'`;
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              // A shared second turn has no file tools: the first turn's files stay as they were.
+              const second = yield* memory.prepareWakeup(
+                orgA,
+                "second",
+                { lead },
+                { scope: yield* Effect.scope, files: false },
+              );
+              expect(second.head).toBe(head);
+              expect(second.read).toBe(first.read);
+              expect((yield* fs.stat(first.read)).ino).toEqual(cwd);
+              expect(yield* fs.readFileString(`${first.read}/${note}`)).toBe(old);
+              expect(yield* fs.readFileString(`${first.read}/rules.md`)).toBe(prompt.rules);
+              expect(
+                (yield* memory.readPromptSnapshot(orgA, first.head, { lead, wakeup: "first" }))
+                  .rules,
+              ).toBe(prompt.rules);
+              expect(
+                (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "first" })).body,
+              ).not.toContain("Second version.");
+              expect(
+                (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "second" })).body,
+              ).toContain("Second version.");
+            }),
+          );
+        }),
+      );
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgA}`;
+      const next = yield* memory.prepareWakeup(orgA, "third", { lead });
+      expect(yield* fs.readFileString(`${next.read}/rules.md`)).toBe("Second rules.\n");
+    }).pipe(
+      Effect.provide(
+        memoryTestLayer.pipe(
+          Layer.provide(configLayer(`${root}/state`, source)),
+          Layer.provide(gitLayer),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live.each(["cold", "warm"] as const)(
+  "gives a second turn with file tools its own commit in place (%s checkout)",
+  (start) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const sql = yield* SqlClient.SqlClient;
+      const { root, source, commit } = yield* fixtureRepository();
+      const lead = KinAgentId.make("lead-a");
+      yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "shared" });
+      yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "owner" });
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+      // Both are claimed before either prepares, as two turns started together are.
+      yield* sql`UPDATE kin_wakeups SET status = 'running',
+        reply_chat_id = CASE wakeup_id WHEN 'shared' THEN 'one' ELSE 'two' END`;
+      yield* Effect.gen(function* () {
+        const memory = yield* Memory.Memory;
+        if (start === "warm") yield* memory.prepareWakeup(orgA, undefined, { lead });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const shared = yield* memory.prepareWakeup(
+              orgA,
+              "shared",
+              { lead },
+              { scope: yield* Effect.scope, files: false },
+            );
+            const cwd = (yield* fs.stat(shared.read)).ino;
+            const note = "deferrals/def-001.md";
+            const old = yield* fs.readFileString(`${shared.read}/${note}`);
+            yield* fs.writeFileString(`${source}/${note}`, `${old}\nSecond version.\n`);
+            yield* fs.writeFileString(`${source}/rules.md`, "Second rules.\n");
+            const head = yield* commit(source);
+            yield* memory.syncCheckout(orgA);
+            const owner = yield* memory.prepareWakeup(
+              orgA,
+              "owner",
+              { lead },
+              { scope: yield* Effect.scope, files: true },
+            );
+            expect(owner.head).toBe(head);
+            expect(owner.read).toBe(shared.read);
+            expect((yield* fs.stat(owner.read)).ino).toEqual(cwd);
+            expect(yield* fs.readFileString(`${owner.read}/${note}`)).toContain("Second version.");
+            expect(yield* fs.readFileString(`${owner.read}/rules.md`)).toBe("Second rules.\n");
+            expect(
+              (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "shared" })).body,
+            ).not.toContain("Second version.");
+          }),
+        );
+      }).pipe(
+        Effect.provide(
+          memoryTestLayer.pipe(
+            Layer.provide(configLayer(`${root}/state`, source)),
+            Layer.provide(gitLayer),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
     ),
 );
 

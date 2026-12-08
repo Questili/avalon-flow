@@ -15,9 +15,11 @@ import {
   VcsProcessSpawnError,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import { shiftedClock } from "../fixtureClock.testkit.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
@@ -611,19 +613,44 @@ it.live.each([
         };
         yield* writer.stage(orgId, "wake1", first);
         yield* writer.stage(orgId, "wake2", second);
+        for (const [wake, prefix] of [
+          ["wake1", "first"],
+          ["wake2", "second"],
+        ] as const) {
+          for (const number of [1, 2]) {
+            const id = `${prefix}-only-${number}`;
+            yield* writer.stage(orgId, wake, {
+              path: `claims/${id}.md`,
+              sourceEventId: "owner",
+              content: fixtureItem({ quote: FIXTURE_QUOTE, id, kind: "claim", links: [] }),
+            });
+          }
+          yield* writer.appendJournal(orgId, wake, [`Note: ${prefix} wake-up journal.`]);
+        }
         const committed = yield* writer.commitWakeup(orgId, "wake2", "completed");
-        // An identical retry at the new head must not hide the other lead's version.
-        if (scenario === "two-leads-same-path")
-          yield* writer.stage(orgId, "wake1", first).pipe(Effect.result);
-        // The first lead validated against the old head: at this one its write conflicts, so
-        // its commit refuses rather than erasing the other lead's or duplicating its id.
-        const result = yield* writer.commitWakeup(orgId, "wake1", "completed").pipe(Effect.result);
-        expect(result._tag).toBe("Failure");
-        if (result._tag === "Failure") expect(result.failure._tag).toBe("MemorySyncConflict");
-        expect(yield* git(paths.writer, ["rev-parse", "HEAD"])).toBe(committed.commit);
-        expect(
-          yield* git(paths.writer, ["show", `${committed.commit}:claims/shared.md`]),
-        ).toContain("Second title");
+        const result = yield* writer.commitWakeup(orgId, "wake1", "completed");
+        expect(result.conflicts).toEqual(["First title"]);
+        expect(yield* git(paths.writer, ["rev-parse", `${result.commit}^`])).toBe(committed.commit);
+        const files = yield* git(paths.writer, ["ls-tree", "-r", "--name-only", result.commit]);
+        for (const prefix of ["first", "second"])
+          for (const number of [1, 2])
+            expect(files).toContain(`claims/${prefix}-only-${number}.md`);
+        expect(files).not.toContain("claims/first.md");
+        expect(yield* git(paths.writer, ["show", `${result.commit}:claims/shared.md`])).toContain(
+          "Second title",
+        );
+        const journal = yield* git(paths.writer, [
+          "show",
+          `${result.commit}:journal/2026/11-08.md`,
+        ]);
+        expect(journal).toContain("first wake-up journal");
+        expect(journal).toContain("second wake-up journal");
+        expect(journal).toContain(
+          "Some notes were not saved because memory changed during this turn.",
+        );
+        expect(yield* writer.commitWakeup(orgId, "wake1", "completed")).toEqual({
+          commit: result.commit,
+        });
         return;
       }
       if (scenario === "recovery-after-other-commit") {
@@ -1437,8 +1464,24 @@ it.live.each([
       const marker = `${root}/executed`;
       if (scenario === "B3-execution") {
         // Editors and shell prompts run their own git in any repo they find (Cursor's git status
-        // ran this filter), so only a run descending from this test process counts, named in full.
-        const witness = `#!/bin/sh\np=$PPID\nwhile [ "\${p:-0}" -gt 1 ]; do\n  [ "$p" = ${process.pid} ] && { echo "$0 by $(ps -o command= -p $PPID)" >> '${marker}'; break; }\n  p=$(ps -o ppid= -p "$p" | tr -d ' ')\ndone\n`;
+        // ran this filter), so only a run descending from this test process counts. It names the
+        // nearest git above it: Linux's sh stays between git and a quoted command, macOS's execs.
+        const witness = [
+          "#!/bin/sh",
+          "git=",
+          "p=$PPID",
+          'while [ "${p:-0}" -gt 1 ]; do',
+          `  if [ "$p" = ${process.pid} ]; then`,
+          `    echo "$0 by \${git:-$(ps -o command= -p $PPID)}" >> '${marker}'`,
+          "    break",
+          "  fi",
+          '  c=$(ps -o command= -p "$p")',
+          "  first=${c%% *}",
+          '  [ -z "$git" ] && [ "${first##*/}" = git ] && git=$c',
+          `  p=$(ps -o ppid= -p "$p" | tr -d ' ')`,
+          "done",
+          "",
+        ].join("\n");
         const script = `${root}/attack.sh`;
         // Git runs these settings through a shell, so a temp path with a space must be quoted.
         const command = `'${script}'`;
@@ -1659,7 +1702,13 @@ it.live.each([
         );
       }
     }).pipe(Effect.provide(layer.pipe(Layer.provide(interceptedGit))));
-  }).pipe(Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, database)), Effect.scoped),
+  }).pipe(
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, database)),
+    Effect.scoped,
+    // Its items were recorded on 2026-11-01 and leave the index 8 weeks unread, so wall time
+    // starts at a fixed date rather than today's.
+    Effect.provideServiceEffect(Clock.Clock, shiftedClock(Date.parse("2026-12-08T00:00:00.000Z"))),
+  ),
 );
 
 it.effect.each([
@@ -1781,8 +1830,8 @@ it.effect.each(["owner", "nightly", "lead"] as const)(
         } else expect(yield* writer.retire(orgId, { itemId: id, by })).toEqual({ retired: true });
         const labels = yield* storedLabels(orgId);
         expect([labels.shared.has(id), labels.suggested.has(id)]).toEqual([false, false]);
-        const replay = yield* writer.commitWakeup(orgId, "wake1", "completed").pipe(Effect.flip);
-        expect(replay._tag).toBe("MemorySyncConflict");
+        const replay = yield* writer.commitWakeup(orgId, "wake1", "completed");
+        expect(replay.conflicts).toEqual(["Invented known"]);
         const after = yield* memory.readItemQuietly(orgId, id);
         expect(after.head.invalid_at).not.toBeNull();
         expect(yield* git(paths.writer, ["show", "main:claims/known.md"])).toContain("invalid_at");

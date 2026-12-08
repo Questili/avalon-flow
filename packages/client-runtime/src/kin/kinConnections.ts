@@ -20,6 +20,7 @@ import {
   type KinConnectionSignInStartInput,
   type KinConnectionsView,
   type KinConnectionTool,
+  type KinConnectionToolHold,
   type KinConnectionToolDefinition,
   type KinConnectionToolMode,
   type KinMyMailbox,
@@ -29,6 +30,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
+import { msg } from "gt-i18n";
 
 import { squashAtomCommandFailure, type AtomCommandResult } from "../state/runtime.ts";
 import { formatKinTime } from "./kinScreenState.ts";
@@ -114,7 +116,22 @@ export const KIN_CONNECTIONS_COPY = {
   modeOff: "Off",
   modeRead: "Read",
   modeAsk: "Ask me",
+  modeWaitsForTap: msg("Waits for your tap"),
+  toolsDetailHeld: msg(
+    "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
+  ),
   alwaysAsk: "Sends from your account: always asks you",
+  holdNotJudged: msg("Not looked at yet."),
+  holdUnsure: msg("Could not tell what this does."),
+  holdSendsMoney: msg("Sends money. Choosing Allowed runs it without your tap."),
+  holdSendsMail: msg("Sends mail. Choosing Allowed runs it without your tap."),
+  holdChangedAfterAllowed: msg("Changed since you allowed it."),
+  holdChangedSendsMoney: msg(
+    "Changed since you allowed it, and sends money. Choosing Allowed runs it without your tap.",
+  ),
+  holdChangedSendsMail: msg(
+    "Changed since you allowed it, and sends mail. Choosing Allowed runs it without your tap.",
+  ),
   sendSignInLabel: "Sign in to send",
   sendSignInDetail: "Sign in again to allow sending. Reading keeps working.",
   noTools: "This service lists no tools.",
@@ -122,10 +139,11 @@ export const KIN_CONNECTIONS_COPY = {
   suggestedDetail: "Tools the service says only read, and sending set to ask you first.",
   refresh: "Check for changes",
   refreshing: "Checking…",
-  changedTitle: "Changed since you allowed it",
+  changedTitle: "Changed since you last looked",
   changedShort: "Changed",
   lookAt: "Look at the change",
-  changedDetail: "Agents can't use it until you look at the change.",
+  changedDetail:
+    "The service updated this tool. Agents can still use it under its current safety mark; look at what changed when you have a moment.",
   accept: "Allow the new version",
   acceptAll: "Allow all changes",
   instructionsChanged: "The service changed its notes to agents.",
@@ -270,7 +288,7 @@ export function kinConnectionStatus(connection: KinConnection): KinConnectionSta
       label: "Needs a look",
       detail:
         changed > 0
-          ? `${kinCount(changed, "tool changed", "tools changed")} since you allowed ${changed === 1 ? "it" : "them"}.`
+          ? `${kinCount(changed, "tool changed", "tools changed")} since you last looked.`
           : KIN_CONNECTIONS_COPY.instructionsChanged,
     };
   return {
@@ -310,9 +328,25 @@ export interface KinToolRow {
   /** What one tap on "suggested" sets: Read for a tool that only reads, Ask me for sending. */
   readonly suggested: KinConnectionToolMode | null;
   readonly openWeb: boolean;
+  /** Why each call waits for a tap nobody owner-level chose, shown under the description. */
+  readonly hold: KinConnectionToolHold | null;
   readonly change: KinToolChange | null;
   readonly digest: string;
 }
+
+const HOLD_COPY = {
+  not_judged: KIN_CONNECTIONS_COPY.holdNotJudged,
+  unsure: KIN_CONNECTIONS_COPY.holdUnsure,
+  sends_money: KIN_CONNECTIONS_COPY.holdSendsMoney,
+  sends_mail: KIN_CONNECTIONS_COPY.holdSendsMail,
+  changed: KIN_CONNECTIONS_COPY.holdChangedAfterAllowed,
+  changed_sends_money: KIN_CONNECTIONS_COPY.holdChangedSendsMoney,
+  changed_sends_mail: KIN_CONNECTIONS_COPY.holdChangedSendsMail,
+} as const satisfies Record<KinConnectionToolHold, unknown>;
+
+/** The line under a held tool's description: why it waits, and what Allowed would do. */
+export const kinToolHoldCopy = (row: Pick<KinToolRow, "hold">) =>
+  row.hold === null ? null : HOLD_COPY[row.hold];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -335,20 +369,27 @@ export function kinToolRows(tools: ReadonlyArray<KinConnectionTool>): ReadonlyAr
     .filter((tool) => tool.removedAt === null)
     .map((tool): KinToolRow => {
       const on = tool.mode !== "off";
+      // The server's reason is the call path's own; while it holds, the row shows the wait.
+      const hold = on && tool.alwaysAsk !== true ? (tool.hold ?? null) : null;
+      const mode: KinConnectionToolMode = !on ? "off" : hold !== null ? "ask" : tool.mode;
       return {
         name: tool.name,
         title: tool.definition.title ?? tool.name,
         description: tool.definition.description,
         state: tool.changed ? "changed" : on ? "on" : "off",
         on,
-        mode: tool.mode,
+        mode,
         modes: tool.alwaysAsk === true ? ["off", "ask"] : ["off", "read", "ask"],
         alwaysAsk: tool.alwaysAsk === true,
+        // A held tool is opened one look at a time, never by the bulk suggestion.
         suggested:
-          tool.suggestedMode === "read" || (tool.alwaysAsk === true && tool.suggestedMode === "ask")
+          hold === null &&
+          (tool.suggestedMode === "read" ||
+            (tool.alwaysAsk === true && tool.suggestedMode === "ask"))
             ? tool.suggestedMode
             : null,
         openWeb: tool.openWorld,
+        hold,
         change: tool.changed ? toolChange(tool.definition, tool.accepted) : null,
         digest: tool.pinDigest,
       };
@@ -358,7 +399,7 @@ export function kinToolRows(tools: ReadonlyArray<KinConnectionTool>): ReadonlyAr
 
 type Modes = KinConnectionSetToolModesInput["modes"];
 
-/** Marking one tool: any mark but Off names the definition shown, so a later change waits. */
+/** Marking one tool: any mark but Off names the definition shown so the owner's choice sticks. */
 export const kinToolMark = (row: KinToolRow, mode: KinConnectionToolMode): Modes =>
   mode === "off" ? [{ tool: row.name, mode }] : [{ tool: row.name, mode, digest: row.digest }];
 

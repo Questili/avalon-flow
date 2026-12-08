@@ -93,6 +93,7 @@ import {
   audienceChanged,
   effectiveAudience,
   recordedAudience,
+  destination,
   turnAudience,
   turnChat,
 } from "./Audience.ts";
@@ -156,6 +157,7 @@ import { KinReplyBridge } from "../reply/KinReplyBridge.ts";
 import { isPersonTag, PERSON_TAGS } from "../reply/turnVoice.ts";
 import { setupFailureIn, type SetupFailure } from "../reply/classify.ts";
 import { HOLD_MS, KinHostCare } from "../host/KinHostCare.ts";
+import { readUsage } from "../host/runningSpend.ts";
 import {
   HELD_CAUSES,
   providerFailureIn,
@@ -211,13 +213,19 @@ import { turnSensitive } from "../work/sensitiveReads.ts";
 
 const isSteerRun = (wakeupId: KinWakeupId, run: { readonly userMessageId: string }) =>
   KinIdentity.isSteerMessage(wakeupId, run.userMessageId);
-/** A running lead never shortens the org loop's wait; its finish wakes the loop instead. */
+type ActiveWakeups = Map<KinWakeupId, KinAgentId>;
+
+const belowWakeupLimit = (active: ActiveWakeups, agentId: KinAgentId, maxActive: number) =>
+  [...active.values()].filter((agent) => agent === agentId).length < maxActive;
+
+/** A busy lead never shortens the org loop's wait; a wake-up finish wakes the loop instead. */
 const orgLoopWaitMs = (
   ready: ReadonlyArray<{ readonly agentId: KinAgentId; readonly readyAt: number }>,
-  active: ReadonlySet<KinAgentId>,
+  active: ActiveWakeups,
   now: number,
+  maxActive: number,
 ) => {
-  const next = ready.find((candidate) => !active.has(candidate.agentId));
+  const next = ready.find((candidate) => belowWakeupLimit(active, candidate.agentId, maxActive));
   return next === undefined ? 60_000 : Math.min(60_000, Math.max(1, next.readyAt - now));
 };
 
@@ -279,6 +287,7 @@ const decodeTaskIds = Schema.decodeUnknownOption(
 );
 
 const make = Effect.gen(function* () {
+  const maxActive = yield* KinEventQueue.KinTurnOverlap;
   const boot = yield* Effect.serviceOption(KinBoot);
   const bootId = Option.isSome(boot) ? boot.value : yield* ulid;
   const sessionContext = Option.getOrUndefined(yield* Effect.serviceOption(KinSessionContext));
@@ -399,7 +408,8 @@ const make = Effect.gen(function* () {
     if (quiet && (finished.stranded > 0 || finished.replied > 0)) quiet = false;
     let told = false;
     if (Option.isSome(care)) {
-      if (result === "completed") yield* care.value.succeeded(row.orgId, row.agentId);
+      if (result === "completed")
+        yield* care.value.succeeded(row.orgId, row.agentId, row.startedAt);
       const held = finished.heldEventIds ?? [];
       // Kin holds the turns of a cause it waits out; others tell once their first retry failed too.
       const tell =
@@ -895,6 +905,39 @@ const make = Effect.gen(function* () {
   const paused = (orgId: KinOrgId) =>
     isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
+  const postMemoryNotice = Effect.fn("WakeupRunner.postMemoryNotice")(
+    function* (row: typeof RunningRow.Type, key: string, body: string) {
+      if (Option.isNone(chat)) return;
+      const service = chat.value;
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const reply = yield* turnChat(row);
+          if (reply === undefined || (yield* destination(row, reply.chatId)) !== "allowed") return;
+          yield* service.notice({
+            orgId: row.orgId,
+            chatId: KinChatId.make(reply.chatId),
+            messageId: KinMessageId.make(`kin-memory-${key}:${row.wakeupId}`),
+            body,
+            audience: "chat",
+          });
+        }).pipe(provideSql),
+      );
+    },
+    Effect.catchCause((cause) => Effect.logWarning("Kin memory outcome notice failed", { cause })),
+  );
+  const recordMemory = Effect.fn("WakeupRunner.recordMemory")(function* (
+    row: typeof RunningRow.Type,
+    { commit, conflicts }: { commit: string; conflicts?: ReadonlyArray<string> },
+  ) {
+    yield* sql`UPDATE kin_wakeups SET memory_commit = ${commit}
+      WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId}`;
+    if (conflicts !== undefined && conflicts.length > 0)
+      yield* postMemoryNotice(
+        row,
+        "conflict",
+        `Avalon Flow couldn’t save ${conflicts.map((title) => `“${title.replace(/\s+/g, " ").trim()}”`).join(", ")} because memory changed while this turn was running.`,
+      );
+  });
   const wasStopped = (row: typeof RunningRow.Type) =>
     KinEventQueue.wasPersonStopped(row).pipe(provideSql);
   const sharedTurn = (row: typeof RunningRow.Type) =>
@@ -910,7 +953,10 @@ const make = Effect.gen(function* () {
   const leadThreadIds = Effect.fn("WakeupRunner.leadThreadIds")(function* (orgId: KinOrgId) {
     const rows = yield* sql<{
       threadId: string;
-    }>`SELECT thread_id AS "threadId" FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL ORDER BY thread_id`;
+    }>`SELECT thread_id AS "threadId" FROM kin_leads WHERE org_id = ${orgId} AND thread_id IS NOT NULL
+      UNION SELECT thread_id FROM kin_agent_threads WHERE org_id = ${orgId} AND ended_at IS NULL
+      UNION SELECT thread_id FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running'
+        AND thread_id IS NOT NULL ORDER BY 1`;
     return new Set(rows.map((row) => row.threadId));
   });
   const threadActivity = Effect.fn("WakeupRunner.threadActivity")(function* (orgId: KinOrgId) {
@@ -1789,12 +1835,12 @@ const make = Effect.gen(function* () {
         if (Option.isSome(writer) && (abandoned || (shared && !keeps)))
           yield* writer.value.discard(row.orgId, row.wakeupId);
         else if (Option.isSome(writer)) {
-          const { commit } = yield* writer.value.commitWakeup(
+          const saved = yield* writer.value.commitWakeup(
             row.orgId,
             row.wakeupId,
             status === "completed" ? "completed" : "failed",
           );
-          yield* sql`UPDATE kin_wakeups SET memory_commit = ${commit} WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId}`;
+          yield* recordMemory(row, saved);
         }
         yield* capture(row, status === "completed" && !abandoned, snapshot).pipe(
           Effect.ensuring(endDisposable(row)),
@@ -1878,10 +1924,7 @@ const make = Effect.gen(function* () {
           interrupted &&
           (yield* memory.staged(row.orgId, row.wakeupId).pipe(Effect.orElseSucceed(() => false)))
             ? yield* memory.commitWakeup(row.orgId, row.wakeupId, "completed").pipe(
-                Effect.tap(
-                  ({ commit }) =>
-                    sql`UPDATE kin_wakeups SET memory_commit = ${commit} WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId}`,
-                ),
+                Effect.tap((saved) => recordMemory(row, saved)),
                 Effect.as(true),
                 Effect.catchCause((cause) =>
                   Effect.logError("Kin couldn't land a stopped wake-up's memory", {
@@ -2107,24 +2150,40 @@ const make = Effect.gen(function* () {
       overflow: changes.overflow,
       beside,
     });
-  const runOnce = Effect.fn("WakeupRunner.runOnce")(
-    function* (orgId: KinOrgId, agentId: KinAgentId) {
+  const activeByOrg = new Map<KinOrgId, ActiveWakeups>();
+  const activeOf = (orgId: KinOrgId) => {
+    const existing = activeByOrg.get(orgId);
+    if (existing !== undefined) return existing;
+    const created: ActiveWakeups = new Map();
+    activeByOrg.set(orgId, created);
+    return created;
+  };
+
+  const runWakeup = Effect.fn("WakeupRunner.runWakeup")(
+    function* (orgId: KinOrgId, agentId: KinAgentId, wakeupId: KinWakeupId) {
       if (Option.isSome(care)) yield* care.value.storageRecovered(orgId);
       const record = yield* lead(orgId, agentId);
       if (record.retiredAt !== null) return yield* retire(record);
       if (yield* paused(orgId)) return;
-      if (record.threadId !== null) {
-        const busy = yield* sql`SELECT 1 FROM kin_leads l
-          WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
-            AND ${KinEventQueue.leadThreadBusy(sql, "l")}`;
-        if (busy.length > 0) {
-          yield* Effect.raceFirst(yield* queue.changes(orgId), threadActivity(orgId)).pipe(
-            Effect.timeoutOrElse({ duration: 60_000, orElse: () => Effect.void }),
-          );
-          return;
-        }
-      }
-      const wakeupId = KinWakeupId.make(yield* ulid);
+      // Beside another turn, only with headroom left after what running turns have spent.
+      const beside = (asker: "owner" | "teammate") => {
+        const overlap = budget.allowOverlap({
+          orgId,
+          asker,
+          route: record.model,
+          usage: readUsage(threads),
+        });
+        return (
+          Option.isSome(providerRegistry)
+            ? overlap.pipe(Effect.provideService(ProviderRegistry, providerRegistry.value))
+            : overlap
+        ).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("Kin overlap budget unreadable", { orgId, errorTag: error._tag }),
+          ),
+          Effect.orElseSucceed(() => false),
+        );
+      };
       const startedAt = yield* Clock.currentTimeMillis;
       yield* warnIfLowOnSpace(orgId);
       let row: typeof RunningRow.Type = {
@@ -2139,7 +2198,7 @@ const make = Effect.gen(function* () {
       yield* Effect.scoped(
         Effect.gen(function* () {
           let events = yield* Effect.acquireRelease(
-            queue.claim({ orgId, agentId, wakeupId, model: record.model.model }).pipe(
+            queue.claim({ orgId, agentId, wakeupId, model: record.model.model }, beside).pipe(
               // Storage full before a turn could start: nothing was claimed; clean, once.
               Effect.tapCause((cause) =>
                 Option.isSome(care) && troubleCause(cause) === "space"
@@ -2402,22 +2461,31 @@ const make = Effect.gen(function* () {
                 lane,
                 startedAt: row.startedAt,
               });
-            const pinned = yield* memory.prepareWakeup(orgId, wakeupId, { lead: agentId }).pipe(
-              Effect.tapError((error) =>
-                Effect.logError("Kin memory preparation failed", {
-                  orgId,
-                  wakeupId,
-                  errorTag: error._tag,
-                  operation: error.operation,
-                  ...(error._tag === "MemoryCheckoutInvalid" ? { reason: error.reason } : {}),
-                }),
-              ),
-              Effect.tapError((error) =>
-                error._tag === "MemoryCheckoutInvalid" && Option.isSome(hooks)
-                  ? hooks.value.memoryCheckoutInvalid(error)
-                  : Effect.void,
-              ),
-            );
+            // A shared turn has no file tools, so only another turn's checkout refresh is for it.
+            const fileTools = (yield* turnAudience(row).pipe(provideSql)) !== "shared";
+            const pinned = yield* memory
+              .prepareWakeup(
+                orgId,
+                wakeupId,
+                { lead: agentId },
+                { scope: yield* Effect.scope, files: fileTools },
+              )
+              .pipe(
+                Effect.tapError((error) =>
+                  Effect.logError("Kin memory preparation failed", {
+                    orgId,
+                    wakeupId,
+                    errorTag: error._tag,
+                    operation: error.operation,
+                    ...(error._tag === "MemoryCheckoutInvalid" ? { reason: error.reason } : {}),
+                  }),
+                ),
+                Effect.tapError((error) =>
+                  error._tag === "MemoryCheckoutInvalid" && Option.isSome(hooks)
+                    ? hooks.value.memoryCheckoutInvalid(error)
+                    : Effect.void,
+                ),
+              );
             const preparedAt = yield* Clock.currentTimeMillis;
             // The owner check is retired (K145) and posts no card: a fire that lands is dropped.
             if (Option.isSome(ownerCheck)) {
@@ -2864,7 +2932,7 @@ const make = Effect.gen(function* () {
                   ...(chatId === null ? {} : { chatId }),
                 });
                 if (taken !== undefined) yield* inheritTaken(claimed, taken);
-                // The running turn's thread: one wake-up runs per lead at a time.
+                // The most recent thread is used by lead-level views.
                 yield* sql`UPDATE kin_leads SET thread_id = ${threadId} WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
                 yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId}, model = ${modelSelection.model},
                 prepared_at = ${preparedAt}, run_id = ${claimed.runId},
@@ -3409,9 +3477,14 @@ const make = Effect.gen(function* () {
           );
         }),
       ).pipe(
-        Effect.retry({
-          while: (error) => error._tag === "KinEventQueueBusy",
-          schedule: Schedule.spaced("5 seconds"),
+        // The claim found the agent busy: wait for its queue or threads to move, then the loop asks again.
+        Effect.catchTags({
+          KinEventQueueBusy: () =>
+            queue.changes(orgId).pipe(
+              Effect.flatMap((changed) => Effect.raceFirst(changed, threadActivity(orgId))),
+              Effect.timeoutOrElse({ duration: 60_000, orElse: () => Effect.void }),
+              Effect.asVoid,
+            ),
         }),
         Effect.ensuring(logLatency(orgId, wakeupId)),
       );
@@ -3423,6 +3496,22 @@ const make = Effect.gen(function* () {
         ),
       ),
   );
+  const runOnce = Effect.fn("WakeupRunner.runOnce")(function* (
+    orgId: KinOrgId,
+    agentId: KinAgentId,
+  ) {
+    const wakeupId = KinWakeupId.make(yield* ulid);
+    const active = activeOf(orgId);
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => active.set(wakeupId, agentId)),
+      () => runWakeup(orgId, agentId, wakeupId),
+      () =>
+        Effect.sync(() => {
+          active.delete(wakeupId);
+        }),
+    );
+  });
+
   const abort = Effect.fn("WakeupRunner.abort")(
     function* (orgId: KinOrgId, wakeupId: KinWakeupId) {
       const [row] = yield* sql<{ agentId: KinAgentId; threadId: ThreadId | null }>`
@@ -3451,7 +3540,7 @@ const make = Effect.gen(function* () {
   const recoverOrg = Effect.fn("WakeupRunner.recoverOrg")(
     function* (
       orgId: KinOrgId,
-      active: Set<KinAgentId> = new Set(),
+      active: ActiveWakeups,
       wake: Effect.Effect<void> = Effect.void,
       forkRecoveries = false,
     ) {
@@ -3459,9 +3548,7 @@ const make = Effect.gen(function* () {
         wakeupId: string;
         agentId: string;
       }>`SELECT org_id AS "orgId", agent_id AS "agentId", wakeup_id AS "wakeupId", thread_id AS "threadId", run_id AS "runId", started_at AS "startedAt" FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY started_at, wakeup_id`;
-      // Rows of leads this process is already driving are not abandoned; the rest recover together.
-      const pending = rows.filter((row) => !active.has(KinAgentId.make(row.agentId)));
-      const recoverRow = (raw: (typeof pending)[number]) =>
+      const recoverRow = (raw: (typeof rows)[number]) =>
         Effect.scoped(
           Effect.gen(function* () {
             yield* Effect.acquireRelease(Effect.void, () =>
@@ -3512,10 +3599,7 @@ const make = Effect.gen(function* () {
                 yield* writer.value.discard(row.orgId, row.wakeupId);
               else if (receipts.length > 0 && Option.isSome(writer)) {
                 yield* writer.value.commitWakeup(row.orgId, row.wakeupId, "failed").pipe(
-                  Effect.tap(
-                    ({ commit }) =>
-                      sql`UPDATE kin_wakeups SET memory_commit = ${commit} WHERE org_id = ${row.orgId} AND wakeup_id = ${row.wakeupId}`,
-                  ),
+                  Effect.tap((saved) => recordMemory(row, saved)),
                   Effect.catchCause((cause) =>
                     Effect.logError(
                       "Kin recovery commit failed; requeueing unfinished wake-up",
@@ -3567,21 +3651,26 @@ const make = Effect.gen(function* () {
         );
       // In the org loop each recovery runs beside the loop, marked active like a fresh run,
       // so one slow recovery never stalls the leads behind it.
-      if (forkRecoveries) {
-        for (const raw of pending) {
-          const agentId = KinAgentId.make(raw.agentId);
-          active.add(agentId);
-          yield* recoverRow(raw).pipe(
-            Effect.ensuring(
-              Effect.sync(() => {
-                active.delete(agentId);
-              }).pipe(Effect.andThen(wake)),
-            ),
-            Effect.forkScoped,
-          );
-        }
-      } else
-        yield* Effect.forEach(pending, recoverRow, { concurrency: "unbounded", discard: true });
+      yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const pending = rows.filter((row) => !active.has(KinWakeupId.make(row.wakeupId)));
+          for (const raw of pending)
+            active.set(KinWakeupId.make(raw.wakeupId), KinAgentId.make(raw.agentId));
+          const drive = (raw: (typeof pending)[number]) =>
+            restore(recoverRow(raw)).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  active.delete(KinWakeupId.make(raw.wakeupId));
+                }).pipe(Effect.andThen(wake)),
+              ),
+            );
+          if (forkRecoveries) {
+            for (const raw of pending) yield* drive(raw).pipe(Effect.forkScoped);
+          } else {
+            yield* Effect.forEach(pending, drive, { concurrency: "unbounded", discard: true });
+          }
+        }),
+      );
     },
     Effect.mapError((cause) =>
       isWakeupError(cause)
@@ -3605,7 +3694,7 @@ const make = Effect.gen(function* () {
       yield* Effect.forEach(
         yield* orgIds(),
         (orgId) =>
-          recoverOrg(orgId).pipe(
+          recoverOrg(orgId, activeOf(orgId)).pipe(
             Effect.catchCause((cause) =>
               Effect.logError("Kin org recovery failed", { orgId, cause }),
             ),
@@ -3628,15 +3717,6 @@ const make = Effect.gen(function* () {
   );
   const start = Effect.gen(function* () {
     const organizations = new Set<KinOrgId>();
-    // Leads with a wake-up in flight, per organization, so each is driven once.
-    const activeByOrg = new Map<KinOrgId, Set<KinAgentId>>();
-    const activeOf = (orgId: KinOrgId) => {
-      const existing = activeByOrg.get(orgId);
-      if (existing !== undefined) return existing;
-      const created = new Set<KinAgentId>();
-      activeByOrg.set(orgId, created);
-      return created;
-    };
     const discover = Effect.gen(function* () {
       for (const orgId of yield* orgIds()) {
         if (organizations.has(orgId)) continue;
@@ -3673,9 +3753,11 @@ const make = Effect.gen(function* () {
           const ready = (yield* paused(orgId)) ? [] : yield* queue.readyLeads(orgId);
           const now = yield* Clock.currentTimeMillis;
           for (const candidate of ready) {
-            if (candidate.readyAt > now || active.has(candidate.agentId)) continue;
-            active.add(candidate.agentId);
-            yield* runOnce(orgId, candidate.agentId).pipe(
+            if (candidate.readyAt > now || !belowWakeupLimit(active, candidate.agentId, maxActive))
+              continue;
+            const wakeupId = KinWakeupId.make(yield* ulid);
+            active.set(wakeupId, candidate.agentId);
+            yield* runWakeup(orgId, candidate.agentId, wakeupId).pipe(
               Effect.catchCause((cause) =>
                 Effect.logError("Kin runner iteration failed", {
                   orgId,
@@ -3685,7 +3767,7 @@ const make = Effect.gen(function* () {
               ),
               Effect.ensuring(
                 Effect.sync(() => {
-                  active.delete(candidate.agentId);
+                  active.delete(wakeupId);
                 }).pipe(Effect.andThen(wake)),
               ),
               Effect.forkScoped,
@@ -3697,7 +3779,7 @@ const make = Effect.gen(function* () {
             stir.pipe(Effect.as("activity" as const)),
           ]).pipe(
             Effect.timeoutOrElse({
-              duration: orgLoopWaitMs(ready, active, now),
+              duration: orgLoopWaitMs(ready, active, now, maxActive),
               orElse: () => Effect.succeed("timer" as const),
             }),
           );

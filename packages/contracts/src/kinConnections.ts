@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId, KinPersonId, KinSendTry } from "./kinChat.ts";
+import { KinConnectionToolHold, KinConnectionToolMarks } from "./kinDecisionModel.ts";
 
 /**
  * Connections: an owner's sign-in to an outside service, reached by Kin's server as an MCP client.
@@ -133,6 +134,10 @@ export const KinConnectionTool = Schema.Struct({
   suggestedMode: KinConnectionToolMode,
   /** It sends something out of the company: only `off` or `ask`, never run without asking. */
   alwaysAsk: Schema.optional(Schema.Boolean),
+  /** Danger marks decided on connect or definition change; owner marks stick. */
+  marks: Schema.optional(KinConnectionToolMarks),
+  /** Set while each call waits for a tap that no owner-level person chose; absent otherwise. */
+  hold: Schema.optional(KinConnectionToolHold),
   openWorld: Schema.Boolean,
   changed: Schema.Boolean,
   firstSeenAt: NonNegativeInt,

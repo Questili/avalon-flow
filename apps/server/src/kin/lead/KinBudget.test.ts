@@ -919,6 +919,76 @@ const planSetup = Effect.gen(function* () {
   };
 });
 
+it.effect("leaves concurrent headroom for measured usage without double-counting charges", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const budget = yield* Budget.KinBudget;
+    yield* budget.set(owner, { orgId, limits: { leadUnits: 100, workerUnits: null } });
+    yield* sql`UPDATE kin_budget SET lead_units = 75 WHERE org_id = ${orgId}`;
+    const wakeupId = KinWakeupId.make("active");
+    yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, thread_id, run_id,
+      model, started_at, status, event_ids)
+      VALUES (${orgId}, ${wakeupId}, ${agentId}, 'active-thread', 'active-run', 'test', 0, 'running', '[]')`;
+    const measured = (usedTokens: number) => [{ providerTurnId: "active-turn", usedTokens }];
+    const allowed = (spent: number) =>
+      budget.allowOverlap({
+        orgId,
+        asker: "owner",
+        route: planRoute,
+        usage: () => Effect.succeed(measured(spent)),
+      });
+    assert.isTrue(yield* allowed(5));
+    assert.isFalse(yield* allowed(6));
+    yield* budget.charge({ orgId, wakeupId, usage: measured(3) });
+    yield* budget.charge({ orgId, wakeupId, usage: measured(3) });
+    assert.strictEqual((yield* budget.get(orgId)).leadUnits, 78);
+    assert.isTrue(yield* allowed(5));
+    assert.isFalse(yield* allowed(6));
+    yield* sql`UPDATE kin_budget SET lead_units = 100 WHERE org_id = ${orgId}`;
+    assert.isFalse(yield* allowed(6));
+    assert.isTrue((yield* budget.admit(orgId, "P0")).allowed);
+  }).pipe(Effect.provide(layer)),
+);
+
+// The plan warning only warns. With limits on, a used-up plan holds a second turn back; with
+// limits off nothing about money keeps two turns apart.
+it.effect.each([true, false])("lets turns overlap past the plan warning (limits %s)", (limited) =>
+  Effect.gen(function* () {
+    const { registry, set } = yield* planSetup;
+    const sql = yield* SqlClient.SqlClient;
+    const budget = yield* Budget.KinBudget;
+    yield* sql`INSERT INTO kin_company_settings (org_id, settings_json, rev)
+      VALUES (${orgId}, '{"planWarnAtPercent":80}', 1)`;
+    const allowed = () =>
+      budget
+        .allowOverlap({
+          orgId,
+          asker: "teammate",
+          route: planRoute,
+          usage: () => Effect.succeed([]),
+        })
+        .pipe(Effect.provide(registry));
+    assert.isTrue(yield* allowed());
+    yield* set({ ...planSnapshot, usageLimits: planReading });
+    assert.isTrue(yield* allowed());
+    yield* set({
+      ...planSnapshot,
+      usageLimits: { ...planReading, windows: [{ ...planReading.windows[0]!, usedPercent: 100 }] },
+    });
+    assert.strictEqual(yield* allowed(), !limited);
+    // A daily limit left over from before limits were off does not hold it either.
+    yield* set(planSnapshot);
+    yield* budget.set(owner, { orgId, limits: { leadUnits: 100, workerUnits: null } });
+    yield* sql`UPDATE kin_budget SET lead_units = 100 WHERE org_id = ${orgId}`;
+    assert.strictEqual(yield* allowed(), !limited);
+  }).pipe(
+    Effect.provide(
+      budgetLayer.pipe(Layer.provideMerge(workLimitsForTest(limited)), withFixtureClock(planNow)),
+    ),
+  ),
+);
+
 describe("KinBudget provider plan notices", () => {
   it.effect.each([50, "off"] as const)(
     "uses the plan warning setting %s independently of daily limits",

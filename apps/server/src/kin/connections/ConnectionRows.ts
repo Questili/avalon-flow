@@ -16,6 +16,9 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { toolHold, toolMarksView } from "./marking.ts";
+import * as Operations from "../operations/Operations.ts";
+
 export type ConnectionRow = {
   readonly connectionId: KinConnectionId;
   readonly preset: KinConnectionPreset | null;
@@ -62,14 +65,28 @@ export type ToolRow = {
   readonly changedAt: number | null;
   readonly acceptedAt: number | null;
   readonly removedAt: number | null;
+  readonly marksJson: string | null;
+  readonly ownerMarksJson: string | null;
 };
 
 /** A call on a paused connection is refused, and logged, with this; Recommendations count by it. */
+/**
+ * A connection's address in one spelling, for telling whether two are the same place: lower-case
+ * host, no default port, no trailing slash, empty query or fragment. A different path, port or
+ * non-empty query is a different place.
+ */
+export const addressKey = (address: string) => {
+  const url = new URL(address);
+  return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}${url.search}`;
+};
+
+/** The host (and any port but the default) a connection's address names: one vendor's servers. */
+export const addressHost = (address: string) => new URL(address).host;
+
 export const pausedRefusal = (label: string) =>
   `The owner paused ${label}. Only the owner can resume it.`;
-/** Callable: on, not removed, and listed exactly as the owner accepted it. */
-export const callable = (tool: ToolRow) =>
-  tool.mode !== "off" && tool.removedAt === null && tool.pinDigest === tool.acceptedDigest;
+/** Callable: on and not removed (changed tools stay callable and are re-marked). */
+export const callable = (tool: ToolRow) => tool.mode !== "off" && tool.removedAt === null;
 /** Changed since the owner accepted it; a tool never accepted is new, not changed. */
 export const changed = (tool: ToolRow) =>
   tool.removedAt === null && tool.acceptedDigest !== null && tool.pinDigest !== tool.acceptedDigest;
@@ -89,7 +106,8 @@ const toolColumns = (sql: SqlClient.SqlClient) => sql`connection_id AS "connecti
   tool_name AS name, definition_json AS "definitionJson", accepted_json AS "acceptedJson",
   pin_digest AS "pinDigest", accepted_digest AS "acceptedDigest", mode,
   suggested_mode AS "suggestedMode", open_world AS "openWorld", first_seen_at AS "firstSeenAt",
-  changed_at AS "changedAt", accepted_at AS "acceptedAt", removed_at AS "removedAt"`;
+  changed_at AS "changedAt", accepted_at AS "acceptedAt", removed_at AS "removedAt",
+  marks_json AS "marksJson", owner_marks_json AS "ownerMarksJson"`;
 
 /** The company's live connections; a person's own mailbox is never among them. */
 export const liveConnections = Effect.fn("KinConnectionRows.live")(function* (orgId: KinOrgId) {
@@ -214,21 +232,28 @@ const definition = (json: string | null): KinConnectionToolDefinition | null => 
   };
 };
 
-export const toolView = (row: ToolRow): KinConnectionTool => ({
-  connectionId: row.connectionId,
-  name: row.name,
-  definition: definition(row.definitionJson)!,
-  accepted: definition(row.acceptedJson),
-  pinDigest: row.pinDigest,
-  mode: row.mode,
-  suggestedMode: row.suggestedMode,
-  openWorld: row.openWorld === 1,
-  changed: changed(row),
-  firstSeenAt: row.firstSeenAt,
-  changedAt: row.changedAt,
-  acceptedAt: row.acceptedAt,
-  removedAt: row.removedAt,
-});
+export const toolView = (row: ToolRow, alwaysAsk = false): KinConnectionTool => {
+  const marks = toolMarksView(row.marksJson, row.ownerMarksJson, row.pinDigest);
+  const hold = toolHold({ ...row, alwaysAsk });
+  return {
+    connectionId: row.connectionId,
+    name: row.name,
+    definition: definition(row.definitionJson)!,
+    accepted: definition(row.acceptedJson),
+    pinDigest: row.pinDigest,
+    mode: row.mode,
+    suggestedMode: row.suggestedMode,
+    ...(marks === undefined ? {} : { marks }),
+    ...(hold === undefined ? {} : { hold }),
+    ...(alwaysAsk ? { alwaysAsk: true } : {}),
+    openWorld: row.openWorld === 1,
+    changed: changed(row),
+    firstSeenAt: row.firstSeenAt,
+    changedAt: row.changedAt,
+    acceptedAt: row.acceptedAt,
+    removedAt: row.removedAt,
+  };
+};
 
 export const connectionView = (
   row: ConnectionRow,
@@ -362,13 +387,21 @@ export const staleAsksAbout = Effect.fn("KinConnectionRows.staleAsksAbout")(func
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ widgetId: string | null }>`UPDATE kin_connection_asks
+  const rows = yield* sql<{ askId: string; widgetId: string | null }>`UPDATE kin_connection_asks
     SET state = 'stale', reason = ${reason}, decided_at = ${now}
     WHERE org_id = ${orgId} AND state = 'open'
       AND ((entry_record_id = ${recordId} AND ${carriesEntry(sql, "kin_connection_asks")})
         OR EXISTS (SELECT 1 FROM json_each(payload_json, '$.attachments') f
           WHERE json_extract(f.value, '$.recordId') = ${recordId}))
-    RETURNING widget_id AS "widgetId"`;
+    RETURNING ask_id AS "askId", widget_id AS "widgetId"`;
+  yield* Operations.syncAskOperations(
+    sql,
+    orgId,
+    rows.map((row) => row.askId),
+    "refused",
+    reason,
+    now,
+  );
   return rows.flatMap((row) => (row.widgetId === null ? [] : [row.widgetId])).toSorted();
 });
 
@@ -384,11 +417,19 @@ export const staleAsksOn = Effect.fn("KinConnectionRows.staleAsksOn")(function* 
 ) {
   if (connectionIds.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ widgetId: string | null }>`UPDATE kin_connection_asks
+  const rows = yield* sql<{ askId: string; widgetId: string | null }>`UPDATE kin_connection_asks
     SET state = 'stale', reason = ${reason}, decided_at = ${now}
     WHERE org_id = ${orgId} AND connection_id IN ${sql.in(connectionIds)}
       AND (state = 'open' OR (state = 'sending' AND left_at IS NULL))
-    RETURNING widget_id AS "widgetId"`;
+    RETURNING ask_id AS "askId", widget_id AS "widgetId"`;
+  yield* Operations.syncAskOperations(
+    sql,
+    orgId,
+    rows.map((row) => row.askId),
+    "refused",
+    reason,
+    now,
+  );
   return rows.flatMap((row) => (row.widgetId === null ? [] : [row.widgetId])).toSorted();
 });
 
