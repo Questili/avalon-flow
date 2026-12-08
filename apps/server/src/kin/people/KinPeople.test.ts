@@ -3117,6 +3117,12 @@ it.effect("removing a person closes their open questions and leaves their tasks 
       VALUES (${orgId}, 'conn_arjun', 'google', 'arjun@invented.example', 'builtin', NULL,
         'gmail.googleapis.com', 'oauth', 'closed', 'active', 'arjun@invented.example', 0, 0,
         ${arjun})`;
+    // And a key connection of his own.
+    yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
+        url_host, auth, reach, state, created_at, updated_at, person_id)
+      VALUES (${orgId}, 'conn_arjun_key', NULL, 'ShipBob (Arjun)', 'remote',
+        'https://mcp.shipbob.example/mcp', 'mcp.shipbob.example', 'key', 'closed', 'active', 0, 0,
+        ${arjun})`;
     const mail = yield* chats.ask(
       {
         _tag: "agent",
@@ -3178,6 +3184,12 @@ it.effect("removing a person closes their open questions and leaves their tasks 
         JOIN kin_connection_asks k ON k.connection_id = c.connection_id
         WHERE c.connection_id = 'conn_arjun'`,
       [{ removed: 1, state: "stale" }],
+    );
+    // His key connection went the same way: removed, as his mailbox is, never left switched off.
+    assert.deepStrictEqual(
+      yield* sql`SELECT (removed_at IS NOT NULL) AS removed FROM kin_connections
+        WHERE connection_id = 'conn_arjun_key'`,
+      [{ removed: 1 }],
     );
     const mailClosed = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: mail.widgetId }));
     assert.isNotNull(mailClosed.closedAt);
