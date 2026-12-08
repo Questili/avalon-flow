@@ -11,6 +11,7 @@ import { onCurrentMessagesChange } from "gt-react";
 
 import { applyAppearanceContrast } from "./appearanceContrast";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
+import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
 import { setServerRelayTelemetry } from "./cloud/publicConfig";
 import { retainThreadOverlaysForThread } from "./components/chat/threadOverlayRetention";
@@ -25,6 +26,7 @@ import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPrevie
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
 import { registerKinListCommands, startKinListTracking } from "./kin/kinListSwitch";
 import { KIN_WEB_ONLY } from "./kin/kinWebOnly";
+import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEverythingRun";
 import { startCodingServicesOnCodingScreen } from "./kin/kinCodingStartup";
 import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
@@ -286,8 +288,7 @@ export function startAppServices(): AppRouter {
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
   startAgentOpenedPreviews();
-  if (isElectron)
-    void import("./browser/ElectronBrowserHost").then((m) => m.startElectronBrowserHost());
+  if (isElectron) startElectronBrowserHost();
   startPreviewTitleRecording();
   startCodingServicesOnCodingScreen(router);
   installCommandPaletteCommands(router);
@@ -320,10 +321,7 @@ export function startAppServices(): AppRouter {
   startPermissionUpdateNotices(router);
   // The Kin web app has no coding threads to announce or open.
   if (!KIN_WEB_ONLY) startThreadNotifications(appAtomRegistry, router);
-  if (isElectron)
-    void import("./components/sidebar/updateEverythingRun").then((m) =>
-      m.startDesktopUpdateLaunchNotice(),
-    );
+  if (isElectron) startDesktopUpdateLaunchNotice();
 
   return router;
 }
