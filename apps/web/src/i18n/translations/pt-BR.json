@@ -3373,6 +3373,15 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "27a5b1f4ac251f5a": [
+    "Usada uma vez para substituir a chave de ",
+    ["connection"],
+    ". Não fica salva no chat."
+  ],
+  "add16db251dbcc88": "Vai para arquivos no computador da empresa para esta resposta e é apagado quando ela termina ou em até 25 horas. Não aparece no chat.",
+  "d9f96be3fe9f7b56": "Vai para um arquivo no computador da empresa para esta resposta e é apagado quando ela termina ou em até 25 horas. Não aparece no chat.",
+  "a620441414059e8f": "Salvo em arquivos no computador da empresa para essa resposta; apagados quando ela termina ou em até 25 horas. Não aparece no chat.",
+  "a43b0c6fc01f6488": "Salvo em um arquivo no computador da empresa para essa resposta; apagado quando ela termina ou em até 25 horas. Não aparece no chat.",
   "68a00e2e3f8f96af": ["Visto por ", ["name"]],
   "6af136db3c9d994e": ["Visto por ", ["first"], " e ", ["second"]],
   "cd9dddf4cc1a3fe9": ["Visto por ", ["count"]],

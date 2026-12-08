@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { KIN_TEAM_ROOM_TEAM_ID, KinChatId, KinMemberId } from "@t3tools/contracts";
+import { KIN_TEAM_ROOM_TEAM_ID, KinChatId, KinMemberId, ThreadId } from "@t3tools/contracts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
 
@@ -9,6 +9,7 @@ import { takenPrivateClientId } from "../chat/keySent.ts";
 import {
   askTurn,
   agentId,
+  arjun,
   at,
   groupId,
   layer,
@@ -16,13 +17,20 @@ import {
   orgId,
   rhea,
   seed,
+  zoya,
 } from "../questions/KinAsks.testkit.ts";
-import { workerToolScope } from "./AgentSession.ts";
+import { visibleOnKinEndpoint, workerToolScope } from "./AgentSession.ts";
+import { SHARED_THREAD_PREFIX } from "./Audience.ts";
+import { BILLS_THREAD_PREFIX } from "./billsOnly.ts";
+import { REVIEW_THREAD_PREFIX } from "./outsideReview.ts";
+import { TRIAGE_THREAD_PREFIX } from "./outsideTriage.ts";
 import { OUTSIDE_TOOLS } from "./OutsideContent.ts";
 import {
+  PASTED_SECRET_REFUSAL,
   SECRET_REF_REFUSAL,
   SECRET_REQUEST_REFUSAL,
-  SHARED_TOOLS,
+  secretAddressee,
+  TEAMMATE_SECRET_REFUSAL,
   toolRefusal,
 } from "./SharedTools.ts";
 
@@ -47,7 +55,7 @@ it.effect("T3's secret card may be asked in the owner's own chat with the agent"
 );
 
 it.effect(
-  "a company agent's secret goes to a file: no company tool can spend a one-use reference",
+  "a raw one-use reference is refused: only kin_connection_key spends one, inside the server",
   () =>
     Effect.gen(function* () {
       const { direct } = yield* seed();
@@ -68,17 +76,78 @@ it.effect("T3's secret card is refused in a group, even when the owner is the on
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("T3's secret card is refused in a teammate's own chat with the agent", () =>
+it.effect("asked of a co-owner in their own chat with the agent, on a turn they started", () =>
   Effect.gen(function* () {
     yield* seed();
     const theirs = yield* (yield* KinChatService).createDirect(meera, { orgId, agentId });
-    const turn = yield* askTurn("teammate-chat", theirs.chatId, meera);
-    assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), SECRET_REQUEST_REFUSAL);
+    const turn = yield* askTurn("own-meera", theirs.chatId, meera);
+    assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), undefined);
+    assert.strictEqual(yield* secretAddressee(turn), meera.personId);
   }).pipe(Effect.provide(layer)),
 );
 
-it("shared and outside turns never list T3's secret card", () => {
-  assert.strictEqual(SHARED_TOOLS.request_secret, "refused");
+it.effect("a member is never asked: nothing she may set up takes a key, so no card or file", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const theirs = yield* (yield* KinChatService).createDirect(zoya, { orgId, agentId });
+    const turn = yield* askTurn("own-zoya", theirs.chatId, zoya);
+    for (const delivery of ["file", "secretRef", undefined])
+      assert.strictEqual(
+        yield* toolRefusal(turn, "request_secret", { ...ask, delivery }),
+        TEAMMATE_SECRET_REFUSAL,
+      );
+    assert.isUndefined(yield* secretAddressee(turn));
+    // A teammate's own chat runs on a shared thread, which lists no T3 tool at all.
+    const shared = ThreadId.make(`${SHARED_THREAD_PREFIX}finance:${zoya.personId}`);
+    for (const name of ["request_secret", "delegate_task", "t3_thread_send"])
+      assert.isFalse(yield* visibleOnKinEndpoint(name, shared), name);
+    for (const place of [REVIEW_THREAD_PREFIX, BILLS_THREAD_PREFIX, TRIAGE_THREAD_PREFIX])
+      assert.isFalse(yield* visibleOnKinEndpoint("request_secret", ThreadId.make(`${place}x`)));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("refused when the turn also carries someone else's message", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const theirs = yield* (yield* KinChatService).createDirect(meera, { orgId, agentId });
+    const turn = yield* askTurn("meera-and-more", theirs.chatId, meera);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, wakeup_id, tag, json, priority,
+        received_at, queued_at, state)
+      SELECT org_id, 'another-' || event_id, agent_id, wakeup_id, tag,
+        json_set(json, '$.provenance.personId', ${arjun.personId}), priority, received_at,
+        queued_at, state
+      FROM kin_events WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId}`;
+    assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), SECRET_REQUEST_REFUSAL);
+    assert.isUndefined(yield* secretAddressee(turn));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a group's words Kin copied into the owner's own chat don't start a secret card", () =>
+  Effect.gen(function* () {
+    const { direct } = yield* seed();
+    // `KinHandoff.takePrivate` posts the group message as theirs with this client id.
+    const turn = yield* askTurn(takenPrivateClientId("group-message"), direct.chatId, rhea);
+    assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), SECRET_REQUEST_REFUSAL);
+    assert.isUndefined(yield* secretAddressee(turn));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a value written in chat isn't put in a file on a company turn", () =>
+  Effect.gen(function* () {
+    const { direct } = yield* seed();
+    const turn = yield* askTurn("pasted", direct.chatId, rhea);
+    const refusal = yield* toolRefusal(turn, "request_secret", {
+      label: "Token",
+      reason: "x",
+      value: "Typed-9",
+    });
+    assert.isString(refusal);
+    assert.strictEqual(refusal, PASTED_SECRET_REFUSAL);
+  }).pipe(Effect.provide(layer)),
+);
+
+it("outside turns never list T3's secret card", () => {
   assert.strictEqual(OUTSIDE_TOOLS.request_secret, "refused");
 });
 
@@ -143,14 +212,6 @@ it.effect("refused for a message a key or coding agent sent as the owner", () =>
     yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
       SELECT org_id, event_id, 'coding agent' FROM kin_events
       WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId}`;
-    assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), SECRET_REQUEST_REFUSAL);
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("a group's words Kin copied into the owner's own chat don't start a secret card", () =>
-  Effect.gen(function* () {
-    const { direct } = yield* seed();
-    const turn = yield* askTurn(takenPrivateClientId("group-message"), direct.chatId, rhea);
     assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), SECRET_REQUEST_REFUSAL);
   }).pipe(Effect.provide(layer)),
 );
