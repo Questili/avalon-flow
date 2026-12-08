@@ -73,6 +73,13 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   const state = useCommandPaletteStore();
   const [opened, setOpened] = useState(state.open);
   if (state.open && !opened) setOpened(true);
+  // Each open is a fresh try at the palette's code, so one that failed offline isn't shown again.
+  const [shownOpen, setShownOpen] = useState(state.open);
+  const [opens, setOpens] = useState(0);
+  if (state.open !== shownOpen) {
+    setShownOpen(state.open);
+    if (state.open) setOpens(opens + 1);
+  }
   // Typed into the opening frame; only the palette session it was typed in starts from it.
   const [early, setEarly] = useState<{ readonly session: number; readonly query: string }>({
     session: -1,
@@ -111,6 +118,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
         </div>
         {opened ? (
           <KinLazy
+            key={opens}
             fallback={
               state.mode === "command" && state.openIntent === null ? (
                 <CommandPaletteOpening

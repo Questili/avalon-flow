@@ -17,6 +17,11 @@ import { KinPageLine } from "./KinPageLine";
 /** Parts whose code failed to arrive, each able to ask for it again. */
 const failedParts = new Set<() => void>();
 
+const askFailedPartsAgain = () => {
+  for (const fresh of failedParts) fresh();
+  failedParts.clear();
+};
+
 /** A part from `kinLazy`; `load` fetches its code ahead of the first render. */
 export type KinLazyPart<C> = C & { readonly load: () => Promise<unknown> };
 
@@ -80,6 +85,7 @@ class KinLazyBoundary extends Component<BoundaryProps, { readonly error: unknown
     const { shape, onRetry, onDismiss, Frame } = this.props;
     const dismiss = () => {
       onDismiss?.();
+      askFailedPartsAgain();
       this.setState({ error: null });
     };
     const failure =
@@ -107,14 +113,18 @@ export function KinLazy(props: {
   readonly onDismiss?: () => void;
   readonly Frame?: ComponentType<{ readonly children: ReactNode }>;
 }) {
-  const [attempt, setAttempt] = useState(0);
+  // A part that failed before is asked for again when it next shows (a dialog closed and
+  // reopened once back online), not left showing the old failure.
+  const [attempt, setAttempt] = useState(() => {
+    askFailedPartsAgain();
+    return 0;
+  });
   return (
     <KinLazyBoundary
       key={attempt}
       shape={props.compact ? "compact" : props.line ? "line" : "block"}
       onRetry={() => {
-        for (const fresh of failedParts) fresh();
-        failedParts.clear();
+        askFailedPartsAgain();
         setAttempt(attempt + 1);
       }}
       onDismiss={props.onDismiss}
