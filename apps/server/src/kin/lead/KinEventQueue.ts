@@ -1125,7 +1125,7 @@ const make = Effect.gen(function* () {
                         orgId: input.orgId,
                         agentId: input.agentId,
                       });
-                    // The bound holds in this one statement too, across processes (K269).
+                    // The bound holds in this statement across processes; at bound 1, K034's index refuses too.
                     const started = yield* sql`
                 INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, reply_chat_id, model, started_at, status, event_ids)
                 SELECT ${input.orgId}, ${input.wakeupId}, ${input.agentId}, ${scope.chatId}, ${input.model}, ${now}, 'running', '[]'

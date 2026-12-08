@@ -677,7 +677,7 @@ describe("KinStop", () => {
 
           yield* stop.attach(yield* KinStop.makeFanOut(Option.none()));
           // The product still admits one wake-up. Seed two on different threads and direct chats.
-          yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+          yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
           const [first, second] = yield* Effect.forEach(["one", "two"], (key) =>
             Effect.gen(function* () {
               const threadId = ThreadId.make(`private-${key}`);
