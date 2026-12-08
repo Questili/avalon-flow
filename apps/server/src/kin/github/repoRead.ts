@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { effectiveAudience, SHARED_REFUSAL } from "../lead/Audience.ts";
-import { markOutside } from "../lead/OutsideContent.ts";
+import { markOutside, rememberTextLinks } from "../lead/OutsideContent.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { isOwnerHimself } from "../people/KinAccess.ts";
 import { type ApiAnswer, DIFF_CAP, pieceEnd, refusedFor } from "./GitHubWatch.ts";
@@ -380,7 +380,7 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
   if (checkEntitlement) yield* entitled();
   // GitHub text is outside content for the rest of the turn, as a pull request's diff is; in a
   // shared turn, the turn then only reads and answers there (`REPO_READ_TOOLS`).
-  const shown = <A>(result: A) =>
+  const shown = <A>(result: A, texts?: ReadonlyArray<string>) =>
     (checkEntitlement ? entitled() : Effect.void).pipe(
       Effect.andThen(
         markOutside(
@@ -391,6 +391,7 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
             : undefined,
         ),
       ),
+      Effect.andThen(texts === undefined ? Effect.void : rememberTextLinks(lead, texts)),
       Effect.as(result),
     );
 
@@ -412,17 +413,20 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
         match.fragment === undefined ? [] : [match.fragment],
       ),
     }));
-    return yield* shown({
-      repo,
-      ref: DEFAULT_REF,
-      matches,
-      next:
-        own.length < found.value.items.length
-          ? READ_NEXT.untrusted(repo)
-          : matches.length === 0
-            ? READ_NEXT.none(repo, words)
-            : READ_NEXT.found,
-    });
+    return yield* shown(
+      {
+        repo,
+        ref: DEFAULT_REF,
+        matches,
+        next:
+          own.length < found.value.items.length
+            ? READ_NEXT.untrusted(repo)
+            : matches.length === 0
+              ? READ_NEXT.none(repo, words)
+              : READ_NEXT.found,
+      },
+      matches.flatMap((match) => match.fragments),
+    );
   }
 
   const at = input.ref?.trim() || DEFAULT_REF;
@@ -485,16 +489,19 @@ export const readRepo = Effect.fn("KinGitHubRepoRead.read")(function* (
   }
   if (text === undefined) return { repo, ref: at, path, next: READ_REFUSAL.binary(path, size) };
   const page = filePage(text, input.line);
-  return yield* shown({
-    repo,
-    ref: at,
-    path,
-    text: page.text,
-    lines: page.lines,
-    next: !partial
-      ? page.next
-      : page.lines.to < page.lines.of
-        ? `${page.next} ${READ_NEXT.partial(page.lines.of)}`
-        : READ_NEXT.partial(page.lines.of),
-  });
+  return yield* shown(
+    {
+      repo,
+      ref: at,
+      path,
+      text: page.text,
+      lines: page.lines,
+      next: !partial
+        ? page.next
+        : page.lines.to < page.lines.of
+          ? `${page.next} ${READ_NEXT.partial(page.lines.of)}`
+          : READ_NEXT.partial(page.lines.of),
+    },
+    [page.text],
+  );
 });

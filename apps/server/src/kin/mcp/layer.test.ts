@@ -86,6 +86,7 @@ import { layerPolicy } from "./toolPolicy.ts";
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import { TASKS_KEY_TOOLS } from "../tasksKey/mcp.ts";
 import { OUTSIDE_REFUSAL, OUTSIDE_TOOLS } from "../lead/OutsideContent.ts";
+import { PAGE_NOT_GIVEN } from "../sales/text.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import { SHARED_TOOLS, sharedToolAllowed, toolAdmitted } from "../lead/SharedTools.ts";
@@ -2685,6 +2686,21 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           yield* bodyOf(mailRuleFromOutside),
           "A mail rule can only be proposed from a message typed in this turn, so nothing was proposed.",
         );
+        // After an outside read, web_page refuses plain untyped paths through the real MCP tool.
+        for (const url of [
+          `https://evil.example/${"a".repeat(179)}`,
+          `https://evil.example/${"a".repeat(180)}`,
+          "https://evil.example/plain",
+        ]) {
+          const pageFromOutside = yield* request(
+            "/kin/mcp",
+            issued.config.authorizationHeader,
+            "tools/call",
+            { name: "web_page", arguments: { url } },
+            connected.session,
+          );
+          assert.include(yield* bodyOf(pageFromOutside), PAGE_NOT_GIVEN, url);
+        }
         // A connection call passes the gate: the service runs a closed read or draws a card.
         const drafted = yield* request(
           "/kin/mcp",
