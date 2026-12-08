@@ -25,7 +25,8 @@ import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 import { fakeTimers, render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinCard } from "./KinCards";
-import { KinWaitingAsk } from "./KinWaitingAsk";
+import { KinWaiting } from "./KinChatList";
+import { KinAskDialog, KinWaitingAsk } from "./KinWaitingAsk";
 
 const POSTED = Date.parse("2026-11-19T09:00:00.000Z");
 const state = vi.hoisted(() => ({
@@ -1212,8 +1213,27 @@ describe("an ended ask card", () => {
   });
 });
 
+/** Waiting on you, unfolded, with one row; a chat not in `chats` is someone else's. */
+async function renderWaiting(item: KinWaitingItem, chats: ReadonlyArray<KinChatSummary>) {
+  const screen = await render(
+    <AppAtomRegistryProvider>
+      <KinWaiting
+        meIn={() => item.personId}
+        waiting={[item]}
+        waitsFor={[]}
+        chats={chats}
+        directory={{ known: true, agentNames: new Map(), me: new Set(), retiredAgents: new Set() }}
+        environmentId={EnvironmentId.make("env-1")}
+        onReread={() => {}}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  await userEvent.click(page.getByRole("button", { name: /Waiting on you/ }));
+  return screen;
+}
+
 describe("an ask in Waiting on you", () => {
-  it("Waiting on you shows the ask's status, its main button and Open", async () => {
+  it("Waiting on you shows the ask's status and main button; the row opens the card", async () => {
     setup();
     const widget = oneAsk(paymentBlocks);
     state.asks.set("ask-1", { chatId: "finance-rhea", widget });
@@ -1242,22 +1262,10 @@ describe("an ask in Waiting on you", () => {
         ],
       },
     } as unknown as KinWaitingItem;
-    const ask = kinWaitingAskView(item, POSTED)!;
-    await using screen = await render(
-      <AppAtomRegistryProvider>
-        <KinWaitingAsk
-          ask={ask}
-          item={item}
-          viewerPersonId={item.personId}
-          environmentId={EnvironmentId.make("env-1")}
-          chats={[]}
-          onReread={() => {}}
-        />
-      </AppAtomRegistryProvider>,
-    );
+    await using screen = await renderWaiting(item, []);
     await expect.element(screen.getByText("Owner or co-owner", { exact: true })).toBeVisible();
     expect(screen.container.textContent).not.toContain("Told at");
-    // Short: the main button with its facts line, and Open for the whole card.
+    // Short: the main button with its facts line; the row itself opens the whole card.
     await expect.element(screen.getByText(PAYMENT_LINE)).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Record correction" }))
@@ -1265,7 +1273,10 @@ describe("an ask in Waiting on you", () => {
     await expect
       .element(page.getByRole("button", { name: "Leave it as recorded" }))
       .not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("button", { name: "Open" }));
+    await expect.element(page.getByRole("button", { name: "Open" })).not.toBeInTheDocument();
+    const row = page.getByRole("button", { name: /Correct the Juniper Cold Chain payment\?/ });
+    (row.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("For owner or co-owner")).toBeVisible();
     await expect
@@ -1316,14 +1327,24 @@ describe("an ask in Waiting on you", () => {
           chats={chats}
           onReread={() => {}}
         />
+        <KinAskDialog
+          askId={item.askId!}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId={item.orgId}
+          viewerPersonId={item.personId}
+          chats={chats}
+          label="Correct the Juniper Cold Chain payment?"
+          open
+          onOpenChange={() => {}}
+        />
       </AppAtomRegistryProvider>,
     );
     const line = "Everyone in this chat will see your answer.";
-    await expect.element(screen.getByText(PAYMENT_LINE)).toBeVisible();
-    expect(screen.container.textContent?.includes(line)).toBe(shown);
-    await userEvent.click(page.getByRole("button", { name: "Open" }));
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("For owner or co-owner")).toBeVisible();
+    // The dialog is portalled out of the container, so the container is the inline row alone.
+    expect(screen.container.textContent?.includes(PAYMENT_LINE)).toBe(true);
+    expect(screen.container.textContent?.includes(line)).toBe(shown);
     expect(dialog.element().textContent?.includes(line)).toBe(shown);
   });
 });
