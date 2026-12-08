@@ -7,12 +7,23 @@ import { cn } from "../../lib/utils";
  */
 export const SPACE_CANVAS = "bg-foreground/[0.022] dark:bg-background";
 
-export const SPACE_WELL = "bg-foreground/[0.045] dark:bg-foreground/[0.035]";
+export const SPACE_WELL = "bg-foreground/[0.04] dark:bg-foreground/[0.04]";
 
-export const SPACE_RAISED = "border border-border bg-card shadow-xs/5";
+/**
+ * A raised surface's fill, opaque so a sticky header can sit on it. A dark theme's card is close to
+ * its canvas, so there the fill is lifted from the theme's own text and canvas colours; the page sets
+ * the mix once as a variable (`SPACE_VARS`) for every surface under it.
+ */
+export const SPACE_FILL = "bg-card dark:bg-(--space-lift)";
+
+export const SPACE_VARS = {
+  "--space-lift": "color-mix(in srgb, var(--foreground) 7%, var(--background))",
+} as React.CSSProperties;
+
+export const SPACE_RAISED = `border border-border ${SPACE_FILL} shadow-xs/5 dark:border-foreground/10`;
 
 /** A hairline between rows inside a raised surface. */
-export const SPACE_HAIRLINE = "border-border/70";
+export const SPACE_HAIRLINE = "border-border/70 dark:border-foreground/[0.08]";
 
 /** A row or card that opens: quiet at rest, a fill on hover, the blue tint while it is open. */
 export const SPACE_ROW_STATES =

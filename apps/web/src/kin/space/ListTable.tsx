@@ -10,7 +10,7 @@ import {
   restColumns,
   type Drawn,
 } from "./listParts";
-import { SPACE_HAIRLINE, SPACE_ROW_STATES, SPACE_WELL, SpaceSurface } from "./surfaces";
+import { SPACE_FILL, SPACE_HAIRLINE, SPACE_ROW_STATES, SPACE_WELL, SpaceSurface } from "./surfaces";
 import { Amount, FieldValue, isNumeric, NoValue } from "./values";
 
 /**
@@ -28,6 +28,7 @@ export function ListTable(props: Drawn) {
   const numeric = (name: string) => isNumeric(fieldOf(props, name));
   const all = groups.flatMap((group) => group.rows);
   const total = block.total === undefined ? null : props.sum(all);
+  const firstShown = groups.findIndex((group) => group.rows.length > 0);
   const cellFold = (name: string, index: number) =>
     index === 0
       ? amount === undefined
@@ -35,36 +36,36 @@ export function ListTable(props: Drawn) {
         : "max-sm:order-1 max-sm:basis-[60%]"
       : name === amount
         ? "max-sm:order-2 max-sm:basis-[calc(40%-0.75rem)]"
-        : "max-sm:order-3 max-sm:text-xs";
+        : "max-sm:order-3 max-sm:min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:text-xs";
   return (
-    <SpaceSurface className="overflow-hidden">
+    // Clipped, not hidden, so the column heads can stick to the page as it scrolls.
+    <SpaceSurface className="overflow-clip">
       <table className="w-full text-sm max-sm:block">
-        <thead
-          className={cn(
-            "border-b text-xs text-foreground/70 max-sm:sr-only",
-            SPACE_WELL,
-            SPACE_HAIRLINE,
-          )}
-        >
+        <thead className="text-xs text-muted-foreground max-sm:sr-only">
           <tr>
             {columns.map((name) => (
               <th
                 key={name}
                 scope="col"
-                className={cn("h-9 px-4 text-start font-medium", numeric(name) && "text-end")}
+                className={cn(
+                  "sticky top-0 z-10 h-9 px-4 text-start font-medium after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border",
+                  SPACE_FILL,
+                  numeric(name) && "text-end",
+                )}
               >
                 {fieldOf(props, name)?.label ?? name}
               </th>
             ))}
           </tr>
         </thead>
-        {groups.map((group) =>
+        {groups.map((group, at) =>
           group.rows.length === 0 ? null : (
             <tbody key={group.value ?? ""} className="max-sm:block">
               {block.groupBy === undefined ? null : (
                 <tr
                   className={cn(
-                    "border-t first:border-t-0 max-sm:flex",
+                    "max-sm:flex",
+                    at > firstShown && "border-t",
                     SPACE_WELL,
                     SPACE_HAIRLINE,
                   )}
@@ -79,7 +80,7 @@ export function ListTable(props: Drawn) {
                       <span className="tabular-nums text-foreground/70">{group.rows.length}</span>
                       <Amount
                         text={props.sum(group.rows) ?? ""}
-                        className="ms-auto font-semibold text-foreground [&>span]:text-foreground/70"
+                        className="ms-auto font-semibold text-foreground"
                       />
                     </span>
                   </th>
@@ -163,12 +164,15 @@ export function ListTable(props: Drawn) {
         {total === null ? null : (
           <tfoot className="max-sm:block">
             <tr
-              className={cn("border-t max-sm:flex max-sm:items-center max-sm:px-4", SPACE_HAIRLINE)}
+              className={cn(
+                "border-t border-border max-sm:flex max-sm:items-center max-sm:px-4",
+                SPACE_WELL,
+              )}
             >
               <th
                 scope="row"
                 colSpan={columns.length - 1}
-                className="h-11 px-4 text-start text-xs font-medium text-muted-foreground max-sm:flex-1 max-sm:p-0"
+                className="h-11 px-4 text-start font-semibold text-foreground max-sm:flex-1 max-sm:p-0"
               >
                 {kit.m(KIN_SPACE_COPY.total)}
               </th>

@@ -1,8 +1,8 @@
+import { kinInitials } from "@t3tools/client-runtime/kin/kinFaces";
 import type { KinSpaceField, KinSpaceRow } from "@t3tools/contracts";
 
 import { Badge } from "../../components/ui/badge";
 import { cn } from "../../lib/utils";
-import { KinInitials } from "../KinAvatar";
 import type { Kit } from "./kit";
 
 /**
@@ -44,18 +44,42 @@ export function ToneDot(props: {
 }
 
 /**
- * Money as text, with the currency sign before or after it a step quieter than the digits, so a
- * column of amounts reads by its numbers.
+ * Money as text in tabular figures. The currency sign keeps the digits' weight and steps back only in
+ * colour, so a column of amounts reads by its numbers without the sign looking like a stray glyph. A
+ * large figure's sign is also a size smaller; a quiet amount (a zero, a muted line) is one colour.
  */
-export function Amount(props: { readonly text: string; readonly className?: string | undefined }) {
+export function Amount(props: {
+  readonly text: string;
+  readonly className?: string | undefined;
+  readonly large?: boolean;
+  readonly quiet?: boolean;
+}) {
   const [, before = "", digits = "", after = ""] =
     /^(\D*?)(\d.*\d|\d)?(\D*)$/u.exec(props.text) ?? [];
-  const quiet = "font-normal text-muted-foreground";
+  const sign = cn(
+    props.quiet !== true && "text-foreground/65",
+    props.large === true && "font-medium",
+  );
+  const small = props.large === true ? { fontSize: "0.8em" } : undefined;
   return (
-    <span className={cn("tabular-nums", props.className)}>
-      {before === "" ? null : <span className={quiet}>{before}</span>}
+    <span
+      className={cn(
+        "tabular-nums",
+        props.quiet === true && "text-muted-foreground",
+        props.className,
+      )}
+    >
+      {before === "" ? null : (
+        <span className={sign} style={small}>
+          {before}
+        </span>
+      )}
       {digits === "" && before === "" && after === "" ? props.text : digits}
-      {after === "" ? null : <span className={quiet}>{after}</span>}
+      {after === "" ? null : (
+        <span className={sign} style={small}>
+          {after}
+        </span>
+      )}
     </span>
   );
 }
@@ -74,7 +98,10 @@ export function NoValue(props: { readonly label: string; readonly large?: boolea
   );
 }
 
-/** A person as their initials and name. */
+/**
+ * A person as their initials and name. The initials sit in a quiet neutral disc: on a page of money
+ * and stages a person is context, and hashed colours would outshout the one blue the page uses.
+ */
 export function PersonValue(props: {
   readonly id: string;
   readonly name: string;
@@ -82,8 +109,13 @@ export function PersonValue(props: {
 }) {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5", props.className)}>
-      <span aria-hidden className="shrink-0">
-        <KinInitials seed={props.id} name={props.name} size={18} />
+      <span
+        aria-hidden
+        data-kin-initials=""
+        className="flex size-4.5 shrink-0 select-none items-center justify-center rounded-full bg-foreground/[0.07] font-semibold leading-none tracking-tight text-foreground/75 ring-1 ring-inset ring-foreground/10 dark:bg-foreground/[0.12]"
+        style={{ fontSize: "0.5rem" }}
+      >
+        {kinInitials(props.name)}
       </span>
       <span className="truncate">{props.name}</span>
     </span>

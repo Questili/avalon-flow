@@ -51,6 +51,7 @@ export const KIN_SPACE_COPY = {
   removed: msg("Removed"),
   restored: msg("Brought back"),
   none: msg("None"),
+  empty: msg("Empty"),
   nothing: msg("Nothing here"),
   showAs: msg("Show as"),
   rows: msg("List"),

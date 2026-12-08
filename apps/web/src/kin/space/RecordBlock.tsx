@@ -6,7 +6,7 @@ import {
   type KinSpaceRecordBlock,
   type KinSpaceRow,
 } from "@t3tools/contracts";
-import { EllipsisIcon } from "lucide-react";
+import { EllipsisIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
@@ -120,6 +120,17 @@ export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readon
               </MenuPopup>
             </Menu>
           ) : null}
+          {kit.close === undefined ? null : (
+            <Button
+              size="icon-sm"
+              variant="ghost-muted"
+              className="mt-1.5"
+              aria-label={m(KIN_SPACE_COPY.close)}
+              onClick={kit.close}
+            >
+              <XIcon />
+            </Button>
+          )}
         </div>
       </div>
       <dl className="grid grid-cols-[minmax(6rem,8rem)_minmax(0,1fr)] items-start gap-x-4 gap-y-1">
@@ -182,7 +193,7 @@ function FieldEditor(props: {
     return (
       <div className="-ms-2 w-[calc(100%+0.5rem)] min-w-0">
         <Select value={value} onValueChange={(next) => void save(String(next ?? ""))}>
-          <SelectTrigger id={props.id} variant="ghost" size="sm" className="w-full">
+          <SelectTrigger id={props.id} variant="ghost" size="sm" className="w-auto max-w-full">
             <SelectValue>
               {picked === undefined ? (
                 <span className="text-muted-foreground">{kit.m(KIN_SPACE_COPY.none)}</span>
@@ -205,10 +216,17 @@ function FieldEditor(props: {
     );
   }
   return (
-    <span className={cn(QUIET_FIELD, field.multiline === true && "bg-foreground/[0.03] py-1")}>
+    <span
+      className={cn(
+        QUIET_FIELD,
+        field.multiline === true &&
+          "min-h-20 items-start border-border/70 bg-foreground/[0.025] py-1 dark:border-foreground/[0.08] dark:bg-black/25",
+      )}
+    >
       <TextEditor
         id={props.id}
         label={field.label}
+        placeholder={kit.m(KIN_SPACE_COPY.empty)}
         value={value}
         multiline={field.multiline === true}
         onSave={save}
@@ -223,12 +241,14 @@ function TextEditor(props: {
   readonly label: string;
   readonly value: string;
   readonly multiline?: boolean;
+  readonly placeholder?: string;
   readonly onSave: (next: string) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const shared = {
     id: props.id,
     "aria-label": props.label,
+    placeholder: props.placeholder,
     value: draft ?? props.value,
     onBlur: () => {
       if (draft === null || draft === props.value) {

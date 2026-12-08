@@ -13,7 +13,7 @@ import {
   RowName,
   type Drawn,
 } from "./listParts";
-import { SPACE_RAISED, SPACE_WELL } from "./surfaces";
+import { SPACE_HAIRLINE, SPACE_RAISED, SPACE_WELL } from "./surfaces";
 import { Amount, FieldValue } from "./values";
 
 const DRAG_TYPE = "application/x-kin-space-row";
@@ -62,7 +62,7 @@ export function ListBoard(props: Drawn) {
   };
   return (
     <div
-      className="-mx-3 flex snap-x snap-mandatory scroll-px-3 gap-2.5 overflow-x-auto px-3 max-sm:[scrollbar-width:none] sm:mx-0 sm:grid sm:snap-none sm:auto-cols-[minmax(15rem,1fr)] sm:grid-flow-col sm:px-0 sm:pb-1 sm:[scrollbar-width:thin] max-sm:[&::-webkit-scrollbar]:hidden"
+      className="-mx-3 flex snap-x snap-mandatory scroll-px-3 items-start gap-2.5 overflow-x-auto px-3 max-sm:[scrollbar-width:none] sm:mx-0 sm:grid sm:snap-none sm:auto-cols-[minmax(15rem,1fr)] sm:grid-flow-col sm:px-0 sm:pb-1 sm:[scrollbar-width:thin] max-sm:[&::-webkit-scrollbar]:hidden"
       role="list"
       aria-label={kinSpaceBlockTitle(block)}
     >
@@ -77,9 +77,9 @@ export function ListBoard(props: Drawn) {
           role="listitem"
           aria-label={`${groupName(kit, groupField, column.value)}, ${column.rows.length}`}
           className={cn(
-            "flex w-[84%] max-w-80 shrink-0 snap-start flex-col rounded-xl p-1.5 transition-[background-color,box-shadow] duration-150 motion-reduce:transition-none sm:w-auto sm:max-w-none",
+            "flex min-h-32 w-[84%] max-w-80 shrink-0 snap-start flex-col rounded-xl border border-border/60 p-1.5 transition-[background-color,border-color] duration-150 motion-reduce:transition-none sm:w-auto sm:max-w-none dark:border-foreground/[0.06]",
             SPACE_WELL,
-            "data-over:bg-primary/[0.07] data-over:ring-1 data-over:ring-primary/35 data-over:ring-inset dark:data-over:bg-primary/[0.14]",
+            "data-over:border-primary/50 data-over:bg-primary/[0.07] dark:data-over:border-primary/60 dark:data-over:bg-primary/[0.14]",
           )}
           {...zone(column.value)}
         >
@@ -88,14 +88,21 @@ export function ListBoard(props: Drawn) {
             <span className="text-xs tabular-nums text-foreground/70">{column.rows.length}</span>
             <Amount
               text={props.sum(column.rows) ?? ""}
-              className="ms-auto text-xs font-semibold text-foreground [&>span]:text-foreground/70"
+              quiet={column.rows.length === 0}
+              className={cn(
+                "ms-auto text-xs",
+                column.rows.length > 0 && "font-semibold text-foreground",
+              )}
             />
           </h3>
-          <ul className="flex min-h-20 flex-1 flex-col gap-1.5">
+          <ul className="flex flex-1 flex-col gap-1.5">
+            {/* An empty lane is a quiet slot: its header already says 0, and a word in every
+                empty lane reads like a template. */}
             {column.rows.length === 0 ? (
-              <li className="flex min-h-20 flex-1 items-center justify-center rounded-lg border border-dashed border-foreground/15 text-xs text-foreground/70">
-                {kit.m(KIN_SPACE_COPY.nothing)}
-              </li>
+              <li
+                aria-hidden
+                className="min-h-20 flex-1 rounded-lg border border-dashed border-foreground/12"
+              />
             ) : null}
             {column.rows.map((row) => {
               const canMove = movable && row.can.edit && moving === null;
@@ -117,7 +124,7 @@ export function ListBoard(props: Drawn) {
                     className={cn(
                       "rounded-lg transition-[border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none",
                       SPACE_RAISED,
-                      "hover:border-foreground/20 hover:shadow-sm/10",
+                      "pointer-fine:hover:border-foreground/25 pointer-fine:hover:shadow-sm",
                       "aria-busy:opacity-60 data-dragging:opacity-40",
                       "data-selected:border-primary/45 data-selected:ring-1 data-selected:ring-primary/45 data-selected:ring-inset",
                       canMove && "cursor-grab active:cursor-grabbing",
@@ -152,7 +159,7 @@ export function ListBoard(props: Drawn) {
                         move(row, to.value);
                       }}
                       className={cn(
-                        "flex w-full flex-col gap-0.5 rounded-lg p-3 text-start outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset",
+                        "flex w-full flex-col gap-0.5 rounded-lg p-3.5 text-start outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset",
                         canMove
                           ? "cursor-grab active:cursor-grabbing"
                           : open === undefined
@@ -176,7 +183,12 @@ export function ListBoard(props: Drawn) {
                         </span>
                       ))}
                       {personValue === null && total === null ? null : (
-                        <span className="mt-2 flex min-w-0 items-center gap-2">
+                        <span
+                          className={cn(
+                            "mt-2.5 flex min-w-0 items-center gap-2 border-t pt-2",
+                            SPACE_HAIRLINE,
+                          )}
+                        >
                           <span className="min-w-0 flex-1">{personValue}</span>
                           {total === null ? null : (
                             <Amount

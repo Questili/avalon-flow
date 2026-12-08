@@ -48,7 +48,7 @@ export function ListRows(props: Drawn) {
                 <span className="tabular-nums text-foreground/70">{group.rows.length}</span>
                 <Amount
                   text={props.sum(group.rows) ?? ""}
-                  className="ms-auto font-semibold text-foreground [&>span]:text-foreground/70"
+                  className="ms-auto font-semibold text-foreground"
                 />
               </h3>
             )}
@@ -106,7 +106,7 @@ export function ListRows(props: Drawn) {
                         data-kin-row={row.key}
                         aria-current={kit.openKey === row.key ? true : undefined}
                         onClick={open}
-                        className={cn(look, "group/row", SPACE_ROW_STATES)}
+                        className={cn(look, "group/row focus-visible:rounded-xl", SPACE_ROW_STATES)}
                       >
                         {inner}
                       </button>

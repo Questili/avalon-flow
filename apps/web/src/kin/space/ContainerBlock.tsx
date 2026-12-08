@@ -4,7 +4,7 @@ import { cn } from "../../lib/utils";
 import { BlockHeader } from "./BlockHeader";
 import { FigureBlock } from "./FigureBlock";
 import type { Kit } from "./kit";
-import { SPACE_RAISED } from "./surfaces";
+import { SPACE_HAIRLINE, SPACE_RAISED } from "./surfaces";
 
 /** Columns for a row of n parts: they share the width evenly, two to a line on a phone. */
 const COLUMNS = [
@@ -20,7 +20,8 @@ const LAST_ODD = "max-sm:[&:last-child:nth-child(odd)]:col-span-2";
 
 /**
  * Parts side by side or stacked. A row of figures is one strip, divided by hairlines, so the
- * page's numbers read together as its first stop; any other row shares the width evenly.
+ * page's numbers read together as its first stop: a figure with a breakdown takes the room, a plain
+ * number keeps a compact tile. Any other row shares the width evenly.
  */
 export function ContainerBlock(props: {
   readonly block: KinSpaceContainer;
@@ -36,28 +37,25 @@ export function ContainerBlock(props: {
     <section className="flex min-w-0 flex-col gap-3" data-kin-block={block.id}>
       {block.title === undefined ? null : <BlockHeader block={block} kit={kit} />}
       {shown.length === 0 ? null : strip ? (
-        <div
-          className={cn(
-            "grid gap-px overflow-hidden rounded-xl",
-            SPACE_RAISED,
-            "bg-border",
-            columnsFor(shown.length),
-          )}
-        >
-          {shown.map((child) =>
-            child.type === "figure" ? (
-              <div
-                key={child.id}
-                className={cn(
-                  "min-w-0 bg-card",
-                  LAST_ODD,
-                  child.groupBy !== undefined && "max-sm:col-span-2",
-                )}
-              >
-                <FigureBlock block={child} kit={kit} framed={false} />
-              </div>
-            ) : null,
-          )}
+        <div className={cn("overflow-hidden rounded-xl", SPACE_RAISED)}>
+          {/* Tiles wrap as the width allows; each draws its top and start hairline, and the
+              outer ones are pulled under the frame's edge. */}
+          <div className="-ms-px -mt-px flex flex-wrap">
+            {shown.map((child) =>
+              child.type === "figure" ? (
+                <div
+                  key={child.id}
+                  className={cn(
+                    "min-w-0 border-s border-t",
+                    SPACE_HAIRLINE,
+                    child.groupBy === undefined ? "grow basis-40" : "grow-4 basis-88",
+                  )}
+                >
+                  <FigureBlock block={child} kit={kit} framed={false} />
+                </div>
+              ) : null,
+            )}
+          </div>
         </div>
       ) : row ? (
         <div className={cn("grid items-stretch gap-3", columnsFor(shown.length))}>

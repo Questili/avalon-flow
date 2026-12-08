@@ -48,6 +48,8 @@ export interface Kit {
   readonly send: Send;
   readonly openKey: KinRecordKey | null;
   readonly open: (page: string, key: KinRecordKey) => void;
+  /** Closes the open record's page, where the kit draws one. */
+  readonly close?: (() => void) | undefined;
 }
 
 type ShapeSent = Awaited<ReturnType<Send["shape"]>>;
@@ -132,18 +134,6 @@ export function sumText(
   return kinSpaceAggregate({ op: "sum", field }, rows)
     .map((one) => kit.amount(one.amount, one.currency))
     .join(" + ");
-}
-
-/** The one currency a money field's values share across rows, for a group's zero. */
-export function oneCurrency(field: string | undefined, rows: ReadonlyArray<KinSpaceRow>) {
-  if (field === undefined) return null;
-  const seen = new Set<string>();
-  for (const row of rows) {
-    const value = row.values[field];
-    if (value !== null && typeof value === "object" && "currency" in value)
-      seen.add(value.currency);
-  }
-  return seen.size === 1 ? [...seen][0]! : null;
 }
 
 export const fieldsOf = (kit: Kit, list: KinSpaceList) => kinSpaceListView(kit.view, list).fields;

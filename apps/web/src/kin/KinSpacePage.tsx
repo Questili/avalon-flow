@@ -9,6 +9,7 @@ import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/Work
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../components/ui/menu";
+import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
@@ -19,7 +20,7 @@ import { ActionsBlock } from "./space/ActionsBlock";
 import { shapeProblem, UNDO_FOR, useKit, type Send } from "./space/kit";
 import { leadingActions, SpaceBlocks } from "./space/SpaceBlocks";
 import { SpaceSkeleton } from "./space/SpaceSkeleton";
-import { SPACE_CANVAS } from "./space/surfaces";
+import { SPACE_CANVAS, SPACE_FILL, SPACE_VARS } from "./space/surfaces";
 import { useKinSpace, useKinSpaceSend } from "./useKinSpace";
 import type { KinWorkTarget } from "./useKinWork";
 
@@ -52,7 +53,7 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
       <RenderErrorBoundary
         resetKeys={[state.value.rev]}
         fallback={
-          <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
             <SpaceHeader name={state.value.body.name} />
             <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
               <KinWorkNotice
@@ -68,8 +69,8 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
       </RenderErrorBoundary>
     );
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <SpaceHeader name="" />
+    <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
+      <SpaceHeader name="" loading={state._tag === "loading"} />
       {state._tag === "refused" ? (
         <KinWorkNotice
           title={m(KIN_SPACE_COPY.noAccessTitle)}
@@ -96,15 +97,29 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
   );
 }
 
-function SpaceHeader(props: { readonly name: string; readonly children?: React.ReactNode }) {
+function SpaceHeader(props: {
+  readonly name: string;
+  /** The space is on its way: its name and buttons are drawn as their outlines. */
+  readonly loading?: boolean;
+  readonly children?: React.ReactNode;
+}) {
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
       <WorkspaceBreadcrumb ariaLabel={props.name}>
         <WorkspaceBreadcrumbItem current>
-          <h1 className="truncate">{props.name}</h1>
+          {props.loading === true ? (
+            <Skeleton className="h-4 w-24" />
+          ) : (
+            <h1 className="truncate">{props.name}</h1>
+          )}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {props.children === undefined ? null : (
+      {props.loading === true ? (
+        <div className="ms-auto flex shrink-0 items-center gap-2" aria-hidden>
+          <Skeleton className="h-8 w-28 sm:h-7" />
+          <Skeleton className="h-8 w-8 sm:h-7 sm:w-28" />
+        </div>
+      ) : props.children === undefined ? null : (
         <div className="ms-auto flex shrink-0 items-center gap-2">{props.children}</div>
       )}
     </WorkspacePageHeader>
@@ -138,8 +153,10 @@ function ReadySpace(
     props.openKey === null
       ? undefined
       : body.pages.find((page) => page.id === props.openPage && page.param === "key");
+  // A record page's own title row carries the close; any other page gets a bar for it.
+  const closesInRecord = opened?.blocks.find((block) => block.hidden !== true)?.type === "record";
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
       <SpaceHeader name={body.name}>
         {lead === null ? null : (
           <ActionsBlock block={lead} kit={{ ...kit, param: undefined }} inHeader />
@@ -155,20 +172,28 @@ function ReadySpace(
         {opened === undefined || props.openKey === null ? null : (
           <aside
             aria-label={kinSpaceBlockTitle({ ...opened, type: "container" })}
-            className="flex min-h-0 w-full flex-col overflow-y-auto bg-card md:w-[27rem] md:shrink-0 md:border-s md:border-border md:shadow-lg/5 lg:w-[30rem]"
+            className={cn(
+              "flex min-h-0 w-full flex-col overflow-y-auto md:w-[27rem] md:shrink-0 md:border-s md:border-border md:shadow-lg/5 lg:w-[30rem] dark:md:border-foreground/10",
+              SPACE_FILL,
+            )}
           >
-            <div className="sticky top-0 z-10 flex justify-end bg-card px-2 pt-2">
-              <Button
-                size="icon-sm"
-                variant="ghost-muted"
-                aria-label={kit.m(KIN_SPACE_COPY.close)}
-                onClick={() => props.onOpen(null)}
-              >
-                <XIcon />
-              </Button>
-            </div>
-            <div className="flex flex-col gap-8 px-5 pb-8 sm:px-6">
-              <SpaceBlocks page={opened} kit={{ ...kit, param: props.openKey }} />
+            {closesInRecord ? null : (
+              <div className={cn("sticky top-0 z-10 flex justify-end px-2 pt-2", SPACE_FILL)}>
+                <Button
+                  size="icon-sm"
+                  variant="ghost-muted"
+                  aria-label={kit.m(KIN_SPACE_COPY.close)}
+                  onClick={() => props.onOpen(null)}
+                >
+                  <XIcon />
+                </Button>
+              </div>
+            )}
+            <div className={cn("flex flex-col gap-8 px-5 pb-8 sm:px-6", closesInRecord && "pt-5")}>
+              <SpaceBlocks
+                page={opened}
+                kit={{ ...kit, param: props.openKey, close: () => props.onOpen(null) }}
+              />
             </div>
           </aside>
         )}
