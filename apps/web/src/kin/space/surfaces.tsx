@@ -1,3 +1,4 @@
+import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
 
 /**
@@ -49,5 +50,70 @@ export function SpaceNote(props: {
     >
       {props.children}
     </p>
+  );
+}
+
+/**
+ * One row of a raised group that a virtual list draws row by row: the group's sides, a hairline
+ * between rows, and its rounded top or bottom where the row opens or closes the group.
+ */
+export function spaceSegment(first: boolean, last: boolean) {
+  return cn(
+    "border-x border-border dark:border-foreground/10",
+    SPACE_FILL,
+    first ? "rounded-t-xl border-t" : "border-t border-t-border/70 dark:border-t-foreground/[0.08]",
+    last && "rounded-b-xl border-b shadow-xs/5",
+  );
+}
+
+/** A group's title over its raised rows: the space's block title, its count in a pill. */
+export function SpaceHeading(props: {
+  readonly title: React.ReactNode;
+  readonly count?: number | null | undefined;
+  readonly aside?: React.ReactNode;
+  readonly className?: string | undefined;
+}) {
+  return (
+    <div className={cn("flex min-h-7 min-w-0 items-center gap-2", props.className)}>
+      <h3 className="min-w-0 truncate text-sm font-semibold text-foreground">{props.title}</h3>
+      {props.count === undefined || props.count === null ? null : (
+        <SpaceCount count={props.count} />
+      )}
+      {props.aside === undefined || props.aside === null ? null : (
+        <span className="ms-auto shrink-0 truncate text-xs text-muted-foreground">
+          {props.aside}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** A count beside a title, in a quiet pill. */
+export function SpaceCount(props: { readonly count: number }) {
+  return (
+    <span className="shrink-0 rounded-md bg-foreground/[0.06] px-1.5 py-0.5 text-xs leading-none font-medium tabular-nums text-foreground/70">
+      {props.count}
+    </span>
+  );
+}
+
+/** Rows loading, drawn as the raised group they will fill. */
+export function SpaceRowSkeletons(props: { readonly rows?: number }) {
+  const keys = ["a", "b", "c", "d", "e"].slice(0, props.rows ?? 4);
+  return (
+    <div
+      className={cn("flex flex-col divide-y rounded-xl", SPACE_RAISED, "divide-border/70")}
+      aria-hidden
+    >
+      {keys.map((key) => (
+        <div key={key} className="flex items-start gap-3 px-4 py-3.5">
+          <Skeleton className="size-4" />
+          <div className="flex flex-1 flex-col gap-1.5">
+            <Skeleton className="h-3.5 w-3/5" />
+            <Skeleton className="h-3 w-2/5" />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
