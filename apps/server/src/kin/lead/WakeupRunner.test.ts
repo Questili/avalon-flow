@@ -9625,9 +9625,51 @@ describe("WakeupRunner", () => {
           turnFolders.add(folder!);
           assert.deepStrictEqual(yield* filesIn(folder!), [], chat);
         }
-        const [audiences] = yield* sql<{ shared: number }>`SELECT COUNT(*) AS shared
+        // Bills read on a card: outside text, so never the lead's folder, even on the owner's own
+        // card; on a card a teammate reads, the turn is theirs as well as the owner's.
+        for (const [index, card] of ["direct", "teammate-direct"].entries()) {
+          const hash = String(index + 1).repeat(64);
+          const eventId = `bills-${card}`;
+          yield* sql`INSERT INTO kin_bill_reads (org_id, sha256, attachment_id, chat_id, message_id,
+              name, file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id,
+              widget_id, added_by_person_id, added_at, state, event_id, reads)
+            VALUES (${orgId}, ${hash}, ${`kin-chat-00000000-0000-4000-8000-00000000000${index + 1}`},
+              ${card}, ${`bills:${card}`}, 'IMG_0001.png', 'image', 'image/png', 68, ${card}, 0,
+              ${agentId}, ${card}, ${`bills:${card}`}, 'owner', 0, 'reading', ${eventId}, 1)`;
+          yield* queue.enqueue(
+            decodeEvent({
+              _tag: "bills.read",
+              orgId,
+              agentId,
+              eventId,
+              receivedAt: DateTime.formatIso(yield* DateTime.now),
+              dedupeKey: null,
+              provenance: { _tag: "system" },
+              chatId: card,
+              batchId: card,
+              bills: [hash],
+            }),
+          );
+          const [folder, ...more] = yield* settle(index + 5);
+          assert.deepStrictEqual(more, [], card);
+          assert.isDefined(folder, card);
+          // The card's chat's own folder, made fresh, as that chat's other turns get.
+          assert.notStrictEqual(folder, leadFolder, card);
+          assert.deepStrictEqual(yield* filesIn(folder!), [], card);
+        }
+        const audiences = yield* sql<{
+          events: string;
+          audience: string;
+        }>`SELECT event_ids AS events,
+            audience FROM kin_wakeups WHERE org_id = ${orgId} AND event_ids LIKE '%bills-%'
+          ORDER BY event_ids`;
+        assert.deepStrictEqual(
+          audiences.map(({ audience }) => audience),
+          ["owner_only", "shared"],
+        );
+        const [shared] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
           FROM kin_wakeups WHERE org_id = ${orgId} AND audience = 'shared'`;
-        assert.strictEqual(audiences?.shared, 3);
+        assert.strictEqual(shared?.n, 4);
       }).pipe(
         Effect.provide(
           harnessWith(

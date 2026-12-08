@@ -2461,8 +2461,10 @@ const make = Effect.gen(function* () {
                 lane,
                 startedAt: row.startedAt,
               });
-            // A shared turn has no file tools, so only another turn's checkout refresh is for it.
-            const fileTools = (yield* turnAudience(row).pipe(provideSql)) !== "shared";
+            // A shared or bills-only turn has no file tools, so only another turn's refresh is for it.
+            const fileTools =
+              (yield* turnAudience(row).pipe(provideSql)) !== "shared" &&
+              !(yield* billsOnly(row).pipe(provideSql));
             const pinned = yield* memory
               .prepareWakeup(
                 orgId,
@@ -2793,13 +2795,14 @@ const make = Effect.gen(function* () {
               name: record.name,
             });
             const chatId = turnChatId;
-            // The lead's checkout holds the owner's memory, so a shared turn works in its chat's
-            // own folder, which holds none: what it reads of memory passes `reaches`.
-            const [reply] = shared
+            // The lead's checkout holds the owner's memory, so a shared turn, and a bills turn
+            // reading outside text, works in its chat's own folder, which holds none.
+            const ownFolder = shared || bills;
+            const [reply] = ownFolder
               ? yield* sql<{ chatId: string | null }>`SELECT reply_chat_id AS "chatId"
                   FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`
               : [];
-            const folder = shared
+            const folder = ownFolder
               ? yield* memory.chatCheckout(orgId, agentId, reply?.chatId ?? "")
               : null;
             const ownerScoped = !shared && ownerAtBuild !== undefined;
