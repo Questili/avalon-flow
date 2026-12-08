@@ -14,7 +14,8 @@ export function findEsmImportsOfExternalPackages(source: string): ReadonlyArray<
   );
   // A bundle's long concatenations nest thousands deep, so the walk keeps its own stack.
   const pending: Array<ts.Node> = [module];
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const node = next;
     const dynamic =
       ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword;
     const specifierNode =
