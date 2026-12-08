@@ -189,6 +189,7 @@ import PersonalScheduleBackfill from "./migrations/K264_PersonalScheduleBackfill
 import ChatOpensIn from "./migrations/K266_ChatOpensIn.ts";
 import GroupDefaultAnswerer from "./migrations/K267_GroupDefaultAnswerer.ts";
 import RunningWakeupScopes from "./migrations/K269_RunningWakeupScopes.ts";
+import TaskDiscussChats from "./migrations/K270_TaskDiscussChats.ts";
 import MessagePostingTurn from "./migrations/K271_MessagePostingTurn.ts";
 
 import * as Effect from "effect/Effect";
@@ -462,6 +463,7 @@ const migrations = {
   "267_GroupDefaultAnswerer": GroupDefaultAnswerer,
   "268_Operations": Operations,
   "269_RunningWakeupScopes": RunningWakeupScopes,
+  "270_TaskDiscussChats": TaskDiscussChats,
   "271_MessagePostingTurn": MessagePostingTurn,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);

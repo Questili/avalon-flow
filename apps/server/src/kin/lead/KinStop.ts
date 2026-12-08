@@ -42,6 +42,7 @@ import * as Hub from "../chat/KinChatHub.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { isAdoptedRunMessage, wakeupMessageId, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
+import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import type * as Routines from "../triggers/routines.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
@@ -627,6 +628,12 @@ const make = Effect.gen(function* () {
           AND principal_kind = 'person' AND person_id = ${person.personId} AND left_at IS NULL
         ORDER BY member_id LIMIT 1`;
       if (inChat === undefined) return yield* notFound;
+      if (
+        !(yield* actorCanSeeChat(person, { chatId: input.chatId, teamId: null }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        return yield* notFound;
       const ownsOrg = yield* isOrgOwner(found.orgId, person.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );

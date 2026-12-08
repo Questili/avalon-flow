@@ -3,6 +3,7 @@ import {
   EnvironmentAuthorizationError,
   KinAgentId,
   KinChatError,
+  KinChatId,
   KinListId,
   KinOrgId,
   KinPersonId,
@@ -889,6 +890,16 @@ describe("a task on an older host", () => {
     expect(kinWorkRowMarked(kinWorkRow(record({ owner: me }), names, now), "today").markText).toBe(
       "Due today",
     );
+  });
+
+  it("carries the task's chat to its row, in every list, and nothing for a task without one", () => {
+    const discussion = {
+      chatId: KinChatId.make("invented-task-chat"),
+      unread: 2,
+      lastMessage: null,
+    };
+    expect(kinWorkRow(record({ discussion }), names, now).discussion).toEqual(discussion);
+    expect(kinWorkRow(record(), names, now)).not.toHaveProperty("discussion");
   });
 });
 

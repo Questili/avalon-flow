@@ -2,6 +2,7 @@
 import { kinNow } from "./kinNow.ts";
 import {
   KinChatSummary,
+  KinChatTaskRef,
   KinMessage,
   KinPresence,
   KinReaction,
@@ -351,6 +352,8 @@ export const KinChatState = Schema.Struct({
   seen: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
   /** The host's setting, from its latest backlog: a turn's updates go once its reply is posted. */
   clearUpdates: Schema.optional(Schema.Boolean),
+  /** Live task reference when this chat is a task discussion chat. */
+  task: Schema.optional(KinChatTaskRef),
 });
 export type KinChatState = typeof KinChatState.Type;
 
@@ -619,6 +622,8 @@ export function applyKinChatEvent(
       const reactions = applyKinReaction(state.reactions, event.reaction);
       return reactions === state.reactions ? state : { ...state, reactions };
     }
+    case "task":
+      return { ...state, task: event.task };
   }
 }
 

@@ -89,6 +89,8 @@ import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ListSection } from "../../components/ui/ListSection";
 import { NavigationRow } from "../../components/ui/NavigationRow";
+import { useKinTaskChatsLive } from "./state/kinTaskChatLive";
+import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { connectionAtomRuntime } from "../../connection/runtime";
@@ -173,6 +175,8 @@ export function KinTasksList(
   const hostEdits = kinWorkHostEdits(live.summary);
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId)) && hostEdits;
   const now = new Date(useNowMinuteMs());
+  const chatsLive = useKinTaskChatsLive(environmentId);
+  const rowChat = useKinTaskRowChat(environmentId, orgId);
   const viewer =
     useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId))?.personId ?? null;
   const [kept] = useState(() =>
@@ -442,7 +446,7 @@ export function KinTasksList(
           }}
           data={items}
           keyExtractor={(item) => item.key}
-          extraData={[listState, changed, found, steps.status, needsYou, answers.busy]}
+          extraData={[listState, changed, found, steps.status, needsYou, answers.busy, chatsLive]}
           estimatedItemSize={76}
           recycleItems
           onEndReached={() => void list.loadMore()}
@@ -707,6 +711,7 @@ export function KinTasksList(
                     onGive={() =>
                       navigation.navigate("KinWorkAssign", { ...base, task: record.key })
                     }
+                    discussion={rowChat(record.key, record.discussion)}
                   />
                 );
               }

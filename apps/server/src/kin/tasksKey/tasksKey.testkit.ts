@@ -5,6 +5,8 @@ import * as Option from "effect/Option";
 
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { layerAuthTest, pairSession } from "../auth/ProofKeySessions.testkit.ts";
+import * as ChatService from "../chat/KinChatService.ts";
+import { environment as chatEnvironment } from "../chat/TaskCard.testkit.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
@@ -26,11 +28,13 @@ const identities = KinIdentity.layer.pipe(
 );
 export const layerAt = (dir: string | { readonly prefix: string }) =>
   People.layer.pipe(
+    Layer.provideMerge(ChatService.layer),
     Layer.provideMerge(Records.layer),
     Layer.provideMerge(KinEventQueue.layer),
     Layer.provideMerge(Hub.layer),
     Layer.provideMerge(identities),
     Layer.provideMerge(layerAuthTest(dir)),
+    Layer.provideMerge(chatEnvironment),
   );
 export const layer = layerAt({ prefix: "kin-tasks-key-" });
 /** The owner signed in on a paired device, and Zoya and Arjun on the phones their invites made. */

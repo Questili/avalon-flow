@@ -25,7 +25,8 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { KIN_TASK_DISCUSS_COPY } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { useId, useState } from "react";
 
 import {
@@ -55,6 +56,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { KinPinSwitch } from "./KinPinSwitch";
+import { KinTaskChatFace } from "./KinWorkStateIcon";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { announceKinClearKept, useKinClearPreview } from "./useKinClearPreview";
 import { kinGroupFormAtom } from "./kinGroupForm";
@@ -90,6 +92,8 @@ export function KinGroupSheet(props: {
 }) {
   const { group, environmentId, orgId, personId } = props;
   const { chatId } = group.chat;
+  // A task's chat is named by its task and lives and ends with it: no rename, no delete.
+  const taskChat = group.chat.task !== undefined;
   const navigate = useNavigate();
   const members = kinGroupMemberViews(group, personId, props.retiredAgents);
   const leads = members.filter((member) => member.kind === "lead");
@@ -107,6 +111,7 @@ export function KinGroupSheet(props: {
   const onlyWhenNamed = group.chat.defaultAnswerer === false;
   const answering = onlyWhenNamed ? null : (answerers.find((lead) => lead.answers) ?? null);
   const gt = useGT();
+  const resolve = useMessages();
   const canMute = useAtomValue(kinClient.mute.permissionAtom(environmentId));
   const mute = useAtomCommand(kinClient.mute, { reportFailure: false });
   const rename = useAtomCommand(kinClient.groupRename, { reportFailure: false });
@@ -199,7 +204,11 @@ export function KinGroupSheet(props: {
       <SheetPopup side="right">
         <SheetHeader>
           <div className="flex items-center gap-3 pe-8">
-            <KinAvatar avatar={{ kind: "group", seed: `chat:${chatId}` }} />
+            {group.chat.task === undefined ? (
+              <KinAvatar avatar={{ kind: "group", seed: `chat:${chatId}` }} />
+            ) : (
+              <KinTaskChatFace state={group.chat.task.state} />
+            )}
             <div className="flex min-w-0 flex-col">
               <SheetTitle>{title}</SheetTitle>
               <SheetDescription>{kinGroupCountLabel(members.length)}</SheetDescription>
@@ -224,8 +233,13 @@ export function KinGroupSheet(props: {
                         {member.detail}
                       </span>
                     )}
+                    {canChange && member.holdsTask && member.kind !== "owner" && !member.you ? (
+                      <span className="text-xs text-muted-foreground">
+                        {resolve(KIN_TASK_DISCUSS_COPY.holderStays)}
+                      </span>
+                    ) : null}
                   </div>
-                  {canChange && member.kind !== "owner" && !member.you ? (
+                  {canChange && member.kind !== "owner" && !member.you && !member.holdsTask ? (
                     <Button
                       size="xs"
                       variant="ghost"
@@ -343,18 +357,20 @@ export function KinGroupSheet(props: {
               }
             </Section>
           ) : null}
-          {canChange ? (
+          {canChange && (!taskChat || canClear) ? (
             <Section title="Group">
               {name === null ? (
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => setName(title)}
-                  >
-                    Rename group
-                  </Button>
+                  {taskChat ? null : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => setName(title)}
+                    >
+                      Rename group
+                    </Button>
+                  )}
                   {canClear ? (
                     <Button
                       size="sm"
@@ -368,14 +384,16 @@ export function KinGroupSheet(props: {
                       {KIN_CLEAR_CHAT_ACTION}
                     </Button>
                   ) : null}
-                  <Button
-                    size="sm"
-                    variant="destructive-outline"
-                    disabled={busy}
-                    onClick={() => setConfirm({ kind: "delete" })}
-                  >
-                    Delete group
-                  </Button>
+                  {taskChat ? null : (
+                    <Button
+                      size="sm"
+                      variant="destructive-outline"
+                      disabled={busy}
+                      onClick={() => setConfirm({ kind: "delete" })}
+                    >
+                      Delete group
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <form

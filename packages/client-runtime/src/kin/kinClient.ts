@@ -1239,6 +1239,11 @@ export function makeKinClient<R, ER>(
       tag: KIN_CHAT_WS_METHODS.chatsPin,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.chatId },
     }),
+    markUnread: createKinRpcCommand(runtime, {
+      label: "kin:mark-unread",
+      tag: KIN_CHAT_WS_METHODS.chatsMarkUnread,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.chatId },
+    }),
     chatPinsSupported: kinRefreshOn.hasTopic("pins"),
     chatPins: createKinQueryAtomFamily(runtime, {
       label: "kin:chat-pins",
@@ -2131,23 +2136,14 @@ export function makeKinClient<R, ER>(
       tag: "kin.work.nudge",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
     }),
-    /** A note on a task from anyone who sees it, with files they just uploaded. */
-    workComment: createKinRpcCommand(runtime, {
-      label: "kin:work:comment",
-      tag: "kin.work.comment",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.clientRequestId },
+    /** Open or lazily create a task's discussion chat (returns `solo` for a one-person task). */
+    workDiscuss: createKinRpcCommand(runtime, {
+      label: "kin:work:discuss",
+      tag: "kin.work.discuss",
+      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.key}` },
     }),
-    /** Its author takes a comment back, or the owner level any. */
-    workCommentRemove: createKinRpcCommand(runtime, {
-      label: "kin:work:commentRemove",
-      tag: "kin.work.commentRemove",
-      concurrency: { mode: "singleFlight", key: ({ input }) => input.commentId },
-    }),
-    /** A task's comments before the first its sheet carries. */
-    workComments: createKinRpcCommand(runtime, {
-      label: "kin:work:comments",
-      tag: "kin.work.comments",
-    }),
+    /** Direct read of one entry (also used to page older changes with `changesBeforeSeq`). */
+    workGet: workItemRead,
     /** "Add a link" on an entry: a web page, by whoever may edit it. */
     workLinkAdd: createKinRpcCommand(runtime, {
       label: "kin:work:linkAdd",

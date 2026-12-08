@@ -5,15 +5,11 @@ import {
   KinRecordId,
   KinRecordKey,
   type KinProjectNote,
-  type KinRecordComment,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
-  posts: [] as Array<{ clientRequestId: string; body: string }>,
-  /** How each post is answered, in order: false fails as a dropped connection. */
-  answers: [] as Array<boolean>,
   links: [] as Array<{ readonly url: string; readonly name?: string }>,
   notes: [] as Array<string>,
 }));
@@ -25,7 +21,6 @@ vi.mock(import("~/state/use-atom-command"), async () => {
     useAtomCommand: ((command: { readonly label: string }) =>
       async (value: {
         readonly input: {
-          readonly clientRequestId: string;
           readonly body: string;
           readonly url: string;
           readonly name?: string;
@@ -42,20 +37,7 @@ vi.mock(import("~/state/use-atom-command"), async () => {
           state.notes.push(value.input.body);
           return AsyncResult.success({ note: null });
         }
-        if (command.label !== "kin:work:comment") return AsyncResult.failure(Cause.fail("unused"));
-        state.posts.push({ clientRequestId: value.input.clientRequestId, body: value.input.body });
-        if (state.answers.shift() === false)
-          return AsyncResult.failure(Cause.fail(new Error("socket closed")));
-        const comment: KinRecordComment = {
-          commentId: `comment-${state.posts.length}`,
-          seq: 1,
-          at: "2026-11-19T09:40:00.000Z",
-          by: { _tag: "person", personId: KinPersonId.make("rhea") },
-          body: value.input.body,
-          files: [],
-          canRemove: true,
-        };
-        return AsyncResult.success({ comment });
+        return AsyncResult.failure(Cause.fail("unused"));
       }) as never,
   };
 });
@@ -67,26 +49,12 @@ vi.mock(import("./useKinHost"), async (importOriginal) => ({
     connected: true,
   })) as never,
 }));
-// Files take the chat's upload path, which is its own; this note carries words only.
-vi.mock(import("./KinComposerAttachments"), () => ({
-  KinAttachButton: (() => null) as never,
-  KinComposerAttachmentStrip: () => null,
-  useKinComposerAttachments: (() => ({
-    count: 0,
-    refusal: null,
-    blockReason: null,
-    canAttach: false,
-    add: async () => false,
-    settle: async () => ({ _tag: "ready", attachments: [], images: [] }),
-    clear: () => {},
-  })) as never,
-}));
 
 import "~/index.css";
-import { act, render } from "../../test/render";
+import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinProjectNoteSection } from "./KinProjectNote";
-import { KinTaskActivity, KinTaskNoteComposer } from "./KinTaskRecord";
+import { KinTaskActivity } from "./KinTaskRecord";
 import { KinWorkLinks } from "./KinWorkItemSheet";
 
 const target = {
@@ -101,83 +69,19 @@ const names = {
   zone: null,
 };
 
-function setup(answers: Array<boolean>) {
-  state.posts = [];
-  state.answers = answers;
+function setup() {
   state.links = [];
   state.notes = [];
 }
 
-describe("a note on a task", () => {
-  it("keeps the draft when Safari uses Enter to confirm an IME candidate", async () => {
-    setup([]);
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <KinTaskNoteComposer {...target} itemKey={KinRecordKey.make("T-42")} />
-      </AppAtomRegistryProvider>,
-    );
-    const box = page.getByRole("textbox", { name: "Add a note…" });
-    await box.fill("計画");
-
-    const composition = { key: "Enter", isComposing: false, keyCode: 229 };
-    const event = new KeyboardEvent("keydown", { ...composition, bubbles: true, cancelable: true });
-    await act(() => box.element().dispatchEvent(event));
-
-    expect(event.defaultPrevented).toBe(false);
-    await expect.element(box).toHaveValue("計画");
-
-    await userEvent.keyboard("{Enter}");
-    await expect.element(box).toHaveValue("");
-  });
-
-  it("shows in Activity once added, and a failed send is retried under the same id", async () => {
-    setup([false, true]);
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <KinTaskActivity
-          {...target}
-          item={{ changes: [], comments: [] }}
-          names={names}
-          now={new Date("2026-11-19T10:00:00.000Z")}
-          note={null}
-          onOpenProject={() => {}}
-        />
-        <KinTaskNoteComposer {...target} />
-      </AppAtomRegistryProvider>,
-    );
-    await expect.element(page.getByText("Nothing has happened here yet.")).toBeVisible();
-
-    const box = page.getByRole("textbox", { name: "Add a note…" });
-    await userEvent.type(box, "Invented: call the printer{Enter}");
-
-    await expect.element(page.getByText("Invented: call the printer")).toBeVisible();
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent(
-        "Your note wasn't added. Check your connection to the server and try again.",
-      );
-    await expect.element(box).toHaveValue("");
-
-    await userEvent.click(page.getByRole("button", { name: "Retry" }));
-
-    await expect.element(page.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Remove this note" })).toBeVisible();
-    await expect.element(page.getByText("Invented: call the printer")).toBeVisible();
-    expect(state.posts).toHaveLength(2);
-    expect(state.posts[1]).toEqual(state.posts[0]);
-  });
-});
-
 describe("what a coding agent did on a task", () => {
   it("reads as its person's, via the coding agent by its quoted name", async () => {
-    setup([]);
+    setup();
     const zoya = { _tag: "person", personId: KinPersonId.make("zoya") } as const;
     await using _screen = await render(
       <AppAtomRegistryProvider>
         <KinTaskActivity
           {...target}
-          // Its own task: notes a test posted stay in the app's store for that task.
-          itemKey={KinRecordKey.make("T-42")}
           item={{
             changes: [
               {
@@ -188,17 +92,6 @@ describe("what a coding agent did on a task", () => {
                 kind: "updated",
                 fields: [{ field: "state", from: "open", to: "doing" }],
                 codingAgent: "Invented laptop",
-              },
-            ],
-            comments: [
-              {
-                commentId: "comment-1",
-                seq: 1,
-                at: "2026-11-19T09:30:00.000Z",
-                by: zoya,
-                codingAgent: "Invented laptop",
-                body: "Invented: also mark the invoice paid",
-                files: [],
               },
             ],
           }}
@@ -214,9 +107,6 @@ describe("what a coding agent did on a task", () => {
     await vi.waitFor(() =>
       expect(lines.elements().map((line) => line.textContent)).toEqual([
         expect.stringMatching(/^Zoya started on it, via coding agent “Invented laptop” · /),
-        expect.stringMatching(
-          /^Zoya via coding agent “Invented laptop” · .+Invented: also mark the invoice paid$/,
-        ),
       ]),
     );
   });
@@ -224,7 +114,7 @@ describe("what a coding agent did on a task", () => {
 
 describe("a task's links and its project's note", () => {
   it("adds a link that shows under Linked, and a project note that tops the task's Activity", async () => {
-    setup([]);
+    setup();
     const figma = "https://figma.example/file/invented-screens";
     const linkedItem = (
       links: ReadonlyArray<{ readonly url: string; readonly name?: string }>,
@@ -327,7 +217,7 @@ describe("a task's links and its project's note", () => {
       <AppAtomRegistryProvider>
         <KinTaskActivity
           {...target}
-          item={{ changes: [], comments: [], projectNote: note }}
+          item={{ changes: [], projectNote: note }}
           names={names}
           now={new Date("2026-11-19T10:00:00.000Z")}
           note={null}

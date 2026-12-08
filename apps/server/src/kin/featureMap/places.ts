@@ -823,7 +823,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "task-comment",
-    "name": "Notes on a task, with files",
+    "name": "Discuss a task, with files",
     "web": [
       "tasks",
       "?task",
@@ -840,7 +840,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Anyone who sees the task adds a note, and whoever holds it is told. The newest three show; Earlier notes · N opens the rest in place, and the host counts older notes and changes so nothing is cut silently.",
+    "note": "Opening Discuss lazily opens a task group chat with the task's people (never a one-member group on a solo task). Messages, files, unread counts, pushes and search reuse Chats.",
     "form": false
   },
   {

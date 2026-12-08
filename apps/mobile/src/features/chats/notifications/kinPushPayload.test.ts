@@ -120,6 +120,17 @@ describe("kinNotificationRoute", () => {
       `${chatLink}?message=msg%207`,
     ],
     [
+      "a task's chat, to the message its landing names",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        chatId: "chat-1",
+        deepLink: chatLink,
+        landing: { _tag: "chat", chatId: "chat-1", messageId: "msg-9" },
+      },
+      `${chatLink}?message=msg-9`,
+    ],
+    [
       "a task, to its sheet over the chat",
       { ...deferral, subject: { _tag: "record", key: "W-4", kind: "task" } },
       [chatLink, "/kin/env-1/kin-default/work/W-4"],
