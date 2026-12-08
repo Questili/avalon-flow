@@ -18,7 +18,8 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { ChevronDownIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
-import ChatMarkdown, { type ChatMarkdownContextReference } from "../components/ChatMarkdown";
+import { type ChatMarkdownContextReference } from "../components/ChatMarkdown";
+import { KinMarkdown } from "./KinMarkdown";
 import { cn } from "../lib/utils";
 import { KinEmbedView } from "./KinEmbedView";
 import { openKinProfile } from "./KinProfileSheet";
@@ -116,7 +117,7 @@ export function KinLinkedMarkdown(
     );
   };
   return (
-    <ChatMarkdown
+    <KinMarkdown
       text={kinLinkedMarkdown(kinBodyMarkdown(props.markdown), props.links)}
       cwd={undefined}
       environmentId={props.environmentId}

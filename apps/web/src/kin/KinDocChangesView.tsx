@@ -14,7 +14,7 @@ import type { KinRecordKey } from "@t3tools/contracts";
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
-import ChatMarkdown from "../components/ChatMarkdown";
+import { KinMarkdown } from "./KinMarkdown";
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
@@ -68,7 +68,7 @@ function Markdown(props: KinWorkTarget & { readonly markdown: string; readonly m
           {props.mark === "added" ? KIN_DOC_CHANGES.added : KIN_DOC_CHANGES.removed}:
         </span>
       )}
-      <ChatMarkdown
+      <KinMarkdown
         text={kinBodyMarkdown(props.markdown)}
         cwd={undefined}
         environmentId={props.environmentId}
