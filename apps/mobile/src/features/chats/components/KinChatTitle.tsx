@@ -1,6 +1,7 @@
 import type { KinRecordState } from "@t3tools/contracts";
 import { Pressable, View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { kinSentences, type KinAvatarView } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { KinFace } from "./KinAgentFace";
@@ -21,10 +22,12 @@ export function KinChatTitle(props: {
   /** Open tasks, such as "Working on 2 tasks"; null hides the second line. */
   readonly detail: string | null;
   readonly maxWidth?: number;
+  /** The viewer muted this chat: the bell beside the name, as on its row in the list. */
+  readonly muted?: boolean;
   readonly onPress?: () => void;
   readonly accessibilityHint?: string;
 }) {
-  const label = kinSentences([props.title, props.detail]);
+  const label = kinSentences([props.title, props.muted === true ? "Muted" : null, props.detail]);
   const title = (
     <View
       accessible={props.onPress === undefined}
@@ -62,6 +65,14 @@ export function KinChatTitle(props: {
           </Text>
         )}
       </View>
+      {props.muted === true ? (
+        <SymbolView
+          name="bell.slash"
+          size={13}
+          tintColorClassName="accent-icon-muted"
+          type="monochrome"
+        />
+      ) : null}
     </View>
   );
   if (props.onPress === undefined) return title;
