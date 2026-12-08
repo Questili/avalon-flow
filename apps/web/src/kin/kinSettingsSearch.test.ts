@@ -3,11 +3,29 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { filterCommandPaletteGroups } from "../components/CommandPalette.logic";
 import {
+  filterAvailableSettingsSearchItems,
   SETTINGS_NAV_LABELS,
-  SETTINGS_SEARCH_ITEMS,
   SETTINGS_SECTION_LABELS,
 } from "../components/settings/settingsSearch";
 import { kinSettingsShown } from "./kinNoCode";
+
+// Every row the app can offer; the Kin web app then leaves the coding ones out.
+const SETTINGS_SEARCH_ITEMS = filterAvailableSettingsSearchItems({
+  hasCloudPublicConfig: true,
+  hasEnvironment: true,
+  hasPrimaryEnvironment: true,
+  hasProviderSettingsEnvironment: true,
+  canManageLocalBackend: true,
+  isWslSettingsRowVisible: true,
+  hasThreadAutoSettlement: true,
+  managedTunnelActive: true,
+  hasPeerLinkHost: true,
+  hasFastWorktreeCheckoutEnvironment: true,
+  hasAgentFeedbackEnvironment: true,
+  hasTextGeneratorsEnvironment: true,
+  hasSecretProvidersEnvironment: true,
+  hasMcpGatewayEnvironment: true,
+});
 
 // The rows Settings search offers in the Avalon Flow web app, built as
 // `useCommandPaletteSettingsItems` builds them.

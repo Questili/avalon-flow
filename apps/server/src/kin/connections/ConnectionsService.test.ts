@@ -1174,6 +1174,9 @@ describe("KinConnections", () => {
             "Run search_web on PostHog? Drafted after reading text from PostHog, so check it before you confirm.",
           );
           assert.deepInclude(cards[0]!.send, { action: "call", body: '{\n  "q": "Ambermill"\n}' });
+          // The card says what the tool does in its maker's words, when it says anything.
+          assert.notProperty(cards[0]!.send, "does");
+          assert.strictEqual(cards[1]!.send?.does, "Run a read-only query.");
           const sql = yield* SqlClient.SqlClient;
           assert.deepStrictEqual(
             yield* sql<{ tool: string; outside: string; account: string | null }>`SELECT

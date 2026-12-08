@@ -316,8 +316,9 @@ export type KinPresenceStop = "none" | "offer" | "urgent";
 
 /**
  * Who may stop an agent's run in this chat: in a direct chat, the person who owns its lead
- * (unless it is retired); in a group or the Team room, an owner or co-owner. A chat member can
- * also stop their own turn. The host decides.
+ * (unless it is retired), or whose message started the turn. In a group, the host's word
+ * (`canStopAgents`: an owner, a co-owner, or the creator while neither is in it); before it is
+ * read, or from an older host, an owner or co-owner or the turn's starter. The host decides.
  */
 export function kinMayStopAgent(input: {
   readonly canInterrupt: boolean;
@@ -326,8 +327,13 @@ export function kinMayStopAgent(input: {
   readonly retired: boolean;
   readonly ownerLevel: boolean;
   readonly personId?: string | null;
+  readonly groupAllows?: boolean | undefined;
 }): (agentId: string, presence?: KinPresence) => boolean {
   if (!input.canInterrupt || input.retired) return () => false;
+  if (!input.direct && input.groupAllows !== undefined) {
+    const allows = input.groupAllows;
+    return () => allows;
+  }
   return (agentId, presence) =>
     (input.personId != null && presence?.startedByPersonId === input.personId) ||
     (input.direct

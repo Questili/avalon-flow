@@ -1,5 +1,7 @@
 import { canManageGroup } from "./sharing.ts";
+import { kinStopRule } from "../lead/groupStop.ts";
 import { actorCanSeeChat } from "./memberAccess.ts";
+import { passGroupOwner } from "./groupOwner.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -712,6 +714,13 @@ const make = Effect.gen(function* () {
       const canManage = yield* query("KinGroups.manage")(
         canManageGroup(chat, person.personId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       );
+      const canStopAgents = yield* query("KinGroups.mayStop")(
+        kinStopRule({
+          orgId: chat.orgId,
+          personId: person.personId,
+          target: { chatId: chat.chatId },
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      );
       const members = yield* repo.listMembers(chat);
       const people = new Map(
         (yield* repo.listPeople(chat)).map((row) => [row.personId as string, row.displayName]),
@@ -725,6 +734,7 @@ const make = Effect.gen(function* () {
       return {
         chat,
         canManage,
+        canStopAgents: canStopAgents === "allowed" || canStopAgents === "own_turns",
         members: members
           .flatMap((member) => {
             const displayName =
@@ -772,15 +782,28 @@ const make = Effect.gen(function* () {
             message: "They hold this task, so they stay in its chat. Hand the task over first.",
           });
       }
-      if (member.value.role === "owner")
+      if (member.value.role === "owner" && chat.task !== undefined)
         return yield* new KinChatError({
           reason: "not_allowed",
-          message:
-            chat.task === undefined
-              ? "The owner can't be removed. Delete the group instead."
-              : "The owner stays in a task's chat.",
+          message: "The owner stays in a task's chat.",
         });
       yield* dismiss(chat, member.value);
+      // A group's owner leaving hands the role on, so someone in it can still stop its agents.
+      if (member.value.role === "owner") {
+        const at = yield* now;
+        const passed = yield* passGroupOwner(chat.orgId, chat.chatId, at).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(Repository.KinChatRepository, repo),
+        );
+        if (Option.isSome(passed)) {
+          yield* changed(passed.value.member);
+          yield* hub.publish({
+            type: "message.posted",
+            orgId: chat.orgId,
+            message: passed.value.line,
+          });
+        }
+      }
       // Those who stay hear it as a change by an active member: a departed one reads as their own exit.
       yield* changed(ownerMember);
     }, transaction),
