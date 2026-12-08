@@ -1,6 +1,5 @@
 import { cutText } from "../text.ts";
 import { STORED_UPDATE_PREFIX } from "../reply/turnVoice.ts";
-import { filesSwitch } from "../files/switch.ts";
 import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
 import type { McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { wakeupOfRuns } from "./wakeupRuns.ts";
@@ -1012,10 +1011,7 @@ const sameRefs = (
 const refRefused = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
 const make = Effect.gen(function* () {
-  // Files dark: a mention stored while it was on reads as none, for everyone, and stays stored.
-  const columns = (yield* filesSwitch)
-    ? messageColumns
-    : messageColumns.replace('file_refs_json AS "storedFileRefs"', 'NULL AS "storedFileRefs"');
+  const columns = messageColumns;
   const sql = yield* SqlClient.SqlClient;
   const idsIn = (ids: ReadonlyArray<string>) =>
     sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`;

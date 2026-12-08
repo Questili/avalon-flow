@@ -2176,16 +2176,16 @@ unlisted:
   "rpc:kin.people.setOwnerName": Called by the kin-verify seed (scripts/kin-verify/seed.ts); no client calls it.
   "rpc:kin.refreshes.announce": The host CLI uses the owner's session; a co-owner client may announce too.
   "rpc:kin.open.read": Served; clients follow kin.open.subscribe instead, and an agent's list_waiting reads the same list on the host.
-  "tool:files_list": Registered only when the host turns Files on (KIN_FILES_ENABLED), alongside files_read.
-  "tool:files_read": Registered only when the host turns Files on (KIN_FILES_ENABLED), alongside files_list.
-  "tool:files_save": Registered only when the host turns Files on (KIN_FILES_ENABLED).
-  "web:files": Behind the host switch KIN_FILES_ENABLED, and the place tool can't see host switches, so agents would send people to Files where it is off; list it as a feature once Files is on by default.
-  "phone:KinFiles": The phone's Files, behind the same host switch as "web:files", for the same reason.
-  "phone:KinFileName": Files' New folder and Rename sheet on the phone, behind the same host switch as "web:files".
-  "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, behind the same host switch as "web:files".
-  "rpc:kin.files.setAudience": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.label": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.activity": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.chips": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.reach": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.files.check": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
+  "tool:files_list": On every host; listed with the Files place once the web and phone make it the place Docs was (Files replaces Docs).
+  "tool:files_read": On every host; listed with the Files place, as files_list.
+  "tool:files_save": On every host; listed with the Files place, as files_list.
+  "web:files": On every host; listed as the place Docs was once the web and phone screens make it so (Files replaces Docs).
+  "phone:KinFiles": The phone's Files, listed with "web:files", for the same reason.
+  "phone:KinFileName": Files' New folder and Rename sheet on the phone, listed with "web:files".
+  "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, listed with "web:files".
+  "rpc:kin.files.setAudience": Served on every host; the web and phone Files screens don't use it yet.
+  "rpc:kin.files.label": Served on every host; the web and phone Files screens don't use it yet.
+  "rpc:kin.files.activity": Served on every host; the web and phone Files screens don't use it yet.
+  "rpc:kin.files.chips": Served on every host; the web and phone Files screens don't use it yet.
+  "rpc:kin.files.reach": Served on every host; the web and phone Files screens don't use it yet.
+  "rpc:kin.files.check": Served on every host; the web and phone Files screens don't use it yet.

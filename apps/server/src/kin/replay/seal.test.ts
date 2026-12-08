@@ -120,11 +120,7 @@ const realKin = Kin.layer.pipe(
   Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
   Layer.provideMerge(settings()),
   Layer.provide(Layer.succeed(ReferenceRates.HostFetches, true)),
-  Layer.provide(
-    ConfigProvider.layer(
-      ConfigProvider.fromUnknown({ KIN_ENABLED: true, KIN_FILES_ENABLED: true }),
-    ),
-  ),
+  Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
 );
 
 const evidence = Effect.gen(function* () {

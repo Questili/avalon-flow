@@ -26,7 +26,6 @@ import * as AgentSession from "../lead/AgentSession.ts";
 import * as KinLead from "../lead/layer.ts";
 import * as KinFilesReadMcp from "../files/mcp/readHandlers.ts";
 import * as KinFilesSaveMcp from "../files/mcp/saveHandler.ts";
-import { KinFiles } from "../files/KinFiles.ts";
 import * as DevClock from "../DevClock.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
@@ -283,11 +282,9 @@ export const transport = (base: typeof McpHttpServer.layer) =>
           Layer.mergeAll(
             fenceT3Schedules(McpHttpServer.layerTools),
             registration,
-            Context.get(kin.services.value, KinFiles).on
-              ? Layer.mergeAll(KinFilesReadMcp.registration, KinFilesSaveMcp.registration).pipe(
-                  Layer.provide(Layer.succeedContext(kin.services.value)),
-                )
-              : Layer.empty,
+            Layer.mergeAll(KinFilesReadMcp.registration, KinFilesSaveMcp.registration).pipe(
+              Layer.provide(Layer.succeedContext(kin.services.value)),
+            ),
             KinLead.layerRuntimeWithConnections.pipe(
               Layer.provide(Layer.succeed(KinBoot, boot)),
               // Agents' turns run on Kin's clock; T3's orchestration keeps the one its worker reads.

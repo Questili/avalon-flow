@@ -16,7 +16,6 @@ import {
   WsRpcGroup,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -603,9 +602,7 @@ it.effect("a coding agent key reaches no RPC: every method T3 and Kin serve refu
   }),
 );
 
-const socketGroupWithFiles = servedWsRpcGroup.pipe(
-  Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_FILES_ENABLED: true }))),
-);
+const socketGroupWithFiles = servedWsRpcGroup;
 
 it.effect("the served socket preserves scope middleware and defers only Kin payload decoding", () =>
   Effect.gen(function* () {

@@ -526,7 +526,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
               ConfigProvider.fromUnknown({
                 KIN_ENABLED: enabled,
                 KIN_AGENT_WORK_LIMITS: true,
-                KIN_FILES_ENABLED: enabled,
                 KIN_DEV_FAKE_GITHUB: github,
                 KIN_MEMORY_REPOSITORIES: JSON.stringify([
                   { orgId: KinOrgId.make("fixture"), repoUrl: "fixture" },

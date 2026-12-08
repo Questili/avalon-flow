@@ -7,7 +7,6 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
@@ -19,7 +18,6 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer } from "../KinServer.ts";
 import { KinFiles } from "./KinFiles.ts";
-import { filesSwitch } from "./switch.ts";
 
 const missing = () =>
   HttpServerResponse.empty({ status: 404, headers: { "cache-control": "no-store" } });
@@ -91,7 +89,8 @@ export const filesRequestSession = (
   request: HttpServerRequest.HttpServerRequest,
 ) => auth.authenticateWebSocketUpgrade(request, "media");
 
-const route = HttpRouter.add(
+/** The bytes route: every fetch checked for the person asking, always a download. */
+export const layer = HttpRouter.add(
   "GET",
   `${KIN_FILES_ROUTE}/*`,
   Effect.gen(function* () {
@@ -129,6 +128,3 @@ const route = HttpRouter.add(
     ),
   ),
 );
-
-/** Registered only with Files on: dark, the path is one the host doesn't have. */
-export const layer = Layer.unwrap(Effect.map(filesSwitch, (on) => (on ? route : Layer.empty)));
