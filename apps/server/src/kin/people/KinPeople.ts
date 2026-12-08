@@ -72,6 +72,7 @@ import { toPersistenceSqlError, PersistenceSqlError } from "../../persistence/Er
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import { passGroupOwner } from "../chat/groupOwner.ts";
 import { publicAddress } from "../publicAddress.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { abortChatTurns } from "../lead/Audience.ts";
@@ -1430,6 +1431,27 @@ export const make = Effect.gen(function* () {
             if (Option.isSome(gone))
               yield* sql.afterCommit(
                 hub.publish({ type: "member.removed", orgId: input.orgId, member: gone.value }),
+              );
+            if (member.role !== "owner") continue;
+            const passed = yield* passGroupOwner(input.orgId, member.chatId, leftAt).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(KinChatRepository, repo),
+            );
+            if (Option.isSome(passed))
+              yield* sql.afterCommit(
+                Effect.all([
+                  hub.publish({
+                    type: "member.updated",
+                    orgId: input.orgId,
+                    chatId: member.chatId,
+                    member: passed.value.member,
+                  }),
+                  hub.publish({
+                    type: "message.posted",
+                    orgId: input.orgId,
+                    message: passed.value.line,
+                  }),
+                ]),
               );
           }
           for (const item of [
