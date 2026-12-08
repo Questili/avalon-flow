@@ -2922,6 +2922,39 @@
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
   "9d28d58651b90271": "Als ungelesen markieren",
+  "2b7ebfc4e4112798": "Weiter unten mehr",
+  "de3f2fa2c1500ee8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item"],
+        "other": [["count"], " items"]
+      }
+    ]
+  ],
+  "812339636e6dee60": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Feld"],
+        "other": [["count"], " Felder"]
+      }
+    ]
+  ],
+  "2dbe34dbdb71b624": [["service"], " sagt:"],
+  "b7c1692327ee3683": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Angabe"],
+        "other": [["count"], " Angaben"]
+      }
+    ]
+  ],
+  "216536fd25102307": ["In ", ["service"], " ausführen?"],
   "f00478933da55caf": "Wartet auf deinen Tipp",
   "5ad9f5add8506f4d": "„Off“: Agenten können es nicht nutzen. „Allowed“: Agenten nutzen es, wenn sie es brauchen. Wartet auf deinen Tipp: Nichts passiert, bis du auf einer Karte, die genau zeigt, was es tun wird, auf „Confirm“ tippst.",
   "e414a44451c54eea": "Noch nicht angesehen.",

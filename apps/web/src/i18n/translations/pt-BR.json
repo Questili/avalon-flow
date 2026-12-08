@@ -2894,6 +2894,39 @@
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
   "9d28d58651b90271": "Marcar como não lida",
+  "2b7ebfc4e4112798": "Há mais abaixo",
+  "de3f2fa2c1500ee8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item"],
+        "other": [["count"], " itens"]
+      }
+    ]
+  ],
+  "812339636e6dee60": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " campo"],
+        "other": [["count"], " campos"]
+      }
+    ]
+  ],
+  "2dbe34dbdb71b624": [["service"], " diz:"],
+  "b7c1692327ee3683": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " detalhe"],
+        "other": [["count"], " detalhes"]
+      }
+    ]
+  ],
+  "216536fd25102307": ["Fazer isto no ", ["service"], "?"],
   "f00478933da55caf": "Espera seu toque",
   "5ad9f5add8506f4d": "\"Off\": os agentes não podem usar. \"Allowed\": os agentes usam quando precisam. Espera seu toque: nada acontece até você tocar em \"Confirm\" em um cartão que mostra exatamente o que vai fazer.",
   "e414a44451c54eea": "Ainda não analisado.",
@@ -9195,6 +9228,7 @@
   "09dee39aab1ced47": "Loading your briefs…",
   "c494fde8b0e73a6c": "You can't see your briefs here.",
   "7a321a89cb6e4084": "You don't get any briefs.",
+  "ac16eb6489bc1248": "Detalhes",
   "fa966f3aa19e55e6": "Tarefa",
   "b3b87fb870e58948": "Desafixar",
   "107ff5d9c23c6c12": "Fixar",
@@ -19128,16 +19162,6 @@
     ]
   ],
   "414e3f6e0e5b0df9": "Vazio",
-  "de3f2fa2c1500ee8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " item"],
-        "other": [["count"], " itens"]
-      }
-    ]
-  ],
   "d75009ff8e9d41d5": "Personalizado",
   "636bd8a40cf879c5": "Herda",
   "3c99f6570374198e": "Padrão",

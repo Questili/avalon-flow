@@ -2548,6 +2548,37 @@
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
   "9d28d58651b90271": "읽지 않음으로 표시",
+  "2b7ebfc4e4112798": "아래에 더 있음",
+  "de3f2fa2c1500ee8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item"],
+        "other": [["count"], " items"]
+      }
+    ]
+  ],
+  "812339636e6dee60": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 항목"]
+      }
+    ]
+  ],
+  "2dbe34dbdb71b624": [["service"], " 설명:"],
+  "b7c1692327ee3683": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "개 세부 정보"]
+      }
+    ]
+  ],
+  "216536fd25102307": [["service"], "에서 이 작업을 할까요?"],
   "f00478933da55caf": "탭을 기다립니다",
   "5ad9f5add8506f4d": "\"Off\": 에이전트가 사용할 수 없습니다. \"Allowed\": 에이전트가 필요할 때 사용합니다. 탭을 기다립니다: 무엇을 할지 그대로 보여 주는 카드에서 \"Confirm\"을 탭할 때까지 아무 일도 일어나지 않습니다.",
   "e414a44451c54eea": "아직 확인하지 않았습니다.",
