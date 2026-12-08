@@ -3057,6 +3057,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Nennt beide",
+  "a6077dae8344d8d2": ["Nennt alle ", ["count"]],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "Aktualisieren",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -3217,6 +3219,21 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Gesehen von ", ["name"]],
+  "6af136db3c9d994e": ["Gesehen von ", ["first"], " und ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Gesehen von ", ["count"]],
+  "8b976303a755b7d8": [["name"], " schreibt"],
+  "fc37d58cf28ccb26": [["first"], " und ", ["second"], " schreiben"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Person schreibt"],
+        "other": [["count"], " Personen schreiben"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "Dieser Link wird abgelehnt, weil er mit http:// beginnt. Öffne Avalon Flow unter einer https://-Adresse und erstelle den Link dort.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -9140,6 +9157,9 @@
   "107ff5d9c23c6c12": "Anheften",
   "3467c1409ffeabf9": "Zurück zu den Chats",
   "98445e1881643eb7": "Frühere Aktivität laden",
+  "3adaf82acd298f8d": "Es lief nichts",
+  "9e79db8d37d87669": "Personen und Agenten, die du nennen kannst",
+  "04e275b137d23a5e": "Nenne einen Agenten mit @, um eine Antwort zu bekommen",
   "4eb6c25012d3cca4": "Turn it on to run it now",
   "6830e0c8c5f82bd5": "Statement passwords",
   "d1781cf975ee2cf7": "Saved for locked bank statements",
@@ -9153,6 +9173,13 @@
   "2d01cb662c30d02e": "Datei wird geöffnet…",
   "c9c57ada4f259aae": "Die Datei wurde nicht geöffnet",
   "54aa046892677e0e": "Erneut versuchen",
+  "0ef451be9d70b523": "Agenten antworten hier nur, wenn eine Nachricht sie mit @ nennt.",
+  "48915ca5f246d975": "Nur wenn genannt",
+  "f6a455cd320d2694": "Eine Nachricht, die keinen Agenten nennt, bekommt keine Antwort. Nenne einen mit @, um ihn zu fragen.",
+  "fa21a2239bb4785d": [
+    ["name"],
+    " antwortet auf eine Nachricht, die keinen Agenten nennt. Nenne einen anderen mit @, um stattdessen ihn zu fragen."
+  ],
   "ad83b97b10a0e223": "PDF öffnen",
   "46377bad527326ed": "Herunterladen",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
@@ -9176,11 +9203,17 @@
       "v": "v"
     }
   ],
+  "fab5426401966a29": "Zurück zum Chat",
   "d04daddd8fa18b9a": "Chat",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
   "be773595ce6b17fd": "Loading this question…",
+  "a51910a198939c9e": "Aus einem Chat öffnen in",
+  "59e07f30e19227d2": "Wo ein Eintrag oder eine Datei erscheint, die du aus einem Chat öffnest. Gilt auf all deinen Geräten.",
+  "e91808ffe30aa3d4": "Konnte nicht speichern, wo Dinge geöffnet werden.",
+  "8467ff4782eb3d00": "Seitenleiste",
+  "2843b5e02c1d158e": "Hauptansicht",
   "e91952ce5869d80c": "jetzt",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
@@ -19226,8 +19259,6 @@
     "-Klick oder Mittelklick öffnet ihn stattdessen in der Seitenleiste."
   ],
   "18b71ad624469523": "Öffnungsort für Subagenten und Nebenchats auf Standard zurücksetzen",
-  "8467ff4782eb3d00": "Seitenleiste",
-  "2843b5e02c1d158e": "Hauptansicht",
   "67ade6d93560c517": "Screenreader",
   "f81a46ae2bdf1781": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
   "d9507e2ba61f5d8a": "Tool-Aufrufe im Chat auf Standard zurücksetzen",
@@ -22635,6 +22666,8 @@
   "eeb1387135b7fac1": "Zeitüberschreitung beim Warten auf eine authentifizierte Sitzung nach dem Bootstrap.",
   "aee0d3fc14ca731a": "Gib ein Kopplungstoken ein, um fortzufahren.",
   "819c3ca502415a0b": "Die lokale Umgebung ist deaktiviert.",
+  "e57c6bcaf24ddcb8": "Wie Avalon Flow aussieht und wo erscheint, was du aus einem Chat öffnest.",
+  "ca0ca8ef76cb6e40": "Nur in diesem Browser. Deine anderen Geräte behalten ihre eigene Einstellung.",
   "32a8a6575fc8bb32": "Only this machine can connect right now, so this link works only in a browser or app on this machine. To pair a phone or another computer, allow network access first.",
   "3e5e45243ecb88be": "Couldn't load saved passwords.",
   "cf6efdba6cbdf5d6": "Passwords for locked bank statements that Avalon Flow keeps so it can read the next one. The password itself is never shown.",
@@ -22798,11 +22831,5 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "a51910a198939c9e": "Aus einem Chat öffnen in",
-  "59e07f30e19227d2": "Wo ein Eintrag oder eine Datei erscheint, die du aus einem Chat öffnest. Gilt auf all deinen Geräten.",
-  "e91808ffe30aa3d4": "Konnte nicht speichern, wo Dinge geöffnet werden.",
-  "e57c6bcaf24ddcb8": "Wie Avalon Flow aussieht und wo erscheint, was du aus einem Chat öffnest.",
-  "ca0ca8ef76cb6e40": "Nur in diesem Browser. Deine anderen Geräte behalten ihre eigene Einstellung.",
-  "fab5426401966a29": "Zurück zum Chat"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
 }

@@ -2618,6 +2618,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "同时点名两人",
+  "a6077dae8344d8d2": ["同时点名全部 ", ["count"], " 人"],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "刷新",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -2778,6 +2780,20 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": [["name"], " 已读"],
+  "6af136db3c9d994e": [["first"], " 和 ", ["second"], " 已读"],
+  "cd9dddf4cc1a3fe9": [["count"], " 人已读"],
+  "8b976303a755b7d8": [["name"], " 正在输入"],
+  "fc37d58cf28ccb26": [["first"], " 和 ", ["second"], " 正在输入"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 人正在输入"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "此链接以 http:// 开头，将被拒绝。请用以 https:// 开头的地址打开 Avalon Flow，再创建链接。",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -8288,6 +8304,9 @@
   "107ff5d9c23c6c12": "置顶",
   "3467c1409ffeabf9": "返回聊天",
   "98445e1881643eb7": "加载更早的动态",
+  "3adaf82acd298f8d": "没有正在运行的任务",
+  "9e79db8d37d87669": "你可以点名的人和智能体",
+  "04e275b137d23a5e": "用 @ 点名一个智能体来获得回复",
   "4eb6c25012d3cca4": "Turn it on to run it now",
   "6830e0c8c5f82bd5": "Statement passwords",
   "d1781cf975ee2cf7": "Saved for locked bank statements",
@@ -8301,6 +8320,10 @@
   "2d01cb662c30d02e": "正在打开文件…",
   "c9c57ada4f259aae": "文件未能打开",
   "54aa046892677e0e": "重试",
+  "0ef451be9d70b523": "这里的智能体只在消息用 @ 点名时才回复。",
+  "48915ca5f246d975": "仅在被点名时",
+  "f6a455cd320d2694": "没有点名智能体的消息不会得到回复。用 @ 点名一个来提问。",
+  "fa21a2239bb4785d": [["name"], " 会回复没有点名智能体的消息。想问别的智能体，就用 @ 点名它。"],
   "ad83b97b10a0e223": "打开 PDF",
   "46377bad527326ed": "下载",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
@@ -8324,11 +8347,17 @@
       "v": "v"
     }
   ],
+  "fab5426401966a29": "返回聊天",
   "d04daddd8fa18b9a": "聊天",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
   "be773595ce6b17fd": "Loading this question…",
+  "a51910a198939c9e": "从聊天中打开的位置",
+  "59e07f30e19227d2": "从聊天中打开的记录或文件显示的位置。在你的所有设备上生效。",
+  "e91808ffe30aa3d4": "无法保存打开位置。",
+  "8467ff4782eb3d00": "侧边面板",
+  "2843b5e02c1d158e": "主视图",
   "e91952ce5869d80c": "刚刚",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
@@ -17915,8 +17944,6 @@
     " 单击或中键单击会改为在侧边面板中打开。"
   ],
   "18b71ad624469523": "将子智能体和侧聊的打开位置重置为默认值",
-  "8467ff4782eb3d00": "侧边面板",
-  "2843b5e02c1d158e": "主视图",
   "67ade6d93560c517": "屏幕阅读器",
   "f81a46ae2bdf1781": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。",
   "d9507e2ba61f5d8a": "重置聊天中的工具调用为默认值",
@@ -21087,6 +21114,8 @@
   "eeb1387135b7fac1": "引导完成后等待登录状态超时。",
   "aee0d3fc14ca731a": "请输入配对 token 以继续。",
   "819c3ca502415a0b": "本地环境已停用。",
+  "e57c6bcaf24ddcb8": "Avalon Flow 的外观，以及从聊天中打开的内容显示的位置。",
+  "ca0ca8ef76cb6e40": "仅限此浏览器。你的其他设备保留各自的设置。",
   "32a8a6575fc8bb32": "Only this machine can connect right now, so this link works only in a browser or app on this machine. To pair a phone or another computer, allow network access first.",
   "3e5e45243ecb88be": "Couldn't load saved passwords.",
   "cf6efdba6cbdf5d6": "Passwords for locked bank statements that Avalon Flow keeps so it can read the next one. The password itself is never shown.",
@@ -21247,11 +21276,5 @@
   "8a7fde7c3ead39fc": "审查导览已就绪",
   "6d7f7e9d1c304fbf": "审查导览生成失败",
   "3c0251c48f1b09b1": "打开导览",
-  "f105ebba00bd4f07": "无法开始生成审查导览",
-  "a51910a198939c9e": "从聊天中打开的位置",
-  "59e07f30e19227d2": "从聊天中打开的记录或文件显示的位置。在你的所有设备上生效。",
-  "e91808ffe30aa3d4": "无法保存打开位置。",
-  "e57c6bcaf24ddcb8": "Avalon Flow 的外观，以及从聊天中打开的内容显示的位置。",
-  "ca0ca8ef76cb6e40": "仅限此浏览器。你的其他设备保留各自的设置。",
-  "fab5426401966a29": "返回聊天"
+  "f105ebba00bd4f07": "无法开始生成审查导览"
 }

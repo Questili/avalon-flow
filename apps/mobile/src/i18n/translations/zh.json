@@ -2618,6 +2618,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "同时点名两人",
+  "a6077dae8344d8d2": ["同时点名全部 ", ["count"], " 人"],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "刷新",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -2778,6 +2780,20 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": [["name"], " 已读"],
+  "6af136db3c9d994e": [["first"], " 和 ", ["second"], " 已读"],
+  "cd9dddf4cc1a3fe9": [["count"], " 人已读"],
+  "8b976303a755b7d8": [["name"], " 正在输入"],
+  "fc37d58cf28ccb26": [["first"], " 和 ", ["second"], " 正在输入"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 人正在输入"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "此链接以 http:// 开头，将被拒绝。请用以 https:// 开头的地址打开 Avalon Flow，再创建链接。",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
