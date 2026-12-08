@@ -54,11 +54,15 @@ export const pauseMailRulesFor = Effect.fn("KinMailRules.pauseFor")(function* (
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const column =
-    cause.kind === "left" ? "said_by" : cause.kind === "mailbox" ? "connection_id" : "agent_id";
+  const target =
+    cause.kind === "left"
+      ? sql`(said_by = ${cause.id} OR edited_by = ${cause.id})`
+      : cause.kind === "mailbox"
+        ? sql`connection_id = ${cause.id}`
+        : sql`agent_id = ${cause.id}`;
   const paused = yield* sql<{ connectionId: string; ruleId: string }>`UPDATE kin_mail_rules
     SET state = 'paused', paused_why = ${cause.kind}, updated_at = ${now}
-    WHERE org_id = ${orgId} AND ${sql(column)} = ${cause.id} AND state = 'on'
+    WHERE org_id = ${orgId} AND ${target} AND state = 'on'
     RETURNING connection_id AS "connectionId", rule_id AS "ruleId"`;
   const reason = (
     {

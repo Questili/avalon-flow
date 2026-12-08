@@ -49,6 +49,20 @@ export const refundRuleWakes = Effect.fn("KinMailRules.refundWakes")(function* (
   }
 });
 
+export const dropRuleWake = Effect.fn("KinMailRules.dropWake")(function* (
+  orgId: KinOrgId,
+  eventId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* refundRuleWakes(orgId, [eventId]);
+  yield* sql`DELETE FROM kin_mail_rule_runs
+    WHERE org_id = ${orgId} AND event_id = ${eventId} AND settled_at IS NULL`;
+  yield* sql`UPDATE kin_arrivals SET rule_id = NULL, rule_state = NULL, rule_hold_reason = NULL,
+    rule_held_at = NULL, event_id = NULL, agent_id = NULL
+    WHERE org_id = ${orgId} AND event_id = ${eventId} AND rule_state IN ('woke', 'batched')`;
+  yield* mailRulesMoved(orgId);
+});
+
 export const holdRuleWake = Effect.fn("KinMailRules.holdWake")(function* (
   orgId: KinOrgId,
   eventId: string,

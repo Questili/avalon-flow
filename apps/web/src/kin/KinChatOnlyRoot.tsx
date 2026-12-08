@@ -1,7 +1,7 @@
 import { Outlet, redirect } from "@tanstack/react-router";
 
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
-import { CommandPalette } from "../components/CommandPalette";
+import { CommandPalette } from "../kin/KinCommandPalette";
 import type { resolveInitialServerAuthGateState } from "../environments/primary";
 import { kinListAt } from "./kinListSwitch";
 import { isKinTeammateGate } from "./kinTeammateGate";
