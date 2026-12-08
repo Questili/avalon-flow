@@ -121,7 +121,7 @@ export default defineConfig({
             "../../packages/shared/src/testing/longTempDir.ts",
             "../../packages/shared/src/testing/providerEnv.ts",
             "../../packages/shared/src/testing/gitEnv.ts",
-            "./src/testing/navigationTraps.ts",
+            "./src/lib/kinOnlyTestTraps.ts",
           ],
         },
       },
@@ -173,7 +173,7 @@ export default defineConfig({
           setupFiles: [
             "../../packages/shared/src/testing/providerEnv.ts",
             "../../packages/shared/src/testing/gitEnv.ts",
-            "./src/testing/navigationTraps.ts",
+            "./src/lib/kinOnlyTestTraps.ts",
           ],
         },
       },

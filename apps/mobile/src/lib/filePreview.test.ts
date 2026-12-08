@@ -341,6 +341,10 @@ vi.mock("../features/threads/ZoomableImagePressable", async () => {
 });
 vi.mock("../features/review/ReviewCommentCard", () => ({ useReviewCommentColors: () => ({}) }));
 vi.mock("../features/prompt-links/prompt-link-actions", () => ({}));
+vi.mock("@react-navigation/elements", async () => {
+  const { createContext } = await import("react");
+  return { HeaderHeightContext: createContext(0) };
+});
 
 describe("ThreadInlineFilePreview playback", () => {
   let root: ReturnType<typeof createRoot> | undefined;

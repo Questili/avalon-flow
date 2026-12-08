@@ -26,11 +26,8 @@ it.each([
   ],
   ["apps/server/src/kin/work/mcp/docTools.ts", ["budgets", "wire", "kinTree", "serverTree"]],
   ["apps/server/src/kin/work/leadWork.ts", ["budgets", "wire", "kinTree", "serverTree"]],
-  [
-    "apps/server/src/kin/mcp/agentContextBudget.json",
-    ["budgets", "wire", "seat", "kinTree", "serverTree"],
-  ],
-  ["apps/server/src/mcp/toolkits/thread/tools.ts", ["budgets", "seat", "serverTree", "toolkits"]],
+  ["apps/server/src/kin/mcp/agentContextBudget.json", ["budgets", "wire", "kinTree", "serverTree"]],
+  ["apps/server/src/mcp/toolkits/thread/tools.ts", ["budgets", "serverTree", "toolkits"]],
   ["packages/contracts/src/kinChat.ts", ["budgets", "wire"]],
   ["packages/contracts/src/kinRpcs.ts", ["budgets", "wire", "rpc"]],
   ["evals/mcp-tool-use/cases/kin-fixture.ndjson", ["pattern", "case"]],
@@ -44,7 +41,7 @@ it.each([
   ["apps/server/src/kin/people/leaver.test.ts", ["wire", "kinTree", "serverTree"]],
   [
     "apps/server/src/kin/lead/instructions.ts",
-    ["budgets", "wire", "instructions", "seat", "kinTree", "serverTree"],
+    ["budgets", "wire", "instructions", "kinTree", "serverTree"],
   ],
   [
     "apps/server/src/kin/agentWorkLimits.ts",
@@ -55,7 +52,6 @@ it.each([
     "packages/client-runtime/src/kin/kinOutbox.ts",
     ["phone", "wire", "outboxMobile", "client", "places"],
   ],
-  ["packages/provider-cursor/src/server/adapter.ts", ["seat"]],
 ] as const)("runs cross-file checks for %s", (file, checks) => {
   const tests = {
     coverage: [
@@ -99,10 +95,6 @@ it.each([
     ],
     releaseCheck: ["scripts/kin-release-check.test.ts"],
     outboxMobile: ["apps/mobile/src/state/use-composer-drafts.kin.test.ts"],
-    seat: [
-      "apps/server/src/kin/lead/turn/providers/claude.test.ts",
-      "apps/server/src/kin/lead/turn/providers/codex.test.ts",
-    ],
     kinTree: [
       "apps/server/src/kin/agentWorkLimits.inventory.test.ts",
       "apps/server/src/kin/chat/KinRefreshHub.test.ts",
@@ -146,6 +138,27 @@ it.effect("runs every phone test that renders through a changed shared component
     assert.include(tests, "apps/mobile/src/features/chats/widgets/KinChoiceCard.test.tsx");
     assert.isTrue(tests.every((file) => /^apps\/mobile\/src\/.*\.test\.tsx?$/.test(file)));
     assert.deepStrictEqual(yield* kinTreeTests(root, ["apps/mobile/src/lib/layoutMetrics.ts"]), []);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("runs every adapter's seat snapshots when what builds a seat changes", () =>
+  Effect.gen(function* () {
+    const root = NodePath.resolve(import.meta.dirname, "..");
+    const seats = NodeFS.readdirSync(NodePath.join(root, "apps/server/src/kin/lead/turn/providers"))
+      .filter((file) => file.endsWith(".test.ts"))
+      .map((file) => `apps/server/src/kin/lead/turn/providers/${file}`)
+      .filter((file) =>
+        NodeFS.readFileSync(NodePath.join(root, file), "utf8").includes("toMatchSnapshot("),
+      );
+    assert.isAtLeast(seats.length, 2);
+    for (const changed of [
+      "apps/server/src/kin/lead/instructions.ts",
+      "apps/server/src/kin/mcp/agentContextBudget.json",
+      "apps/server/src/mcp/toolkits/thread/tools.ts",
+      "packages/provider-cursor/src/server/adapter.ts",
+    ])
+      assert.deepStrictEqual(yield* kinTreeTests(root, [changed]), seats.sort(), changed);
+    assert.deepStrictEqual(yield* kinTreeTests(root, ["packages/contracts/src/kinChat.ts"]), []);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

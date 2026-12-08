@@ -150,17 +150,12 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
     )
   )
     tests.push("scripts/kin-pr-reminders.test.mjs");
-  // The byte-for-byte seat snapshots prove an agent's session carries no outside tools.
-  if (files.some((file) => SEAT_INPUTS.test(file)))
-    tests.push(
-      "apps/server/src/kin/lead/turn/providers/claude.test.ts",
-      "apps/server/src/kin/lead/turn/providers/codex.test.ts",
-    );
   for (const [tree, ...scans] of WHOLE_TREE)
     if (files.some((file) => tree.test(file))) tests.push(...scans);
   return [...new Set(tests)];
 };
 
+const SEAT_TESTS = "apps/server/src/kin/lead/turn/providers/";
 const PHONE_SRC = "apps/mobile/src/";
 const PHONE_UI = /^apps\/mobile\/src\/components\/ui\/[^/]+\.tsx?$/;
 const IMPORT = /(?:^|\n)\s*(?:import|export)(?!\s+type\b)[^;]*?from\s+"(\.{1,2}\/[^"]+)"/g;
@@ -183,6 +178,16 @@ export const kinTreeTests = Effect.fn("checkChanged.kinTreeTests")(function* (
       Effect.orElseSucceed((): Array<string> => []),
     );
   const tests: Array<string> = [];
+  // Each adapter's byte-for-byte seat snapshots prove an agent's session carries no outside tools.
+  if (files.some((file) => SEAT_INPUTS.test(file)))
+    for (const file of (yield* listed(SEAT_TESTS)).sort())
+      if (
+        /^[^/]+\.test\.ts$/.test(file.slice(SEAT_TESTS.length)) &&
+        (yield* fs
+          .readFileString(path.join(root, file))
+          .pipe(Effect.orElseSucceed(() => ""))).includes("toMatchSnapshot(")
+      )
+        tests.push(file);
   if (files.some((file) => file.startsWith("scripts/kin-sim/")))
     tests.push(
       ...(yield* listed("scripts/kin-sim/")).filter((file) => /\.test\.tsx?$/.test(file)).sort(),
