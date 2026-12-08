@@ -2437,6 +2437,7 @@ const make = Effect.gen(function* () {
       widget.type === "choice" &&
       !(yield* canPersonReadChoiceWidget(identity.orgId, identity.personId, widget.widgetId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(toPersistenceSqlError("KinChatService.act")),
       ))
     )
       return yield* notAllowed;

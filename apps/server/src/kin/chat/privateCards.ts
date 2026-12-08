@@ -312,21 +312,7 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
         personId,
         isOwner: false,
         card,
-        ask:
-          input.ask === undefined
-            ? undefined
-            : {
-                askId: "" as KinAskId,
-                widgetId: input.widgetId,
-                recipient: input.ask.recipient,
-                personId: input.ask.personId,
-                agentName: "",
-                personName: "",
-                aboutJson: input.ask.aboutJson,
-                ending: null,
-                endedAt: null,
-                expiresAt: 0,
-              },
+        ask: input.ask,
         plans,
       });
       if (!readable) return false;

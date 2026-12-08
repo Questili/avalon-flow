@@ -97,7 +97,6 @@ it.effect(
         messageId: anchor.messageId,
         widgetClass: "native",
         type: "task",
-        revision: 1,
         state: { title: "Confidential Q4 payroll run ($95,000)" },
         source: null,
         feed: null,

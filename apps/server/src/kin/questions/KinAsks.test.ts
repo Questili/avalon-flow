@@ -3992,8 +3992,10 @@ it.effect(
           clientId: "unreadable-open-refused",
         }),
       );
-      assert.strictEqual(openRefused.reason, "not_allowed");
-      assert.strictEqual(openRefused.message, REFUSAL_WORDS.askUnreadable);
+      assert.include(openRefused, {
+        reason: "not_allowed",
+        message: REFUSAL_WORDS.askUnreadable,
+      });
 
       // 2. Legacy row already stored in that state (open a plain card then inject a price into state_json):
       //    asks.read, chat.act, and chat.history all enforce the same rule.
@@ -4009,11 +4011,11 @@ it.effect(
       WHERE org_id = ${orgId} AND widget_id = ${beforeMutate.widgetId}`;
 
       const readRefused = yield* Effect.flip(asks.read(legacy.askId, [zoya]));
-      assert.strictEqual(readRefused.reason, "not_found");
+      assert.include(readRefused, { reason: "not_found" });
       const tapRefused = yield* Effect.flip(
         chat.act([zoya], { ...tap(beforeMutate), clientActionId: "legacy-tap" }),
       );
-      assert.strictEqual(tapRefused.reason, "not_allowed");
+      assert.include(tapRefused, { reason: "not_allowed" });
 
       const zoyaView = yield* chat.history([zoya], { chatId: groupId, beforeSeq: 100, limit: 20 });
       const arjunView = yield* chat.history([arjun], {
