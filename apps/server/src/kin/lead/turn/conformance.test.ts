@@ -876,7 +876,7 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
   );
 
   it.effect(
-    "no seat Kin opens mounts a tool server other than T3's (lead, shared, delegated task, dream), from T3's Tools settings or the person's own config; a person's own thread keeps its servers",
+    "no seat Kin opens mounts a tool server other than T3's (lead, shared, delegated task, dream), from T3's Tools settings or the person's own config, and on Antigravity each launches on a profile without the person's; a person's own thread keeps its servers and profile",
     () =>
       Effect.gen(function* () {
         const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -888,10 +888,12 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
         ] as const) {
           const session = yield* open(fake, thread, cwd === undefined ? {} : { cwd });
           assert.isFalse(session.outsideServers, thread);
+          assert.notStrictEqual(session.withoutUserProfile, false, thread);
         }
         const own = yield* open(fake, "rhea-coding-thread", { cwd: () => "/work/project" });
         assert.isFalse(own.changed);
         assert.isTrue(own.outsideServers);
+        assert.notStrictEqual(own.withoutUserProfile, true);
       }).pipe(Effect.provide(layer(`kin-conformance-servers-${driver}-`))),
   );
 

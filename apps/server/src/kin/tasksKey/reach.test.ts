@@ -683,6 +683,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.work.lists": ["list_lists"],
   "kin.work.updateList":
     "stays in the app: 5 (host, company sections and settings) (a list's definition)",
+  "kin.work.defineList":
+    "stays in the app: 5 (host, company sections and settings) (a new list's definition)",
   "kin.work.dates": "not a person action (screens only: Money dates screen)",
   "kin.work.money": ["money_summary"],
   "kin.work.cash":
@@ -764,6 +766,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.bankSenders.list": "not a person action (screens only: Settings → Bank alert addresses)",
   "kin.bankSenders.add": "stays in the app: 5 (host, company sections and settings)",
   "kin.bankSenders.remove": "stays in the app: 5 (host, company sections and settings)",
+  "kin.bankSenders.approve": "stays in the app: 5 (host, company sections and settings)",
+  "kin.bankSenders.decline": "stays in the app: 5 (host, company sections and settings)",
   "kin.billSenders.list": "not a person action (screens only: Settings → Billing senders)",
   "kin.billSenders.approve": "stays in the app: 5 (host, company sections and settings)",
   "kin.billSenders.decline": "stays in the app: 5 (host, company sections and settings)",
@@ -826,6 +830,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.mailRules.create": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.mailRules.pause": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.mailRules.setLimit": "stays in the app: 4 (connections, sign-ins, keys)",
+  "kin.mailRules.update": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.mailRules.resume": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.mailRules.remove": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.mailRules.list": "stays in the app: 4 (connections, sign-ins, keys)",

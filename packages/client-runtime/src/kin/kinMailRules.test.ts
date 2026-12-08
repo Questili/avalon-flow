@@ -431,6 +431,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
       expect(kinRpcAccess(method), method).toBe("owner_level");
     expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.create");
     expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.setLimit");
+    expect(Object.values(KIN_MAIL_RULE_METHODS)).toContain("kin.mailRules.update");
   });
 
   it.each([
@@ -458,6 +459,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
     preview: true,
     runNow: true,
     setLimit: true,
+    update: true,
   };
   it.each([
     [
@@ -474,6 +476,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: true,
         runNow: true,
         setLimit: true,
+        update: true,
       },
     ],
     [
@@ -490,6 +493,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: false,
         runNow: false,
         setLimit: false,
+        update: false,
       },
     ],
     [
@@ -506,6 +510,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: false,
         runNow: false,
         setLimit: false,
+        update: false,
       },
     ],
     [
@@ -522,6 +527,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: true,
         runNow: false,
         setLimit: false,
+        update: true,
       },
     ],
   ] as const)("list %s with %j", (list, commands, expected) => {
@@ -541,6 +547,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: true,
         history: true,
         setLimit: true,
+        update: true,
       },
     ],
     [
@@ -554,6 +561,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: true,
         history: true,
         setLimit: true,
+        update: true,
       },
     ],
     [
@@ -567,6 +575,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: true,
         history: true,
         setLimit: true,
+        update: true,
       },
     ],
     [
@@ -580,6 +589,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: true,
         history: true,
         setLimit: true,
+        update: true,
       },
     ],
     [
@@ -593,6 +603,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: false,
         history: false,
         setLimit: false,
+        update: false,
       },
     ],
     [
@@ -606,6 +617,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: false,
         history: false,
         setLimit: false,
+        update: false,
       },
     ],
     // A removed rule is read-only: its words and its runs, and nothing to do.
@@ -620,6 +632,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: false,
         history: true,
         setLimit: false,
+        update: false,
       },
     ],
     [
@@ -633,6 +646,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         preview: true,
         history: true,
         setLimit: false,
+        update: false,
       },
     ],
   ])("a rule %j offers %j", (overrides, expected) => {
@@ -741,6 +755,7 @@ describe("a rule while the host switches limits off", () => {
     preview: true,
     runNow: true,
     setLimit: true,
+    update: true,
   };
   const granted = kinMailRulePermissions({ list: "granted", ...all });
   const options = {

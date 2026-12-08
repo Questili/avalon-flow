@@ -3568,9 +3568,9 @@ it.effect(
         [{ personId: priya.personId }],
       );
       assert.deepStrictEqual(
-        yield* sql`SELECT body FROM kin_messages WHERE chat_id = ${chatId}
-          AND message_id LIKE 'kin-group-owner:%'`,
-        [{ body: "Priya now manages this group." }],
+        yield* sql`SELECT body, group_manager_json AS "manager" FROM kin_messages
+          WHERE chat_id = ${chatId} AND message_id LIKE 'kin-group-owner:%'`,
+        [{ body: "Priya now manages this group.", manager: '{"name":"Priya"}' }],
       );
       assert.isTrue((yield* groups.members([priya], { chatId })).canStopAgents);
       assert.isFalse((yield* groups.members([ravi], { chatId })).canStopAgents);
