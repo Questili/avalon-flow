@@ -85,6 +85,8 @@ export const addressHost = (address: string) => new URL(address).host;
 /** A call on a paused connection is refused, and logged, with this; Recommendations count by it. */
 export const pausedRefusal = (label: string) =>
   `The owner paused ${label}. Only the owner can resume it.`;
+/** A person's own service connection, with a key or none; their other own rows are mailboxes. */
+export const isOwnService = (row: ConnectionRow) => row.personId != null && row.kind === "remote";
 /** Callable: on and not removed (changed tools stay callable and are re-marked). */
 export const callable = (tool: ToolRow) => tool.mode !== "off" && tool.removedAt === null;
 /** Changed since the owner accepted it; a tool never accepted is new, not changed. */

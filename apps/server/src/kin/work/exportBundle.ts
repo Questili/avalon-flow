@@ -98,12 +98,17 @@ export const theOrgOwner = Effect.fn("KinExport.owner")(function* (
   return person;
 });
 
+// New exports carry Avalon Flow's name. `kin import --file` reads any path, so an export made
+// under the old name (kin.jsonl, kin-<date>.zip) still imports.
+const EXPORT_FALLBACK_NAME = "avalon-flow";
+const EXPORT_RECORDS_FILE = "avalon-flow.jsonl";
+
 const fileNameFor = (name: string, now: number, zone: string) =>
   `${
     name
       .replace(/[^\p{L}\p{N}]+/gu, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "kin"
+      .slice(0, 40) || EXPORT_FALLBACK_NAME
   }-${dayIn(now, zone)}.zip`;
 
 /** A short-lived link to the zip, for this session only; the route checks both again. */
@@ -132,7 +137,7 @@ export const exportLink = Effect.fn("KinExport.link")(function* (
         }),
     ),
   );
-  const fileName = fileNameFor(org?.name ?? "kin", now, yield* ownerZone(input.orgId));
+  const fileName = fileNameFor(org?.name ?? "", now, yield* ownerZone(input.orgId));
   return {
     url: `${KIN_EXPORT_ROUTE}/${payload}.${signature}/${encodeURIComponent(fileName)}`,
     fileName,
@@ -582,9 +587,9 @@ const make = Effect.fn("KinExport.make")(function* (
     "",
     KIN_EXPORT_LEAVES,
     "",
-    "kin.jsonl  Clients, contacts, projects, every list and its entries with their payments, in the format `kin import` reads.",
-    "           Restore it on the computer running Avalon Flow with: t3 kin import --file kin.jsonl --apply",
-    "           What it makes is owned by whoever imports it.",
+    `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`kin import\` reads.`,
+    `                   Restore it as the server owner on the computer running Avalon Flow with: kin import --file ${EXPORT_RECORDS_FILE} --apply`,
+    "                   What it makes is owned by whoever imports it.",
     "docs/      Each doc as it reads now, and the files docs show.",
     "files/     Files kept on entries, such as invoice PDFs and receipts, and on their comments.",
     "comments.jsonl  Each entry's comments, oldest first.",
@@ -600,7 +605,7 @@ const make = Effect.fn("KinExport.make")(function* (
   return zipStream(
     Stream.fromIterable<ZipEntry<SqlError.SqlError, never>>([
       { name: "README.txt", data: text(readme) },
-      { name: "kin.jsonl", data: lines.pipe(Stream.encodeText) },
+      { name: EXPORT_RECORDS_FILE, data: lines.pipe(Stream.encodeText) },
       { name: "comments.jsonl", data: commentRows.pipe(Stream.encodeText) },
       { name: "contacts.jsonl", data: contactRows.pipe(Stream.encodeText) },
     ]).pipe(

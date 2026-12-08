@@ -399,11 +399,12 @@ it.effect(
         VALUES ('lead-chat-arjun', ${orgId}, 'lead-chat', 'person', 'arjun', 'member', ${at})`;
       const nobody = yield* pipelineRead(scope, { view: "mine" }).pipe(Effect.flip);
       assert.strictEqual(isChatError(nobody) ? nobody.message : "", PIPELINE_MINE_NOBODY);
-      // Two sellers read it: only what both may see, so neither one's own row nor week.
+      // Two sellers read it: only what both may see, so neither one's own row nor week, and no
+      // value of a deal only one of them looks after: Zoya's win counts, its amount doesn't.
       const both = (yield* pipelineRead(scope, { view: "totals" })).numbers;
       assert.deepStrictEqual(both?.byPerson, []);
       assert.notProperty(both, "thisWeek");
-      assert.deepStrictEqual(both?.wonThisMonth, theirs.numbers?.wonThisMonth);
+      assert.deepStrictEqual(both?.wonThisMonth, { count: 1, values: [] });
       yield* sql`DELETE FROM kin_chat_members WHERE member_id = 'lead-chat-arjun'`;
 
       // With Clients off she has no deals at all: refused, not an empty pipeline.

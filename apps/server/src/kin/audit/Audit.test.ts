@@ -29,7 +29,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as Kin from "../layer.ts";
 import * as Operations from "../operations/Operations.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import K277BackfillConnectionCalls from "../persistence/migrations/K277_BackfillConnectionCalls.ts";
+import K276BackfillConnectionCalls from "../persistence/migrations/K276_BackfillConnectionCalls.ts";
 import { makeKinRetiredApprovalHandlers } from "../retiredApprovals.ts";
 import { sha256Hex } from "../shortHash.ts";
 import { KinAudit, kinAuditHash, layer as auditLayer } from "./Audit.ts";
@@ -555,7 +555,120 @@ describe("KinAudit", () => {
   );
 
   it.effect(
-    "K277 backfills kin_connection_calls into kin_operations idempotently without dropping the old table",
+    "seals source and sure on settled operations, catches tampering with source, hides private source in rowDigest, and still verifies pre-K274 audit rows",
+    () =>
+      Effect.gen(function* () {
+        const audit = yield* seed;
+        const ops = yield* Operations.Operations;
+        const sql = yield* SqlClient.SqlClient;
+
+        // 1. Pre-K274 audit row (sealed before source/sure existed, no source/sure keys in result).
+        yield* audit.append({
+          orgId: org,
+          event: "execution_finished",
+          result: stableStringify({
+            opId: "op_legacy_pre_k274",
+            operation: "records.update",
+            mark: "change",
+            actorKind: "agent",
+            actorId: "chief",
+            via: "turn:w-old",
+            target: "clients:acme",
+            status: "ok",
+            tappedBy: null,
+            errorClass: "none",
+            errorDigest: null,
+          }),
+        });
+
+        // 2. Public settled operation with source and sure.
+        yield* ops.record({
+          orgId: org,
+          opId: "op_with_source",
+          operation: "records.update",
+          mark: "change",
+          actor: { kind: "agent", agentId: "chief" as never },
+          via: "turn:w-src",
+          target: "clients:acme",
+          status: "ok",
+          source: "mail:msg-42",
+          sure: 0.92,
+        });
+
+        // 3. Private settled operation with source and sure (sealed only inside rowDigest).
+        yield* ops.record({
+          orgId: org,
+          opId: "op_private_source",
+          operation: "records.update",
+          mark: "change",
+          actor: { kind: "agent", agentId: "chief" as never },
+          via: "turn:w-priv-src",
+          target: "clients:acme",
+          status: "ok",
+          privateTo: ownerPerson,
+          source: "mail:private-note-7",
+          sure: 0.85,
+        });
+
+        // Both columns are written to kin_operations and sealed into kin_audit.
+        const [opRow] = yield* sql<{ source: string | null; sure: number | null }>`
+          SELECT source, sure FROM kin_operations WHERE org_id = ${org} AND op_id = 'op_with_source'`;
+        assert.deepStrictEqual(opRow, { source: "mail:msg-42", sure: 0.92 });
+
+        const rows = yield* sql<{ seq: number; entry_json: string }>`
+          SELECT seq, entry_json FROM kin_audit WHERE org_id = ${org} ORDER BY seq`;
+        assert.lengthOf(rows, 3);
+        const pubResult = JSON.parse(JSON.parse(rows[1]!.entry_json).result);
+        assert.strictEqual(pubResult.source, "mail:msg-42");
+        assert.strictEqual(pubResult.sure, 0.92);
+
+        // Private row never exposes raw source text in entry_json, and binds it inside rowDigest.
+        assert.notInclude(rows[2]!.entry_json, "mail:private-note-7");
+        const [privOpRow] = yield* sql<{ at: number }>`
+          SELECT at FROM kin_operations WHERE org_id = ${org} AND op_id = 'op_private_source'`;
+        const privResult = JSON.parse(JSON.parse(rows[2]!.entry_json).result);
+        const expectedDigest = sha256Hex(
+          stableStringify({
+            opId: "op_private_source",
+            at: Math.max(0, Math.trunc(privOpRow!.at)),
+            operation: "records.update",
+            mark: "change",
+            actorKind: "agent",
+            actorId: "chief",
+            via: "turn:w-priv-src",
+            target: "clients:acme",
+            status: "ok",
+            tappedBy: null,
+            privateTo: ownerPerson,
+            errorClass: "none",
+            errorDigest: null,
+            source: "mail:private-note-7",
+            sure: 0.85,
+          }),
+        );
+        assert.strictEqual(privResult.rowDigest, expectedDigest);
+
+        // Pre-K274 row + new rows all verify cleanly together.
+        assert.deepStrictEqual(yield* audit.verify({ orgId: org }), {
+          ok: true,
+          checked: 3,
+          firstBadSeq: null,
+        });
+
+        // Tampering with source on the settled row fails verify.
+        yield* allowTampering(sql);
+        yield* sql`UPDATE kin_audit SET entry_json = replace(entry_json, 'mail:msg-42', 'mail:msg-99')
+          WHERE org_id = ${org} AND seq = 2`;
+        assert.deepStrictEqual(yield* audit.verify({ orgId: org }), {
+          ok: false,
+          checked: 1,
+          firstBadSeq: 2,
+        });
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "K276 backfills kin_connection_calls into kin_operations idempotently without dropping the old table",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -574,9 +687,9 @@ describe("KinAudit", () => {
             (${org}, 'call_offered', NULL, 'github', 'chief', 'wake-4', NULL, NULL,
               NULL, NULL, 'offered', NULL, NULL, NULL, NULL, 4000, NULL)`;
 
-        yield* K277BackfillConnectionCalls;
+        yield* K276BackfillConnectionCalls;
         // Safe to run twice.
-        yield* K277BackfillConnectionCalls;
+        yield* K276BackfillConnectionCalls;
 
         const ops = yield* sql<{
           opId: string;

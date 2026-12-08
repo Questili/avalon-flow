@@ -70,6 +70,9 @@ export interface OperationRunOptions<A, E, R, H = never> {
   readonly mark?: OperationMark | undefined;
   readonly target?: string | null | undefined;
   readonly args?: unknown;
+  /** Where a value it writes came from (a mail, a file, a person's words), and how sure an agent was. */
+  readonly source?: string | undefined;
+  readonly sure?: number | undefined;
   /** Personal mailbox calls/taps are authorised to that person rather than company owner level. */
   readonly allowPersonalMailbox?: boolean | undefined;
   /** Forces hold-for-tap even when `mark` alone does not require a tap (e.g. owner mode=ask or outside text). */
@@ -115,6 +118,8 @@ export interface RecordOperationInput {
   readonly tappedBy?: string | null | undefined;
   readonly privateTo?: string | null | undefined;
   readonly args?: unknown;
+  readonly source?: string | undefined;
+  readonly sure?: number | undefined;
   readonly resultBytes?: number | null | undefined;
   readonly ms?: number | null | undefined;
   readonly error?: string | null | undefined;
@@ -173,7 +178,7 @@ const newOpId = () => `op_${SecureRandom.uuidV4Unsafe()}`;
 const settledReturning = (sql: SqlClient.SqlClient) =>
   sql`RETURNING org_id AS "orgId", op_id AS "opId", at, operation, mark,
     actor_kind AS "actorKind", actor_id AS "actorId", via, target, status,
-    tapped_by AS "tappedBy", private_to AS "privateTo", error`;
+    tapped_by AS "tappedBy", private_to AS "privateTo", error, source, sure`;
 
 const sealSettled = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
@@ -243,13 +248,16 @@ const make = Effect.gen(function* () {
     readonly resultBytes: number | null;
     readonly ms: number | null;
     readonly error: string | null;
+    readonly source?: string | undefined;
+    readonly sure?: number | undefined;
   }) {
     const inserted = yield* sql<Audit.SettledOperationAuditRow>`INSERT INTO kin_operations (org_id,
         op_id, at, operation, mark, actor_kind, actor_id, via, target, status, tapped_by,
-        private_to, args_json, result_bytes, ms, error)
+        private_to, args_json, result_bytes, ms, error, source, sure)
       VALUES (${row.orgId}, ${row.opId}, ${row.at}, ${row.operation}, ${row.mark}, ${row.actorKind},
         ${row.actorId}, ${row.via}, ${row.target}, ${row.status}, ${row.tappedBy}, ${row.privateTo},
-        ${row.argsJson}, ${row.resultBytes}, ${row.ms}, ${row.error})
+        ${row.argsJson}, ${row.resultBytes}, ${row.ms}, ${row.error}, ${row.source ?? null},
+        ${row.sure ?? null})
       ON CONFLICT (org_id, op_id) DO NOTHING
       ${settledReturning(sql)}`;
     yield* sealSettled(sql, inserted);
@@ -277,6 +285,8 @@ const make = Effect.gen(function* () {
           resultBytes: input.resultBytes ?? null,
           ms: input.ms ?? null,
           error: input.error ?? null,
+          source: input.source,
+          sure: input.sure,
         }),
       )
       .pipe(Effect.orDie);
@@ -525,6 +535,8 @@ const make = Effect.gen(function* () {
                 resultBytes,
                 ms,
                 error,
+                source: options.source,
+                sure: options.sure,
               }).pipe(Effect.orDie);
             }
             return out;
@@ -605,6 +617,8 @@ const make = Effect.gen(function* () {
                 resultBytes: options.resultBytes?.(outcome.success) ?? null,
                 ms,
                 error: options.errorOf?.(outcome.success) ?? null,
+                source: options.source,
+                sure: options.sure,
               }).pipe(Effect.orDie);
             }
             yield* afterExecuteInTx(outcome.success);
@@ -627,6 +641,8 @@ const make = Effect.gen(function* () {
         resultBytes: options.resultBytes?.(outcome.success) ?? null,
         ms,
         error: options.errorOf?.(outcome.success) ?? null,
+        source: options.source,
+        sure: options.sure,
       });
     }
     return { _tag: "done", opId, value: outcome.success };

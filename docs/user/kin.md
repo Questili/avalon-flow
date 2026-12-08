@@ -881,12 +881,13 @@ accounts and their posts; budgets, bank statements and company details; settings
 and members; and who holds each entry, how it repeats and its history. Keys, tokens, sign-in
 sessions, pairing codes and bank details never leave.
 
-`kin.jsonl` inside it is the file [Avalon Flow's import](./kin-import.md) reads. On the computer running a
-new Avalon Flow, unzip the file, then:
+`avalon-flow.jsonl` inside it is the file [Avalon Flow's import](./kin-import.md) reads (an export made
+before December 2026 calls it `kin.jsonl`; it imports the same way). On the computer running a new
+Avalon Flow, unzip the file, then:
 
 ```sh
-t3 kin import --file kin.jsonl          # what it would make
-t3 kin import --file kin.jsonl --apply
+kin import --file avalon-flow.jsonl          # what it would make
+kin import --file avalon-flow.jsonl --apply
 ```
 
 What comes back is owned by whoever imports it.

@@ -21,7 +21,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { shortHash } from "../shortHash.ts";
-import { personConnections, proposalWaits } from "../connections/ConnectionRows.ts";
+import { isOwnService, personConnections, proposalWaits } from "../connections/ConnectionRows.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -65,6 +65,7 @@ const FOLLOW_UPS = new Set<string>([
 ]);
 /** After an agent's task for it is dropped, a deal or project gets no new proposal this long. */
 const DECLINED_REST_MS = 14 * DAY_MS;
+const JUST_DONE_MS = DAY_MS;
 /** A prep note this close to its meeting comes too late to read: none is made. */
 const PREP_BEFORE_MS = 2 * HOUR_MS;
 /** What a prep note lists of the client's open work, at most. */
@@ -377,7 +378,8 @@ const stillPassed = Effect.fnUntraced(function* (
 /**
  * Once a stretch: an open deal or prospect they look after (`deals.ts` `hearer`; the owner's when
  * nobody does) and see, with no quiet or late mail of its own standing; or an open project, for
- * the owner. Never within `DECLINED_REST_MS` of an agent's task for it being dropped.
+ * the owner. Never within `DECLINED_REST_MS` of an agent's task for it being dropped, nor within
+ * `JUST_DONE_MS` of the step a wake made for it being done.
  */
 const stillUnplanned = Effect.fnUntraced(function* (
   orgId: KinOrgId,
@@ -399,6 +401,7 @@ const stillUnplanned = Effect.fnUntraced(function* (
     standing: number;
     mailed: number;
     declined: number;
+    justDone: number;
     since: number;
   }>`SELECT p.time_zone AS zone,
       (p.sees_clients = 1 OR ${sql.literal(isOwnerLevelSql("p"))}) AS "seesClients",
@@ -415,6 +418,16 @@ const stillUnplanned = Effect.fnUntraced(function* (
         AND (w.project_id = r.record_id OR (r.register_id = 'clients' AND w.party_id = r.record_id)
           OR w.record_id IN (SELECT l.record_id FROM kin_record_links l WHERE l.org_id = r.org_id
             AND l.kind = 'record' AND l.target = r.record_id))) AS declined,
+      -- The step this wake made, just done: making it again is no next step.
+      EXISTS (SELECT 1 FROM kin_records w WHERE w.org_id = r.org_id AND r.register_id <> 'projects'
+        AND w.register_id = 'work' AND w.state = 'done' AND w.closed_at > ${at - JUST_DONE_MS}
+        AND ((r.register_id = 'clients' AND w.party_id = r.record_id)
+          OR w.record_id IN (SELECT l.record_id FROM kin_record_links l WHERE l.org_id = r.org_id
+            AND l.kind = 'record' AND l.target = r.record_id))
+        AND EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = w.org_id AND e.tag = 'pulse'
+          AND substr(e.dedupe_key, 1, 6) = 'draft:'
+          AND substr(w.origin_key, 1, length('lead:' || e.agent_id || ':' || e.event_id || ':'))
+            = 'lead:' || e.agent_id || ':' || e.event_id || ':')) AS "justDone",
       MAX(r.created_at, COALESCE((SELECT MAX(t.closed_at) FROM kin_records t
         WHERE t.org_id = r.org_id AND t.project_id = r.record_id
           AND t.register_id IN ('work', 'milestones')), 0)) AS since
@@ -437,7 +450,8 @@ const stillUnplanned = Effect.fnUntraced(function* (
                 AND cl.owner_kind = 'person' AND cl.owner_id IN (${present}))))
           AND ${crmSeenBy(sql, viewer)}`
       }`;
-  if (row === undefined || row.standing !== 1 || row.declined === 1) return undefined;
+  if (row === undefined || row.standing !== 1 || row.declined === 1 || row.justDone === 1)
+    return undefined;
   if (!plan && (row.seesClients !== 1 || row.mailed === 1)) return undefined;
   const on = (section: "clients" | "deals") =>
     KinShell.sectionOnFor(orgId, section).pipe(Effect.orElseSucceed(() => false));
@@ -927,7 +941,7 @@ export const cardTapText = Effect.fn("KinPulse.cardTapText")(function* (
     WHERE p.org_id = ${orgId} AND p.record_id = ${plan.recordId}`;
   const contact = yield* contactOf(orgId, client?.partyId ?? null, crmSeenBy(sql, viewer));
   const addresses = (yield* personConnections(orgId, personId))
-    .filter((row) => row.state === "active" && row.pausedAt === null)
+    .filter((row) => row.state === "active" && row.pausedAt === null && !isOwnService(row))
     .map((row) => row.accountLabel ?? row.label);
   const chief = own
     ? undefined
@@ -999,7 +1013,7 @@ export const draftWakeText = Effect.fn("KinPulse.draftWakeText")(function* (
     WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
   if (person === undefined) return undefined;
   const addresses = (yield* personConnections(orgId, personId))
-    .filter((row) => row.state === "active" && row.pausedAt === null)
+    .filter((row) => row.state === "active" && row.pausedAt === null && !isOwnService(row))
     .map((row) => row.accountLabel ?? row.label);
   const from =
     addresses.length === 0

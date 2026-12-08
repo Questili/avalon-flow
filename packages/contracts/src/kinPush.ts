@@ -150,7 +150,7 @@ export function kinMessageSubject(message: {
  */
 export const KinPushTopic = Schema.String.check(
   Schema.makeFilter((value: string) => /^[a-z]:\S{1,200}$/.test(value), {
-    expected: "a Kin push topic",
+    expected: "an Avalon Flow push topic",
   }),
 );
 export type KinPushTopic = typeof KinPushTopic.Type;

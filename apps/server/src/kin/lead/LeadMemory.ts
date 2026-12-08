@@ -882,7 +882,10 @@ const make = Effect.gen(function* () {
         speaker.chatId !== input.chatId ||
         !speaker.eventIds.includes(input.sourceEventId) ||
         source.trust !== "member" ||
-        (schedule ? input.checkIn === true : input.onDue !== "remind" || input.ask !== undefined)
+        (schedule
+          ? input.checkIn === true
+          : (input.onDue !== "remind" && input.onDue !== "ask" && input.onDue !== "start") ||
+            input.ask !== undefined)
       )
         return yield* invalid(memberOnly);
       if (
@@ -1962,19 +1965,22 @@ const make = Effect.gen(function* () {
               ? person.back
               : undefined;
           const to = person === undefined ? "" : ` ${person.name}`;
-          const set = {
-            reminder: "a reminder",
-            // A due start always asks first; nothing starts deferred work without a person's tap.
-            start: "a card asking to start, move or cancel it",
-            ask_follow_up: `a follow-up to ask${to}`,
-            due_card: "a card asking to start, move or cancel it",
-            chase_ping: `a ping${to === "" ? "" : ` to${to}`}`,
-          }[scheduled];
+          const selfWake = member !== undefined && input.onDue !== "remind";
+          const set = selfWake
+            ? "a check-back in this chat"
+            : {
+                reminder: "a reminder",
+                // A due start always asks first; nothing starts deferred work without a person's tap.
+                start: "a card asking to start, move or cancel it",
+                ask_follow_up: `a follow-up to ask${to}`,
+                due_card: "a card asking to start, move or cancel it",
+                chase_ping: `a ping${to === "" ? "" : ` to${to}`}`,
+              }[scheduled];
           return {
             itemId: id,
             scheduled,
             note: `No question was posted. Planned for its due time: ${set}; Avalon Flow checks then who and what still stand.${
-              scheduled === "start" || scheduled === "due_card"
+              !selfWake && (scheduled === "start" || scheduled === "due_card")
                 ? " Nothing starts on its own then, so confirm that they will be asked, not that it will start."
                 : ""
             }${back === undefined ? "" : ` Recorded return date: ${back}.`}`,

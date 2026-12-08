@@ -45,6 +45,8 @@ export interface SettledOperationAuditRow {
   readonly privateTo: string | null;
   readonly personalConnectionOwner?: string | null | undefined;
   readonly error: string | null;
+  readonly source?: string | null | undefined;
+  readonly sure?: number | null | undefined;
 }
 
 const { hash: _hash, ...unhashedFields } = KinAuditEntry.fields;
@@ -130,6 +132,8 @@ const operationAuditEvent = (row: SettledOperationAuditRow): KinAuditEntry["even
 const operationAuditResult = (row: SettledOperationAuditRow): string => {
   const errorClass = errorClassOf(row);
   const errorDigest = errorDigestOf(row);
+  const source = cleanAuditText(row.source ?? null, 200);
+  const sure = typeof row.sure === "number" && Number.isFinite(row.sure) ? row.sure : null;
   const personalConnectionOwner = row.personalConnectionOwner ?? null;
   const privateOwner = personalConnectionOwner ?? row.privateTo;
   if (privateOwner !== null) {
@@ -148,6 +152,8 @@ const operationAuditResult = (row: SettledOperationAuditRow): string => {
         privateTo: cleanAuditText(privateOwner, 200),
         errorClass,
         errorDigest,
+        source,
+        sure,
       }),
     );
     return stableStringify({
@@ -173,6 +179,8 @@ const operationAuditResult = (row: SettledOperationAuditRow): string => {
     tappedBy: cleanAuditText(row.tappedBy, 200),
     errorClass,
     errorDigest,
+    source,
+    sure,
   });
 };
 

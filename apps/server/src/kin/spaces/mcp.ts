@@ -1,0 +1,335 @@
+import {
+  KIN_SPACE_LIMITS,
+  KinChatError,
+  KinSpaceCatalogue,
+  KinOrgId,
+  KinPersonId,
+  KinSpaceBody,
+  KinSpaceChangeNote,
+  KinSpaceId,
+  KinSpaceOpInput,
+  KinSpaceProblem,
+  formatKinMoney,
+  kinSpaceBlocks,
+  kinSpaceOutline,
+  kinSpaceRowsOf,
+  NonNegativeInt,
+  OrchestratorMcpFailure,
+  type KinSpaceView,
+} from "@t3tools/contracts";
+import { McpSchema, Tool } from "effect/ai";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
+import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { KinIdentity } from "../chat/KinIdentity.ts";
+import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { KinLevelGate } from "../lead/LevelGate.ts";
+import { KinRecords } from "../work/KinRecords.ts";
+import { admitted, type Lead, leadTool } from "../work/leadWork.ts";
+import { sensitiveShown } from "../work/sensitiveReads.ts";
+import * as KinSpaces from "./KinSpaces.ts";
+
+/**
+ * A person's own agent shapes their spaces with three tools over the same functions their screen
+ * calls: what they can build with, what their page shows as text, and small changes by id.
+ */
+
+const isKinChatError = Schema.is(KinChatError);
+const noAsker = new KinChatError({
+  reason: "invalid_state",
+  message: "A space is read and shaped for one person: ask in that person's own chat with you.",
+});
+const notData = (part: string) =>
+  new KinChatError({
+    reason: "invalid_state",
+    message: `${part} isn't a part with records behind it; give a list, figure or chart's id from the outline.`,
+  });
+
+const OutlinePart = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  page: Schema.String,
+  layout: Schema.optional(Schema.String),
+  count: Schema.optional(Schema.Number),
+  groups: Schema.optional(
+    Schema.Array(Schema.Struct({ value: Schema.String, count: Schema.Number })),
+  ),
+  shows: Schema.optional(Schema.Array(Schema.String)),
+  value: Schema.optional(Schema.String),
+  hidden: Schema.optional(Schema.Literal(true)),
+  warnings: Schema.Array(Schema.String),
+});
+const Outline = {
+  /** What the person's page shows, part by part, as text. */
+  outline: Schema.String,
+  parts: Schema.Array(OutlinePart),
+  warnings: Schema.Array(Schema.String),
+};
+
+export const SpaceCatalogueInput = Schema.Struct({
+  space: Schema.optional(KinSpaceId).annotate({
+    description: "Only this space in spaces; the rest of the catalogue is the same for each.",
+  }),
+});
+export const SpaceReadInput = Schema.Struct({
+  space: KinSpaceId.annotate({ description: "The space's id, such as prospects." }),
+  behind: Schema.optional(Schema.String).annotate({
+    description: "A list, figure or chart part's id: also list the records behind its number.",
+  }),
+});
+export const SpaceReadResult = Schema.Struct({
+  space: Schema.String,
+  /** Their definition's revision; space_shape takes it as rev. */
+  rev: Schema.Number,
+  from: Schema.Literals(["mine", "starter"]),
+  definition: KinSpaceBody,
+  ...Outline,
+  history: Schema.Array(KinSpaceChangeNote),
+  behind: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        key: Schema.String,
+        title: Schema.String,
+        amount: Schema.optional(Schema.String),
+        /** Confidential: keep it out of task briefs, pull requests and chats others read. */
+        sensitive: Schema.optional(Schema.Literal(true)),
+      }),
+    ),
+  ),
+});
+
+export const SpaceShapeInput = Schema.Struct({
+  space: KinSpaceId,
+  rev: Schema.optional(NonNegativeInt).annotate({
+    description: "The rev from space_read or the last space_shape.",
+  }),
+  ops: Schema.optional(
+    Schema.Array(KinSpaceOpInput).check(Schema.isMaxLength(KIN_SPACE_LIMITS.opsPerChange)),
+  ).annotate({
+    description: "Small changes by id, applied in order, all or none.",
+  }),
+  undo: Schema.optional(Schema.Literal(true)).annotate({
+    description: "Take back the last change.",
+  }),
+  restore: Schema.optional(NonNegativeInt).annotate({
+    description: "Go back to that rev from the history; 0 is the starter layout.",
+  }),
+  why: Schema.optional(Schema.String).annotate({
+    description: 'A few words the person sees in their receipt, such as "Pipeline as a table".',
+  }),
+});
+export const SpaceShapeResult = Schema.Union([
+  Schema.Struct({
+    ok: Schema.Literal(true),
+    rev: Schema.Number,
+    rebasedFrom: Schema.optional(Schema.Number),
+    /** What the person's screen says, with an Undo beside it. */
+    receipt: Schema.String,
+    ...Outline,
+  }),
+  Schema.Struct({
+    ok: Schema.Literal(false),
+    rev: Schema.Number,
+    /** Nothing was saved. Each says where, what would fit, and a fix to send back as it is. */
+    errors: Schema.Array(KinSpaceProblem),
+  }),
+]);
+
+/** The one person whose own direct chat with this agent the turn is, as their mailbox is (`mailboxPerson`). */
+const personOf = Effect.fn("KinSpaceTools.person")(function* (lead: Lead) {
+  const orgId = KinOrgId.make(lead.orgId);
+  const alone = yield* mailboxPerson(lead);
+  if (alone === null) return yield* noAsker;
+  const personId = KinPersonId.make(alone);
+  const person = { _tag: "person" as const, orgId, personId };
+  return { orgId, personId, person, people: [person] };
+});
+
+/** A view that counted a confidential row marks the turn, as reading that row would. */
+const marked = (lead: Lead, view: KinSpaceView) =>
+  view.lists.some((one) => one.rows.some((row) => row.sensitive === true))
+    ? sensitiveShown({ orgId: lead.orgId, wakeupId: lead.wakeupId })
+    : Effect.void;
+
+const outlineOf = (view: KinSpaceView, now: number) => {
+  const { text, parts, warnings } = kinSpaceOutline(view, now);
+  return { outline: text, parts, warnings };
+};
+
+const amountText = (value: unknown) =>
+  typeof value === "number"
+    ? String(value)
+    : typeof value === "object" && value !== null && "minor" in value && "currency" in value
+      ? formatKinMoney(Number(value.minor), String(value.currency))
+      : undefined;
+
+const runCatalogue = Effect.fnUntraced(function* (
+  lead: Lead,
+  input: typeof SpaceCatalogueInput.Type,
+) {
+  yield* admitted(lead, "space_catalogue", input);
+  const { orgId, people } = yield* personOf(lead);
+  const all = yield* KinSpaces.catalogue(people, orgId);
+  return input.space === undefined
+    ? all
+    : { ...all, spaces: all.spaces.filter((one) => one.id === input.space) };
+});
+
+const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceReadInput.Type) {
+  yield* admitted(lead, "space_read", input);
+  const { orgId, people } = yield* personOf(lead);
+  const view = yield* KinSpaces.view(people, { orgId, space: input.space });
+  yield* marked(lead, view);
+  const now = yield* Clock.currentTimeMillis;
+  const part =
+    input.behind === undefined
+      ? undefined
+      : kinSpaceBlocks(view.body).find((block) => block.id === input.behind);
+  if (input.behind !== undefined && (part === undefined || !("source" in part)))
+    return yield* notData(input.behind);
+  const summed =
+    part !== undefined && "agg" in part && part.agg.op === "sum"
+      ? part.agg.field
+      : part?.type === "list"
+        ? part.total
+        : undefined;
+  return {
+    space: view.space,
+    rev: view.rev,
+    from: view.from,
+    definition: view.body,
+    ...outlineOf(view, now),
+    history: view.history,
+    ...(part === undefined
+      ? {}
+      : {
+          behind: kinSpaceRowsOf(view, part, now).map((row) => {
+            const amount = summed === undefined ? undefined : amountText(row.values[summed]);
+            const title = row.values.title;
+            return {
+              key: row.key,
+              title: typeof title === "string" ? title : row.key,
+              ...(amount === undefined ? {} : { amount }),
+              ...(row.sensitive === true ? { sensitive: true as const } : {}),
+            };
+          }),
+        }),
+  };
+});
+
+const runShape = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceShapeInput.Type) {
+  yield* admitted(lead, "space_shape", input);
+  const { orgId, personId, person, people } = yield* personOf(lead);
+  const result = yield* KinSpaces.shape(
+    {
+      people,
+      person,
+      operations: {
+        orgId,
+        actor: { kind: "agent", agentId: lead.agentId, personId },
+        via: `turn:${lead.wakeupId}`,
+        wakeupId: lead.wakeupId,
+      },
+    },
+    {
+      orgId,
+      space: input.space,
+      ...(input.rev === undefined ? {} : { rev: input.rev }),
+      ...(input.ops === undefined ? {} : { ops: input.ops }),
+      ...(input.undo === undefined ? {} : { undo: input.undo }),
+      ...(input.restore === undefined ? {} : { restore: input.restore }),
+      ...(input.why === undefined ? {} : { why: input.why.trim().slice(0, 200) }),
+    },
+  );
+  if (!result.ok) return result;
+  const view = yield* KinSpaces.view(people, { orgId, space: input.space });
+  yield* marked(lead, view);
+  return { ...result, ...outlineOf(view, yield* Clock.currentTimeMillis) };
+});
+
+export const catalogue = leadTool("KinSpaceTools.catalogue", runCatalogue);
+export const read = leadTool("KinSpaceTools.read", runRead);
+export const shape = leadTool("KinSpaceTools.shape", runShape);
+
+// tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
+const enabled = McpToolAccess.threadBoundGate(() => {
+  const fiber = Fiber.getCurrent();
+  if (!fiber) return false;
+  const scope = Context.getOrUndefined(fiber.context, McpInvocationContext);
+  const identity = Context.getOrUndefined(fiber.context, KinIdentity);
+  return (
+    scope?.thread !== undefined &&
+    scope.thread.subagent !== true &&
+    identity?.isLeadThread(scope.thread.threadId) === true
+  );
+});
+const shared = {
+  failure: Schema.Union([KinChatError, OrchestratorMcpFailure]),
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext,
+    ThreadManagementService,
+    KinIdentity,
+    KinLevelGate,
+    KinRecords,
+    SqlClient.SqlClient,
+  ],
+};
+
+/** Served with the work tools (`work/mcp/tools.ts`), so a lead's session lists them beside them. */
+export const spaceCatalogueTool = Tool.make("space_catalogue", {
+  ...shared,
+  description:
+    "What the person asking can build their own spaces (pages such as prospects) from: each block kind and what it takes, the lists they may read with each field's name, label and type, what a block may run for them, and the sizes a space keeps to. A list or field that isn't here doesn't exist for them. Read-only.",
+  parameters: SpaceCatalogueInput,
+  success: KinSpaceCatalogue,
+}).annotate(McpSchema.EnabledWhen, enabled);
+
+export const spaceReadTool = Tool.make("space_read", {
+  ...shared,
+  description:
+    "Read the asking person's own layout of a space (prospects): an outline of exactly what their page shows (each part by id, counts, up to three titles per list or column, figure values, warnings, how it looks on a phone), the same as parts, the definition with its rev, and their last five layout changes. behind: a part's id also lists the records behind its number. Read-only; records change with the record tools.",
+  parameters: SpaceReadInput,
+  success: SpaceReadResult,
+}).annotate(McpSchema.EnabledWhen, enabled);
+
+export const spaceShapeTool = Tool.make("space_shape", {
+  ...shared,
+  description: `Change how a space looks for the person asking, when they ask. Only their own layout changes: never a record, and never who sees what (that is Settings → Team). Send small ops by part id with the rev from space_read: {"op":"set","part":"pipeline","props":{"layout":"table","groupBy":null}} (named props are replaced, null clears one, the source stays unless named); {"op":"add","into":"home","after":"start","part":{"id":"mine","type":"list",...}}; {"op":"move","part":"id","into":"home","after":"other-id"}; {"op":"remove","part":"id"}; also page.add, page.set, page.move, page.remove, record.set, name and dock. space_catalogue says what each part takes. All apply or none: on ok false each error gives a code, the allowed values and often a fix to send back as it is. undo true takes back the last change; restore N goes back to rev N (0 is the starter layout). why is a few words the person sees in their receipt. It answers with the new outline.`,
+  parameters: SpaceShapeInput,
+  success: SpaceShapeResult,
+}).annotate(McpSchema.EnabledWhen, enabled);
+
+const kept = Effect.mapError((error: unknown) =>
+  isKinChatError(error)
+    ? error
+    : new KinChatError({
+        reason: "unavailable",
+        message: "Avalon Flow couldn't do that right now.",
+      }),
+);
+
+export const spaceHandlers = {
+  space_catalogue: McpToolAccess.reads(
+    Effect.fn("KinSpaceToolkit.catalogue")(function* (input: typeof SpaceCatalogueInput.Type) {
+      return yield* catalogue(yield* McpInvocationContext, input);
+    }, kept),
+  ),
+  space_read: McpToolAccess.reads(
+    Effect.fn("KinSpaceToolkit.read")(function* (input: typeof SpaceReadInput.Type) {
+      return yield* read(yield* McpInvocationContext, input);
+    }, kept),
+  ),
+  space_shape: McpToolAccess.actsAsCaller(
+    Effect.fn("KinSpaceToolkit.shape")(function* (input: typeof SpaceShapeInput.Type) {
+      return yield* shape(yield* McpInvocationContext, input);
+    }, kept),
+  ),
+};

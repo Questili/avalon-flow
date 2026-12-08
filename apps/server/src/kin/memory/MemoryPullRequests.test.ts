@@ -361,7 +361,7 @@ it.effect.each(scenarios)("memory writes through PRs: %s", (scenario) =>
             yield* Deferred.succeed(crashed, undefined);
             return yield* Effect.never;
           }
-          if (failLanding && input.stdin?.startsWith("kin: memory from this server")) {
+          if (failLanding && input.stdin?.startsWith("Avalon Flow: memory from this server")) {
             yield* Deferred.succeed(attempting, undefined);
             yield* Deferred.await(attemptReleased);
             return yield* Effect.die("fixture: the disk is full");
@@ -988,7 +988,7 @@ it.effect.each(scenarios)("memory writes through PRs: %s", (scenario) =>
         expect(
           indexCommitTrace(
             indexCalls,
-            "kin: bring the memory repo's guard rails up to date\n",
+            "Avalon Flow: bring the memory repo's guard rails up to date\n",
             root,
             true,
           ),
@@ -1192,7 +1192,7 @@ jobs:
               "b416521a288c247dfc073ea9034f945ce6b1db9e",
             ),
             env: expectedLanderIndexEnv,
-            stdin: "kin: bring the memory repo's guard rails up to date\n",
+            stdin: "Avalon Flow: bring the memory repo's guard rails up to date\n",
             ...expectedGitLimits,
           },
         ]);
@@ -1812,7 +1812,7 @@ jobs:
       const main = yield* bare("rev-parse", "refs/heads/main");
       expect(yield* bare("rev-parse", `${main}^`)).toBe(original);
       expect(yield* bare("log", "-1", "--format=%s", main)).toBe(
-        `kin: memory from this server up to ${committed.commit.slice(0, 12)}`,
+        `Avalon Flow: memory from this server up to ${committed.commit.slice(0, 12)}`,
       );
       expect(yield* remoteFiles(main)).toContain("claims/new.md");
       // GitHub's squash is folded back with a merge, so the wake-up's own commit stays in history.

@@ -37,6 +37,9 @@ import {
 } from "./kinConnectionTarget";
 import { KinVisualHosts } from "../KinVisualHosts";
 import { KinOtherConnections } from "./KinConnectionServiceScreen";
+import { KinTeammatesConnectionsSection } from "./KinOwnConnections";
+import { KIN_OWN_CONNECTIONS_COPY } from "@t3tools/client-runtime/kin/kinOwnConnections";
+import { useMessages } from "gt-react-native";
 
 /** Settings → Connections: the owner's connections; one opens as its record. */
 export function KinConnectionsScreen({ route }: StaticScreenProps<KinConnectionsParams>) {
@@ -82,6 +85,7 @@ function ConnectionsList(props: {
   readonly target: KinConnectionsTarget;
 }) {
   const navigation = useNavigation();
+  const m = useMessages();
   const { target } = props;
   const route = { params: props.params };
   const listAtom = kinClient.connections({
@@ -141,6 +145,13 @@ function ConnectionsList(props: {
               label={KIN_MY_MAILBOX_COPY.title}
               onPress={() => navigation.navigate("KinMyMailbox", route.params)}
             />
+            <View className="border-t border-border-subtle">
+              <ListRow
+                icon="lock"
+                label={m(KIN_OWN_CONNECTIONS_COPY.title)}
+                onPress={() => navigation.navigate("KinMyMailbox", route.params)}
+              />
+            </View>
           </ListSection>
           {view === null ? (
             AsyncResult.isFailure(result) ? (
@@ -185,6 +196,9 @@ function ConnectionsList(props: {
                 <ListActionRow tone="accent" icon="plus" label={COPY.add} onPress={add} />
               </ListSection>
             </>
+          )}
+          {view?.theirs === undefined ? null : (
+            <KinTeammatesConnectionsSection target={target} connections={view.theirs} />
           )}
           <KinOtherConnections params={props.params} target={target} />
           <KinVisualHosts environmentId={target.environmentId} orgId={target.orgId} />

@@ -1687,7 +1687,7 @@ export const layerInProcessMcpServer = McpServer.middleware<{
 
 export const layerMcpTransport = <RA, RE, RR>(
   registrations: Layer.Layer<RA, RE, RR>,
-  options: { readonly instructions?: string } = {},
+  options: { readonly instructions?: string; readonly name?: string } = {},
 ) =>
   McpServer.layerHttp({
     name: "T3 Code",

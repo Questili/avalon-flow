@@ -50,6 +50,7 @@ import {
   type KinPeopleSetOwnerNameInput,
   type AuthSessionId,
 } from "@t3tools/contracts";
+import { kinShownClientLabel } from "@t3tools/shared/kinProduct";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -1115,7 +1116,7 @@ export const make = Effect.gen(function* () {
           r.revoked_at ?? (r.session_revoked_at === null ? null : r.session_revoked_at);
         return {
           sessionId: r.session_id,
-          label: r.client_label,
+          label: r.client_label === null ? null : kinShownClientLabel(r.client_label),
           deviceType: r.client_device_type,
           boundAt: DateTime.formatIso(DateTime.makeUnsafe(r.bound_at)),
           expiresAt: r.expires_at,
