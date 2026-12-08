@@ -780,6 +780,49 @@ it.effect("asking a late task's holder where it stands tells them once a day, on
     );
   }).pipe(Effect.provide(Layer.provideMerge(ChatRepository.layer, layer))),
 );
+
+it.effect(
+  "any teammate who can see a task can nudge its holder (owner, co-owner, visible member), while a hidden task returns not_found",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const meeraId = KinPersonId.make("meera");
+      const meera = person(meeraId);
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+        VALUES (${meeraId}, ${orgId}, 'meera', 'Meera', 'co_owner', ${at})`;
+      yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('zoya-s', ${orgId}, ${zoyaId}, 0), ('arjun-s', ${orgId}, ${arjunId}, 0),
+               ('meera-s', ${orgId}, ${meeraId}, 0)`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('zoya-chat', ${orgId}, 'direct', ${`${zoyaId}:${chief}`}, 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('zm-zoya', ${orgId}, 'zoya-chat', 'person', ${zoyaId}, 'member', ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('zm-chief', ${orgId}, 'zoya-chat', 'agent', ${chief}, 'member', ${at})`;
+      const teamTask = yield* task("Invented: team task for Zoya", {
+        owner: { _tag: "person", personId: zoyaId },
+        alsoOn: [{ _tag: "person", personId: arjunId }],
+      });
+      const privateTask = yield* task("Invented: secret audit", {
+        owner: { _tag: "person", personId: zoyaId },
+      });
+      // Owner and co-owner can nudge both tasks.
+      assert.isFalse((yield* OwnerWork.nudge([rhea], { orgId, key: privateTask.key })).already);
+      assert.isFalse((yield* OwnerWork.nudge([meera], { orgId, key: privateTask.key })).already);
+      // Member who can see the task (not the asker) can nudge its holder; once-a-day dedupe holds.
+      const first = yield* OwnerWork.nudge([arjun], { orgId, key: teamTask.key });
+      assert.isFalse(first.already);
+      assert.deepStrictEqual(yield* OwnerWork.nudge([arjun], { orgId, key: teamTask.key }), {
+        ...first,
+        already: true,
+      });
+      // Member who cannot see the private task gets not_found, revealing nothing about it.
+      const denied = yield* Effect.flip(OwnerWork.nudge([arjun], { orgId, key: privateTask.key }));
+      assert.strictEqual(denied.reason, "not_found");
+      assert.notInclude(denied.message, "secret audit");
+    }).pipe(Effect.provide(Layer.provideMerge(ChatRepository.layer, layer))),
+);
 it.effect(
   "a web link is added, listed and removed by whoever may edit the entry, and only a web address",
   () =>
