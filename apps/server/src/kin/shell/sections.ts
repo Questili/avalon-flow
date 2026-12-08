@@ -93,10 +93,10 @@ export const SECTIONS = {
     dates_query: null,
     company_profile: null,
     company_sections: null,
-    // Prospects is a space over Clients.
-    space_read: "clients",
-    space_shape: "clients",
-    space_catalogue: "clients",
+    // A space is the person's own page; a part over a section that is off shows nothing.
+    space_read: null,
+    space_shape: null,
+    space_catalogue: null,
     numbers_watch: null,
     statement_read: "money",
     statement_rows: "money",

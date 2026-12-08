@@ -137,30 +137,50 @@ it.effect.each(["burst", "restart", "loss"] as const)(
         orgId,
         branch: "fixture-rules",
         reason: "Invented operator reason",
-        owner: "Review the memory repository rules.",
+        owner:
+          "Approve one change to the memory repo's rules on GitHub: https://github.com/acme/mem/pull/1.",
         needsAction: true as const,
         rules: true as const,
       };
       for (let n = 0; n < 3; n++) yield* hooks.notify(action);
-      assert.lengthOf(yield* rows("chief"), 1);
+      // Standing rules approval lives in host status only — never a chat line on restart or new commit.
+      assert.deepStrictEqual(yield* rows("chief"), []);
+      assert.deepStrictEqual(
+        yield* sql`SELECT state, action FROM kin_host_status WHERE org_id = ${orgId}
+          AND area = 'memory_online' AND source = 'rules'`,
+        [{ state: "needs_attention", action: action.owner }],
+      );
+
+      yield* TestClock.adjust("25 hours");
+      const updated = {
+        ...action,
+        branch: "fixture-rules-2",
+        owner:
+          "Approve one change to the memory repo's rules on GitHub: https://github.com/acme/mem/pull/2.",
+      };
+      yield* hooks.notify(updated);
+      assert.deepStrictEqual(yield* rows("chief"), []);
+      assert.deepStrictEqual(
+        yield* sql`SELECT state, action FROM kin_host_status WHERE org_id = ${orgId}
+          AND area = 'memory_online' AND source = 'rules'`,
+        [{ state: "needs_attention", action: updated.owner }],
+      );
 
       yield* TestClock.adjust("31 seconds");
       yield* hooks.notify({
         orgId,
-        branch: action.branch,
+        branch: updated.branch,
         reason: "Review closed",
         owner: "The memory review was closed.",
         rules: true,
       });
-      assert.deepStrictEqual(yield* rows("chief"), [
-        { body: "Review the memory repository rules." },
-      ]);
+      assert.deepStrictEqual(yield* rows("chief"), []);
       assert.deepStrictEqual(
         yield* sql`SELECT sentence, action FROM kin_host_status WHERE org_id = ${orgId}
           AND area = 'memory_online' AND source = 'rules'`,
         [{ sentence: "The memory review was closed.", action: null }],
       );
-      assert.strictEqual(yield* unread("chief"), 1);
+      assert.strictEqual(yield* unread("chief"), 0);
       assert.deepStrictEqual(yield* rows("tech"), []);
       assert.strictEqual(yield* unread("tech"), 0);
     }).pipe(

@@ -15,13 +15,13 @@ ALL=(told-once-quiet-hours assign-member-sees relay-owner-to-member
   checkin-new-agent lead-adds-milestone owner-money-forms private-client-unnamed team-room-discussion
   character-and-undo github-delegated-task work-change-five-people member-attaches-file agent-page
   project-people-loop member-sees-agent-name lead-undoes-only-me open-questions github-protect-branch
-  member-messages-teammate member-refused-client member-suggests-playbook quote-invoice-loop
+  member-messages-teammate member-own-task member-refused-client member-suggests-playbook quote-invoice-loop
   social-week
   hours-two-zones relay-marked asker-is-giver remove-and-bring-back teammate-reminder
   money-place-follows away-held hand-over-all teammate-request-routed retire-team-agent
   batch-all-or-nothing decision-found-again late-task-told promise-kept
   task-chat-push-lands dismiss-all-mine edited-mail-reaches-agent owner-devices
-  question-in-own-words retry-agent-reply task-discuss secret-value-nowhere)
+  question-in-own-words retry-agent-reply task-discuss secret-value-nowhere own-key-connection)
 if [[ "${1:-}" == "--list" ]]; then printf '%s\n' "${ALL[@]}"; exit 0; fi
 if [[ "${1:-}" == "--instance" ]]; then INSTANCE=$2; shift 2; fi
 if [[ "${1:-}" == "--queue" ]]; then QUEUE=$2; shift 2; fi

@@ -967,6 +967,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         );
         assert.strictEqual(initialized.status, 200);
         assert.strictEqual(tokenLookups - lookupsBeforeInitialize, 1);
+        // An agent on Avalon Flow's own endpoint meets Avalon Flow, not T3 Code.
+        assert.include(yield* bodyOf(initialized), '"serverInfo":{"name":"Avalon Flow"');
         const toolList = yield* request(
           "/kin/mcp",
           issued.config.authorizationHeader,

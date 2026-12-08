@@ -288,6 +288,10 @@
       "types": "./src/kinShownText.ts",
       "import": "./src/kinShownText.ts"
     },
+    "./kinProduct": {
+      "types": "./src/kinProduct.ts",
+      "import": "./src/kinProduct.ts"
+    },
     "./kinGrant": {
       "types": "./src/kinGrant.ts",
       "import": "./src/kinGrant.ts"

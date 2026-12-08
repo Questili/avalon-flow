@@ -64,6 +64,7 @@ import {
 } from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinGroups } from "../chat/KinGroups.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import {
@@ -2882,6 +2883,116 @@ it.effect("keeps one posted failure line when the same request exhausts retries"
   }).pipe(Effect.provide(layer)),
 );
 
+const failedAsk = Effect.fn("test.failedAsk")(function* () {
+  const ctx = yield* setup({ lane: "shared-group", ask: "Check the sample report" });
+  const { bridge, owner, chatId, wakeupId, sql, services } = ctx;
+  const { orgId } = owner;
+  const queue = Context.get(services, KinEventQueue.KinEventQueue);
+  const lane = { chatId, leadName: "Lead", mode: "reply", voice: "text", owed: true } as const;
+  const ending = yield* queue.finish({ orgId, wakeupId, status: "failed", final: true });
+  yield* bridge.failed({ orgId, wakeupId, lane, outcome: "gave_up" });
+  const events = sql<{ event_id: string; state: string }>`SELECT event_id, state FROM kin_events
+    WHERE org_id = ${orgId} ORDER BY received_at, event_id`;
+  const notice = sql<{ status: string }>`SELECT status FROM kin_messages
+    WHERE org_id = ${orgId} AND chat_id = ${chatId} AND message_id LIKE 'kin-failed:subject:%'`;
+  return { ...ctx, eventId: ending.failedEventIds[0]!, events, notice };
+});
+
+it.effect(
+  "a bare try again right under a failed reply is its Retry: that request runs again, and no new ask wakes anyone",
+  () =>
+    Effect.gen(function* () {
+      const { chats, owner, chatId, eventId, events, notice } = yield* failedAsk();
+      yield* chats.send(owner, { chatId, body: "Try again please!", clientMessageId: "again" });
+      assert.deepStrictEqual(yield* events, [{ event_id: eventId, state: "queued" }]);
+      assert.deepStrictEqual(yield* notice, [{ status: "dismissed" }]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a try again that is not right under the failure, or not the asker's, is ordinary words",
+  () =>
+    Effect.gen(function* () {
+      const { chats, owner, chatId, eventId, events, notice } = yield* failedAsk();
+      const mate = {
+        _tag: "person",
+        orgId: owner.orgId,
+        personId: KinPersonId.make("mate"),
+      } as const;
+      // Someone else's "try again" is their own ask; after it, the owner's is too: the failure
+      // is no longer the last thing said.
+      yield* chats.send(mate, { chatId, body: "Try again", clientMessageId: "mate-again" });
+      yield* chats.send(owner, { chatId, body: "try again", clientMessageId: "again" });
+      const all = yield* events;
+      assert.lengthOf(all, 3);
+      assert.deepStrictEqual(all[0], { event_id: eventId, state: "failed" });
+      assert.deepStrictEqual(yield* notice, [{ status: "posted" }]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  ["a coding agent's key sent", "key:session-1:request-1"],
+  ["a take-private copy", "private:elsewhere-1"],
+] as const)("a try again %s is never the person asking to retry", ([, clientMessageId]) =>
+  Effect.gen(function* () {
+    const { chats, owner, chatId, eventId, events, notice, sql } = yield* failedAsk();
+    yield* chats.send(owner, { chatId, body: "try again", clientMessageId });
+    assert.deepStrictEqual(
+      yield* sql`SELECT client_message_id FROM kin_messages WHERE body = 'try again'`,
+      [{ client_message_id: `send:${clientMessageId}` }],
+    );
+    const all = yield* events;
+    assert.deepStrictEqual(all[0], { event_id: eventId, state: "failed" });
+    assert.deepStrictEqual(yield* notice, [{ status: "posted" }]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a bare try again in the chat holding an open outage card runs the turns it holds, not this chat's agent",
+  () =>
+    Effect.gen(function* () {
+      const { chats, owner, chatId, wakeupId, sql, services } = yield* setup({
+        lane: "own-group",
+        ask: "Check the sample report",
+      });
+      const { orgId } = owner;
+      const queue = Context.get(services, KinEventQueue.KinEventQueue);
+      const repo = Context.get(services, KinChatRepository);
+      const ending = yield* queue.finish({ orgId, wakeupId, status: "failed", final: true });
+      const [eventId] = ending.failedEventIds;
+      const troubleId = "trouble-unreachable-1";
+      yield* chats.notice({
+        messageId: KinMessageId.make(troubleId),
+        orgId,
+        chatId,
+        audience: "chat",
+        body: "Avalon Flow couldn't reach the AI provider, so Lead couldn't work.",
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId,
+        messageId: KinMessageId.make(troubleId),
+        widgetId: KinWidgetId.make(troubleId),
+        widgetClass: "native",
+        type: "host_trouble",
+        state: { cause: "unreachable", agents: [], count: 1, openedAt: "1970-01-01T00:00:00.000Z" },
+        source: null,
+        feed: null,
+        awaiting: [],
+        pinnedAt: null,
+        closedAt: null,
+        updatedAt: "1970-01-01T00:00:00.000Z",
+        audience: "owner",
+      });
+      yield* sql`UPDATE kin_events SET held_by = ${troubleId} WHERE event_id = ${eventId!}`;
+      yield* chats.send(owner, { chatId, body: "try again", clientMessageId: "again" });
+      assert.deepStrictEqual(
+        yield* sql`SELECT event_id, state FROM kin_events WHERE org_id = ${orgId}`,
+        [{ event_id: eventId, state: "queued" }],
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "retries one original event for racing screens and reopens only that notice on failure",
   () =>
@@ -5657,10 +5768,62 @@ describe("T3's secret request in a company chat", () => {
   );
 
   it.effect(
+    "a teammate's own key card is drawn for them alone; one marked for anyone else isn't drawn",
+    () =>
+      Effect.gen(function* () {
+        const { fake, runId, services, sql, owner, complete } = yield* setup({
+          ask: "My ShipBob key expired.",
+          lane: "teammate",
+        });
+        fake.items = [text("a", 3, "Saved.", runId)];
+        const theirs = secretItem(runId, "pending");
+        const use = {
+          kind: "connection_key" as const,
+          label: "ShipBob",
+          connectionId: "conn-mate-shipbob",
+        };
+        const release = markAsked(
+          theirs.threadId,
+          "GST portal password",
+          use,
+          KinPersonId.make("mate"),
+        );
+        const opened = yield* settled(Context.get(services, KinChatHub), false);
+        yield* Queue.offer(fake.live, itemEvent(theirs));
+        yield* Fiber.join(opened);
+        release();
+        const [card] = yield* cardOf(sql);
+        assert.deepStrictEqual(JSON.parse(card!.awaiting), ["mate"]);
+        assert.deepStrictEqual(JSON.parse(card!.state).use, use);
+        // T3's saved event can land after kin_connection_key let go: it is still their answer.
+        const answered = yield* settled(Context.get(services, KinChatHub), true);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
+        yield* Fiber.join(answered);
+        const [saved] = yield* cardOf(sql);
+        assert.strictEqual(JSON.parse(saved!.state).secretStatus, "saved");
+        assert.deepStrictEqual(JSON.parse(saved!.state).use, use);
+        // Marked as the owner's while only the teammate is in this chat: nothing is drawn.
+        const owners = { ...secretItem(runId, "pending"), id: "secret-2" };
+        const releaseOwner = markAsked(
+          owners.threadId,
+          "GST portal password",
+          { kind: "connection_key", label: "Stripe", connectionId: "conn-stripe" },
+          owner.personId,
+        );
+        yield* Queue.offer(fake.live, itemEvent(owners as OrchestrationV2TurnItem));
+        yield* complete;
+        releaseOwner();
+        assert.lengthOf(yield* cardOf(sql), 1);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
     "a key card says what Avalon Flow uses it for; a file card, that it goes with the reply",
     () =>
       Effect.gen(function* () {
-        const { fake, runId, services, sql } = yield* setup({ ask: "Renew the Ledgerline key." });
+        const { fake, runId, services, sql, owner } = yield* setup({
+          ask: "Renew the Ledgerline key.",
+        });
         fake.items = [text("a", 3, "Done.", runId)];
         const keyItem = secretItem(runId, "pending");
         const use = {
@@ -5668,7 +5831,7 @@ describe("T3's secret request in a company chat", () => {
           label: "Ledgerline",
           connectionId: "conn-ledgerline",
         };
-        const release = markAsked(keyItem.threadId, "GST portal password", use);
+        const release = markAsked(keyItem.threadId, "GST portal password", use, owner.personId);
         const opened = yield* settled(Context.get(services, KinChatHub), false);
         yield* Queue.offer(fake.live, itemEvent(keyItem));
         yield* Fiber.join(opened);

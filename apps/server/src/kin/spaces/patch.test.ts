@@ -1,4 +1,9 @@
-import { kinSpaceBlocks, type KinSpaceField, type KinSpaceList } from "@t3tools/contracts";
+import {
+  KIN_SPACE_LIMITS,
+  kinSpaceBlocks,
+  type KinSpaceField,
+  type KinSpaceList,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
 import { applyOps, describeOps } from "./patch.ts";
@@ -233,7 +238,7 @@ describe("applyOps", () => {
         {
           op: "set",
           part: "prospects",
-          props: { columns: Array.from({ length: 13 }, () => "title") },
+          props: { columns: Array.from({ length: KIN_SPACE_LIMITS.shows + 1 }, () => "title") },
         },
       ],
       both,

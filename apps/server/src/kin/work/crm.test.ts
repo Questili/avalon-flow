@@ -2014,6 +2014,65 @@ it.effect(
 );
 
 it.effect(
+  "a wake with nobody asking does not make again a task its holder has open or just closed; a person's ask still does",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* setup("ask-event");
+      const sql = yield* SqlClient.SqlClient;
+      const make = (sourceEventId: string, records: typeof LeadWork.CreateInput.Type.records) =>
+        decodeCreate({ sourceEventId, records }).pipe(
+          Effect.flatMap((input) => LeadWork.create(scope, input)),
+        );
+      const pulse = {
+        _tag: "pulse",
+        orgId,
+        agentId: lead,
+        eventId: "pulse-event",
+        receivedAt: at,
+        dedupeKey: "draft:pulse-event",
+        provenance: { _tag: "system" },
+        factKeys: ["deal_no_next_step:DL-1:0"],
+        chatId: "lead-chat",
+        origin: { agentId: lead, chatId: "lead-chat", personId: ownerId },
+      };
+      const wokenBy = Effect.fn("test.wokenBy")(function* (eventId: string) {
+        yield* sql`UPDATE kin_events SET wakeup_id = CASE WHEN event_id = ${eventId} THEN 'wake'
+          ELSE NULL END`;
+      });
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('pulse-event', ${orgId}, ${lead}, 'pulse', 'P2', ${JSON.stringify(pulse)}, 0, 0,
+          'claimed', NULL)`;
+      yield* wokenBy("pulse-event");
+      // Its holder's open one on another day is the same task.
+      const again = { title: "invented monthly report", client: "C-1", due: "1970-01-09" };
+      assert.include(yield* Effect.flip(make("pulse-event", [again])), {
+        reason: "conflict",
+        message:
+          'W-1 "Invented monthly report", the same task for the same holder and client, is open, so this wake makes no new one. Pass besides: ["W-1"] only if this is another one.',
+      });
+      // Closed by them a moment ago: that is their answer.
+      yield* sql`UPDATE kin_records SET state = 'done', closed_at = 0 WHERE key = 'W-1'`;
+      assert.include(yield* Effect.flip(make("pulse-event", [again])), {
+        reason: "conflict",
+        message:
+          'W-1 "Invented monthly report", the same task for the same holder and client, was closed in the last day: that is its holder\'s answer, so this wake makes no new one. Pass besides: ["W-1"] only if this is another one.',
+      });
+      // Someone else's, or another client's, is another task.
+      const mates = yield* make("pulse-event", [{ ...again, owner: "Mate", due: "1970-01-12" }]);
+      assert.isTrue(mates.records[0]?.created);
+      yield* make("pulse-event", [{ list: "clients", title: "Invented Birch" }]);
+      const birch = yield* make("pulse-event", [{ ...again, client: "Invented Birch" }]);
+      assert.isTrue(birch.records[0]?.created);
+      // A person asking for it again gets it, at once.
+      yield* wokenBy("again-event");
+      const asked = yield* make("again-event", [again]);
+      assert.isTrue(asked.records[0]?.created);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "a row repeating an open entry from another turn is refused by name; a near one is made and said",
   () =>
     Effect.gen(function* () {

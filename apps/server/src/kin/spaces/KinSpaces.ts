@@ -40,6 +40,7 @@ import { KinRefreshHub, KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { coalesced, viewHash } from "../hashedLive.ts";
 import * as Operations from "../operations/Operations.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { sectionOnFor } from "../shell/KinShell.ts";
 import { campaignsNamed, partiesWhere, sourceShown } from "../work/crm.ts";
 import { stagesOf } from "../work/dealStages.ts";
 import { dealValuesSeen } from "../work/dealValues.ts";
@@ -346,6 +347,8 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
     add: boolean;
   }> = [];
   for (const list of lists) {
+    // A section the company switched off shows nothing here, as everywhere else.
+    if (!(yield* sectionOnFor(orgId, list))) continue;
     if (list === "clients") {
       const read = yield* readClients(people, orgId, me, params).pipe(
         Effect.catchIf(refusedRead, () => Effect.succeed(null)),

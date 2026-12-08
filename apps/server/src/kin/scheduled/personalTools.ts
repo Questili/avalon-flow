@@ -38,6 +38,8 @@ const readOrKeep = [
   "web_page",
   "space_catalogue",
   "space_read",
+  // Their own page only (`ownDirectTurn`), recorded and undoable.
+  "space_shape",
   "kin_skip",
 ] as const;
 
@@ -147,7 +149,6 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "social_draft",
     "request_secret",
     "kin_connection_key",
-    "space_shape",
   ].map((name) => [name, "refused"] as const),
 ]);
 

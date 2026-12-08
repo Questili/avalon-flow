@@ -8453,6 +8453,17 @@ describe("WakeupRunner", () => {
         assert.deepStrictEqual(yield* cards, []);
         yield* TestClock.adjust("1 minute");
         assert.deepStrictEqual(yield* cards, [first]);
+        // Each card names its agent, so two stacked in a group don't read alike.
+        assert.deepStrictEqual(
+          yield* sql`SELECT json_extract(state_json, '$.question') AS question FROM kin_widgets
+            WHERE org_id = ${orgId}`,
+          [
+            {
+              question:
+                "Lead is still working on “Invented question”: no sign of progress for 15 minutes. Keep going or stop?",
+            },
+          ],
+        );
         assert.deepStrictEqual(yield* sql`SELECT status FROM kin_wakeups WHERE org_id = ${orgId}`, [
           { status: "running" },
         ]);
@@ -9359,6 +9370,15 @@ describe("WakeupRunner", () => {
       const ownerRunning = yield* Deferred.make<void>();
       const prompts: KinLeadPromptInput[] = [];
       const chatOf = new Map<ThreadId, string>();
+      // Provider sessions open only in a folder that exists.
+      const fs = yield* FileSystem.FileSystem;
+      const folders = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const leadFolder = `${folders}/memory-read-lead`;
+      const teammateFolder = `${folders}/memory-read-lead-cteammate`;
+      yield* fs.makeDirectory(leadFolder);
+      yield* fs.makeDirectory(teammateFolder);
+      const cwds = yield* Queue.unbounded<string | null>();
+      const folderChats: string[] = [];
       const answer = (chat: string | undefined) =>
         chat === "teammate-direct"
           ? "Invented answer for the teammate."
@@ -9482,11 +9502,36 @@ describe("WakeupRunner", () => {
         });
         assert.notInclude(JSON.stringify(own), "Invented question");
         assert.notInclude(JSON.stringify(own), answer("direct"));
+        // The owner's turn runs in the lead's own folder; the teammate's in its chat's folder,
+        // which its thread keeps and its provider session opens in.
+        const done = yield* wakeups();
+        const threads = yield* sql<{ threadId: string; folder: string | null }>`
+          SELECT thread_id AS "threadId", json_extract(payload_json, '$.worktreePath') AS "folder"
+          FROM orchestration_v2_projection_threads WHERE thread_id IN (${done[0]!.threadId}, ${done[1]!.threadId})
+          ORDER BY thread_id = ${done[1]!.threadId}`;
+        assert.deepStrictEqual(threads, [
+          { threadId: done[0]!.threadId, folder: null },
+          { threadId: done[1]!.threadId, folder: teammateFolder },
+        ]);
+        assert.sameMembers([...new Set(yield* Queue.clear(cwds))], [leadFolder, teammateFolder]);
+        assert.deepStrictEqual(folderChats, ["teammate-direct"]);
       }).pipe(
         Effect.provide(
           harnessWith(
             {
               prompts,
+              realProjects: cwds,
+              prepare: () =>
+                Effect.succeed({
+                  head: "abc",
+                  indexAsOf: DateTime.makeUnsafe(0),
+                  read: leadFolder,
+                }),
+              chatCheckout: (_orgId, _lead, chat) =>
+                Effect.sync(() => {
+                  folderChats.push(chat);
+                  return teammateFolder;
+                }),
               // A teammate's turn is shared and runs on a shared thread; the owner's does not.
               beforeTurn: (input) =>
                 Effect.sync(() => {
@@ -9508,7 +9553,216 @@ describe("WakeupRunner", () => {
         ),
         Effect.provideService(KinEventQueue.KinTurnOverlap, 2),
       );
-    }).pipe(provideDeterministicTestRuntime),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), provideDeterministicTestRuntime),
+  );
+
+  it.effect("a turn works in a folder holding only what everyone in its chat may read", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const folders = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const leadFolder = `${folders}/memory-read-lead`;
+      yield* fs.makeDirectory(leadFolder);
+      const cwds = yield* Queue.unbounded<string | null>();
+      const filesIn = (folder: string) =>
+        fs
+          .readDirectory(folder, { recursive: true })
+          .pipe(
+            Effect.map((all) =>
+              all.filter((file) => file !== ".git" && !file.startsWith(".git/")).toSorted(),
+            ),
+          );
+      yield* Effect.gen(function* () {
+        yield* privateRequest("owner-ask");
+        const sql = yield* SqlClient.SqlClient;
+        const at = "2026-11-08T00:00:00.000Z";
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${at}, 'member')`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('teammate-direct', ${orgId}, 'direct', 'teammate:lead', 0, ${at})`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+          VALUES ('team-room', ${orgId}, 'team_group', 'Invented room', 0, ${at})`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at, task_record_id)
+          VALUES ('task-room', ${orgId}, 'team_group', 'Invented task', 0, ${at}, 'invented-task')`;
+        for (const chat of ["teammate-direct", "team-room", "task-room"]) {
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+            VALUES (${`teammate-in-${chat}`}, ${orgId}, ${chat}, 'person', 'teammate', NULL, 'member', ${at}),
+              (${`agent-in-${chat}`}, ${orgId}, ${chat}, 'agent', NULL, ${agentId}, 'member', ${at})`;
+          if (chat !== "teammate-direct")
+            yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+              VALUES (${`owner-in-${chat}`}, ${orgId}, ${chat}, 'person', 'owner', NULL, 'owner', ${at})`;
+        }
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const repo = yield* KinChatRepository.KinChatRepository;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const settle = (done: number) =>
+          Effect.gen(function* () {
+            const completed = () =>
+              sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_wakeups
+                WHERE org_id = ${orgId} AND status = 'completed'`.pipe(
+                Effect.map(([row]) => row?.n ?? 0),
+              );
+            for (let second = 0; second < 120 && (yield* completed()) < done; second++) {
+              yield* TestClock.adjust("1 second");
+              yield* worker.drain();
+            }
+            assert.strictEqual(yield* completed(), done);
+            return [...new Set(yield* Queue.clear(cwds))];
+          });
+        yield* (yield* WakeupRunner.WakeupRunner).start;
+        const ownFolder = yield* settle(1);
+        assert.deepStrictEqual(ownFolder, [leadFolder]);
+        assert.deepStrictEqual(yield* filesIn(leadFolder), ["claims", "claims/private.md"]);
+        const turnFolders = new Set([leadFolder]);
+        for (const [index, chat] of ["teammate-direct", "team-room", "task-room"].entries()) {
+          const id = `teammate-ask-${chat}`;
+          yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+              author_member_id, author_role, kind, body, mentions_json, status, created_at)
+            VALUES (${id}, ${orgId}, ${chat}, 1, 'human', 'teammate', ${`teammate-in-${chat}`},
+              'member', 'text', 'Invented teammate question', '[]', 'posted', ${at})`;
+          yield* sql`UPDATE kin_chats SET last_seq = 1 WHERE org_id = ${orgId} AND chat_id = ${chat}`;
+          yield* (yield* Floor.KinFloor).open(
+            Option.getOrThrow(yield* repo.getMessage({ orgId, messageId: KinMessageId.make(id) })),
+            Option.getOrThrow(yield* repo.getChat({ orgId, chatId: KinChatId.make(chat) })),
+          );
+          yield* queue.enqueue({
+            ...laneMessage(id, chat, "teammate", `teammate-in-${chat}`),
+            receivedAt: yield* DateTime.now,
+          });
+          const [folder, ...more] = yield* settle(index + 2);
+          assert.deepStrictEqual(more, [], chat);
+          assert.isDefined(folder, chat);
+          // Its own folder, made for it, with none of the owner's memory in it.
+          assert.isFalse(turnFolders.has(folder!), chat);
+          turnFolders.add(folder!);
+          assert.deepStrictEqual(yield* filesIn(folder!), [], chat);
+        }
+        // Bills read on a card: outside text, so never the lead's folder, even on the owner's own
+        // card; on a card a teammate reads, the turn is theirs as well as the owner's.
+        for (const [index, card] of ["direct", "teammate-direct"].entries()) {
+          const hash = String(index + 1).repeat(64);
+          const eventId = `bills-${card}`;
+          yield* sql`INSERT INTO kin_bill_reads (org_id, sha256, attachment_id, chat_id, message_id,
+              name, file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id,
+              widget_id, added_by_person_id, added_at, state, event_id, reads)
+            VALUES (${orgId}, ${hash}, ${`kin-chat-00000000-0000-4000-8000-00000000000${index + 1}`},
+              ${card}, ${`bills:${card}`}, 'IMG_0001.png', 'image', 'image/png', 68, ${card}, 0,
+              ${agentId}, ${card}, ${`bills:${card}`}, 'owner', 0, 'reading', ${eventId}, 1)`;
+          yield* queue.enqueue(
+            decodeEvent({
+              _tag: "bills.read",
+              orgId,
+              agentId,
+              eventId,
+              receivedAt: DateTime.formatIso(yield* DateTime.now),
+              dedupeKey: null,
+              provenance: { _tag: "system" },
+              chatId: card,
+              batchId: card,
+              bills: [hash],
+            }),
+          );
+          const [folder, ...more] = yield* settle(index + 5);
+          assert.deepStrictEqual(more, [], card);
+          assert.isDefined(folder, card);
+          // The card's chat's own folder, made fresh, as that chat's other turns get.
+          assert.notStrictEqual(folder, leadFolder, card);
+          assert.deepStrictEqual(yield* filesIn(folder!), [], card);
+        }
+        // The owner's own message or reaction in a room a teammate reads is shared: the turn
+        // answers there, so it gets that room's folder, never the lead's.
+        const ownerId = "owner-ask-team-room";
+        const [room] = yield* sql<{ seq: number }>`SELECT last_seq + 1 AS seq FROM kin_chats
+          WHERE org_id = ${orgId} AND chat_id = 'team-room'`;
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+            author_member_id, author_role, kind, body, mentions_json, status, created_at)
+          VALUES (${ownerId}, ${orgId}, 'team-room', ${room!.seq}, 'human', 'owner', 'owner-in-team-room',
+            'owner', 'text', 'Invented owner question', '[]', 'posted', ${at})`;
+        yield* sql`UPDATE kin_chats SET last_seq = ${room!.seq} WHERE org_id = ${orgId} AND chat_id = 'team-room'`;
+        yield* (yield* Floor.KinFloor).open(
+          Option.getOrThrow(
+            yield* repo.getMessage({ orgId, messageId: KinMessageId.make(ownerId) }),
+          ),
+          Option.getOrThrow(yield* repo.getChat({ orgId, chatId: KinChatId.make("team-room") })),
+        );
+        yield* queue.enqueue({
+          ...laneMessage(ownerId, "team-room", "owner", "owner-in-team-room"),
+          receivedAt: yield* DateTime.now,
+        });
+        const [ownerFolder, ...moreOwner] = yield* settle(7);
+        assert.deepStrictEqual(moreOwner, []);
+        assert.notStrictEqual(ownerFolder, leadFolder);
+        assert.deepStrictEqual(yield* filesIn(ownerFolder!), []);
+        yield* queue.enqueue(
+          decodeEvent({
+            _tag: "chat.reaction",
+            orgId,
+            agentId,
+            eventId: "owner-reaction",
+            receivedAt: DateTime.formatIso(yield* DateTime.now),
+            dedupeKey: "owner-reaction",
+            provenance: { _tag: "human", personId: "owner", memberId: "owner-in-task-room" },
+            chatId: "task-room",
+            messageId: "teammate-ask-task-room",
+            emoji: "👍",
+          }),
+        );
+        const [reactionFolder, ...moreReaction] = yield* settle(8);
+        assert.deepStrictEqual(moreReaction, []);
+        assert.notStrictEqual(reactionFolder, leadFolder);
+        assert.deepStrictEqual(yield* filesIn(reactionFolder!), []);
+        const ownerTurns = yield* sql<{
+          events: string;
+          audience: string;
+        }>`SELECT event_ids AS events,
+            audience FROM kin_wakeups WHERE org_id = ${orgId}
+            AND (event_ids LIKE '%owner-ask-team-room%' OR event_ids LIKE '%owner-reaction%')
+          ORDER BY started_at`;
+        assert.deepStrictEqual(
+          ownerTurns.map(({ audience }) => audience),
+          ["shared", "shared"],
+        );
+        const audiences = yield* sql<{
+          events: string;
+          audience: string;
+        }>`SELECT event_ids AS events,
+            audience FROM kin_wakeups WHERE org_id = ${orgId} AND event_ids LIKE '%bills-%'
+          ORDER BY event_ids`;
+        assert.deepStrictEqual(
+          audiences.map(({ audience }) => audience),
+          ["owner_only", "shared"],
+        );
+        const [shared] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n
+          FROM kin_wakeups WHERE org_id = ${orgId} AND audience = 'shared'`;
+        assert.strictEqual(shared?.n, 6);
+      }).pipe(
+        Effect.provide(
+          harnessWith(
+            {
+              realProjects: cwds,
+              // The owner's memory, as the lead's own checkout holds it.
+              prepare: () =>
+                fs
+                  .makeDirectory(`${leadFolder}/claims`, { recursive: true })
+                  .pipe(
+                    Effect.andThen(
+                      fs.writeFileString(`${leadFolder}/claims/private.md`, "Invented owner note"),
+                    ),
+                    Effect.as({ head: "abc", indexAsOf: DateTime.makeUnsafe(0), read: leadFolder }),
+                    Effect.orDie,
+                  ),
+              chatCheckout: (_orgId, _lead, chat) =>
+                Effect.gen(function* () {
+                  const folder = `${folders}/memory-read-lead-c${chat}`;
+                  yield* fs.remove(folder, { recursive: true, force: true });
+                  yield* fs.makeDirectory(folder);
+                  return folder;
+                }).pipe(Effect.orDie),
+            },
+            ReplyBridge.layer.pipe(Layer.provideMerge(chatLayers)),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), provideDeterministicTestRuntime),
   );
 
   it.effect.each(["fails", "never returns"] as const)(

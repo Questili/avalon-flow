@@ -1440,6 +1440,14 @@ it.effect.each([
       assert.isFalse(yield* toolAdmitted(turn, "kin_relay", {}));
       assert.isFalse(yield* toolAdmitted(turn, "kin_chat_post", { chatId: "chat-a" }));
       assert.isTrue(yield* toolAdmitted(turn, "records_query", {}));
+      // Their own run may reshape their own page: it reaches no one else and is undoable.
+      assert.isTrue(yield* toolAdmitted(turn, "space_read", { space: "prospects" }));
+      assert.isTrue(
+        yield* toolAdmitted(turn, "space_shape", {
+          space: "prospects",
+          ops: [{ op: "name", name: "Mine" }],
+        }),
+      );
 
       const repo = yield* Repository.KinChatRepository;
       yield* repo.registerAgentThread({

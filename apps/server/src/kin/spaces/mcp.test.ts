@@ -247,7 +247,7 @@ it.effect("a read or change whose page counted a private deal marks the turn", (
 );
 
 it.effect(
-  "a member's own turn reads a teammate's deal without its value, by key or in a list",
+  "a member reads a teammate's deal without its value or its value's changes: by key, in a list, in the client's history",
   () =>
     Effect.gen(function* () {
       yield* seed;
@@ -259,11 +259,25 @@ it.effect(
         clientRequestId: "retreat",
         value: { minor: 300_000, currency: "EUR" },
       });
+      // Its value changes after it was made: neither value reaches her, nor does the change.
+      yield* Deals.update([owner], {
+        orgId,
+        key: theirs.deal.key,
+        rev: theirs.deal.rev,
+        value: { minor: 555_500, currency: "EUR" },
+      });
       yield* ownChatOf(zoya);
       const sheet = yield* RecordReads.get(scope, { key: theirs.deal.key });
       assert.strictEqual(sheet.title, "Invented open retreat");
-      assert.notInclude(JSON.stringify(sheet), "3,000");
-      assert.notInclude(JSON.stringify(sheet), "300000");
+      for (const amount of ["3,000", "300000", "5,555", "555500"])
+        assert.notInclude(JSON.stringify(sheet), amount);
+      // The client's History tab, as she opens it.
+      const history = JSON.stringify(
+        yield* Clients.history([{ _tag: "person", orgId, personId: zoya }], { orgId, key: party }),
+      );
+      assert.include(history, "Invented open retreat");
+      for (const amount of ["3,000", "5,555"]) assert.notInclude(history, amount);
+      assert.include(history, "1,000");
       const listed = yield* RecordReads.query(scope, { list: "deals" });
       const shown = JSON.stringify(listed);
       assert.include(shown, "Invented open retreat");

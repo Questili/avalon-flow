@@ -33,7 +33,7 @@ import {
   zoya,
 } from "../questions/KinAsks.testkit.ts";
 import { askKeyOnCard, spendKeyRef } from "./keyCard.ts";
-import { askedUse, markAsked } from "./keyCardUses.ts";
+import { askedFor, markAsked } from "./keyCardUses.ts";
 
 const VALUE = "phx_INVENTED_spent_once_41c9";
 
@@ -192,7 +192,7 @@ it.effect("a key card keeps saying what it is for until its ref is spent", () =>
     const spying = {
       ...secrets,
       consume: (input: { ref: string }) => {
-        atSpend.push(askedUse(threadId, "ShipBob key"));
+        atSpend.push(askedFor(threadId, "ShipBob key")?.use);
         return secrets.consume(input as never);
       },
     } as unknown as SecretRequests["Service"];
@@ -221,23 +221,33 @@ it.effect("a key card keeps saying what it is for until its ref is spent", () =>
     assert.deepStrictEqual(atSpend, [
       { kind: "connection_key", label: "ShipBob", connectionId: "conn-shipbob" },
     ]);
-    assert.isUndefined(askedUse(threadId, "ShipBob key"));
+    assert.isUndefined(askedFor(threadId, "ShipBob key"));
   }).pipe(Effect.provide(layer)),
 );
 
 it("a card asked twice at once keeps the later ask's use when the first lets go", () => {
-  const first = markAsked("thread-twice", "ShipBob key", {
-    kind: "connection_key",
-    label: "ShipBob",
-    connectionId: "conn-a",
-  });
-  const second = markAsked("thread-twice", "ShipBob key", {
-    kind: "connection_key",
-    label: "ShipBob",
-    connectionId: "conn-b",
-  });
+  const first = markAsked(
+    "thread-twice",
+    "ShipBob key",
+    {
+      kind: "connection_key",
+      label: "ShipBob",
+      connectionId: "conn-a",
+    },
+    rhea.personId,
+  );
+  const second = markAsked(
+    "thread-twice",
+    "ShipBob key",
+    {
+      kind: "connection_key",
+      label: "ShipBob",
+      connectionId: "conn-b",
+    },
+    rhea.personId,
+  );
   first();
-  assert.strictEqual(askedUse("thread-twice", "ShipBob key")?.connectionId, "conn-b");
+  assert.strictEqual(askedFor("thread-twice", "ShipBob key")?.use.connectionId, "conn-b");
   second();
-  assert.isUndefined(askedUse("thread-twice", "ShipBob key"));
+  assert.isUndefined(askedFor("thread-twice", "ShipBob key"));
 });

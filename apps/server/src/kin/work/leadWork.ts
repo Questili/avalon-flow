@@ -96,6 +96,7 @@ import { FieldInputs, RawRecordFields, turnFiles, typedFields } from "./leadFiel
 import * as KinShell from "../shell/KinShell.ts";
 import { sectionOfKey } from "../shell/sections.ts";
 import * as Deals from "./deals.ts";
+import { dealValueSeen, dealValuesSeen } from "./dealValues.ts";
 import { stagesOf } from "./dealStages.ts";
 import {
   CreateFrom,
@@ -2917,6 +2918,10 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
           },
         };
   const whole = team !== undefined && (yield* viewWhole(lead, team, row));
+  const valued =
+    team === undefined ||
+    row.registerId !== "deals" ||
+    dealValueSeen(yield* dealValuesSeen(lead.orgId, viewer), row);
   const deals = yield* withPromises(
     lead,
     team,
@@ -3094,7 +3099,12 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
               (field) => field.field === "record" && field.to !== null && dealLinks.has(field.to),
             ),
         )
-      : detail.changes.filter((change) => change.kind !== "linked")
+      : detail.changes.flatMap((change) => {
+          if (change.kind === "linked") return [];
+          if (valued) return [change];
+          const fields = change.fields.filter((field) => field.field !== "value");
+          return change.kind === "updated" && fields.length === 0 ? [] : [{ ...change, fields }];
+        })
     ).map((change) => ({
       at: change.at,
       by: actor(change.by),
@@ -3443,6 +3453,7 @@ const createRow = Effect.fnUntraced(function* (
           fields: given,
           fileKeys,
           vendor: typeof money.fields?.vendor === "string" ? money.fields.vendor : null,
+          holder: `${owner._tag}:${owner._tag === "person" ? owner.personId : owner.agentId}`,
         })
       : { pair: undefined, alsoOpen: [] };
   const inProject = projectId !== undefined ? projectId : spine.projectId;
@@ -3963,6 +3974,15 @@ export const repeatedPromise = (input: {
     input.dueAt === null ? "" : "; Avalon Flow tells its holder on its day"
   }. Pass ${input.besides} only if this is another one.`;
 
+/** The turn was started only by Avalon Flow's own pulse wakes, with nobody asking. */
+const wokenOnly = Effect.fnUntraced(function* (lead: Lead) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ total: number; pulse: number }>`SELECT COUNT(*) AS total,
+      COALESCE(SUM(tag = 'pulse'), 0) AS pulse FROM kin_events
+    WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId} AND wakeup_id = ${lead.wakeupId}`;
+  return row !== undefined && row.total > 0 && row.total === row.pulse;
+});
+
 /**
  * Open entries a new row repeats, among those this turn may see. The same title, client and due
  * day, or the same party, amount and day, is refused unless `besides` names it; ones near it (the
@@ -3986,15 +4006,24 @@ const repeatsOf = Effect.fn("KinWorkTools.repeatsOf")(function* (
     readonly fileKeys: ReadonlyArray<string>;
     /** The vendor field, which stands in for the party on a paid row with none. */
     readonly vendor: string | null;
+    /** Who the row is for, as `owner_kind:owner_id`. */
+    readonly holder: string;
   },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const zone = yield* ownerZone(lead.orgId);
   const paid = row.money !== undefined && row.dateAt !== null ? row.money : undefined;
+  // A wake alone, with nobody asking, may not re-make a task its holder has open or just closed.
+  const woken =
+    row.list === "work" && paid === undefined && (yield* wokenOnly(lead))
+      ? (yield* Clock.currentTimeMillis) - DAY_MS
+      : undefined;
   // A paid expense is closed and still the same money, so only a void one is not a repeat.
   const which =
     paid === undefined
-      ? sql`r.state NOT IN ('done', 'dropped')`
+      ? woken === undefined
+        ? sql`r.state NOT IN ('done', 'dropped')`
+        : sql`(r.state NOT IN ('done', 'dropped') OR r.closed_at > ${woken})`
       : sql`r.state != 'dropped' AND r.amount_minor = ${paid.minor} AND r.currency = ${paid.currency}
           AND abs(r.date_at - ${row.dateAt}) <= ${(NEAR_DAYS + 1) * DAY_MS}`;
   const sign =
@@ -4012,7 +4041,9 @@ const repeatsOf = Effect.fn("KinWorkTools.repeatsOf")(function* (
     vendor: unknown;
     sensitive: number;
     holder: string;
+    closed: number;
   }>`SELECT r.key, r.title, r.due_at AS "dueAt", r.date_at AS "dateAt",
+      r.state IN ('done', 'dropped') AS closed,
       r.origin_key AS "originKey", json_extract(r.fields_json, '$.vendor') AS vendor,
       r.owner_kind || ':' || r.owner_id AS holder,
       ${sensitiveNow(sql)} AS sensitive
@@ -4031,6 +4062,9 @@ const repeatsOf = Effect.fn("KinWorkTools.repeatsOf")(function* (
     vendor !== "" && typeof one.vendor === "string" && fold(one.vendor) === vendor;
   const matches = rows.flatMap((one) => {
     const sameTitle = one.title.trim() === title;
+    const remade =
+      woken !== undefined && one.holder === row.holder && fold(one.title) === fold(title);
+    if (one.closed === 1 && !remade) return [];
     if (
       !sameTitle &&
       fold(one.title) !== fold(title) &&
@@ -4057,7 +4091,10 @@ const repeatsOf = Effect.fn("KinWorkTools.repeatsOf")(function* (
       {
         key: one.key,
         title: one.title,
-        exact: paid === undefined ? sameTitle && sameDay : sameDay,
+        exact: paid === undefined ? (sameTitle && sameDay) || remade : sameDay,
+        // Refused only as the wake's repeat: an open one on another day, or one just closed.
+        woke: remade && !(paid === undefined && sameTitle && sameDay && one.closed === 0),
+        closed: one.closed === 1,
         differs: differs.join(", "),
         vendor: one.vendor,
         sensitive: one.sensitive === 1,
@@ -4083,18 +4120,20 @@ const repeatsOf = Effect.fn("KinWorkTools.repeatsOf")(function* (
     return yield* new Refused({
       reason: "conflict",
       message:
-        row.list === "work"
-          ? repeatedPromise({
-              key: first.key,
-              title: first.title,
-              client: row.partyId !== null,
-              also,
-              holder: toolNameOfText(first.holder, yield* namer(lead)),
-              dueAt: first.dueAt,
-              zone,
-              besides,
-            })
-          : `${first.key} "${capText(first.title, 80)}" ${same}${also}. Use ${first.key}, or pass ${besides} to add another.`,
+        row.list === "work" && first.woke
+          ? `${first.key} "${capText(first.title, 80)}", the same task for the same holder${row.partyId === null ? "" : " and client"}, ${first.closed ? "was closed in the last day: that is its holder's answer" : "is open"}, so this wake makes no new one. Pass ${besides} only if this is another one.`
+          : row.list === "work"
+            ? repeatedPromise({
+                key: first.key,
+                title: first.title,
+                client: row.partyId !== null,
+                also,
+                holder: toolNameOfText(first.holder, yield* namer(lead)),
+                dueAt: first.dueAt,
+                zone,
+                besides,
+              })
+            : `${first.key} "${capText(first.title, 80)}" ${same}${also}. Use ${first.key}, or pass ${besides} to add another.`,
     });
   }
   return {
