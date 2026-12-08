@@ -1,5 +1,5 @@
 import * as NodeOS from "node:os";
-import { sha256Hex } from "../shortHash.ts";
+import { sha256Hex, shortHash } from "../shortHash.ts";
 import { capText } from "../text.ts";
 import { KinChatError, KinWorkerId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../config.ts";
 import { turnChat } from "../lead/Audience.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
+import * as Memory from "../memory/Memory.ts";
 import * as Docs from "../work/docs.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { shown } from "../work/leadDocs.ts";
@@ -145,6 +146,106 @@ const fileTaken = Effect.fn("KinAgentFiles.file")(function* (
   }));
 });
 
+const leadReadDirName = (agentId: string) =>
+  /^[A-Za-z0-9_-]{1,80}$/.test(agentId) ? agentId : shortHash(agentId, 32);
+
+const addRoot = (roots: Array<string>, value: string | null | undefined) => {
+  if (typeof value !== "string") return;
+  const trimmed = value.trim();
+  if (trimmed.length > 0 && !roots.includes(trimmed)) roots.push(trimmed);
+};
+
+const fileDocumentRoots = Effect.fn("KinAgentFiles.fileDocumentRoots")(function* (lead: Lead) {
+  const config = yield* ServerConfig;
+  const path = yield* Path.Path;
+  const sql = yield* SqlClient.SqlClient;
+  const memory = yield* Effect.serviceOption(Memory.Memory);
+
+  const allowedRoots: Array<string> = [];
+  const deniedRoots: Array<string> = [];
+
+  addRoot(allowedRoots, config.browserArtifactsDir);
+
+  const memoryPaths = Option.isSome(memory)
+    ? yield* memory.value.checkoutPaths(lead.orgId).pipe(Effect.option)
+    : Option.none();
+  const readName = leadReadDirName(lead.agentId);
+  const fallbackLeadDir = Option.isSome(memoryPaths)
+    ? path.join(path.dirname(memoryPaths.value.read), `memory-read-${readName}`)
+    : path.join(config.stateDir, "kin", encodeURIComponent(lead.orgId), `memory-read-${readName}`);
+  if (Option.isSome(memoryPaths)) {
+    addRoot(deniedRoots, path.dirname(path.dirname(memoryPaths.value.read)));
+  }
+
+  // This turn's own thread folder plus any delegated child tasks' Scratch or worktree folders.
+  const threadRoots = yield* sql<{
+    readonly depth: number;
+    readonly worktreePath: string | null;
+    readonly workspaceRoot: string | null;
+  }>`
+    WITH RECURSIVE owned(thread_id, depth) AS (
+      SELECT ${lead.threadId}, 0
+      UNION
+      SELECT s.child_thread_id, o.depth + 1
+      FROM orchestration_v2_projection_subagents s
+      JOIN owned o ON s.thread_id = o.thread_id
+      WHERE s.origin = 'app_owned' AND s.child_thread_id IS NOT NULL AND o.depth < 8
+    )
+    SELECT o.depth AS "depth",
+           CASE WHEN json_valid(t.payload_json)
+           THEN json_extract(t.payload_json, '$.worktreePath') END AS "worktreePath",
+           p.workspace_root AS "workspaceRoot"
+    FROM owned o
+    JOIN orchestration_v2_projection_threads t ON t.thread_id = o.thread_id
+    LEFT JOIN projection_projects p ON p.project_id = t.project_id
+  `.pipe(Effect.orElseSucceed(() => []));
+
+  let addedOwnThreadRoot = false;
+  for (const row of threadRoots) {
+    const candidate =
+      typeof row.worktreePath === "string" && row.worktreePath.trim().length > 0
+        ? row.worktreePath
+        : row.workspaceRoot;
+    if (typeof candidate === "string" && candidate.trim().length > 0) {
+      addRoot(allowedRoots, candidate);
+      if (row.depth === 0) addedOwnThreadRoot = true;
+    }
+  }
+  if (!addedOwnThreadRoot) {
+    addRoot(allowedRoots, fallbackLeadDir);
+  }
+
+  addRoot(allowedRoots, NodeOS.tmpdir());
+  addRoot(allowedRoots, "/tmp");
+
+  for (const denied of [
+    config.secretsDir,
+    config.dbPath,
+    `${config.dbPath}-wal`,
+    `${config.dbPath}-shm`,
+    `${config.dbPath}-journal`,
+    path.join(config.stateDir, "state.sqlite"),
+    path.join(config.stateDir, "state.sqlite-wal"),
+    path.join(config.stateDir, "state.sqlite-shm"),
+    path.join(config.stateDir, "state.sqlite-journal"),
+    config.settingsPath,
+    config.keybindingsConfigPath,
+    config.serverRuntimeStatePath,
+    config.anonymousIdPath,
+    config.environmentIdPath,
+    config.logsDir,
+    config.attachmentsDir,
+    path.join(config.stateDir, "kin-dev-backup.env"),
+    path.join(config.stateDir, "kin-dev-space.json"),
+    path.join(config.stateDir, "kin-cache-daily"),
+    path.join(config.stateDir, "kin"),
+  ]) {
+    addRoot(deniedRoots, denied);
+  }
+
+  return { allowedRoots, deniedRoots };
+});
+
 /** `kin_document` with `file`: the agent's own file, checked for what it is, filed as it is. */
 export const fileDocument = leadTool("KinAgentFiles.document", (lead, input: DocumentInput) =>
   Effect.gen(function* () {
@@ -172,12 +273,8 @@ export const fileDocument = leadTool("KinAgentFiles.document", (lead, input: Doc
         reason: "not_found",
         message: `No entry ${input.entry}. Nothing was filed.`,
       });
-    const config = yield* ServerConfig;
-    const path = yield* Path.Path;
-    const taken = yield* takeFile(input.file, {
-      allowedRoots: [path.join(config.baseDir, "scratch"), config.worktreesDir, NodeOS.tmpdir()],
-      deniedRoots: [config.stateDir],
-    });
+    const roots = yield* fileDocumentRoots(lead);
+    const taken = yield* takeFile(input.file, roots);
     if (!("bytes" in taken))
       return yield* invalid(
         `Nothing was filed: ${taken.name} ${taken.reason}.${taken.retry === undefined ? "" : ` ${taken.retry}`}`,

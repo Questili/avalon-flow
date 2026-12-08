@@ -191,28 +191,125 @@ describe("AssetAccess workspace symlink containment", () => {
           yield* fs.symlink(outside, path.join(root, "dir-link"));
           yield* fs.writeFileString(path.join(root, "inside.pdf"), "%PDF-1.7\n");
 
-          for (const requested of ["leak.pdf", "dir-link/private.pdf"]) {
-            const err = yield* issueAssetUrl({
+          for (const requested of [
+            "leak.pdf",
+            "dir-link/private.pdf",
+            path.join(root, "leak.pdf"),
+            path.join(root, "dir-link", "private.pdf"),
+          ]) {
+            for (const resource of [
+              {
+                _tag: "workspace-file" as const,
+                threadId: ThreadId.make("thread-kin"),
+                path: requested,
+              },
+              {
+                _tag: "draft-workspace-file" as const,
+                cwd: root,
+                path: requested,
+                disposition: "attachment" as const,
+              },
+              {
+                _tag: "media-file" as const,
+                threadId: ThreadId.make("thread-kin"),
+                path: requested,
+              },
+              {
+                _tag: "media-file" as const,
+                threadId: ThreadId.make("thread-kin"),
+                path: requested,
+                disposition: "attachment" as const,
+              },
+            ]) {
+              const err = yield* issueAssetUrl({
+                resource,
+                workspaceRoot: root,
+              }).pipe(Effect.flip);
+              expect(err._tag).toBe("AssetWorkspaceAssetNotFoundError");
+            }
+          }
+          // Normal file inside the Kin workspace still previews (relative and absolute).
+          for (const requested of ["inside.pdf", path.join(root, "inside.pdf")]) {
+            const ok = yield* issueAssetUrl({
               resource: {
                 _tag: "workspace-file",
                 threadId: ThreadId.make("thread-kin"),
                 path: requested,
               },
               workspaceRoot: root,
-            }).pipe(Effect.flip);
+            });
+            expect(ok.relativeUrl).toContain(ASSET_ROUTE_PREFIX);
+          }
+        }
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "refuses absolute paths through planted workspace symlinks for attachment downloads while keeping explicit host paths",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-abs-" });
+        const workspace = path.join(base, "workspace");
+        const outside = path.join(base, "outside");
+        yield* fs.makeDirectory(workspace);
+        yield* fs.makeDirectory(outside);
+        const secretKey = path.join(outside, "id_rsa");
+        const diagram = path.join(outside, "diagram.png");
+        yield* fs.writeFileString(secretKey, "INVENTED-PRIVATE-KEY");
+        yield* fs.writeFileString(diagram, "png-bytes");
+        yield* fs.symlink(secretKey, path.join(workspace, "key-link"));
+        yield* fs.symlink(outside, path.join(workspace, "home-link"));
+
+        // Absolute paths traversing planted symlinks inside workspaceRoot are refused for attachment downloads.
+        for (const requested of [
+          path.join(workspace, "key-link"),
+          path.join(workspace, "home-link", "id_rsa"),
+        ]) {
+          for (const resource of [
+            {
+              _tag: "draft-workspace-file" as const,
+              cwd: workspace,
+              path: requested,
+              disposition: "attachment" as const,
+            },
+            {
+              _tag: "media-file" as const,
+              threadId: ThreadId.make("thread-1"),
+              path: requested,
+              disposition: "attachment" as const,
+            },
+          ]) {
+            const err = yield* issueAssetUrl({ resource, workspaceRoot: workspace }).pipe(
+              Effect.flip,
+            );
             expect(err._tag).toBe("AssetWorkspaceAssetNotFoundError");
           }
-          // Normal file inside the Kin workspace still previews.
-          const ok = yield* issueAssetUrl({
-            resource: {
-              _tag: "workspace-file",
-              threadId: ThreadId.make("thread-kin"),
-              path: "inside.pdf",
-            },
-            workspaceRoot: root,
-          });
-          expect(ok.relativeUrl).toContain(ASSET_ROUTE_PREFIX);
         }
+
+        // Inline preview through a linked folder in an ordinary T3 workspace still works.
+        const okPreview = yield* issueAssetUrl({
+          resource: {
+            _tag: "media-file",
+            threadId: ThreadId.make("thread-1"),
+            path: path.join(workspace, "home-link", "diagram.png"),
+          },
+          workspaceRoot: workspace,
+        });
+        expect(okPreview.relativeUrl).toContain(ASSET_ROUTE_PREFIX);
+
+        // Explicit absolute path outside workspaceRoot (not through a workspace link) stays allowed upstream.
+        const okDirectHost = yield* issueAssetUrl({
+          resource: {
+            _tag: "draft-workspace-file",
+            cwd: workspace,
+            path: secretKey,
+            disposition: "attachment",
+          },
+          workspaceRoot: workspace,
+        });
+        expect(okDirectHost.relativeUrl).toContain(ASSET_ROUTE_PREFIX);
       }).pipe(Effect.provide(layerTest)),
   );
 

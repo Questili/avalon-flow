@@ -378,7 +378,7 @@ export const takeOutputs = Effect.fn("KinGenDocs.takeOutputs")(function* (input:
 }, Effect.scoped);
 
 export type TakeFileOptions = {
-  readonly allowedRoots?: ReadonlyArray<string>;
+  readonly allowedRoots: ReadonlyArray<string>;
   readonly deniedRoots?: ReadonlyArray<string>;
   readonly fileBytes?: number;
 };
@@ -390,12 +390,10 @@ export type TakeFileOptions = {
  */
 export const takeFile = Effect.fn("KinGenDocs.takeFile")(function* (
   file: string,
-  options: number | TakeFileOptions = RETURN_CAPS.fileBytes,
+  options: TakeFileOptions,
 ) {
-  const fileBytes =
-    typeof options === "number" ? options : (options.fileBytes ?? RETURN_CAPS.fileBytes);
-  const allowedRoots = typeof options === "number" ? undefined : options.allowedRoots;
-  const deniedRoots = typeof options === "number" ? undefined : options.deniedRoots;
+  const fileBytes = options.fileBytes ?? RETURN_CAPS.fileBytes;
+  const { allowedRoots, deniedRoots } = options;
   const trimmed = file.trim();
   const name = NodePath.basename(trimmed);
   const refuse = (reason: string, retry?: string): Refused => ({
@@ -424,8 +422,13 @@ export const takeFile = Effect.fn("KinGenDocs.takeFile")(function* (
       maxBytes: fileBytes,
     }),
   );
-  if (read._tag === "refused")
-    return refuse(refusalReason(read.code, fileBytes, "it isn't in an allowed folder"));
+  if (read._tag === "refused") {
+    const retry =
+      read.code === "outside_root" || read.code === "traversal"
+        ? `Save it in an allowed folder: ${allowedRoots.join(", ")}.`
+        : undefined;
+    return refuse(refusalReason(read.code, fileBytes, "it isn't in an allowed folder"), retry);
+  }
   const mismatch = yield* Effect.promise(() => typeMismatch(extension, read.bytes));
   if (mismatch !== undefined) return refuse(mismatch, RETRY_HINTS[extension]);
   return {

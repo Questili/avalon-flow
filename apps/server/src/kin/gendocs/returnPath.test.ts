@@ -364,41 +364,30 @@ it.effect(
       const normalPath = NodePath.join(allowed, "sub", "report.json");
       NodeFS.writeFileSync(normalPath, '{"ok":true}');
 
-      // (a) symlinked final file -> refused (both with allowedRoots and bare)
+      // (a) symlinked final file -> refused
       const fileLink = NodePath.join(allowed, "link.json");
       NodeFS.symlinkSync(settingsPath, fileLink);
       const resFileLink = yield* takeFile(fileLink, { allowedRoots: [allowed] });
       assert.isFalse("bytes" in resFileLink, "symlinked final file must be refused");
-      assert.isFalse(
-        "bytes" in (yield* takeFile(fileLink)),
-        "bare takeFile must refuse symlinked file",
-      );
 
-      // (b) symlinked parent folder (`out-link -> state`) -> refused (both with allowedRoots and bare)
+      // (b) symlinked parent folder (`out-link -> state`) -> refused
       const dirLink = NodePath.join(allowed, "out-link");
       NodeFS.symlinkSync(state, dirLink);
       const resParentLink = yield* takeFile(NodePath.join(dirLink, "settings.json"), {
         allowedRoots: [allowed],
       });
       assert.isFalse("bytes" in resParentLink, "symlinked parent folder must be refused");
-      assert.isFalse(
-        "bytes" in (yield* takeFile(NodePath.join(dirLink, "settings.json"))),
-        "bare takeFile must refuse symlinked parent folder",
-      );
 
-      // (c) `..` traversal and direct path outside allowed root -> refused
+      // (c) `..` traversal and direct path outside allowed root -> refused with allowed-folder hint
       const resTraversal = yield* takeFile(`${allowed}/../server-state/settings.json`, {
         allowedRoots: [allowed],
       });
       assert.isFalse("bytes" in resTraversal, ".. traversal must be refused");
-      assert.isFalse(
-        "bytes" in (yield* takeFile(`${allowed}/../server-state/settings.json`)),
-        "bare takeFile must refuse .. traversal",
-      );
-      assert.isFalse(
-        "bytes" in (yield* takeFile(settingsPath, { allowedRoots: [allowed] })),
-        "path outside allowedRoots must be refused",
-      );
+      const resOutside = yield* takeFile(settingsPath, { allowedRoots: [allowed] });
+      assert.isFalse("bytes" in resOutside, "path outside allowedRoots must be refused");
+      if (!("bytes" in resOutside)) {
+        assert.include(resOutside.retry ?? "", allowed);
+      }
 
       // (d) normal file inside folder -> works
       const resNormal = yield* takeFile(normalPath, { allowedRoots: [allowed] });
@@ -406,6 +395,10 @@ it.effect(
       if ("bytes" in resNormal) {
         assert.strictEqual(Buffer.from(resNormal.bytes).toString("utf8"), '{"ok":true}');
       }
+
+      // S3: empty allowedRoots dies with RangeError instead of anchoring at `/`
+      const emptyExit = yield* Effect.exit(takeFile(normalPath, { allowedRoots: [] }));
+      assert.strictEqual(emptyExit._tag, "Failure");
     }).pipe(Effect.scoped),
 );
 

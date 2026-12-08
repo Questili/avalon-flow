@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- opens directories and files with O_NOFOLLOW/O_DIRECTORY/O_NONBLOCK descriptors and verifies fstat dev/ino identity.
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import type { AssetResource } from "@t3tools/contracts";
@@ -33,11 +32,14 @@ export type ContainedFileResult =
 
 export interface ReadContainedFileOptions {
   /**
-   * Allowed roots; paths must stay inside one without symlinked parents or final files.
-   * When omitted, anchors at the deepest OS top-level root and still refuses `..`, links, and `deniedRoots`.
+   * Required allowed roots; paths must stay inside one without symlinked parents or final files.
+   * Passing an empty list throws `RangeError`.
    */
-  readonly allowedRoots?: ReadonlyArray<string> | undefined;
-  /** Directories always refused even when nested under an allowed root (e.g. server `stateDir`). */
+  readonly allowedRoots: ReadonlyArray<string>;
+  /**
+   * Directories or files refused when they sit within the matched allowed root (so a more specific
+   * allowed folder can sit under a broader denied ancestor while secrets stay blocked).
+   */
   readonly deniedRoots?: ReadonlyArray<string> | undefined;
   /** Maximum byte length to read; refuses with `too_large` if exceeded. */
   readonly maxBytes?: number | undefined;
@@ -83,21 +85,51 @@ const isStrictlyWithin = (candidate: string, root: string): string | null => {
   return relative;
 };
 
-const realOrResolved = (value: string) =>
-  NodeFS.promises.realpath(NodePath.resolve(value)).catch(() => NodePath.resolve(value));
+/** Resolves the deepest existing ancestor via realpath so non-existent paths match `/private/*`. */
+const realOrResolved = async (value: string): Promise<string> => {
+  const resolved = NodePath.resolve(value);
+  const direct = await NodeFS.promises.realpath(resolved).catch(() => null);
+  if (direct !== null) return direct;
+  const tail: Array<string> = [];
+  let current = resolved;
+  for (let depth = 0; depth < 256; depth += 1) {
+    const parent = NodePath.dirname(current);
+    if (parent === current) return resolved;
+    tail.push(NodePath.basename(current));
+    current = parent;
+    const realAncestor = await NodeFS.promises.realpath(current).catch(() => null);
+    if (realAncestor !== null) {
+      return NodePath.join(realAncestor, ...tail.toReversed());
+    }
+  }
+  return resolved;
+};
+
+/** Resolves only the first path segment (e.g. `/var` -> `/private/var`) without touching workspace links. */
+const resolveOsTopPrefix = async (resolvedPath: string): Promise<string> => {
+  const root = NodePath.parse(resolvedPath).root;
+  const rest = resolvedPath.slice(root.length);
+  const sepIndex = rest.indexOf(NodePath.sep);
+  if (sepIndex <= 0) return resolvedPath;
+  const top = NodePath.join(root, rest.slice(0, sepIndex));
+  const realTop = await NodeFS.promises.realpath(top).catch(() => top);
+  return realTop === top ? resolvedPath : NodePath.join(realTop, rest.slice(sepIndex + 1));
+};
 
 /**
- * Whether a workspace-relative asset request may fall back to a symlink target outside the
- * workspace root: never for `disposition: "attachment"` downloads (which bypass preview-type
- * filtering and can exfiltrate arbitrary files), and never for Avalon Flow agent workspaces
- * (`<stateDir>` including `<stateDir>/kin`, or `<worktreesDir>/kin-documents`).
+ * Whether a workspace asset request through a symlink escaping `workspaceRoot` may be served:
+ * never for `disposition: "attachment"` downloads (`draft-workspace-file` or `media-file`), and
+ * never for Avalon Flow workspaces (`<stateDir>` or `<worktreesDir>/kin-documents`).
  */
 export const mayFollowOutsideWorkspaceLink = Effect.fn(
   "KinContainedFile.mayFollowOutsideWorkspaceLink",
-)(function* (workspaceRoot: string, resource: AssetResource) {
-  if (resource._tag === "draft-workspace-file" && resource.disposition === "attachment") {
-    return false;
-  }
+)(function* (
+  input: { readonly workspaceRoot?: string | undefined; readonly resource: AssetResource },
+  requestedPath?: string,
+  canonicalFile?: string,
+) {
+  const { workspaceRoot, resource } = input;
+  if (workspaceRoot === undefined) return true;
   const config = yield* ServerConfig.ServerConfig;
   const [resolvedRoot, stateDir, worktreesDir] = yield* Effect.promise(() =>
     Promise.all([
@@ -106,6 +138,24 @@ export const mayFollowOutsideWorkspaceLink = Effect.fn(
       realOrResolved(config.worktreesDir),
     ]),
   );
+  if (requestedPath !== undefined && canonicalFile !== undefined) {
+    const lexicalRoot = NodePath.resolve(workspaceRoot);
+    const lexicalRequested = NodePath.resolve(requestedPath);
+    const prefixedRequested = yield* Effect.promise(() => resolveOsTopPrefix(lexicalRequested));
+    const insideWorkspaceLexically =
+      isWithinRealRoot(lexicalRequested, lexicalRoot) ||
+      isWithinRealRoot(lexicalRequested, resolvedRoot) ||
+      isWithinRealRoot(prefixedRequested, resolvedRoot);
+    if (!insideWorkspaceLexically) return true;
+    const canonical = yield* Effect.promise(() => realOrResolved(canonicalFile));
+    if (isWithinRealRoot(canonical, resolvedRoot)) return true;
+  }
+  if (
+    (resource._tag === "draft-workspace-file" || resource._tag === "media-file") &&
+    resource.disposition === "attachment"
+  ) {
+    return false;
+  }
   return (
     !isWithinRealRoot(resolvedRoot, stateDir) &&
     !isWithinRealRoot(resolvedRoot, NodePath.join(worktreesDir, "kin-documents"))
@@ -234,23 +284,15 @@ export const readFromAnchoredDirectory = async (
   }
 };
 
-const defaultAnchorRoots = async (): Promise<ReadonlyArray<string>> => {
-  const candidates = [NodeOS.tmpdir(), "/tmp", "/var"];
-  const unique: Array<string> = [];
-  for (const candidate of candidates) {
-    if (!unique.includes(candidate)) unique.push(candidate);
-  }
-  return unique;
-};
-
 const resolveAnchor = async (
   normalizedFile: string,
-  allowedRoots: ReadonlyArray<string> | undefined,
+  allowedRoots: ReadonlyArray<string>,
 ): Promise<{ readonly realRoot: string; readonly relative: string } | null> => {
-  const roots = allowedRoots ?? (await defaultAnchorRoots());
   let best: { readonly realRoot: string; readonly relative: string } | null = null;
-  for (const root of roots) {
-    const lexicalRoot = NodePath.resolve(root);
+  for (const root of allowedRoots) {
+    const trimmedRoot = root.trim();
+    if (trimmedRoot.length === 0) continue;
+    const lexicalRoot = NodePath.resolve(trimmedRoot);
     const realRoot = await NodeFS.promises.realpath(lexicalRoot).catch(() => null);
     if (realRoot === null) continue;
     const relative =
@@ -260,10 +302,7 @@ const resolveAnchor = async (
       best = { realRoot, relative };
     }
   }
-  if (best !== null || allowedRoots !== undefined) return best;
-  const fsRoot = NodePath.parse(normalizedFile).root;
-  const relative = isStrictlyWithin(normalizedFile, fsRoot);
-  return relative === null ? null : { realRoot: fsRoot, relative };
+  return best;
 };
 
 /**
@@ -273,8 +312,12 @@ const resolveAnchor = async (
  */
 export const readContainedFile = async (
   rawFilePath: string,
-  options: ReadContainedFileOptions = {},
+  options: ReadContainedFileOptions,
 ): Promise<ContainedFileResult> => {
+  const nonEmptyAllowedRoots = options.allowedRoots.filter((root) => root.trim().length > 0);
+  if (nonEmptyAllowedRoots.length === 0) {
+    throw new RangeError("readContainedFile requires at least one allowed root");
+  }
   const trimmed = rawFilePath.trim();
   if (trimmed.length === 0 || trimmed.includes("\0")) {
     return { _tag: "refused", code: "traversal" };
@@ -292,11 +335,12 @@ export const readContainedFile = async (
       ? []
       : await Promise.all(options.deniedRoots.map(realOrResolved));
 
-  const anchor = await resolveAnchor(normalizedFile, options.allowedRoots);
+  const anchor = await resolveAnchor(normalizedFile, nonEmptyAllowedRoots);
   if (anchor === null) {
     return { _tag: "refused", code: "outside_root" };
   }
   const { realRoot, relative } = anchor;
+  const activeDeniedRoots = deniedRoots.filter((denied) => isWithinRealRoot(denied, realRoot));
   const segments = relative.split(NodePath.sep).filter((segment) => segment.length > 0);
   if (segments.length === 0 || segments.some((segment) => segment === "." || segment === "..")) {
     return { _tag: "refused", code: "traversal" };
@@ -313,7 +357,7 @@ export const readContainedFile = async (
     let current = rootDir;
     for (const segment of dirSegments) {
       const nextLogicalPath = NodePath.join(current.path, segment);
-      if (deniedRoots.some((denied) => isWithinRealRoot(nextLogicalPath, denied))) {
+      if (activeDeniedRoots.some((denied) => isWithinRealRoot(nextLogicalPath, denied))) {
         return { _tag: "refused", code: "outside_root" };
       }
       const nextOpenTarget = current.anchoredByFd
@@ -330,7 +374,7 @@ export const readContainedFile = async (
     }
 
     const finalLogicalPath = NodePath.join(current.path, fileName);
-    if (deniedRoots.some((denied) => isWithinRealRoot(finalLogicalPath, denied))) {
+    if (activeDeniedRoots.some((denied) => isWithinRealRoot(finalLogicalPath, denied))) {
       return { _tag: "refused", code: "outside_root" };
     }
 
@@ -348,7 +392,7 @@ export const readContainedFile = async (
     if (!isWithinRealRoot(realFinal, realRoot)) {
       return { _tag: "refused", code: "outside_root" };
     }
-    if (deniedRoots.some((denied) => isWithinRealRoot(realFinal, denied))) {
+    if (activeDeniedRoots.some((denied) => isWithinRealRoot(realFinal, denied))) {
       return { _tag: "refused", code: "outside_root" };
     }
 

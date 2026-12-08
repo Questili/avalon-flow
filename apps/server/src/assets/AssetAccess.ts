@@ -54,7 +54,7 @@ import * as AssetSigner from "./AssetSigner.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as AttachmentPolicy from "../kin/chat/attachmentServePolicy.ts";
-import { mayFollowOutsideWorkspaceLink } from "../kin/containedFile.ts";
+import { mayFollowOutsideWorkspaceLink as mayFollowLink } from "../kin/containedFile.ts";
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -478,6 +478,8 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         checkedPath: input.requestedPath,
       });
     }
+    if (!(yield* mayFollowLink(input, requestedPath, canonicalFile)))
+      return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
     const download =
       (input.resource._tag === "media-file" || input.resource._tag === "draft-workspace-file") &&
       input.resource.disposition === "attachment";
@@ -573,8 +575,6 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
       ),
     );
     if (!canonicalFile) {
-      if (!(yield* mayFollowOutsideWorkspaceLink(input.workspaceRoot, input.resource)))
-        return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
       // A link out of the root gets the single-file grant an absolute path would.
       const linkedFile = yield* resolveCanonicalFile(resolved.absolutePath).pipe(
         Effect.mapError(
@@ -584,7 +584,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
       if (linkedFile) {
         return yield* finalizeAbsoluteMediaFileAsset({
           ...input,
-          requestedPath: linkedFile,
+          requestedPath: resolved.absolutePath,
           expectedCanonicalPath: linkedFile,
         });
       }
