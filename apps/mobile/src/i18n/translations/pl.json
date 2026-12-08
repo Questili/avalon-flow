@@ -8764,6 +8764,15 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "27a5b1f4ac251f5a": [
+    "Użyty raz, by zastąpić klucz ",
+    ["connection"],
+    ". Nie jest zapisywany w czacie."
+  ],
+  "add16db251dbcc88": "Trafia do plików na komputerze firmy na potrzeby tej odpowiedzi i jest usuwane, gdy się skończy, najpóźniej po 25 godzinach. Nie jest pokazywane w czacie.",
+  "d9f96be3fe9f7b56": "Trafia do pliku na komputerze firmy na potrzeby tej odpowiedzi i jest usuwane, gdy się skończy, najpóźniej po 25 godzinach. Nie jest pokazywane w czacie.",
+  "a620441414059e8f": "Zapisano w plikach na komputerze firmy na potrzeby tej odpowiedzi; usuwane, gdy się skończy, najpóźniej po 25 godzinach. Nie jest pokazywane w czacie.",
+  "a43b0c6fc01f6488": "Zapisano w pliku na komputerze firmy na potrzeby tej odpowiedzi; usuwane, gdy się skończy, najpóźniej po 25 godzinach. Nie jest pokazywane w czacie.",
   "68a00e2e3f8f96af": ["Wyświetlone przez: ", ["name"]],
   "6af136db3c9d994e": ["Wyświetlone przez: ", ["first"], " i ", ["second"]],
   "cd9dddf4cc1a3fe9": ["Wyświetlone przez: ", ["count"]],

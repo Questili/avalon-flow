@@ -268,7 +268,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "private-values",
-    "name": "An agent asks the owner for a password on T3's secret card",
+    "name": "An agent asks the owner or a co-owner for a password or a key on T3's secret card",
     "web": [
       "home",
       "chat",
@@ -281,11 +281,11 @@ export const KIN_PLACES = [
     ],
     "roles": {
       "owner": "both",
-      "co_owner": "none",
+      "co_owner": "both",
       "lead": "none",
       "member": "none"
     },
-    "note": "T3's own request_secret and its card, drawn in the owner's own chat with the agent and waiting on them (so it rings). Refused in a group, a task's chat or a teammate's chat, and not given to delegated tasks. The value goes to T3's secret store; the chat, the card's state, the push and every record hold only what was asked and whether it was answered.",
+    "note": "T3's own request_secret and its card, drawn in the owner's or a co-owner's own chat with the agent on a turn their own typed message or tap started, waiting on them alone. Only their session can answer it; anyone else is told it doesn't exist. A connection's key goes through kin_connection_key: the card's one-use reference is spent by Avalon Flow in the same call and saved as that connection's key, so no file and no agent ever holds it. Any other value goes to a file deleted when the reply ends, at start after a restart, or by T3's own sweep within 25 hours. A teammate's chat gets no card (no seat a teammate's turn runs in can use a value): the agent points them to Settings → Connections. Refused in a group, the Team room, a task's chat, words Kin copied from a group, a scheduled run or a coding agent's message.",
     "form": false
   },
   {

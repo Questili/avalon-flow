@@ -8004,6 +8004,15 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "27a5b1f4ac251f5a": [
+    "Einmal verwendet, um den Schlüssel von ",
+    ["connection"],
+    " zu ersetzen. Nicht im Chat gespeichert."
+  ],
+  "add16db251dbcc88": "Kommt für diese Antwort in Dateien auf dem Computer der Firma und wird gelöscht, wenn sie endet, spätestens nach 25 Stunden. Nicht im Chat angezeigt.",
+  "d9f96be3fe9f7b56": "Kommt für diese Antwort in eine Datei auf dem Computer der Firma und wird gelöscht, wenn sie endet, spätestens nach 25 Stunden. Nicht im Chat angezeigt.",
+  "a620441414059e8f": "Für diese Antwort in Dateien auf dem Computer der Firma gespeichert, gelöscht, wenn sie endet, spätestens nach 25 Stunden. Nicht im Chat angezeigt.",
+  "a43b0c6fc01f6488": "Für diese Antwort in einer Datei auf dem Computer der Firma gespeichert, gelöscht, wenn sie endet, spätestens nach 25 Stunden. Nicht im Chat angezeigt.",
   "68a00e2e3f8f96af": ["Gesehen von ", ["name"]],
   "6af136db3c9d994e": ["Gesehen von ", ["first"], " und ", ["second"]],
   "cd9dddf4cc1a3fe9": ["Gesehen von ", ["count"]],

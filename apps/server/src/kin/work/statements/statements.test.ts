@@ -47,6 +47,7 @@ import * as KinChatHub from "../../chat/KinChatHub.ts";
 import * as KinChatRepository from "../../chat/KinChatRepository.ts";
 import * as KinFloor from "../../floor/KinFloor.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
+import { takenPrivateClientId } from "../../chat/keySent.ts";
 import * as ChatWake from "../../lead/ChatWake.ts";
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import { outsideStamp, stampKey } from "../../lead/OutsideContent.ts";
@@ -1841,6 +1842,33 @@ describe("bank statements", () => {
           });
           assert.strictEqual(opened.status, "opened");
         }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("takes no password from a group's words Kin copied into the owner's chat", () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const name = "statement-layout-a-locked.pdf";
+        const id = yield* keep(fixture(name), "pdf");
+        const withPassword = (sourceEventId: string) =>
+          LeadStatements.read(scope, {
+            sourceEventId,
+            attachment: name,
+            password: Redacted.make(PASSWORD),
+          });
+        // "Take private" posts the owner's group words in their own chat as theirs.
+        const copied = yield* turn(1, { id, name }, "owner_only", `It's ${PASSWORD}`);
+        yield* sql`UPDATE kin_messages SET client_message_id = ${`send:${takenPrivateClientId("group")}`}
+          WHERE message_id = 'msg-1'`;
+        assert.include((yield* Effect.flip(withPassword(copied))).message, "in this turn");
+        // Their own words later don't make the copy's password one they wrote here.
+        const typed = yield* turn(2, undefined, "owner_only", "Open the statement");
+        const refused = (yield* Effect.flip(withPassword(typed))).message;
+        assert.notInclude(refused, "in this turn");
+        assert.include(refused, "only as the owner wrote it");
+        const own = yield* turn(3, undefined, "owner_only", `It's ${PASSWORD}`);
+        assert.strictEqual(opened(yield* withPassword(own)).rows, 20);
+      }).pipe(Effect.provide(layer)),
     );
 
     it.effect("names the row a lead made up, swapped or turned around, and ticks nothing", () =>

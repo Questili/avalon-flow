@@ -37,7 +37,7 @@ import * as Threads from "../../orchestration-v2/ThreadManagementService.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { KEY_SENT_STORED } from "../chat/keySent.ts";
+import { KEY_SENT_STORED, takenPrivateClientId } from "../chat/keySent.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
@@ -1223,6 +1223,20 @@ it.live(
           "fixture-wakeup",
         )).sources.get("fixture-event");
         assert.strictEqual(keyed?.trust, "external");
+        // Nor Kin's "take private" copy of his group words: no owner trust, no say-so to share.
+        yield* keySent(`send:${takenPrivateClientId("group-msg-42")}`);
+        assert.strictEqual(
+          (yield* (yield* Writer.MemoryWriterAuthority).resolve(
+            orgId,
+            "fixture-wakeup",
+          )).sources.get("fixture-event")?.trust,
+          "member",
+        );
+        assert.include(
+          (yield* Effect.flip(service.label(scope, { ...share, sourceEventId: "fixture-event" })))
+            .message,
+          "Only the owner's own message",
+        );
         yield* keySent(sent!.clientId);
         // A feed of watched numbers changes only through numbers_watch, and its ids are its own.
         yield* sql`INSERT INTO kin_profile_changes (org_id, change_id, agent_id, wakeup_id,

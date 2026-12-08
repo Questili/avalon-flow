@@ -129,30 +129,49 @@ describe("a list made with New list", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("refuses a taken name, a taken prefix and Avalon Flow's own lists", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* OwnerMoney.defineList(as(ownerId), leave);
-      assert.match(
-        yield* refusal(OwnerMoney.defineList(as(ownerId), leave)),
-        /^There is already a list called Leave requests\. Choose another name\.$/,
-      );
-      assert.strictEqual(
-        yield* refusal(OwnerMoney.defineList(as(ownerId), { orgId, name: "Leads", fields: [] })),
-        "Leave requests already numbers its entries LEA-1, LEA-2 and on, and a new list takes its numbers from its name. Choose a name that starts with different letters.",
-      );
-      assert.match(
-        yield* refusal(
-          OwnerMoney.defineList(as(ownerId), { orgId, name: "  leave REQUESTS ", fields: [] }),
-        ),
-        /^There is already a list called Leave requests/,
-      );
-      assert.isUndefined(yield* listDef(orgId, "leads"));
-      assert.strictEqual(
-        yield* refusal(OwnerMoney.defineList(as(ownerId), { orgId, name: "Projects", fields: [] })),
-        "Projects is one of Avalon Flow's own lists already.",
-      );
-    }).pipe(Effect.provide(layer)),
+  it.effect(
+    "refuses a taken name and Avalon Flow's own lists, and picks a free prefix automatically",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const first = yield* OwnerMoney.defineList(as(ownerId), leave);
+        assert.strictEqual(first.prefix, "LEA");
+        assert.match(
+          yield* refusal(OwnerMoney.defineList(as(ownerId), leave)),
+          /^There is already a list called Leave requests\. Choose another name\.$/,
+        );
+        const leads = yield* OwnerMoney.defineList(as(ownerId), {
+          orgId,
+          name: "Leads",
+          fields: [],
+        });
+        assert.strictEqual(leads.list, "leads");
+        assert.strictEqual(leads.prefix, "LEAD");
+        const lea = yield* OwnerMoney.defineList(as(ownerId), {
+          orgId,
+          name: "Lea",
+          fields: [],
+        });
+        assert.strictEqual(lea.prefix, "LEA2");
+        const builtInClash = yield* OwnerMoney.defineList(as(ownerId), {
+          orgId,
+          name: "W 2",
+          fields: [],
+        });
+        assert.strictEqual(builtInClash.prefix, "W2");
+        assert.match(
+          yield* refusal(
+            OwnerMoney.defineList(as(ownerId), { orgId, name: "  leave REQUESTS ", fields: [] }),
+          ),
+          /^There is already a list called Leave requests/,
+        );
+        assert.strictEqual(
+          yield* refusal(
+            OwnerMoney.defineList(as(ownerId), { orgId, name: "Projects", fields: [] }),
+          ),
+          "Projects is one of Avalon Flow's own lists already.",
+        );
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("refuses a list whose section is turned off", () =>

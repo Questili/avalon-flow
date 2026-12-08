@@ -7961,6 +7961,15 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "27a5b1f4ac251f5a": [
+    "Används en gång för att byta ut nyckeln för ",
+    ["connection"],
+    ". Sparas inte i chatten."
+  ],
+  "add16db251dbcc88": "Hamnar i filer på företagets dator för det här svaret och raderas när det är klart, senast inom 25 timmar. Visas inte i chatten.",
+  "d9f96be3fe9f7b56": "Hamnar i en fil på företagets dator för det här svaret och raderas när det är klart, senast inom 25 timmar. Visas inte i chatten.",
+  "a620441414059e8f": "Sparat i filer på företagets dator för det svaret; raderas när det är klart, senast inom 25 timmar. Visas inte i chatten.",
+  "a43b0c6fc01f6488": "Sparat i en fil på företagets dator för det svaret; raderas när det är klart, senast inom 25 timmar. Visas inte i chatten.",
   "68a00e2e3f8f96af": ["Sedd av ", ["name"]],
   "6af136db3c9d994e": ["Sedd av ", ["first"], " och ", ["second"]],
   "cd9dddf4cc1a3fe9": ["Sedd av ", ["count"]],

@@ -343,6 +343,7 @@ const TOOL_LABELS: ReadonlyArray<readonly [RegExp, string | null]> = [
   [/(?:^|__|\.)kin_connection_tools$/, "Checking connected apps"],
   [/(?:^|__|\.)kin_connection_offer$/, "Asking you to connect an app"],
   [/(?:^|__|\.)kin_connection_note$/, "Noting what an account is for"],
+  [/(?:^|__|\.)kin_connection_key$/, "Asking you for a connection's key"],
 ];
 // A connected app's call reads by what it touches: its tool name picks the words, never shows.
 const CONNECTION_LABELS: ReadonlyArray<readonly [RegExp, string]> = [

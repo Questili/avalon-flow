@@ -5,6 +5,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
@@ -12,9 +13,15 @@ import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { Memory } from "../memory/Memory.ts";
+import { OrchestratorMcpService } from "../../mcp/OrchestratorMcpService.ts";
+import { SecretRequests } from "../../secrets/SecretRequests.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import { askKeyOnCard } from "./keyCard.ts";
 import {
   KinConnectionCallInput,
   KinConnectionCallResult,
+  KinConnectionKeyInput,
+  KinConnectionKeyResult,
   KinConnectionNoteInput,
   KinConnectionNoteResult,
   KinConnectionOfferInput,
@@ -76,6 +83,13 @@ export const KinConnectionsToolkit = Toolkit.make(
     parameters: KinConnectionNoteInput,
     success: KinConnectionNoteResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
+  Tool.make("kin_connection_key", {
+    ...shared,
+    description:
+      "When the owner or a co-owner wants a connected service's key or token replaced (it expired, or they made a new one), ask for it here: they type it on a private card in their own chat with you, Avalon Flow saves it as that connection's key, and neither you nor the chat ever sees it. connection is its id or name from kin_connection_tools; reason says in a few words why and where they get a new one. Never ask for a key in chat or with request_secret.",
+    parameters: KinConnectionKeyInput,
+    success: KinConnectionKeyResult,
+  }).annotate(McpSchema.EnabledWhen, enabled),
 );
 
 // The caller comes only from the MCP scope; no input names an org, agent or turn.
@@ -94,6 +108,32 @@ const handlers = (memory?: Pick<Memory["Service"], "items">) =>
     kin_connection_offer: McpToolAccess.actsAsCaller(
       Effect.fn("KinConnectionsToolkit.offer")(function* (input) {
         return yield* (yield* KinConnections).offer(yield* McpInvocationContext, input);
+      }),
+    ),
+    kin_connection_key: McpToolAccess.actsAsCaller(
+      Effect.fn("KinConnectionsToolkit.key")(function* (input) {
+        const scope = yield* McpInvocationContext;
+        // Found when called, so the endpoint's layers never need T3's orchestrator to list tools.
+        const found = Option.all({
+          orchestrator: yield* Effect.serviceOption(OrchestratorMcpService),
+          secrets: yield* Effect.serviceOption(SecretRequests),
+          threads: yield* Effect.serviceOption(ThreadManagementService),
+          sql: yield* Effect.serviceOption(SqlClient.SqlClient),
+        });
+        if (Option.isNone(found))
+          return yield* new KinChatError({
+            reason: "unavailable",
+            message: "Avalon Flow can't take a key here right now.",
+          });
+        const { orchestrator, secrets, threads, sql } = found.value;
+        const context = Context.make(OrchestratorMcpService, orchestrator).pipe(
+          Context.add(SecretRequests, secrets),
+          Context.add(ThreadManagementService, threads),
+          Context.add(SqlClient.SqlClient, sql),
+        );
+        return yield* (yield* KinConnections).keyFromCard(scope, input, (ask) =>
+          askKeyOnCard(scope, ask).pipe(Effect.provide(context)),
+        );
       }),
     ),
     kin_connection_note: McpToolAccess.actsAsCaller(

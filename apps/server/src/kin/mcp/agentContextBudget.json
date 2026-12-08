@@ -140,6 +140,10 @@
       "desc": 1058,
       "schema": 178
     },
+    "kin_connection_key": {
+      "desc": 451,
+      "schema": 125
+    },
     "kin_connection_note": {
       "desc": 291,
       "schema": 121

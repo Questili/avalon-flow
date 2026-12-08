@@ -192,6 +192,7 @@ import RunningWakeupScopes from "./migrations/K269_RunningWakeupScopes.ts";
 import TaskDiscussChats from "./migrations/K270_TaskDiscussChats.ts";
 import RunningChatKey from "./migrations/K271_RunningChatKey.ts";
 import MessageGroupManager from "./migrations/K272_MessageGroupManager.ts";
+import MailRuleEditedBy from "./migrations/K273_MailRuleEditedBy.ts";
 import SpaceShapes from "./migrations/K274_SpaceShapes.ts";
 
 import * as Effect from "effect/Effect";
@@ -468,6 +469,7 @@ const migrations = {
   "270_TaskDiscussChats": TaskDiscussChats,
   "271_RunningChatKey": RunningChatKey,
   "272_MessageGroupManager": MessageGroupManager,
+  "273_MailRuleEditedBy": MailRuleEditedBy,
   "274_SpaceShapes": SpaceShapes,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
