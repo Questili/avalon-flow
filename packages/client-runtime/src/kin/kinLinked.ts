@@ -29,7 +29,7 @@ export const KIN_LINKED = {
     projects: "Projects",
     client: "Client",
     money: "Money",
-    docs: "Docs",
+    docs: "Files",
     chats: "Chats",
     people: "People",
   } satisfies Record<KinLinkedGroupName, string>,
@@ -116,7 +116,7 @@ const messageItem = (link: KinRecordLink, chatId: KinChatId): KinLinkedItem => (
 });
 
 /**
- * A record's or doc's links both ways, grouped Tasks · Projects · Client · Money · Docs · Chats ·
+ * A record's or doc's links both ways, grouped Tasks · Projects · Client · Money · Files · Chats ·
  * People, each at most `limit` with how many more. Workers, pull requests, web addresses and memory
  * are no linked record, so they are left to the screen.
  */

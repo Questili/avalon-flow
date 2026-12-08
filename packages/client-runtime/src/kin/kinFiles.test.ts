@@ -1,5 +1,11 @@
 // @effect-diagnostics globalDate:off - Fixtures read times relative to a fixed local date.
-import { KinAgentId, KinChatError, KinPersonId, type KinFileItem } from "@t3tools/contracts";
+import {
+  KinAgentId,
+  KinChatError,
+  KinPersonId,
+  type KinFileChange,
+  type KinFileItem,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
@@ -7,6 +13,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   KIN_FILES_MAX_BYTES,
   kinFileActionLabel,
+  kinFileAuthor,
+  kinFileViewerSearch,
+  kinFileViewerTarget,
+  kinFileVersions,
   kinFileActions,
   kinFileRow,
   kinFilesChangedText,
@@ -18,7 +28,6 @@ import {
   kinFilesRefusal,
   kinFilesSorted,
   kinFilesStemEnd,
-  kinFilesSwitch,
   kinFilesUploadRefused,
   kinFilesWhere,
   kinFilesWiderText,
@@ -43,19 +52,65 @@ const item = (patch: Partial<KinFileItem>): KinFileItem => ({
   ...patch,
 });
 
-describe("kinFilesSwitch", () => {
-  it("reads Files as on once the host answers, off only when it lacks the call", () => {
-    expect(kinFilesSwitch(AsyncResult.initial())).toBe("unknown");
-    expect(kinFilesSwitch(AsyncResult.success({}))).toBe("on");
+describe("kinFileViewerTarget", () => {
+  it("opens a file by id, else a doc by key with its section, as old Docs links carry", () => {
+    expect(kinFileViewerTarget({ file: "F-12" })).toEqual({ _tag: "file", id: "F-12" });
+    expect(kinFileViewerTarget({ doc: "D-4", section: "pricing" })).toEqual({
+      _tag: "doc",
+      key: "D-4",
+      section: "pricing",
+    });
+    expect(kinFileViewerTarget({ doc: "D-4", section: "" })).toEqual({ _tag: "doc", key: "D-4" });
+    expect(kinFileViewerTarget({ doc: "not a key" })).toBeNull();
+    expect(kinFileViewerTarget({})).toBeNull();
+    expect(kinFileViewerSearch({ _tag: "doc", key: "D-4" as never, section: "pricing" })).toEqual({
+      doc: "D-4",
+      section: "pricing",
+    });
+  });
+});
+
+describe("kinFileVersions", () => {
+  const line = (patch: Partial<KinFileChange>): KinFileChange => ({
+    id: "b/write/F-1",
+    batchId: "b",
+    at: new Date(2026, 11, 5, 14, 2).toISOString(),
+    by: { _tag: "person", personId: maya },
+    op: "write",
+    item: { id: "F-1", name: "Brief.txt", kind: "file" },
+    ...patch,
+  });
+  it("names who saved each version, an agent for the person it worked for, and brings the one before back", () => {
+    const versions = kinFileVersions(
+      [
+        line({
+          id: "b2/write/F-1",
+          batchId: "b2",
+          by: { _tag: "agent", agentId: KinAgentId.make("a-fin"), for: maya },
+          undoable: true,
+        }),
+        line({ id: "b1/rename/F-1", batchId: "b1", op: "rename" }),
+        line({ id: "b0/make/F-1", batchId: "b0", op: "make" }),
+      ],
+      names,
+      now,
+    );
+    expect(versions.map((one) => [one.who, one.what, one.current, one.bringBack])).toEqual([
+      ["Finance, for Maya Rossi", "Saved a new version", true, null],
+      ["Maya Rossi", "Uploaded", false, "b2"],
+    ]);
+    // A save already undone is no version; past 30 days the one before can't come back.
     expect(
-      kinFilesSwitch(AsyncResult.failure(Cause.die("Unknown request tag: kin.files.list"))),
-    ).toBe("off");
-    // A refusal or an outage still comes from a host that has Files.
-    expect(
-      kinFilesSwitch(
-        AsyncResult.failure(Cause.fail(new KinChatError({ reason: "unavailable", message: "x" }))),
-      ),
-    ).toBe("on");
+      kinFileVersions(
+        [line({ batchId: "b3", undoneBy: "b4" }), line({ batchId: "b2" }), line({ op: "make" })],
+        names,
+        now,
+      ).map((one) => one.bringBack),
+    ).toEqual([null, null]);
+    expect(kinFileAuthor({ _tag: "person", personId: maya, codingAgent: "key" }, names)).toBe(
+      "Maya Rossi's coding agent",
+    );
+    expect(kinFileAuthor({ _tag: "system" }, names)).toBe("Avalon Flow");
   });
 });
 
@@ -101,30 +156,24 @@ describe("kinFileRow", () => {
 });
 
 describe("kinFileActions", () => {
-  it("offers documents no rename or Trash here, with the reason, and Trash only Restore", () => {
+  it("offers a document everything but a copy, and Trash only Restore", () => {
     const offered = (patch: Partial<KinFileItem>) =>
       kinFileActions(item(patch)).map(({ action, off }) =>
         off === null ? action : `${action}:off`,
       );
     expect(offered({})).toEqual(["open", "rename", "move", "copy", "trash"]);
-    expect(offered({ doc: { key: "D-1" as never } })).toEqual([
-      "open",
-      "rename:off",
-      "move",
-      "copy",
-      "trash:off",
-    ]);
+    expect(offered({ doc: { key: "D-1" as never } })).toEqual(["open", "rename", "move", "trash"]);
     expect(offered({ trashed: { at: "", by: { _tag: "system" }, daysLeft: 3 } })).toEqual([
       "restore",
     ]);
     expect(offered({ parentId: null })).toEqual(["open"]);
   });
 
-  it("opens a file as each app does: the web downloads it, the phone opens it", () => {
+  it("opens a file as each app asks, and a document always in place", () => {
     expect(kinFileActionLabel("open", item({}), "download")).toBe("Download");
     expect(kinFileActionLabel("open", item({}), "open")).toBe("Open");
-    expect(kinFileActionLabel("open", item({ doc: { key: "D-1" as never } }), "open")).toBe(
-      "Open in Docs",
+    expect(kinFileActionLabel("open", item({ doc: { key: "D-1" as never } }), "download")).toBe(
+      "Open",
     );
     expect(kinFileActionLabel("open", item({ kind: "folder" }), "download")).toBe("Open");
     expect(kinFileActionLabel("trash", item({}), "open")).toBe("Move to Trash");

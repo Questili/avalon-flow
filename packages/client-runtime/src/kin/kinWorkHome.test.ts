@@ -202,11 +202,20 @@ describe("Needs you", () => {
 
 describe("the places", () => {
   it("opens old Work links where their things now live", () => {
-    expect(kinWorkPlaceParam("projects")).toEqual({ place: "clients", projects: true });
-    expect(kinWorkPlaceParam("money")).toEqual({ place: "money", projects: false });
-    expect(kinWorkPlaceParam("lists")).toEqual({ place: "docs", projects: false });
-    expect(kinWorkPlaceParam("docs")).toEqual({ place: "docs", projects: false });
-    expect(kinWorkPlaceParam(undefined)).toEqual({ place: "tasks", projects: false });
+    expect(kinWorkPlaceParam("projects")).toEqual({
+      place: "clients",
+      projects: true,
+      lists: false,
+    });
+    expect(kinWorkPlaceParam("money")).toEqual({ place: "money", projects: false, lists: false });
+    expect(kinWorkPlaceParam("lists")).toEqual({ place: "tasks", projects: false, lists: true });
+    // An old Docs link lands on Files.
+    expect(kinWorkPlaceParam("docs")).toEqual({ place: "files", projects: false, lists: false });
+    expect(kinWorkPlaceParam(undefined)).toEqual({
+      place: "tasks",
+      projects: false,
+      lists: false,
+    });
   });
   it("puts beside the docs only the lists Money doesn't already show", () => {
     const leads = list("leads", { archivedAt: "2026-11-01T00:00:00.000Z" });

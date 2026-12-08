@@ -21,7 +21,7 @@ export interface KinPlaces {
   readonly answered: boolean;
 }
 
-const NONE: KinPlacesRefused = { money: false, clients: false, docs: false };
+const NONE: KinPlacesRefused = { money: false, clients: false };
 const idle = Atom.make(AsyncResult.initial<never, never>());
 const refusedBy = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
   AsyncResult.isFailure(result) && kinWorkFailuresOf(result.cause).some(kinWorkRefused);
@@ -52,7 +52,7 @@ export function kinPlacesFromMe(input: {
 /**
  * The destinations this person has, for the nav, the palette, the shortcuts and the phone's dock:
  * from what the host's `kin.access.me` says it refuses. Only a host older than that answer is
- * asked through Work's, Money's and Docs' own streams; a newer one's stay shut outside the place.
+ * asked through Work's and Money's own streams; a newer one's stay shut outside the place.
  */
 export function makeKinPlaces<R, ER>(input: {
   readonly kinClient: KinClient;
@@ -90,10 +90,6 @@ export function makeKinPlaces<R, ER>(input: {
               )
             : get(kinClient.workOwed({ environmentId, input: { orgId, upcomingRows: false } })),
         );
-      const docsAllowed = get(kinClient.docsList.permissionStateAtom(environmentId));
-      const docs = get(
-        docsAllowed === "granted" ? kinClient.docsLive({ environmentId, input: { orgId } }) : idle,
-      );
       const destinations = kinDestinations({
         work: work._tag !== "refused",
         ownerLevel,
@@ -101,7 +97,6 @@ export function makeKinPlaces<R, ER>(input: {
           money: moneyRefused,
           // Only an answer from an older host takes Clients away, never one still on its way.
           clients: ready && !kinWorkHostClients(work.live.summary),
-          docs: docsAllowed === "refused" || refusedBy(docs),
         },
         reaches: kinPlaceReach(me),
         shell: me?.shell,

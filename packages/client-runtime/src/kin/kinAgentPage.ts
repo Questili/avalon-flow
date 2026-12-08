@@ -101,7 +101,7 @@ export const KIN_AGENT_PAGE = {
   playbooks: "Playbooks it follows",
   playbooksNone: "No playbooks yet.",
   playbooksDetail:
-    "Playbooks are how this agent does a kind of work. Open one to read it; the owner or a co-owner changes them in Docs.",
+    "Playbooks are how this agent does a kind of work. Open one to read it; the owner or a co-owner changes them in Files.",
   activity: "In hand",
   activityNone: "Nothing right now. Reminders, follow-ups and work it starts show up here.",
   pause: "Pause",

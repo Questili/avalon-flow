@@ -163,7 +163,7 @@ export const kinPaymentSourceText = (
 
 export const KIN_LISTS = {
   listGone: "This list isn't here",
-  goneDetail: "It may have been renamed. Open Docs to see the lists there are.",
+  goneDetail: "It may have been renamed. Open Lists to see the lists there are.",
   title: "Lists",
   search: "Search this list",
   /** A list opened from a Money figure: only what the figure counted. */
