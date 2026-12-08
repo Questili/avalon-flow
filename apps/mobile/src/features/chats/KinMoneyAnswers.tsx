@@ -52,6 +52,7 @@ import type { KinMakeStep } from "./kinMakeStep";
 import { Alert, Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { ListRow } from "../../components/ui/ListRow";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -771,17 +772,14 @@ export function KinQuoteActions(
         />
       ) : null}
       {invoiced === null ? null : (
-        <>
-          <Text textRole="footnote" className="px-1 text-foreground-muted">
-            {KIN_QUOTES.invoicedAs(invoiced)}
-          </Text>
-          <Button
-            tone="secondary"
-            fullWidth
-            label={KIN_QUOTES.openInvoice}
+        // The invoice it became opens from the line that names it.
+        <ListSection>
+          <ListRow
+            icon="doc.text"
+            label={KIN_QUOTES.invoicedAs(invoiced)}
             onPress={() => open(invoiced)}
           />
-        </>
+        </ListSection>
       )}
       {can.send && allowed.issue ? (
         <Button

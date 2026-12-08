@@ -14,7 +14,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Chat from "../chat/layer.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
@@ -24,7 +24,7 @@ import { KinLevelGate } from "./LevelGate.ts";
 import { markOutside } from "./OutsideContent.ts";
 
 const layer = Chat.layerWithWork.pipe(
-  Layer.provideMerge(KinPersistence.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+  Layer.provideMerge(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
   Layer.provideMerge(environment),
 );
 const orgId = KinOrgId.make("tidewater");

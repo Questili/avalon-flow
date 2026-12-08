@@ -33,7 +33,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { KinAvatar } from "./components/KinAvatar";
@@ -224,7 +224,7 @@ export function KinProjectPeopleScreen({ route }: StaticScreenProps<KinProjectPe
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={KIN_PROJECT_PEOPLE.add} onClose={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -239,7 +239,7 @@ export function KinProjectPeopleScreen({ route }: StaticScreenProps<KinProjectPe
           ) : (
             <KinProjectPeopleAdd environmentId={environmentId} orgId={orgId} projectKey={key} />
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

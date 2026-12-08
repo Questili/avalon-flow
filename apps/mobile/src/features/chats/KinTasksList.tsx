@@ -75,7 +75,7 @@ import type { KinRecord, KinRecordKey } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
@@ -100,7 +100,8 @@ import { KinAttentionItem } from "./KinAttention";
 import { KinSearchHits } from "./KinDocsList";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
-import { kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
+import { kinTabActions, kinTabBar, useKinTab, kinTabFoot } from "./components/KinTab";
+import { useKinBottomInset } from "./components/KinScrollView";
 import {
   KinTaskRow,
   KinTasksAllClear,
@@ -159,6 +160,7 @@ export function KinTasksList(
 ) {
   const navigation = useNavigation();
   const tab = useKinTab();
+  const bottomInset = useKinBottomInset();
   const openRecord = useKinWorkLink();
   const openHit = useKinOpenHit(props);
   const { environmentId, orgId, live } = props;
@@ -384,7 +386,7 @@ export function KinTasksList(
       <AppBar
         title={props.title}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
-        actions={[
+        actions={kinTabActions(tab, [
           // Inside a project, the project's own bar asks about the project instead.
           ...(agent === null || within !== undefined
             ? []
@@ -401,13 +403,14 @@ export function KinTasksList(
                 {
                   accessibilityLabel: KIN_WORK_NEW,
                   icon: "plus" as const,
+                  primary: true,
                   // Nothing can be saved without the host, so it waits greyed.
                   disabled: link !== "connected",
                   onPress: add,
                 },
               ]),
           ...(within?.bar.actions ?? []),
-        ]}
+        ])}
         menus={[filterMenu, ...(within?.bar.menus ?? [])]}
         {...kinTabBar(tab, {
           onBack: props.onBack ?? (() => navigation.goBack()),
@@ -435,7 +438,7 @@ export function KinTasksList(
           keyboardShouldPersistTaps="handled"
           // The search field, or the dock, floats over the foot of the list.
           contentContainerStyle={{
-            paddingBottom: tab === null ? 96 : kinTabFoot(tab.bottomClearance),
+            paddingBottom: tab === null ? 96 + bottomInset : kinTabFoot(tab.bottomClearance),
           }}
           data={items}
           keyExtractor={(item) => item.key}
@@ -445,7 +448,12 @@ export function KinTasksList(
           onEndReached={() => void list.loadMore()}
           onEndReachedThreshold={0.5}
           ListHeaderComponent={
-            <View className="gap-3 pt-2">
+            // Room under the compact Mine/Team for its touch area: on Android the first row
+            // below would take a tap there.
+            <View
+              className="gap-3 pt-2"
+              style={{ paddingBottom: Platform.OS === "android" ? 8 : 0 }}
+            >
               {within?.header}
               {shown === "rows" && (props.stale || listState.stale) ? (
                 <View className="px-4">

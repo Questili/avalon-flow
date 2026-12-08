@@ -95,7 +95,7 @@ export const KinTaskCard = memo(function KinTaskCard(props: {
         </Text>
       ) : null}
       {task.pullRequests.length === 0 && task.model === null ? null : (
-        <View className="flex-row flex-wrap items-center gap-2">
+        <View className="flex-row flex-wrap items-center gap-x-2 gap-y-5.5">
           {task.pullRequests.map((pr) => (
             <Chip
               key={pr.url}

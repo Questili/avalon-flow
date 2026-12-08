@@ -41,6 +41,7 @@ import {
   type KinMemoryReadRulesInput,
   type KinPeopleListInput,
   type KinPeopleListDevicesInput,
+  type KinStatementPasswordsInput,
   type KinAgentDefaultsInput,
   type KinAgentPageInput,
   type KinReachListInput,
@@ -294,6 +295,11 @@ export function makeKinClient<R, ER>(
     tag: KIN_PEOPLE_WS_METHODS.peopleListDevices,
   });
   const readDevices = kinGuardedRead(devicesRead);
+  const statementPasswordsList = createKinRpcCommand(runtime, {
+    label: "kin:statement:passwords:list",
+    tag: "kin.work.statementPasswords",
+  });
+  const readStatementPasswords = kinGuardedRead(statementPasswordsList);
   const profilesRead = createKinRpcCommand(runtime, {
     label: "kin:profiles:read",
     tag: KIN_PEOPLE_WS_METHODS.peopleProfiles,
@@ -1319,6 +1325,17 @@ export function makeKinClient<R, ER>(
       tag: "kin.lead.interrupt",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.wakeupId },
     }),
+    /** Stops every agent answering in a chat, and those still waiting to; the host decides which. */
+    chatStopAll: createKinRpcCommand(runtime, {
+      label: "kin:chat:stop-all",
+      tag: KIN_CHAT_WS_METHODS.chatStopAll,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.chatId },
+    }),
+    /** This person is typing in a chat, or stopped; nobody else's screen keeps it past seconds. */
+    chatTyping: createKinRpcCommand(runtime, {
+      label: "kin:chat:typing",
+      tag: KIN_CHAT_WS_METHODS.chatTyping,
+    }),
     /** The composer's Stop pressed again past its window: asks again even while an earlier ask is out. */
     leadInterruptAgain: createKinRpcCommand(runtime, {
       label: "kin:lead:interrupt",
@@ -1402,6 +1419,23 @@ export function makeKinClient<R, ER>(
       label: "kin:statement:reread",
       tag: "kin.work.statementReread",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.statementId },
+    }),
+    /** The accounts whose statement password Kin keeps, never the password; the owner's alone. */
+    statementPasswordsList,
+    statementPasswords: createKinQueryAtomFamily(runtime, {
+      label: "kin:statement:passwords",
+      execute: Effect.fn("KinClient.statementPasswords")(function* (
+        input: KinStatementPasswordsInput,
+      ) {
+        return yield* readStatementPasswords(input);
+      }),
+      staleTimeMs: 30_000,
+    }),
+    /** Drops one account's kept password; its next statement asks again. */
+    statementForgetAccount: createKinRpcCommand(runtime, {
+      label: "kin:statement:forget-account",
+      tag: "kin.work.statementForgetAccount",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.account },
     }),
     memoryUndo: createKinRpcCommand(runtime, {
       label: "kin:memory:undo",

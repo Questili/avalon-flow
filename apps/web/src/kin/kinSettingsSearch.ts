@@ -6,6 +6,7 @@ import { KIN_CHATS_SETTLE } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { KIN_CLEAR_UPDATES } from "@t3tools/client-runtime/kin/kinLeadPresentation";
 import { KIN_MAIL_RULES } from "@t3tools/client-runtime/kin/kinMailRules";
 import { KIN_MESSAGE_ALERTS } from "@t3tools/client-runtime/kin/kinMessageAlerts";
+import { KIN_CHAT_OPENS_IN } from "./kinChatOpensInCopy";
 import { msg } from "gt-react";
 import {
   Building2Icon,
@@ -168,7 +169,15 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     id: "kin-check-ins",
     title: "Check-ins",
     to: "/settings/check-ins",
-    searchTerms: ["kin schedule morning afternoon weekly brief routine time run now"],
+    // Its old names, so a search for one lands here.
+    searchTerms: ["brief briefs", "kin schedule morning afternoon weekly routine time run now"],
+  },
+  {
+    // The check-ins that come to you, on Profile; once called briefs.
+    id: "kin-my-check-ins",
+    title: msg("Your check-ins"),
+    to: "/settings/kin-profile",
+    searchTerms: ["brief briefs", "kin my own morning evening summary routine schedule time days"],
   },
   ...KIN_PROFILE_SETTINGS_SEARCH_ITEMS,
   {
@@ -184,6 +193,12 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     title: KIN_CHATS_SETTLE.label,
     to: "/settings/kin-profile",
     searchTerms: ["kin chats settle read hide auto hours right away"],
+  },
+  {
+    id: "kin-chat-opens-in",
+    title: KIN_CHAT_OPENS_IN.label,
+    to: "/settings/kin-profile",
+    searchTerms: ["kin open record file side panel main view beside chat full page where"],
   },
   {
     id: "kin-sections",
@@ -209,6 +224,7 @@ const KIN_SETTING_ELSEWHERE: Readonly<Record<string, KinSettingsPage>> = {
   "kin-who-can-message": "team",
   "thread-notifications": "notifications",
   "kin-settle-read-chats": "notifications",
+  "kin-chat-opens-in": "appearance",
 };
 
 /** The page of Kin's Settings that holds the setting `target`, reached from an address for `page`. */

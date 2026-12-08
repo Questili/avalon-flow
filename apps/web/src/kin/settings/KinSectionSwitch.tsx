@@ -225,7 +225,7 @@ function KinSectionRenameRow(props: { readonly held: KinHeldShell; readonly shel
     <>
       <KinSettingsRow
         title={words.title}
-        wrap
+        stack
         detail={`${kinSectionName(props.shell, "clients")}, one ${kinSectionNoun(props.shell, "clients")}`}
         control={
           <>

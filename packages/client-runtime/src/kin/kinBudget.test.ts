@@ -16,6 +16,42 @@ const budget = (leadUnits: number | null, workerUnits: number | null): KinBudget
   limits: { leadUnits, workerUnits },
 });
 
+describe("the daily limit while the host switches limits off", () => {
+  const spent = (limitsOn?: boolean): KinBudget => ({
+    ...budget(5_000_000, 6_000_000),
+    leadUnits: 2_500_000,
+    workerUnits: 40_000,
+    ...(limitsOn === undefined ? {} : { limitsOn }),
+    waiting: {
+      until: null,
+      agents: [
+        {
+          agentId: KinAgentId.make("agent-finance"),
+          name: "Finance",
+          requests: 2,
+          tasks: 0,
+          other: 0,
+        },
+      ],
+    },
+  });
+
+  it("measures today's use in units, not against a limit that holds nothing", () => {
+    expect(kinDailyLimitUsed(spent(false))).toBe("agents 2.5M units, tasks they started 40k units");
+    expect(kinDailyLimitUsed(spent(true))).toBe(
+      "agents 50% of the limit, tasks they started 1% of the limit",
+    );
+    expect(kinDailyLimitUsed(spent())).toBe(
+      "agents 50% of the limit, tasks they started 1% of the limit",
+    );
+  });
+
+  it("says nothing waits for the limit", () => {
+    expect(kinDailyLimitWaiting(spent(false))).toEqual([]);
+    expect(kinDailyLimitWaiting(spent(true)).map((agent) => agent.line)).toEqual(["2 messages"]);
+  });
+});
+
 describe("the daily limit", () => {
   it("names the host's limit among the choices, and keeps one set elsewhere choosable", () => {
     expect(kinDailyLimitChoices(budget(10_000_000, 12_000_000)).current).toBe("2");

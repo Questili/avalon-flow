@@ -7,11 +7,11 @@ import { KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Sqlite from "../../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import * as BankSenders from "./bankSenders.ts";
 
-const layer = Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory);
+const layer = Layer.provideMerge(KinPersistence.layer, makeMigratedSqliteLayer());
 const address = "notifications@harborbank.example";
 const org = KinOrgId.make("tidewater");
 const otherOrg = KinOrgId.make("juniper");

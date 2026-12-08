@@ -12,7 +12,7 @@ import { AppBar } from "../../../components/ui/AppBar";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { KinScrollView } from "../components/KinScrollView";
 import { kinClient } from "../state/kinClient";
 import { KinGitHubSection } from "./KinGitHubConnect";
 import { KinPicturesSection } from "./KinPicturesConnect";
@@ -50,7 +50,7 @@ export function KinConnectionServiceScreen({
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={title} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
@@ -62,7 +62,7 @@ export function KinConnectionServiceScreen({
           ) : (
             <KinPicturesSection target={target} />
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

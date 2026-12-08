@@ -9,6 +9,7 @@ import { Button } from "../../../components/ui/Button";
 import { IconButton } from "../../../components/ui/IconButton";
 import { Sheet } from "../../../components/ui/Sheet";
 import { cn } from "../../../lib/cn";
+import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 /**
  * The messages waiting for the agent's reply, opened from the pill's count: two lines of each
@@ -19,6 +20,7 @@ export function KinWaitingSheet(props: {
   readonly onEdit: (body: string) => void;
   readonly onClose: () => void;
 }) {
+  const bottomInset = useUnadjustedBottomInset();
   const { waiting } = props;
   const [open, setOpen] = useState(false);
   // Rows shown whole: two that begin alike can be told apart before one is sent.
@@ -32,7 +34,11 @@ export function KinWaitingSheet(props: {
   const folded = kinFold(waiting.rows, KIN_WAITING_ROWS, open, KIN_WAITING_COPY);
   return (
     <Sheet title={KIN_WAITING_COPY.listLabel} onClose={props.onClose}>
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerClassName="px-5 pb-10">
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="px-5"
+        contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
+      >
         {folded.rows.map((row) => (
           <View key={row.id} className="flex-row items-center gap-1 border-b border-border py-2">
             <View className="min-w-0 flex-1 gap-0.5">

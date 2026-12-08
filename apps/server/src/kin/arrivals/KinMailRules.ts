@@ -15,6 +15,7 @@ import {
   type KinMailRuleRunNow,
   type KinMailRuleSetLimitInput,
   type KinMailRulesListInput,
+  type KinMailRulesList,
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -105,7 +106,7 @@ export class KinMailRules extends Context.Service<
     readonly setLimit: Method<KinMailRuleSetLimitInput, KinMailRule>;
     readonly resume: Method<KinMailRuleResumeInput, KinMailRule>;
     readonly remove: Method<KinMailRuleRef, KinMailRule>;
-    readonly list: Method<KinMailRulesListInput, { readonly rules: ReadonlyArray<KinMailRule> }>;
+    readonly list: Method<KinMailRulesListInput, KinMailRulesList>;
     readonly history: Method<KinMailRuleRef, KinMailRuleHistory>;
     readonly preview: Method<KinMailRulePreviewInput, KinMailRulePreview>;
     readonly runNow: Method<KinMailRuleRef, KinMailRuleRunNow>;
@@ -370,7 +371,7 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const zone = yield* zoneFor(orgId);
     const limited = yield* agentWorkLimits;
-    return { rules: rows.map((row) => toView(row, now, zone, limited)) };
+    return { rules: rows.map((row) => toView(row, now, zone, limited)), limitsOn: limited };
   }, transaction);
   const history = Effect.fn("KinMailRules.history")(function* (
     people: People,

@@ -50,7 +50,9 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./KinScrollView";
+import { KIN_TICK_COLUMN, KinTick } from "./KinTick";
+import { kinTabActions, useKinTab } from "./KinTab";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { environmentCatalog } from "../../../connection/catalog";
 import { cn } from "../../../lib/cn";
@@ -63,7 +65,7 @@ import { useKinShell } from "../state/useKinShell";
 import { KinLoadFailed } from "./KinLoadFailed";
 import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateSymbol } from "./KinWorkStateSymbol";
-import { kinLines, useKinTextGrows } from "./kinTextGrows";
+import { kinLines, useKinTextGrows, useKinTimeStacks } from "./kinTextGrows";
 
 type Bar = React.ComponentProps<typeof AppBar>;
 
@@ -105,7 +107,7 @@ export function useKinAskBeforeDiscard(typed: boolean) {
  * the sheet, which ends at the screen's bottom, so its offset on screen is added.
  */
 export function kinLiftAboveKeyboard(
-  scroll: ComponentRef<typeof ScreenScrollView> | null,
+  scroll: ComponentRef<typeof KinScrollView> | null,
   node: ComponentRef<typeof View>,
   below: number,
   sheet: boolean,
@@ -162,12 +164,13 @@ export function KinWorkFrame(
     /** Pull to refresh, for a page whose facts change on their own. */
     readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
     /** Optional handle to scroll this frame's scroll view to a section. */
-    readonly scrollRef?: React.RefObject<ComponentRef<typeof ScreenScrollView> | null>;
+    readonly scrollRef?: React.RefObject<ComponentRef<typeof KinScrollView> | null>;
     readonly children: React.ReactNode;
   },
 ) {
   const { form, showTop, footer, scrollRef, pull, children, ...bar } = props;
   const navigation = useNavigation();
+  const tab = useKinTab();
   const guarded = props.guardBack === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a guarded step turns its screen's swipe and Back off (AppBar); options merge, so leaving the step must turn them on again
   useEffect(() => {
@@ -175,7 +178,7 @@ export function KinWorkFrame(
     return () => navigation.setOptions({ gestureEnabled: true });
   }, [guarded, navigation]);
   const [footerHeight, setFooterHeight] = useState(0);
-  const scroll = useRef<ComponentRef<typeof ScreenScrollView>>(null);
+  const scroll = useRef<ComponentRef<typeof KinScrollView>>(null);
   const footerSpace = useRef(0);
   const sheet = props.onClose !== undefined;
   const [aboveKeyboard] = useState(
@@ -190,9 +193,13 @@ export function KinWorkFrame(
   }, [showTop]);
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar {...bar} />
+      <AppBar
+        {...bar}
+        {...(tab === null ? {} : { actions: kinTabActions(tab, bar.actions ?? []) })}
+      />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
+          underFooter={footer !== undefined}
           ref={(node) => {
             scroll.current = node;
             if (scrollRef !== undefined) scrollRef.current = node;
@@ -220,7 +227,7 @@ export function KinWorkFrame(
           }}
         >
           <KinWorkAboveKeyboard value={aboveKeyboard}>{children}</KinWorkAboveKeyboard>
-        </ScreenScrollView>
+        </KinScrollView>
         {footer === undefined ? null : (
           <KeyboardStickyView
             style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
@@ -302,19 +309,21 @@ export function KinWorkTaskRow(props: {
     <>
       <View className={cn("flex-row items-start", props.saving && "opacity-60")}>
         {tick === null || onAct === null ? (
-          <View className="h-12 w-12 items-center justify-center pl-2">
+          <View
+            className="items-center justify-center pl-2"
+            style={{ width: KIN_TICK_COLUMN, height: KIN_TICK_COLUMN }}
+          >
             <KinWorkStateSymbol state={row.state} />
           </View>
         ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${TICK_LABEL[tick]}: ${row.title}`}
+          <KinTick
+            label={`${TICK_LABEL[tick]}: ${row.title}`}
             disabled={props.saving}
             onPress={() => kinTick(onAct, tick)}
-            className="h-12 w-12 items-center justify-center pl-2 active:opacity-60"
+            className="justify-center pl-2"
           >
             <KinWorkStateSymbol state={row.state} />
-          </Pressable>
+          </KinTick>
         )}
         <Pressable
           accessibilityRole="button"
@@ -384,17 +393,18 @@ export function KinWorkTaskRow(props: {
         <Text
           textRole="footnote"
           numberOfLines={2}
-          className="pb-3 pl-12 pr-5 text-foreground-muted"
+          className="pb-3 pr-5 text-foreground-muted"
+          style={{ paddingLeft: KIN_TICK_COLUMN }}
         >
           {promise.from}
         </Text>
       ) : (
-        <View className="flex-row pb-2 pl-12 pr-5">
+        <View className="flex-row pb-2 pr-5" style={{ paddingLeft: KIN_TICK_COLUMN }}>
           <Button tone="text" size="compact" label={promise.from} onPress={promise.onOpen} />
         </View>
       )}
       {row.suggested && onAct !== null ? (
-        <View className="flex-row gap-2 pb-3 pl-12 pr-5">
+        <View className="flex-row gap-2 pb-3 pr-5" style={{ paddingLeft: KIN_TICK_COLUMN }}>
           <Button
             tone="secondary"
             size="compact"
@@ -413,7 +423,7 @@ export function KinWorkTaskRow(props: {
           />
         </View>
       ) : null}
-      <View className="ml-12 h-px bg-border-subtle" />
+      <View className="h-px bg-border-subtle" style={{ marginLeft: KIN_TICK_COLUMN }} />
     </>
   );
 }
@@ -468,20 +478,23 @@ export function KinTaskRow(props: {
       className="mx-4 overflow-hidden border-continuous bg-grouped-card"
       style={kinCardCorners(props.first, props.last)}
     >
-      {props.first ? null : <View className="ml-12 h-px bg-border-subtle" />}
+      {props.first ? null : (
+        <View className="h-px bg-border-subtle" style={{ marginLeft: KIN_TICK_COLUMN }} />
+      )}
       <View className={cn("flex-row items-start", props.saving && "opacity-60")}>
         {tick === null || onAct === null ? (
-          <View className="w-12 items-center pt-3">{symbol}</View>
+          <View className="items-center pt-3" style={{ width: KIN_TICK_COLUMN }}>
+            {symbol}
+          </View>
         ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${TICK_LABEL[tick]}: ${row.title}`}
+          <KinTick
+            label={`${TICK_LABEL[tick]}: ${row.title}`}
             disabled={props.saving}
             onPress={() => kinTick(onAct, tick)}
-            className="min-h-11 w-12 items-center pt-3 pb-2 active:opacity-60"
+            className="pt-3 pb-2"
           >
             {symbol}
-          </Pressable>
+          </KinTick>
         )}
         <View className="min-w-0 flex-1 gap-2 py-3 pr-4">
           <Pressable
@@ -743,16 +756,23 @@ export function KinWorkTimelineLines(props: {
   readonly lines: ReadonlyArray<KinWorkTimelineLine>;
   readonly onOpenTask: (key: KinRecordKey) => void;
 }) {
+  const stacked = useKinTimeStacks();
   return (
     <>
       {props.lines.map((line) => {
         const { task } = line;
         const body = (
           <>
-            <Text textRole="footnote" className="w-16 text-foreground-muted">
+            <Text
+              textRole="footnote"
+              className={cn("text-foreground-muted", !stacked && "max-w-[50%] min-w-16")}
+            >
               {line.when}
             </Text>
-            <Text textRole="footnote" className="min-w-0 flex-1 text-foreground">
+            <Text
+              textRole="footnote"
+              className={cn("text-foreground", !stacked && "min-w-0 flex-1")}
+            >
               {line.text}
               {line.about === null ? null : (
                 <Text textRole="footnote" className="text-foreground-muted">
@@ -763,7 +783,7 @@ export function KinWorkTimelineLines(props: {
           </>
         );
         return task === null ? (
-          <View key={line.key} className="flex-row gap-3">
+          <View key={line.key} className={stacked ? "gap-0.5" : "flex-row gap-3"}>
             {body}
           </View>
         ) : (
@@ -772,7 +792,7 @@ export function KinWorkTimelineLines(props: {
             accessibilityRole="button"
             accessibilityHint="Opens the task"
             onPress={() => props.onOpenTask(task)}
-            className="flex-row gap-3 active:opacity-60"
+            className={cn(stacked ? "gap-0.5" : "flex-row gap-3", "active:opacity-60")}
           >
             {body}
           </Pressable>

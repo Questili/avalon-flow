@@ -11,7 +11,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinRecords from "../work/KinRecords.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import * as Refresh from "../chat/KinRefreshHub.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
@@ -38,7 +38,7 @@ const layer = Layer.mergeAll(
     isAgentThread: () => false,
     isLeadThread: () => false,
   }),
-).pipe(Layer.provideMerge(Sqlite.layerMemory), withFixtureClock(now));
+).pipe(Layer.provideMerge(makeMigratedSqliteLayer()), withFixtureClock(now));
 const orgId = KinOrgId.make("invented");
 const owner = { _tag: "person" as const, orgId, personId: KinPersonId.make("rhea") };
 const member = { ...owner, personId: KinPersonId.make("meera") };

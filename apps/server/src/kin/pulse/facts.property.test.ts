@@ -13,7 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { personSees } from "../work/teamView.ts";
@@ -65,7 +65,7 @@ type World = typeof world extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 const testLayer = KinEventQueue.layer.pipe(
   Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
 );
 
 /** A fresh org per run: the owner, Ana and Ben, a Chief of staff, one project Ana is on. */

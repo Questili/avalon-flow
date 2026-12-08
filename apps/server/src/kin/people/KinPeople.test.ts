@@ -1922,7 +1922,6 @@ it.effect(
         const message = yield* chats.send(who, {
           chatId,
           body,
-          mentions: [],
           clientMessageId: `send-${++sends}`,
         });
         const marker = KinMessageId.make(`marker-${sends}`);
@@ -2037,21 +2036,14 @@ it.effect(
         }),
         [],
       );
-      // Leaving lowers the group's floor only to what Tomas, still there, could always read; each
-      // join said once that it left a question unanswered.
-      const unanswered = "What was sent just before someone joined went unanswered. Send it again.";
+      // Leaving lowers the group's floor only to what Tomas, still there, could always read; join
+      // unanswered lines went to each author's private chat rather than the group.
       const turn = yield* wake();
       assert.deepStrictEqual(
         (yield* chats.read(turn, { chatId: group.chatId, afterSeq: 0, limit: 100 })).map(
           (message) => message.body,
         ),
-        [
-          unanswered,
-          "Invented-tomas-early",
-          unanswered,
-          "Invented-mira-in-group",
-          "Invented-tomas-in-group",
-        ],
+        ["Invented-tomas-early", "Invented-mira-in-group", "Invented-tomas-in-group"],
       );
       yield* queue.finish({ orgId, wakeupId: turn.wakeupId, status: "completed" });
 
@@ -2248,6 +2240,32 @@ it.effect(
       const [storedSettle] = yield* sql<{ hours: number | null }>`SELECT
         chats_settle_after_hours AS hours FROM kin_people WHERE person_id = ${asha.person.personId}`;
       assert.strictEqual(storedSettle?.hours, 24);
+      // Where what she opens from a chat shows is hers alone too; unset reads as beside the chat.
+      assert.propertyVal(
+        yield* service
+          .updateProfile(ownerSession, {
+            orgId,
+            personId: asha.person.personId,
+            chatOpensIn: "main",
+          })
+          .pipe(Effect.flip),
+        "reason",
+        "not_allowed",
+      );
+      assert.notProperty(yield* ashaAs(asha.session), "chatOpensIn");
+      for (const where of ["main", "side"] as const) {
+        assert.propertyVal(
+          yield* service.updateProfile(asha.session, {
+            orgId,
+            personId: asha.person.personId,
+            chatOpensIn: where,
+          }),
+          "chatOpensIn",
+          where,
+        );
+        assert.propertyVal(yield* ashaAs(asha.session), "chatOpensIn", where);
+        assert.notProperty(yield* ashaAs(ownerSession), "chatOpensIn");
+      }
       const renamed = yield* service.updateProfile(ownerSession, {
         orgId,
         personId: asha.person.personId,
@@ -2542,7 +2560,6 @@ it.effect(
       const message = yield* chats.send(asha.person, {
         chatId: ashaChief.chatId,
         body: "Invented: what's on my plate?",
-        mentions: [],
         clientMessageId: "asha-1",
       });
       const marker = KinMessageId.make("team-marker");
@@ -2683,7 +2700,6 @@ it.effect(
         chats.send(who, {
           chatId,
           body: `Invented-${++sends}`,
-          mentions: [],
           clientMessageId: `send-${sends}`,
         });
       const say = Effect.fn("test.say")(function* (who: typeof owner, chatId: KinChatId) {

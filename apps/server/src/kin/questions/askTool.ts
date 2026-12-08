@@ -179,7 +179,12 @@ type Receipt = Omit<Effect.Success<ReturnType<KinAsks["Service"]["open"]>>, "tol
 export const askReceipt = (opened: Receipt): typeof AskResult.Type => {
   const to = opened.where.personName;
   const owners = opened.where.ownerLevel;
-  const where = owners ? "Waiting on you" : to + "'s chat with you";
+  const inGroup = opened.where.inGroup;
+  const where = inGroup
+    ? opened.where.chatName
+    : owners
+      ? "Waiting on you"
+      : to + "'s chat with you";
   return {
     askId: opened.askId,
     to,
@@ -193,10 +198,14 @@ export const askReceipt = (opened: Receipt): typeof AskResult.Type => {
       (opened.buttons.length > 0 ? ". Its buttons: " + opened.buttons.join(", ") : "") +
       ". Its id: " +
       opened.askId +
-      (owners
-        ? ". Whichever owner answers, you are woken in your owner's chat with you"
-        : ". Their answer wakes you in their chat with you") +
-      "; any other chat hears only that it ended.",
+      (inGroup
+        ? owners
+          ? ". Whichever owner answers, you are woken here."
+          : ". Their answer wakes you here."
+        : (owners
+            ? ". Whichever owner answers, you are woken in your owner's chat with you"
+            : ". Their answer wakes you in their chat with you") +
+          "; any other chat hears only that it ended."),
   };
 };
 
@@ -275,10 +284,15 @@ const closeAsk = Effect.fn("KinAskTool.close")(function* (
       words: answer,
     });
   }
+  const inGroup = (yield* personOfChat(lead.orgId, row.chatId)) === undefined;
   return {
     askId: row.askId,
     to: row.personName,
-    where: row.recipient === "owner_level" ? "Waiting on you" : row.personName + "'s chat with you",
+    where: inGroup
+      ? row.chatName
+      : row.recipient === "owner_level"
+        ? "Waiting on you"
+        : row.personName + "'s chat with you",
     buttons: [],
     note:
       answer === undefined

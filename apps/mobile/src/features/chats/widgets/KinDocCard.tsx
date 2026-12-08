@@ -12,6 +12,7 @@ import { type EnvironmentId, KinRecordKey } from "@t3tools/contracts";
 import { memo, useState } from "react";
 import { Pressable, View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Chip } from "../../../components/ui/Chip";
 import { useNowMinuteMs } from "../../../lib/clock";
@@ -123,15 +124,26 @@ export const KinDocCard = memo(function KinDocCard(props: {
       {...(props.onLongPress === undefined ? {} : { onLongPress: props.onLongPress })}
       className="gap-2 rounded-[20px] border border-border bg-card-alt p-4 active:opacity-70"
     >
-      <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-        {eyebrow}
-      </Text>
-      <Text textRole="body" className="font-t3-bold text-foreground">
-        {doc.title}
-      </Text>
-      <Text textRole="footnote" className="text-foreground-muted">
-        {line.text}
-      </Text>
+      <View className="flex-row items-center gap-3">
+        <View className="min-w-0 flex-1 gap-2">
+          <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+            {eyebrow}
+          </Text>
+          <Text textRole="body" className="font-t3-bold text-foreground">
+            {doc.title}
+          </Text>
+          <Text textRole="footnote" className="text-foreground-muted">
+            {line.text}
+          </Text>
+        </View>
+        {/* The card opens the doc: the chevron says so, as on the app's other tappable cards. */}
+        <SymbolView
+          name="chevron.right"
+          size={13}
+          tintColorClassName="accent-icon-muted"
+          type="monochrome"
+        />
+      </View>
       {draft?.noAccount == null ? null : (
         <Text textRole="footnote" className="text-foreground-muted">
           {draft.noAccount}
@@ -156,26 +168,30 @@ export const KinDocCard = memo(function KinDocCard(props: {
           {said}
         </Text>
       )}
-      <View className="flex-row flex-wrap gap-2 pt-1">
-        <Chip size="small" label="Open" onPress={open} />
-        {draft === null ? null : (
-          <Chip
-            size="small"
-            label={copying ? KIN_DOCS.copying : KIN_DOCS.copyText}
-            disabled={copying}
-            onPress={() => void copyDraft(draft)}
-          />
-        )}
-        {draft?.sendTo == null ? null : (
-          <Chip
-            size="small"
-            label={sending ? KIN_DOCS.sending : draft.sendTo}
-            disabled={sending}
-            onPress={() => void send()}
-          />
-        )}
-        {changes === null ? null : <Chip size="small" label={KIN_DOCS.changes} onPress={changes} />}
-      </View>
+      {/* The card itself opens the doc; its chips are the other things to do with it. */}
+      {draft === null && changes === null ? null : (
+        <View className="flex-row flex-wrap gap-x-2 gap-y-5.5 pt-1">
+          {draft === null ? null : (
+            <Chip
+              size="small"
+              label={copying ? KIN_DOCS.copying : KIN_DOCS.copyText}
+              disabled={copying}
+              onPress={() => void copyDraft(draft)}
+            />
+          )}
+          {draft?.sendTo == null ? null : (
+            <Chip
+              size="small"
+              label={sending ? KIN_DOCS.sending : draft.sendTo}
+              disabled={sending}
+              onPress={() => void send()}
+            />
+          )}
+          {changes === null ? null : (
+            <Chip size="small" label={KIN_DOCS.changes} onPress={changes} />
+          )}
+        </View>
+      )}
     </Pressable>
   );
 });

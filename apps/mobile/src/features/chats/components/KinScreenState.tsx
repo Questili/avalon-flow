@@ -23,7 +23,7 @@ import { EmptyState } from "../../../components/ui/EmptyState";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./KinScrollView";
 import { environmentPresentations } from "../../../state/presentation";
 import { KIN_USE_THIS_HOST, kinStandInLine } from "@t3tools/client-runtime/kin/kinHost";
 import { kinAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
@@ -77,13 +77,13 @@ export function KinInboxPage(props: {
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={props.title} onBack={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, gap: 12 }}
         >
           <KinScreenState {...props} />
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

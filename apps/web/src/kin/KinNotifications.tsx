@@ -1,30 +1,22 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { kinChatListRows } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
   KIN_MESSAGE_ALERTS,
   kinAlertNoticeShows,
   kinAlertSettingsNotice,
-  kinArrivalNotices,
-  kinArrivalText,
-  kinNewArrivals,
-  kinUnreadSeen,
   type KinAlertPermission,
-  type KinUnreadSeen,
 } from "@t3tools/client-runtime/kin/kinMessageAlerts";
-import {
-  kinChatArrivalDestination,
-  type KinNotificationDestination,
-} from "@t3tools/client-runtime/kin/kinNotificationDestination";
+import type { KinNotificationDestination } from "@t3tools/client-runtime/kin/kinNotificationDestination";
 import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import type { useNavigate } from "@tanstack/react-router";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { msg, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { SettingsScopeProvider } from "../components/settings/SettingsScopeContext";
 import { useSearchableSetting } from "../components/settings/settingsSearch";
@@ -33,14 +25,12 @@ import {
   useUpdateScopedSettings,
 } from "../components/settings/useScopedSettings";
 import { Button } from "../components/ui/button";
-import { toastManager } from "../components/ui/toast";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useClientSettings } from "../hooks/useSettings";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
   NOTIFICATION_MODE_LABELS,
-  playNotificationSound,
   unlockNotificationAudio,
 } from "../threadNotifications";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
@@ -56,7 +46,7 @@ import {
 import { KinChatsSettleSetting } from "./settings/KinChatsSettleSetting";
 import { KinQuietHoursSetting } from "./settings/KinQuietHoursSetting";
 import type { KinSettingsTarget } from "./settings/kinSettingsTarget";
-import { closeSettledKinAlerts, keepKinAlert, kinAlertTag } from "./kinSystemAlerts";
+import { closeSettledKinAlerts } from "./kinSystemAlerts";
 import { useKinInbox } from "./useKinHost";
 
 const permissionListeners = new Set<() => void>();
@@ -226,7 +216,7 @@ const KIN_ALERT_NOTICE = {
 const ALERT_NOTICE_DISMISSED_KEY = "t3code:kin:alert-notice-dismissed";
 
 /** A message came in this session where the person wasn't looking; the notice waits for one. */
-const kinMessageHeardAtom = Atom.make(false).pipe(
+export const kinMessageHeardAtom = Atom.make(false).pipe(
   Atom.keepAlive,
   Atom.withLabel("kin:message-heard"),
 );
@@ -315,16 +305,12 @@ export function openDestination(
 }
 
 /**
- * Rings this computer when a chat gets a message while Kin is open in a window you aren't in, and
- * shows a notice in Kin when you are on another page or chat.
+ * Unlocks notification audio and closes shown OS alerts once their chats are read on any device.
+ * Alert delivery itself comes from the server's filtered notice stream (`KinDesktopAlerts`).
  */
 export function KinMessageAlerts() {
   const { host, state } = useKinInbox();
   const mode = useClientSettings((settings) => settings.notificationMode);
-  const navigate = useNavigate();
-  const onScreenChatId = useParams({ strict: false }).chatId ?? null;
-  const seen = useRef<KinUnreadSeen | null>(null);
-  const setHeard = useAtomSet(kinMessageHeardAtom);
   const environmentId = state._tag === "ready" ? state.environmentId : null;
   const rows =
     state._tag === "ready"
@@ -341,59 +327,10 @@ export function KinMessageAlerts() {
       document.removeEventListener("keydown", unlockNotificationAudio);
     };
   }, [mode]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- raises the system's notification and sound, outside React, for a message that just arrived
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes shown OS alerts once their chat is read anywhere
   useEffect(() => {
     if (rows === null || environmentId === null) return;
     closeSettledKinAlerts(environmentId, rows);
-    const arrivals = kinNewArrivals(seen.current, rows);
-    seen.current = kinUnreadSeen(rows);
-    if (arrivals.length === 0 || mode === "off") return;
-    const { system, inApp } = kinArrivalNotices(arrivals, {
-      looking: lookingAtKin(),
-      onScreenChatId,
-    });
-    if (system.length > 0 || inApp.length > 0) setHeard(true);
-    const open = (row: (typeof arrivals)[number]) =>
-      void openDestination(
-        navigate,
-        { environmentId, orgId: row.chat.orgId },
-        kinChatArrivalDestination(row.chat),
-      );
-    for (const row of inApp) {
-      const { title, body } = kinArrivalText(row);
-      const notice = toastManager.add({
-        type: "info",
-        title,
-        // Four lines, as a phone's banner shows the same message.
-        description: <span className="line-clamp-4">{body}</span>,
-        actionProps: {
-          children: KIN_MESSAGE_ALERTS.open,
-          onClick: () => {
-            toastManager.close(notice);
-            open(row);
-          },
-        },
-      });
-    }
-    if (hasDesktopWindowChrome || system.length === 0) return;
-    if (hasNotificationSound(mode)) void playNotificationSound("input", () => !lookingAtKin());
-    if (!hasDesktopNotifications(mode) || typeof Notification === "undefined") return;
-    if (Notification.permission !== "granted") return;
-    for (const row of system) {
-      const { title, body } = kinArrivalText(row);
-      const alert = new Notification(title, {
-        body,
-        silent: true,
-        tag: kinAlertTag(environmentId, row.chat.chatId),
-      });
-      keepKinAlert(environmentId, row.chat.chatId, alert);
-      alert.onclick = () => {
-        window.focus();
-        open(row);
-        alert.close();
-      };
-    }
-    // Runs again on every inbox change; `seen` makes a repeat look at the same counts a no-op.
-  }, [rows, mode, environmentId, navigate, onScreenChatId, setHeard]);
+  }, [rows, environmentId]);
   return null;
 }

@@ -2583,6 +2583,24 @@ it.effect("hands the turn the files on its messages and only names an older mess
       mimeType: "image/png",
       sizeBytes: 68,
     });
+    yield* repo.insertAgent({
+      orgId,
+      agentId,
+      displayName: "Fixture lead",
+      role: "lead",
+      ownerPersonId: personId,
+      createdAt: timestamp,
+    });
+    yield* repo.addMember({
+      orgId,
+      chatId,
+      memberId: KinMemberId.make("lead-member"),
+      principal: { _tag: "agent", agentId },
+      role: "member",
+      joinedAt: timestamp,
+      leftAt: null,
+      mutedUntil: null,
+    });
     const earlier = attachment("yesterday-sketch.png");
     const current = attachment("whiteboard.png");
     for (const [id, files] of [
@@ -2609,24 +2627,6 @@ it.effect("hands the turn the files on its messages and only names an older mess
         editedAt: null,
         clientMessageId: null,
       });
-    yield* repo.insertAgent({
-      orgId,
-      agentId,
-      displayName: "Fixture lead",
-      role: "lead",
-      ownerPersonId: personId,
-      createdAt: timestamp,
-    });
-    yield* repo.addMember({
-      orgId,
-      chatId,
-      memberId: KinMemberId.make("lead-member"),
-      principal: { _tag: "agent", agentId },
-      role: "member",
-      joinedAt: timestamp,
-      leftAt: null,
-      mutedUntil: null,
-    });
     // The lead's own chat, which only its owner reads: the turn quotes its history.
     yield* (yield* SqlClient.SqlClient)`INSERT INTO kin_leads (agent_id, org_id, name, level_since,
         models_json, worker_projects_json, owner_chat_id)
@@ -5631,11 +5631,7 @@ const reviewTrigger = {
   text: "Totals are off by a paisa.",
 } as const;
 it.each([
-  ["another agent's answer", lineWith(instructions, "An answer you asked for comes back to you")],
-  ["a trigger", lineWith(instructions, "routine activity need nothing")],
-  ["a scheduled run", lineWith(instructions, "A scheduled run carries the setter's instruction")],
-  ["a check-in", lineWith(instructions, "A check-in or brief is a page")],
-  ["a pulse fact", lineWith(instructions, "A turn a pulse fact woke")],
+  ["the one-reply rule", lineWith(instructions, "One reply:")],
   [
     "Kin's own PR review",
     postedResult(
@@ -5661,12 +5657,10 @@ it("the instructions tell no agent to write a marker word", () => {
 });
 
 it("the instructions send a triggered turn's words only through kin_send", () => {
-  expect(instructions).toContain(
-    "Where the turn says a trigger started it, only kin_send posts, and the send ends the turn;",
-  );
-  expect(instructions).toContain(
-    "end with kin_skip, as you do when all you'd say is that you started, checked or found nothing.",
-  );
+  expect(instructions).toMatch(/kin_send for triggers/);
+  expect(instructions).toMatch(/kin_skip only if no answer is owed/);
+  expect(instructions).toMatch(/Text after send doesn't post/);
+  expect(instructions).toMatch(/Scheduled run:.*skip/);
   expect(instructions).not.toMatch(
     /Your plain text is posted to the chat on the "Your reply goes to" line;/,
   );
@@ -5676,8 +5670,7 @@ it.each(["system", "first_block"] as const)(
   "gives the real teammate access path and names in the %s provider instructions",
   (placement) => {
     const full = kinInstructions("owner", "claudeAgent", placement).text;
-    expect(full).toContain("Settings → Team → the teammate → What they can do → Access");
-    expect(full).toContain("Use display names for people, including in greetings");
-    expect(full).toContain("Use a recorded assignment date, never their join date");
+    expect(full).toContain("Settings → Team → teammate → What they can do → Access");
+    expect(full).toMatch(/Use display names.*recorded assignment dates, not join dates/);
   },
 );

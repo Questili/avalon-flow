@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "window": { "width": 100, "height": 200, "fontScale": 1 },
+  "safeAreaFrame": { "width": 100, "height": 200 },
+  "safeArea": { "top": 10, "bottom": 10, "left": 0, "right": 0 },
+  "keyboard": { "screenX": 0, "screenY": 140, "width": 100, "height": 60 },
+  "theme": "light",
+  "nodes": [
+    {
+      "id": 0,
+      "parent": null,
+      "host": "RCTView",
+      "rect": { "x": 0, "y": 0, "width": 100, "height": 200 },
+      "style": { "backgroundColor": "#ffffff" }
+    },
+    {
+      "id": 1,
+      "parent": 0,
+      "host": "RCTView",
+      "rect": { "x": 5, "y": 5, "width": 60, "height": 52 },
+      "style": { "backgroundColor": "#ffffffff" }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "host": "RCTView",
+      "rect": { "x": 9, "y": 8, "width": 28, "height": 31 },
+      "style": {},
+      "hitSlop": { "top": 12, "bottom": 12, "left": 12, "right": 12 },
+      "action": true,
+      "label": "Open"
+    },
+    {
+      "id": 3,
+      "parent": 2,
+      "host": "RCTText",
+      "rect": { "x": 9, "y": 8, "width": 28, "height": 13 },
+      "style": { "fontSize": 10, "color": "#cccccc", "lineHeight": 13 },
+      "numberOfLines": 1,
+      "text": "Clipping test exceeds one line"
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "host": "RCTView",
+      "rect": { "x": 30, "y": 154, "width": 50, "height": 30 },
+      "style": { "zIndex": 1 },
+      "action": true,
+      "label": "Covered"
+    }
+  ]
+}

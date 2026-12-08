@@ -439,7 +439,7 @@ function ChooseRows(props: RowsProps) {
                 {shared}
               </Text>
             )}
-            <View className="flex-row flex-wrap gap-1.5">
+            <View className="flex-row flex-wrap gap-x-1.5 gap-y-5.5">
               {one.options.map((option) => (
                 <Chip
                   key={option.option}
@@ -491,7 +491,7 @@ function UnmatchedRows(props: RowsProps) {
         return (
           <View key={one.row} className="gap-1.5 py-1">
             <RowLine row={one} muted={action === "later"} />
-            <View className="flex-row flex-wrap gap-1.5">
+            <View className="flex-row flex-wrap gap-x-1.5 gap-y-5.5">
               {kinStatementActionsFor(one).map((choice) => (
                 <Chip
                   key={choice}
@@ -612,7 +612,7 @@ export const KinStatementPasswordCard = memo(function KinStatementPasswordCard(p
           <Button
             tone="primary"
             fullWidth
-            label="Open"
+            label="Unlock"
             loading={pending}
             disabled={value === ""}
             onPress={() => void open(value)}

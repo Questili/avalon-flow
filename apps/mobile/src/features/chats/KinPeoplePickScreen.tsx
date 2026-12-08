@@ -31,7 +31,7 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { KinAvatar } from "./components/KinAvatar";
 import { kinClient } from "./state/kinClient";
@@ -137,7 +137,7 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar title={KIN_PEOPLE_CHAT.pickTitle} onClose={() => navigation.goBack()} />
       <ScreenContent surface="screen">
-        <ScreenScrollView
+        <KinScrollView
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 16 }}
@@ -216,7 +216,7 @@ export function KinPeoplePickScreen({ route }: StaticScreenProps<KinPeoplePickPa
               )}
             </>
           )}
-        </ScreenScrollView>
+        </KinScrollView>
       </ScreenContent>
     </View>
   );

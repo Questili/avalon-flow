@@ -43,6 +43,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import { authorityLayer, startAgentWakeup } from "../chat/WakeupAuthority.testkit.ts";
 import * as CreditNotes from "../gendocs/creditNotes.ts";
+import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Kin from "../layer.ts";
 import * as KinToolGate from "../mcp/KinToolGate.ts";
 import * as Handoff from "../lead/Handoff.ts";
@@ -167,6 +168,7 @@ const layerOver = (dev: boolean) =>
     ),
     Layer.provideMerge(authorityLayer),
     Layer.provideMerge(kinSecretsTest),
+    Layer.provide(withoutBackgroundLoops),
   );
 const layer = layerOver(false);
 

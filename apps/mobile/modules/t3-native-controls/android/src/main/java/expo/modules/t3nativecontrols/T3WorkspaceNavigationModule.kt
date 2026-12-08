@@ -21,6 +21,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -208,7 +210,7 @@ class T3WorkspaceNavigationView(
                     selected = selectedTab == tab,
                     onClick = { onTabSelected(mapOf("tab" to tab)) },
                     icon = { Icon(tabIconPainter(tab), contentDescription = null) },
-                    label = { Text(tabTitle(tab), fontSize = (12 * textScale).sp) },
+                    label = { tabLabel(tab) },
                     colors = NavigationBarItemDefaults.colors(
                       selectedIconColor = Color(selectedColor),
                       selectedTextColor = Color(selectedColor),
@@ -428,6 +430,23 @@ class T3WorkspaceNavigationView(
         )
       }
     }
+  }
+
+  // One line: a long label shrinks toward the standard 12dp before it is cut short.
+  @Composable
+  private fun tabLabel(tab: String) {
+    val largest = 12 * textScale
+    val smallest = (12 / LocalDensity.current.fontScale).coerceAtMost(largest)
+    Text(
+      tabTitle(tab),
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      autoSize = TextAutoSize.StepBased(
+        minFontSize = smallest.sp,
+        maxFontSize = largest.sp,
+        stepSize = 0.5.sp,
+      ),
+    )
   }
 
   private fun tabTitle(tab: String) = titles[tab] ?: tabTitles[tab] ?: when (tab) {

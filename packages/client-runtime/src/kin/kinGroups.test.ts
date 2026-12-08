@@ -10,6 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  KIN_GROUP_PEOPLE_NOTE,
   kinApplyMention,
   kinGroupManaged,
   kinGroupProblem,
@@ -18,7 +19,8 @@ import {
   kinGroupNameCheck,
   kinMentionCandidates,
   kinMentionQuery,
-  kinMentionsIn,
+  kinMentionSharedText,
+  kinMentionTargets,
   type KinMentionCandidate,
 } from "./kinGroups.ts";
 
@@ -59,20 +61,6 @@ describe("kin group mentions", () => {
     expect(kinApplyMention("@", 0, 1, "Growth")).toEqual({ text: "@Growth ", cursor: 8 });
   });
 
-  it("reads who a message names from its text alone", () => {
-    const named = (text: string) => kinMentionsIn(text, leads);
-    expect(named("@Tech lead can you look?")).toEqual([tech.memberId]);
-    expect(named("@tech LEAD, and @Growth lead: thoughts")).toEqual([
-      growthLead.memberId,
-      tech.memberId,
-    ]);
-    // The longer name wins its own text; the shorter one still counts where it stands alone.
-    expect(named("@Growth lead")).toEqual([growthLead.memberId]);
-    expect(named("@Growth lead and @Growth")).toEqual([growthLead.memberId, growth.memberId]);
-    expect(named("@Growthish plans, me@Growth, @Tech leader")).toEqual([]);
-    expect(named("no one named")).toEqual([]);
-  });
-
   it("marks a retired agent in a group and stops offering its name", () => {
     const member = (id: string, name: string) => ({
       memberId: KinMemberId.make(`m-${id}`),
@@ -101,6 +89,76 @@ describe("kin group mentions", () => {
     expect(kinGroupNameCheck("  Launch  ")).toEqual({ ok: true, title: "Launch" });
     expect(kinGroupNameCheck("   ").ok).toBe(false);
     expect(kinGroupNameCheck("x".repeat(61)).ok).toBe(false);
+  });
+});
+
+describe("kinMentionTargets", () => {
+  const person = (id: string, name: string, leftAt: string | null = null) => ({
+    memberId: KinMemberId.make(`m-${id}`),
+    principal: { _tag: "person", personId: KinPersonId.make(id) },
+    role: "member",
+    leftAt,
+    displayName: name,
+  });
+  const agent = (id: string, name: string) => ({
+    memberId: KinMemberId.make(`m-${id}`),
+    principal: { _tag: "agent", agentId: KinAgentId.make(id) },
+    role: "member",
+    leftAt: null,
+    displayName: name,
+  });
+  const members = [
+    person("me", "Meera"),
+    person("sam1", "Sam"),
+    person("sam2", "Sam"),
+    person("gone", "Gone", "2026-12-01T00:00:00.000Z"),
+    agent("finance", "Finance"),
+  ] as unknown as KinChatMembersResult["members"];
+  const handles = new Map([
+    ["sam1", "samlee"],
+    ["sam2", "sampatel"],
+  ]);
+
+  it("offers people and agents in the group, never the viewer or someone who left", () => {
+    const targets = kinMentionTargets(members, { viewerPersonId: "me", handles });
+    expect(targets.map((target) => [target.name, target.insert, target.names])).toEqual([
+      ["Sam", "Sam", 2],
+      ["Sam", "samlee", 1],
+      ["Sam", "sampatel", 1],
+      ["Finance", "Finance", 1],
+    ]);
+  });
+
+  it("says a shared name names all of them, and finds each by handle", () => {
+    const targets = kinMentionTargets(members, { viewerPersonId: "me", handles });
+    expect(kinMentionSharedText(2)).toBe("Names both");
+    expect(kinMentionSharedText(3)).toBe("Names all 3");
+    const typed = (text: string) =>
+      kinMentionQuery(text, text.length, targets)?.matches.map((match) => match.insert) ?? null;
+    expect(typed("@sa")).toEqual(["Sam", "samlee", "sampatel"]);
+    expect(typed("@samp")).toEqual(["sampatel"]);
+    expect(typed("@sampatel")).toBeNull();
+  });
+
+  it("puts a shared name first in a long list, and finds a unique person by handle", () => {
+    const crowd = [
+      ...Array.from({ length: 28 }, (_, index) => person(`p${index}`, `Person ${index}`)),
+      person("sam1", "Sam"),
+      person("sam2", "Sam"),
+    ] as unknown as KinChatMembersResult["members"];
+    const crowdHandles = new Map([...handles, ["p3", "pthree"]]);
+    const targets = kinMentionTargets(crowd, { viewerPersonId: null, handles: crowdHandles });
+    expect(targets).toHaveLength(31);
+    expect(targets[0]).toMatchObject({ name: "Sam", names: 2 });
+    const typed = (text: string) =>
+      kinMentionQuery(text, text.length, targets)?.matches.map((match) => match.insert) ?? null;
+    expect(typed("@pthr")).toEqual(["Person 3"]);
+    expect(typed("@pthree")).toBeNull();
+  });
+
+  it("offers a shared name only once when handles aren't known", () => {
+    const targets = kinMentionTargets(members, { viewerPersonId: "me" });
+    expect(targets.map((target) => target.insert)).toEqual(["Sam", "Finance"]);
   });
 });
 
@@ -169,5 +227,12 @@ describe("kinGroupManaged", () => {
     expect(kinGroupProblem(refused, "rename this group")).toBe(
       "Only the owner or a co-owner can change this group.",
     );
+  });
+});
+
+describe("KIN_GROUP_PEOPLE_NOTE", () => {
+  it("reads true for a co-owner as well as the owner", () => {
+    expect(KIN_GROUP_PEOPLE_NOTE).not.toMatch(/only you/i);
+    expect(KIN_GROUP_PEOPLE_NOTE).toMatch(/the owner or a co-owner can have one start work/);
   });
 });

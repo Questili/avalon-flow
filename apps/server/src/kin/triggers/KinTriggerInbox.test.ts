@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import { KinMemoryItemId, KinOrgId, KinTriggerFired } from "@t3tools/contracts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -8,12 +7,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as KinPersistence from "../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinTriggerInbox from "./KinTriggerInbox.ts";
 import { scheduleTaskId } from "./kinSchedules.ts";
 
-const database = KinPersistence.layer.pipe(
-  Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
-);
+const database = KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer()));
 const layer = KinTriggerInbox.layer.pipe(Layer.provideMerge(database));
 const orgA = Schema.decodeSync(KinOrgId)("org-a");
 const orgB = Schema.decodeSync(KinOrgId)("org-b");

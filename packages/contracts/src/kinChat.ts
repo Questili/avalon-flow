@@ -170,6 +170,8 @@ export const KinChat = Schema.Struct({
   archivedAt: Schema.NullOr(IsoDateTime),
   // A group's lead, who answers a message that names nobody. Absent from servers without groups.
   leadAgentId: Schema.optional(Schema.NullOr(KinAgentId)),
+  // False when a group has no default answerer (only @-named agents reply). Omitted when true.
+  defaultAnswerer: Schema.optional(Schema.Boolean),
 });
 export type KinChat = typeof KinChat.Type;
 
@@ -1030,6 +1032,22 @@ export const KinChatListEvent = Schema.Union([
 ]);
 export type KinChatListEvent = typeof KinChatListEvent.Type;
 
+export const KinChatReadMark = Schema.Struct({
+  memberId: KinMemberId,
+  seq: NonNegativeInt,
+});
+export type KinChatReadMark = typeof KinChatReadMark.Type;
+
+export const KinChatTypingInput = Schema.Struct({
+  chatId: KinChatId,
+  /** Defaults to true; pass false on send or blur to clear. */
+  typing: Schema.optional(Schema.Boolean),
+});
+export type KinChatTypingInput = typeof KinChatTypingInput.Type;
+
+export const KinChatTypingResult = Schema.Struct({});
+export type KinChatTypingResult = typeof KinChatTypingResult.Type;
+
 export const KinChatStreamEvent = Schema.Union([
   Schema.TaggedStruct("backlog", {
     messages: Schema.Array(KinMessage),
@@ -1048,6 +1066,8 @@ export const KinChatStreamEvent = Schema.Union([
      * their member move. Never another member's. Absent from servers without it.
      */
     readSeq: Schema.optional(NonNegativeInt),
+    /** On a stream's first backlog: each person's read mark (people only). Absent from older hosts. */
+    reads: Schema.optional(Schema.Array(KinChatReadMark)),
     /** On a stream's first backlog: changes when what this reader may open as a link may have changed, so a client drops its cached links for the chat. Absent from older hosts. */
     accessStamp: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
     /** The host's setting: a turn's progress updates leave the feed once its reply is posted. Absent from older hosts. */
@@ -1066,6 +1086,10 @@ export const KinChatStreamEvent = Schema.Union([
   Schema.TaggedStruct("widget", { widget: KinWidget }),
   Schema.TaggedStruct("member", { member: KinChatMember }),
   Schema.TaggedStruct("read", { memberId: KinMemberId, seq: NonNegativeInt }),
+  // Batched live read marks for other people in the chat (at most one batch every 2 s per stream).
+  Schema.TaggedStruct("reads", { marks: Schema.Array(KinChatReadMark) }),
+  // Ephemeral typing indicator for another person in the chat; never persisted or pushed.
+  Schema.TaggedStruct("typing", { memberId: KinMemberId, typing: Schema.Boolean }),
   // Appends `text` at `offset`. A client whose draft length isn't `offset` ignores the
   // deltas until `end`, the durable message, or the next backlog.
   Schema.TaggedStruct("draft", {
@@ -1143,6 +1167,8 @@ export const KinChatsCreateGroupInput = Schema.Struct({
   title: KinGroupTitle,
   agentIds: Schema.Array(KinAgentId).check(Schema.isMaxLength(KIN_GROUP_MAX_MEMBERS)),
   personIds: Schema.Array(KinPersonId).check(Schema.isMaxLength(KIN_GROUP_MAX_MEMBERS)),
+  /** Optional default answerer; pass `null` for a group where no agent answers unless named. */
+  leadAgentId: Schema.optional(Schema.NullOr(KinAgentId)),
 });
 export type KinChatsCreateGroupInput = typeof KinChatsCreateGroupInput.Type;
 export const KinChatMembersInput = Schema.Struct({ chatId: KinChatId });
@@ -1174,14 +1200,22 @@ export const KinChatWorkingResult = Schema.Struct({
   ),
 });
 export type KinChatWorkingResult = typeof KinChatWorkingResult.Type;
-export const KinGroupAddMemberInput = Schema.Struct({ chatId: KinChatId, principal: KinPrincipal });
+export const KinGroupAddMemberInput = Schema.Struct({
+  chatId: KinChatId,
+  principal: KinPrincipal,
+  /** When adding a person to an already-shared group, true shows history from `shared_from_seq`. */
+  showEarlier: Schema.optional(Schema.Boolean),
+});
 export type KinGroupAddMemberInput = typeof KinGroupAddMemberInput.Type;
 export const KinGroupRemoveMemberInput = Schema.Struct({
   chatId: KinChatId,
   memberId: KinMemberId,
 });
 export type KinGroupRemoveMemberInput = typeof KinGroupRemoveMemberInput.Type;
-export const KinGroupSetLeadInput = Schema.Struct({ chatId: KinChatId, agentId: KinAgentId });
+export const KinGroupSetLeadInput = Schema.Struct({
+  chatId: KinChatId,
+  agentId: Schema.NullOr(KinAgentId),
+});
 export type KinGroupSetLeadInput = typeof KinGroupSetLeadInput.Type;
 export const KinGroupRenameInput = Schema.Struct({ chatId: KinChatId, title: KinGroupTitle });
 export type KinGroupRenameInput = typeof KinGroupRenameInput.Type;
@@ -1215,10 +1249,21 @@ export const KinGroupSetCompanyInput = Schema.Struct({
 export type KinGroupSetCompanyInput = typeof KinGroupSetCompanyInput.Type;
 export const KinGroupSetCompanyResult = Schema.Struct({ chat: Schema.NullOr(KinChat) });
 export type KinGroupSetCompanyResult = typeof KinGroupSetCompanyResult.Type;
+/** Optional stream event kinds a subscriber opts into (for example `["reads", "typing"]`). */
+export const KinChatSubscribeEventTag = TrimmedNonEmptyString.check(Schema.isMaxLength(32));
+export type KinChatSubscribeEventTag = typeof KinChatSubscribeEventTag.Type;
+
 export const KinChatSubscribeInput = Schema.Struct({
   chatId: KinChatId,
   afterSeq: Schema.optional(NonNegativeInt),
   afterChangeSeq: Schema.optional(NonNegativeInt),
+  /**
+   * Opt-in stream event kinds the client knows how to decode. Omitted by default so older clients
+   * never receive newer event tags they cannot decode.
+   */
+  acceptEvents: Schema.optional(
+    Schema.Array(KinChatSubscribeEventTag).check(Schema.isMaxLength(16)),
+  ),
 });
 export type KinChatSubscribeInput = typeof KinChatSubscribeInput.Type;
 export const KinChatHistoryInput = Schema.Struct({
@@ -1248,7 +1293,6 @@ export const KinMessagesSendInput = Schema.Struct({
   attachments: Schema.optional(
     Schema.Array(KinAttachment).check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS)),
   ),
-  mentions: Schema.optional(Schema.Array(KinMemberId)),
   replyTo: Schema.optional(KinMessageId),
   /**
    * Doc sections the message is about; the host quotes their text to the agent. A teammate points
@@ -1336,6 +1380,18 @@ export const KinLeadInterruptResult = Schema.Struct({
   interrupted: Schema.Boolean,
 });
 export type KinLeadInterruptResult = typeof KinLeadInterruptResult.Type;
+
+/** Stops every running turn and cancels queued agent events in a chat (or for one message). */
+export const KinChatStopAllInput = Schema.Struct({
+  chatId: KinChatId,
+  messageId: Schema.optional(KinMessageId),
+});
+export type KinChatStopAllInput = typeof KinChatStopAllInput.Type;
+export const KinChatStopAllResult = Schema.Struct({
+  interrupted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  cancelled: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type KinChatStopAllResult = typeof KinChatStopAllResult.Type;
 
 export class KinChatError extends Schema.TaggedError<KinChatError>()("KinChatError", {
   reason: Schema.Literals([
@@ -1442,6 +1498,8 @@ export const KIN_CHAT_WS_METHODS = {
   chatsClear: "kin.chats.clear",
   chatMembers: "kin.chat.members",
   chatWorking: "kin.chat.working",
+  chatStopAll: "kin.chat.stopAll",
+  chatTyping: "kin.chat.typing",
   chatSubscribe: "kin.chat.subscribe",
   chatHistory: "kin.chat.history",
   chatPins: "kin.chat.pins",
@@ -1507,6 +1565,16 @@ export const KinChatRpcs = [
   Rpc.make(KIN_CHAT_WS_METHODS.chatWorking, {
     payload: KinChatMembersInput,
     success: KinChatWorkingResult,
+    error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(KIN_CHAT_WS_METHODS.chatStopAll, {
+    payload: KinChatStopAllInput,
+    success: KinChatStopAllResult,
+    error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(KIN_CHAT_WS_METHODS.chatTyping, {
+    payload: KinChatTypingInput,
+    success: KinChatTypingResult,
     error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
   }),
   Rpc.make(KIN_CHAT_WS_METHODS.chatSubscribe, {
@@ -1579,6 +1647,10 @@ export const KIN_CHAT_RPC_SCOPES = {
   [KIN_CHAT_WS_METHODS.chatMembers]: AuthKinChatScope,
   // What a chat the caller is in handed to other agents; membership is checked per chat.
   [KIN_CHAT_WS_METHODS.chatWorking]: AuthKinChatScope,
+  // Stops running turns and queued events in a chat the caller is in.
+  [KIN_CHAT_WS_METHODS.chatStopAll]: AuthKinChatScope,
+  // Ephemeral typing indicator in a chat the caller is in.
+  [KIN_CHAT_WS_METHODS.chatTyping]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.chatSubscribe]: AuthKinChatScope,
   [KIN_CHAT_WS_METHODS.chatHistory]: AuthKinChatScope,
   // Membership and visibility are checked per chat.

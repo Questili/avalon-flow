@@ -20,7 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -108,7 +108,7 @@ const pages = Layer.succeed(KinWebPages, {
 const layer = Layer.mergeAll(KinRecords.layer, identity, gate, pages).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
-  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-sales-" })),
   Layer.provideMerge(NodeServices.layer),
@@ -603,6 +603,17 @@ it.effect(
         sourceEventId: "ask-event",
         phone: "+46 8 555 0199",
       });
+      // Who gets the invoices is the owner's to say, through her agent too.
+      assert.strictEqual(
+        yield* outcome(
+          LeadWork.update(scope, {
+            key: KinRecordKey.make(tomas.records[0]!.key),
+            sourceEventId: "ask-event",
+            billingContact: true,
+          }),
+        ),
+        "not_allowed",
+      );
       assert.strictEqual(
         yield* outcome(
           LeadWork.create(scope, {

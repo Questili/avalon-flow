@@ -7,7 +7,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import { MODEL_COVERS, modelsFor, modelsToReconfirm } from "./kin-model.ts";
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
-import { kinChangedChecks, kinTests } from "./check-changed.kin.ts";
+import { kinChangedChecks, kinTests, kinTreeTests } from "./check-changed.kin.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 import { expect } from "vite-plus/test";
@@ -16,20 +16,42 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { comparisonBase } from "./check-changed.ts";
 
 it.each([
-  ["apps/server/src/kin/persistence/migrations/K203_Watches.ts", ["leaver", "budgets", "wire"]],
-  ["apps/server/src/kin/persistence/KinMigrations.ts", ["leaver", "budgets", "wire"]],
-  ["apps/server/src/kin/work/mcp/docTools.ts", ["budgets", "wire"]],
-  ["apps/server/src/kin/work/leadWork.ts", ["budgets", "wire"]],
-  ["apps/server/src/kin/mcp/agentContextBudget.json", ["budgets", "wire"]],
-  ["apps/server/src/mcp/toolkits/thread/tools.ts", ["budgets"]],
+  [
+    "apps/server/src/kin/persistence/migrations/K203_Watches.ts",
+    ["leaver", "budgets", "wire", "kinTree", "serverTree", "migrations"],
+  ],
+  [
+    "apps/server/src/kin/persistence/KinMigrations.ts",
+    ["leaver", "budgets", "wire", "kinTree", "serverTree"],
+  ],
+  ["apps/server/src/kin/work/mcp/docTools.ts", ["budgets", "wire", "kinTree", "serverTree"]],
+  ["apps/server/src/kin/work/leadWork.ts", ["budgets", "wire", "kinTree", "serverTree"]],
+  ["apps/server/src/kin/mcp/agentContextBudget.json", ["budgets", "wire", "kinTree", "serverTree"]],
+  ["apps/server/src/mcp/toolkits/thread/tools.ts", ["budgets", "serverTree", "toolkits"]],
   ["packages/contracts/src/kinChat.ts", ["budgets", "wire"]],
   ["packages/contracts/src/kinRpcs.ts", ["budgets", "wire", "rpc"]],
   ["evals/mcp-tool-use/cases/kin-fixture.ndjson", ["pattern", "case"]],
   ["packages/shared/src/kinVisual.ts", ["budgets"]],
-  ["apps/web/src/components/sidebar/SidebarThreadRow.tsx", []],
-  ["apps/mobile/src/features/chats/widgets/KinVisual.tsx", ["phone", "coverage"]],
-  ["packages/client-runtime/src/mcpApps/host.ts", ["phone"]],
-  ["apps/server/src/kin/people/leaver.test.ts", ["wire"]],
+  ["apps/web/src/components/sidebar/SidebarThreadRow.tsx", ["client", "web"]],
+  [
+    "apps/mobile/src/features/chats/widgets/KinVisual.tsx",
+    ["phone", "coverage", "mobile", "chats", "chatCards"],
+  ],
+  ["packages/client-runtime/src/mcpApps/host.ts", ["phone", "client"]],
+  ["apps/server/src/kin/people/leaver.test.ts", ["wire", "kinTree", "serverTree"]],
+  [
+    "apps/server/src/kin/lead/instructions.ts",
+    ["budgets", "wire", "instructions", "kinTree", "serverTree"],
+  ],
+  [
+    "apps/server/src/kin/agentWorkLimits.ts",
+    ["budgets", "wire", "limits", "kinTree", "serverTree"],
+  ],
+  [".agents/skills/verify-kin/scripts/owner-devices.sh", ["releaseCheck"]],
+  [
+    "packages/client-runtime/src/kin/kinOutbox.ts",
+    ["phone", "wire", "outboxMobile", "client", "places"],
+  ],
 ] as const)("runs cross-file checks for %s", (file, checks) => {
   const tests = {
     coverage: [
@@ -45,7 +67,10 @@ it.each([
     rpc: ["apps/server/src/kin/tasksKey/reach.test.ts", "apps/server/src/kin/rpcAccess.test.ts"],
     pattern: ["evals/mcp-tool-use/pattern.test.ts"],
     case: ["evals/mcp-tool-use/kin-checks.test.ts"],
-    leaver: ["apps/server/src/kin/people/leaver.test.ts"],
+    leaver: [
+      "apps/server/src/kin/people/leaver.test.ts",
+      "apps/server/src/kin/replay/import.test.ts",
+    ],
     phone: [
       "apps/mobile/src/features/chats/contract/mcpAppWebView.kin-contract.test.ts",
       "apps/mobile/src/features/chats/widgets/kinVisualMessage.test.ts",
@@ -54,14 +79,98 @@ it.each([
       "apps/server/src/kin/lead/deferredTools.test.ts",
       "apps/server/src/kin/mcp/layer.test.ts",
     ],
+    instructions: [
+      "apps/server/src/kin/lead/LeadPrompt.test.ts",
+      "apps/server/src/kin/lead/LeadPrompt.budget.test.ts",
+    ],
+    limits: [
+      "apps/server/src/kin/triggers/scheduledTasks.test.ts",
+      "apps/server/src/kin/work/KinRecords.test.ts",
+      "apps/server/src/kin/connections/MailEndToEnd.test.ts",
+      "apps/server/src/kin/host/sessionUpkeep.test.ts",
+      "apps/server/src/kin/reply/KinReplyBridge.test.ts",
+      "apps/server/src/kin/tasksKey/mcp.test.ts",
+      "apps/server/src/kin/pictures/picture.test.ts",
+      "apps/server/src/kin/lead/sharedChatTools.test.ts",
+    ],
+    releaseCheck: ["scripts/kin-release-check.test.ts"],
+    outboxMobile: ["apps/mobile/src/state/use-composer-drafts.kin.test.ts"],
+    kinTree: [
+      "apps/server/src/kin/agentWorkLimits.inventory.test.ts",
+      "apps/server/src/kin/chat/KinRefreshHub.test.ts",
+      "apps/server/src/kin/chat/pins.test.ts",
+      "apps/server/src/kin/durations.test.ts",
+      "apps/server/src/kin/lead/KinLevels.test.ts",
+      "apps/server/src/kin/triggers/KinTriggerStore.test.ts",
+      "apps/server/src/kin/work/looksBoundary.test.ts",
+      "apps/server/src/kin/refusalTools.test.ts",
+    ],
+    serverTree: [
+      "apps/server/src/kin/arrivals/KinMailRules.test.ts",
+      "apps/server/src/kin/lead/ChatWake.test.ts",
+      "apps/server/src/kin/memory/sensitivity.test.ts",
+      "apps/server/src/kin/work/statements/bankSenders.test.ts",
+    ],
+    migrations: ["apps/server/src/kin/persistence/migratedSqlite.test.ts"],
+    toolkits: ["apps/server/src/kin/lead/AgentSession.test.ts"],
+    client: ["apps/server/src/kin/featureMap/featureMap.test.ts"],
+    places: ["apps/server/src/kin/featureMap/placeLabels.test.ts"],
+    web: ["apps/web/src/themeCssHooks.test.ts"],
+    mobile: [
+      "apps/mobile/src/dependency-graph.test.ts",
+      "apps/mobile/src/components/ui/Chip.kin.test.tsx",
+    ],
+    chats: ["apps/mobile/src/features/chats/kinPhoneChrome.test.ts"],
+    chatCards: ["apps/mobile/src/features/chats/widgets/kinColourTokens.test.ts"],
   };
   if (checks.some((check) => check === "phone"))
     assert.include(decide([file], readWorkspace(), false).affected, "@t3tools/mobile");
-  assert.deepStrictEqual(
-    kinTests([file], /\.(?:[cm]?[jt]sx?|astro)$/, /\.test\.[cm]?[jt]sx?$/),
-    checks.flatMap((check) => tests[check]),
-  );
+  assert.deepStrictEqual(kinTests([file], /\.(?:[cm]?[jt]sx?|astro)$/, /\.test\.[cm]?[jt]sx?$/), [
+    ...new Set(checks.flatMap((check) => tests[check])),
+  ]);
 });
+
+it.effect("runs every phone test that renders through a changed shared component", () =>
+  Effect.gen(function* () {
+    const root = NodePath.resolve(import.meta.dirname, "..");
+    const tests = yield* kinTreeTests(root, ["apps/mobile/src/components/ui/useBarInset.ts"]);
+    // A widget test three imports away, through KinMessageBubble and KinAskSheet.
+    assert.include(tests, "apps/mobile/src/features/chats/widgets/KinChoiceCard.test.tsx");
+    assert.isTrue(tests.every((file) => /^apps\/mobile\/src\/.*\.test\.tsx?$/.test(file)));
+    assert.deepStrictEqual(yield* kinTreeTests(root, ["apps/mobile/src/lib/layoutMetrics.ts"]), []);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("runs every adapter's seat snapshots when what builds a seat changes", () =>
+  Effect.gen(function* () {
+    const root = NodePath.resolve(import.meta.dirname, "..");
+    const seats = NodeFS.readdirSync(NodePath.join(root, "apps/server/src/kin/lead/turn/providers"))
+      .filter((file) => file.endsWith(".test.ts"))
+      .map((file) => `apps/server/src/kin/lead/turn/providers/${file}`)
+      .filter((file) =>
+        NodeFS.readFileSync(NodePath.join(root, file), "utf8").includes("toMatchSnapshot("),
+      );
+    assert.isAtLeast(seats.length, 2);
+    for (const changed of [
+      "apps/server/src/kin/lead/instructions.ts",
+      "apps/server/src/kin/mcp/agentContextBudget.json",
+      "apps/server/src/mcp/toolkits/thread/tools.ts",
+      "packages/provider-cursor/src/server/adapter.ts",
+    ])
+      assert.deepStrictEqual(yield* kinTreeTests(root, [changed]), seats.sort(), changed);
+    assert.deepStrictEqual(yield* kinTreeTests(root, ["packages/contracts/src/kinChat.ts"]), []);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("runs every rig test when the simulator rig changes", () =>
+  Effect.gen(function* () {
+    const root = NodePath.resolve(import.meta.dirname, "..");
+    const tests = yield* kinTreeTests(root, ["scripts/kin-sim/kit/needs.ts"]);
+    assert.include(tests, "scripts/kin-sim/review/phone-motion.test.ts");
+    assert.include(tests, "scripts/kin-sim/kit/web/measure.test.ts");
+    assert.isTrue(tests.every((file) => /^scripts\/kin-sim\/.*\.test\.tsx?$/.test(file)));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it("checks a Kin model only when its folder or its runner changed", () => {
   assert.deepStrictEqual(modelsFor(["verification/kin/checkin/CheckIn.tla"]), ["checkin"]);
@@ -121,6 +230,37 @@ it.effect("keeps branch and model steps ordered when a model is skipped", () =>
       NodeServices.layer,
     ]),
   ),
+);
+
+it.effect.each([
+  ["with the linters", true],
+  ["without the linters", false],
+] as const)(
+  "runs CI's native lint for a changed Kotlin file %s, or says why not",
+  ([, installed]) =>
+    Effect.gen(function* () {
+      const root = NodePath.resolve(import.meta.dirname, "..");
+      const bin = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "native-lint-"));
+      if (installed)
+        for (const tool of ["ktlint", "detekt"]) NodeFS.writeFileSync(NodePath.join(bin, tool), "");
+      const checks = yield* kinChangedChecks(
+        root,
+        "HEAD",
+        ["apps/mobile/modules/t3-native-controls/android/src/main/java/Module.kt"],
+        (name, args) => ({ name, run: Effect.succeed({ ok: true, output: args.join(" ") }) }),
+      ).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: bin } }))));
+      NodeFS.rmSync(bin, { recursive: true });
+      const step = checks.steps.find(({ name }) => name === "mobile native lint");
+      if (installed) assert.strictEqual((yield* step!.run).output, "run lint:mobile");
+      else {
+        assert.isUndefined(step);
+        assert.isTrue(
+          checks.notes.some((note) =>
+            note.includes("mobile native lint: NOT RUN (ktlint, detekt not installed"),
+          ),
+        );
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it("covers, for each Kin model, exactly the files its README's Covers names, and each exists", () => {
@@ -373,6 +513,19 @@ it.each([
       "apps/server/src/kin/work/counted.test.ts",
       "apps/server/src/kin/featureMap/featureMap.test.ts",
       "evals/mcp-tool-use/kin-checks.test.ts",
+      // Whole-tree tests that read all of apps/server/src (kin) rather than import it.
+      "apps/server/src/kin/agentWorkLimits.inventory.test.ts",
+      "apps/server/src/kin/chat/KinRefreshHub.test.ts",
+      "apps/server/src/kin/chat/pins.test.ts",
+      "apps/server/src/kin/durations.test.ts",
+      "apps/server/src/kin/lead/KinLevels.test.ts",
+      "apps/server/src/kin/triggers/KinTriggerStore.test.ts",
+      "apps/server/src/kin/work/looksBoundary.test.ts",
+      "apps/server/src/kin/refusalTools.test.ts",
+      "apps/server/src/kin/arrivals/KinMailRules.test.ts",
+      "apps/server/src/kin/lead/ChatWake.test.ts",
+      "apps/server/src/kin/memory/sensitivity.test.ts",
+      "apps/server/src/kin/work/statements/bankSenders.test.ts",
     ].sort(),
   );
 });

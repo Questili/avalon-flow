@@ -12,17 +12,15 @@ import {
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
-import * as Sqlite from "../../persistence/Sqlite.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -64,18 +62,9 @@ const layerOn = <E, R>(database: Layer.Layer<SqlClient.SqlClient, E, R>) =>
     Layer.provideMerge(NodeServices.layer),
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
   );
-const testLayer = layerOn(Sqlite.layerMemory);
+const testLayer = layerOn(makeMigratedSqliteLayer());
 // A file database, so the reader pool runs as it does on a host: in memory there is one connection.
-const fileLayer = layerOn(
-  Layer.unwrap(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "kin-pulse-streams-" });
-      return Sqlite.layerFromPath(path.join(directory, "state.sqlite"));
-    }),
-  ).pipe(Layer.provide(NodeServices.layer)),
-);
+const fileLayer = layerOn(makeMigratedSqliteLayer({ storage: "file" }));
 
 const lateTask = (source: string, title: string) => ({
   entry: { source, list: "work", title, state: "open", due: day(-2), createdAt: day(-5) },
