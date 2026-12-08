@@ -4,6 +4,8 @@ import { useNavigation, useRoute } from "@react-navigation/native";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_PROFILE_COPY } from "@t3tools/client-runtime/kin/kinProfiles";
 import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
+import { KIN_OWN_CONNECTIONS_COPY } from "@t3tools/client-runtime/kin/kinOwnConnections";
+import { useMessages } from "gt-react-native";
 import {
   KIN_NOTIFICATIONS_OPENS,
   KIN_SET_UP_ON_COMPUTER,
@@ -96,6 +98,7 @@ export function KinSettings(props: {
 }) {
   const inCodingApp = props.inCodingApp === true;
   const navigation = useNavigation();
+  const m = useMessages();
   const pushed = useRoute().name !== "Home";
   const settingsBack = useSettingsPageBack();
   const bottomClearance = useKinTab()?.bottomClearance ?? 0;
@@ -200,6 +203,8 @@ export function KinSettings(props: {
                       key={page}
                       icon="envelope"
                       label={KIN_MY_MAILBOX_COPY.title}
+                      value={m(KIN_OWN_CONNECTIONS_COPY.title)}
+                      valuePosition="below"
                       onPress={() =>
                         navigation.navigate("KinMyMailbox", {
                           environmentId: host.environmentId,

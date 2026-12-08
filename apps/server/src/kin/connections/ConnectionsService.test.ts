@@ -8,7 +8,9 @@ import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
+  KIN_COMPANY_CHAT_TEAM_ID,
   KIN_SIGN_IN_RETURN_BY_SCHEME,
+  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinChatError,
   KinConnectionId,
@@ -21,6 +23,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
+import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -28,6 +31,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
@@ -437,7 +441,8 @@ const safeTestDecisionModel: KinDecisionModel["Service"] = {
           {
             _tag: "uncalibrated" as const,
             questionId: q.id,
-            verdict: "no" as const,
+            // Only a tool named for paying sends money; nothing else is judged to.
+            verdict: q.id === "pay_invoice:sendsMoney" ? ("yes" as const) : ("no" as const),
             probability: null,
           },
         ]),
@@ -5050,6 +5055,545 @@ describe("KinConnections Microsoft", () => {
         const form = vendor.vendor.tokenForms.at(-1)!;
         assert.strictEqual(form.get("client_secret"), "invented-web-secret");
         assert.isTrue(form.has("code_verifier"));
+      }),
+    ),
+  );
+});
+
+describe("a person's own key connection", () => {
+  const ashaId = KinPersonId.make("asha");
+  const liaId = KinPersonId.make("lia");
+  const asha = [{ _tag: "person" as const, orgId, personId: ashaId }];
+  const lia = [{ _tag: "person" as const, orgId, personId: liaId }];
+  const MATE_KEY = "phx_INVENTED_mates_own_key_90ce";
+  const TYPED = "phx_INVENTED_mates_card_key_3f72";
+  const LABEL = "Analytics (Mate)";
+  const ROOM = "room";
+  const PAY: FakeTool = { name: "pay_invoice", result: () => text("paid") };
+  /**
+   * Asha, a co-owner, and Lia, who leads a project, beside the seed's owner and Mate; each person
+   * has a direct chat with the lead, and the lead answers in groups of several kinds.
+   */
+  const team = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${ashaId}, ${orgId}, 'asha', 'Asha', ${at}, 'co_owner'),
+        (${liaId}, ${orgId}, 'lia', 'Lia', ${at}, 'member')`;
+    const chat = (
+      chatId: string,
+      kind: string,
+      people: ReadonlyArray<string>,
+      extra: { readonly directKey?: string; readonly teamId?: string; readonly task?: string } = {},
+    ) =>
+      Effect.gen(function* () {
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, team_id,
+            task_record_id, last_seq, created_at)
+          VALUES (${chatId}, ${orgId}, ${kind}, ${extra.directKey ?? null}, ${extra.teamId ?? null},
+            ${extra.task ?? null}, 0, ${at})`;
+        for (const person of people)
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, role, joined_at)
+            VALUES (${`${chatId}-${person}`}, ${orgId}, ${chatId}, 'person', ${person},
+              ${person === ownerId ? "owner" : "member"}, ${at})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+            agent_id, role, joined_at)
+          VALUES (${`${chatId}-lead`}, ${orgId}, ${chatId}, 'agent', ${lead}, 'member', ${at})`;
+      });
+    for (const person of [mateId, ashaId, liaId])
+      yield* chat(`${person}-chat`, "direct", [person], { directKey: `${person}:${lead}` });
+    yield* chat("team", "team_group", [ownerId, ashaId, mateId, liaId]);
+    yield* chat("project", "project_group", [liaId, mateId]);
+    yield* chat("solo", "team_group", [mateId]);
+    yield* chat("task", "team_group", [mateId], { task: "task-1" });
+    yield* chat(ROOM, "team_group", [ownerId, ashaId, mateId, liaId], {
+      teamId: KIN_TEAM_ROOM_TEAM_ID,
+    });
+    yield* chat("company", "team_group", [ownerId, ashaId, mateId, liaId], {
+      teamId: KIN_COMPANY_CHAT_TEAM_ID,
+    });
+  });
+  let turns = 0;
+  /** The lead's one running turn: `person` wrote in `chatId`. */
+  const turnIn = (chatId: string, person: KinPersonId) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const wakeupId = `own-${++turns}`;
+      const eventId = `event-${wakeupId}`;
+      const messageId = `m-${wakeupId}`;
+      const memberId = `${chatId}-${person}`;
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
+          created_at)
+        VALUES (${messageId}, ${orgId}, ${chatId}, ${100 + turns}, 'human', ${person},
+          ${memberId}, 'member', 'text', 'The analytics key expired.', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+          started_at, status, event_ids, audience)
+        VALUES (${wakeupId}, ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'running',
+          ${JSON.stringify([eventId])}, 'owner_only')`;
+      const event = {
+        _tag: "chat.message",
+        orgId,
+        agentId: lead,
+        eventId,
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: person, memberId },
+        chatId,
+        messageId,
+      };
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES (${eventId}, ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0,
+          0, 'claimed', ${wakeupId})`;
+    });
+  /** Every role in every kind of chat; only Mate's own direct chat is hers alone. */
+  const places: ReadonlyArray<readonly [KinPersonId, string]> = [
+    [mateId, `${mateId}-chat`],
+    [mateId, "team"],
+    [mateId, "project"],
+    [mateId, "solo"],
+    [mateId, "task"],
+    [mateId, ROOM],
+    [mateId, "company"],
+    [ownerId, "lead-chat"],
+    [ownerId, "team"],
+    [ownerId, ROOM],
+    [ashaId, `${ashaId}-chat`],
+    [ashaId, "team"],
+    [liaId, `${liaId}-chat`],
+    [liaId, "project"],
+  ];
+  const addMine = Effect.gen(function* () {
+    const mine = yield* (yield* KinConnections).mineAdd(mate, {
+      orgId,
+      service: "posthog",
+      label: LABEL,
+      key: Redacted.make(MATE_KEY),
+    });
+    return mine.keyConnections![0]!.connectionId;
+  });
+  const operations = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql<{ operation: string; actor: string; via: string; args: string }>`SELECT
+        operation, actor_id AS actor, via, args_json AS args FROM kin_operations
+      WHERE operation LIKE 'connections.own%' OR operation = 'connections.keyReplaced'
+      ORDER BY at, rowid`;
+  });
+  const noValueAnywhere = (values: ReadonlyArray<string>, logs: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_master
+        WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`;
+      for (const { name } of tables) {
+        const rows = yield* sql.unsafe(`SELECT * FROM "${name}"`);
+        for (const value of values) assert.notInclude(JSON.stringify(rows), value, name);
+      }
+      for (const value of values) assert.notInclude(logs.join("\n"), value, "logs");
+    });
+  const keyStored = (id: string) =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig;
+      return yield* (yield* FileSystem.FileSystem).exists(
+        `${config.secretsDir}/kin-connection-${id}.bin`,
+      );
+    });
+  const logged = (logs: Array<string>) =>
+    Logger.layer(
+      [
+        Logger.make(({ message, cause }) =>
+          logs.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`),
+        ),
+      ],
+      { mergeWithExisting: false },
+    );
+
+  it.effect(
+    "its person adds it, with a key or none, replaces its key and removes it; each is recorded",
+    () =>
+      withFake(BASE, (fake) =>
+        Effect.gen(function* () {
+          const logs: Array<string> = [];
+          yield* Effect.gen(function* () {
+            const connections = yield* KinConnections;
+            yield* team;
+            const id = yield* addMine;
+            const mine = yield* connections.mine(mate, { orgId });
+            assert.deepStrictEqual(mine.mailboxes, []);
+            assert.isNull(mine.mailbox);
+            assert.deepStrictEqual(mine.keyConnections, [
+              {
+                connectionId: id,
+                label: LABEL,
+                preset: "posthog",
+                host: new URL(fake.requests[0]!.url).host,
+                keyed: true,
+                state: "active",
+              },
+            ]);
+            assert.isTrue(mine.keyServices!.some((service) => service.service === "custom"));
+            assert.isFalse(mine.keyServices!.some((service) => service.connect !== "key"));
+            // Nobody else's own page shows it, and nobody else can change it.
+            assert.deepStrictEqual((yield* connections.mine(lia, { orgId })).keyConnections, []);
+            const ref = { orgId, connectionId: id };
+            for (const other of [lia, owner, asha]) {
+              for (const attempt of [
+                connections.mineSetKey(other, { ...ref, key: Redacted.make("other") }),
+                connections.mineRemove(other, ref),
+              ])
+                assert.strictEqual((yield* attempt.pipe(Effect.flip)).reason, "not_found");
+            }
+
+            yield* connections.mineSetKey(mate, { ...ref, key: Redacted.make(TYPED) });
+            yield* turnIn(`${mateId}-chat`, mateId);
+            yield* call(LABEL, "query");
+            assert.strictEqual(
+              fake.requests.at(-1)!.headers.get("authorization"),
+              `Bearer ${TYPED}`,
+            );
+            // A server that needs no key is theirs to add too; it has no key to replace.
+            const keyless = (yield* connections.mineAdd(mate, {
+              orgId,
+              service: "custom",
+              label: "Notes (Mate)",
+              url: "https://mcp.example.com/mcp",
+            })).keyConnections!.find((one) => one.label === "Notes (Mate)")!;
+            assert.isFalse(keyless.keyed);
+            assert.strictEqual(
+              (yield* connections
+                .mineSetKey(mate, {
+                  orgId,
+                  connectionId: keyless.connectionId,
+                  key: Redacted.make("other"),
+                })
+                .pipe(Effect.flip)).reason,
+              "not_found",
+            );
+            yield* connections.mineRemove(mate, { orgId, connectionId: keyless.connectionId });
+            const removed = yield* connections.mineRemove(mate, ref);
+            assert.deepStrictEqual(removed.keyConnections, []);
+            assert.isFalse(yield* keyStored(id));
+            assert.deepStrictEqual(
+              (yield* operations).map(({ operation, actor, via }) => [operation, actor, via]),
+              [
+                ["connections.ownAdded", mateId, "rpc"],
+                ["connections.keyReplaced", mateId, "rpc"],
+                ["connections.ownAdded", mateId, "rpc"],
+                ["connections.ownRemoved", mateId, "rpc"],
+                ["connections.ownRemoved", mateId, "rpc"],
+              ],
+            );
+          }).pipe(Effect.provide(logged(logs)));
+          yield* noValueAnywhere([MATE_KEY, TYPED], logs);
+        }),
+      ),
+  );
+
+  it.effect("the owner level sees whose it is and may remove it, never use or re-key it", () =>
+    withFake(BASE, () =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        yield* team;
+        const id = yield* addMine;
+        const ref = { orgId, connectionId: id };
+        const seen = yield* connections.list(owner, { orgId });
+        assert.deepStrictEqual(
+          seen.theirs?.map(({ personId, label, keyed }) => ({ personId, label, keyed })),
+          [{ personId: mateId, label: LABEL, keyed: true }],
+        );
+        assert.isUndefined(seen.mailboxes);
+        assert.notInclude(JSON.stringify(seen), MATE_KEY);
+        // The company's settings don't reach it: not its tools, key, name or reach.
+        for (const attempt of [
+          connections.get(owner, ref),
+          connections.setKey(owner, { ...ref, key: Redacted.make("owner's") }),
+          connections.refreshTools(owner, ref),
+          connections.setToolModes(owner, { ...ref, modes: [{ tool: "query", mode: "read" }] }),
+          connections.update(owner, { ...ref, paused: true }),
+          connections.setReach(owner, { ...ref, reach: "open" }),
+        ])
+          assert.strictEqual((yield* attempt.pipe(Effect.asVoid, Effect.flip)).reason, "not_found");
+        // Only the owner level removes someone else's.
+        assert.strictEqual(
+          (yield* connections.remove(lia, ref).pipe(Effect.flip)).reason,
+          "not_allowed",
+        );
+        const after = yield* connections.remove(owner, ref);
+        assert.isUndefined(after.theirs);
+        assert.deepStrictEqual((yield* connections.mine(mate, { orgId })).keyConnections, []);
+        assert.isFalse(yield* keyStored(id));
+        assert.deepStrictEqual(
+          (yield* operations).map(({ operation, actor, args }) => [
+            operation,
+            actor,
+            JSON.parse(args).whose,
+          ]),
+          [
+            ["connections.ownAdded", mateId, mateId],
+            ["connections.ownRemoved", ownerId, mateId],
+          ],
+        );
+      }),
+    ),
+  );
+
+  it.effect("only its person's agent uses it, in their own direct chat; a tap is theirs", () =>
+    withFake({ ...BASE, tools: [...BASE.tools, PAY] }, (fake) =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        yield* team;
+        yield* addMine;
+        const ran = () =>
+          toolCalls(fake).pipe(Effect.map((calls) => calls.filter((one) => one.name === "query")));
+        for (const [person, chatId] of places) {
+          yield* turnIn(chatId, person);
+          const before = (yield* ran()).length;
+          const listed = yield* connections.tools(scope, {}).pipe(
+            Effect.map((seen) => JSON.stringify(seen).includes(LABEL)),
+            Effect.orElseSucceed(() => false),
+          );
+          const used = yield* call(LABEL, "query").pipe(
+            Effect.map((result) => ("note" in result ? "note" : "ran")),
+            Effect.catchTags({ KinChatError: (error) => Effect.succeed(error.reason) }),
+          );
+          const own = person === mateId && chatId === `${mateId}-chat`;
+          assert.strictEqual(listed, own, `${person} in ${chatId} lists it`);
+          assert.strictEqual(used === "ran", own, `${person} in ${chatId}: ${used}`);
+          assert.strictEqual((yield* ran()).length - before, own ? 1 : 0, `${person} in ${chatId}`);
+        }
+        // Paying waits for a tap, and the tap is Mate's: the owner's Confirm sends nothing.
+        yield* turnIn(`${mateId}-chat`, mateId);
+        const asked = yield* call(LABEL, "pay_invoice");
+        assert.include(JSON.stringify(asked), "Nothing was sent");
+        assert.lengthOf(
+          (yield* toolCalls(fake)).filter((one) => one.name === "pay_invoice"),
+          0,
+        );
+        const sql = yield* SqlClient.SqlClient;
+        const [card] = yield* sql<{ widget: string }>`SELECT widget_id AS widget
+          FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`;
+        assert.strictEqual(
+          (yield* answer(card!.widget, ownerId, true).pipe(Effect.flip)).reason,
+          "not_allowed",
+        );
+        assert.strictEqual((yield* answer(card!.widget, mateId, true))?._tag, "send");
+      }),
+    ),
+  );
+
+  it.effect(
+    "kin_connection_key asks only its person, in their own chat, and saves only to it",
+    () =>
+      withFake(BASE, (fake) =>
+        Effect.gen(function* () {
+          const logs: Array<string> = [];
+          const asked: Array<{ person: string; label: string }> = [];
+          const ask: Connections.KinKeyAsk = (input) =>
+            Effect.sync(() => {
+              asked.push({ person: input.person, label: input.label });
+              return { _tag: "value" as const, key: Redacted.make(TYPED) };
+            });
+          const results: Array<unknown> = [];
+          yield* Effect.gen(function* () {
+            const connections = yield* KinConnections;
+            yield* team;
+            const id = yield* addMine;
+            const companyId = (yield* addPosthog).connection.connectionId;
+            for (const [person, chatId] of places) {
+              if (person === mateId && chatId === `${mateId}-chat`) continue;
+              yield* turnIn(chatId, person);
+              for (const connection of [LABEL, id]) {
+                const refused = yield* connections
+                  .keyFromCard(scope, { connection, reason: "It expired." }, ask)
+                  .pipe(Effect.flip);
+                results.push(refused);
+                assert.oneOf(refused.reason, ["not_allowed", "not_found"], `${person} ${chatId}`);
+              }
+            }
+            assert.deepStrictEqual(asked, []);
+            // Mate, in her own chat: never the company's key, and only her own on her card.
+            yield* turnIn(`${mateId}-chat`, mateId);
+            const company = yield* connections
+              .keyFromCard(scope, { connection: companyId, reason: "It expired." }, ask)
+              .pipe(Effect.flip);
+            assert.strictEqual(company.reason, "not_found");
+            const saved = yield* connections.keyFromCard(
+              scope,
+              { connection: LABEL, reason: "It expired." },
+              ask,
+            );
+            results.push(saved);
+            assert.deepStrictEqual(saved, { status: "saved", connection: LABEL });
+            assert.deepStrictEqual(asked, [{ person: mateId, label: LABEL }]);
+            yield* call(LABEL, "query");
+            assert.strictEqual(
+              fake.requests.at(-1)!.headers.get("authorization"),
+              `Bearer ${TYPED}`,
+            );
+            const replaced = (yield* operations).filter(
+              (one) => one.operation === "connections.keyReplaced",
+            );
+            assert.deepStrictEqual(
+              replaced.map(({ actor, via }) => ({ actor, via })),
+              [{ actor: mateId, via: "secret-card" }],
+            );
+            // Removed by the owner while a card waits: nothing is saved anywhere.
+            yield* turnIn(`${mateId}-chat`, mateId);
+            const later: Connections.KinKeyAsk = (input) =>
+              connections
+                .remove(owner, { orgId, connectionId: id })
+                .pipe(Effect.andThen(ask(input)));
+            const gone = yield* connections
+              .keyFromCard(scope, { connection: LABEL, reason: "Again." }, later)
+              .pipe(Effect.flip);
+            results.push(gone);
+            assert.strictEqual(gone.reason, "not_found", gone.message);
+          }).pipe(Effect.provide(logged(logs)));
+          assert.notInclude(JSON.stringify(results), TYPED);
+          yield* noValueAnywhere([MATE_KEY, TYPED], logs);
+        }),
+      ),
+  );
+
+  it.effect("a key replaced as its connection is removed brings nothing back", () =>
+    withAsks(BASE, (fake, _cards, hooks) =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        yield* team;
+        const id = yield* addMine;
+        const ref = { orgId, connectionId: id };
+        const context = yield* Effect.context<KinConnections>();
+        hooks.beforeKey = connections
+          .remove(owner, ref)
+          .pipe(Effect.asVoid, Effect.orDie, Effect.provide(context));
+        const asked = fake.requests.length;
+        const refused = yield* connections
+          .mineSetKey(mate, { ...ref, key: Redacted.make(TYPED) })
+          .pipe(Effect.flip);
+        assert.strictEqual(refused.reason, "not_found");
+        assert.isFalse(yield* keyStored(id));
+        assert.strictEqual(fake.requests.length, asked, "nothing is listed with it");
+        assert.deepStrictEqual(
+          (yield* operations).map(({ operation }) => operation),
+          ["connections.ownAdded", "connections.ownRemoved"],
+        );
+      }),
+    ),
+  );
+
+  it.effect("a held call on its person's own connection is out before a removal, never after", () =>
+    withFake({ ...BASE, tools: [...BASE.tools, PAY] }, (fake) =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        const sql = yield* SqlClient.SqlClient;
+        yield* team;
+        const id = yield* addMine;
+        const ref = { orgId, connectionId: id };
+        const paid = () =>
+          toolCalls(fake).pipe(
+            Effect.map((calls) => calls.filter((one) => one.name === "pay_invoice").length),
+          );
+        const confirmed = Effect.gen(function* () {
+          yield* turnIn(`${mateId}-chat`, mateId);
+          yield* call(LABEL, "pay_invoice");
+          const [card] = yield* sql<{ widget: string }>`SELECT widget_id AS widget
+            FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`;
+          return (yield* answer(card!.widget, mateId, true))!.askId;
+        });
+        const removed = Effect.gen(function* () {
+          const [row] = yield* sql<{ removedAt: number | null }>`SELECT removed_at AS "removedAt"
+            FROM kin_connections WHERE connection_id = ${id}`;
+          return row!.removedAt !== null;
+        });
+        const first = yield* confirmed;
+        const arrived = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        yield* fake.set({
+          ...BASE,
+          tools: [...BASE.tools, PAY],
+          held: {
+            method: "tools/call",
+            until: () => {
+              arrived.resolve();
+              return release.promise;
+            },
+          },
+        });
+        const sending = yield* connections.sendAsk(orgId, first).pipe(Effect.forkChild);
+        yield* Effect.promise(() => arrived.promise);
+        const removing = yield* connections
+          .remove(owner, ref)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Effect.yieldNow.pipe(Effect.repeat({ times: 100 }));
+        // The call is out: the removal waits for it rather than landing under it.
+        assert.isFalse(yield* removed, "removed while the call was out");
+        release.resolve();
+        yield* Fiber.join(sending);
+        yield* Fiber.join(removing);
+        assert.isTrue(yield* removed);
+        assert.strictEqual(yield* paid(), 1);
+        // Once it is gone, a Confirm made before sends nothing.
+        yield* fake.set({ ...BASE, tools: [...BASE.tools, PAY] });
+        const mine = yield* (yield* KinConnections).mineAdd(mate, {
+          orgId,
+          service: "posthog",
+          label: LABEL,
+          key: Redacted.make(MATE_KEY),
+        });
+        const again = mine.keyConnections![0]!.connectionId;
+        const second = yield* confirmed;
+        yield* connections.remove(owner, { orgId, connectionId: again });
+        const outcome = yield* connections.sendAsk(orgId, second);
+        assert.notStrictEqual(outcome.state, "sent");
+        assert.strictEqual(yield* paid(), 1);
+      }),
+    ),
+  );
+
+  it.effect("a refused key card stays private to the person who asked for it", () =>
+    withFake(BASE, () =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        yield* team;
+        yield* connections.mineAdd(asha, {
+          orgId,
+          service: "posthog",
+          label: "Broker (Asha)",
+          key: Redacted.make("phx_INVENTED_ashas_own_key_51b0"),
+        });
+        yield* turnIn(`${ashaId}-chat`, ashaId);
+        yield* connections
+          .keyFromCard(scope, { connection: "Brokr (Asha)", reason: "It expired." }, () =>
+            Effect.die("asked"),
+          )
+          .pipe(Effect.flip);
+        const attempts = (people: typeof owner) =>
+          connections
+            .calls(people, { orgId })
+            .pipe(
+              Effect.map(
+                ({ calls }) =>
+                  calls.filter((entry) => entry.toolName === "kin_connection_key").length,
+              ),
+            );
+        assert.strictEqual(yield* attempts(owner), 0, "the owner sees Asha's attempt");
+        assert.strictEqual(yield* attempts(asha), 1);
+      }),
+    ),
+  );
+
+  it.effect("a teammate with no key connection of their own is told where to add one", () =>
+    withFake(BASE, () =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        yield* team;
+        yield* turnIn(`${liaId}-chat`, liaId);
+        const refused = yield* connections
+          .keyFromCard(scope, { connection: "PostHog", reason: "It expired." }, () =>
+            Effect.die("asked"),
+          )
+          .pipe(Effect.flip);
+        assert.strictEqual(refused.message, Connections.KEY_FROM_TEAMMATE);
       }),
     ),
   );
