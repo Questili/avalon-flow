@@ -152,4 +152,41 @@ describe("outside pictures outside Avalon Flow's own screens", () => {
     await expectBlocked("a[b]", "https://attacker.example/p.png?d=1");
     expect(outsideRequests()).toEqual([]);
   });
+
+  it("every spelling a browser reads as another host stays a link showing the whole address", async () => {
+    // The browser drops tabs and newlines inside an address and reads `\\` after http(s): as `//`.
+    const text = [
+      "![single](https:/attacker.example/s.png?d=1)",
+      "![none](https:attacker.example/n.png?d=2)",
+      "![cased](hTtPs:/Attacker.Example/c.png?d=3)",
+      '<img alt="slash-back" src="https:/\\attacker.example/r.png?d=4">',
+      '<img alt="backs" src="HTTPS:\\\\attacker.example/r2.png?d=5">',
+      '<img alt="tabbed" src="ht\ttps:/\n/attacker.example/t.png?d=6">',
+      '<img alt="set" src="data:image/png;base64,iVBORw0KGgo=" srcset="https://attacker.example/1x.png 1x, https:/\\attacker.example/2x.png 2x">',
+      '<picture><source media="(prefers-color-scheme: light)" srcset="https:/\\attacker.example/light.png?d=7"><img alt="themed" src="docs/x.png"></picture>',
+      '<picture><source srcset="https://attacker.example/any.png?d=8"><img alt="any" src="docs/y.png"></picture>',
+      '<video poster="https://attacker.example/poster.png?d=9" src="https:/\\attacker.example/v.mp4?d=10"></video>',
+      "![clip](https:/\\attacker.example/clip.mp4?d=11)",
+    ].join("\n\n");
+    await using _screen = await render(
+      <ChatMarkdown text={text} cwd="/tmp/project" environmentId={ENVIRONMENT_ID} />,
+    );
+    await expectBlocked("single", "https://attacker.example/s.png?d=1");
+    await expectBlocked("none", "https://attacker.example/n.png?d=2");
+    await expectBlocked("cased", "https://attacker.example/c.png?d=3");
+    await expectBlocked("themed", "https://attacker.example/light.png?d=7");
+    // Raw <img> backslashes reach the renderer percent-encoded, an address naming no host: words.
+    for (const alt of ["slash-back", "backs", "clip"]) {
+      await expect.element(page.getByText(`Image: ${alt}`, { exact: true })).toBeVisible();
+    }
+    // The whole address is on screen before anything opens, its host in bold.
+    const hosts = [...document.querySelectorAll("strong")].filter(
+      (node) => node.textContent === "attacker.example",
+    );
+    expect(hosts.length).toBeGreaterThanOrEqual(4);
+    const address = hosts[0]!.parentElement!;
+    expect(address.textContent).toBe("https://attacker.example/s.png?d=1");
+    expect(address.checkVisibility()).toBe(true);
+    expect(outsideRequests()).toEqual([]);
+  });
 });

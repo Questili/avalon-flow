@@ -1,4 +1,4 @@
-import type { Image, ImageReference, Nodes, Parent } from "mdast";
+import type { Code, Image, ImageReference, Nodes, Parent } from "mdast";
 import { useLayoutEffect, type ReactElement, type ReactNode } from "react";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
@@ -50,9 +50,18 @@ export function FakeEnrichedMarkdownText(props: {
   readonly markdown: string;
   readonly renderers?: {
     readonly image?: ((block: never) => ReactElement | undefined) | undefined;
+    readonly code?: ((block: never) => ReactElement | undefined) | undefined;
   };
   readonly resolveImageSource?: ((image: never) => Source | Promise<Source>) | undefined;
+  readonly onImagePress?: ((event: { readonly url: string }) => void) | undefined;
 }): ReactNode {
+  // A fenced block the caller draws itself (math, diagrams), as the native parser hands it over.
+  const fences: Array<Code> = [];
+  const findFences = (node: Nodes) => {
+    if (node.type === "code") fences.push(node);
+    if ("children" in node) node.children.forEach(findFences);
+  };
+  findFences(unified().use(remarkParse).parse(props.markdown));
   const occurrences = imageOccurrences(props.markdown).map((image) => ({
     image,
     element: image.block
@@ -83,11 +92,25 @@ export function FakeEnrichedMarkdownText(props: {
     <div data-markdown={props.markdown}>
       {occurrences.map(({ image, element }) =>
         element === undefined ? (
-          <span key={image.id} data-image-placeholder={image.url} />
+          <span
+            key={image.id}
+            data-image-placeholder={image.url}
+            onClick={() => props.onImagePress?.({ url: image.url })}
+          />
         ) : (
           <div key={image.id}>{element}</div>
         ),
       )}
+      {fences.map((fence) => (
+        <div key={`fence-${fence.position?.start.offset}`}>
+          {props.renderers?.code?.({
+            kind: "code",
+            language: fence.lang ?? "",
+            code: fence.value,
+            isComplete: true,
+          } as never)}
+        </div>
+      ))}
     </div>
   );
 }

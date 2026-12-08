@@ -1,17 +1,14 @@
-import { kinImageLoadsOutside } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { useGT } from "gt-react-native";
 import { useContext, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Alert } from "react-native";
 
-import { SymbolView } from "../../../components/ui/AppSymbol";
-import { AppText as Text } from "../../../components/ui/AppText";
 import type {
   MarkdownImageRequest,
   SelectableMarkdownTextProps,
 } from "../../../native/SelectableMarkdownText.types";
 import { PullRequestMediaContext } from "../../pull-requests/PullRequestMedia";
 import { ThreadMarkdownImageView } from "../../threads/ThreadMarkdownImage";
+import { KinOutsideCard, kinOutsideAddress, kinWaitsForTap } from "./KinOutsideCard";
 
 // An empty source keeps the renderer's placeholder and requests nothing.
 const NO_REQUEST = { uri: "" };
@@ -28,11 +25,11 @@ export function useKinRemoteImages(
     "renderImage" | "resolveImageSource" | "onImagePress" | "onLinkPress"
   >,
 ) {
+  const gt = useGT();
   const { renderImage, resolveImageSource } = props;
   // A pull request's own media come through the host, as on the web.
   const viaHost = useContext(PullRequestMediaContext) !== null;
-  const outside = (href: string) =>
-    kinImageLoadsOutside(href) && !(viaHost && sourceControlClients.mediaUrl(href) !== null);
+  const outside = (href: string) => kinWaitsForTap(href, viaHost);
   const open = props.onImagePress ?? props.onLinkPress;
   return {
     renderImage: (image: MarkdownImageRequest) =>
@@ -43,33 +40,29 @@ export function useKinRemoteImages(
       ),
     resolveImageSource: (image: MarkdownImageRequest) =>
       outside(image.href) ? NO_REQUEST : (resolveImageSource?.(image) ?? null),
+    // An inline outside image is an empty placeholder: a tap asks first, showing the address.
+    openImage:
+      open === undefined
+        ? undefined
+        : (href: string) => {
+            if (!outside(href)) return open(href);
+            Alert.alert(gt`Load this image?`, kinOutsideAddress(href), [
+              { text: gt`Cancel`, style: "cancel" },
+              { text: gt`Load`, onPress: () => open(href) },
+            ]);
+          },
   };
 }
 
-function addressOf(href: string) {
-  const trimmed = href.trim();
-  return trimmed.startsWith("//") ? `https:${trimmed}` : trimmed;
-}
-
-function hostOf(address: string) {
-  try {
-    return new URL(address).host || address;
-  } catch {
-    return address;
-  }
-}
-
-/** An outside image on a line of its own: its words and where it would load from, until tapped. */
+/** An outside image on a line of its own: its words and its whole address, until tapped. */
 export function KinRemoteImage(props: {
   readonly image: MarkdownImageRequest;
   readonly onOpen: ((href: string) => void) | undefined;
 }) {
   const gt = useGT();
   const [shown, setShown] = useState(false);
-  const address = addressOf(props.image.href);
-  const host = hostOf(address);
+  const address = kinOutsideAddress(props.image.href);
   const alt = props.image.alt?.trim();
-  const label = alt ? gt`Image: ${{ alt }}` : gt`Image`;
   if (shown) {
     return (
       <ThreadMarkdownImageView
@@ -82,22 +75,10 @@ export function KinRemoteImage(props: {
     );
   }
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={gt`Loads it from ${{ host }}`}
-      onPress={() => setShown(true)}
-      className="flex-row items-center gap-3 self-stretch rounded-[10px] bg-md-code-bg px-3 py-2.5"
-    >
-      <SymbolView name="photo" size={16} tintColorClassName="accent-icon-subtle" />
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text textRole="footnote" numberOfLines={3} className="text-foreground">
-          {label}
-        </Text>
-        <Text textRole="caption" numberOfLines={2} className="text-foreground-muted">
-          {gt`Tap to load from ${{ host }}`}
-        </Text>
-      </View>
-    </Pressable>
+    <KinOutsideCard
+      address={props.image.href}
+      label={alt ? gt`Image: ${{ alt }}` : gt`Image`}
+      onLoad={() => setShown(true)}
+    />
   );
 }

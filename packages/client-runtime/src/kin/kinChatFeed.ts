@@ -1154,19 +1154,6 @@ export function kinNoteMarkdown(text: string): string | null {
  */
 export const kinImageSource = () => ({ uri: "" });
 
-/**
- * Whether loading an image address fetches from outside the app: a scheme-relative `//host`, or
- * any scheme but inline `data:`/`blob:`, a local `file:` and a doc's own `kin-file:`. A path,
- * a Windows drive's included, is the app's own: the host serves it.
- */
-export const kinImageLoadsOutside = (href: string) => {
-  const address = href.trim();
-  return (
-    address.startsWith("//") ||
-    (/^[a-z][a-z\d+.-]+:/i.test(address) && !/^(?:data|blob|file|kin-file):/i.test(address))
-  );
-};
-
 const MARKDOWN_IMAGE = /!\[([^\]]*)\](?:\(([^)]*)\)|\[[^\]]*\])/g;
 const HTML_IMAGE = /<img\b[^>]*>/gi;
 const imageAsText = (alt: string) => (alt.trim() ? `Image: ${alt.trim()}` : "Image");
