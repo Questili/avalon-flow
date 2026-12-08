@@ -17,7 +17,6 @@ import {
   kinScheduledEmpty,
   kinScheduledLine,
   kinScheduledOffersEveryone,
-  kinScheduledPauseNote,
   kinScheduledPauseNoteShown,
   kinScheduledRefusal,
   kinScheduledRepeat,
@@ -184,11 +183,6 @@ describe("Scheduled edit", () => {
     expect(kinScheduledAllowance(allowance, now)).toBe(
       "3 of 20 agent runs used today, resets in 9 h",
     );
-  });
-
-  it("leaves a blank pause note out", () => {
-    expect(kinScheduledPauseNote("  ")).toEqual({});
-    expect(kinScheduledPauseNote(" Away ")).toEqual({ note: "Away" });
   });
 });
 

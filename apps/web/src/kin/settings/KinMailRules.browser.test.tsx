@@ -13,6 +13,9 @@ const { MAILBOX, RULE, host } = vi.hoisted(() => ({
   host: {
     limitsOn: true,
     viewer: "owner" as "owner" | "co_owner",
+    paused: false,
+    leads: [{ agentId: "agt_finance", name: "Finance" }] as Array<Record<string, unknown>>,
+    resumed: [] as Array<string>,
     reread: () => {},
   },
 }));
@@ -21,6 +24,27 @@ vi.mock(import("../useKinHost"), async (importOriginal) => ({
   ...(await importOriginal()),
   kinHostConnected: () => true,
 }));
+
+// Resume records which lead it was sent with; every other send is the real one.
+vi.mock("@t3tools/client-runtime/kin/react/kinMailRulesHooks", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@t3tools/client-runtime/kin/react/kinMailRulesHooks")>();
+  return {
+    makeKinMailRulesHooks: ((app) => {
+      const hooks = real.makeKinMailRulesHooks(app);
+      return {
+        ...hooks,
+        useMailRuleSends: (target) => ({
+          ...hooks.useMailRuleSends(target),
+          resume: async (_rule, agentId) => {
+            host.resumed.push(agentId);
+            return { ok: true } as const;
+          },
+        }),
+      };
+    }) as typeof real.makeKinMailRulesHooks,
+  };
+});
 
 // Only who is looking is set here; the lines are the shared ones.
 vi.mock("@t3tools/client-runtime/kin/react/kinLimitsOffHooks", async () => {
@@ -63,11 +87,17 @@ vi.mock(import("../kinClient"), async (importOriginal) => {
   } as unknown as KinMailRule;
   const granted = A.make("granted" as const);
   const allowed = A.make(() => true);
-  const rules = A.make(() => R.success({ rules: [rule], limitsOn: host.limitsOn })).pipe(
-    A.keepAlive,
-  );
-  host.reread = () => registry.refresh(rules);
-  const agents = A.make(() => R.success({ leads: [{ agentId: "agt_finance", name: "Finance" }] }));
+  const rules = A.make(() =>
+    R.success({
+      rules: [host.paused ? { ...rule, state: "paused", pausedWhy: "person" } : rule],
+      limitsOn: host.limitsOn,
+    }),
+  ).pipe(A.keepAlive);
+  const agents = A.make(() => R.success({ leads: host.leads })).pipe(A.keepAlive);
+  host.reread = () => {
+    registry.refresh(rules);
+    registry.refresh(agents);
+  };
   const history = A.make(() => R.success({ entries: [] }));
   // Spread through a type parameter, so each fake keeps the real command's type.
   const fake = <C extends object>(real: C, extra: object): C => ({ ...real, ...extra });
@@ -99,9 +129,17 @@ const WHERE = "Turn them on in that computer's settings file.";
 const RUN_NOW_ON = "Runs it once on the newest mail it matches, even past its monthly limit.";
 const RUN_NOW_OFF = "Runs it once on the newest mail it matches.";
 
-function setup(limitsOn: boolean, viewer: "owner" | "co_owner" = "owner") {
+function setup(
+  limitsOn: boolean,
+  viewer: "owner" | "co_owner" = "owner",
+  paused = false,
+  leads: Array<Record<string, unknown>> = [{ agentId: "agt_finance", name: "Finance" }],
+) {
   host.limitsOn = limitsOn;
   host.viewer = viewer;
+  host.paused = paused;
+  host.leads = leads;
+  host.resumed = [];
   host.reread();
 }
 
@@ -152,5 +190,27 @@ describe("Settings → Connections → a mail rule's page", () => {
     expect(text).toContain(`Run now\n${RUN_NOW_ON}\n`);
     expect(text).not.toContain(OFF);
     await expect.element(page.getByRole("button", { name: "Change limit" })).toBeVisible();
+  });
+
+  it("resumes a paused rule on one tap while its own lead is still active", async () => {
+    setup(true, "owner", true);
+    await using _screen = await render(screen());
+    await shown();
+    await page.getByRole("button", { name: "Resume", exact: true }).click();
+    await vi.waitFor(() => expect(host.resumed).toEqual(["agt_finance"]));
+    expect(page.getByRole("alertdialog").elements()).toHaveLength(0);
+  });
+
+  it("asks which lead before resuming a rule whose lead retired", async () => {
+    setup(true, "owner", true, [
+      { agentId: "agt_finance", name: "Finance", retired: true },
+      { agentId: "agt_ops", name: "Ops" },
+    ]);
+    await using _screen = await render(screen());
+    await shown();
+    await page.getByRole("button", { name: "Resume", exact: true }).click();
+    const ask = page.getByRole("alertdialog");
+    await expect.element(ask.getByRole("combobox")).toBeVisible();
+    expect(host.resumed).toEqual([]);
   });
 });

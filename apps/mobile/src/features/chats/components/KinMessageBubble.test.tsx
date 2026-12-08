@@ -1,0 +1,137 @@
+import type { KinOutboxEntry } from "@t3tools/client-runtime/kin/kinOutbox";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+type Props = { readonly children?: ReactNode } & Record<string, unknown>;
+
+const { asked, box, nothing } = vi.hoisted(() => ({
+  asked: [] as Array<string>,
+  box: ({ children }: { readonly children?: ReactNode }) => <div>{children}</div>,
+  nothing: () => null,
+}));
+
+vi.mock("react-native", () => ({
+  // A tap is a click; a touch-and-hold is a double click here.
+  Pressable: ({ children, onPress, onLongPress, disabled }: Props) => (
+    <button
+      type="button"
+      disabled={disabled === true}
+      onClick={onPress as (() => void) | undefined}
+      onDoubleClick={onLongPress as (() => void) | undefined}
+    >
+      {children}
+    </button>
+  ),
+  StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+  View: box,
+}));
+vi.mock("../../../components/ui/AppText", () => ({
+  AppText: ({ children }: Props) => <span>{children}</span>,
+}));
+vi.mock("../../../components/ui/Dialog", () => ({
+  confirm: (ask: { readonly title: string }) => asked.push(ask.title),
+}));
+vi.mock("../../../components/ui/FilePreviewGallery", () => ({ FilePreviewGallery: nothing }));
+vi.mock("../../../components/ui/Button", () => ({ Button: nothing }));
+vi.mock("../../../components/ui/Chip", () => ({ Chip: nothing }));
+vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: nothing }));
+vi.mock("expo-haptics", () => ({}));
+vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
+vi.mock("expo-image", () => ({ Image: nothing }));
+vi.mock("uniwind", () => ({ useResolveClassNames: () => ({}) }));
+vi.mock("@legendapp/list/react-native", () => ({ useViewabilityAmount: () => {} }));
+vi.mock("../../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: () => {} }));
+vi.mock("../../../lib/sentImageHandoff", () => ({ sentImageHandoff: {} }));
+vi.mock("../../../native/SelectableMarkdownText", () => ({ SelectableMarkdownText: nothing }));
+vi.mock("../../threads/ThreadFeed", () => ({
+  AgentMessageFoldHeader: nothing,
+  MessageAttachmentList: nothing,
+}));
+vi.mock("../../threads/messageImageGallery", () => ({ attachmentImageGallery: () => [] }));
+vi.mock("../state/kinOutboxDelivery", () => ({ kinOutbox: { deliver: () => {} } }));
+vi.mock("../widgets/KinVisual", () => ({ KinVisualInView: nothing }));
+vi.mock("../widgets/KinWidgetView", () => ({ KinWidgetView: nothing }));
+vi.mock("../widgets/KinAskBlocks", () => ({ KIN_ASK_PHONE_COPY: {} }));
+vi.mock("../widgets/KinCardGroup", () => ({ KinCardGroup: nothing }));
+vi.mock("./KinAskSheet", () => ({ KinAskSheet: nothing }));
+vi.mock("./KinAttachmentImage", () => ({ KinAttachmentImage: nothing }));
+vi.mock("./KinAvatar", () => ({ KinAvatar: nothing }));
+vi.mock("./kinTextGrows", () => ({ kinLines: () => 1, useKinTextGrows: () => false }));
+vi.mock("./KinDocRefs", () => ({ KinDocRefs: () => <p>doc link</p> }));
+vi.mock("./KinMessagePage", () => ({
+  KinLinkedText: nothing,
+  KinMessagePage: nothing,
+  useKinOpenTarget: () => () => {},
+}));
+
+import { KinPendingBubble } from "./KinMessageBubble";
+
+const refused = (extra: Partial<KinOutboxEntry> = {}) =>
+  ({
+    environmentId: "env-1",
+    chatId: "chat-1",
+    clientMessageId: "m-1",
+    body: "Send the proofs to the north desk.",
+    createdAt: "2026-12-08T09:00:00.000Z",
+    error: "Couldn't send that.",
+    state: "failed",
+    sent: null,
+    ...extra,
+  }) as unknown as KinOutboxEntry;
+
+let unmount: (() => Promise<void>) | null = null;
+afterEach(async () => {
+  await unmount?.();
+  unmount = null;
+});
+
+async function bubble(entry: KinOutboxEntry) {
+  const said = { edited: 0, deleted: 0 };
+  asked.length = 0;
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <KinPendingBubble
+        entry={entry}
+        environmentId={"env-1" as never}
+        orgId="org-1"
+        onPressPreview={() => {}}
+        connected
+        continues={false}
+        onEdit={() => (said.edited += 1)}
+        onDiscard={() => (said.deleted += 1)}
+      />,
+    ),
+  );
+  unmount = () => act(async () => root.unmount());
+  const find = (text: string) =>
+    [...container.querySelectorAll("button")].find((one) => one.textContent === text);
+  const tap = (text: string) => act(async () => find(text)?.click());
+  return { said, find, tap };
+}
+
+describe("an unsent message on the phone", () => {
+  it("edits on a tap of its words and deletes only from Delete, with no ask", async () => {
+    const { said, tap } = await bubble(refused());
+    await tap("Send the proofs to the north desk.");
+    expect(said).toEqual({ edited: 1, deleted: 0 });
+    await tap("Delete");
+    expect(said).toEqual({ edited: 1, deleted: 1 });
+    expect(asked).toEqual([]);
+  });
+
+  it("never deletes one with a doc link on a tap, and asks before Delete drops it", async () => {
+    const entry = refused({ refs: [{ docId: "doc-1" }] as never });
+    const { said, tap } = await bubble(entry);
+    await tap("Send the proofs to the north desk.");
+    expect(said).toEqual({ edited: 0, deleted: 0 });
+    expect(asked).toEqual([]);
+    await tap("Delete");
+    expect(asked).toEqual(["Delete this message?"]);
+    expect(said.deleted).toBe(0);
+  });
+});

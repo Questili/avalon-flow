@@ -193,7 +193,7 @@ export const KinSocialWeekCard = Schema.Struct({
   /** What Confirm signs now: the posts left on the card. Null once confirmed. */
   digest: Schema.NullOr(Text(64)),
   confirmedAt: Schema.NullOr(IsoDateTime),
-  /** A client's card: whether the owner noted the client's OK, and the preview made for them. */
+  /** A client's card: the preview made for them (`ok` and `notedAt` stay readable for older cards). */
   clientReview: Schema.NullOr(
     Schema.Struct({
       ok: Schema.Boolean,
@@ -212,7 +212,6 @@ export const KIN_SOCIAL_WEEK_CARD_ACTIONS = [
   "confirm",
   "undo",
   "retry",
-  "client_ok",
   "preview",
 ] as const;
 export type KinSocialWeekCardAction = (typeof KIN_SOCIAL_WEEK_CARD_ACTIONS)[number];

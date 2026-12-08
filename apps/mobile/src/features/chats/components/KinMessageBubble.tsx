@@ -1024,14 +1024,18 @@ export function KinPendingBubble(props: {
   // Edit keeps only the text, so a message with files or doc references is only deleted.
   const canEdit = editable && attachments.length === 0 && refs.length === 0;
   const hasBody = entry.body.trim().length > 0;
-  const remove = () =>
-    Dialog.confirm({
-      title: "Delete this message?",
-      message: failed ? "It was never sent." : "It hasn't been sent yet.",
-      confirmText: "Delete",
-      destructive: true,
-      onConfirm: props.onDiscard,
-    });
+  // Re-typing brings text back; files and doc references are gone for good, so those ask first.
+  const remove =
+    attachments.length === 0 && refs.length === 0
+      ? props.onDiscard
+      : () =>
+          Dialog.confirm({
+            title: "Delete this message?",
+            message: failed ? "It was never sent." : "It hasn't been sent yet.",
+            confirmText: "Delete",
+            destructive: true,
+            onConfirm: props.onDiscard,
+          });
   return (
     <View className={cn("items-end gap-1 px-4", rowSpacing(props.continues))}>
       {attachments.length > 0 ? (
@@ -1050,7 +1054,7 @@ export function KinPendingBubble(props: {
       {hasBody ? (
         <Pressable
           disabled={!editable}
-          onPress={canEdit ? props.onEdit : remove}
+          onPress={canEdit ? props.onEdit : undefined}
           onLongPress={editable ? remove : undefined}
           accessibilityRole={editable ? "button" : undefined}
           accessibilityLabel={kinSentences([`You: ${kinPlainText(entry.body)}`, status])}
@@ -1058,7 +1062,7 @@ export function KinPendingBubble(props: {
             canEdit
               ? "Edit it in the message box. Touch and hold to delete it."
               : editable
-                ? "Deletes it."
+                ? "Touch and hold to delete it."
                 : undefined
           }
           accessibilityActions={editable ? [{ name: "delete", label: "Delete" }] : undefined}
@@ -1109,7 +1113,7 @@ export function KinPendingBubble(props: {
             </Text>
           </Pressable>
         ) : null}
-        {editable && !(hasBody && canEdit) ? (
+        {editable ? (
           <Pressable onPress={remove} hitSlop={12}>
             <Text textRole="caption" className="font-t3-medium text-foreground">
               Delete

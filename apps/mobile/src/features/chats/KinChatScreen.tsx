@@ -710,13 +710,14 @@ function KinChatAppBar(props: {
   readonly onBack: () => void;
   readonly details: KinChatDetails | null;
   readonly task: KinChatTaskRef | null;
+  readonly muted: boolean;
 }) {
   const ios = Platform.OS === "ios";
   const now = useKinPresenceNow(!ios && kinPresenceNeedsClock(props.presence));
   const subtitle = ios ? null : (kinPresenceLine(props.presence, now)?.subtitle ?? props.tasks);
   // The native bar sets fixed font sizes, so it follows Dynamic Type only through these.
   const scale = useNativeFontScale(KIN_BAR_MAX_FONT_SCALE);
-  const { title, avatar, face, tasks, details } = props;
+  const { title, avatar, face, tasks, details, muted } = props;
   const task = props.task === null ? null : { state: props.task.state, late: props.task.late };
   const renderTitle = () => (
     <KinChatHeaderTitle
@@ -726,6 +727,7 @@ function KinChatAppBar(props: {
       task={task}
       detail={tasks}
       details={details}
+      muted={muted}
     />
   );
   return (
@@ -741,6 +743,7 @@ function KinChatAppBar(props: {
             face={face}
             task={task}
             detail={null}
+            muted={muted}
             onPress={details?.open}
             accessibilityHint={details?.hint}
           />
@@ -754,6 +757,7 @@ function KinChatAppBar(props: {
           avatar.kind,
           tasks,
           details?.hint,
+          muted,
           face?.state,
           face?.live,
           face?.quietSince,
@@ -780,6 +784,7 @@ function KinChatHeaderTitle(props: {
   readonly task: { readonly state: KinRecordState; readonly late: boolean } | null;
   readonly detail: string | null;
   readonly details: KinChatDetails | null;
+  readonly muted: boolean;
 }) {
   const { width } = useWindowDimensions();
   const maxWidth = Math.max(120, width - (use(HeaderItemsWidthContext) ?? 160));
@@ -791,6 +796,7 @@ function KinChatHeaderTitle(props: {
       task={props.task}
       detail={props.detail}
       maxWidth={maxWidth}
+      muted={props.muted}
       onPress={props.details?.open}
       accessibilityHint={props.details?.hint}
     />
@@ -866,7 +872,7 @@ function KinChatPage(props: {
   const navigation = useNavigation();
   const lead = props.lead ?? null;
   const { mute } = props;
-  // A lead's details hold its mute; a chat without them asks about the mute directly.
+  // A lead's details hold its mute; a chat without them mutes on a tap (the chat's row shows the bell).
   const details: KinChatDetails | null =
     props.pair != null
       ? { open: props.pair.open, hint: "Opens their profile" }
@@ -877,16 +883,8 @@ function KinChatPage(props: {
           : mute == null
             ? null
             : {
-                hint: mute.muted ? "Offers to unmute this chat" : "Offers to mute this chat",
-                open: () =>
-                  Dialog.confirm({
-                    title: props.title,
-                    message: mute.muted
-                      ? "Notifications from this chat are muted."
-                      : "You get a notification for each new message in this chat.",
-                    confirmText: mute.muted ? "Unmute notifications" : "Mute notifications",
-                    onConfirm: mute.toggle,
-                  }),
+                hint: mute.muted ? "Unmutes this chat" : "Mutes this chat",
+                open: mute.toggle,
               };
   const topInset = useContentTopInset();
   const pageFocused = useIsFocused();
@@ -922,6 +920,7 @@ function KinChatPage(props: {
         onBack={() => navigation.goBack()}
         details={details}
         task={props.task ?? null}
+        muted={mute?.muted === true}
       />
       <ScreenContent surface="screen">
         {state._tag === "ready" ? (

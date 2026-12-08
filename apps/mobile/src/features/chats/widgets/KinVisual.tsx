@@ -2,6 +2,10 @@ import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import {
+  useKinVisualMoved,
+  useKinVisualsFrozen,
+} from "@t3tools/client-runtime/kin/react/kinSettled";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, KinOrgId, KinVisualCardState } from "@t3tools/contracts";
 import {
@@ -340,6 +344,14 @@ export const KinVisual = memo(function KinVisual(props: {
   const [declined, setDeclined] = useState(false);
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
+  const asking = canAllow && blocked !== null;
+  // While any visual's host ask is open, no visual moves: one above could slide that ask's tap.
+  const frozen = useKinVisualsFrozen() || asking;
+  const [wasFrozen, setWasFrozen] = useState(frozen);
+  if (frozen !== wasFrozen) {
+    setWasFrozen(frozen);
+    if (!frozen) setContentHeight(measuredHeights.get(attachmentId));
+  }
   const height = htmlRenderFrameHeight(
     {
       attachmentId,
@@ -350,6 +362,7 @@ export const KinVisual = memo(function KinVisual(props: {
     width,
     contentHeight,
   );
+  useKinVisualMoved(height);
   const showing = uri !== null && failed === null;
   // A frame off screen gives back its WebView; its box keeps the height, so nothing moves. It
   // comes back on the address minted since, as the one it first loaded may have expired.
@@ -389,7 +402,7 @@ export const KinVisual = memo(function KinVisual(props: {
             title={title}
             onHeight={(next) => {
               measuredHeights.set(attachmentId, next);
-              setContentHeight(next);
+              if (!frozen) setContentHeight(next);
             }}
             onBlockedHost={(host) => {
               if (!declined) setBlocked((held) => held ?? host);
@@ -423,6 +436,7 @@ export const KinVisual = memo(function KinVisual(props: {
         <KinVisualHostAsk
           key={blocked}
           host={blocked}
+          frameHeight={height}
           allow={async (host) => {
             const result = await allow({
               environmentId: props.environmentId,
