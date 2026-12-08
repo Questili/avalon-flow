@@ -89,9 +89,6 @@ export const ASK_REFUSAL = {
   memory: (repo: string) =>
     `${repo} is Avalon Flow's memory repo, which it never reviews. ${NOTHING}`,
   unreadable: (repo: string) => `Avalon Flow couldn't confirm GitHub access to ${repo}. ${NOTHING}`,
-  // Kept exported while evals/mcp-tool-use/kin.ts still renders reviewAskUnwatched.
-  unwatched: (repo: string, ownerLevel: boolean) =>
-    `${repo} isn't a repo Avalon Flow watches, so nothing was started. ${ownerLevel ? "They add it in Settings, Connections." : "The owner can check in Settings, Connections."}`,
   noLogin: (name: string) =>
     `Avalon Flow can review only named public repos for ${name} until the owner or a co-owner sets or confirms a GitHub username in Team. ${NOTHING}`,
 } as const;
