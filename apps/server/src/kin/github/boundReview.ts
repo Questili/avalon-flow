@@ -34,6 +34,10 @@ export interface BoundReview {
   readonly url: string | null;
   /** Someone in the company asked for it in Kin. */
   readonly asked: boolean;
+  /** An explicit re-ask on an already-reviewed head: its receipt lives on the event until posted. */
+  readonly reask: boolean;
+  /** This event's own post receipt (`posting` or URL), used on a re-ask before replacing `url`. */
+  readonly eventUrl: string | null;
   /** Its author can't write to the repo: COMMENT only, on that pull request only. */
   readonly outside: boolean;
 }
@@ -55,6 +59,8 @@ export const boundReview = Effect.fn("KinGitHubReview.bound")(function* (turn: {
     key: string;
     head: string | null;
     asked: number;
+    reask: number;
+    eventUrl: string | null;
     again: number;
     inside: number | null;
     ownerAuthored: number | null;
@@ -65,6 +71,8 @@ export const boundReview = Effect.fn("KinGitHubReview.bound")(function* (turn: {
       json_extract(json, '$.trigger.key') AS key,
       json_extract(json, '$.trigger.pull.headSha') AS head,
       json_extract(json, '$.askedBy') IS NOT NULL AS asked,
+      json_extract(json, '$._reask') IS 1 AS reask,
+      json_extract(json, '$._reviewReceipt') AS "eventUrl",
       json_extract(json, '$.trigger.pull.reReview') IS NOT NULL AS again,
       json_extract(json, '$.trigger.inside') AS inside,
       json_extract(json, '$.trigger.ownerAuthored') AS "ownerAuthored",
@@ -99,6 +107,8 @@ export const boundReview = Effect.fn("KinGitHubReview.bound")(function* (turn: {
     key,
     url: row?.url ?? null,
     asked: event.asked === 1,
+    reask: event.reask === 1,
+    eventUrl: event.eventUrl,
     outside: event.outside === 1,
   } satisfies BoundReview;
 });
