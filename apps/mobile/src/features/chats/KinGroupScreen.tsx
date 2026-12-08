@@ -35,7 +35,11 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
+import {
+  KIN_TASK_DISCUSS_COPY,
+  kinTaskChatAddsText,
+} from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -56,6 +60,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { KinAvatar } from "./components/KinAvatar";
+import { KIN_TASK_MARK_SIZE, KinTaskChatMark } from "./components/KinWorkStateSymbol";
 import { KinInlineConfirm } from "./components/KinInlineConfirm";
 import { kinClearChatWords, kinDeleteGroupDetail } from "./components/kinClearChatWords";
 import { KinLoading } from "./components/KinScreenState";
@@ -182,10 +187,12 @@ function KinGroupDetails(props: {
   readonly onChanged: () => void;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const clearWords = kinClearChatWords(gt);
   const navigation = useNavigation();
   const { environmentId, orgId, group, personId } = props;
   const { chatId } = group.chat;
+  const taskChat = group.chat.task !== undefined;
   const members = kinGroupMemberViews(group, personId, props.retiredAgents);
   const leads = members.filter((member) => member.kind === "lead");
   // Only an agent still at work can be chosen to answer.
@@ -348,10 +355,30 @@ function KinGroupDetails(props: {
         }),
     });
 
+  const takesAdds = canChange && kinGroupTakesAdds(group.chat);
+  // The server puts whoever is added to a task's chat on the task as well.
+  const addsToTask =
+    group.chat.task !== undefined && takesAdds
+      ? kinTaskChatAddsText(group.chat.task.title, resolve)
+      : null;
+  const noAgent = leads.length === 0 ? KIN_GROUP_FORM.noAgent : null;
+  const membersFooter =
+    addsToTask !== null && noAgent !== null
+      ? `${addsToTask} ${noAgent}`
+      : (addsToTask ?? noAgent ?? undefined);
+
   return (
     <>
       <View className="items-center gap-3 pt-2">
-        <KinAvatar avatar={{ kind: "group", seed: `chat:${chatId}` }} size="large" />
+        {group.chat.task === undefined ? (
+          <KinAvatar avatar={{ kind: "group", seed: `chat:${chatId}` }} size="large" />
+        ) : (
+          <KinTaskChatMark
+            state={group.chat.task.state}
+            late={group.chat.task.late}
+            size={KIN_TASK_MARK_SIZE.large}
+          />
+        )}
         <View className="items-center gap-1">
           <Text textRole="title" className="text-center font-t3-bold text-foreground">
             {title}
@@ -362,9 +389,11 @@ function KinGroupDetails(props: {
         </View>
       </View>
       {problem === null ? null : <ErrorBanner message={problem} />}
-      <ListSection title="Members" footer={leads.length === 0 ? KIN_GROUP_FORM.noAgent : undefined}>
+      <ListSection title="Members" footer={membersFooter}>
         {members.map((member, index) => {
           const removable = canChange && member.kind !== "owner" && !member.you;
+          // The host keeps the task's holder in its chat; say why Remove isn't there.
+          const stays = removable && member.holdsTask;
           const removing = busy === member.memberId;
           return (
             <View
@@ -374,12 +403,14 @@ function KinGroupDetails(props: {
               <ListRowLayout
                 label={member.name}
                 description={
-                  (choosesAnswerer && member.answers ? null : member.detail) ?? undefined
+                  stays
+                    ? resolve(KIN_TASK_DISCUSS_COPY.holderStays)
+                    : ((choosesAnswerer && member.answers ? null : member.detail) ?? undefined)
                 }
                 leading={<KinAvatar avatar={member.avatar} size="small" />}
                 detail={removing ? "Removing…" : undefined}
                 accessory={
-                  removable && !removing ? (
+                  removable && !stays && !removing ? (
                     <Button
                       label="Remove"
                       tone="text"
@@ -394,7 +425,7 @@ function KinGroupDetails(props: {
             </View>
           );
         })}
-        {canChange && kinGroupTakesAdds(group.chat) ? (
+        {takesAdds ? (
           <View className="border-t border-border-subtle">
             <ListActionRow
               label={KIN_GROUP_FORM.addMembers}
@@ -469,17 +500,22 @@ function KinGroupDetails(props: {
           onCancel={() => setConfirming(null)}
         />
       ) : null}
-      {canChange && current === null ? (
-        <ListSection footer={gt`Deleting closes the group for everyone in it.`}>
-          <ListActionRow
-            label={gt`Rename group`}
-            icon="pencil"
-            loading={busy === "rename"}
-            disabled={busy !== null}
-            onPress={askRename}
-          />
+      {canChange && current === null && (!taskChat || canClear) ? (
+        <ListSection
+          {...(taskChat ? {} : { footer: gt`Deleting closes the group for everyone in it.` })}
+        >
+          {/* A task's chat keeps its task's name and goes with its task. */}
+          {taskChat ? null : (
+            <ListActionRow
+              label={gt`Rename group`}
+              icon="pencil"
+              loading={busy === "rename"}
+              disabled={busy !== null}
+              onPress={askRename}
+            />
+          )}
           {canClear ? (
-            <View className="border-t border-border-subtle">
+            <View className={taskChat ? undefined : "border-t border-border-subtle"}>
               <ListActionRow
                 label={clearWords.action}
                 icon="bubble.left"
@@ -490,16 +526,18 @@ function KinGroupDetails(props: {
               />
             </View>
           ) : null}
-          <View className="border-t border-border-subtle">
-            <ListActionRow
-              label={gt`Delete group`}
-              icon="trash"
-              tone="danger"
-              loading={busy === "delete"}
-              disabled={busy !== null}
-              onPress={askDelete}
-            />
-          </View>
+          {taskChat ? null : (
+            <View className="border-t border-border-subtle">
+              <ListActionRow
+                label={gt`Delete group`}
+                icon="trash"
+                tone="danger"
+                loading={busy === "delete"}
+                disabled={busy !== null}
+                onPress={askDelete}
+              />
+            </View>
+          )}
         </ListSection>
       ) : null}
     </>

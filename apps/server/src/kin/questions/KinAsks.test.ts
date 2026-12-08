@@ -28,6 +28,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { turnAudience } from "../lead/Audience.ts";
+import { cardText } from "../tasksKey/cardText.ts";
 import { wakeEvent } from "../lead/ChatWake.ts";
 import { keySentClientId } from "../chat/keySent.ts";
 import { DAY_MS } from "../durations.ts";
@@ -1307,6 +1308,11 @@ it.effect("submit stores only fields the card actually solicits", () =>
       value: { button: "submit", values: { date: "Monday" } },
     });
     assert.propertyVal(JSON.parse(filled.body), "answer", "Monday");
+    // The settled card keeps what was filled in, so it reads "You answered: “Monday”".
+    assert.strictEqual(
+      decode((yield* asks.read(first.askId, [rhea])).widget.state).answerWords,
+      "Monday",
+    );
     assert.match(
       (yield* askTurnText({
         orgId,
@@ -1326,6 +1332,136 @@ it.effect("submit stores only fields the card actually solicits", () =>
         ending: "answered",
       }),
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a card with several fields settles as each field's label and value", () =>
+  Effect.gen(function* () {
+    const { chat, open, asks, direct } = yield* seed();
+    const first = yield* open({
+      askerChatId: direct.chatId,
+      to: rhea.personId,
+      options: [{ label: "Record it" }],
+      blocks: {
+        v: 1,
+        show: [],
+        ask: [
+          { type: "value", id: "value-1", label: "Amount received", fallback: "Amount" },
+          { type: "value", id: "value-2", label: "Payment terms", fallback: "Terms" },
+        ],
+        buttons: [{ id: "submit", label: "Record it", does: "submit" }],
+      },
+    });
+    const { widget } = yield* asks.read(first.askId, [rhea]);
+    const filled = yield* chat.act([rhea], {
+      ...tap(widget),
+      actionId: KIN_ASK_SUBMIT_ACTION,
+      value: { button: "submit", values: { "value-2": "30 days", "value-1": "1,18,000" } },
+    });
+    assert.strictEqual(
+      decode((yield* asks.read(first.askId, [rhea])).widget.state).answerWords,
+      "Amount received: 1,18,000 · Payment terms: 30 days",
+    );
+    // The tap's line in the chat, which the chat list previews, reads as the card does.
+    assert.propertyVal(
+      JSON.parse(filled.body),
+      "answer",
+      "Amount received: 1,18,000 · Payment terms: 30 days",
+    );
+    // What the agent is told is unchanged: each field by its id, with the value as given.
+    const told =
+      (yield* askTurnText({
+        orgId,
+        agentId,
+        askId: first.askId,
+        chatId: direct.chatId,
+        ending: "answered",
+      })) ?? "";
+    assert.match(told, /value-1: 1,18,000/);
+    assert.match(told, /value-2: 30 days/);
+    assert.notInclude(told, "Amount received:");
+  }).pipe(Effect.provide(layer)),
+);
+
+const field = (id: string, label: string) =>
+  ({ type: "value", id, label, fallback: label }) as const;
+/** A card asked in the group to Zoya, answered by her on the card in the group. */
+const fieldCards = Effect.fn("test.fieldCards")(function* () {
+  const { chat, open, asks, sql } = yield* seed();
+  const answer = Effect.fn("test.answerCard")(function* (
+    clientId: string,
+    fields: ReadonlyArray<ReturnType<typeof field>>,
+    values: Record<string, string>,
+  ) {
+    const opened = yield* open({
+      clientId,
+      question: `Confirm the details? (${clientId})`,
+      options: [{ label: "Send" }],
+      blocks: {
+        v: 1,
+        show: [],
+        ask: fields,
+        buttons: [{ id: "submit", label: "Send", does: "submit" }],
+      },
+    });
+    const { widget, chatId } = yield* asks.read(opened.askId, [zoya]);
+    // Asked in the group, an ordinary card is in the group, where every member reads it.
+    assert.strictEqual(chatId, groupId);
+    const tapped = yield* chat.act([zoya], {
+      ...tap(widget),
+      actionId: KIN_ASK_SUBMIT_ACTION,
+      value: { button: "submit", values },
+    });
+    const settled = (yield* asks.read(opened.askId, [zoya])).widget;
+    return { settled, line: decode(settled.state).answerWords, tap: JSON.parse(tapped.body) };
+  });
+  return { answer, sql };
+});
+
+it.effect("an ordinary card shows every answer as typed, to everyone in the chat it is in", () =>
+  Effect.gen(function* () {
+    const { answer, sql } = yield* fieldCards();
+    // No label is guessed at: a private value is the agent's to ask through request_secret.
+    for (const [n, label] of ["Statement password", "Bank login", "API_KEY", "Notes"].entries()) {
+      const typed = `Invented-${n}-7731`;
+      const { settled, line, tap } = yield* answer(`label-${n}`, [field("value-1", label)], {
+        "value-1": typed,
+      });
+      assert.strictEqual(line, typed, label);
+      // The tap's record, which the chat list previews, says what the card says.
+      assert.strictEqual(tap.answer, typed, label);
+      assert.include(cardText(settled).text, typed, label);
+    }
+    // The group is where the card is, so its record of the tap shows the answer, as the card does.
+    const group = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+      WHERE org_id = ${orgId} AND chat_id = ${groupId} AND kind = 'widget_action'`;
+    assert.isTrue(group.some(({ body }) => body.includes("Invented-0-7731")));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a two-field card names its fields even when the optional one is left blank", () =>
+  Effect.gen(function* () {
+    const { answer } = yield* fieldCards();
+    const { line, tap } = yield* answer(
+      "optional",
+      [field("value-1", "Account"), field("value-2", "Notes")],
+      { "value-1": "NW-2231", "value-2": "" },
+    );
+    assert.strictEqual(line, "Account: NW-2231");
+    assert.strictEqual(tap.answer, "Account: NW-2231");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a card submitted with every field blank reads as its button, not a stray comma", () =>
+  Effect.gen(function* () {
+    const { answer } = yield* fieldCards();
+    const { line, tap } = yield* answer(
+      "blank",
+      [field("value-1", "Account"), field("value-2", "Notes")],
+      { "value-1": " ", "value-2": "" },
+    );
+    assert.isUndefined(line);
+    assert.strictEqual(tap.answer, "Send");
   }).pipe(Effect.provide(layer)),
 );
 

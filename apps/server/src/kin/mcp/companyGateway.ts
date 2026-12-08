@@ -8,13 +8,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as McpGateway from "../../mcp/McpGateway.ts";
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import { threadPrefix as dreamThreadPrefix } from "../dreaming/DreamIsolation.ts";
-import { delegatedTurn } from "../lead/AgentSession.ts";
+import { companyWork } from "../lead/AgentSession.ts";
 import { KinServer } from "../KinServer.ts";
 
 /**
- * A company turn (a lead's own thread, a task it delegated at any depth, a dream) reaches tools
- * only through Kin's gate. Outside MCP servers from T3's settings would run beside it, so such a
+ * Company work (`companyWork`: a lead's own thread, a task it delegated at any depth, a dream, or
+ * one Kin ended) reaches tools only through Kin's gate. Outside MCP servers from T3's settings would run beside it, so such a
  * thread is offered none, direct or through `/mcp/up`, and a request there is refused and recorded.
  * A person's own coding threads keep T3's gateway and servers unchanged.
  */
@@ -28,17 +27,17 @@ export const companyGateway = <E, R>(base: Layer.Layer<McpGateway.McpGateway, E,
       const services = kin.services.value;
       const identity = Context.get(services, KinIdentity);
       const sql = Context.get(services, SqlClient.SqlClient);
-      const lineage = (threadId: ThreadId) =>
-        delegatedTurn(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const workOf = (threadId: ThreadId) =>
+        companyWork(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       const company = Effect.fn("KinMcp.companyThread")(function* (threadId: ThreadId) {
-        if (threadId.startsWith(dreamThreadPrefix) || identity.isAgentThread(threadId)) return true;
-        return (yield* lineage(threadId)).delegated;
+        return (yield* workOf(threadId)).work !== "none";
       });
       // What a refusal records: the turn, its agent and the person it acted for, and only that it
       // was an outside tool server; never the server's name, address, token or arguments.
       const refuse = Effect.fn("KinMcp.refuseOutsideServer")(
         function* (threadId: ThreadId) {
-          const { delegated, turn } = yield* lineage(threadId);
+          const { work, turn } = yield* workOf(threadId);
+          const delegated = work === "task";
           const [running] =
             turn === undefined
               ? []

@@ -1,8 +1,6 @@
 import { kinProviderFacts, ThreadId } from "@t3tools/contracts";
-import {
-  type AcpAdapterV2RuntimeInput,
-  AcpSessionShaper,
-} from "@t3tools/provider-acp/server/adapter";
+import { AcpSessionShaper } from "@t3tools/provider-acp/server/adapter";
+import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { AgentScopeThreadId } from "@t3tools/shared/AgentScope";
@@ -16,11 +14,133 @@ import type * as AcpSchema from "effect-acp/compat";
 
 import { antigravityAppendsSystemPrompt } from "../../../../provider/acp/AntigravityAcpSupport.ts";
 import { SESSION_REFUSAL } from "../../Audience.ts";
-import { type KinSessionPlan, KinSessions } from "../session.ts";
+import {
+  COMPANY_SEAT_SERVERS,
+  isT3ServerTool,
+  type KinSessionPlan,
+  KinSessions,
+  OTHER_SERVER_REFUSAL,
+} from "../session.ts";
 import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
 import type { KinProvider } from "./provider.ts";
 
 type Runtime = AcpSessionRuntime.AcpSessionRuntime["Service"];
+
+/** T3's own MCP server; T3's Tools settings add the user's after it on every list. */
+const isT3Server = (server: object) =>
+  "name" in server && typeof server.name === "string" && COMPANY_SEAT_SERVERS.has(server.name);
+
+/** agy's mode option, by an id T3 or agy gives it or by the category agy advertises. */
+const isModeOption = (configId: string, configs: ReadonlyArray<AcpSchema.SessionConfigOption>) =>
+  configId === "mode" ||
+  configId === ACP_SESSION_MODE_OPTION_ID ||
+  configs.find((config) => config.id === configId)?.category === "mode";
+
+/** A company seat's server lists, for a new session and a loaded, resumed or forked one. */
+const companyServers = <Lists extends AcpSessionRuntime.AcpSessionActivationOptions>(
+  lists: Lists,
+): Lists => ({
+  ...lists,
+  ...(lists.mcpServers === undefined ? {} : { mcpServers: lists.mcpServers.filter(isT3Server) }),
+  ...(lists.acpMcpServers === undefined
+    ? {}
+    : { acpMcpServers: lists.acpMcpServers.filter(isT3Server) }),
+  ...(lists.httpMcpServers === undefined
+    ? {}
+    : { httpMcpServers: lists.httpMcpServers.filter(isT3Server) }),
+});
+
+/** agy's mode that asks before every tool another server serves, so Kin's refusal runs. */
+const ASK_FIRST = "default";
+
+/** Why a company seat doesn't open on an agy that offers no ask-first mode. */
+export const NO_ASK_FIRST_REFUSAL =
+  "This Antigravity offers no mode that asks before each tool, so Avalon Flow's company work doesn't run on it.";
+
+/**
+ * A company seat however its session goes on: T3 hands a loaded, resumed or forked session its
+ * servers again, and on Antigravity asks for a mode (Auto runs tools unasked) by mode or option.
+ * Until a company has its own Antigravity profile, its seats stay in the ask-first mode.
+ */
+const holdSeat = (
+  runtime: Runtime,
+  antigravity: boolean,
+  record: (why: string) => Effect.Effect<void>,
+): Runtime => {
+  const held: Runtime = {
+    ...runtime,
+    loadSession: (sessionId, options) =>
+      runtime.loadSession(sessionId, options && companyServers(options)),
+    resumeSession: (sessionId, options) =>
+      runtime.resumeSession(sessionId, options && companyServers(options)),
+    forkSession: (sessionId, options, meta) =>
+      runtime.forkSession(sessionId, options && companyServers(options), meta),
+  };
+  // Known once the agent answers session/new, load, resume or fork.
+  const askFirstOffered = () =>
+    Effect.all([runtime.getModeState, runtime.getConfigOptions]).pipe(
+      Effect.flatMap(([modes, configs]) =>
+        modes?.availableModes.some((mode) => mode.id === ASK_FIRST) ||
+        configs.some(
+          (config) =>
+            isModeOption(config.id, configs) &&
+            config.type === "select" &&
+            config.options.some((entry) =>
+              "value" in entry
+                ? entry.value === ASK_FIRST
+                : entry.options.some((choice) => choice.value === ASK_FIRST),
+            ),
+        )
+          ? Effect.void
+          : record(NO_ASK_FIRST_REFUSAL).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  AcpErrors.AcpRequestError.invalidRequest(NO_ASK_FIRST_REFUSAL, {
+                    method: "session/new",
+                  }),
+                ),
+              ),
+            ),
+      ),
+    );
+  return {
+    ...held,
+    ...(antigravity
+      ? {
+          start: () => runtime.start().pipe(Effect.tap(askFirstOffered)),
+          loadSession: (sessionId, options) =>
+            held.loadSession(sessionId, options).pipe(Effect.tap(askFirstOffered)),
+          resumeSession: (sessionId, options) =>
+            held.resumeSession(sessionId, options).pipe(Effect.tap(askFirstOffered)),
+          forkSession: (sessionId, options, meta) =>
+            held.forkSession(sessionId, options, meta).pipe(Effect.tap(askFirstOffered)),
+          setMode: () => runtime.setMode(ASK_FIRST),
+          setConfigOption: (configId, value, options) =>
+            runtime.getConfigOptions.pipe(
+              Effect.flatMap((configs) =>
+                runtime.setConfigOption(
+                  configId,
+                  isModeOption(configId, configs) ? ASK_FIRST : value,
+                  options,
+                ),
+              ),
+            ),
+        }
+      : {}),
+  };
+};
+
+/**
+ * An Antigravity ask to run a tool from another MCP server: agy also loads the user's own
+ * `mcp_config.json`, which a company seat can't unload, so its calls are refused here.
+ */
+const otherServerTool = (request: AcpSchema.RequestPermissionRequest) => {
+  const title = request.toolCall.title?.trim() ?? "";
+  const input = Predicate.isObject(request.toolCall.rawInput) ? request.toolCall.rawInput : {};
+  if (/^MCP Tool /.test(title) || "ServerName" in input)
+    return !isT3ServerTool(`${String(input.ServerName)}/${String(input.ToolName)}`, "", "/");
+  return /^Run mcp_/.test(title) && !isT3ServerTool(title.replace(/\?$/, ""), "Run mcp_", "_");
+};
 
 /** T3's orchestration block ahead of the user's text; Kin's instructions take its place. */
 const T3_INSTRUCTIONS =
@@ -116,7 +236,7 @@ const shaped = (
             )
         : Effect.succeed(`${instructions}\n\n`);
   return {
-    ...runtime,
+    ...holdSeat(runtime, antigravity, (why) => recordDenial("session/new", why)),
     prompt: (payload, options) =>
       Effect.suspend(() => {
         const current: NonNullable<typeof activePrompt> = {};
@@ -153,12 +273,16 @@ const shaped = (
           allow !== undefined && typeof command === "string"
             ? shellOutsideRead(command)
             : undefined;
-        return check(() =>
-          allow === undefined
-            ? undefined
-            : (shellRead ??
-              (toolCall.kind === "fetch" ? { host: webHost(input?.url) } : undefined)),
-        ).pipe(
+        const refused =
+          antigravity && otherServerTool(request)
+            ? Effect.succeed<string | undefined>(OTHER_SERVER_REFUSAL)
+            : check(() =>
+                allow === undefined
+                  ? undefined
+                  : (shellRead ??
+                    (toolCall.kind === "fetch" ? { host: webHost(input?.url) } : undefined)),
+              );
+        return refused.pipe(
           Effect.tap((why) =>
             why === undefined ? Effect.void : recordDenial("session/request_permission", why),
           ),
@@ -234,7 +358,6 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                 : yield* sessions
                     .plan({
                       threadId: ThreadId.make(thread),
-                      cwd: input.cwd,
                       driver: kinProviderFacts(driver)?.driver ?? "acpRegistry",
                       path: input.processEnvironment?.PATH ?? environment.PATH,
                     })
@@ -246,11 +369,16 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                       ),
                     );
             if (plan === undefined) return yield* make(input);
-            if (plan.seat === "dream") return yield* make({ ...input, ...t3ServerOnly(input) });
+            const seat = companyServers(input);
+            if (plan.seat === "dream")
+              return holdSeat(
+                yield* make(seat),
+                isAntigravity,
+                (why) => plan.recordRefusal?.("session/new", why) ?? Effect.void,
+              );
             const confined = plan.seat === "confined";
             const runtime = yield* make({
-              ...input,
-              ...t3ServerOnly(input),
+              ...seat,
               ...(isAntigravity && plan.instructions !== undefined
                 ? { sessionSystemPromptAppend: plan.instructions.text }
                 : {}),
@@ -278,17 +406,6 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
       };
     }),
   ).pipe(Layer.provide(Layer.merge(base, KinSessions.layer)));
-
-/** T3's server alone: a user's MCP server from settings would answer a lead outside Kin's gate. */
-const t3ServerOnly = (input: AcpAdapterV2RuntimeInput) => {
-  const own = (servers: ReadonlyArray<AcpSchema.McpServer>) =>
-    servers.filter((server) => server.name === "t3-code");
-  return {
-    mcpServers: own(input.mcpServers ?? []),
-    ...(input.acpMcpServers === undefined ? {} : { acpMcpServers: own(input.acpMcpServers) }),
-    ...(input.httpMcpServers === undefined ? {} : { httpMcpServers: own(input.httpMcpServers) }),
-  };
-};
 
 /** ACP agents bring their own tools; Kin reaches only what they ask for and what T3 serves them. */
 export const acp = {

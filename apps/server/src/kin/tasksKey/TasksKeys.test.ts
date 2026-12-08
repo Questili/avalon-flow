@@ -14,9 +14,9 @@ import {
   type AuthSessionId,
   EnvironmentAuthenticatedAuth,
   EnvironmentHttpApi,
-  KIN_RECORD_COMMENTS_PAGE,
   KinOrgId,
   type KinPersonId,
+  KinRecordKey,
   type KinWorkPrincipal,
   KinTasksKey,
   KinTasksKeysIssueInput,
@@ -77,9 +77,9 @@ import {
   unknownKey,
 } from "./reads.ts";
 import * as Acts from "./acts.ts";
+import { sendMessage } from "./chat.ts";
 import { listPeople } from "./people.ts";
 import {
-  commentMine,
   createProject,
   createTask,
   getMine,
@@ -320,10 +320,13 @@ it.effect("a key reaches the tasks its person's screen shows, and changes them a
       ...task,
       checklist: [],
       brief: "Invented brief: two rooms",
+      chat: null,
+      unread: 0,
+      lastLine: null,
+      messages: [],
       more: false,
       next: null,
       material: MATERIAL,
-      comments: [],
     });
     // What her app shows her, her key reads: one shared with the team and one she gave away,
     // never the owner's own.
@@ -344,22 +347,25 @@ it.effect("a key reaches the tasks its person's screen shows, and changes them a
     );
     assert.strictEqual((yield* records.get(orgId, shared.key))?.state, "open");
 
-    // A comment is hers, through the key; the same words again are the same comment.
-    const said = { key: hers.key, text: "Invented: the hall is booked" };
-    assert.deepStrictEqual(yield* commentMine(zoyaKey, said), { key: hers.key, posted: true });
-    assert.deepStrictEqual(yield* commentMine(zoyaKey, said), { key: hers.key, posted: false });
-    const comments = yield* sql<{ kind: string; author: string; viaKey: string }>`SELECT
-        author_kind AS kind, author_id AS author, coding_agent_key AS "viaKey"
-      FROM kin_record_comments WHERE record_id = ${hers.recordId} ORDER BY seq`;
-    assert.deepStrictEqual(comments, [
-      { kind: "person", author: zoya.personId, viaKey: zoyaKey.sessionId },
-    ]);
+    // A discussion message is hers, through the key; repeating with the same requestId is idempotent.
+    const said = { task: hers.key, text: "Invented: the hall is booked", requestId: "hall-booked" };
+    const posted1 = yield* sendMessage(zoyaKey, said);
+    const posted2 = yield* sendMessage(zoyaKey, said);
+    assert.strictEqual(posted1.message, posted2.message);
+    const msgs = yield* sql<{ kind: string; author: string; clientId: string }>`SELECT
+        m.author_kind AS kind, m.author_person_id AS author, m.client_message_id AS "clientId"
+      FROM kin_messages m JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+      WHERE c.task_record_id = ${hers.recordId} ORDER BY m.seq`;
+    assert.lengthOf(msgs, 1);
+    assert.strictEqual(msgs[0]!.kind, "human");
+    assert.strictEqual(msgs[0]!.author, zoya.personId);
+    assert.include(msgs[0]!.clientId, zoyaKey.sessionId);
 
     const started = yield* setStateMine(zoyaKey, { key: hers.key, state: "doing" });
     assert.deepInclude(started, { key: hers.key, state: "doing" });
-    assert.deepStrictEqual(started.comments, [
-      { by: "you (the user)", at: started.comments[0]!.at, text: "Invented: the hall is booked" },
-    ]);
+    assert.strictEqual(started.chat, posted1.chat);
+    assert.lengthOf(started.messages, 1);
+    assert.include(started.messages[0]!.text, "Invented: the hall is booked");
     const [change] = yield* sql<{
       kind: string;
       actor: string;
@@ -379,20 +385,6 @@ it.effect("a key reaches the tasks its person's screen shows, and changes them a
       codingAgent: "Invented laptop",
     });
     assert.notProperty(shown.changes.at(-1), "codingAgent");
-    assert.deepInclude(shown.comments?.[0], {
-      by: writer(zoya.personId).actor,
-      codingAgent: "Invented laptop",
-    });
-    // Notes taken back never hide one still standing, however many there are.
-    for (let n = 0; n <= KIN_RECORD_COMMENTS_PAGE; n++)
-      yield* commentMine(zoyaKey, { key: hers.key, text: `Invented: draft ${n}` });
-    yield* sql`UPDATE kin_record_comments SET removed_at = 1, removed_by_kind = 'person',
-        removed_by_id = ${zoya.personId}
-      WHERE record_id = ${hers.recordId} AND body LIKE 'Invented: draft %'`;
-    assert.deepStrictEqual(
-      (yield* getMine(zoyaKey, hers.key)).comments.map((one) => one.text),
-      ["Invented: the hall is booked"],
-    );
     // Done, then back to open: both hers to set.
     assert.strictEqual(
       (yield* setStateMine(zoyaKey, { key: hers.key, state: "done" })).state,
@@ -412,8 +404,8 @@ it.effect("a key reaches the tasks its person's screen shows, and changes them a
       yield* reason(setStateMine(zoyaKey, { key: hers.key, state: "done" })),
       "not_allowed",
     );
-    // Put on it beside Arjun, her key lists it, naming who holds it, reads it and comments on
-    // it; its state stays Arjun's to change, refused in the words her own screen gets.
+    // Put on it beside Arjun, her key lists it, naming who holds it, reads it and posts to its
+    // discussion chat; its state stays Arjun's to change, refused in the words her own screen gets.
     yield* records.update(orgId, writer(rhea.personId), hers.key, {
       fields: { alsoOn: [`person:${zoya.personId}`] },
     });
@@ -422,9 +414,9 @@ it.effect("a key reaches the tasks its person's screen shows, and changes them a
       { holder: "Arjun" },
     );
     assert.strictEqual((yield* getMine(zoyaKey, hers.key)).key, hers.key);
-    assert.deepStrictEqual(
-      yield* commentMine(zoyaKey, { key: hers.key, text: "Invented: chairs ordered" }),
-      { key: hers.key, posted: true },
+    assert.strictEqual(
+      (yield* sendMessage(zoyaKey, { task: hers.key, text: "Invented: chairs ordered" })).chat,
+      posted1.chat,
     );
     assert.deepInclude(
       yield* Effect.flip(setStateMine(zoyaKey, { key: hers.key, state: "doing" })),
@@ -1101,7 +1093,7 @@ it.effect(
       assert.strictEqual(yield* reason(getMine(key, hall.key)), "not_allowed");
       assert.strictEqual(yield* reason(listMine(key)), "not_allowed");
       assert.strictEqual(
-        yield* reason(commentMine(key, { key: hall.key, text: "Invented: started" })),
+        yield* reason(sendMessage(key, { task: hall.key, text: "Invented: started" })),
         "not_allowed",
       );
       assert.strictEqual((yield* records.get(orgId, hall.key))?.state, "open");
@@ -1135,10 +1127,7 @@ it.effect("a key outlives its person's idle devices, and ends only by its own da
     );
     assert.strictEqual((yield* getMine(key, task.key)).key, task.key);
     yield* setStateMine(key, { key: task.key, state: "doing" });
-    assert.strictEqual(
-      (yield* commentMine(key, { key: task.key, text: "Invented: on it" })).key,
-      task.key,
-    );
+    assert.isString((yield* sendMessage(key, { task: task.key, text: "Invented: on it" })).chat);
     assert.strictEqual((yield* records.get(orgId, task.key))?.state, "doing");
   }).pipe(Effect.provide(layer)),
 );
@@ -1212,13 +1201,15 @@ it.effect("a key ends at once when revoked, by its holder or the owner and nobod
     assert.isTrue(Option.isNone(yield* TasksKeys.admit(zoyas.secret)));
     // A call admitted before the revoke writes nothing after it.
     assert.strictEqual(
-      yield* reason(commentMine(holder, { key: hers.key, text: "Invented: late" })),
+      yield* reason(sendMessage(holder, { task: hers.key, text: "Invented: late" })),
       "not_allowed",
     );
     // An ended key hears the same whether or not the entry exists.
     for (const key of [hers.key, "W-9999"])
       assert.strictEqual(
-        yield* reason(commentMine(holder, { key, text: "Invented: late" })),
+        yield* reason(
+          sendMessage(holder, { task: KinRecordKey.make(key), text: "Invented: late" }),
+        ),
         "not_allowed",
       );
     assert.strictEqual(

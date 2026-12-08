@@ -467,11 +467,13 @@
     ["number"],
     " necesita una ruta dentro de body, headers o query, y un valor."
   ],
-  "56bee13ecd65205d": "Guardado de forma segura, nunca se muestra al agente",
-  "8e204ff0a93b163a": "Fuera del chat, en un archivo privado que los comandos de este agente pueden leer durante 24 horas",
-  "a378af4be3c2c500": "Fuera del chat, en archivos privados que los comandos de este agente pueden leer durante 24 horas",
+  "6023ff547deece18": "Se guarda para un solo uso. No se muestra al agente ni en el chat.",
+  "31293286f8944aa9": "Se guarda en un archivo que el agente puede leer durante 24 horas. No se muestra en el chat.",
+  "52371597d0bb5477": "Se guarda en archivos que el agente puede leer durante 24 horas. No se muestra en el chat.",
   "a5d0450a81e31cfa": "Pega el secreto",
-  "5b9acf8a434c232e": "Guardado de forma segura y privada",
+  "65fab2f9707ac1f1": "Guardado para un solo uso. No se muestra en el chat.",
+  "1b3c687b6d1c3986": "En un archivo que el agente puede leer durante 24 horas. No se muestra en el chat.",
+  "aab7149f8865b2e9": "En archivos que el agente puede leer durante 24 horas. No se muestran en el chat.",
   "383ec0d25615ca90": ["Usa una referencia de 1Password como ", ["example"], "."],
   "6e0ac92f285866e9": ["No disponible en este servidor: ", ["hint"]],
   "a033a865a7861bfe": ["Autenticado como ", ["account"], " · ", ["detail"]],
@@ -2951,6 +2953,11 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Todos en este chat verán tu respuesta.",
+  "7077440eb88e4644": "Descartaste esto.",
+  "722a60728c372f98": [["name"], " descartó esto."],
+  "4b3d8dbf30d7171c": ["Respondiste: “", ["value"], "”"],
+  "e55c3184df4622d5": [["name"], " respondió: “", ["value"], "”"],
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -2990,6 +2997,16 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "9d28d58651b90271": "Marcar como no leído",
+  "f00478933da55caf": "Espera tu toque",
+  "5ad9f5add8506f4d": "«Off»: los agentes no pueden usarlo. «Allowed»: los agentes lo usan cuando lo necesitan. Espera tu toque: no pasa nada hasta que tocas «Confirm» en una tarjeta que muestra exactamente lo que hará.",
+  "e414a44451c54eea": "Aún sin revisar.",
+  "5d6ab3406802c51c": "No se pudo saber qué hace.",
+  "516399662674d8de": "Envía dinero. Con «Allowed» se ejecuta sin tu toque.",
+  "293951257149c5e4": "Envía correo. Con «Allowed» se ejecuta sin tu toque.",
+  "843b64bbd73c0b0d": "Cambió desde que lo permitiste.",
+  "677be0e3ca6860e2": "Cambió desde que lo permitiste y envía dinero. Con «Allowed» se ejecuta sin tu toque.",
+  "e8fe244ac0b83be1": "Cambió desde que lo permitiste y envía correo. Con «Allowed» se ejecuta sin tu toque.",
   "e80ac53c256085a3": "Archivos",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
@@ -3310,6 +3327,67 @@
       }
     ]
   ],
+  "66572d546ffcd6f8": "Esta tarea se descartó, así que su chat es de solo lectura.",
+  "3072a03c925c9612": "Aún no estás en este chat. Al abrirlo te unes.",
+  "d77dc946d3b31b93": "Solo tú estás en esta tarea. Elige con quién hablarla.",
+  "b0ca566b1855e33b": "El chat no se abrió.",
+  "283df0a47fa13e2b": "Aún no hay mensajes.",
+  "19980bd657c9efa2": "Tiene esta tarea, así que sigue en este chat. Primero pasa la tarea a otra persona.",
+  "c25b4efee973f968": "Iniciar un chat",
+  "5af7ede0e9fe1e05": ["Iniciar un chat con ", ["first"]],
+  "b5bb7c0d95b093b4": ["Iniciar un chat con ", ["first"], " y ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Iniciar un chat con ", ["first"], " y ", ["count"], " más"],
+        "other": ["Iniciar un chat con ", ["first"], " y ", ["count"], " más"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Solo tú",
+  "a272e78bfe34d287": ["Tú y ", ["first"]],
+  "509f8bc5c1e6f25b": ["Tú, ", ["first"], " y ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tú, ", ["first"], " y ", ["count"], " más"],
+        "other": ["Tú, ", ["first"], " y ", ["count"], " más"]
+      }
+    ]
+  ],
+  "55be5bf2ac6ed38e": [["first"], " y ", ["second"]],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " y ", ["count"], " más"],
+        "other": [["first"], " y ", ["count"], " más"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Quien añadas también pasa a ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "En curso",
+        "done": "Hecha",
+        "open": "Sin empezar",
+        "other": "Descartada",
+        "waiting": "En espera"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Atrasada, vencía ", ["day"]],
+  "2d5f4160b3fae609": ["Vence ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " pasos"],
+  "380d48f3e9be747f": ["Siguiente: ", ["step"]],
   "c406c37af4f11a8f": "Este enlace se rechazará porque empieza por http://. Abre Avalon Flow en una dirección que empiece por https:// y crea el enlace allí.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -4426,7 +4504,6 @@
       }
     ]
   ],
-  "55be5bf2ac6ed38e": [["first"], " y ", ["second"]],
   "b3b574a4fc90cc14": [["items"], " y ", ["last"]],
   "645318050ff9cf71": "Razonamiento",
   "fa44b4c161a9e427": ["Razonamiento (×", ["count"], ")"],
@@ -9036,7 +9113,6 @@
   "8b6b79702f5776bd": "Cambiar nombre del hilo",
   "3c857a9759c68dc6": "Regenerando…",
   "a63790d180d14271": "Regenerar título",
-  "9d28d58651b90271": "Marcar como no leído",
   "37217296b2d03faf": "Mover a un proyecto…",
   "73b1134b02efda15": "Continuar en otra máquina…",
   "c3f232dde5df8094": "Mostrar todos los proyectos",
@@ -9343,9 +9419,14 @@
   "09dee39aab1ced47": "Loading your briefs…",
   "c494fde8b0e73a6c": "You can't see your briefs here.",
   "7a321a89cb6e4084": "You don't get any briefs.",
+  "fa966f3aa19e55e6": "Tarea",
   "b3b87fb870e58948": "Desfijar",
   "107ff5d9c23c6c12": "Fijar",
+  "ff21dc1d868693ae": "La tarea de la que trata este chat",
   "3467c1409ffeabf9": "Volver a los chats",
+  "dc01acfd9ea3f2b4": "Lo que aún no habías enviado:",
+  "f8d2551d7d28bf3a": "Copiar",
+  "25981ae47a5c0a6d": "Descartar",
   "98445e1881643eb7": "Cargar actividad anterior",
   "3adaf82acd298f8d": "No había nada en marcha",
   "9e79db8d37d87669": "Personas y agentes que puedes nombrar",
@@ -9395,6 +9476,16 @@
   ],
   "fab5426401966a29": "Volver al chat",
   "d04daddd8fa18b9a": "Chat",
+  "8d7e2dd491423d66": "Elige a alguien del equipo para hablarlo.",
+  "84e42e176a756607": "Hablarlo",
+  "4cc5324cb7ba4466": [["count"], " nuevos"],
+  "ed43484613789db4": "Tu agente",
+  "83b0bbe539bba2fc": "Alguien del equipo",
+  "fc859072a76ba3d6": "Buscar personas",
+  "d74f4ba44de83683": ["Hablarlo: ", ["count"], " nuevos. Abrir el chat"],
+  "7c095ef50bb5d6aa": "Hablarlo: abrir el chat",
+  "9ea716844b099f1a": [["count"], " nuevos en el chat sobre ", ["title"]],
+  "eb90df609a3e650c": "No se pudieron cargar los cambios anteriores.",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
@@ -9405,6 +9496,7 @@
   "8467ff4782eb3d00": "Panel lateral",
   "2843b5e02c1d158e": "Vista principal",
   "e91952ce5869d80c": "ahora",
+  "12a12c5448ea77c7": "Chat de tarea",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
   "0540b002fd0849ad": "Deals",
@@ -10853,7 +10945,6 @@
   "9d4dd7d1d3c2c1bf": "Issues no disponibles",
   "c9036646186708d6": "Actualiza el servidor de T3 Code de este entorno para explorar issues.",
   "d11234c744676a1e": ["Mostrar ", ["label"]],
-  "993dcd04611f9571": "Guardar de forma segura",
   "c4e024a0269050de": ["¿Eliminar el chat lateral \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "Esto borra de forma permanente su historial de conversación.",
   "a35ead4a249eb413": "No se pudo eliminar el chat lateral",
@@ -13282,7 +13373,6 @@
   "d195950285932ca0": "Hay más etiquetas de las que se muestran aquí.",
   "7824baff79b90504": "Aplicada",
   "9018947918c188ee": "Cambiar asignados",
-  "fc859072a76ba3d6": "Buscar personas",
   "8dabcdb67e306bd5": "Aquí no se puede asignar a nadie.",
   "863056f6e3edfd60": "Nadie coincide con eso.",
   "07e4b3fa9dab4118": "No se pudieron leer las personas.",

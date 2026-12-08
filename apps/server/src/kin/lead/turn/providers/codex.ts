@@ -9,7 +9,12 @@ import * as Schema from "effect/Schema";
 import * as CodexAdapterV2 from "../../../../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import { AGENT_THREAD_ENV } from "../../../../preview/PortScanner.ts";
 import { sessionVariablePatterns } from "../../../claudeConfinement.ts";
-import { type KinSessionPlan, KinSessions, type KinShell } from "../session.ts";
+import {
+  COMPANY_SEAT_SERVERS,
+  type KinSessionPlan,
+  KinSessions,
+  type KinShell,
+} from "../session.ts";
 import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
 import type { KinProvider } from "./provider.ts";
 
@@ -21,8 +26,6 @@ type Client = CodexClient.CodexAppServerClient["Service"];
 
 /** The ordinary T3 mount carries Kin’s endpoint in a company-agent session. */
 const KIN_SERVER = "t3-code";
-/** T3's own servers on a Codex session: Codex also gets a direct-only `t3-code-direct`. */
-const T3_SERVERS: ReadonlySet<string> = new Set([KIN_SERVER, "t3-code-direct"]);
 
 /**
  * Codex's own tools and the user's Codex extensions that a Kin session never gets (codex-cli 0.169).
@@ -74,7 +77,39 @@ type Server = Readonly<Record<string, Json>>;
 const isServer = (value: Json | undefined): value is Server =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** T3's MCP servers, calls approved (Kin's gate checks each); the user's own servers off by name. */
+/**
+ * Only T3's own MCP servers (`keep`): every other one T3's Tools settings mount is dropped, and
+ * those and the user's own Codex servers are switched off by name.
+ */
+const onlyT3Server = (
+  config: Readonly<Record<string, Json>> | null | undefined,
+  userServers: ReadonlyArray<string>,
+  keep: ReadonlySet<string> = COMPANY_SEAT_SERVERS,
+) => {
+  const kept: Record<string, Json> = { ...config };
+  const off = new Set(userServers);
+  const nested = kept.mcp_servers;
+  if (isServer(nested)) {
+    for (const name of Object.keys(nested)) off.add(name);
+    kept.mcp_servers = Object.fromEntries(
+      Object.entries(nested).filter(([name]) => keep.has(name)),
+    );
+  }
+  for (const key of Object.keys(kept)) {
+    if (!key.startsWith("mcp_servers.")) continue;
+    const name = key.slice("mcp_servers.".length);
+    if ([...keep].some((own) => name === own || name.startsWith(`${own}.`))) continue;
+    delete kept[key];
+    if (isServer(config?.[key])) off.add(name);
+  }
+  for (const own of keep) off.delete(own);
+  return {
+    ...kept,
+    ...Object.fromEntries([...off].map((name) => [`mcp_servers.${name}.enabled`, false])),
+  };
+};
+
+/** T3's MCP server, calls approved (Kin's gate checks each); every other server off. */
 const kinServersOnly = (params: Params, userServers: ReadonlyArray<string>) => {
   const config = { ...(params.config as Readonly<Record<string, Json>> | null | undefined) };
   // Codex defers per mount. Keep the MCP endpoint's fixed proxy toolbox available as direct calls,
@@ -86,22 +121,22 @@ const kinServersOnly = (params: Params, userServers: ReadonlyArray<string>) => {
       omit_tools_from: ["code_mode", "deferred"],
       default_tools_approval_mode: "approve",
     };
-  // A user's MCP server from T3's settings would answer a lead outside Kin's gate.
-  for (const key of Object.keys(config))
-    if (key.startsWith("mcp_servers.") && key.split(".")[1] !== KIN_SERVER) delete config[key];
-  const disabled = [...new Set([...userServers, "t3-code-direct"])]
-    .filter((name) => name !== KIN_SERVER)
-    .map((name) => [`mcp_servers.${name}.enabled`, false] as const);
-  return { ...config, ...Object.fromEntries(disabled) };
+  delete config["mcp_servers.t3-code-direct"];
+  return onlyT3Server(config, [...userServers, "t3-code-direct"], new Set([KIN_SERVER]));
 };
 
-/** T3's servers only: one from T3's Tools settings would answer a Kin turn outside Kin's gate. */
-const withoutSettingsServers = (config: Readonly<Record<string, Json>> | null | undefined) =>
-  Object.fromEntries(
-    Object.entries(config ?? {}).filter(
-      ([key]) => !key.startsWith("mcp_servers.") || T3_SERVERS.has(key.split(".")[1]!),
-    ),
-  );
+/** What a lead's seat already lacks, off for its tasks too: none outlasts the lead it serves. */
+const DELEGATED_OFF: Readonly<Record<string, Json>> = {
+  "features.unified_exec": false,
+  "features.apps": false,
+  "features.plugins": false,
+  "features.hooks": false,
+  "features.browser_use": false,
+  "features.computer_use": false,
+  "features.sleep_tool": false,
+  "features.goals": false,
+  "features.memories": false,
+};
 
 type UserConfig = {
   readonly servers: ReadonlyArray<string>;
@@ -147,22 +182,19 @@ const ASKING = { approvalPolicy: "untrusted", approvalsReviewer: "user" } as con
  * `delegated`: T3's own task session, asking Kin per command as a Claude task's hook does.
  */
 const threadParams = (params: Params, plan: KinSessionPlan, user: UserConfig) => {
-  // The person's own config.toml servers, off by name: none answers a Kin turn outside its gate.
-  const config = {
-    ...withoutSettingsServers(params.config as Readonly<Record<string, Json>> | null | undefined),
-    ...Object.fromEntries(
-      user.servers
-        .filter((name) => !T3_SERVERS.has(name))
-        .map((name) => [`mcp_servers.${name}.enabled`, false] as const),
-    ),
-  };
-  if (plan.seat === "dream") return { ...params, config };
-  // T3's own sandbox stays: Kin only adds its per-command check and the signing shell.
+  const config = params.config as Readonly<Record<string, Json>> | null | undefined;
+  if (plan.seat === "dream") return { ...params, config: onlyT3Server(config, user.servers) };
+  // T3's own sandbox stays: Kin adds its per-command check and the signing shell, and takes away
+  // what the lead's own seat lacks.
   if (plan.seat === "delegated")
     return {
       ...params,
       ...ASKING,
-      config: { ...config, ...(plan.shell === undefined ? {} : shellEnvironment(plan.shell)) },
+      config: {
+        ...onlyT3Server(config, user.servers),
+        ...DELEGATED_OFF,
+        ...(plan.shell === undefined ? {} : shellEnvironment(plan.shell)),
+      },
     };
   const kin = {
     ...params,
@@ -209,7 +241,8 @@ const turnParams = ({ additionalContext, ...params }: Params, plan: KinSessionPl
       ? { ...params, ...ASKING, sandboxPolicy: { type: "dangerFullAccess" } }
       : { ...params, ...(additionalContext === undefined ? {} : { additionalContext }), ...ASKING };
 
-const THREAD_METHODS = new Set(["thread/start", "thread/resume"]);
+// A fork is a new thread T3 starts from another's history: it is placed like a start.
+const THREAD_METHODS = new Set(["thread/start", "thread/resume", "thread/fork"]);
 const TURN_INPUT = new Set(["turn/start", "turn/steer"]);
 const REWRITTEN = new Set([...THREAD_METHODS, ...TURN_INPUT, "thread/inject_items"]);
 
@@ -404,15 +437,18 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
       return CodexAdapterV2.CodexAppServerClientFactory.of({
         open: Effect.fn("KinCodex.open")(function* (input) {
           const client = yield* factory.open(input);
-          // Read per thread, never cached: Codex reads config.toml again for each thread it starts,
-          // so a server the person adds while this app-server runs would otherwise stay on.
-          const userConfig = Effect.fn("KinCodex.userConfig")(function* (cwd: string | null) {
-            const answer = yield* client.raw.request("config/read", { cwd });
+          // Codex reads config.toml again for each thread, so a server added later is seen.
+          const userConfig = Effect.fn("KinCodex.userConfig")(function* (cwd: string | undefined) {
+            const answer = yield* client.raw.request(
+              "config/read",
+              cwd === undefined ? {} : { cwd },
+            );
             const read = yield* decodeConfigRead(answer).pipe(Effect.orDie);
-            return {
+            const found: UserConfig = {
               servers: Object.keys(read.config.mcp_servers ?? {}),
               provider: read.config.model_provider ?? undefined,
-            } satisfies UserConfig;
+            };
+            return found;
           });
           const seats = new Map<string, KinSessionPlan>();
           const starting = new Map<ThreadId, KinSessionPlan>();
@@ -450,13 +486,12 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
             const id = settings?.[`shell_environment_policy.set.${AGENT_THREAD_ENV}`];
             return typeof id === "string" ? ThreadId.make(id) : input.threadId;
           };
-          const placed = Effect.fn("KinCodex.place")(function* (params: Params) {
+          const placed = Effect.fn("KinCodex.place")(function* (method: string, params: Params) {
             const thread = t3Thread(params);
             const cwd = typeof params.cwd === "string" ? params.cwd : input.runtimePolicy.cwd;
             const plan = yield* sessions
               .plan({
                 threadId: thread,
-                cwd: cwd ?? undefined,
                 driver: DRIVER,
                 path: input.environment.PATH,
               })
@@ -471,11 +506,13 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
                 ),
               );
             if (plan === undefined) return null;
-            const user = yield* userConfig(cwd ?? null);
-            // A dream gets no seat: nothing it runs is asked about, as before.
-            if (plan.seat === "dream") return threadParams(params, plan, user);
-            starting.set(thread, plan);
-            if (typeof params.threadId === "string") seats.set(params.threadId, plan);
+            if (plan.seat !== "dream") {
+              starting.set(thread, plan);
+              // A fork's `threadId` is the thread it copies; its own id comes in the answer.
+              if (method === "thread/resume" && typeof params.threadId === "string")
+                seats.set(params.threadId, plan);
+            }
+            const user = yield* userConfig(cwd ?? undefined);
             return threadParams(params, plan, user);
           });
           const asked = answering(
@@ -498,7 +535,7 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
                     ? null
                     : withoutT3Guidance(params),
                 );
-              return THREAD_METHODS.has(method) ? placed(params) : Effect.succeed(null);
+              return THREAD_METHODS.has(method) ? placed(method, params) : Effect.succeed(null);
             },
             (method, params, answer) => {
               const native = (answer as { thread?: { id?: unknown } } | null)?.thread?.id;

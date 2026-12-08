@@ -57,9 +57,11 @@ const reactTests = [
   "src/features/keyboard/keyboardControllerState.test.tsx",
   "src/widgets/SubscriptionUsageCoordinator.test.tsx",
   "src/features/chats/widgets/KinChoiceCard.test.tsx",
+  "src/features/threads/SecretRequestCard.kin.test.tsx",
   "src/features/chats/widgets/KinDeferralCard.test.tsx",
   "src/features/chats/components/KinWorkingSheet.test.tsx",
   "src/features/chats/components/KinAttachmentImage.test.tsx",
+  "src/features/chats/components/KinAvatar.test.tsx",
   "src/features/chats/KinScheduledScreen.test.tsx",
   "src/features/chats/connections/KinMailRules.test.tsx",
   "src/features/chats/connections/KinPicturesConnect.test.tsx",
@@ -69,6 +71,7 @@ const reactTests = [
   "src/features/chats/components/KinMessageSheet.test.tsx",
   "src/features/chats/components/KinAskSheet.test.tsx",
   "src/features/chats/components/KinAway.test.tsx",
+  "src/features/chats/components/KinTaskDiscuss.test.tsx",
   "src/features/voice-input/useVoiceInputController.test.tsx",
 ];
 

@@ -29,7 +29,7 @@ import { MINUTE_MS } from "../durations.ts";
 import { awayBackOn, holdFor, holdLine } from "../triggers/quietHold.ts";
 import { textLocale, type TextClock } from "./companyProfile.ts";
 import { fieldList, parseFields } from "./lists.ts";
-import { canHearRecord } from "./recordComments.ts";
+import { canHearRecord } from "./recordSight.ts";
 import { entryAfterReading } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import {
@@ -56,7 +56,6 @@ const NOTICE_KINDS = [
   "returned",
   "added",
   "lead",
-  "commented",
   "updated",
   "nudged",
 ] as const;
@@ -333,7 +332,6 @@ const line = (notice: AssignNotice, clock: NoticeClock, gaveTo: string | null = 
   if (participantKind(notice.kind)) return participantLine[notice.kind](task);
   if (notice.kind === "added") return `added you to ${task}`;
   if (notice.kind === "lead") return `made you the lead of ${task}`;
-  if (notice.kind === "commented") return `commented on ${task}${why}`;
   if (notice.kind === "updated") return `updated ${task}${dueText(notice.row, clock)}`;
   if (notice.kind === "nudged") return `asked where ${task} stands`;
   // Why they were chosen is the giver's reason, written about them: it stays on the task's history.
@@ -397,7 +395,6 @@ const bodyFor = (
     (notice) =>
       notice.kind === "taken" ||
       notice.kind === "returned" ||
-      notice.kind === "commented" ||
       notice.kind === "updated" ||
       notice.kind === "nudged",
   );
@@ -435,11 +432,7 @@ export const isGivenHeld = (kind: string) =>
   kind.startsWith(GIVEN_HELD) || kind.startsWith(PARTICIPANT_HELD);
 const participantHeld = (notice: AssignNotice, by: string) =>
   `${PARTICIPANT_HELD}${notice.row.recordId}:${notice.row.rev}:${notice.kind}:${notice.by ?? by}`;
-const recheckWhenHeld = (notice: AssignNotice) =>
-  participantKind(notice.kind) ||
-  (notice.kind === "commented" &&
-    notice.row.registerId === "work" &&
-    alsoOnPeople(notice.row).includes(notice.personId));
+const recheckWhenHeld = (notice: AssignNotice) => participantKind(notice.kind);
 const givenHeld = (row: RecordRow, by: string) => `${GIVEN_HELD}${row.recordId}:${row.rev}:${by}`;
 const heldTask = (kind: string) => {
   const [recordId = "", , ...by] = kind.slice(GIVEN_HELD.length).split(":");
@@ -457,21 +450,12 @@ export const heldGivenBody = Effect.fn("KinAssignNotices.heldGiven")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const byGiver = new Map<string, Array<AssignNotice>>();
-  const comments = new Set<string>();
   const seen = new Set<string>();
   for (const kind of kinds) {
     if (kind.startsWith(PARTICIPANT_HELD)) {
       const [recordId = "", , change = "", ...name] = kind
         .slice(PARTICIPANT_HELD.length)
         .split(":");
-      if (change === "commented") {
-        if (!(yield* canHearRecord(orgId, personId, recordId))) continue;
-        const [post] = yield* sql<{ body: string }>`SELECT body FROM kin_held_posts
-          WHERE org_id = ${orgId} AND person_id = ${personId} AND kind = ${kind}
-          ORDER BY held_at, rowid LIMIT 1`;
-        if (post !== undefined) comments.add(post.body);
-        continue;
-      }
       const id = `${recordId}:${change}`;
       if (!participantKind(change) || seen.has(id)) continue;
       const row = yield* byId(orgId, recordId);
@@ -497,7 +481,7 @@ export const heldGivenBody = Effect.fn("KinAssignNotices.heldGiven")(function* (
       { personId, kind: "given", row, why: reasonOf(row) },
     ]);
   }
-  if (byGiver.size === 0) return comments.size === 0 ? undefined : [...comments].join("\n\n");
+  if (byGiver.size === 0) return undefined;
   const [profile] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
     WHERE org_id = ${orgId} AND person_id = ${personId}`;
   const company = yield* ownerZone(orgId);
@@ -508,7 +492,7 @@ export const heldGivenBody = Effect.fn("KinAssignNotices.heldGiven")(function* (
     bodies.push(
       bodyFor(by, yield* withAfterReading(orgId, personId, notices), clock, now, () => null),
     );
-  return [...bodies, ...comments].join("\n\n");
+  return bodies.join("\n\n");
 });
 
 /** The day a task's holder is back and hears it is theirs, while that line waits on them away. */
@@ -695,7 +679,7 @@ export const tellHolding = Effect.fn("KinAssignNotices.tell")(function* (
         else if (recheckWhenHeld(notice))
           yield* hold(
             // Comments can share a record revision; the original turn-and-body key separates them.
-            participantHeld(notice, notice.kind === "commented" ? messageId : giver),
+            participantHeld(notice, giver),
             bodyFor(giver, [notice], clock, now, gaveTo),
           );
       if (rest.length > 0)
@@ -752,8 +736,6 @@ export const tellHolding = Effect.fn("KinAssignNotices.tell")(function* (
   }
   return { told, waits };
 });
-export const tellPeople = (turn: Turn, notices: ReadonlyArray<AssignNotice>) =>
-  tellHolding(turn, notices).pipe(Effect.map((result) => result.told));
 
 /**
  * A person's task or project news for one banner (`deliverHeld`, `taskNewsBanner`).
@@ -767,7 +749,6 @@ const TaskNews = Schema.Struct({
   by: KinPersonId,
   name: Schema.String,
   codingAgent: Schema.optional(Schema.Boolean),
-  commentId: Schema.optional(Schema.String),
   noticeId: Schema.optional(KinMessageId),
   kind: Schema.Literals(NOTICE_KINDS),
   recordId: Schema.String,
@@ -871,16 +852,10 @@ export const tellOnTasks = Effect.fn("KinAssignNotices.tellOnTasks")(function* (
           const noticeId = show
             ? taskMoveMessageId(orgId, person, mover.change, urgent)
             : undefined;
-          const commentPrefix = "screen:comment:";
-          const commentId =
-            notice.kind === "commented" && mover.change.startsWith(commentPrefix)
-              ? mover.change.slice(commentPrefix.length)
-              : undefined;
           const news: TaskNews = {
             by: mover.personId,
             name: participantKind(notice.kind) && !coding ? firstName(name) : name,
             ...(coding ? { codingAgent: true } : {}),
-            ...(commentId ? { commentId } : {}),
             ...(noticeId === undefined ? {} : { noticeId }),
             kind: notice.kind,
             recordId: notice.row.recordId,
@@ -944,7 +919,6 @@ const NEWS_ONE: Record<TaskNews["kind"], (task: string, to: string | null) => st
   returned: (task) => `handed back ${task}`,
   added: (task) => `added you to ${task}`,
   lead: (task) => `made you the lead of ${task}`,
-  commented: (task) => `commented on ${task}`,
   updated: (task) => `updated ${task}`,
   nudged: (task) => `asked where ${task} stands`,
 };
@@ -957,7 +931,6 @@ const NEWS_MANY: Record<TaskNews["kind"], (count: number) => string> = {
   returned: (count) => `handed back ${count} tasks`,
   added: (count) => `added you to ${count} projects`,
   lead: (count) => `made you the lead of ${count} projects`,
-  commented: (count) => `commented on ${count} tasks`,
   updated: (count) => `updated ${count} of your tasks`,
   nudged: (count) => `asked where ${count} tasks stand`,
 };
@@ -991,18 +964,6 @@ const stillNews = (news: TaskNews, row: RecordRow | undefined, person: KinPerson
   return news.kind !== "nudged" || !isClosed(row.state);
 };
 
-export const standingNewsComments = Effect.fn("KinAssignNotices.standingNewsComments")(function* (
-  orgId: KinOrgId,
-  commentIds: ReadonlyArray<string>,
-) {
-  if (commentIds.length === 0) return new Map<string, string>();
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ commentId: string; recordId: string }>`SELECT
-    comment_id AS "commentId", record_id AS "recordId" FROM kin_record_comments
-    WHERE org_id = ${orgId} AND comment_id IN ${sql.in(commentIds)} AND removed_at IS NULL`;
-  return new Map(rows.map(({ commentId, recordId }) => [commentId, recordId]));
-});
-
 /**
  * The one banner for held news `holdIds` (one person's, from one mover), including the
  * records that the reader can open and the chat whose mute keeps it silent.
@@ -1024,15 +985,11 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
   let notice: { chatId: KinChatId; messageId: KinMessageId } | undefined;
   const seen = new Set<string>();
   const visible = new Map<string, boolean>();
-  const records = new Map<
-    string,
-    Extract<KinPushLanding, { _tag: "set" }>["records"][number] & { commentIds?: Array<string> }
-  >();
+  const records = new Map<string, Extract<KinPushLanding, { _tag: "set" }>["records"][number]>();
   for (const row of rows) {
     const news = Option.getOrUndefined(decodeNews(row.body));
     const id = news === undefined ? "" : `${news.recordId}:${news.kind}`;
-    if (news === undefined || row.personId !== person) continue;
-    if (seen.has(id) && news.kind !== "commented") continue;
+    if (news === undefined || row.personId !== person || seen.has(id)) continue;
     const record = yield* byId(orgId, news.recordId);
     if (record === undefined) continue;
     let canOpen = visible.get(news.recordId);
@@ -1040,23 +997,17 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
       canOpen = yield* canHearRecord(orgId, person, news.recordId);
       visible.set(news.recordId, canOpen);
     }
-    if (
-      (participantKind(news.kind) || news.kind === "commented" || news.kind === "updated") &&
-      !canOpen
-    )
-      continue;
+    if ((participantKind(news.kind) || news.kind === "updated") && !canOpen) continue;
     if (
       !(participantKind(news.kind)
         ? liveParticipantNews(news.kind, record, person)
         : stillNews(news, record, person))
     )
       continue;
-    if (!seen.has(id)) {
-      seen.add(id);
-      told.push(news);
-      if (notice === undefined && news.noticeId !== undefined && row.chatId !== "")
-        notice = { chatId: KinChatId.make(row.chatId), messageId: news.noticeId };
-    }
+    seen.add(id);
+    told.push(news);
+    if (notice === undefined && news.noticeId !== undefined && row.chatId !== "")
+      notice = { chatId: KinChatId.make(row.chatId), messageId: news.noticeId };
     if (canOpen && record.state !== "dropped") {
       const target = records.get(news.recordId) ?? {
         key: record.key,
@@ -1067,10 +1018,6 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
               ? "project"
               : "entry",
       };
-      if (news.kind === "commented" && news.commentId !== undefined) {
-        target.commentIds ??= [];
-        if (!target.commentIds.includes(news.commentId)) target.commentIds.push(news.commentId);
-      }
       records.set(news.recordId, target);
     }
   }
@@ -1081,26 +1028,12 @@ export const taskNewsBanner = Effect.fn("KinAssignNotices.taskNewsBanner")(funct
   const [only, ...more] = opened.values();
   const chatId = rows.find((row) => row.chatId !== "")?.chatId;
   const count = new Set(told.map((news) => news.recordId)).size;
-  const liveComments = yield* standingNewsComments(
-    orgId,
-    [...records.values()].flatMap((record) => record.commentIds ?? []),
-  );
-  const targets = [...records].map(([id, { commentIds, ...record }]) => {
-    const standing = commentIds?.filter((commentId) => liveComments.get(commentId) === id);
-    return standing === undefined || standing.length === 0
-      ? record
-      : { ...record, commentIds: standing };
-  });
   return {
     personId: person,
     count,
     taken: count === 1 && told.some((news) => news.kind === "taken"),
-    missingComment:
-      count === 1 &&
-      [...records.values()].some((record) => record.commentIds !== undefined) &&
-      targets.every((target) => !("commentIds" in target)),
     notice,
-    records: targets,
+    records: [...records.values()],
     body: [
       told.filter((one) => one.codingAgent !== true),
       told.filter((one) => one.codingAgent === true),

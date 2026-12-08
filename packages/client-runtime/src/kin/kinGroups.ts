@@ -90,6 +90,8 @@ export interface KinGroupMemberView {
   readonly you: boolean;
   /** An agent its owner retired: still listed, and it answers nothing. */
   readonly retired: boolean;
+  /** Holds the chat's task, so the host keeps them in it until the task is handed over. */
+  readonly holdsTask: boolean;
 }
 
 const avatarOf = (principal: KinPrincipal, name: string): KinAvatarView =>
@@ -132,6 +134,12 @@ export function kinGroupMemberViews(
         const answers = principal._tag === "agent" && principal.agentId === group.chat.leadAgentId;
         const you = principal._tag === "person" && principal.personId === me;
         const retired = principal._tag === "agent" && retiredAgents.has(principal.agentId);
+        const holder = group.chat.task?.holder;
+        const holdsTask =
+          holder !== undefined &&
+          (holder._tag === "person"
+            ? principal._tag === "person" && principal.personId === holder.personId
+            : principal._tag === "agent" && principal.agentId === holder.agentId);
         return {
           memberId: member.memberId,
           name: member.displayName,
@@ -150,6 +158,7 @@ export function kinGroupMemberViews(
           answers,
           you,
           retired,
+          holdsTask,
         };
       })
   );

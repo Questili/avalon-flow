@@ -327,6 +327,46 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
  * what `SHARED_TOOLS` allows. The gate runs it before every call; services whose writes outlive
  * the call run it again inside them.
  */
+export const SECRET_REQUEST_REFUSAL =
+  "A private value is asked only right after the owner messages you in their own chat with you. Don't ask for it here, on a kin_ask card or in a message: tell them to message you directly, then ask again there.";
+
+export const SECRET_REF_REFUSAL =
+  'In a company chat, ask with delivery: "file": no tool here takes a secretRef. Use the file only inside a command, as "$(cat <file>)", and never print it.';
+
+/** A request that returns a one-use secretRef, which no company tool can spend yet. */
+const asksForRef = (args: unknown) =>
+  !Predicate.isReadonlyObject(args) ||
+  (args.fields === undefined && args.value === undefined && args.delivery !== "file");
+
+/**
+ * T3's secret card is answered through the owner's own session, so it is asked only in the
+ * owner's direct chat with the agent, with no other person in it, in a turn the owner started
+ * there by a message or a tap of their own: never in a group, the Team room, a task's chat, an
+ * unattended run, a turn another lead passed on, or a message a key or coding agent sent.
+ */
+const ownerAlone = Effect.fn("KinSharedTools.ownerAlone")(function* (turn: Turn) {
+  const chat = yield* turnChat(turn);
+  if (chat === undefined || !chat.asked) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const [found] = yield* sql<{ people: number; owner: number; started: number }>`SELECT
+      (SELECT COUNT(*) FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+        AND m.principal_kind = 'person' AND m.left_at IS NULL) AS people,
+      (SELECT COUNT(*) FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+        AND m.principal_kind = 'person' AND m.left_at IS NULL
+        AND m.person_id = a.owner_person_id) AS owner,
+      (SELECT COUNT(*) FROM kin_events e WHERE e.org_id = c.org_id AND e.agent_id = a.agent_id
+        AND e.wakeup_id = ${turn.wakeupId} AND e.tag IN ('chat.message', 'widget.action')
+        AND json_extract(e.json, '$.chatId') = c.chat_id
+        AND json_extract(e.json, '$.origin') IS NULL
+        AND json_extract(e.json, '$.provenance._tag') = 'human'
+        AND json_extract(e.json, '$.provenance.personId') = a.owner_person_id
+        AND NOT EXISTS (SELECT 1 FROM kin_event_outside o
+          WHERE o.org_id = e.org_id AND o.event_id = e.event_id)) AS started
+    FROM kin_chats c JOIN kin_agents a ON a.org_id = c.org_id AND a.agent_id = ${turn.agentId}
+    WHERE c.org_id = ${turn.orgId} AND c.chat_id = ${chat.chatId} AND c.kind = 'direct'`;
+  return found !== undefined && found.people === 1 && found.owner === 1 && found.started > 0;
+});
+
 export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
   function* (turn: Turn, name: string, args: unknown, confined = false) {
     if (yield* aborted(turn)) return SHARED_REFUSAL;
@@ -339,6 +379,8 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     if (review !== undefined) return review ? undefined : refusal;
     const bills = yield* billToolAllowed(turn, name, args);
     if (bills !== undefined) return bills ? undefined : refusal;
+    if (name === "request_secret" && !(yield* ownerAlone(turn))) return SECRET_REQUEST_REFUSAL;
+    if (name === "request_secret" && asksForRef(args)) return SECRET_REF_REFUSAL;
     if ((yield* effectiveAudience(turn)) === "owner_only") return undefined;
     return (yield* sharedToolAllowed(turn, name, args)) ? undefined : refusal;
   },

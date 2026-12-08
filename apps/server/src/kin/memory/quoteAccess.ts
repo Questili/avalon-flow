@@ -1,8 +1,10 @@
-import type { KinAgentId, KinOrgId } from "@t3tools/contracts";
+import type { KinAgentId, KinChatId, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { parseDocument } from "yaml";
 
+import { KinPersonId } from "@t3tools/contracts";
+import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { isItemPath } from "./checkoutPaths.ts";
 import { FRONT_MATTER_YAML, parseFrontMatter } from "./frontMatter.ts";
@@ -12,8 +14,8 @@ export const CHAT_SOURCE = /^kin:chat:([^:]+):message:(.+)$/;
 
 /**
  * When each cited message `person` can open in chat now was said, by ref: a posted text message,
- * in a chat they are still in, from where they may read (`readableBy`). One deleted, or in a chat
- * they left, is missing. The one rule for every reader that shows an item's quote.
+ * in a chat they are still in and may see (`actorCanSeeChat`), from where they may read
+ * (`readableBy`). One deleted, or in a chat they left, is missing. The one rule for every reader that shows an item's quote.
  */
 export const readableSources = Effect.fn("KinMemory.readableSources")(function* (
   orgId: KinOrgId,
@@ -35,6 +37,14 @@ export const readableSources = Effect.fn("KinMemory.readableSources")(function* 
       AND left_at IS NULL AND chat_id IN ${sql.in([...cited.keys()])}
     ORDER BY chat_id, member_id`;
   for (const { chatId, memberId } of members) {
+    // A row left in a task's chat after they lost sight of the task quotes nothing.
+    if (
+      !(yield* actorCanSeeChat(
+        { _tag: "person", orgId, personId: KinPersonId.make(person) },
+        { chatId: chatId as KinChatId, teamId: null },
+      ))
+    )
+      continue;
     const rows = yield* sql<{ messageId: string; createdAt: string }>`SELECT
         message_id AS "messageId", created_at AS "createdAt" FROM kin_messages
       WHERE kin_messages.org_id = ${orgId} AND kin_messages.chat_id = ${chatId}

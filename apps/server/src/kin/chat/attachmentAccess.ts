@@ -17,7 +17,6 @@ import * as SessionStore from "../../auth/SessionStore.ts";
 import { logoFile } from "../gendocs/brand.ts";
 import { KinServer } from "../KinServer.ts";
 import { readProfile } from "../work/companyProfile.ts";
-import { commentFileReadable } from "../work/recordComments.ts";
 import { KIN_ATTACHMENT_ID_PREFIX } from "./attachmentIds.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { KinIdentity } from "./KinIdentity.ts";
@@ -72,20 +71,7 @@ export const authorizeAttachmentRead = Effect.fn("Kin.authorizeAttachmentRead")(
                 )
               : undefined;
           const fileId = source ?? attachmentId;
-          return yield* Context.get(kin.value, KinChatService)
-            .attachmentReadable(people, fileId)
-            .pipe(
-              // A file on a task's comment is read by whoever sees the task.
-              Effect.filterOrElse(
-                (onMessage) => onMessage || Option.isNone(sql),
-                () =>
-                  Option.isNone(sql)
-                    ? Effect.succeed(false)
-                    : commentFileReadable(people, fileId).pipe(
-                        Effect.provideService(SqlClient.SqlClient, sql.value),
-                      ),
-              ),
-            );
+          return yield* Context.get(kin.value, KinChatService).attachmentReadable(people, fileId);
         }),
       ),
       // A failed lookup is refused like a stranger: reading is denied by default.

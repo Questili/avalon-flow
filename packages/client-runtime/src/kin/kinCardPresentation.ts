@@ -9,6 +9,8 @@ import {
   KIN_SOCIAL_PACK_CARD,
   KIN_SOCIAL_WEEK_CARD,
   KIN_STATEMENT_PASSWORD_CARD,
+  KIN_SECRET_REQUEST_CARD,
+  KinSecretRequestCardState,
   KIN_STATEMENT_REVIEW_CARD,
   KinReminderCard,
   KinRoutineCard,
@@ -109,6 +111,8 @@ export type KinCardView =
   | { readonly kind: "doc"; readonly doc: KinDocCardView }
   | { readonly kind: "statement_review"; readonly review: KinStatementReviewView }
   | { readonly kind: "statement_password"; readonly password: KinStatementPasswordView }
+  /** T3's own secret request, drawn by T3's card: what it asks and where it stands, no value. */
+  | { readonly kind: "secret_request"; readonly item: KinSecretRequestCardState }
   | { readonly kind: "bill_batch"; readonly bills: KinBillBatchCardView }
   | { readonly kind: "money_in_check"; readonly check: KinMoneyInCheckView }
   | { readonly kind: "social_week"; readonly week: KinSocialWeekView }
@@ -134,6 +138,7 @@ const STATUS: Record<TaskStatus, { readonly label: string; readonly tone: KinTas
 const decodeTaskState = Schema.decodeUnknownOption(KinTaskCardState);
 const decodeRoutine = Schema.decodeUnknownOption(KinRoutineCard);
 const decodeVisual = Schema.decodeUnknownOption(KinVisualCardState);
+const decodeSecretRequest = Schema.decodeUnknownOption(KinSecretRequestCardState);
 const decodeReminder = Schema.decodeUnknownOption(KinReminderCard);
 const decodeScheduledTask = Schema.decodeUnknownOption(KinScheduledTaskCard);
 
@@ -664,6 +669,10 @@ function kinLiveCardView(
     case KIN_STATEMENT_PASSWORD_CARD: {
       const password = kinStatementPasswordView(widget);
       return password === null ? unknown(widget) : { kind: "statement_password", password };
+    }
+    case KIN_SECRET_REQUEST_CARD: {
+      const item = decodeSecretRequest(widget.state);
+      return Option.isSome(item) ? { kind: "secret_request", item: item.value } : unknown(widget);
     }
     case KIN_BILL_BATCH_CARD: {
       const bills = kinBillBatchCardView(widget);

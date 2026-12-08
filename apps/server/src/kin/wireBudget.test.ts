@@ -80,6 +80,7 @@ import { demandOfTick, makeMoneyStream } from "./work/moneyStream.ts";
 import * as Money from "./work/ownerMoney.ts";
 import * as MoneyAnswers from "./work/ownerMoneyAnswers.ts";
 import * as Work from "./work/ownerWork.ts";
+import { discuss as discussTask } from "./work/taskDiscuss.ts";
 import * as WorkStream from "./work/workStream.ts";
 import {
   as,
@@ -845,7 +846,7 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
         KinDesktopNotice,
         KinDesktopNotice.make({
           title: "Tasks",
-          body: "A teammate commented on W-1 Sample task",
+          body: "A teammate updated W-1 Sample task",
           ring: true,
           data: {
             kin: 1,
@@ -856,7 +857,6 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
               _tag: "record",
               recordKind: "task",
               key: "W-1",
-              commentIds: [`comment-${"0".repeat(36)}`],
               fallback: {
                 chatId,
                 messageId: KinMessageId.make(`kin-task-move-${"0".repeat(32)}`),
@@ -1107,3 +1107,55 @@ withLayer(chatLayer)("Kin chat wire budget", (it) => {
       }),
   );
 });
+
+withLayer(Layer.mergeAll(chatLayer, KinRecords.layer.pipe(Layer.provide(chatLayer))))(
+  "Kin discussed-task list wire budget",
+  (it) => {
+    it.effect(
+      "discussed tasks with long messages stay slim on kin.work.list (capped preview, no member lists)",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const chats = yield* ChatService.KinChatService;
+          const { owner } = yield* KinIdentity;
+          const org = owner.orgId;
+          const zoya = KinPersonId.make("budget-zoya");
+          const zoyaId: PersonIdentity = { _tag: "person", orgId: org, personId: zoya };
+          yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${zoya}, ${org}, 'budget-zoya', 'Zoya', ${created}, 'member')
+          ON CONFLICT DO NOTHING`;
+          const longMessage = `Summary line\n\n${"Invented status detail ".repeat(80)}`;
+          const keys = [];
+          for (let i = 0; i < 10; i++) {
+            const task = yield* Work.create([owner], {
+              orgId: org,
+              title: `Invented discussed task ${i + 1}`,
+              owner: { _tag: "person", personId: zoya },
+              clientRequestId: `disc-budget-${i}`,
+            });
+            keys.push(task.key);
+            const opened = yield* discussTask([owner], { orgId: org, key: task.key });
+            if (opened._tag !== "chat") return yield* Effect.die(new Error("expected task chat"));
+            yield* chats.send(zoyaId, {
+              chatId: opened.chat.chatId,
+              body: longMessage,
+              clientMessageId: `disc-msg-${i}`,
+            });
+          }
+          const list = yield* Work.list([owner], { orgId: org });
+          const listBytes = wireBytes(successOf(KinWorkRpcs, "kin.work.list"), list);
+          expect(list.records).toHaveLength(10);
+          for (const row of list.records) {
+            expect(row.discussion?.members).toBeUndefined();
+            expect(row.discussion?.lastMessage?.body.length ?? 0).toBeLessThanOrEqual(140);
+            expect(row.discussion?.lastMessage?.body ?? "").not.toContain("\n");
+          }
+          // 10 discussed tasks with 1,800-byte messages stay ~10.7 KB total (vs ~29 KB uncapped + members).
+          expect(listBytes).toBeLessThan(12_000);
+          // Task detail still includes members.
+          const detail = yield* Work.get([owner], { orgId: org, key: keys[0]! });
+          expect(detail.discussion?.members?.length).toBeGreaterThanOrEqual(2);
+        }),
+    );
+  },
+);

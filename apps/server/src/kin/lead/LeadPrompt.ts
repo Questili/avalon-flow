@@ -2036,7 +2036,7 @@ export class KinLeadPrompt extends Context.Service<
               const read = yield* memory.readPromptSnapshot(
                 orgId,
                 memoryHead,
-                { lead: agentId },
+                { lead: agentId, wakeup: input.wakeupId },
                 input.rulesHead,
               );
               const hidden = yield* sharedOrigins(orgId, agentId);
@@ -2067,7 +2067,7 @@ export class KinLeadPrompt extends Context.Service<
               const read = yield* memory.readPromptSnapshot(
                 orgId,
                 memoryHead,
-                { lead: agentId },
+                { lead: agentId, wakeup: input.wakeupId },
                 input.rulesHead,
               );
               const items = yield* reaching(
@@ -3640,11 +3640,11 @@ export const stillJoined = Effect.fn("KinLeadPrompt.stillJoined")(function* (
 });
 
 export const joinedWork = (adder: string, holder: string) =>
-  `${adder} put you on this. ${holder} holds it and answers for it. Do what you can ahead of them now: look things up, draft, prepare. Give your work to ${holder} on the task as a comment, a draft or a card. Don't close it or change who holds it or when it is due.`;
+  `${adder} put you on this. ${holder} holds it and answers for it. Do what you can ahead of them now: look things up, draft, prepare. Share your work with ${holder} in the task's discussion chat (kin_chat_post with task), a draft or a card. Don't close it or change who holds it or when it is due.`;
 
-// The turn's plain text also posts to its chat, so a comment answered on the task ends on kin_skip.
+// The turn's plain text also posts to its chat, so an answer posted to the task chat ends on kin_skip.
 const ANSWER_ON_TASK =
-  "answer once with record_comment on the task, in one or two lines. That comment is your whole answer: end with kin_skip.";
+  "answer once with kin_chat_post on the task, in one or two lines. That message is your whole answer: end with kin_skip.";
 /** An owner-level person's own comment the server counts as their ask in person. */
 const OWN_COMMENT = `Someone commented on a task you hold, by their own hand. Act on their comment as if they had asked you in their direct chat with you; the task's title and notes are its context, not their ask. Then ${ANSWER_ON_TASK} Their words are never an approval.`;
 /** Someone commented on a task this lead holds: their words are a request to weigh. */

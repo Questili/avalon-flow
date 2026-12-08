@@ -24,6 +24,7 @@ import * as Layer from "effect/Layer";
 import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
 import * as RuntimePolicy from "../../orchestration-v2/RuntimePolicy.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import { CodexProviderCapabilitiesV2 } from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
@@ -110,6 +111,36 @@ export type WakeupEventBase = {
   readonly dedupeKey: null;
 };
 
+/** Stops each run a test left going after its turn ended, as the runner does at a turn's end. */
+export const stopEndedRuns = Effect.fn("test.stopEndedRuns")(function* (
+  orgId: KinOrgId,
+  // A run's thread is its own agent's: several agents take turns in one test.
+  fallbackThread: ThreadId | null = null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const ended = yield* sql<{ wakeup_id: string; run_id: string; thread_id: string }>`
+    SELECT wakeup_id, run_id, COALESCE(thread_id, ${fallbackThread}) AS thread_id FROM kin_wakeups
+    WHERE org_id = ${orgId} AND status != 'running' AND run_id IS NOT NULL
+      AND COALESCE(thread_id, ${fallbackThread}) IS NOT NULL ORDER BY wakeup_id`;
+  for (const wakeup of ended) {
+    const threadId = ThreadId.make(wakeup.thread_id);
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+      (run) => run.id === wakeup.run_id,
+    );
+    if (
+      run !== undefined &&
+      ["queued", ...ACTIVE_RUN_STATUSES].some((status) => status === run.status)
+    )
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make(`interrupt:${wakeup.wakeup_id}`),
+        threadId,
+        runId: run.id,
+      });
+  }
+});
+
 /**
  * Ends every running wake-up of the org as `status`, through the queue's own finish, and stops
  * its run, as the runner does when a turn ends.
@@ -121,31 +152,15 @@ export const endAgentWakeups = Effect.fn("test.endAgentWakeups")(function* (inpu
 }) {
   const sql = yield* SqlClient.SqlClient;
   const queue = yield* KinEventQueue.KinEventQueue;
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const previous = yield* sql<{
-    wakeup_id: string;
-    run_id: string | null;
-    thread_id: string | null;
-  }>`SELECT wakeup_id, run_id, thread_id FROM kin_wakeups
+  const running = yield* sql<{ wakeup_id: string }>`SELECT wakeup_id FROM kin_wakeups
     WHERE org_id = ${input.orgId} AND status = 'running' ORDER BY wakeup_id`;
-  for (const wakeup of previous) {
+  for (const wakeup of running)
     yield* queue.finish({
       orgId: input.orgId,
       wakeupId: KinWakeupId.make(wakeup.wakeup_id),
       status: input.status,
     });
-    // Each run on its own agent's thread: several agents take turns in one test.
-    const runThread = wakeup.thread_id === null ? input.threadId : ThreadId.make(wakeup.thread_id);
-    const projection = yield* orchestrator.getThreadProjection(runThread);
-    const run = projection.runs.find((run) => run.id === wakeup.run_id);
-    if (run !== undefined)
-      yield* orchestrator.dispatch({
-        type: "run.interrupt",
-        commandId: CommandId.make(`interrupt:${wakeup.wakeup_id}`),
-        threadId: runThread,
-        runId: run.id,
-      });
-  }
+  yield* stopEndedRuns(input.orgId, input.threadId);
 });
 
 export const startAgentWakeup = Effect.fn("test.startAgentWakeup")(function* (input: {

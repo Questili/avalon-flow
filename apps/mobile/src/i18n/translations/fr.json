@@ -3685,7 +3685,7 @@
   "3dd825618f648e2b": "Erreur",
   "d541200967925ba0": "Non démarré",
   "9ce481a7fc9fd402": "Démarrer un autre shell pour ce fil",
-  "22aa380db6f12f31": "Enregistrer de façon sécurisée",
+  "22aa380db6f12f31": "Save securely",
   "3dc0cbed875782b8": "Valeur",
   "334d39ccc4da3883": "Saisir les valeurs de façon sécurisée",
   "60bdf5a1798475b3": "Saisir de façon sécurisée",
@@ -5151,11 +5151,13 @@
     ["number"],
     " a besoin d’un chemin sous body, headers ou query, et d’une valeur."
   ],
-  "56bee13ecd65205d": "Stocké de façon sécurisée, jamais montré à l’agent",
-  "8e204ff0a93b163a": "Hors de la discussion, dans un fichier privé que les commandes de cet agent peuvent lire pendant 24 heures",
-  "a378af4be3c2c500": "Hors de la discussion, dans des fichiers privés que les commandes de cet agent peuvent lire pendant 24 heures",
+  "6023ff547deece18": "Conservé pour un seul usage. Ni montré à l'agent, ni affiché dans le chat.",
+  "31293286f8944aa9": "Va dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
+  "52371597d0bb5477": "Va dans des fichiers que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
   "a5d0450a81e31cfa": "Collez le secret",
-  "5b9acf8a434c232e": "Enregistré de façon sécurisée et gardé privé",
+  "65fab2f9707ac1f1": "Conservé pour un seul usage. Non affiché dans le chat.",
+  "1b3c687b6d1c3986": "Dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
+  "aab7149f8865b2e9": "Dans des fichiers que l'agent peut lire pendant 24 heures. Non affichés dans le chat.",
   "383ec0d25615ca90": ["Utilisez une référence 1Password comme ", ["example"], "."],
   "6e0ac92f285866e9": ["Indisponible sur ce serveur : ", ["hint"]],
   "a033a865a7861bfe": ["Authentifié en tant que ", ["account"], " · ", ["detail"]],
@@ -7634,6 +7636,11 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Tout le monde dans ce chat verra ta réponse.",
+  "7077440eb88e4644": "Vous avez ignoré ceci.",
+  "722a60728c372f98": [["name"], " a ignoré ceci."],
+  "4b3d8dbf30d7171c": ["Vous avez répondu : « ", ["value"], " »"],
+  "e55c3184df4622d5": [["name"], " a répondu : « ", ["value"], " »"],
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -7673,6 +7680,15 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "f00478933da55caf": "Attend votre validation",
+  "5ad9f5add8506f4d": "« Off » : les agents ne peuvent pas l’utiliser. « Allowed » : les agents l’utilisent quand ils en ont besoin. Attend votre validation : rien ne se passe tant que vous n’appuyez pas sur « Confirm » sur une carte qui montre exactement ce qu’il fera.",
+  "e414a44451c54eea": "Pas encore examiné.",
+  "5d6ab3406802c51c": "Impossible de dire ce que cela fait.",
+  "516399662674d8de": "Envoie de l’argent. Avec « Allowed », il s’exécute sans votre validation.",
+  "293951257149c5e4": "Envoie des e-mails. Avec « Allowed », il s’exécute sans votre validation.",
+  "843b64bbd73c0b0d": "Modifié depuis que vous l’avez autorisé.",
+  "677be0e3ca6860e2": "Modifié depuis que vous l’avez autorisé, et envoie de l’argent. Avec « Allowed », il s’exécute sans votre validation.",
+  "e8fe244ac0b83be1": "Modifié depuis que vous l’avez autorisé, et envoie des e-mails. Avec « Allowed », il s’exécute sans votre validation.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -7809,6 +7825,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Nomme les deux",
+  "a6077dae8344d8d2": ["Nomme les ", ["count"]],
   "71d13cbd2a5688c9": "Status",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
   "3a83a882d87ed9bb": "Couldn't read the status of Avalon Flow's computer.",
@@ -7954,6 +7972,82 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Vu par ", ["name"]],
+  "6af136db3c9d994e": ["Vu par ", ["first"], " et ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Vu par ", ["count"]],
+  "8b976303a755b7d8": [["name"], " est en train d’écrire"],
+  "fc37d58cf28ccb26": [["first"], " et ", ["second"], " sont en train d’écrire"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " personne est en train d’écrire"],
+        "other": [["count"], " personnes sont en train d’écrire"]
+      }
+    ]
+  ],
+  "66572d546ffcd6f8": "Cette tâche a été abandonnée, son chat est donc en lecture seule.",
+  "3072a03c925c9612": "Vous n’êtes pas encore dans ce chat. L’ouvrir vous y ajoute.",
+  "d77dc946d3b31b93": "Vous êtes seul sur cette tâche. Choisissez avec qui en discuter.",
+  "b0ca566b1855e33b": "Le chat ne s'est pas ouvert.",
+  "283df0a47fa13e2b": "Aucun message pour l’instant.",
+  "19980bd657c9efa2": "Détient cette tâche, donc reste dans ce chat. Confiez d'abord la tâche à quelqu'un d'autre.",
+  "c25b4efee973f968": "Démarrer un chat",
+  "5af7ede0e9fe1e05": ["Démarrer un chat avec ", ["first"]],
+  "b5bb7c0d95b093b4": ["Démarrer un chat avec ", ["first"], " et ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autre"],
+        "other": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autres"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Vous seul",
+  "a272e78bfe34d287": ["Vous et ", ["first"]],
+  "509f8bc5c1e6f25b": ["Vous, ", ["first"], " et ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Vous, ", ["first"], " et ", ["count"], " autre"],
+        "other": ["Vous, ", ["first"], " et ", ["count"], " autres"]
+      }
+    ]
+  ],
+  "55be5bf2ac6ed38e": [["first"], " et ", ["second"]],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " et ", ["count"], " autre"],
+        "other": [["first"], " et ", ["count"], " autres"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Les personnes ajoutées rejoignent aussi ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "En cours",
+        "done": "Terminée",
+        "open": "Pas commencée",
+        "other": "Abandonnée",
+        "waiting": "En attente"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["En retard, prévue ", ["day"]],
+  "2d5f4160b3fae609": ["Échéance ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " étapes sur ", ["total"]],
+  "380d48f3e9be747f": ["Ensuite : ", ["step"]],
   "c406c37af4f11a8f": "Ce lien sera refusé parce qu’il commence par http://. Ouvrez Avalon Flow à une adresse qui commence par https://, puis créez le lien à cette adresse.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -9053,7 +9147,6 @@
       }
     ]
   ],
-  "55be5bf2ac6ed38e": [["first"], " et ", ["second"]],
   "b3b574a4fc90cc14": [["items"], " et ", ["last"]],
   "645318050ff9cf71": "Réflexion",
   "fa44b4c161a9e427": ["Réflexion (×", ["count"], ")"],
@@ -14194,6 +14287,26 @@
   "77c0f5025e961b9d": "thank you",
   "64daf4dbd4505a49": "sad",
   "52401eb6e9960c61": "hundred",
+  "84e42e176a756607": "Discuter",
+  "fce238faa7bef902": "Discuter avec",
+  "ed43484613789db4": "Votre agent",
+  "5f65c009cc4d3b7b": "Coéquipiers",
+  "48ec7d9a746fbf63": "Personne d’autre n’est encore dans l’équipe.",
+  "b127ec892326e487": "Chats de tâches",
+  "a665dea0f757d0db": "Chat de tâche",
+  "3e11a40337072e0c": "Ouvre la tâche",
+  "d60d765c10a63646": "Ouvre le chat",
+  "507850bbe333d541": "Vous ne pouvez plus voir cette discussion. Ce que vous écriviez est copié.",
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " message non lu"],
+        "other": [["count"], " messages non lus"]
+      }
+    ]
+  ],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",
   "9840a2444ce2fbbc": "To",
@@ -14221,6 +14334,7 @@
     },
     "."
   ],
+  "1d2837a414edb583": "Réglages",
   "f86e230035fbc5eb": "Filtrer les tickets",
   "34bb3200495d37ad": "Filtrer les pull requests",
   "51e4c77f8ed218f0": [
@@ -14399,23 +14513,5 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
-  "c52549b81a010227": "Nomme les deux",
-  "a6077dae8344d8d2": ["Nomme les ", ["count"]],
-  "68a00e2e3f8f96af": ["Vu par ", ["name"]],
-  "6af136db3c9d994e": ["Vu par ", ["first"], " et ", ["second"]],
-  "cd9dddf4cc1a3fe9": ["Vu par ", ["count"]],
-  "8b976303a755b7d8": [["name"], " est en train d’écrire"],
-  "fc37d58cf28ccb26": [["first"], " et ", ["second"], " sont en train d’écrire"],
-  "307687f8b7cecf0b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " personne est en train d’écrire"],
-        "other": [["count"], " personnes sont en train d’écrire"]
-      }
-    ]
-  ],
-  "1d2837a414edb583": "Réglages"
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
 }

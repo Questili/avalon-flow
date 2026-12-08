@@ -6,6 +6,7 @@ import { chatShared } from "../chat/sharing.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
+import { turnThreadSql } from "../lead/turnThread.ts";
 
 export const ruleSetter = Effect.fn("KinMailRules.setter")(function* (
   orgId: KinOrgId,
@@ -39,7 +40,8 @@ export const directRuleLead = Effect.fn("KinMailRules.directLead")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [lead] = yield* sql<{ name: string; ownerPersonId: KinPersonId; threadId: string | null }>`
-    SELECT l.name, a.owner_person_id AS "ownerPersonId", l.thread_id AS "threadId"
+    SELECT l.name, a.owner_person_id AS "ownerPersonId",
+      ${turnThreadSql(sql, "l", sql`${chatId}`)} AS "threadId"
     FROM kin_agents a
     JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     JOIN kin_chats c ON c.org_id = a.org_id AND c.chat_id = ${chatId}

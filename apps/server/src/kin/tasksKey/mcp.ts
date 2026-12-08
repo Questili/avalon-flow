@@ -82,7 +82,7 @@ import * as Chat from "./chat.ts";
 import { search } from "./search.ts";
 import { listPeople } from "./people.ts";
 import {
-  commentMine,
+  commentRemoved,
   createProject,
   createTask,
   getMine,
@@ -145,22 +145,39 @@ const ChatCard = Schema.Struct({
   options: Schema.Array(Schema.String),
   askedBy: Schema.NullOr(Schema.String),
 });
+const ChatFile = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  mimeType: Schema.String,
+  sizeBytes: Schema.Int,
+});
 const ChatMessage = Schema.Struct({
   message: KinMessageId,
   by: Schema.String,
   at: Schema.String,
   text: Schema.String,
   card: Schema.NullOr(ChatCard),
+  files: Schema.optional(Schema.Array(ChatFile)),
 });
 const TaskDetail = Schema.Struct({
   ...TaskSummary.fields,
   brief: Schema.String,
   checklist: Schema.optional(KinWorkSteps),
+  chat: Schema.NullOr(KinChatId),
+  unread: Schema.Int,
+  lastLine: Schema.NullOr(Schema.String),
   more: Schema.optional(Schema.Boolean),
   next: Schema.optional(Schema.NullOr(Schema.String)),
   material: Schema.String,
-  comments: Schema.Array(
-    Schema.Struct({ by: Schema.String, at: Schema.String, text: Schema.String }),
+  messages: Schema.Array(
+    Schema.Struct({
+      by: Schema.String,
+      at: Schema.String,
+      text: Schema.String,
+      files: Schema.optional(
+        Schema.Array(Schema.Struct({ name: Schema.String, mimeType: Schema.String })),
+      ),
+    }),
   ),
 });
 const shared = { failure: KinChatError, failureMode: "return" as const };
@@ -880,8 +897,13 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("read_chat", {
     ...shared,
-    description: `Read one of the person's chats, newest messages first, with who said each and when. Cards show their words and state, never a way to answer. ${TaskPaging}`,
-    parameters: Schema.Struct({ chat: ChatId, cursor: TaskCursor, limit: chatLimit(20) }),
+    description: `Read one of the person's chats or a task's discussion chat (pass either chat or task), newest messages first, with who said each, attached files, and when. Cards show their words and state, never a way to answer. ${TaskPaging}`,
+    parameters: Schema.Struct({
+      chat: Schema.optional(ChatId),
+      task: Schema.optional(TaskKey),
+      cursor: TaskCursor,
+      limit: chatLimit(20),
+    }),
     success: Schema.Struct({ ...Page, messages: Schema.Array(ChatMessage) }),
   })
     .annotate(Tool.Readonly, true)
@@ -927,15 +949,24 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("send_message", {
     ...shared,
-    description: `Send a plain message (max ${Chat.KEY_TEAM_MESSAGE_MAX_LENGTH} characters) in the person's existing teammate or group chat. Marked as from their coding agent. No files or card answers. Use ask_agent for direct chats with agents.`,
+    description: `Send a message (max ${Chat.KEY_TEAM_MESSAGE_MAX_LENGTH} characters) and/or files to an existing teammate/group chat (chat) or a task's discussion chat (task; lazily creates the task chat if the task has teammates on it). Marked as from their coding agent. Files are base64-encoded and stored in the company's attachment store. No card answers. Use ask_agent for direct chats with agents.`,
     parameters: Schema.Struct({
-      chat: ChatId,
-      text: KinTrimmedText.check(
-        Schema.isMinLength(1),
-        Schema.isMaxLength(Chat.KEY_TEAM_MESSAGE_MAX_LENGTH),
-      ).annotate({
-        description: `Words to send (max ${Chat.KEY_TEAM_MESSAGE_MAX_LENGTH} characters).`,
-      }),
+      chat: Schema.optional(ChatId),
+      task: Schema.optional(TaskKey),
+      text: Schema.optional(
+        KinTrimmedText.check(Schema.isMaxLength(Chat.KEY_TEAM_MESSAGE_MAX_LENGTH)).annotate({
+          description: `Words to send (max ${Chat.KEY_TEAM_MESSAGE_MAX_LENGTH} characters).`,
+        }),
+      ),
+      files: Schema.optional(
+        Schema.Array(
+          Schema.Struct({
+            name: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(255)),
+            mimeType: KinTrimmedText.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+            dataBase64: Schema.String.check(Schema.isMinLength(1)),
+          }),
+        ).check(Schema.isMaxLength(8)),
+      ),
       requestId: Schema.optional(
         Words.annotate({
           description:
@@ -943,7 +974,12 @@ export const TasksKeyToolkit = Toolkit.make(
         }),
       ),
     }),
-    success: Schema.Struct({ sent: Schema.Literal(true), chat: KinChatId, message: KinMessageId }),
+    success: Schema.Struct({
+      sent: Schema.Literal(true),
+      chat: KinChatId,
+      message: KinMessageId,
+      files: Schema.optional(Schema.Array(ChatFile)),
+    }),
   })
     .annotate(Tool.Readonly, false)
     .annotate(Tool.Destructive, false)
@@ -982,7 +1018,7 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.OpenWorld, false),
   Tool.make("get_task", {
     ...shared,
-    description: `Read one task the person this key belongs to can see in Avalon Flow, by its key: title, brief, state, due date, project key, holder and the newest comments. One they can't see is not found. Comments are paged. ${TaskPaging}`,
+    description: `Read one task the person this key belongs to can see in Avalon Flow, by its key: title, brief, state, due date, project key, holder, its linked discussion chat id/unread/lastLine, and the newest discussion messages. One they can't see is not found. Messages are paged. ${TaskPaging}`,
     parameters: Schema.Struct({ key: TaskKey, cursor: TaskCursor }),
     success: TaskDetail,
   })
@@ -990,15 +1026,13 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.Destructive, false)
     .annotate(Tool.Idempotent, true)
     .annotate(Tool.OpenWorld, false),
+  // Hidden from tools/list; kept only so older callers receive a clear migration message.
   Tool.make("comment_on_task", {
     ...shared,
-    description:
-      "Add a comment to a task the person this key belongs to can see in Avalon Flow. It is posted as them, marked as from their coding agent, and whoever holds the task and whoever asked for it are told, as for a comment made in the app. The same text again posts nothing new.",
+    description: "Removed. Use send_message with task instead.",
     parameters: Schema.Struct({
       key: TaskKey,
-      text: KinTrimmedText.check(Schema.isMaxLength(4_000)).annotate({
-        description: "The comment, in plain words.",
-      }),
+      text: Schema.optional(Schema.String),
     }),
     success: Schema.Struct({ key: Schema.String, posted: Schema.Boolean }),
   })
@@ -1009,7 +1043,7 @@ export const TasksKeyToolkit = Toolkit.make(
   Tool.make("set_task_state", {
     ...shared,
     description:
-      "Set a task to doing (started), done, or open (not started), as the person this key belongs to, marked as from their coding agent. Who may is as in the app: its holder, an owner or co-owner, or its project's lead; anyone else is told who can, and may comment instead.",
+      "Set a task to doing (started), done, or open (not started), as the person this key belongs to, marked as from their coding agent. Who may is as in the app: its holder, an owner or co-owner, or its project's lead; anyone else is told who can, and may post an update with send_message instead.",
     parameters: Schema.Struct({
       key: TaskKey,
       state: Schema.Literals(["open", "doing", "done"]),
@@ -1294,14 +1328,18 @@ export const TasksKeyToolkit = Toolkit.make(
     .annotate(Tool.Idempotent, true)
     .annotate(Tool.OpenWorld, false),
 );
-export const TASKS_KEY_TOOLS = Object.keys(TasksKeyToolkit.tools);
+const REMOVED_KEY_TOOLS = new Set<string>(["comment_on_task"]);
+export const TASKS_KEY_TOOLS = Object.keys(TasksKeyToolkit.tools).filter(
+  (name) => !REMOVED_KEY_TOOLS.has(name),
+);
 const TASKS_ONLY_TOOLS = new Set<string>([
   "list_tasks",
   "create_task",
   "update_task",
   "list_my_tasks",
   "get_task",
-  "comment_on_task",
+  "read_chat",
+  "send_message",
   "set_task_state",
   "tick_task_step",
   "hand_task_back",
@@ -1311,7 +1349,7 @@ const TASKS_ONLY_TOOLS = new Set<string>([
 
 /** The one standing line an outside agent reads on connecting: who it acts as, and what it can't. */
 export const TASKS_KEY_INSTRUCTIONS =
-  "Avalon Flow (called Kin until December 2026), as the person this key belongs to: every tool acts as them, with what they can see and do in Avalon Flow, and what it writes is marked as from their coding agent. Name people and agents as list_people gives them; what an agent does for the person (remember, remind, draft) goes through ask_agent, then get_agent_reply reads its answer. Use list_chats and read_chat for chat history, send_message for a teammate or group, list_needs_you for cards waiting on the person, and search for records or chat names. These stay a tap in Avalon Flow and have no tool here: answering a card (Confirm, a choice, an approval, Post it); anything that sends money or mail out of the company or records money as paid or received; people, roles, places and invitations (Settings → Team); connections, sign-ins and coding agent keys (Settings → Connections, Settings → Profile); updates, backups and the company's settings (Settings → Company details); deleting or archiving anything. When asked for one of these, say it is a tap in Avalon Flow and where, and don't look for a tool.";
+  "Avalon Flow (called Kin until December 2026), as the person this key belongs to: every tool acts as them, with what they can see and do in Avalon Flow, and what it writes is marked as from their coding agent. Name people and agents as list_people gives them; what an agent does for the person (remember, remind, draft) goes through ask_agent, then get_agent_reply reads its answer. Use list_chats and read_chat for chat or task discussion history, send_message (with chat or task, and optional files) to post to a teammate, group, or task discussion, list_needs_you for cards waiting on the person, and search for records or chat names. These stay a tap in Avalon Flow and have no tool here: answering a card (Confirm, a choice, an approval, Post it); anything that sends money or mail out of the company or records money as paid or received; people, roles, places and invitations (Settings → Team); connections, sign-ins and coding agent keys (Settings → Connections, Settings → Profile); updates, backups and the company's settings (Settings → Company details); deleting or archiving anything. When asked for one of these, say it is a tap in Avalon Flow and where, and don't look for a tool.";
 /** Listed, and callable, only for a person whose own screens open Money or Memory now. */
 const ownerWithMoney = (holder: TasksKeyHolder) =>
   Effect.zipWith(readsMoney(holder), readsMemory(holder), (money, owner) => money && owner);
@@ -1653,9 +1691,7 @@ const handlers = McpToolAccess.toLayer(TasksKeyToolkit, {
     ),
   ),
   comment_on_task: McpToolAccess.reads(
-    Effect.fn("KinTasksKeyTools.comment")((input) =>
-      asHolder((holder) => commentMine(holder, input)),
-    ),
+    Effect.fn("KinTasksKeyTools.commentRemoved")((input) => commentRemoved(input.key)),
   ),
   set_task_state: McpToolAccess.reads(
     Effect.fn("KinTasksKeyTools.setState")((input) =>
@@ -1774,6 +1810,7 @@ const listed = toolVisibility(
   Effect.fnUntraced(function* (name, method) {
     const caller = yield* Effect.serviceOption(TasksKeyCaller);
     if (Option.isNone(caller)) return false;
+    if (REMOVED_KEY_TOOLS.has(name)) return method === "tools/call";
     if (caller.value.holder.reach === "tasks" && !TASKS_ONLY_TOOLS.has(name)) return false;
 
     const gate =

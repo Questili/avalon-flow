@@ -3506,7 +3506,7 @@
   "3dd825618f648e2b": "エラー",
   "d541200967925ba0": "未開始",
   "9ce481a7fc9fd402": "このスレッド用に別のシェルを開始",
-  "22aa380db6f12f31": "安全に保存",
+  "22aa380db6f12f31": "Save securely",
   "3dc0cbed875782b8": "値",
   "334d39ccc4da3883": "値を安全に入力",
   "60bdf5a1798475b3": "安全に入力",
@@ -4945,11 +4945,13 @@
     ["number"],
     " には body、headers、query 配下のパスと値が必要です。"
   ],
-  "56bee13ecd65205d": "安全に保存され、エージェントには表示されません",
-  "8e204ff0a93b163a": "チャットには表示せず、このエージェントのコマンドが 24 時間読み取れる非公開ファイルに保存します",
-  "a378af4be3c2c500": "チャットには表示せず、このエージェントのコマンドが 24 時間読み取れる非公開ファイルに保存します",
+  "6023ff547deece18": "1回だけ使うために保管されます。エージェントにもチャットにも表示されません。",
+  "31293286f8944aa9": "エージェントが24時間読み取れるファイルに保存されます。チャットには表示されません。",
+  "52371597d0bb5477": "エージェントが24時間読み取れるファイルに保存されます。チャットには表示されません。",
   "a5d0450a81e31cfa": "シークレットを貼り付け",
-  "5b9acf8a434c232e": "安全に保存し、非公開にしました",
+  "65fab2f9707ac1f1": "1回だけ使えるよう保管。チャットには表示されません。",
+  "1b3c687b6d1c3986": "エージェントが24時間読み取れるファイルに保存。チャットには表示されません。",
+  "aab7149f8865b2e9": "エージェントが24時間読み取れるファイルに保存。チャットには表示されません。",
   "383ec0d25615ca90": [["example"], " のような 1Password の参照を使用してください。"],
   "6e0ac92f285866e9": ["このサーバーでは利用できません: ", ["hint"]],
   "a033a865a7861bfe": [["account"], " として認証済み · ", ["detail"]],
@@ -7135,6 +7137,11 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "このチャットの全員にあなたの回答が表示されます。",
+  "7077440eb88e4644": "これを却下しました。",
+  "722a60728c372f98": [["name"], "さんがこれを却下しました。"],
+  "4b3d8dbf30d7171c": ["あなたの回答:「", ["value"], "」"],
+  "e55c3184df4622d5": [["name"], "さんの回答:「", ["value"], "」"],
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -7174,6 +7181,15 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "f00478933da55caf": "タップを待ちます",
+  "5ad9f5add8506f4d": "「Off」：エージェントは使えません。「Allowed」：エージェントが必要なときに使います。タップを待ちます：実行内容をそのまま示すカードで「Confirm」をタップするまで何も起きません。",
+  "e414a44451c54eea": "まだ確認されていません。",
+  "5d6ab3406802c51c": "何をするか判断できませんでした。",
+  "516399662674d8de": "お金を送ります。「Allowed」にすると、タップなしで実行されます。",
+  "293951257149c5e4": "メールを送ります。「Allowed」にすると、タップなしで実行されます。",
+  "843b64bbd73c0b0d": "許可した後に変更されました。",
+  "677be0e3ca6860e2": "許可した後に変更され、お金を送ります。「Allowed」にすると、タップなしで実行されます。",
+  "e8fe244ac0b83be1": "許可した後に変更され、メールを送ります。「Allowed」にすると、タップなしで実行されます。",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -7310,6 +7326,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "両方を指名",
+  "a6077dae8344d8d2": [["count"], "人全員を指名"],
   "71d13cbd2a5688c9": "Status",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
   "3a83a882d87ed9bb": "Couldn't read the status of Avalon Flow's computer.",
@@ -7455,6 +7473,78 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": [["name"], "が既読"],
+  "6af136db3c9d994e": [["first"], "と", ["second"], "が既読"],
+  "cd9dddf4cc1a3fe9": [["count"], "人が既読"],
+  "8b976303a755b7d8": [["name"], "が入力中"],
+  "fc37d58cf28ccb26": [["first"], "と", ["second"], "が入力中"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "人が入力中"]
+      }
+    ]
+  ],
+  "66572d546ffcd6f8": "このタスクは取りやめになったため、チャットは読み取り専用です。",
+  "3072a03c925c9612": "まだこのチャットに参加していません。開くと参加します。",
+  "d77dc946d3b31b93": "このタスクにいるのはあなただけです。話し合う相手を選んでください。",
+  "b0ca566b1855e33b": "チャットを開けませんでした。",
+  "283df0a47fa13e2b": "まだメッセージはありません。",
+  "19980bd657c9efa2": "このタスクの担当者なので、このチャットに残ります。先にタスクを引き継いでください。",
+  "c25b4efee973f968": "チャットを始める",
+  "5af7ede0e9fe1e05": [["first"], "とチャットを始める"],
+  "b5bb7c0d95b093b4": [["first"], "、", ["second"], "とチャットを始める"],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["first"], "ほか", ["count"], "人とチャットを始める"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "あなただけ",
+  "a272e78bfe34d287": ["あなたと", ["first"]],
+  "509f8bc5c1e6f25b": ["あなた、", ["first"], "、", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["あなた、", ["first"], "、ほか", ["count"], "人"]
+      }
+    ]
+  ],
+  "55be5bf2ac6ed38e": [["first"], "、", ["second"]],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["first"], "ほか", ["count"], "人"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["追加した人は", ["title"], "にも加わります。"],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "進行中",
+        "done": "完了",
+        "open": "未着手",
+        "other": "取り下げ",
+        "waiting": "待機中"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["期限切れ、期限 ", ["day"]],
+  "2d5f4160b3fae609": ["期限 ", ["day"]],
+  "0c4f08fb95aaedb8": [["total"], " ステップ中 ", ["done"], " 完了"],
+  "380d48f3e9be747f": ["次: ", ["step"]],
   "c406c37af4f11a8f": "このリンクは http:// で始まるため、拒否されます。https:// で始まるアドレスで Avalon Flow を開き、そこでリンクを作成してください。",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -8522,7 +8612,6 @@
       }
     ]
   ],
-  "55be5bf2ac6ed38e": [["first"], "、", ["second"]],
   "b3b574a4fc90cc14": [["items"], "、", ["last"]],
   "645318050ff9cf71": "思考",
   "fa44b4c161a9e427": ["思考 (×", ["count"], ")"],
@@ -13385,6 +13474,25 @@
   "77c0f5025e961b9d": "thank you",
   "64daf4dbd4505a49": "sad",
   "52401eb6e9960c61": "hundred",
+  "84e42e176a756607": "話し合う",
+  "fce238faa7bef902": "話し合う相手",
+  "ed43484613789db4": "あなたのエージェント",
+  "5f65c009cc4d3b7b": "チームメンバー",
+  "48ec7d9a746fbf63": "チームにはまだ他のメンバーがいません。",
+  "b127ec892326e487": "タスクのチャット",
+  "a665dea0f757d0db": "タスクのチャット",
+  "3e11a40337072e0c": "タスクを開きます",
+  "d60d765c10a63646": "チャットを開きます",
+  "507850bbe333d541": "このチャットは表示できなくなりました。入力中の内容はコピーされています。",
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未読メッセージ ", ["count"], " 件"]
+      }
+    ]
+  ],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",
   "9840a2444ce2fbbc": "To",
@@ -13412,6 +13520,7 @@
     },
     "."
   ],
+  "1d2837a414edb583": "設定",
   "f86e230035fbc5eb": "Issue を絞り込む",
   "34bb3200495d37ad": "プルリクエストを絞り込む",
   "51e4c77f8ed218f0": [
@@ -13583,22 +13692,5 @@
   "1ab119761e56e578": "ライトとダークの両方の外観を設定します",
   "24acaf6376f08666": [["theme"], " テーマ"],
   "fc81bc22e1922b68": [["mode"], " の外観"],
-  "8d545d54c0a9e950": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。",
-  "c52549b81a010227": "両方を指名",
-  "a6077dae8344d8d2": [["count"], "人全員を指名"],
-  "68a00e2e3f8f96af": [["name"], "が既読"],
-  "6af136db3c9d994e": [["first"], "と", ["second"], "が既読"],
-  "cd9dddf4cc1a3fe9": [["count"], "人が既読"],
-  "8b976303a755b7d8": [["name"], "が入力中"],
-  "fc37d58cf28ccb26": [["first"], "と", ["second"], "が入力中"],
-  "307687f8b7cecf0b": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], "人が入力中"]
-      }
-    ]
-  ],
-  "1d2837a414edb583": "設定"
+  "8d545d54c0a9e950": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。"
 }

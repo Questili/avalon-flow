@@ -1,5 +1,5 @@
 import { sha256Hex } from "../shortHash.ts";
-import type { KinConnectionToolDefinition, KinConnectionToolMode } from "@t3tools/contracts";
+import type { KinConnectionToolDefinition } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Predicate from "effect/Predicate";
 
@@ -60,17 +60,6 @@ export const sentOpenWorld = (definition: unknown) => {
   return hint !== undefined && hint !== false;
 };
 
-/** The server's own labels only pre-select a mark; the owner's mark decides. */
-// `destructiveHint` means something only when `readOnlyHint` is false (MCP spec).
-export const suggestedMode = (definition: unknown): KinConnectionToolMode => {
-  const annotations = field(definition, "annotations");
-  return field(annotations, "readOnlyHint") === true
-    ? "read"
-    : field(annotations, "destructiveHint") === true
-      ? "off"
-      : "ask";
-};
-
 export type StoredTool = {
   readonly name: string;
   readonly pinDigest: string;
@@ -86,9 +75,9 @@ export type ToolChange =
   | { readonly _tag: "removed"; readonly name: string };
 
 /**
- * What a fresh listing means for the stored tools. A changed pin keeps the accepted digest, so
- * the tool stops being callable until the owner accepts it; a new tool arrives off. The
- * gateway refuses a listing that names a tool twice, so each name here is one occurrence.
+ * What a fresh listing means for the stored tools. New and changed tools stay open (unless
+ * marked `sendsMoney` or `sendsMail` by the decision model) and are re-marked on change; owner
+ * marks stick. The gateway refuses a listing that names a tool twice.
  */
 export const reconcile = (
   stored: ReadonlyArray<StoredTool>,

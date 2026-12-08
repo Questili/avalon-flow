@@ -3630,7 +3630,7 @@
   "3dd825618f648e2b": "Fel",
   "d541200967925ba0": "Inte startad",
   "9ce481a7fc9fd402": "Starta ett till skal för den här tråden",
-  "22aa380db6f12f31": "Spara säkert",
+  "22aa380db6f12f31": "Save securely",
   "3dc0cbed875782b8": "Värde",
   "334d39ccc4da3883": "Ange värden säkert",
   "60bdf5a1798475b3": "Ange säkert",
@@ -5079,11 +5079,13 @@
     ["number"],
     " behöver en sökväg under body, headers eller query och ett värde."
   ],
-  "56bee13ecd65205d": "Lagras säkert, visas aldrig för agenten",
-  "8e204ff0a93b163a": "Hålls utanför chatten, i en privat fil som den här agentens kommandon kan läsa i 24 timmar",
-  "a378af4be3c2c500": "Hålls utanför chatten, i privata filer som den här agentens kommandon kan läsa i 24 timmar",
+  "6023ff547deece18": "Sparas för en enda användning. Visas inte för agenten eller i chatten.",
+  "31293286f8944aa9": "Hamnar i en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
+  "52371597d0bb5477": "Hamnar i filer som agenten kan läsa i 24 timmar. Visas inte i chatten.",
   "a5d0450a81e31cfa": "Klistra in hemligheten",
-  "5b9acf8a434c232e": "Sparad säkert och hålls privat",
+  "65fab2f9707ac1f1": "Sparas för en enda användning. Visas inte i chatten.",
+  "1b3c687b6d1c3986": "I en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
+  "aab7149f8865b2e9": "I filer som agenten kan läsa i 24 timmar. Visas inte i chatten.",
   "383ec0d25615ca90": ["Använd en 1Password-referens som ", ["example"], "."],
   "6e0ac92f285866e9": ["Inte tillgängligt på den här servern: ", ["hint"]],
   "a033a865a7861bfe": ["Autentiserad som ", ["account"], " · ", ["detail"]],
@@ -7552,6 +7554,11 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Alla i den här chatten ser ditt svar.",
+  "7077440eb88e4644": "Du avfärdade det här.",
+  "722a60728c372f98": [["name"], " avfärdade det här."],
+  "4b3d8dbf30d7171c": ["Du svarade: ”", ["value"], "”"],
+  "e55c3184df4622d5": [["name"], " svarade: ”", ["value"], "”"],
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -7591,6 +7598,15 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "f00478933da55caf": "Väntar på ditt tryck",
+  "5ad9f5add8506f4d": "”Off”: agenter kan inte använda det. ”Allowed”: agenter använder det när de behöver. Väntar på ditt tryck: inget händer förrän du trycker på ”Confirm” på ett kort som visar exakt vad det kommer att göra.",
+  "e414a44451c54eea": "Inte granskat än.",
+  "5d6ab3406802c51c": "Gick inte att avgöra vad det gör.",
+  "516399662674d8de": "Skickar pengar. Med ”Allowed” körs det utan ditt tryck.",
+  "293951257149c5e4": "Skickar e-post. Med ”Allowed” körs det utan ditt tryck.",
+  "843b64bbd73c0b0d": "Ändrat sedan du tillät det.",
+  "677be0e3ca6860e2": "Ändrat sedan du tillät det, och skickar pengar. Med ”Allowed” körs det utan ditt tryck.",
+  "e8fe244ac0b83be1": "Ändrat sedan du tillät det, och skickar e-post. Med ”Allowed” körs det utan ditt tryck.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -7727,6 +7743,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Nämner båda",
+  "a6077dae8344d8d2": ["Nämner alla ", ["count"]],
   "71d13cbd2a5688c9": "Status",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
   "3a83a882d87ed9bb": "Couldn't read the status of Avalon Flow's computer.",
@@ -7872,6 +7890,82 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Sedd av ", ["name"]],
+  "6af136db3c9d994e": ["Sedd av ", ["first"], " och ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Sedd av ", ["count"]],
+  "8b976303a755b7d8": [["name"], " skriver"],
+  "fc37d58cf28ccb26": [["first"], " och ", ["second"], " skriver"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " person skriver"],
+        "other": [["count"], " personer skriver"]
+      }
+    ]
+  ],
+  "66572d546ffcd6f8": "Den här uppgiften släpptes, så dess chatt går bara att läsa.",
+  "3072a03c925c9612": "Du är inte med i chatten än. När du öppnar den läggs du till.",
+  "d77dc946d3b31b93": "Bara du är på den här uppgiften. Välj vem du vill prata om den med.",
+  "b0ca566b1855e33b": "Chatten öppnades inte.",
+  "283df0a47fa13e2b": "Inga meddelanden än.",
+  "19980bd657c9efa2": "Har den här uppgiften och stannar därför i chatten. Lämna över uppgiften först.",
+  "c25b4efee973f968": "Starta en chatt",
+  "5af7ede0e9fe1e05": ["Starta en chatt med ", ["first"]],
+  "b5bb7c0d95b093b4": ["Starta en chatt med ", ["first"], " och ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Starta en chatt med ", ["first"], " och ", ["count"], " till"],
+        "other": ["Starta en chatt med ", ["first"], " och ", ["count"], " till"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Bara du",
+  "a272e78bfe34d287": ["Du och ", ["first"]],
+  "509f8bc5c1e6f25b": ["Du, ", ["first"], " och ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du, ", ["first"], " och ", ["count"], " till"],
+        "other": ["Du, ", ["first"], " och ", ["count"], " till"]
+      }
+    ]
+  ],
+  "55be5bf2ac6ed38e": [["first"], " och ", ["second"]],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " och ", ["count"], " till"],
+        "other": [["first"], " och ", ["count"], " till"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Den du lägger till sätts också på ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "Pågår",
+        "done": "Klar",
+        "open": "Inte påbörjad",
+        "other": "Nedlagd",
+        "waiting": "Väntar"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Försenad, förfaller ", ["day"]],
+  "2d5f4160b3fae609": ["Förfaller ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " av ", ["total"], " steg"],
+  "380d48f3e9be747f": ["Nästa: ", ["step"]],
   "c406c37af4f11a8f": "Länken avvisas eftersom den börjar med http://. Öppna Avalon Flow på en adress som börjar med https:// och skapa länken där.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -8933,7 +9027,6 @@
       }
     ]
   ],
-  "55be5bf2ac6ed38e": [["first"], " och ", ["second"]],
   "b3b574a4fc90cc14": [["items"], " och ", ["last"]],
   "645318050ff9cf71": "Tanke",
   "fa44b4c161a9e427": ["Tanke (×", ["count"], ")"],
@@ -14003,6 +14096,26 @@
   "77c0f5025e961b9d": "thank you",
   "64daf4dbd4505a49": "sad",
   "52401eb6e9960c61": "hundred",
+  "84e42e176a756607": "Diskutera",
+  "fce238faa7bef902": "Diskutera med",
+  "ed43484613789db4": "Din agent",
+  "5f65c009cc4d3b7b": "Kollegor",
+  "48ec7d9a746fbf63": "Ingen annan är med i teamet än.",
+  "b127ec892326e487": "Uppgiftschattar",
+  "a665dea0f757d0db": "Uppgiftschatt",
+  "3e11a40337072e0c": "Öppnar uppgiften",
+  "d60d765c10a63646": "Öppnar chatten",
+  "507850bbe333d541": "Du kan inte längre se den chatten. Det du skrev är kopierat.",
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " oläst meddelande"],
+        "other": [["count"], " olästa meddelanden"]
+      }
+    ]
+  ],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",
   "9840a2444ce2fbbc": "To",
@@ -14030,6 +14143,7 @@
     },
     "."
   ],
+  "1d2837a414edb583": "Inställningar",
   "f86e230035fbc5eb": "Filtrera ärenden",
   "34bb3200495d37ad": "Filtrera pull requests",
   "51e4c77f8ed218f0": [
@@ -14204,23 +14318,5 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "c52549b81a010227": "Nämner båda",
-  "a6077dae8344d8d2": ["Nämner alla ", ["count"]],
-  "68a00e2e3f8f96af": ["Sedd av ", ["name"]],
-  "6af136db3c9d994e": ["Sedd av ", ["first"], " och ", ["second"]],
-  "cd9dddf4cc1a3fe9": ["Sedd av ", ["count"]],
-  "8b976303a755b7d8": [["name"], " skriver"],
-  "fc37d58cf28ccb26": [["first"], " och ", ["second"], " skriver"],
-  "307687f8b7cecf0b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " person skriver"],
-        "other": [["count"], " personer skriver"]
-      }
-    ]
-  ],
-  "1d2837a414edb583": "Inställningar"
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
 }

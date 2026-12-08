@@ -1,5 +1,5 @@
 {
-  "mcpToolListJsonBytes": 69656,
+  "mcpToolListJsonBytes": 69657,
   "kinToolListJsonBytes": 3127,
   "kinInstructionsBytes": {
     "owner": 9229,
@@ -113,7 +113,7 @@
       "schema": 422
     },
     "kin_ask": {
-      "desc": 721,
+      "desc": 793,
       "schema": 757
     },
     "kin_cancel": {
@@ -126,11 +126,11 @@
     },
     "kin_chat_post": {
       "desc": 547,
-      "schema": 330
+      "schema": 346
     },
     "kin_chat_read": {
       "desc": 230,
-      "schema": 211
+      "schema": 214
     },
     "kin_computer": {
       "desc": 298,
@@ -435,7 +435,7 @@
     "groupReply": 3108,
     "teamRoom": 2761
   },
-  "kinToolIndexBytes": 8880,
+  "kinToolIndexBytes": 8944,
   "kinTurnStartBytes": {
     "claudeAgent": 32377,
     "codex": 32253,

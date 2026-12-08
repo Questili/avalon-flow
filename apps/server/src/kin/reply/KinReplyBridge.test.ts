@@ -1,7 +1,7 @@
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
-import { assert, it, vi } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import {
   AuthSessionId,
   EnvironmentId,
@@ -2055,6 +2055,9 @@ it.effect("holds a claimed wake-up's line from its claim, and drops it if it nev
     const presence = Context.get(services, KinPresence);
     const shown = () => presence.lines(owner.orgId, direct.chatId).map((line) => line.wakeupId);
     const next = KinWakeupId.make("next");
+    const other = KinWakeupId.make("second-wakeup");
+    const otherChat = KinChatId.make("second-private-chat");
+    const otherShown = () => presence.lines(owner.orgId, otherChat).map((line) => line.wakeupId);
     const lane = {
       chatId: direct.chatId,
       mode: "reply",
@@ -2063,9 +2066,20 @@ it.effect("holds a claimed wake-up's line from its claim, and drops it if it nev
       leadName: "Ada",
     } as const;
     yield* bridge.preparing({ orgId: owner.orgId, agentId, wakeupId: next, lane, startedAt: 0 });
+    yield* bridge.preparing({
+      orgId: owner.orgId,
+      agentId,
+      wakeupId: other,
+      lane: { ...lane, chatId: otherChat },
+      startedAt: 0,
+    });
     assert.deepStrictEqual(shown(), [next]);
+    assert.deepStrictEqual(otherShown(), [other]);
     yield* bridge.end({ orgId: owner.orgId, agentId, wakeupId: next });
     assert.deepStrictEqual(shown(), []);
+    assert.deepStrictEqual(otherShown(), [other]);
+    yield* bridge.end({ orgId: owner.orgId, agentId, wakeupId: other });
+    assert.deepStrictEqual(otherShown(), []);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -5482,6 +5496,137 @@ it.effect("an unknown refusal shows Retry and logs the rejecting error once", ()
     );
   }).pipe(Effect.provide(layer)),
 );
+
+describe("T3's secret request in a company chat", () => {
+  const secretItem = (
+    runId: RunId,
+    secretStatus: "pending" | "saved" | "cancelled",
+  ): OrchestrationV2TurnItem => ({
+    ...base("secret-1", 2, runId),
+    status: secretStatus === "pending" ? "waiting" : "completed",
+    type: "secret_request",
+    label: "GST portal password",
+    reason: "To file this month's return.",
+    secretStatus,
+  });
+  const cardOf = (sql: SqlClient.SqlClient) =>
+    sql<{ type: string; awaiting: string; closed: string | null; state: string; body: string }>`
+      SELECT w.type, w.awaiting_json AS awaiting, w.closed_at AS closed, w.state_json AS state,
+        m.body FROM kin_widgets w JOIN kin_messages m ON m.message_id = w.message_id
+      WHERE w.type = 'secret_request'`;
+  const settled = (hub: KinChatHub["Service"], closed: boolean) =>
+    Effect.gen(function* () {
+      const all = yield* hub.subscribeAll;
+      return yield* all.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "widget.updated" &&
+            event.widget.type === "secret_request" &&
+            (event.widget.closedAt !== null) === closed,
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.forkScoped,
+      );
+    });
+
+  it.effect(
+    "a turn waiting on the owner's secret says it waits for them, never that it stalled",
+    () =>
+      Effect.gen(function* () {
+        const { fake, runId, services, chatId, wakeupId, owner } = yield* setup({
+          ask: "File the GST return.",
+        });
+        fake.items = [text("a", 3, "Filed.", runId)];
+        const presence = Context.get(services, KinPresence);
+        const line = () =>
+          presence.lines(owner.orgId, chatId).find((row) => row.wakeupId === wakeupId);
+        const opened = yield* settled(Context.get(services, KinChatHub), false);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+        yield* Fiber.join(opened);
+        // The owner may take most of an hour to find the password.
+        yield* TestClock.adjust("10 minutes");
+        assert.deepInclude(line(), { state: "working", label: "Waiting for you" });
+        // Answered, the agent's own silence counts again.
+        const closed = yield* settled(Context.get(services, KinChatHub), true);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
+        yield* Fiber.join(closed);
+        yield* TestClock.adjust("119 seconds");
+        assert.notStrictEqual(line()?.state, "stalled");
+        yield* TestClock.adjust("2 seconds");
+        assert.strictEqual(line()?.state, "stalled");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "draws T3's card in the owner's chat waiting on them; answered, it says so and holds no value",
+    () =>
+      Effect.gen(function* () {
+        const { fake, runId, complete, sql, services, owner, chatId, wakeupId } = yield* setup({
+          ask: "File the GST return.",
+        });
+        const secret = "Invented-Pa55-7731";
+        fake.items = [text("a", 3, "Filed.", runId)];
+        const opened = yield* settled(Context.get(services, KinChatHub), false);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+        yield* Fiber.join(opened);
+        const [pending] = yield* cardOf(sql);
+        assert.deepInclude(pending, { type: "secret_request", closed: null });
+        assert.deepStrictEqual(JSON.parse(pending!.awaiting), [owner.personId]);
+        // The chat list and the push read the card's message: what is asked, nothing typed.
+        assert.strictEqual(pending!.body, "Asked for: GST portal password");
+        assert.deepInclude(JSON.parse(pending!.state), {
+          type: "secret_request",
+          threadId,
+          id: "secret-1",
+          secretStatus: "pending",
+        });
+        const [row] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_widgets
+          WHERE type = 'secret_request'`;
+        assert.strictEqual(row!.chatId, chatId);
+        // Its message names the turn, so a push in quiet hours rings as that turn's answer does.
+        const [source] = yield* sql<{ wakeupId: string | null }>`
+          SELECT m.source_wakeup_id AS "wakeupId" FROM kin_widgets w
+          JOIN kin_messages m ON m.message_id = w.message_id WHERE w.type = 'secret_request'`;
+        assert.strictEqual(source!.wakeupId, wakeupId);
+
+        // Even a request that somehow carried its value would not bring it here.
+        const done = yield* settled(Context.get(services, KinChatHub), true);
+        yield* Queue.offer(
+          fake.live,
+          itemEvent(Object.assign(secretItem(runId, "saved"), { secret })),
+        );
+        yield* Fiber.join(done);
+        yield* complete;
+        const [answered] = yield* cardOf(sql);
+        assert.isNotNull(answered!.closed);
+        assert.deepStrictEqual(JSON.parse(answered!.awaiting), []);
+        assert.strictEqual(JSON.parse(answered!.state).secretStatus, "saved");
+        // Nothing the company keeps holds it: messages, cards, events, search, push, records.
+        const tables = yield* sql<{ name: string }>`SELECT name FROM sqlite_master
+          WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`;
+        for (const { name } of tables) {
+          const rows = yield* sql.unsafe<Record<string, unknown>>(`SELECT * FROM "${name}"`);
+          assert.notInclude(JSON.stringify(rows), secret, name);
+        }
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a request still waiting when the turn ends says it ended, and waits on no one", () =>
+    Effect.gen(function* () {
+      const { fake, runId, complete, sql, services } = yield* setup({ ask: "Log in for me." });
+      fake.items = [text("a", 3, "I'll wait for it.", runId)];
+      const opened = yield* settled(Context.get(services, KinChatHub), false);
+      yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+      yield* Fiber.join(opened);
+      yield* complete;
+      const [card] = yield* cardOf(sql);
+      assert.isNotNull(card!.closed);
+      assert.deepStrictEqual(JSON.parse(card!.awaiting), []);
+      assert.strictEqual(JSON.parse(card!.state).secretStatus, "cancelled");
+    }).pipe(Effect.provide(layer)),
+  );
+});
 
 it("the quiet line names no time of day, since the brief's greeting follows the reader's clock", () => {
   assert.notMatch(ReplyBridge.QUIET_PAGE, /morning|evening|afternoon|tonight/i);

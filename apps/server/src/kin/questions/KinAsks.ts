@@ -5,6 +5,7 @@ import {
   KIN_CHOICE_DISMISS_ACTION,
   KIN_TEAM_ROOM_TEAM_ID,
   KinAskBlocks,
+  decodeKinAskBlocks,
   type KinAskId,
   KinChatError,
   KinChatId,
@@ -19,7 +20,7 @@ import {
   type KinWakeupId,
   type KinWidget,
   type KinWidgetId,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
@@ -34,6 +35,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "node:crypto";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
+import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService, type ServiceError } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
@@ -62,6 +64,7 @@ import {
   CardPlan,
 } from "../widgets/cardPlans.ts";
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
+import { turnThreadFor } from "../lead/turnThread.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
 
 type Recipient = KinPersonId | { readonly level: "owner" };
@@ -232,6 +235,41 @@ const StoredAnswer = Schema.Struct({
   attachmentId: Schema.optionalKey(Schema.String),
   outcome: Schema.optionalKey(Schema.String),
 });
+/** What the person typed on the card: their words, else the values they filled in. */
+const answerTyped = (answer: {
+  readonly words?: string | undefined;
+  readonly values?: Readonly<Record<string, string>> | undefined;
+}) =>
+  answer.words?.trim() ||
+  Object.values(answer.values ?? {})
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .join(", ");
+/**
+ * The settled card's answered line, shown to whoever reads the card: the person's words, else
+ * the filled-in fields in the card's order, as "Label: value" when the card has several (an
+ * amount's own commas stay clear). Private values never come here: they go through request_secret.
+ */
+const answerLine = (
+  answer: {
+    readonly words?: string | undefined;
+    readonly values?: Readonly<Record<string, string>> | undefined;
+  },
+  blocks: KinAskBlocks | null,
+) => {
+  const words = answer.words?.trim();
+  if (words) return words;
+  const fields = (blocks?.ask ?? []).flatMap((block) =>
+    block.type === "value" && "label" in block ? [block] : [],
+  );
+  const filled = fields.flatMap(({ id, label }) => {
+    const value = answer.values?.[id]?.trim();
+    return value ? [{ label, value }] : [];
+  });
+  return fields.length === 1
+    ? (filled[0]?.value ?? "")
+    : filled.map(({ label, value }) => `${label}: ${value}`).join(" · ");
+};
 const encodePlan = Schema.encodeEffect(CardPlan);
 const AnswerJson = Schema.fromJsonString(StoredAnswer);
 const encodeAnswer = Schema.encodeEffect(AnswerJson);
@@ -543,6 +581,8 @@ const make = Effect.gen(function* () {
     if (Option.isSome(stored) && stored.value.closedAt === null) {
       const widget = stored.value;
       const card = yield* decodeCard(widget.state);
+      const line =
+        answer === undefined ? "" : answerLine(answer.saved, decodeKinAskBlocks(card.blocks));
       const updated = yield* repo.updateWidget({
         ...widget,
         audience: "chat",
@@ -557,9 +597,7 @@ const make = Effect.gen(function* () {
             ? {}
             : {
                 ...(toldTo === undefined ? {} : { toldTo }),
-                ...(answer.saved.words === undefined
-                  ? {}
-                  : { answerWords: capText(answer.saved.words, 2000) }),
+                ...(line === "" ? {} : { answerWords: capText(line, 2000) }),
                 decidedBy: {
                   personId: answer.saved.personId,
                   name: capText(answer.saved.name, 200),
@@ -765,15 +803,11 @@ const make = Effect.gen(function* () {
     if (Option.isNone(queue)) return yield* unavailable;
 
     const asked = input.askerChatId;
-    const [agent] = yield* sql<{
-      agentName: string;
-      ownerPersonId: KinPersonId;
-      threadId: ThreadId;
-    }>`
-      SELECT COALESCE(l.name, a.display_name) AS "agentName", a.owner_person_id AS "ownerPersonId",
-        l.thread_id AS "threadId" FROM kin_leads l JOIN kin_agents a
+    const [agent] = yield* sql<{ agentName: string; ownerPersonId: KinPersonId }>`
+      SELECT COALESCE(l.name, a.display_name) AS "agentName", a.owner_person_id AS "ownerPersonId"
+      FROM kin_leads l JOIN kin_agents a
         ON a.org_id = l.org_id AND a.agent_id = l.agent_id AND a.retired_at IS NULL
-      WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId} AND l.thread_id IS NOT NULL
+      WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
         ${
           asked === undefined
             ? sql``
@@ -933,6 +967,14 @@ const make = Effect.gen(function* () {
               : "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
         );
     }
+    // The asking turn's own thread, or the turn answering the card's chat: never another's.
+    const threadId = yield* turnThreadFor({
+      orgId,
+      agentId,
+      chatId: targetChatId,
+      wakeupId: input.source === "agent" ? input.wakeupId : undefined,
+    });
+    if (threadId === undefined) return yield* notFound;
     const { zone, work } = yield* personClock(orgId, personId);
     const zoned = DateTime.makeZonedUnsafe(now, { timeZone: zone });
     const today = DateTime.setParts(zoned, {
@@ -977,7 +1019,15 @@ const make = Effect.gen(function* () {
     const turn =
       input.source === "agent" && targetChatId === askerChatId ? { wakeupId: input.wakeupId } : {};
     const widget = yield* chat.postAsk(
-      { ...agent, ...turn, _tag: "agent", orgId, agentId, hostPosted: true },
+      {
+        ...agent,
+        ...turn,
+        threadId: ThreadId.make(threadId),
+        _tag: "agent",
+        orgId,
+        agentId,
+        hostPosted: true,
+      },
       {
         chatId: targetChatId,
         personId: waitingPerson.personId,
@@ -1180,6 +1230,13 @@ const make = Effect.gen(function* () {
     for (const person of caller) {
       const [row] = yield* byId(person.orgId, askId);
       if (row === undefined || !(yield* mayAnswer(row, person.personId))) continue;
+      // A row left in a task's chat after its person lost sight of the task opens nothing.
+      if (
+        !(yield* actorCanSeeChat(person, { chatId: row.chatId, teamId: null }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        continue;
       if (row.recipient === "person") {
         const directPerson = yield* personOfChat(row.orgId, row.chatId);
         if (
@@ -1391,10 +1448,14 @@ const make = Effect.gen(function* () {
         clientActionId: input.via === "tap" ? input.clientActionId : null,
       },
     });
-    const typed = input.words?.trim() || Object.values(values ?? {}).join(", ");
+    // The tap's own line in the chat, which its row and previews show: as the settled card says it.
+    const said =
+      answerTyped({ words: input.words, values }) === ""
+        ? option.label
+        : answerLine({ words: input.words, values }, blocks);
     return {
       replayed: false as const,
-      said: typed === "" ? option.label : typed,
+      ...(said === "" ? {} : { said }),
     };
   }, transaction);
 

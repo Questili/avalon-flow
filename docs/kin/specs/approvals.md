@@ -33,8 +33,8 @@ The App's webhook exists only as a reason to look sooner: Avalon Flow points it 
 
 ## Audit
 
-`kin.audit.list` and `kin.audit.verify` remain owner-level reads. `kin_audit` is append-only, with a
-separate hash chain per organization. Checking the chain can detect edits and missing rows in the
-middle; without an outside anchor it cannot prove that the tail was not truncated or the chain
-was not recomputed by someone with database write access. The implementation lives in
-[Audit.ts](../../../apps/server/src/kin/audit/Audit.ts).
+`kin_audit` and `Audit.ts` are retired: governed actions are recorded in `kin_operations` through
+[Operations.ts](../../../apps/server/src/kin/operations/Operations.ts). `kin.audit.list` and
+`kin.audit.verify` stay registered in
+[retiredApprovals.ts](../../../apps/server/src/kin/retiredApprovals.ts) and return `unavailable`
+after the owner-level check; the `kin_audit` table remains in SQLite unwritten.

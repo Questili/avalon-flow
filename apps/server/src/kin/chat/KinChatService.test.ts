@@ -3671,6 +3671,48 @@ describe("KinChatService", () => {
       assert.deepStrictEqual(yield* mine, { person: null, agent: null });
     }).pipe(Effect.provide(presenceLayer)),
   );
+  it.effect(
+    "marks a chat unread for the caller only, back to before the last message from others",
+    () =>
+      Effect.gen(function* () {
+        const { service, person, chat } = yield* seed();
+        yield* service.send(person, { chatId: chat.chatId, body: "Hello", clientMessageId: "u-1" });
+        const notice = yield* service.notice({
+          audience: "chat",
+          orgId: person.orgId,
+          chatId: chat.chatId,
+          messageId: KinMessageId.make("unread-notice"),
+          body: "Invented: the kiln is hot",
+        });
+        const own = yield* service.send(person, {
+          chatId: chat.chatId,
+          body: "Thanks",
+          clientMessageId: "u-2",
+        });
+        yield* service.markRead(person, { chatId: chat.chatId, seq: own.seq });
+        const updates = yield* Stream.toQueue(service.subscribeChats([person], {}), {
+          capacity: "unbounded",
+        });
+        const first = yield* Queue.take(updates);
+        if (first._tag !== "snapshot") return assert.fail("expected the list's snapshot");
+        assert.strictEqual(first.chats.find((row) => row.chatId === chat.chatId)?.unread, 0);
+
+        yield* service.markUnread(person, { chatId: chat.chatId });
+        const row = yield* Queue.take(updates);
+        if (row._tag !== "chat") return assert.fail("expected the chat's row");
+        assert.strictEqual(row.chat.unread, 1);
+        const sql = yield* SqlClient.SqlClient;
+        const marks = () => sql<{ seq: number }>`SELECT r.last_read_seq AS seq FROM kin_read_state r
+        JOIN kin_chat_members m ON m.member_id = r.member_id
+        WHERE r.chat_id = ${chat.chatId} AND m.principal_kind = 'person'`;
+        assert.deepStrictEqual(yield* marks(), [{ seq: notice.message.seq - 1 }]);
+        // Again changes nothing; reading it moves the mark on as before.
+        yield* service.markUnread(person, { chatId: chat.chatId });
+        assert.deepStrictEqual(yield* marks(), [{ seq: notice.message.seq - 1 }]);
+        yield* service.markRead(person, { chatId: chat.chatId, seq: own.seq });
+        assert.deepStrictEqual(yield* marks(), [{ seq: own.seq }]);
+      }).pipe(Effect.provide(presenceLayer)),
+  );
   it.effect("pins and unpins a chat for the caller only, live in their list", () =>
     Effect.gen(function* () {
       const { service, person, chat } = yield* seed();

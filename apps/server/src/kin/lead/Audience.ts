@@ -445,6 +445,13 @@ export const abortChatTurns = Effect.fn("KinAudience.abortChatTurns")(function* 
     RETURNING agent_id AS "agentId", wakeup_id AS "wakeupId"`;
 });
 
+const taskChat = Effect.fnUntraced(function* (orgId: string, chatId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${chatId}
+    AND task_record_id IS NOT NULL LIMIT 1`;
+  return rows.length > 0;
+});
+
 /**
  * Where a turn may post, card, ask or react: a shared turn only in the chat it answers, and a
  * prompt that may carry the owner's context only where every human is the owner; an aborted
@@ -456,8 +463,17 @@ export const destination = Effect.fn("KinAudience.destination")(function* (
 ) {
   if (yield* aborted(turn)) return "aborted" as const;
   const own = yield* turnChat(turn);
-  if ((yield* effectiveAudience(turn)) === "shared" && own?.chatId !== chatId)
-    return "elsewhere" as const;
+  const audience = yield* effectiveAudience(turn);
+  if (audience === "shared" && own?.chatId !== chatId) return "elsewhere" as const;
+  // A task's chat is its people's: an owner-tier turn the owner didn't start posts there only
+  // when everyone it works for is in it, as it reads.
+  if (
+    audience === "owner_only" &&
+    (yield* taskChat(turn.orgId, chatId)) &&
+    !(yield* ownerAlone(turn)) &&
+    !(yield* behindAllIn(turn, chatId))
+  )
+    return "outsider" as const;
   if ((yield* promptPrivate(turn)) && !(yield* ownerOnlyChat(turn, chatId)))
     return own?.chatId === chatId ? ("moved" as const) : ("private" as const);
   return "allowed" as const;
@@ -492,6 +508,8 @@ export const recordedAudience = Effect.fn("KinAudience.recordedAudience")(functi
 export const SHARED_OTHER_CHAT =
   "In a chat with other people you read only the chat you were asked in.";
 export const OTHERS_CHAT = "You read only chats everyone you are working for here is in.";
+export const TASK_CHAT_OUTSIDER =
+  "You post in a task's chat only when everyone you are working for here is in it. Nothing was sent.";
 export const AUDIENCE_MOVED =
   "Someone else joined this chat while you were working, so nothing was sent.";
 /** The one line a tool refused in a chat other people can read answers with. */
@@ -513,3 +531,5 @@ export const SHARED_ELSEWHERE =
   "In a chat with other people you post only in the chat you were asked in. Nothing was sent.";
 export const PRIVATE_DESTINATION =
   "Other people are in that chat, so nothing was sent there. Avalon Flow told the owner.";
+export const PRIVATE_UNOPENED =
+  "Other people would be in that chat, so it wasn't opened and nothing was sent.";

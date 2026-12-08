@@ -549,6 +549,8 @@ const samples = {
     { chatId: "chat-1", pinned: true },
     { chatId: "chat-1", pinned: false },
   ],
+  KinChatsMarkUnreadInput: [{ chatId: "chat-1" }],
+  KinChatsMarkUnreadResult: [{}],
   KinChatsClearInput: [{ chatId: "chat-1" }, { chatId: "chat-1", preview: true }],
   KinChatsClearResult: [{}, { keptFiles: 2 }],
   KinAgentMessageBody: ["Hello"],
@@ -649,6 +651,31 @@ const samples = {
       message: "Tick first",
       mayHaveGone: { tryId: "ask-1", at },
     }),
+  KinChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
+  KinChatTaskRef: [
+    {
+      key: "W-12",
+      title: "Fix deploy",
+      state: "open",
+      dueAt: at,
+      dueAllDay: false,
+      late: false,
+      closedAt: null,
+      steps: { done: 1, total: 3 },
+    },
+    {
+      key: "W-12",
+      title: "Fix deploy",
+      state: "open",
+      dueAt: at,
+      dueAllDay: false,
+      late: false,
+      closedAt: null,
+      steps: { done: 1, total: 3 },
+      holderName: "Zoya",
+      nextStep: "Roll back the cache",
+    },
+  ],
 } satisfies Record<SchemaName, ReadonlyArray<unknown>>;
 
 const decodeSend = Schema.decodeUnknownSync(Kin.KinMessagesSendInput);

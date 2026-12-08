@@ -32,8 +32,10 @@ import {
   kinSuggestedModes,
   kinMailModes,
   kinUseRow,
+  kinToolHoldCopy,
   kinToolRows,
   kinToolMark,
+  KIN_CONNECTIONS_COPY,
 } from "./kinConnections.ts";
 
 const orgId = KinOrgId.make("org");
@@ -163,7 +165,7 @@ describe("kinToolRows", () => {
     const status = kinConnectionStatus(connection({ state: "needs_review", changedTools: 1 }));
     expect([status.tone, status.detail]).toEqual([
       "attention",
-      "1 tool changed since you allowed it.",
+      "1 tool changed since you last looked.",
     ]);
     expect(kinAcceptAll({ orgId, connectionId }, connection(), rows).tools).toEqual([
       { tool: "query", digest: "d2" },
@@ -180,6 +182,53 @@ describe("kinToolRows", () => {
     expect(send!.modes).toEqual(["off", "ask"]);
     expect(kinSuggestedModes([send!])).toEqual([
       { tool: "mail_send", mode: "ask", digest: send!.digest },
+    ]);
+    // A held tool shows one state, the wait, with the server's reason under its own description.
+    const holds = [
+      "not_judged",
+      "unsure",
+      "sends_money",
+      "sends_mail",
+      "changed",
+      "changed_sends_money",
+      "changed_sends_mail",
+    ] as const;
+    const held = kinToolRows(
+      holds.map((hold, index) =>
+        tool({
+          name: `${index}_${hold}`,
+          mode: "read",
+          suggestedMode: "read",
+          definition: definition(`What ${hold} does.`),
+          hold,
+        }),
+      ),
+    );
+    expect(held.map((row) => [row.mode, row.description, kinToolHoldCopy(row)])).toEqual([
+      ["ask", "What not_judged does.", KIN_CONNECTIONS_COPY.holdNotJudged],
+      ["ask", "What unsure does.", KIN_CONNECTIONS_COPY.holdUnsure],
+      ["ask", "What sends_money does.", KIN_CONNECTIONS_COPY.holdSendsMoney],
+      ["ask", "What sends_mail does.", KIN_CONNECTIONS_COPY.holdSendsMail],
+      ["ask", "What changed does.", KIN_CONNECTIONS_COPY.holdChangedAfterAllowed],
+      ["ask", "What changed_sends_money does.", KIN_CONNECTIONS_COPY.holdChangedSendsMoney],
+      ["ask", "What changed_sends_mail does.", KIN_CONNECTIONS_COPY.holdChangedSendsMail],
+    ]);
+    // Choosing Allowed is a real change from what the row shows, and names the definition shown.
+    expect(kinToolMark(held[0]!, "read")).toEqual([
+      { tool: held[0]!.name, mode: "read", digest: "d1" },
+    ]);
+    // A held tool is never opened in bulk by "suggested".
+    expect(kinSuggestedModes(held)).toEqual([]);
+    // No hold, or a tool that is off or always asks: no reason line, the stored mode as it is.
+    const plain = kinToolRows([
+      tool({ name: "a_open", mode: "read" }),
+      tool({ name: "b_off", mode: "off", hold: "not_judged" }),
+      tool({ name: "c_send", mode: "ask", alwaysAsk: true, hold: "sends_mail" }),
+    ]);
+    expect(plain.map((row) => [row.name, row.mode, row.hold, kinToolHoldCopy(row)])).toEqual([
+      ["a_open", "read", null, null],
+      ["c_send", "ask", null, null],
+      ["b_off", "off", null, null],
     ]);
   });
 

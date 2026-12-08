@@ -18,6 +18,7 @@ import {
   type KinRecordLink,
   type KinRecordSide,
   type KinRecordState,
+  type KinTaskDiscussion,
   type KinWorkActor,
   type KinWorkAssignInput,
   type KinWorkCreateInput,
@@ -915,6 +916,8 @@ export interface KinWorkRowView {
   readonly steps: string | null;
   /** Someone marked it urgent: its flag. */
   readonly urgent: boolean;
+  /** Its chat, where the list's read carries one: the row's unread line reads it. */
+  readonly discussion?: KinTaskDiscussion | undefined;
 }
 
 /** Why one of your own tasks leads "On me": shown on the task, not as a second list. */
@@ -1040,6 +1043,7 @@ export function kinWorkRow(
   ].filter((part) => part !== null);
   const parts = [holder, ...detail];
   return {
+    ...(record.discussion === undefined ? {} : { discussion: record.discussion }),
     key: record.key,
     title: record.title,
     state: onMe ? "open" : record.state,

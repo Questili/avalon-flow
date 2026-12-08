@@ -1,9 +1,9 @@
 import { kinReplyButtons } from "@t3tools/client-runtime/kin/kinReplyButtons";
+import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import type { KinCardGroupRow } from "@t3tools/client-runtime/kin/kinCardGroups";
 import {
   KIN_LAND_MARK_MS,
   kinChatFeedFollow,
-  kinChatFeedRows,
   kinChatReads,
   kinChatScreen,
   type KinChatRow,
@@ -35,6 +35,8 @@ import {
   type KinChatHistoryInput,
   type KinChatHistoryResult,
   type KinChatMember,
+  type KinChatTaskRef,
+  type KinRecordState,
   type KinChatMembersResult,
   type KinLeadsListResult,
   type KinMessage,
@@ -249,6 +251,11 @@ import { kinWaitingWatcher } from "./state/kinWaitingWatcher";
 import { kinWaitingChat, type KinWaitingChat } from "@t3tools/client-runtime/kin/kinWaiting";
 import { useKinWaiting } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
 import { KinChatPinsStrip, useKinChatPins } from "./components/KinChatPins";
+import { KinChatTaskPinLive } from "./components/KinChatTaskPin";
+import { kinChatStreamTask, useKinChatTaskApart } from "./state/kinChatTaskApart";
+import { useKinFeedRowsKept } from "./state/kinFeedRowsKept";
+import { kinRescueDraft } from "./state/kinRescueDraft";
+import { useKinTaskDiscussWords } from "./components/kinTaskDiscussWords";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 
@@ -340,7 +347,9 @@ function KinLiveChat(props: {
       : kinClient.chat({ environmentId, input: { chatId } });
   const inboxAtom: Atom.Atom<InboxResult> =
     environmentId === null ? noInboxAtom : kinClient.inbox({ environmentId, input: {} });
-  const chatResult = useAtomValue(chatAtom);
+  const streamed = useAtomValue(chatAtom);
+  // A task-only change keeps the rest of the chat as it was; the task goes its own way.
+  const chatResult = useKinChatTaskApart(streamed);
   const inbox = useAtomValue(inboxAtom);
   const state: KinChatScreenState =
     chatId === null ? { _tag: "gone", reason: "not_found" } : kinChatScreenState(host, chatResult);
@@ -441,6 +450,7 @@ function KinLiveChat(props: {
               }
         }
         agentName={screen.agentName}
+        task={kinChatStreamTask(streamed) ?? summary?.task ?? null}
         unread={kinUnreadToMark(summary)}
         teamRoomId={teamRoomId}
         mute={
@@ -512,7 +522,7 @@ function KinLiveChat(props: {
                   chatId: summary.chatId,
                 })
         }
-        direct={summary?.kind === "direct"}
+        direct={kinChatDirect(summary)}
         waitingChat={kinWaitingChat(summary)}
         waiting={inbox?._tag === "Success" ? inbox.value.value.waiting : null}
         ownsLead={ownedAgentId !== null}
@@ -671,6 +681,7 @@ function KinChatAppBar(props: {
   readonly tasks: string | null;
   readonly onBack: () => void;
   readonly details: KinChatDetails | null;
+  readonly task: KinChatTaskRef | null;
 }) {
   const ios = Platform.OS === "ios";
   const now = useKinPresenceNow(!ios && kinPresenceNeedsClock(props.presence));
@@ -678,11 +689,13 @@ function KinChatAppBar(props: {
   // The native bar sets fixed font sizes, so it follows Dynamic Type only through these.
   const scale = useNativeFontScale(KIN_BAR_MAX_FONT_SCALE);
   const { title, avatar, face, tasks, details } = props;
+  const task = props.task === null ? null : { state: props.task.state, late: props.task.late };
   const renderTitle = () => (
     <KinChatHeaderTitle
       title={title}
       avatar={avatar}
       face={face}
+      task={task}
       detail={tasks}
       details={details}
     />
@@ -698,6 +711,7 @@ function KinChatAppBar(props: {
             title={title}
             avatar={avatar}
             face={face}
+            task={task}
             detail={null}
             onPress={details?.open}
             accessibilityHint={details?.hint}
@@ -715,6 +729,8 @@ function KinChatAppBar(props: {
           face?.state,
           face?.live,
           face?.quietSince,
+          task?.state,
+          task?.late,
         ]}
         options={{
           headerTitleStyle: { fontSize: KIN_BAR_TITLE_SIZE * scale, fontWeight: "800" },
@@ -733,6 +749,7 @@ function KinChatHeaderTitle(props: {
   readonly title: string;
   readonly avatar: KinAvatarView;
   readonly face: KinFace | undefined;
+  readonly task: { readonly state: KinRecordState; readonly late: boolean } | null;
   readonly detail: string | null;
   readonly details: KinChatDetails | null;
 }) {
@@ -743,6 +760,7 @@ function KinChatHeaderTitle(props: {
       title={props.title}
       avatar={props.avatar}
       face={props.face}
+      task={props.task}
       detail={props.detail}
       maxWidth={maxWidth}
       onPress={props.details?.open}
@@ -810,6 +828,8 @@ function KinChatPage(props: {
   readonly canInterrupt?: boolean;
   /** The viewer's chats with an agent at work, from the inbox: a hand-off may have moved. */
   readonly workingChats?: ReadonlyArray<string>;
+  /** A task chat's task, from the inbox until the chat's own stream says more. */
+  readonly task?: KinChatTaskRef | null;
 }) {
   const navigation = useNavigation();
   const lead = props.lead ?? null;
@@ -869,6 +889,7 @@ function KinChatPage(props: {
         tasks={tasks ?? props.pair?.privacy ?? null}
         onBack={() => navigation.goBack()}
         details={details}
+        task={props.task ?? null}
       />
       <ScreenContent surface="screen">
         {state._tag === "ready" ? (
@@ -897,7 +918,7 @@ function KinChatPage(props: {
             mayStop={props.mayStop ?? noStop}
             stopLead={props.stopLead ?? null}
             members={props.members ?? []}
-            direct={props.direct ?? false}
+            direct={props.direct}
             waitingChat={props.waitingChat ?? null}
             waiting={props.waiting ?? null}
             ownsLead={props.ownsLead ?? false}
@@ -908,10 +929,12 @@ function KinChatPage(props: {
             mentionable={props.mentionable}
             canInterrupt={props.canInterrupt ?? false}
             workingChats={props.workingChats ?? NO_CHATS}
+            taskState={props.task?.state ?? null}
           />
         ) : (
           <KinChatStateView
             state={state}
+            orgId={props.orgId}
             chatId={props.chatId}
             environmentId={props.environmentId ?? null}
             onRetry={props.onRetry}
@@ -933,6 +956,7 @@ const NO_PRESENCE: ReadonlyArray<KinPresence> = [];
 
 function KinChatStateView(props: {
   readonly state: Exclude<KinChatScreenState, { readonly _tag: "ready" }>;
+  readonly orgId: string;
   readonly chatId: string;
   readonly environmentId: EnvironmentId | null;
   readonly onRetry: () => void;
@@ -941,6 +965,17 @@ function KinChatStateView(props: {
   const { state } = props;
   // A teammate doesn't run the host, so a lost session is access that ended, not a pairing to redo.
   const teammate = useKinAppShell() === "chatOnly";
+  const lost = state._tag === "gone" && state.reason === "not_found";
+  const environmentId = props.environmentId;
+  const lostDraft = useKinTaskDiscussWords().lostDraft;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host says this chat is gone for the reader (a task they no longer see): leave for the chat list, as a push into it must land there, and copy out what they were writing
+  useEffect(() => {
+    if (!lost) return;
+    const rescued =
+      environmentId !== null && kinRescueDraft(environmentId, props.orgId, props.chatId);
+    resetRootStack(navigation, (stack) => kinStackWithoutChat(stack, props.chatId, kinListRoute()));
+    if (rescued) Dialog.alert(lostDraft);
+  }, [lost, navigation, environmentId, props.orgId, props.chatId, lostDraft]);
   const body = (() => {
     switch (state._tag) {
       case "loading":
@@ -1074,7 +1109,8 @@ function KinChatFeed(props: {
   readonly mayStop: (agentId: string, presence?: KinPresence) => boolean;
   readonly stopLead: StopLead | null;
   readonly members: ReadonlyArray<KinChatMember>;
-  readonly direct: boolean;
+  /** Undefined until the chat is read: its cards show their neutral form meanwhile. */
+  readonly direct: boolean | undefined;
   readonly waitingChat: KinWaitingChat;
   readonly waiting: ReadonlyArray<KinWaitingItem> | null;
   readonly ownsLead: boolean;
@@ -1086,7 +1122,13 @@ function KinChatFeed(props: {
   readonly mentionable?: ReadonlyArray<KinMentionCandidate>;
   readonly canInterrupt: boolean;
   readonly workingChats: ReadonlyArray<string>;
+  /** A task chat's task state; its pin reads the rest itself, so its changes skip the list. */
+  readonly taskState: KinRecordState | null;
 }) {
+  const taskWords = useKinTaskDiscussWords();
+  const hasTask = props.taskState !== null;
+  // A dropped task's chat stays to read; the host refuses a new message in it.
+  const readOnly = props.readOnly ?? (props.taskState === "dropped" ? taskWords.dropped : null);
   const listRef = useRef<LegendListRef>(null);
   const editorRef = useRef<ComposerEditorHandle>(null);
   const composerRef = useRef<KinComposerHandle>(null);
@@ -1113,7 +1155,7 @@ function KinChatFeed(props: {
     members: props.members,
   });
   const barSpace = useContentTopInset();
-  const hasTopSlot = standIn !== null || pins.visible;
+  const hasTopSlot = standIn !== null || pins.visible || hasTask;
   const barOverlap = hasTopSlot ? 0 : barSpace;
   const markdownStyle = useMarkdownPreviewStyles().nativeTextStyle;
   const ownMarkdownStyle = useMarkdownStyleIn(markdownStyle, "text-user-bubble-foreground");
@@ -1218,7 +1260,7 @@ function KinChatFeed(props: {
   );
   if (newLine !== heldLine) setHeldLine(newLine);
   // Apart from `follow`, so a scroll recomputes only where the feed stands, not its rows.
-  const feed = kinChatFeedRows({
+  const feed = useKinFeedRowsKept({
     chatId: props.chatId,
     live,
     earlier: paging.earlier,
@@ -1228,14 +1270,14 @@ function KinChatFeed(props: {
     expandedRuns,
     dayStart: new Date(dayStartMs),
     teamRoomId: props.teamRoomId,
-    direct: props.direct,
+    direct: props.direct === true,
     formatTime: NO_HEAD_TIME,
     landOn,
     caughtUp: props.chat.live,
     ownsLead: props.ownsLead,
     agentName: props.agentName,
     retired: props.retired !== null,
-    readOnly: props.readOnly !== null,
+    readOnly: readOnly !== null,
     newLine,
     buttonsInMenu: true,
     waiting: props.waiting,
@@ -1356,7 +1398,6 @@ function KinChatFeed(props: {
       });
     };
     send();
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- lists every value the effect reads; the rest are refs. The rule started flagging it once the feed grew.
   }, [markRead, seesEnd, latestSeq, unread, connected, focused]);
 
   // Read by scroll callbacks in the same frame as the reader's drag, before React renders.
@@ -1699,7 +1740,7 @@ function KinChatFeed(props: {
         viewerPersonId={props.viewer.personId}
         firstName={props.viewer.firstName ?? null}
         heldFor={kinHeldCardAgent(message.author, props.viewer, props.retired?.name ?? null)}
-        readOnly={props.readOnly !== null}
+        readOnly={readOnly !== null}
         agentNames={props.viewer.agentNames}
         reactions={chips}
         onReact={
@@ -1757,10 +1798,7 @@ function KinChatFeed(props: {
             }
             retryDisabled={!props.connected || replyRetry.busy}
             onRetry={
-              retry === null ||
-              !replyRetry.allowed ||
-              props.readOnly !== null ||
-              props.retired !== null
+              retry === null || !replyRetry.allowed || readOnly !== null || props.retired !== null
                 ? null
                 : () => {
                     void replyRetry.run(retry).then((failure) => {
@@ -1845,7 +1883,7 @@ function KinChatFeed(props: {
             row={item}
             markdownStyle={markdownStyle}
             onLinkPress={onLinkPress}
-            direct={props.direct}
+            direct={props.direct === true}
           />
         );
     }
@@ -1873,7 +1911,7 @@ function KinChatFeed(props: {
     ) : feed.composer === "read-only" ? (
       <View className="bg-screen px-6 pt-3" style={{ paddingBottom: composerInset + 12 }}>
         <AppText textRole="footnote" className="text-center text-foreground-muted">
-          {props.readOnly}
+          {readOnly}
         </AppText>
       </View>
     ) : (
@@ -2023,6 +2061,14 @@ function KinChatFeed(props: {
               <KinStandInLine line={standIn} />
             </View>
           )}
+          {hasTask ? (
+            <KinChatTaskPinLive
+              environmentId={props.environmentId}
+              orgId={props.orgId}
+              chatId={props.chatId}
+              personId={props.viewer.personId}
+            />
+          ) : null}
           <KinChatPinsStrip pins={pins} />
         </View>
       )}
@@ -2128,7 +2174,7 @@ function KinChatFeed(props: {
               environmentId={props.environmentId}
               presence={props.presence}
               held={props.held}
-              direct={props.direct}
+              direct={props.direct === true}
               messages={props.chat.value.messages}
               visible={focused && followsEnd}
               showName={!props.direct}

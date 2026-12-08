@@ -3662,7 +3662,7 @@
   "3dd825618f648e2b": "Erro",
   "d541200967925ba0": "Não iniciado",
   "9ce481a7fc9fd402": "Iniciar outro shell para esta thread",
-  "22aa380db6f12f31": "Salvar com segurança",
+  "22aa380db6f12f31": "Save securely",
   "3dc0cbed875782b8": "Valor",
   "334d39ccc4da3883": "Inserir valores com segurança",
   "60bdf5a1798475b3": "Inserir com segurança",
@@ -5118,11 +5118,13 @@
     ["number"],
     " precisa de um caminho em body, headers ou query e de um valor."
   ],
-  "56bee13ecd65205d": "Armazenado com segurança, nunca mostrado ao agente",
-  "8e204ff0a93b163a": "Fora do chat, em um arquivo privado que os comandos deste agente podem ler por 24 horas",
-  "a378af4be3c2c500": "Fora do chat, em arquivos privados que os comandos deste agente podem ler por 24 horas",
+  "6023ff547deece18": "Guardado para um único uso. Não aparece para o agente nem no chat.",
+  "31293286f8944aa9": "Vai para um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
+  "52371597d0bb5477": "Vai para arquivos que o agente pode ler por 24 horas. Não aparece no chat.",
   "a5d0450a81e31cfa": "Cole o segredo",
-  "5b9acf8a434c232e": "Salvo com segurança e mantido privado",
+  "65fab2f9707ac1f1": "Guardado para um único uso. Não aparece no chat.",
+  "1b3c687b6d1c3986": "Em um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
+  "aab7149f8865b2e9": "Em arquivos que o agente pode ler por 24 horas. Não aparecem no chat.",
   "383ec0d25615ca90": ["Use uma referência do 1Password como ", ["example"], "."],
   "6e0ac92f285866e9": ["Indisponível neste servidor: ", ["hint"]],
   "a033a865a7861bfe": ["Autenticado como ", ["account"], " · ", ["detail"]],
@@ -7583,6 +7585,11 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Todos neste chat verão sua resposta.",
+  "7077440eb88e4644": "Você dispensou isto.",
+  "722a60728c372f98": [["name"], " dispensou isto."],
+  "4b3d8dbf30d7171c": ["Você respondeu: “", ["value"], "”"],
+  "e55c3184df4622d5": [["name"], " respondeu: “", ["value"], "”"],
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -7622,6 +7629,15 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "f00478933da55caf": "Espera seu toque",
+  "5ad9f5add8506f4d": "\"Off\": os agentes não podem usar. \"Allowed\": os agentes usam quando precisam. Espera seu toque: nada acontece até você tocar em \"Confirm\" em um cartão que mostra exatamente o que vai fazer.",
+  "e414a44451c54eea": "Ainda não analisado.",
+  "5d6ab3406802c51c": "Não foi possível saber o que isto faz.",
+  "516399662674d8de": "Envia dinheiro. Com \"Allowed\", roda sem o seu toque.",
+  "293951257149c5e4": "Envia e-mail. Com \"Allowed\", roda sem o seu toque.",
+  "843b64bbd73c0b0d": "Mudou desde que você permitiu.",
+  "677be0e3ca6860e2": "Mudou desde que você permitiu e envia dinheiro. Com \"Allowed\", roda sem o seu toque.",
+  "e8fe244ac0b83be1": "Mudou desde que você permitiu e envia e-mail. Com \"Allowed\", roda sem o seu toque.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -7758,6 +7774,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Menciona os dois",
+  "a6077dae8344d8d2": ["Menciona os ", ["count"]],
   "71d13cbd2a5688c9": "Status",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
   "3a83a882d87ed9bb": "Couldn't read the status of Avalon Flow's computer.",
@@ -7903,6 +7921,82 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Visto por ", ["name"]],
+  "6af136db3c9d994e": ["Visto por ", ["first"], " e ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Visto por ", ["count"]],
+  "8b976303a755b7d8": [["name"], " está digitando"],
+  "fc37d58cf28ccb26": [["first"], " e ", ["second"], " estão digitando"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pessoa está digitando"],
+        "other": [["count"], " pessoas estão digitando"]
+      }
+    ]
+  ],
+  "66572d546ffcd6f8": "Esta tarefa foi descartada, então o chat dela é somente leitura.",
+  "3072a03c925c9612": "Você ainda não está neste chat. Abrir adiciona você.",
+  "d77dc946d3b31b93": "Só você está nesta tarefa. Escolha com quem conversar sobre ela.",
+  "b0ca566b1855e33b": "O chat não abriu.",
+  "283df0a47fa13e2b": "Ainda não há mensagens.",
+  "19980bd657c9efa2": "Está com esta tarefa, então fica neste chat. Passe a tarefa adiante primeiro.",
+  "c25b4efee973f968": "Iniciar um chat",
+  "5af7ede0e9fe1e05": ["Iniciar um chat com ", ["first"]],
+  "b5bb7c0d95b093b4": ["Iniciar um chat com ", ["first"], " e ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Iniciar um chat com ", ["first"], " e ", ["count"], " outra pessoa"],
+        "other": ["Iniciar um chat com ", ["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Só você",
+  "a272e78bfe34d287": ["Você e ", ["first"]],
+  "509f8bc5c1e6f25b": ["Você, ", ["first"], " e ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Você, ", ["first"], " e ", ["count"], " outra pessoa"],
+        "other": ["Você, ", ["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "55be5bf2ac6ed38e": [["first"], " e ", ["second"]],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " e ", ["count"], " outra pessoa"],
+        "other": [["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Quem você adicionar também entra em ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "Em andamento",
+        "done": "Concluída",
+        "open": "Não iniciada",
+        "other": "Descartada",
+        "waiting": "Aguardando"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Atrasada, prazo ", ["day"]],
+  "2d5f4160b3fae609": ["Prazo ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " etapas"],
+  "380d48f3e9be747f": ["Próximo: ", ["step"]],
   "c406c37af4f11a8f": "Este link será recusado porque começa com http://. Abra o Avalon Flow em um endereço que comece com https:// e crie o link lá.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -9002,7 +9096,6 @@
       }
     ]
   ],
-  "55be5bf2ac6ed38e": [["first"], " e ", ["second"]],
   "b3b574a4fc90cc14": [["items"], " e ", ["last"]],
   "645318050ff9cf71": "Raciocínio",
   "fa44b4c161a9e427": ["Raciocínio (×", ["count"], ")"],
@@ -14141,6 +14234,26 @@
   "77c0f5025e961b9d": "thank you",
   "64daf4dbd4505a49": "sad",
   "52401eb6e9960c61": "hundred",
+  "84e42e176a756607": "Conversar",
+  "fce238faa7bef902": "Conversar com",
+  "ed43484613789db4": "Seu agente",
+  "5f65c009cc4d3b7b": "Colegas de equipe",
+  "48ec7d9a746fbf63": "Ainda não há mais ninguém na equipe.",
+  "b127ec892326e487": "Chats de tarefas",
+  "a665dea0f757d0db": "Chat de tarefa",
+  "3e11a40337072e0c": "Abre a tarefa",
+  "d60d765c10a63646": "Abre o chat",
+  "507850bbe333d541": "Você não pode mais ver esse chat. O que você estava escrevendo foi copiado.",
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensagem não lida"],
+        "other": [["count"], " mensagens não lidas"]
+      }
+    ]
+  ],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",
   "9840a2444ce2fbbc": "To",
@@ -14168,6 +14281,7 @@
     },
     "."
   ],
+  "1d2837a414edb583": "Ajustes",
   "f86e230035fbc5eb": "Filtrar issues",
   "34bb3200495d37ad": "Filtrar pull requests",
   "51e4c77f8ed218f0": [
@@ -14342,23 +14456,5 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "c52549b81a010227": "Menciona os dois",
-  "a6077dae8344d8d2": ["Menciona os ", ["count"]],
-  "68a00e2e3f8f96af": ["Visto por ", ["name"]],
-  "6af136db3c9d994e": ["Visto por ", ["first"], " e ", ["second"]],
-  "cd9dddf4cc1a3fe9": ["Visto por ", ["count"]],
-  "8b976303a755b7d8": [["name"], " está digitando"],
-  "fc37d58cf28ccb26": [["first"], " e ", ["second"], " estão digitando"],
-  "307687f8b7cecf0b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " pessoa está digitando"],
-        "other": [["count"], " pessoas estão digitando"]
-      }
-    ]
-  ],
-  "1d2837a414edb583": "Ajustes"
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
 }

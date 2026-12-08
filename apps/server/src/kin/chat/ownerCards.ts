@@ -1,0 +1,129 @@
+import {
+  KinChatError,
+  KinChatId,
+  KinMessageId,
+  KinPersonId,
+  KinWidgetId,
+  type KinOrgId,
+  type KinWakeupId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { iso } from "../dayText.ts";
+import { KinChatHub } from "./KinChatHub.ts";
+import { KinChatRepository } from "./KinChatRepository.ts";
+
+const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
+
+/** The person who owns an agent: whom its cards for the owner alone wait on. */
+export const ownerOf = Effect.fn("KinOwnerCards.ownerOf")(function* (
+  orgId: KinOrgId,
+  agentId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    personId: string;
+  }>`SELECT owner_person_id AS "personId" FROM kin_agents
+    WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+  if (row === undefined) return yield* invalid("No owner found.");
+  return KinPersonId.make(row.personId);
+});
+
+/** Posts a card of Kin's own, for the owner alone, waiting on them; the same id twice is one card. */
+export const postCard = Effect.fn("KinOwnerCards.postCard")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly chatId: string;
+  readonly agentId: string;
+  readonly widgetId: string;
+  readonly type: string;
+  readonly text: string;
+  readonly state: unknown;
+  readonly needsAnswer?: false;
+  /** The turn the card answers, so its push follows that turn's rules (an answer to an ask rings). */
+  readonly sourceWakeupId?: KinWakeupId;
+}) {
+  const repo = yield* KinChatRepository;
+  const hub = yield* KinChatHub;
+  const sql = yield* SqlClient.SqlClient;
+  const widgetId = KinWidgetId.make(input.widgetId);
+  if (Option.isSome(yield* repo.getWidget({ orgId: input.orgId, widgetId }))) return widgetId;
+  const awaiting = input.needsAnswer === false ? [] : [yield* ownerOf(input.orgId, input.agentId)];
+  const at = iso(yield* Clock.currentTimeMillis);
+  const chatId = KinChatId.make(input.chatId);
+  const message = yield* repo.insertMessage({
+    orgId: input.orgId,
+    chatId,
+    audience: "owner",
+    messageId: KinMessageId.make(input.widgetId),
+    author: { _tag: "system" },
+    kind: "system",
+    body: input.text,
+    intent: null,
+    mentions: [],
+    replyTo: null,
+    widgetId: null,
+    floorRunId: null,
+    status: "posted",
+    sentBy: null,
+    clientMessageId: null,
+    createdAt: at,
+    editedAt: null,
+    ...(input.sourceWakeupId === undefined ? {} : { sourceWakeupId: input.sourceWakeupId }),
+  });
+  const widget = {
+    orgId: input.orgId,
+    chatId,
+    messageId: message.messageId,
+    widgetId,
+    widgetClass: "native" as const,
+    type: input.type,
+    state: input.state,
+    source: null,
+    feed: null,
+    awaiting,
+    pinnedAt: null,
+    closedAt: null,
+    updatedAt: at,
+  };
+  yield* repo.insertWidget({ ...widget, audience: "owner" });
+  yield* sql.afterCommit(
+    hub.publish({ type: "message.posted", orgId: input.orgId, message: { ...message, widgetId } }),
+  );
+  yield* sql.afterCommit(
+    hub.publish({ type: "widget.updated", orgId: input.orgId, widget: { ...widget, revision: 1 } }),
+  );
+  return widgetId;
+});
+
+/**
+ * Replaces a card's state, closing it when the owner has nothing more to do on it; reopened, it
+ * waits on `awaiting` again when given.
+ */
+export const updateCard = Effect.fn("KinOwnerCards.updateCard")(function* (
+  orgId: KinOrgId,
+  widgetId: string,
+  state: unknown,
+  closed: boolean,
+  awaiting?: ReadonlyArray<KinPersonId>,
+) {
+  const repo = yield* KinChatRepository;
+  const hub = yield* KinChatHub;
+  const sql = yield* SqlClient.SqlClient;
+  const found = yield* repo.getWidget({ orgId, widgetId: KinWidgetId.make(widgetId) });
+  if (Option.isNone(found)) return;
+  const at = iso(yield* Clock.currentTimeMillis);
+  const owner = found.value.awaiting.length > 0 ? found.value.awaiting : (awaiting ?? []);
+  const widget = yield* repo.updateWidget({
+    ...found.value,
+    audience: "owner",
+    state,
+    awaiting: closed ? [] : owner,
+    expectedRevision: found.value.revision,
+    closedAt: closed ? at : null,
+    updatedAt: at,
+  });
+  yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId, widget }));
+});

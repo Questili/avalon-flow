@@ -188,6 +188,9 @@ import ReactionSource from "./migrations/K265_ReactionSource.ts";
 import PersonalScheduleBackfill from "./migrations/K264_PersonalScheduleBackfill.ts";
 import ChatOpensIn from "./migrations/K266_ChatOpensIn.ts";
 import GroupDefaultAnswerer from "./migrations/K267_GroupDefaultAnswerer.ts";
+import RunningWakeupScopes from "./migrations/K269_RunningWakeupScopes.ts";
+import TaskDiscussChats from "./migrations/K270_TaskDiscussChats.ts";
+import RunningChatKey from "./migrations/K271_RunningChatKey.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -228,6 +231,7 @@ import WorkerEnvironment from "./migrations/K032_WorkerEnvironment.ts";
 import ApproverKeyConfirmations from "./migrations/K033_ApproverKeyConfirmations.ts";
 import PerLeadWakeups from "./migrations/K034_PerLeadWakeups.ts";
 import RetireLevelCards from "./migrations/K035_RetireLevelCards.ts";
+import Operations from "./migrations/K268_Operations.ts";
 
 const table = "kin_sql_migrations";
 const run = Migrator.make({});
@@ -457,6 +461,10 @@ const migrations = {
   "265_ReactionSource": ReactionSource,
   "266_ChatOpensIn": ChatOpensIn,
   "267_GroupDefaultAnswerer": GroupDefaultAnswerer,
+  "268_Operations": Operations,
+  "269_RunningWakeupScopes": RunningWakeupScopes,
+  "270_TaskDiscussChats": TaskDiscussChats,
+  "271_RunningChatKey": RunningChatKey,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

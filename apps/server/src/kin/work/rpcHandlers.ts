@@ -48,6 +48,8 @@ import * as MoneyStream from "./moneyStream.ts";
 import * as Statements from "./ownerStatements.ts";
 import * as Bills from "./bills.ts";
 import * as Work from "./ownerWork.ts";
+import * as Operations from "../operations/Operations.ts";
+import * as TaskDiscuss from "./taskDiscuss.ts";
 import * as Comments from "./workComments.ts";
 import * as WorkStream from "./workStream.ts";
 
@@ -143,16 +145,8 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       "kin.work.nudge": Effect.fn("KinWork.rpc.nudge")(function* (input) {
         return yield* call((people) => Work.nudge(people, input));
       }),
-      "kin.work.comment": Effect.fn("KinWork.rpc.comment")(function* (input) {
-        return yield* call((people) =>
-          Comments.comment(people, input, sessionUploadOwner(session)),
-        );
-      }),
-      "kin.work.commentRemove": Effect.fn("KinWork.rpc.commentRemove")(function* (input) {
-        return yield* call((people) => Comments.removeOne(people, input));
-      }),
-      "kin.work.comments": Effect.fn("KinWork.rpc.comments")(function* (input) {
-        return yield* call((people) => Comments.page(people, input));
+      "kin.work.discuss": Effect.fn("KinWork.rpc.discuss")(function* (input) {
+        return yield* call((people) => TaskDiscuss.discuss(people, input));
       }),
       "kin.work.linkAdd": Effect.fn("KinWork.rpc.linkAdd")(function* (input) {
         return yield* call((people) => Work.addLink(people, input));
@@ -167,7 +161,28 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
         return yield* call((people) => Work.handOver(people, input));
       }),
       "kin.work.update": Effect.fn("KinWork.rpc.update")(function* (input) {
-        return yield* call((people) => Work.update(people, input));
+        return yield* call((people) =>
+          Effect.gen(function* () {
+            const caller = people.find((person) => person.orgId === input.orgId);
+            if (caller === undefined) return yield* Work.update(people, input);
+            const ops = yield* Operations.resolve();
+            const outcome = yield* ops.run(
+              "work.update",
+              {
+                orgId: input.orgId,
+                actor: { kind: "person", personId: caller.personId },
+                via: "rpc",
+                rpcTag: "kin.work.update",
+              },
+              {
+                target: input.key,
+                args: Operations.summarizeWorkUpdateArgs(input.key, input),
+                execute: () => Work.update(people, input),
+              },
+            );
+            return outcome.value;
+          }),
+        );
       }),
       "kin.work.tickStep": Effect.fn("KinWork.rpc.tickStep")(function* (input) {
         return yield* call((people) => Work.tickStep(people, input));

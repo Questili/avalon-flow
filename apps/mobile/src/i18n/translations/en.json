@@ -5034,11 +5034,13 @@
     ["number"],
     " needs a path under body, headers or query, and a value."
   ],
-  "56bee13ecd65205d": "Stored securely, never shown to the agent",
-  "8e204ff0a93b163a": "Kept out of chat, in a private file this agent's commands can read for 24 hours",
-  "a378af4be3c2c500": "Kept out of chat, in private files this agent's commands can read for 24 hours",
+  "6023ff547deece18": "Kept for one use. Not shown to the agent or in chat.",
+  "31293286f8944aa9": "Goes into a file the agent can read for 24 hours. Not shown in chat.",
+  "52371597d0bb5477": "Goes into files the agent can read for 24 hours. Not shown in chat.",
   "a5d0450a81e31cfa": "Paste the secret",
-  "5b9acf8a434c232e": "Saved securely and kept private",
+  "65fab2f9707ac1f1": "Kept for one use. Not shown in chat.",
+  "1b3c687b6d1c3986": "In a file the agent can read for 24 hours. Not shown in chat.",
+  "aab7149f8865b2e9": "In files the agent can read for 24 hours. Not shown in chat.",
   "383ec0d25615ca90": ["Use a 1Password reference like ", ["example"], "."],
   "6e0ac92f285866e9": ["Not available on this server: ", ["hint"]],
   "a033a865a7861bfe": ["Authenticated as ", ["account"], " · ", ["detail"]],
@@ -7477,6 +7479,11 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Everyone in this chat will see your answer.",
+  "7077440eb88e4644": "You dismissed this.",
+  "722a60728c372f98": [["name"], " dismissed this."],
+  "4b3d8dbf30d7171c": ["You answered: “", ["value"], "”"],
+  "e55c3184df4622d5": [["name"], " answered: “", ["value"], "”"],
   "0be55fab5c58dde5": "chat not eligible to continue",
   "77e3f8fcbd1cc83f": "no session to continue",
   "1f0dd9faee7cbb14": "chat access changed",
@@ -7516,6 +7523,15 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "f00478933da55caf": "Waits for your tap",
+  "5ad9f5add8506f4d": "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
+  "e414a44451c54eea": "Not looked at yet.",
+  "5d6ab3406802c51c": "Could not tell what this does.",
+  "516399662674d8de": "Sends money. Choosing Allowed runs it without your tap.",
+  "293951257149c5e4": "Sends mail. Choosing Allowed runs it without your tap.",
+  "843b64bbd73c0b0d": "Changed since you allowed it.",
+  "677be0e3ca6860e2": "Changed since you allowed it, and sends money. Choosing Allowed runs it without your tap.",
+  "e8fe244ac0b83be1": "Changed since you allowed it, and sends mail. Choosing Allowed runs it without your tap.",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
   "c18b042e98f914ee": "No files match that name.",
@@ -7652,6 +7668,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Names both",
+  "a6077dae8344d8d2": ["Names all ", ["count"]],
   "71d13cbd2a5688c9": "Status",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
   "3a83a882d87ed9bb": "Couldn't read the status of Avalon Flow's computer.",
@@ -7797,6 +7815,82 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Seen by ", ["name"]],
+  "6af136db3c9d994e": ["Seen by ", ["first"], " and ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Seen by ", ["count"]],
+  "8b976303a755b7d8": [["name"], " is typing"],
+  "fc37d58cf28ccb26": [["first"], " and ", ["second"], " are typing"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " person is typing"],
+        "other": [["count"], " people are typing"]
+      }
+    ]
+  ],
+  "66572d546ffcd6f8": "This task was dropped, so its chat is read only.",
+  "3072a03c925c9612": "You're not in this chat yet. Opening it adds you.",
+  "d77dc946d3b31b93": "Only you are on this task. Pick who to talk it over with.",
+  "b0ca566b1855e33b": "The chat didn't open.",
+  "283df0a47fa13e2b": "No messages yet.",
+  "19980bd657c9efa2": "Holds this task, so stays in this chat. Hand the task over first.",
+  "c25b4efee973f968": "Start a chat",
+  "5af7ede0e9fe1e05": ["Start a chat with ", ["first"]],
+  "b5bb7c0d95b093b4": ["Start a chat with ", ["first"], " and ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Start a chat with ", ["first"], " and ", ["count"], " other"],
+        "other": ["Start a chat with ", ["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Just you",
+  "a272e78bfe34d287": ["You and ", ["first"]],
+  "509f8bc5c1e6f25b": ["You, ", ["first"], " and ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You, ", ["first"], " and ", ["count"], " other"],
+        "other": ["You, ", ["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "55be5bf2ac6ed38e": [["first"], " and ", ["second"]],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " and ", ["count"], " other"],
+        "other": [["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Anyone you add is put on ", ["title"], " too."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "In progress",
+        "done": "Done",
+        "open": "Not started",
+        "other": "Dropped",
+        "waiting": "Waiting"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Late, due ", ["day"]],
+  "2d5f4160b3fae609": ["Due ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " of ", ["total"], " steps"],
+  "380d48f3e9be747f": ["Next: ", ["step"]],
   "c406c37af4f11a8f": "This link will be refused because it starts with http://. Open Avalon Flow at an https:// address, then make the link there.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -8843,7 +8937,6 @@
       }
     ]
   ],
-  "55be5bf2ac6ed38e": [["first"], " and ", ["second"]],
   "b3b574a4fc90cc14": [["items"], ", and ", ["last"]],
   "645318050ff9cf71": "Thought",
   "fa44b4c161a9e427": ["Thought (×", ["count"], ")"],
@@ -13938,6 +14031,26 @@
   "77c0f5025e961b9d": "thank you",
   "64daf4dbd4505a49": "sad",
   "52401eb6e9960c61": "hundred",
+  "84e42e176a756607": "Discuss",
+  "fce238faa7bef902": "Discuss with",
+  "ed43484613789db4": "Your agent",
+  "5f65c009cc4d3b7b": "Teammates",
+  "48ec7d9a746fbf63": "Nobody else is on the team yet.",
+  "b127ec892326e487": "Task chats",
+  "a665dea0f757d0db": "Task chat",
+  "3e11a40337072e0c": "Opens the task",
+  "d60d765c10a63646": "Opens the chat",
+  "507850bbe333d541": "You can no longer see that chat. What you were writing is copied.",
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unread message"],
+        "other": [["count"], " unread messages"]
+      }
+    ]
+  ],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",
   "9840a2444ce2fbbc": "To",
@@ -13965,6 +14078,7 @@
     },
     "."
   ],
+  "1d2837a414edb583": "Settings",
   "f86e230035fbc5eb": "Filter issues",
   "34bb3200495d37ad": "Filter pull requests",
   "51e4c77f8ed218f0": [
@@ -14139,23 +14253,5 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "c52549b81a010227": "Names both",
-  "a6077dae8344d8d2": ["Names all ", ["count"]],
-  "68a00e2e3f8f96af": ["Seen by ", ["name"]],
-  "6af136db3c9d994e": ["Seen by ", ["first"], " and ", ["second"]],
-  "cd9dddf4cc1a3fe9": ["Seen by ", ["count"]],
-  "8b976303a755b7d8": [["name"], " is typing"],
-  "fc37d58cf28ccb26": [["first"], " and ", ["second"], " are typing"],
-  "307687f8b7cecf0b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " person is typing"],
-        "other": [["count"], " people are typing"]
-      }
-    ]
-  ],
-  "1d2837a414edb583": "Settings"
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
 }

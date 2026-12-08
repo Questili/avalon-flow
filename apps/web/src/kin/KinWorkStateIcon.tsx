@@ -24,3 +24,15 @@ export function KinWorkStateIcon(props: { readonly state: KinRecordState }) {
   const { icon: Icon, className } = STATE_ICON[props.state];
   return <Icon aria-hidden className={cn("size-4 shrink-0", className)} />;
 }
+
+/** A task's chat: the task's own mark where a group's face would be (chat list, chat header). */
+export function KinTaskChatFace(props: { readonly state: KinRecordState }) {
+  return (
+    <span
+      aria-hidden
+      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-control-surface"
+    >
+      <KinWorkStateIcon state={props.state} />
+    </span>
+  );
+}

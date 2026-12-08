@@ -157,6 +157,34 @@ export const KinAgentRole = Schema.Literals([
 ]);
 export type KinAgentRole = typeof KinAgentRole.Type;
 
+export const KinChatTaskState = Schema.Literals(["open", "doing", "waiting", "done", "dropped"]);
+export type KinChatTaskState = typeof KinChatTaskState.Type;
+
+export const KinPrincipal = Schema.Union([
+  Schema.TaggedStruct("person", { personId: KinPersonId }),
+  Schema.TaggedStruct("agent", { agentId: KinAgentId }),
+]);
+export type KinPrincipal = typeof KinPrincipal.Type;
+
+/** Live reference to the task a task-discussion chat belongs to, for pinning on top and settling. */
+export const KinChatTaskRef = Schema.Struct({
+  key: KinRefKey,
+  title: Schema.String,
+  state: KinChatTaskState,
+  dueAt: Schema.NullOr(IsoDateTime),
+  dueAllDay: Schema.Boolean,
+  late: Schema.Boolean,
+  closedAt: Schema.NullOr(IsoDateTime),
+  steps: Schema.optionalKey(Schema.Struct({ done: NonNegativeInt, total: PositiveInt })),
+  /** Who holds the task, by name; absent from older hosts. */
+  holderName: Schema.optionalKey(Schema.String),
+  /** Who holds the task, so a chat can tell which member stays; absent from older hosts. */
+  holder: Schema.optionalKey(KinPrincipal),
+  /** The first step not yet ticked, in its own words; absent with none, and from older hosts. */
+  nextStep: Schema.optionalKey(Schema.String),
+});
+export type KinChatTaskRef = typeof KinChatTaskRef.Type;
+
 export const KinChat = Schema.Struct({
   orgId: KinOrgId,
   chatId: KinChatId,
@@ -170,16 +198,12 @@ export const KinChat = Schema.Struct({
   archivedAt: Schema.NullOr(IsoDateTime),
   // A group's lead, who answers a message that names nobody. Absent from servers without groups.
   leadAgentId: Schema.optional(Schema.NullOr(KinAgentId)),
+  /** The task this group chat discusses, when it is a task discussion chat; absent on ordinary chats. */
+  task: Schema.optional(KinChatTaskRef),
   // False when a group has no default answerer (only @-named agents reply). Omitted when true.
   defaultAnswerer: Schema.optional(Schema.Boolean),
 });
 export type KinChat = typeof KinChat.Type;
-
-export const KinPrincipal = Schema.Union([
-  Schema.TaggedStruct("person", { personId: KinPersonId }),
-  Schema.TaggedStruct("agent", { agentId: KinAgentId }),
-]);
-export type KinPrincipal = typeof KinPrincipal.Type;
 
 export const KinChatMember = Schema.Struct({
   orgId: KinOrgId,
@@ -687,7 +711,7 @@ export const KinChoiceCardState = Schema.Struct({
    * (that chat, or its agent when the chat is someone's own). Never the answer itself.
    */
   toldTo: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(200))),
-  /** An ask answered in words: the person's own words, as the host took them. */
+  /** What the person wrote: their words (on the card or in chat), else the values they filled in. */
   answerWords: Schema.optionalKey(KinText.check(Schema.isMaxLength(2000))),
   /** Who settled the card, by name at the time; set by the host beside `answer`. */
   decidedBy: Schema.optionalKey(
@@ -1099,6 +1123,8 @@ export const KinChatStreamEvent = Schema.Union([
   // Sent on state change only; null clears the agent's line.
   Schema.TaggedStruct("presence", { agentId: KinAgentId, presence: Schema.NullOr(KinPresence) }),
   Schema.TaggedStruct("reaction", { reaction: KinReaction }),
+  /** Live update to a task chat's pinned task reference when the task changes. */
+  Schema.TaggedStruct("task", { task: KinChatTaskRef }),
 ]);
 export type KinChatStreamEvent = typeof KinChatStreamEvent.Type;
 
@@ -1332,6 +1358,11 @@ export const KinMessagesMarkReadResult = Schema.Struct({});
 /** Mutes or unmutes the caller's own notifications for one chat; the badge still counts it. */
 export const KinChatsMuteInput = Schema.Struct({ chatId: KinChatId, muted: Schema.Boolean });
 export type KinChatsMuteInput = typeof KinChatsMuteInput.Type;
+/** Moves the caller's own read mark back to just before the chat's last message from others. */
+export const KinChatsMarkUnreadInput = Schema.Struct({ chatId: KinChatId });
+export type KinChatsMarkUnreadInput = typeof KinChatsMarkUnreadInput.Type;
+export const KinChatsMarkUnreadResult = Schema.Struct({});
+export type KinChatsMarkUnreadResult = typeof KinChatsMarkUnreadResult.Type;
 /** Pins or unpins one chat at the top of the caller's own list. */
 export const KinChatsPinInput = Schema.Struct({ chatId: KinChatId, pinned: Schema.Boolean });
 export type KinChatsPinInput = typeof KinChatsPinInput.Type;
@@ -1425,7 +1456,7 @@ export type KinChatPinId = typeof KinChatPinId.Type;
 
 export const KIN_CHAT_PINS_MAX = 3;
 
-const KinChatPinState = Schema.Literals(["open", "doing", "waiting", "done", "dropped"]);
+const KinChatPinState = KinChatTaskState;
 const KinChatPinMeta = {
   pinId: KinChatPinId,
   pinnedAt: IsoDateTime,
@@ -1492,6 +1523,7 @@ export const KIN_CHAT_WS_METHODS = {
   chatsWithPerson: "kin.chats.withPerson",
   chatsMute: "kin.chats.mute",
   chatsPin: "kin.chats.pin",
+  chatsMarkUnread: "kin.chats.markUnread",
   chatsClear: "kin.chats.clear",
   chatMembers: "kin.chat.members",
   chatWorking: "kin.chat.working",
@@ -1547,6 +1579,11 @@ export const KinChatRpcs = [
   Rpc.make(KIN_CHAT_WS_METHODS.chatsPin, {
     payload: KinChatsPinInput,
     success: KinChatMember,
+    error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(KIN_CHAT_WS_METHODS.chatsMarkUnread, {
+    payload: KinChatsMarkUnreadInput,
+    success: KinChatsMarkUnreadResult,
     error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
   }),
   Rpc.make(KIN_CHAT_WS_METHODS.chatsClear, {
@@ -1637,6 +1674,8 @@ export const KIN_CHAT_RPC_SCOPES = {
   [KIN_CHAT_WS_METHODS.chatsMute]: AuthKinChatScope,
   // Only orders the caller's own list, like a mute.
   [KIN_CHAT_WS_METHODS.chatsPin]: AuthKinChatScope,
+  // Only moves the caller's own read mark back, as marking a chat read moves it on.
+  [KIN_CHAT_WS_METHODS.chatsMarkUnread]: AuthKinChatScope,
   // A teammate clears their own direct chat with a lead, so chat access reaches the method; the
   // chat service decides per chat, and refuses a group to anyone but the owner.
   [KIN_CHAT_WS_METHODS.chatsClear]: AuthKinChatScope,

@@ -6,11 +6,13 @@ import { kinAccessAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import {
   kinOwnerLevel,
   type EnvironmentId,
+  type KinSecretRequestCardState,
   type KinPersonId,
   type KinWidget,
 } from "@t3tools/contracts";
 import { memo } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { useResolveClassNames } from "uniwind";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { environmentCatalog } from "../../../connection/catalog";
@@ -36,6 +38,7 @@ import { KinSocialPackCard, KinSocialWeekCard } from "./KinSocialCards";
 import { KinStatementPasswordCard, KinStatementReviewCard } from "./KinStatementCards";
 import { KinTaskCard } from "./KinTaskCard";
 import { KinVisual } from "./KinVisual";
+import { SecretRequestCard } from "../../threads/SecretRequestCard";
 
 /** A chart in a card's frame, in a chat or a doc alike. */
 export function KinChartCard(props: { readonly view: KinChartView }) {
@@ -64,7 +67,7 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
   /** After a tap on an ask read by id, which no chat stream refreshes. */
   readonly onTapped?: () => void;
   /** The card sits in a direct chat, where a question for the reader alone needn't say so. */
-  readonly direct?: boolean;
+  readonly direct?: boolean | undefined;
 }) {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const access = useAtomValue(kinAccessAtom(connectionAtomRuntime, props.environmentId));
@@ -99,7 +102,7 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
           environmentId={props.environmentId}
           viewerPersonId={props.viewerPersonId}
           ownerLevel={access === null ? undefined : kinOwnerLevel(access)}
-          direct={props.direct === true}
+          direct={props.direct}
           {...(props.onTapped === undefined ? {} : { onTapped: props.onTapped })}
         />
       );
@@ -135,6 +138,8 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
       return (
         <KinStatementPasswordCard password={view.password} environmentId={props.environmentId} />
       );
+    case "secret_request":
+      return <KinSecretRequest environmentId={props.environmentId} item={view.item} />;
     case "bill_batch":
       return (
         <KinBillBatchCard
@@ -179,3 +184,18 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
       );
   }
 });
+
+/** T3's own card, as in a coding thread: the value goes to T3's store, never to this chat. */
+function KinSecretRequest(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: KinSecretRequestCardState;
+}) {
+  const iconColor = StyleSheet.flatten(useResolveClassNames("text-icon-subtle"))?.color ?? "gray";
+  return (
+    <SecretRequestCard
+      environmentId={props.environmentId}
+      projectedItem={{ item: props.item, visibility: "local" }}
+      iconColor={iconColor}
+    />
+  );
+}

@@ -11,6 +11,7 @@ import { ServerSettingsService } from "../../../../serverSettings.ts";
 import {
   type AuthSettings,
   makeConfiner,
+  modelSettingsOnly,
   sessionEnvironment,
   withConfinementHook,
 } from "../../../claudeConfinement.ts";
@@ -18,7 +19,16 @@ import { claudeQueryRunner } from "../../../dreaming/DreamIsolation.ts";
 import { claudePromptCache } from "./claudePromptCache.ts";
 import { cacheSessionsOf } from "../../../host/cacheSessions.ts";
 import { KinServer } from "../../../KinServer.ts";
-import { GITHUB_GUARD_UNAVAILABLE_MESSAGE, type KinSessionPlan, KinSessions } from "../session.ts";
+import {
+  COMPANY_SEAT_SERVERS,
+  isT3ServerTool,
+  ENDED_THREAD_MESSAGE,
+  OTHER_SERVER_REFUSAL,
+  GITHUB_GUARD_UNAVAILABLE_MESSAGE,
+  KinEndedThread,
+  type KinSessionPlan,
+  KinSessions,
+} from "../session.ts";
 import * as SessionContext from "../sessionContext.ts";
 import { OWNER_FORK_THREAD_PREFIX } from "../../sessionAudience.ts";
 import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
@@ -49,7 +59,7 @@ const CONFINED_SEARCH = "WebSearch";
 
 /**
  * Built-ins an owner turn can't use: they wait for someone at the screen, or Kin does the job
- * itself (kin_ask, kin_defer, kin_schedule). A delegated task keeps them for T3 to answer.
+ * itself (kin_ask, kin_defer, kin_schedule). A delegated task keeps only those T3 answers.
  */
 export const OWNER_SEAT_OFF = [
   "AskUserQuestion",
@@ -64,6 +74,13 @@ export const OWNER_SEAT_OFF = [
   "PushNotification",
   "RemoteTrigger",
 ];
+
+/** A delegated task's questions and plans go to T3, which answers them for its lead. */
+const T3_ANSWERS: ReadonlySet<string> = new Set([
+  "AskUserQuestion",
+  "EnterPlanMode",
+  "ExitPlanMode",
+]);
 
 export const OWNER_SEAT_NATIVE_TOOLS = ["Bash", "Read", "Edit", "Write", "WebSearch"] as const;
 
@@ -175,6 +192,40 @@ const sessionContextHooks = (
 };
 
 /**
+ * What any company seat loads of the options T3 made: only T3's own servers (narrow, never widen:
+ * a dream's `[]` stays `[]`), no plugin, no settings file, of `--settings` only the model's keys,
+ * and of the launch arguments only the thinking display. Each of the rest can mount the person's
+ * servers, plugins, hooks or env.
+ */
+const companySeat = (options: Options): Options => {
+  const thinking = options.extraArgs?.["thinking-display"];
+  // Narrowed in place, so every other option keeps its position (the seat snapshots are bytes).
+  const {
+    plugins: _plugins,
+    pluginDelivery: _pluginDelivery,
+    ...seat
+  } = {
+    ...options,
+    ...(options.mcpServers === undefined
+      ? {}
+      : {
+          mcpServers: Object.fromEntries(
+            Object.entries(options.mcpServers).filter(([name]) => COMPANY_SEAT_SERVERS.has(name)),
+          ),
+        }),
+    ...(options.extraArgs === undefined
+      ? {}
+      : { extraArgs: thinking === undefined ? {} : { "thinking-display": thinking } }),
+    ...(options.settings === undefined
+      ? {}
+      : { settings: modelSettingsOnly(options.settings) as NonNullable<Options["settings"]> }),
+  };
+  return seat;
+};
+
+const t3ServerTool = (tool: string) => isT3ServerTool(tool, "mcp__", "__");
+
+/**
  * One Kin session on Claude: no settings file (memory might carry a `CLAUDE.md`, `.mcp.json` or
  * hooks; the user's settings carry plugins and env), only the owner's model credentials, and a
  * PreToolUse hook that asks the plan per call.
@@ -192,22 +243,10 @@ const apply = (
     readonly forkShortCache: boolean;
   },
 ): Options => {
-  // Narrow, never widen: a dream's `[]` stays `[]` whichever wrapper runs first.
-  if (plan.seat === "dream")
-    return {
-      ...options,
-      settingSources: [],
-      // Without it Claude Code adds the person's own MCP servers (~/.claude.json) beside these.
-      strictMcpConfig: true,
-      ...(options.mcpServers === undefined
-        ? {}
-        : {
-            mcpServers: Object.fromEntries(
-              Object.entries(options.mcpServers).filter(([name]) => name === "t3-code"),
-            ),
-          }),
-    };
-  const { settings, env } = options;
+  const seat = companySeat(options);
+  if (plan.seat === "dream") return { ...seat, settingSources: [], strictMcpConfig: true };
+  const settings = modelSettingsOnly(seat.settings);
+  const { env } = options;
   const environment = sessionEnvironment(env ?? session.environment);
   const tools = nativeTools(plan);
   // Claude's native search can change the advertised toolbox after lookup; Kin's HTTP
@@ -222,7 +261,7 @@ const apply = (
   const hooks =
     session.hook === undefined ? undefined : withConfinementHook(options.hooks, session.hook);
   return {
-    ...options,
+    ...seat,
     settingSources: [],
     ...(plan.instructions === undefined
       ? {}
@@ -243,26 +282,16 @@ const apply = (
             ]),
           ],
         }
-      : owner
-        ? {
-            disallowedTools: [
-              ...new Set([
-                ...(options.disallowedTools ?? []),
-                ...OWNER_SEAT_OFF,
-                ...OWNER_SEAT_NO_SUBAGENTS,
-              ]),
-            ],
-          }
-        : {}),
-    // T3's server only: one from T3's Tools settings would answer a Kin turn outside Kin's gate.
-    ...(options.mcpServers !== undefined
-      ? {
-          mcpServers: Object.fromEntries(
-            Object.entries(options.mcpServers).filter(([name]) => name === "t3-code"),
-          ),
-        }
-      : {}),
-    // The user's own MCP servers and plugins could hand a lead a shell again.
+      : {
+          disallowedTools: [
+            ...new Set([
+              ...(options.disallowedTools ?? []),
+              ...(owner ? OWNER_SEAT_OFF : OWNER_SEAT_OFF.filter((name) => !T3_ANSWERS.has(name))),
+              ...OWNER_SEAT_NO_SUBAGENTS,
+            ]),
+          ],
+        }),
+    // The person's own MCP servers and plugins could hand a lead a shell again.
     strictMcpConfig: true,
     ...(hooks === undefined
       ? {}
@@ -278,24 +307,19 @@ const apply = (
                 )
               : hooks,
         }),
-    // A settings file path can't take keys.
-    ...(typeof settings === "string"
-      ? {}
-      : {
-          settings: {
-            ...session.auth,
-            ...settings,
-            ...(confined ? {} : NO_PROVIDER_FOOTER),
-            ...(owner
-              ? { disableBundledSkills: true, disableWorkflows: true, disableAgentView: true }
-              : {}),
-            // Its folder is named after the host's account: a lead never sees it (G07).
-            autoMemoryEnabled: false,
-            autoDreamEnabled: false,
-            ...(plan.seat === "owner" ? { idleCompaction: false } : {}),
-            env: { ...session.auth.env, ...settings?.env, ...kinSearch },
-          },
-        }),
+    settings: {
+      ...session.auth,
+      ...settings,
+      ...(confined ? {} : NO_PROVIDER_FOOTER),
+      ...(confined
+        ? {}
+        : { disableBundledSkills: true, disableWorkflows: true, disableAgentView: true }),
+      // Its folder is named after the host's account: a lead never sees it (G07).
+      autoMemoryEnabled: false,
+      autoDreamEnabled: false,
+      ...(plan.seat === "owner" ? { idleCompaction: false } : {}),
+      env: { ...session.auth.env, ...(settings.env as object | undefined), ...kinSearch },
+    },
     env: {
       ...environment,
       ...(plan.shell === undefined
@@ -347,7 +371,9 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
         await Effect.runPromise(plan.recordRefusal?.(attempted, reason) ?? Effect.void);
         return refused(reason);
       };
-      const kinTool = input.tool_name.startsWith("mcp__") || input.tool_name === "ToolSearch";
+      if (input.tool_name.startsWith("mcp__") && !t3ServerTool(input.tool_name))
+        return deny(OTHER_SERVER_REFUSAL);
+      const kinTool = t3ServerTool(input.tool_name) || input.tool_name === "ToolSearch";
       if (plan.seat === "confined") {
         if (kinTool) return {};
         if (input.tool_name !== CONFINED_SEARCH) return deny();
@@ -378,9 +404,12 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
   ],
 });
 
-class ClaudeGitHubGuardUnavailable extends ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError {
+/** Kin wouldn't open the session: its own words, not the SDK's generic failure. */
+class ClaudeKinSessionRefused extends ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError {
   override get message() {
-    return GITHUB_GUARD_UNAVAILABLE_MESSAGE;
+    return Predicate.isTagged(this.cause, "KinEndedThread")
+      ? ENDED_THREAD_MESSAGE
+      : GITHUB_GUARD_UNAVAILABLE_MESSAGE;
   }
 }
 
@@ -409,19 +438,17 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunn
           const plan = yield* sessions
             .plan({
               threadId: input.threadId,
-              cwd: input.options.cwd,
               driver: DRIVER,
               path: (input.options.env ?? environment).PATH,
             })
             .pipe(
-              Effect.mapError(
-                (cause) => new ClaudeGitHubGuardUnavailable({ method: "open", cause }),
-              ),
+              Effect.mapError((cause) => new ClaudeKinSessionRefused({ method: "open", cause })),
             );
+          // A fork lives for one wake; outside it, it is read like any ended agent thread.
           if (forkThread && (disposable === undefined || plan?.seat !== "owner"))
-            return yield* new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+            return yield* new ClaudeKinSessionRefused({
               method: "open",
-              cause: { _tag: "KinDisposableWakeNotPrepared" },
+              cause: new KinEndedThread(),
             });
           if (plan === undefined) return yield* runner.open(input);
           if (
