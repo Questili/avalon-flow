@@ -14,7 +14,7 @@ be run again.
 
 ```bash
 node scripts/kin-verify.ts verify <scenario>… [--fresh] [--down]
-node scripts/kin-verify.ts verify edited-mail-reaches-agent comment-push-lands   # names in scripts/
+node scripts/kin-verify.ts verify edited-mail-reaches-agent task-chat-push-lands   # names in scripts/
 ```
 
 It runs `up`, restarts the people's browsers under a wire recorder, runs each scenario script and
@@ -37,7 +37,7 @@ what the agent was told (`prompt wait`) and what the database holds (`expect_row
 | `dismiss-all-mine`          | dismiss all closes the caller's questions live on their open page and tells the agent; a teammate's stays; a repeat clears none |
 | `question-in-own-words`     | a question without choices is a words card; an empty answer can't be sent; the words reach the agent                            |
 | `owner-devices`             | the owner's own device is current and kept; another is removed and cut off; chat-only and teammate sessions are refused         |
-| `comment-push-lands`        | a comment on Zoya's task rings her phone once with the comment; the phone's own tap handler opens the task                      |
+| `task-chat-push-lands`      | a message in a task's chat rings Zoya's phone once with it; the phone's own tap handler opens the chat at that message          |
 
 ## Start, check, stop
 

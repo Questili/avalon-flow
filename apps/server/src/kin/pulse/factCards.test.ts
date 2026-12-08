@@ -936,7 +936,7 @@ it.effect("the holder's notice of Not mine names the person, not a pronoun", () 
 );
 
 it.effect(
-  "Not mine quiets only the person who said it, and the answer stays on the task as Kin's comment",
+  "Not mine quiets only the person who said it, and the answer stays in the task's discussion chat",
   () =>
     run((ctx) =>
       Effect.gen(function* () {
@@ -946,12 +946,13 @@ it.effect(
         yield* tap(ctx, arjunId, card!, "Not mine");
         assert.isFalse(yield* personSees(ctx, arjunId, "waiting_long", "W-1", NOW + HOUR));
         assert.isTrue(yield* ownerSees(ctx, "waiting_long", "W-1", NOW + HOUR));
-        const comments = yield* ctx.sql<{ kind: string; body: string }>`SELECT
-            c.author_kind AS kind, c.body FROM kin_record_comments c
-          JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-          WHERE c.org_id = ${ctx.orgId} AND r.key = 'W-1' ORDER BY c.seq`;
-        assert.deepStrictEqual(comments, [
-          { kind: "agent", body: "Arjun answered Avalon Flow's card: W-1 doesn't wait on Arjun." },
+        const messages = yield* ctx.sql<{ kind: string; body: string }>`SELECT
+            m.author_kind AS kind, m.body FROM kin_messages m
+          JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+          JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
+          WHERE m.org_id = ${ctx.orgId} AND r.key = 'W-1' ORDER BY m.seq`;
+        assert.deepStrictEqual(messages, [
+          { kind: "system", body: "Arjun answered Avalon Flow's card: W-1 doesn't wait on Arjun." },
         ]);
       }),
     ),

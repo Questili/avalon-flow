@@ -22805,5 +22805,80 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "66572d546ffcd6f8": "Esta tarefa foi descartada, então o chat dela é somente leitura.",
+  "3072a03c925c9612": "Você ainda não está neste chat. Abrir adiciona você.",
+  "d77dc946d3b31b93": "Só você está nesta tarefa. Escolha com quem conversar sobre ela.",
+  "b0ca566b1855e33b": "O chat não abriu.",
+  "283df0a47fa13e2b": "Ainda não há mensagens.",
+  "19980bd657c9efa2": "Está com esta tarefa, então fica neste chat. Passe a tarefa adiante primeiro.",
+  "c25b4efee973f968": "Iniciar um chat",
+  "5af7ede0e9fe1e05": ["Iniciar um chat com ", ["first"]],
+  "b5bb7c0d95b093b4": ["Iniciar um chat com ", ["first"], " e ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Iniciar um chat com ", ["first"], " e ", ["count"], " outra pessoa"],
+        "other": ["Iniciar um chat com ", ["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Só você",
+  "a272e78bfe34d287": ["Você e ", ["first"]],
+  "509f8bc5c1e6f25b": ["Você, ", ["first"], " e ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Você, ", ["first"], " e ", ["count"], " outra pessoa"],
+        "other": ["Você, ", ["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " e ", ["count"], " outra pessoa"],
+        "other": [["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Quem você adicionar também entra em ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "Em andamento",
+        "done": "Concluída",
+        "open": "Não iniciada",
+        "other": "Descartada",
+        "waiting": "Aguardando"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Atrasada, prazo ", ["day"]],
+  "2d5f4160b3fae609": ["Prazo ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " etapas"],
+  "380d48f3e9be747f": ["Próximo: ", ["step"]],
+  "fa966f3aa19e55e6": "Tarefa",
+  "ff21dc1d868693ae": "A tarefa de que este chat trata",
+  "dc01acfd9ea3f2b4": "O que você ainda não tinha enviado:",
+  "f8d2551d7d28bf3a": "Copiar",
+  "25981ae47a5c0a6d": "Descartar",
+  "8d7e2dd491423d66": "Escolha alguém da equipe para conversar sobre isso.",
+  "84e42e176a756607": "Conversar",
+  "4cc5324cb7ba4466": [["count"], " novas"],
+  "ed43484613789db4": "Seu agente",
+  "83b0bbe539bba2fc": "Alguém da equipe",
+  "d74f4ba44de83683": ["Conversar: ", ["count"], " novas. Abrir o chat"],
+  "7c095ef50bb5d6aa": "Conversar: abrir o chat",
+  "9ea716844b099f1a": [["count"], " novas no chat sobre ", ["title"]],
+  "eb90df609a3e650c": "Não foi possível carregar alterações anteriores.",
+  "12a12c5448ea77c7": "Chat da tarefa"
 }

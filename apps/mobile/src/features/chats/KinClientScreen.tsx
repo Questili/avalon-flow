@@ -107,6 +107,7 @@ import { KinAsideNote } from "./KinAttention";
 import { useKinOpenPlace } from "./state/kinHomeTab";
 import { useKinWorkLink } from "./state/kinWorkLink";
 import { KinWatchLine } from "./KinWatchLine";
+import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
 
 export type KinClientParams = {
   readonly environmentId: string;
@@ -198,6 +199,7 @@ function KinClientBody(
   const openRecord = useKinWorkLink();
   const { environmentId, orgId, page } = props;
   const target = { environmentId, orgId };
+  const rowChat = useKinTaskRowChat(environmentId, orgId);
   const openPlace = useKinOpenPlace(target);
   const work = useKinWork(target);
   const directory = useKinWorkDirectory(target, true);
@@ -472,6 +474,7 @@ function KinClientBody(
             inset
             row={row}
             saving={changed.pending[row.key] !== undefined}
+            discussion={rowChat(row.key)}
             onPress={() => openRecord("KinWorkItem", { environmentId, orgId, task: row.key })}
             onAct={canChangeTasks ? (action) => act(row.key, action) : null}
             promise={promiseRow(row.promise)}
@@ -651,6 +654,7 @@ function KinClientBody(
                 inset
                 row={row}
                 saving={changed.pending[row.key] !== undefined}
+                discussion={rowChat(row.key)}
                 onPress={() => openRecord("KinWorkItem", { environmentId, orgId, task: row.key })}
                 onAct={canChangeTasks ? (action) => act(row.key, action) : null}
                 promise={promiseRow(row.promise)}

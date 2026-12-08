@@ -381,6 +381,12 @@ const make = Effect.gen(function* () {
         });
         return { runId: null, owed: notice.owed };
       }
+      // In a task's discussion chat, a company agent may post an explicit notice (evidence,
+      // decision, question) via kin_chat_post(task) from any turn, subject to the notice cap.
+      if (chat.task !== undefined && noticeIntentAllowed(intent) && token === undefined) {
+        yield* admitNotice(identity, { chatId: chat.chatId, intent, owed: continuation });
+        return { runId: null };
+      }
       const now = yield* Clock.currentTimeMillis;
       // A grant lasts the wake-up run: once this wake-up consumed a grant in this chat, its later
       // posts stay authorized even if another agent spoke or a newer person message closed the run.

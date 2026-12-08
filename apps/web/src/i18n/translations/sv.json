@@ -22654,5 +22654,80 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "66572d546ffcd6f8": "Den här uppgiften släpptes, så dess chatt går bara att läsa.",
+  "3072a03c925c9612": "Du är inte med i chatten än. När du öppnar den läggs du till.",
+  "d77dc946d3b31b93": "Bara du är på den här uppgiften. Välj vem du vill prata om den med.",
+  "b0ca566b1855e33b": "Chatten öppnades inte.",
+  "283df0a47fa13e2b": "Inga meddelanden än.",
+  "19980bd657c9efa2": "Har den här uppgiften och stannar därför i chatten. Lämna över uppgiften först.",
+  "c25b4efee973f968": "Starta en chatt",
+  "5af7ede0e9fe1e05": ["Starta en chatt med ", ["first"]],
+  "b5bb7c0d95b093b4": ["Starta en chatt med ", ["first"], " och ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Starta en chatt med ", ["first"], " och ", ["count"], " till"],
+        "other": ["Starta en chatt med ", ["first"], " och ", ["count"], " till"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Bara du",
+  "a272e78bfe34d287": ["Du och ", ["first"]],
+  "509f8bc5c1e6f25b": ["Du, ", ["first"], " och ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du, ", ["first"], " och ", ["count"], " till"],
+        "other": ["Du, ", ["first"], " och ", ["count"], " till"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " och ", ["count"], " till"],
+        "other": [["first"], " och ", ["count"], " till"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Den du lägger till sätts också på ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "Pågår",
+        "done": "Klar",
+        "open": "Inte påbörjad",
+        "other": "Nedlagd",
+        "waiting": "Väntar"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Försenad, förfaller ", ["day"]],
+  "2d5f4160b3fae609": ["Förfaller ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " av ", ["total"], " steg"],
+  "380d48f3e9be747f": ["Nästa: ", ["step"]],
+  "fa966f3aa19e55e6": "Uppgift",
+  "ff21dc1d868693ae": "Uppgiften som chatten handlar om",
+  "dc01acfd9ea3f2b4": "Det du inte hade skickat än:",
+  "f8d2551d7d28bf3a": "Kopiera",
+  "25981ae47a5c0a6d": "Släng",
+  "8d7e2dd491423d66": "Välj någon i teamet att prata med om det.",
+  "84e42e176a756607": "Prata om den",
+  "4cc5324cb7ba4466": [["count"], " nya"],
+  "ed43484613789db4": "Din agent",
+  "83b0bbe539bba2fc": "Någon i teamet",
+  "d74f4ba44de83683": ["Diskutera: ", ["count"], " nya. Öppna chatten"],
+  "7c095ef50bb5d6aa": "Diskutera: öppna chatten",
+  "9ea716844b099f1a": [["count"], " nya i chatten om ", ["title"]],
+  "eb90df609a3e650c": "Det gick inte att läsa in tidigare ändringar.",
+  "12a12c5448ea77c7": "Uppgiftschatt"
 }

@@ -13317,5 +13317,85 @@
   "729aee320c60dae6": "Ocultar todas",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Chamadas de ferramentas no chat",
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "66572d546ffcd6f8": "Esta tarefa foi descartada, então o chat dela é somente leitura.",
+  "3072a03c925c9612": "Você ainda não está neste chat. Abrir adiciona você.",
+  "d77dc946d3b31b93": "Só você está nesta tarefa. Escolha com quem conversar sobre ela.",
+  "b0ca566b1855e33b": "O chat não abriu.",
+  "283df0a47fa13e2b": "Ainda não há mensagens.",
+  "19980bd657c9efa2": "Está com esta tarefa, então fica neste chat. Passe a tarefa adiante primeiro.",
+  "c25b4efee973f968": "Iniciar um chat",
+  "5af7ede0e9fe1e05": ["Iniciar um chat com ", ["first"]],
+  "b5bb7c0d95b093b4": ["Iniciar um chat com ", ["first"], " e ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Iniciar um chat com ", ["first"], " e ", ["count"], " outra pessoa"],
+        "other": ["Iniciar um chat com ", ["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Só você",
+  "a272e78bfe34d287": ["Você e ", ["first"]],
+  "509f8bc5c1e6f25b": ["Você, ", ["first"], " e ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Você, ", ["first"], " e ", ["count"], " outra pessoa"],
+        "other": ["Você, ", ["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " e ", ["count"], " outra pessoa"],
+        "other": [["first"], " e ", ["count"], " outras pessoas"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Quem você adicionar também entra em ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "Em andamento",
+        "done": "Concluída",
+        "open": "Não iniciada",
+        "other": "Descartada",
+        "waiting": "Aguardando"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Atrasada, prazo ", ["day"]],
+  "2d5f4160b3fae609": ["Prazo ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " de ", ["total"], " etapas"],
+  "380d48f3e9be747f": ["Próximo: ", ["step"]],
+  "84e42e176a756607": "Conversar",
+  "fce238faa7bef902": "Conversar com",
+  "ed43484613789db4": "Seu agente",
+  "5f65c009cc4d3b7b": "Colegas de equipe",
+  "48ec7d9a746fbf63": "Ainda não há mais ninguém na equipe.",
+  "b127ec892326e487": "Chats de tarefas",
+  "a665dea0f757d0db": "Chat de tarefa",
+  "3e11a40337072e0c": "Abre a tarefa",
+  "d60d765c10a63646": "Abre o chat",
+  "507850bbe333d541": "Você não pode mais ver esse chat. O que você estava escrevendo foi copiado.",
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensagem não lida"],
+        "other": [["count"], " mensagens não lidas"]
+      }
+    ]
+  ]
 }

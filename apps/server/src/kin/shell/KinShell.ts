@@ -278,6 +278,8 @@ const withPutAway = Effect.fn("KinShell.withPutAway")(function* (
  * commits. Open Work pages restart only when a built-in switch takes effect: a list section gates
  * no Work row, so it moves the shell and pulse topics alone, as a rename does.
  */
+const HIDES_PROMISES = ["deals", "clients"] as const;
+
 const save = Effect.fn("KinShell.save")(function* (
   orgId: KinOrgId,
   personId: string,
@@ -299,6 +301,13 @@ const save = Effect.fn("KinShell.save")(function* (
   yield* refresh.touch(orgId, "pulse");
   if (BUILT_INS.some((id) => sectionOn(before, id) !== sectionOn(after, id)))
     yield* refreshWork(orgId);
+  // Deals or Clients off hides promises on deals: their task chats drop whoever no longer sees them.
+  if (HIDES_PROMISES.some((id) => sectionOn(before, id) && !sectionOn(after, id))) {
+    const { pruneTaskChatsForLostAccess } = yield* Effect.promise(
+      () => import("../work/taskDiscuss.ts"),
+    );
+    yield* pruneTaskChatsForLostAccess(orgId);
+  }
   return after;
 });
 
@@ -410,6 +419,18 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const refresh = yield* KinRefreshObserver;
   const refreshWork = yield* KinWorkRefresh;
+  // Chat sits above the shell's modules; loaded here, not at module init, to keep them acyclic.
+  const { KinChatRepository } = yield* Effect.promise(() => import("../chat/KinChatRepository.ts"));
+  const { KinChatHub } = yield* Effect.promise(() => import("../chat/KinChatHub.ts"));
+  const chatRepo = yield* Effect.serviceOption(KinChatRepository);
+  const chatHub = yield* Effect.serviceOption(KinChatHub);
+  const withChat = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Option.isSome(chatRepo) && Option.isSome(chatHub)
+      ? effect.pipe(
+          Effect.provideService(KinChatRepository, chatRepo.value),
+          Effect.provideService(KinChatHub, chatHub.value),
+        )
+      : effect;
   // These wrappers supply the database and observer; the operations own the spans.
   return KinShell.of({
     get: Effect.fnUntraced(function* (orgId) {
@@ -417,6 +438,7 @@ const make = Effect.gen(function* () {
     }),
     set: Effect.fnUntraced(function* (orgId, personId, rev, sections) {
       return yield* set(orgId, personId, rev, sections).pipe(
+        withChat,
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.provideService(KinRefreshObserver, refresh),
         Effect.provideService(KinWorkRefresh, refreshWork),

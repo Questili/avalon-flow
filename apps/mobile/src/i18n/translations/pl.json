@@ -14363,5 +14363,93 @@
   "729aee320c60dae6": "Ukryj wszystko",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Wywołania narzędzi na czacie",
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "66572d546ffcd6f8": "To zadanie zostało porzucone, więc jego czat jest tylko do odczytu.",
+  "3072a03c925c9612": "Nie jesteś jeszcze w tym czacie. Otwarcie go doda cię.",
+  "d77dc946d3b31b93": "Tylko ty jesteś przy tym zadaniu. Wybierz, z kim je omówić.",
+  "b0ca566b1855e33b": "Czat się nie otworzył.",
+  "283df0a47fa13e2b": "Jeszcze nie ma wiadomości.",
+  "19980bd657c9efa2": "Ma to zadanie, więc zostaje w tym czacie. Najpierw przekaż zadanie.",
+  "c25b4efee973f968": "Rozpocznij czat",
+  "5af7ede0e9fe1e05": ["Rozpocznij czat z: ", ["first"]],
+  "b5bb7c0d95b093b4": ["Rozpocznij czat z: ", ["first"], " i ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Rozpocznij czat z: ", ["first"], " i ", ["count"], " inna osoba"],
+        "few": ["Rozpocznij czat z: ", ["first"], " i ", ["count"], " inne osoby"],
+        "many": ["Rozpocznij czat z: ", ["first"], " i ", ["count"], " innych osób"],
+        "other": ["Rozpocznij czat z: ", ["first"], " i ", ["count"], " innej osoby"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Tylko ty",
+  "a272e78bfe34d287": ["Ty i ", ["first"]],
+  "509f8bc5c1e6f25b": ["Ty, ", ["first"], " i ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ty, ", ["first"], " i ", ["count"], " inna osoba"],
+        "few": ["Ty, ", ["first"], " i ", ["count"], " inne osoby"],
+        "many": ["Ty, ", ["first"], " i ", ["count"], " innych osób"],
+        "other": ["Ty, ", ["first"], " i ", ["count"], " innej osoby"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " i ", ["count"], " inna osoba"],
+        "few": [["first"], " i ", ["count"], " inne osoby"],
+        "many": [["first"], " i ", ["count"], " innych osób"],
+        "other": [["first"], " i ", ["count"], " innej osoby"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Każda dodana osoba trafia też do zadania ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "W toku",
+        "done": "Zrobione",
+        "open": "Nierozpoczęte",
+        "other": "Porzucone",
+        "waiting": "Czeka"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Spóźnione, termin ", ["day"]],
+  "2d5f4160b3fae609": ["Termin ", ["day"]],
+  "0c4f08fb95aaedb8": ["Kroki: ", ["done"], " z ", ["total"]],
+  "380d48f3e9be747f": ["Dalej: ", ["step"]],
+  "84e42e176a756607": "Omów",
+  "fce238faa7bef902": "Omów z",
+  "ed43484613789db4": "Twój agent",
+  "5f65c009cc4d3b7b": "Członkowie zespołu",
+  "48ec7d9a746fbf63": "W zespole nie ma jeszcze nikogo innego.",
+  "b127ec892326e487": "Czaty zadań",
+  "a665dea0f757d0db": "Czat zadania",
+  "3e11a40337072e0c": "Otwiera zadanie",
+  "d60d765c10a63646": "Otwiera czat",
+  "507850bbe333d541": "Nie widzisz już tego czatu. To, co pisałeś, zostało skopiowane.",
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nieprzeczytana wiadomość"],
+        "few": [["count"], " nieprzeczytane wiadomości"],
+        "many": [["count"], " nieprzeczytanych wiadomości"],
+        "other": [["count"], " nieprzeczytanej wiadomości"]
+      }
+    ]
+  ]
 }

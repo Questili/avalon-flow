@@ -32,9 +32,13 @@ export class KinRefreshObserver extends Context.Reference<{
   readonly touch: (orgId: KinOrgId, topic: KinRefreshTopic) => Effect.Effect<void>;
 }>("t3/kin/chat/KinRefreshObserver", { defaultValue: () => ({ touch: () => Effect.void }) }) {}
 
-/** The Work stream's existing whole-view announcement, supplied by KinRecords. */
+/** The Work stream's existing announcement (whole view or specific records), supplied by KinRecords. */
 export const KinWorkRefresh = Context.Reference<
-  (orgId: KinOrgId) => Effect.Effect<void, KinChatError>
+  (
+    orgId: KinOrgId,
+    recordIds?: ReadonlyArray<string>,
+    onlyPeople?: ReadonlyArray<string>,
+  ) => Effect.Effect<void, KinChatError>
 >("t3/kin/work/KinWorkRefresh", { defaultValue: () => () => Effect.void });
 
 /**

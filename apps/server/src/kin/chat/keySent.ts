@@ -37,14 +37,10 @@ export const keyEventSql = (e: string) =>
   `(EXISTS (SELECT 1 FROM kin_messages km WHERE km.org_id = ${e}.org_id
       AND km.message_id = json_extract(${e}.json, '$.messageId')
       AND ${keySentSql("km.client_message_id")})
-    OR (${e}.tag = 'record.changed' AND json_extract(${e}.json, '$.reason') IS NOT 'commented'
+    OR (${e}.tag = 'record.changed'
       AND EXISTS (SELECT 1 FROM kin_record_changes kc WHERE kc.org_id = ${e}.org_id
         AND kc.record_id = json_extract(${e}.json, '$.recordId')
-        AND kc.seq = json_extract(${e}.json, '$.seq') AND kc.coding_agent_key IS NOT NULL))
-    OR (${e}.tag = 'record.changed' AND json_extract(${e}.json, '$.reason') = 'commented'
-      AND EXISTS (SELECT 1 FROM kin_record_comments kk WHERE kk.org_id = ${e}.org_id
-        AND kk.record_id = json_extract(${e}.json, '$.recordId')
-        AND kk.seq = json_extract(${e}.json, '$.seq') AND kk.coding_agent_key IS NOT NULL)))`;
+        AND kc.seq = json_extract(${e}.json, '$.seq') AND kc.coding_agent_key IS NOT NULL)))`;
 
 export const KEY_MESSAGE_SOURCE_PREFIX = "key-message:";
 export const keyMessageSourceKey = (messageId: KinMessageId) =>

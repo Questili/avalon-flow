@@ -96,8 +96,18 @@ export function kinNoticeAction(
   return system === null ? { kind: "none" } : { kind: "system", ...system };
 }
 
-export const kinDesktopNoticeDestination = ({ data }: KinDesktopNotice) =>
-  kinNotificationDestination({ chatId: data.chatId, subject: data.subject });
+export const kinDesktopNoticeDestination = ({ data }: KinDesktopNotice) => {
+  const to = kinNotificationDestination({ chatId: data.chatId, subject: data.subject });
+  // A task chat's message names no subject: it lands at itself through `landing`.
+  const landing = data.landing;
+  return to?._tag === "chat" &&
+    to.messageId === null &&
+    landing?._tag === "chat" &&
+    landing.chatId === to.chatId &&
+    landing.messageId !== undefined
+    ? { ...to, messageId: landing.messageId }
+    : to;
+};
 
 /**
  * What a device that is open but not looked at alerts for: a chat whose unread count rose since

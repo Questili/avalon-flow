@@ -42,6 +42,7 @@ import * as Hub from "../chat/KinChatHub.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { isAdoptedRunMessage, wakeupMessageId, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as Chat from "../chat/KinChatRepository.ts";
+import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import type * as Routines from "../triggers/routines.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
@@ -631,6 +632,12 @@ const make = Effect.gen(function* () {
         WHERE chat_id = ${input.chatId} AND archived_at IS NULL ORDER BY chat_id LIMIT 1`;
       if (found === undefined) return yield* notFound;
       const person = yield* member(people, found.orgId);
+      if (
+        !(yield* actorCanSeeChat(person, { chatId: input.chatId, teamId: null }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        return yield* notFound;
       const rule = yield* kinStopRule({
         orgId: found.orgId,
         personId: person.personId,

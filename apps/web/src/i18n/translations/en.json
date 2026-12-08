@@ -22500,5 +22500,80 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "66572d546ffcd6f8": "This task was dropped, so its chat is read only.",
+  "3072a03c925c9612": "You're not in this chat yet. Opening it adds you.",
+  "d77dc946d3b31b93": "Only you are on this task. Pick who to talk it over with.",
+  "b0ca566b1855e33b": "The chat didn't open.",
+  "283df0a47fa13e2b": "No messages yet.",
+  "19980bd657c9efa2": "Holds this task, so stays in this chat. Hand the task over first.",
+  "c25b4efee973f968": "Start a chat",
+  "5af7ede0e9fe1e05": ["Start a chat with ", ["first"]],
+  "b5bb7c0d95b093b4": ["Start a chat with ", ["first"], " and ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Start a chat with ", ["first"], " and ", ["count"], " other"],
+        "other": ["Start a chat with ", ["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Just you",
+  "a272e78bfe34d287": ["You and ", ["first"]],
+  "509f8bc5c1e6f25b": ["You, ", ["first"], " and ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["You, ", ["first"], " and ", ["count"], " other"],
+        "other": ["You, ", ["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " and ", ["count"], " other"],
+        "other": [["first"], " and ", ["count"], " others"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Anyone you add is put on ", ["title"], " too."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "In progress",
+        "done": "Done",
+        "open": "Not started",
+        "other": "Dropped",
+        "waiting": "Waiting"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Late, due ", ["day"]],
+  "2d5f4160b3fae609": ["Due ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " of ", ["total"], " steps"],
+  "380d48f3e9be747f": ["Next: ", ["step"]],
+  "fa966f3aa19e55e6": "Task",
+  "ff21dc1d868693ae": "The task this chat is about",
+  "dc01acfd9ea3f2b4": "What you hadn't sent yet:",
+  "f8d2551d7d28bf3a": "Copy",
+  "25981ae47a5c0a6d": "Discard",
+  "8d7e2dd491423d66": "Pick a teammate to talk it over with.",
+  "84e42e176a756607": "Discuss",
+  "4cc5324cb7ba4466": [["count"], " new"],
+  "ed43484613789db4": "Your agent",
+  "83b0bbe539bba2fc": "A teammate",
+  "d74f4ba44de83683": ["Discuss: ", ["count"], " new. Open the chat"],
+  "7c095ef50bb5d6aa": "Discuss: open the chat",
+  "9ea716844b099f1a": [["count"], " new in the chat about ", ["title"]],
+  "eb90df609a3e650c": "Earlier changes didn't load.",
+  "12a12c5448ea77c7": "Task chat"
 }

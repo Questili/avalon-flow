@@ -22858,5 +22858,80 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "66572d546ffcd6f8": "Diese Aufgabe wurde verworfen, ihr Chat ist daher nur lesbar.",
+  "3072a03c925c9612": "Du bist noch nicht in diesem Chat. Beim Öffnen wirst du hinzugefügt.",
+  "d77dc946d3b31b93": "Nur du bist auf dieser Aufgabe. Wähle, mit wem du sie besprichst.",
+  "b0ca566b1855e33b": "Der Chat ließ sich nicht öffnen.",
+  "283df0a47fa13e2b": "Noch keine Nachrichten.",
+  "19980bd657c9efa2": "Hat diese Aufgabe und bleibt daher in diesem Chat. Übergib die Aufgabe zuerst.",
+  "c25b4efee973f968": "Einen Chat starten",
+  "5af7ede0e9fe1e05": ["Einen Chat starten mit ", ["first"]],
+  "b5bb7c0d95b093b4": ["Einen Chat starten mit ", ["first"], " und ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Einen Chat starten mit ", ["first"], " und ", ["count"], " weitere Person"],
+        "other": ["Einen Chat starten mit ", ["first"], " und ", ["count"], " weitere Personen"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Nur du",
+  "a272e78bfe34d287": ["Du und ", ["first"]],
+  "509f8bc5c1e6f25b": ["Du, ", ["first"], " und ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du, ", ["first"], " und ", ["count"], " weitere Person"],
+        "other": ["Du, ", ["first"], " und ", ["count"], " weitere Personen"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " und ", ["count"], " weitere Person"],
+        "other": [["first"], " und ", ["count"], " weitere Personen"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Alle, die du hinzufügst, kommen auch zu ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "In Arbeit",
+        "done": "Erledigt",
+        "open": "Nicht begonnen",
+        "other": "Verworfen",
+        "waiting": "Wartet"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Überfällig, fällig ", ["day"]],
+  "2d5f4160b3fae609": ["Fällig ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " von ", ["total"], " Schritten"],
+  "380d48f3e9be747f": ["Als Nächstes: ", ["step"]],
+  "fa966f3aa19e55e6": "Aufgabe",
+  "ff21dc1d868693ae": "Die Aufgabe, um die es in diesem Chat geht",
+  "dc01acfd9ea3f2b4": "Was du noch nicht gesendet hattest:",
+  "f8d2551d7d28bf3a": "Kopieren",
+  "25981ae47a5c0a6d": "Verwerfen",
+  "8d7e2dd491423d66": "Wähle eine Person aus dem Team, um es zu besprechen.",
+  "84e42e176a756607": "Besprechen",
+  "4cc5324cb7ba4466": [["count"], " neu"],
+  "ed43484613789db4": "Dein Agent",
+  "83b0bbe539bba2fc": "Jemand aus dem Team",
+  "d74f4ba44de83683": ["Besprechen: ", ["count"], " neu. Chat öffnen"],
+  "7c095ef50bb5d6aa": "Besprechen: Chat öffnen",
+  "9ea716844b099f1a": [["count"], " neu im Chat zu ", ["title"]],
+  "eb90df609a3e650c": "Frühere Änderungen ließen sich nicht laden.",
+  "12a12c5448ea77c7": "Aufgaben-Chat"
 }

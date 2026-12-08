@@ -22899,5 +22899,80 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "66572d546ffcd6f8": "Cette tâche a été abandonnée, son chat est donc en lecture seule.",
+  "3072a03c925c9612": "Vous n’êtes pas encore dans ce chat. L’ouvrir vous y ajoute.",
+  "d77dc946d3b31b93": "Vous êtes seul sur cette tâche. Choisissez avec qui en discuter.",
+  "b0ca566b1855e33b": "Le chat ne s'est pas ouvert.",
+  "283df0a47fa13e2b": "Aucun message pour l’instant.",
+  "19980bd657c9efa2": "Détient cette tâche, donc reste dans ce chat. Confiez d'abord la tâche à quelqu'un d'autre.",
+  "c25b4efee973f968": "Démarrer un chat",
+  "5af7ede0e9fe1e05": ["Démarrer un chat avec ", ["first"]],
+  "b5bb7c0d95b093b4": ["Démarrer un chat avec ", ["first"], " et ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autre"],
+        "other": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autres"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Vous seul",
+  "a272e78bfe34d287": ["Vous et ", ["first"]],
+  "509f8bc5c1e6f25b": ["Vous, ", ["first"], " et ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Vous, ", ["first"], " et ", ["count"], " autre"],
+        "other": ["Vous, ", ["first"], " et ", ["count"], " autres"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " et ", ["count"], " autre"],
+        "other": [["first"], " et ", ["count"], " autres"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Les personnes ajoutées rejoignent aussi ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "En cours",
+        "done": "Terminée",
+        "open": "Pas commencée",
+        "other": "Abandonnée",
+        "waiting": "En attente"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["En retard, prévue ", ["day"]],
+  "2d5f4160b3fae609": ["Échéance ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " étapes sur ", ["total"]],
+  "380d48f3e9be747f": ["Ensuite : ", ["step"]],
+  "fa966f3aa19e55e6": "Tâche",
+  "ff21dc1d868693ae": "La tâche dont parle ce chat",
+  "dc01acfd9ea3f2b4": "Ce que vous n'aviez pas encore envoyé :",
+  "f8d2551d7d28bf3a": "Copier",
+  "25981ae47a5c0a6d": "Abandonner",
+  "8d7e2dd491423d66": "Choisissez une personne de l’équipe pour en parler.",
+  "84e42e176a756607": "En discuter",
+  "4cc5324cb7ba4466": [["count"], " nouveaux"],
+  "ed43484613789db4": "Votre agent",
+  "83b0bbe539bba2fc": "Une personne de l’équipe",
+  "d74f4ba44de83683": ["En parler : ", ["count"], " nouveaux. Ouvrir le chat"],
+  "7c095ef50bb5d6aa": "En parler : ouvrir le chat",
+  "9ea716844b099f1a": [["count"], " nouveaux dans le chat sur ", ["title"]],
+  "eb90df609a3e650c": "Les changements précédents n’ont pas pu être chargés.",
+  "12a12c5448ea77c7": "Chat de tâche"
 }

@@ -20,7 +20,6 @@ import {
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_TASK_LINK,
-  KIN_TASK_NOTE_COPY,
   KIN_TASK_RECORD,
   kinProjectNoteLine,
   kinTaskLinkProblem,
@@ -68,6 +67,7 @@ import {
   kinWorkItemView,
   kinWorkTitleCount,
   kinWorkTitleTooLong,
+  kinWorkActorName,
   type KinWorkItemView,
   type KinWorkLinkView,
   type KinWorkStepsView,
@@ -107,7 +107,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
@@ -124,11 +123,17 @@ import { useOpenWorkspaceDetail } from "../layout/useOpenWorkspaceDetail";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { KinNotesVersions } from "./KinNotesVersions";
 import { KIN_PINS_COPY } from "@t3tools/client-runtime/kin/kinPins";
+import { kinTaskDiscussCard } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { kinNotesVersions } from "@t3tools/client-runtime/kin/kinTemplates";
 import { KinAvatar } from "./components/KinAvatar";
-import { KinAttachments } from "./components/KinMessageBubble";
-import { KinTaskNoteComposer } from "./components/KinTaskNoteComposer";
+import {
+  KinTaskDiscussPicker,
+  KinTaskDiscussRow,
+  useKinTaskDiscuss,
+  useKinTaskRowChat,
+} from "./components/KinTaskDiscuss";
 import { KinNextStep } from "./components/KinNextStep";
+import { useKinTaskChatsLive } from "./state/kinTaskChatLive";
 import { KinPageFold } from "./components/KinPageFold";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { KinDayField } from "./components/KinDayField";
@@ -316,15 +321,21 @@ function KinWorkItemBody(props: ItemTarget) {
   const listName = kinListsOf(lists).find((def) => def.list === entryOf)?.name ?? "";
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
-  const canComment = useAtomValue(kinClient.workComment.permissionAtom(environmentId));
+  const canDiscuss = useAtomValue(kinClient.workDiscuss.permissionAtom(environmentId));
+  const chatsLive = useKinTaskChatsLive(environmentId);
+  const rowChat = useKinTaskRowChat(environmentId, orgId);
+  const discuss = useKinTaskDiscuss({
+    environmentId,
+    orgId,
+    itemKey,
+    onOpened: () => appAtomRegistry.refresh(itemAtom),
+  });
   const host = useKinHostAt(environmentId);
   const insets = useSafeAreaInsets();
-  const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
-  // Pages of comments older than the sheet's, read on asking; a newer sheet keeps them.
+  // Pages of changes older than the sheet's, read on asking; a newer sheet keeps them.
   const [older, setOlder] = useState<KinTaskEarlier | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
-  const readOlder = useAtomCommand(kinClient.workComments, { reportFailure: false });
-  const removeComment = useAtomCommand(kinClient.workCommentRemove, { reportFailure: false });
+  const readOlder = useAtomCommand(kinClient.workGet, { reportFailure: false });
   const addLink = useAtomCommand(kinClient.workLinkAdd, { reportFailure: false });
   const removeLink = useAtomCommand(kinClient.workLinkRemove, { reportFailure: false });
   const canLink = useAtomValue(kinClient.workLinkAdd.permissionAtom(environmentId));
@@ -725,40 +736,52 @@ function KinWorkItemBody(props: ItemTarget) {
       : [{ title: KIN_TASK_RECORD.more, icon: "ellipsis", items: moreItems }];
   const pages = kinTaskEarlier(item, older);
   const activity = kinTaskActivity(
-    { changes: pages.changes, comments: pages.comments },
+    { changes: pages.changes },
     names,
     now,
     // The card on top quotes it already when it is all there is to say.
     step.words === view.reason ? null : view.reason,
   );
   const notesFold = kinTaskActivityFold(activity, { open: notesOpen, older: pages.older });
-  // One page back of both its notes and its changes, so neither is left out of the thread.
+  // A task's notes live in its chat now: an earlier page is its changes alone.
   const loadOlder = async () => {
+    const { changesBeforeSeq } = pages.read([]);
     const outcome = await readOlder({
       environmentId,
-      input: { orgId, key: itemKey, ...pages.read(pages.comments) },
+      input: {
+        orgId,
+        key: itemKey,
+        ...(changesBeforeSeq === undefined ? {} : { changesBeforeSeq }),
+      },
     });
     if (AsyncResult.isFailure(outcome)) return;
-    setOlder(pages.next(pages.comments, outcome.value));
+    setOlder(
+      pages.next([], {
+        comments: [],
+        older: false,
+        olderCount: 0,
+        changes: outcome.value.changes,
+        ...(outcome.value.olderChanges === undefined
+          ? {}
+          : { olderChanges: outcome.value.olderChanges }),
+      }),
+    );
   };
   const showEarlier = () => {
     if (notesFold.earlier?.loads === true) void loadOlder();
     setNotesOpen(true);
   };
-  const askRemove = (commentId: string) =>
-    Dialog.confirm({
-      title: KIN_TASK_NOTE_COPY.removeTitle,
-      message: KIN_TASK_RECORD.removeDetail,
-      confirmText: KIN_TASK_NOTE_COPY.remove,
-      destructive: true,
-      onConfirm: () =>
-        void removeComment({ environmentId, input: { orgId, key: itemKey, commentId } }).then(
-          () => {
-            setOlder(null);
-            appAtomRegistry.refresh(itemAtom);
-          },
-        ),
-    });
+  const discussChat = item.discussion?.chatId;
+  const discussCard = kinTaskDiscussCard({
+    discussion: item.discussion,
+    state: view.state,
+    me: names.me,
+    canDiscuss,
+    now,
+    // The inbox is live; the page is as of its last read.
+    live: discussChat == null ? null : (chatsLive.get(String(discussChat)) ?? null),
+    nameOf: (who) => kinWorkActorName(who, names),
+  });
   const connected = host._tag === "host" && host.connected;
   // A change with a way back, such as Mark done or a new due date, offers it in a toast.
   const undoToast =
@@ -771,24 +794,14 @@ function KinWorkItemBody(props: ItemTarget) {
         onDismiss={changes.dismiss}
       />
     ) : null;
-  const composer =
-    canComment && edit === null ? (
-      <KinTaskNoteComposer
-        environmentId={environmentId}
-        orgId={orgId}
-        itemKey={itemKey}
-        connected={connected}
-        bottomInset={Math.max(insets.bottom, 12)}
-      />
-    ) : null;
   const footer =
-    composer === null && undoToast === null
+    undoToast === null
       ? undefined
       : {
           node: (
             <View>
               {undoToast}
-              {composer ?? <View style={{ height: Math.max(insets.bottom, 12) }} />}
+              <View style={{ height: Math.max(insets.bottom, 12) }} />
             </View>
           ),
           bottomInset: Math.max(insets.bottom, 12),
@@ -990,6 +1003,13 @@ function KinWorkItemBody(props: ItemTarget) {
           onDismiss={changes.dismiss}
         />
       )}
+      {discussCard === null || edit !== null ? null : (
+        <KinTaskDiscussRow
+          card={discussCard}
+          busy={discuss.busy}
+          onOpen={() => discuss.open(discussCard)}
+        />
+      )}
       {view.steps === null ? null : (
         <KinTaskSteps
           steps={view.steps}
@@ -1140,6 +1160,7 @@ function KinWorkItemBody(props: ItemTarget) {
                 row={row}
                 saving={false}
                 inset
+                discussion={rowChat(row.key)}
                 onAct={null}
                 onPress={() => openRecord("KinWorkItem", { environmentId, orgId, task: row.key })}
               />
@@ -1204,9 +1225,6 @@ function KinWorkItemBody(props: ItemTarget) {
         <KinActivity
           lines={notesFold.lines}
           note={view.historyNote}
-          environmentId={environmentId}
-          onPressPreview={setPreviewFile}
-          onRemove={askRemove}
           earlier={
             notesFold.earlier === null
               ? null
@@ -1226,7 +1244,17 @@ function KinWorkItemBody(props: ItemTarget) {
         />
       </View>
       {linkedSection(shown, view.links, canLink && view.can.links === true)}
-      <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
+      {discuss.solo === null ? null : (
+        <KinTaskDiscussPicker
+          solo={discuss.solo}
+          people={people}
+          names={names}
+          busy={discuss.busy}
+          onAgent={() => void discuss.withAgent(view.title)}
+          onTeammate={discuss.withTeammate}
+          onClose={discuss.closePicker}
+        />
+      )}
       {pinning ? (
         <KinPinToChatSheet
           environmentId={environmentId}
@@ -1433,14 +1461,11 @@ function KinRecordChip(props: { readonly tone: KinRecordChipTone; readonly label
   );
 }
 
-/** Who did what to the task and when, oldest first: its changes and its notes in one thread. */
+/** Who did what to the task and when, oldest first. */
 function KinActivity(props: {
   readonly lines: ReadonlyArray<KinActivityLine>;
   readonly note: string | null;
-  readonly environmentId: EnvironmentId;
-  readonly onPressPreview: (source: FilePreviewSource) => void;
-  readonly onRemove: (commentId: string) => void;
-  /** "Earlier notes · 27": opens the rest in place, reading a page once all held show. */
+  /** The fold over earlier Activity: opens the rest in place, reading a page once all held show. */
   readonly earlier: {
     readonly label: string;
     readonly disabled: boolean;
@@ -1538,14 +1563,6 @@ function KinActivity(props: {
                 )}
                 {kinActivityTail(line)}
               </Text>
-              {line.comment === null || line.comment.removed ? null : (
-                <KinCommentBody
-                  comment={line.comment}
-                  environmentId={props.environmentId}
-                  onPressPreview={props.onPressPreview}
-                  onRemove={() => props.onRemove(line.comment?.commentId ?? "")}
-                />
-              )}
               {line.quote === null ? null : (
                 <Text textRole="footnote" selectable className="mt-1 text-foreground">
                   “{line.quote}”
@@ -1558,43 +1575,6 @@ function KinActivity(props: {
           </View>
         ))
       )}
-    </View>
-  );
-}
-
-/** A note's words and files, and the way to take it back for whoever may. */
-function KinCommentBody(props: {
-  readonly comment: NonNullable<KinActivityLine["comment"]>;
-  readonly environmentId: EnvironmentId;
-  readonly onPressPreview: (source: FilePreviewSource) => void;
-  readonly onRemove: () => void;
-}) {
-  const { comment } = props;
-  return (
-    <View className="mt-1 gap-1.5">
-      {comment.body === "" ? null : (
-        <Text textRole="body" selectable className="text-foreground">
-          {comment.body}
-        </Text>
-      )}
-      {comment.files.length === 0 ? null : (
-        <KinAttachments
-          attachments={comment.files}
-          environmentId={props.environmentId}
-          onPressPreview={props.onPressPreview}
-        />
-      )}
-      {comment.canRemove ? (
-        <View className="flex-row">
-          <Button
-            tone="text"
-            size="compact"
-            label={KIN_TASK_NOTE_COPY.remove}
-            accessibilityLabel={KIN_TASK_NOTE_COPY.removeLabel}
-            onPress={props.onRemove}
-          />
-        </View>
-      ) : null}
     </View>
   );
 }
