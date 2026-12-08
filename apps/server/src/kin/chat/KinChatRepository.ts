@@ -896,6 +896,11 @@ export class KinChatRepository extends Context.Service<
       input: Scope &
         KinChatHistoryInput & {
           readonly viewerMemberId?: KinMemberId;
+          readonly viewerPerson?: {
+            readonly personId: KinPersonId;
+            readonly role: KinChatMember["role"];
+            readonly memberId?: KinMemberId | undefined;
+          };
           readonly receipts?: false;
           readonly messageIds?: ReadonlyArray<KinMessageId>;
         },
@@ -2977,6 +2982,33 @@ const make = Effect.gen(function* () {
                   reason: "not_found",
                   message: "Avalon Flow record not found.",
                 });
+              const resolvedViewer =
+                viewer !== null
+                  ? {
+                      principal: viewer.principal,
+                      isOwner: viewer.role === "owner",
+                      memberId: viewer.memberId,
+                      readability: readableBy(sql, input.orgId, viewer.memberId),
+                    }
+                  : input.viewerPerson !== undefined
+                    ? {
+                        principal: {
+                          _tag: "person" as const,
+                          personId: input.viewerPerson.personId,
+                        },
+                        isOwner: input.viewerPerson.role === "owner",
+                        memberId: input.viewerPerson.memberId ?? null,
+                        readability:
+                          input.viewerPerson.memberId !== undefined
+                            ? readableBy(sql, input.orgId, input.viewerPerson.memberId)
+                            : readableFrom(sql, input.orgId, sql`0`, sql`1`),
+                      }
+                    : {
+                        principal: undefined,
+                        isOwner: true,
+                        memberId: null,
+                        readability: sql`1 = 1`,
+                      };
               const rows = yield* SqlSchema.findAll({
                 Request: Schema.Unknown,
                 Result: MessageRow,
@@ -2984,16 +3016,16 @@ const make = Effect.gen(function* () {
                   () => sql`SELECT ${sql.literal(columns)} FROM kin_messages WHERE org_id = ${input.orgId}
  AND chat_id = ${input.chatId} AND seq < ${request.beforeSeq}
  ${input.messageIds === undefined ? sql`` : sql`AND message_id IN ${sql.in(input.messageIds)}`}
- AND ${historyStatus(viewer === null || viewer.role === "owner" ? sql`1` : sql`0`, viewer?.memberId ?? null)}
- AND ${readableBy(sql, input.orgId, viewer?.memberId)}
- AND NOT ${viewer?.principal._tag === "person" ? dismissedSystemLineSql(sql) : sql`0`}
+ AND ${historyStatus(resolvedViewer.isOwner ? sql`1` : sql`0`, resolvedViewer.memberId)}
+ AND ${resolvedViewer.readability}
+ AND NOT ${resolvedViewer.principal?._tag === "person" ? dismissedSystemLineSql(sql) : sql`0`}
  ORDER BY seq DESC LIMIT ${request.limit + 1}`,
               })(input);
               const shaped = rows
                 .slice(0, request.limit)
                 .reverse()
-                .map((m) => messageForViewer(m, viewer?.principal));
-              const messages = yield* linked(input.orgId, viewer?.principal, shaped, {
+                .map((m) => messageForViewer(m, resolvedViewer.principal));
+              const messages = yield* linked(input.orgId, resolvedViewer.principal, shaped, {
                 receipts: input.receipts !== false,
               });
               const widgets =
