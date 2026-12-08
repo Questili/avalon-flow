@@ -260,6 +260,9 @@ export const SHARED_TOOLS = {
   company_profile: "refused",
   // How Kin is set up for the company is the owner level's to change.
   company_sections: "refused",
+  // The asker's own view of a space; the runner checks a shared copy is the owner level's.
+  space_read: "view",
+  space_shape: "allowed",
   numbers_watch: "refused",
   // A statement is the owner's bank account; reading one marks the turn as a sensitive read.
   statement_read: "refused",

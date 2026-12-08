@@ -54,6 +54,7 @@ export * from "./kinPictures.ts";
 
 export * from "./kinPeople.ts";
 export * from "./kinShell.ts";
+export * from "./kinSpace.ts";
 export * from "./kinTasksKey.ts";
 
 export * from "./kinEmbed.ts";

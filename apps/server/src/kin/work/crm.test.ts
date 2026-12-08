@@ -47,6 +47,7 @@ import * as KinRecords from "./KinRecords.ts";
 import { CodingAgentCall } from "./keyCall.ts";
 import * as LeadClients from "./leadClients.ts";
 import * as ShellMcp from "../shell/mcp.ts";
+import * as SpaceMcp from "../spaces/mcp.ts";
 import * as NumbersWatch from "../numbers/watch.ts";
 import { moneyPropose } from "./moneyPropose.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
@@ -2807,6 +2808,12 @@ it.effect("every Work tool whose result shows the lead a sensitive entry marks i
       ],
       // Its record part is record_get's; contact and memory show no entry of their own.
       client_read: [LeadClients.contact(scope, { key: "C-1" }), false],
+      // No single asker here, so each refuses; a space shows only what Clients shows them.
+      space_read: [Effect.exit(SpaceMcp.read(scope, { space: "prospects" })), false],
+      space_shape: [
+        Effect.exit(SpaceMcp.shape(scope, { space: "prospects", rev: 0, undo: true })),
+        false,
+      ],
       touch_log: [
         LeadClients.logTouch(scope, {
           sourceEventId: "ask-event",

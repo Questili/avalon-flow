@@ -77,8 +77,18 @@ export const LISTS: Record<ListName, List> = {
     // A prospect is a client we haven't sold to yet; the wire calls it a client (`prospect`).
     categories: ["client", "vendor", "prospect"],
     // Tax ids are configuration for invoices; computing tax is not Kin's. `source` is where it
-    // came from and `tags` the company's own words for it.
-    fields: ["terms", "address", "gstin", "accountsForTax", "placeOfSupply", "source", "tags"],
+    // came from, `tags` the company's own words for it, `stage` where a prospect stands in the
+    // company's own words (the Prospects space's choice).
+    fields: [
+      "terms",
+      "address",
+      "gstin",
+      "accountsForTax",
+      "placeOfSupply",
+      "source",
+      "tags",
+      "stage",
+    ],
   },
   contacts: {
     name: "Contacts",

@@ -3466,42 +3466,48 @@ const createRow = Effect.fnUntraced(function* (
           }),
           created: false,
         }
-      : yield* records.create(
-          lead.orgId,
-          crmFor === undefined ? writer : { ...unguarded, namesSeenBy: crmFor },
-          {
-            list,
-            originKey,
-            title: row.title,
-            owner,
-            ...(partyId === undefined ? {} : { partyId }),
-            ...(inProject === undefined ? {} : { projectId: inProject }),
-            ...(row.repo === undefined ? {} : { repo: row.repo }),
-            // Private only when asked, or a money goal; never for what the turn happened to read.
-            ...(row.sensitive === undefined &&
-            !(row.measure !== undefined && isMoneyMeasure(row.measure))
-              ? {}
-              : { sensitive: true }),
-            ...(Object.keys(fields).length === 0 ? {} : { fields }),
-            ...(row.state === undefined ? {} : { state: row.state }),
-            ...(waitingOn === undefined ? {} : { waitingOn }),
-            ...stepsIn(row.steps),
-            ...(row.urgent === undefined ? {} : { urgent: row.urgent }),
-            ...due,
-            ...(closedAt === undefined ? {} : { closedAt }),
-            ...money,
-            ...spine.at,
-            ...(row.notes === undefined ? {} : { notes: row.notes }),
-            ...categoryOf(list, row),
-            ...(row.side === undefined ? {} : { side: row.side }),
-            ...(deal === undefined ? {} : { links: [dealLink(deal)] }),
-            // What an owner-level person asked for in person is kept; what a lead inferred waits
-            // for Keep. A shared turn's tasks keep the default; its quotes and invoices
-            // `KinRecords` decides.
-            ...(team === undefined ? { confirmed: row.suggested !== true && keeps } : {}),
-            // Where it was first asked stays the owner's to know.
-            ...(source === undefined || team !== undefined ? {} : { source }),
-          },
+      : yield* throughRunner(
+          lead,
+          list === "clients" ? "record.add" : undefined,
+          { target: list, args: { list, kind: row.kind ?? null } },
+          () =>
+            records.create(
+              lead.orgId,
+              crmFor === undefined ? writer : { ...unguarded, namesSeenBy: crmFor },
+              {
+                list,
+                originKey,
+                title: row.title,
+                owner,
+                ...(partyId === undefined ? {} : { partyId }),
+                ...(inProject === undefined ? {} : { projectId: inProject }),
+                ...(row.repo === undefined ? {} : { repo: row.repo }),
+                // Private only when asked, or a money goal; never for what the turn happened to read.
+                ...(row.sensitive === undefined &&
+                !(row.measure !== undefined && isMoneyMeasure(row.measure))
+                  ? {}
+                  : { sensitive: true }),
+                ...(Object.keys(fields).length === 0 ? {} : { fields }),
+                ...(row.state === undefined ? {} : { state: row.state }),
+                ...(waitingOn === undefined ? {} : { waitingOn }),
+                ...stepsIn(row.steps),
+                ...(row.urgent === undefined ? {} : { urgent: row.urgent }),
+                ...due,
+                ...(closedAt === undefined ? {} : { closedAt }),
+                ...money,
+                ...spine.at,
+                ...(row.notes === undefined ? {} : { notes: row.notes }),
+                ...categoryOf(list, row),
+                ...(row.side === undefined ? {} : { side: row.side }),
+                ...(deal === undefined ? {} : { links: [dealLink(deal)] }),
+                // What an owner-level person asked for in person is kept; what a lead inferred waits
+                // for Keep. A shared turn's tasks keep the default; its quotes and invoices
+                // `KinRecords` decides.
+                ...(team === undefined ? { confirmed: row.suggested !== true && keeps } : {}),
+                // Where it was first asked stays the owner's to know.
+                ...(source === undefined || team !== undefined ? {} : { source }),
+              },
+            ),
         );
   // A retry finds what the first call stored, answered only while they may still see it.
   if (
@@ -3857,6 +3863,34 @@ export const countryWorded = <A, E, R>(lead: Lead, saved: boolean, call: Effect.
         }),
     ),
   );
+/**
+ * A lead's write under the runner, as the same change from a screen is: Work entries, and the
+ * clients a space shows. Other lists still write directly until they move.
+ */
+const throughRunner = <A, E, R>(
+  lead: Lead,
+  name: "work.update" | "record.add" | "record.edit" | undefined,
+  options: { readonly target: string; readonly args: unknown },
+  execute: () => Effect.Effect<A, E, R>,
+) =>
+  name === undefined
+    ? execute()
+    : Operations.resolve().pipe(
+        Effect.flatMap((ops) =>
+          ops.run(
+            name,
+            {
+              orgId: lead.orgId,
+              actor: { kind: "agent", agentId: lead.agentId },
+              via: `turn:${lead.wakeupId}`,
+              wakeupId: lead.wakeupId,
+            },
+            { ...options, execute },
+          ),
+        ),
+        Effect.map((outcome) => outcome.value),
+      );
+
 export const create = leadTool("KinWorkTools.create", (lead, input: typeof CreateInput.Type) =>
   countryWorded(
     lead,
@@ -4524,23 +4558,16 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
       held.length === 0 ? written : withoutHeld(written, held),
       input.expectedRev,
     );
-  const after =
+  const after = yield* throughRunner(
+    lead,
     before.registerId === "work"
-      ? (yield* (yield* Operations.resolve()).run(
-          "work.update",
-          {
-            orgId: lead.orgId,
-            actor: { kind: "agent", agentId: lead.agentId },
-            via: `turn:${lead.wakeupId}`,
-            wakeupId: lead.wakeupId,
-          },
-          {
-            target: before.key,
-            args: Operations.summarizeWorkUpdateArgs(before.key, asked),
-            execute: applyUpdate,
-          },
-        )).value
-      : yield* applyUpdate();
+      ? "work.update"
+      : before.registerId === "clients"
+        ? "record.edit"
+        : undefined,
+    { target: before.key, args: Operations.summarizeWorkUpdateArgs(before.key, asked) },
+    applyUpdate,
+  );
   const unconfirmed =
     held.length === 0 ? undefined : yield* propose(lead, after, held, input.heardFrom);
   const seenAfter = new Set(

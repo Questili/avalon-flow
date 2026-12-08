@@ -93,6 +93,9 @@ export const SECTIONS = {
     dates_query: null,
     company_profile: null,
     company_sections: null,
+    // Prospects is a space over Clients.
+    space_read: "clients",
+    space_shape: "clients",
     numbers_watch: null,
     statement_read: "money",
     statement_rows: "money",
