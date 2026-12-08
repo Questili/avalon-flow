@@ -24,10 +24,23 @@ export const MAIL_TOOL = {
   event: "calendar_get_event",
   saveEvent: "calendar_save_event",
   deleteEvent: "calendar_delete_event",
+  declineEvent: "calendar_decline_event",
 } as const;
 export const MAIL_SEND_TOOL_NAMES: ReadonlySet<string> = new Set([
   MAIL_TOOL.send,
   MAIL_TOOL.reply,
+  MAIL_TOOL.saveEvent,
+  MAIL_TOOL.deleteEvent,
+  MAIL_TOOL.declineEvent,
+]);
+/** Builtin mail/calendar tools that always send outside the company and can never be set to Allowed. */
+export const ALWAYS_ASK_MAIL_TOOLS: ReadonlySet<string> = new Set([
+  MAIL_TOOL.send,
+  MAIL_TOOL.reply,
+  MAIL_TOOL.declineEvent,
+]);
+/** Calendar tools that may be set to Allowed for solo events; events with other invitees always ask. */
+export const SOLO_ALLOWED_CALENDAR_TOOLS: ReadonlySet<string> = new Set([
   MAIL_TOOL.saveEvent,
   MAIL_TOOL.deleteEvent,
 ]);
@@ -245,6 +258,7 @@ export type MailCalendarEvent = {
   readonly notes: string;
   readonly meeting: string | null;
   readonly recurrence: "single" | "occurrence" | "series" | null;
+  readonly seriesId?: string | null;
   readonly revision: string | null;
   readonly notifiesGuests: boolean;
   readonly updated: string | null;
@@ -388,6 +402,7 @@ export interface MailVendor {
   readonly sendMessage: MailProvider["sendMessage"];
   readonly saveEvent: MailProvider["saveEvent"];
   readonly deleteEvent: MailProvider["deleteEvent"];
+  readonly declineEvent: MailProvider["declineEvent"];
 }
 
 /**
@@ -518,6 +533,20 @@ export interface MailProvider {
     token: string,
     event: { readonly calendarId: string; readonly eventId: string; readonly revision: string },
   ) => Call<Sent>;
+  readonly declineEvent: (
+    http: HttpClient.HttpClient,
+    token: string,
+    event: {
+      readonly calendarId: string;
+      readonly eventId: string;
+      readonly revision: string;
+      readonly account: string;
+      readonly guests: ReadonlyArray<{
+        readonly email: string | null;
+        readonly response: string | null;
+      }>;
+    },
+  ) => Call<Sent>;
   /** A calendar's name as the account shows it, or null when it has none. */
   readonly calendarName: (
     http: HttpClient.HttpClient,
@@ -537,6 +566,11 @@ export { kinEmailOk as isPlainAddress };
 export const ownAddress = (mailbox: Mailbox, address: string) =>
   mailbox.addresses.some((own) => own.toLowerCase() === address.toLowerCase()) ||
   mailbox.account?.toLowerCase() === address.toLowerCase();
+/** True when any invitee is unknown or is not one of this mailbox's own addresses. */
+export const hasOtherInvitees = (
+  mailbox: Mailbox,
+  addresses: ReadonlyArray<string | null>,
+): boolean => addresses.some((address) => address === null || !ownAddress(mailbox, address));
 /** The account's own spelling of one of its addresses, or the account when none matched. */
 export const receivedAmong = (mailbox: Mailbox, recipients: ReadonlyArray<string>) => {
   const found = recipients.find((address) => ownAddress(mailbox, address));

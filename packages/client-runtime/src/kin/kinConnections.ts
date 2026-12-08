@@ -820,7 +820,8 @@ export const kinConnectionChange = async <A>(sent: Sent<A>, doing: string) => {
 
 /**
  * Mail and calendar on one account's page: three decisions over its tools. Each writes through
- * the same per-tool modes; sending and calendar changes are only ever Off or Ask me.
+ * the same per-tool modes; sending is only ever Off or Ask me, while solo calendar events may be
+ * Allowed (events with other invitees always ask).
  */
 export type KinMailPermission = "read" | "send" | "calendar";
 
@@ -833,6 +834,7 @@ const MAIL_TOOL_GROUP: Readonly<Record<string, KinMailPermission>> = {
   mail_send: "send",
   mail_reply: "send",
   calendar_save_event: "calendar",
+  calendar_delete_event: "calendar",
 };
 
 /** Each mail and calendar tool in a person's words, keyed by its stable name. */
@@ -848,7 +850,17 @@ const KIN_MAIL_TOOL_COPY: Readonly<
   mail_reply: { title: "Reply to a conversation", line: "An answer in a conversation." },
   calendar_save_event: {
     title: "Add or change an event",
-    line: "An event on this calendar, and its invitations.",
+    line: msg("Solo events can run without a tap; events with other invitees always ask you."),
+  },
+  calendar_delete_event: {
+    title: msg("Delete an event"),
+    line: msg(
+      "Solo events and solo series can run without a tap; events with other invitees always ask you.",
+    ),
+  },
+  calendar_decline_event: {
+    title: msg("Decline an invitation"),
+    line: msg("Decline an event someone else invited you to. Always asks you."),
   },
 };
 
@@ -865,10 +877,11 @@ export const KIN_MAIL_COPY = {
   providerAccounts: (preset: "google" | "microsoft") =>
     preset === "google" ? "Google accounts" : "Microsoft accounts",
   open: "Open",
-  sectionDetail: "For every company account. Sending and calendar changes always wait for you.",
+  sectionDetail:
+    "For every company account. Sending mail and events with other invitees always wait for you.",
   /** Under a choice one account's tools don't share. */
   differsByTool: "Set differently for each tool below. Pick one to set them all.",
-  accountDetail: "Sending and calendar changes always wait for you.",
+  accountDetail: "Sending mail and events with other invitees always wait for you.",
   add: "Add company account",
   addTitle: (provider: string) => `Add a ${provider} account`,
   empty: "Add a Google or Microsoft account and your agents can read mail and your calendar.",
@@ -944,8 +957,9 @@ export const KIN_MAIL_PERMISSIONS: ReadonlyArray<{
   },
   {
     permission: "calendar",
-    title: "Add or change calendar events",
+    title: "Add, change or delete calendar events",
     options: [
+      { value: "read", label: msg("Allowed") },
       { value: "ask", label: "Ask me first" },
       { value: "off", label: "Off" },
     ],
@@ -972,14 +986,14 @@ export function kinMailAccountValue(
 
 /**
  * What one account must be sent to have `mode` for a permission: only its tools that differ,
- * never one waiting for a look at a change, and never Read for a tool that sends.
+ * never one waiting for a look at a change, and never Read for a tool that always asks.
  */
 export function kinMailModes(
   tools: ReadonlyArray<KinConnectionTool>,
   permission: KinMailPermission,
   mode: KinConnectionToolMode,
 ): Modes {
-  if (mode === "read" && permission !== "read") return [];
+  if (mode === "read" && permission === "send") return [];
   const rows = kinToolRows(groupTools(tools, permission)).filter(
     (row) => row.state !== "changed" && row.modes.includes(mode),
   );
@@ -1121,7 +1135,7 @@ export const KIN_CONNECTIONS_LIST = {
   ownMail: "Your own mail",
   companyMail: "Company mail",
   companyMailDetail:
-    "Every agent can use these. Sending and calendar changes always wait for you to confirm.",
+    "Every agent can use these. Sending mail and events with other invitees always wait for you to confirm.",
   addCompanyMail: "Add company mail",
   /** Company mailboxes shown before "Show N more": about a screen's worth. */
   companyMailShown: 8,

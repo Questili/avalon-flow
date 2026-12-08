@@ -101,11 +101,11 @@ const api = Effect.fn("KinGoogle.api")(function* (
   url: string,
   params: Readonly<Record<string, string | ReadonlyArray<string> | undefined>> = {},
   write?:
-    | { readonly method: "POST" | "PATCH"; readonly json: unknown }
+    | { readonly method: "POST" | "PATCH"; readonly json: unknown; readonly revision?: string }
     | { readonly method: "DELETE"; readonly revision: string },
   limit?: ReturnType<typeof attachmentJsonLimit>,
 ) {
-  const base =
+  const writeBase =
     write === undefined
       ? HttpClientRequest.get(url)
       : write.method === "DELETE"
@@ -115,6 +115,10 @@ const api = Effect.fn("KinGoogle.api")(function* (
         : HttpClientRequest.make(write.method)(url).pipe(
             HttpClientRequest.bodyJsonUnsafe(write.json),
           );
+  const base =
+    write !== undefined && write.method !== "DELETE" && write.revision !== undefined
+      ? HttpClientRequest.setHeader(writeBase, "if-match", write.revision)
+      : writeBase;
   const request = base.pipe(
     HttpClientRequest.acceptJson,
     HttpClientRequest.bearerToken(token),
@@ -272,6 +276,7 @@ const eventOf = (event: unknown): MailCalendarEvent => ({
   meeting: text(field(event, "hangoutLink")) ?? null,
   updated: text(field(event, "updated")) ?? null,
   recurrence: recurrenceOf(event),
+  seriesId: text(field(event, "recurringEventId")) ?? null,
   revision: text(field(event, "etag")) ?? null,
   notifiesGuests: field(event, "organizer", "self") === true,
 });
@@ -774,6 +779,30 @@ const google: MailVendor = {
       { sendUpdates: "all" },
       { method: "DELETE", revision },
     ).pipe(Effect.as({ messageId: null, threadId: null, eventId })),
+  declineEvent: (http, token, { calendarId, eventId, revision, account, guests }) => {
+    const lowerAccount = account.toLowerCase();
+    let matched = false;
+    const attendees = guests.flatMap((guest) => {
+      if (guest.email === null) return [];
+      if (guest.email.toLowerCase() === lowerAccount) {
+        matched = true;
+        return [{ email: guest.email, responseStatus: "declined" }];
+      }
+      return [
+        {
+          email: guest.email,
+          ...(guest.response === null ? {} : { responseStatus: guest.response }),
+        },
+      ];
+    });
+    if (!matched) attendees.push({ email: account, responseStatus: "declined" });
+    return api(
+      { http, token },
+      `${calendarOf(calendarId)}/${encodeURIComponent(eventId)}`,
+      { sendUpdates: "all" },
+      { method: "PATCH", json: { attendees }, revision },
+    ).pipe(Effect.as({ messageId: null, threadId: null, eventId }));
+  },
 };
 
 /** Gmail and Google Calendar behind Kin's mail tools. */

@@ -6645,7 +6645,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   );
 
   it.effect.each(["google", "microsoft"] as const)(
-    "only the calendar owner confirms a %s deletion, one occurrence at a time",
+    "only the calendar owner confirms a %s deletion, for one occurrence or a whole series",
     (service) =>
       setUp((fake, cards, gates) =>
         Effect.gen(function* () {
@@ -6684,14 +6684,35 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           };
           fake.putEvent({ ...event, id: "review", guests: ["zoya@client.example"] });
           fake.putEvent({ ...event, id: "weekly", repeats: 2 });
+          fake.putEvent({
+            ...event,
+            id: "weekly-guests",
+            repeats: 2,
+            guests: ["zoya@client.example"],
+          });
           const propose = (eventId: string) =>
             callTool(address, "calendar_delete_event", { eventId });
-          const series = yield* propose("weekly").pipe(Effect.flip);
+          // Whole repeating series with guests proposes a Confirm card naming the whole series.
+          const seriesDraft = yield* propose("weekly-guests");
           assert.strictEqual(
-            series.message,
-            "This is a whole repeating series, so nothing was deleted. Avalon Flow deletes one occurrence at a time; a whole series is deleted in the calendar itself.",
+            seriesDraft.note,
+            "Nothing was deleted yet: the event is deleted only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not delete it. Its buttons are Confirm, Cancel.",
           );
-          assert.lengthOf(cards, 0);
+          const seriesCard = cards.at(-1)!;
+          assert.strictEqual(seriesCard.question, "Delete this repeating series?");
+          assert.include(seriesCard.send!.body, "This will delete every occurrence in the series.");
+          assert.include(
+            seriesCard.send!.body,
+            `${service === "google" ? "Google Calendar" : "Outlook Calendar"} will send the guests a cancellation.`,
+          );
+          assert.deepStrictEqual(yield* tap(seriesCard.widgetId, member), {
+            state: "sent",
+            reason: null,
+          });
+          assert.strictEqual(
+            fake.load().calendar.find((one) => one.id === "weekly-guests")?.state,
+            "deleted",
+          );
           const drafted = yield* propose("review");
           assert.strictEqual(
             drafted.note,
@@ -6710,7 +6731,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             lines.at(-1),
             `${service === "google" ? "Google Calendar" : "Outlook Calendar"} will send the guests a cancellation.`,
           );
-          assert.lengthOf(deletes, 0);
+          assert.lengthOf(deletes, 1);
           assert.strictEqual(
             fake.load().calendar.find((one) => one.id === "review")?.state,
             "confirmed",
@@ -6730,7 +6751,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             })
             .pipe(Effect.flip);
           assert.strictEqual(reaction.message, "Tap Confirm or Cancel on the card to answer it.");
-          assert.lengthOf(deletes, 0);
+          assert.lengthOf(deletes, 1);
           assert.deepStrictEqual(yield* tap(card.widgetId, member), {
             state: "sent",
             reason: null,
@@ -6739,10 +6760,10 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.strictEqual(duplicate.reason, "widget_changed");
           assert.deepStrictEqual(
             deletes.map((url) => url.pathname.split("/").at(-1)),
-            ["review"],
+            ["weekly-guests", "review"],
           );
           assert.strictEqual(
-            deletes[0]!.searchParams.get("sendUpdates"),
+            deletes[1]!.searchParams.get("sendUpdates"),
             service === "google" ? "all" : null,
           );
           assert.strictEqual(
@@ -6763,12 +6784,13 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           });
           assert.deepStrictEqual(
             deletes.map((url) => url.pathname.split("/").at(-1)),
-            ["review", "weekly_0"],
+            ["weekly-guests", "review", "weekly_0"],
           );
           const listed = yield* callTool(address, "calendar_list_events", {
             timeMax: DateTime.formatIso(DateTime.makeUnsafe(NOW + 8 * 86_400_000)),
           });
           assert.include(listed.quoted ?? "", "weekly_1");
+          assert.include(listed.quoted ?? "", "seriesId");
           assert.notInclude(listed.quoted ?? "", "weekly_0");
 
           // A title is outside text: it stays on its own line and can't add lines to the card.
@@ -6794,7 +6816,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.deepStrictEqual(yield* tap(changed.widgetId, member), {
             state: "failed",
             reason:
-              "This is a whole repeating series, so nothing was deleted. Avalon Flow deletes one occurrence at a time; a whole series is deleted in the calendar itself.",
+              "This event changed after the card was made, so nothing was deleted. Ask for a new card if it should still go.",
           });
           fake.putEvent({ ...event, id: "edited" });
           yield* propose("edited");
@@ -6805,11 +6827,126 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             reason:
               "This event changed after the card was made, so nothing was deleted. Ask for a new card if it should still go.",
           });
-          assert.lengthOf(deletes, 2);
+          assert.lengthOf(deletes, 3);
           assert.strictEqual(
             fake.load().calendar.find((one) => one.id === "edited")?.state,
             "confirmed",
           );
+        }),
+      ),
+  );
+
+  it.effect.each(["google", "microsoft"] as const)(
+    "solo %s events and solo series run when Allowed; invited series and declines always ask",
+    (service) =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const address = `calendar+${service}@invented-co.example`;
+          fake.addAccount({ provider: service, address, name: "Rhea" });
+          const connectionId = yield* connect(fake, service, address);
+          const connections = yield* KinConnections;
+          const before = yield* connections.get(people(owner), { orgId, connectionId });
+          // Enable Allowed (read) for calendar_save_event and calendar_delete_event.
+          yield* connections.setToolModes(people(owner), {
+            orgId,
+            connectionId,
+            modes: ["calendar_save_event", "calendar_delete_event"].map((name) => ({
+              tool: name,
+              mode: "read" as const,
+              digest: before.tools.find((t) => t.name === name)!.pinDigest,
+            })),
+          });
+          yield* wake({ person: owner });
+          // Ensure chat last_seq is past any seeded wake messages when running this test standalone.
+          yield* (yield* SqlClient.SqlClient)`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+
+          const base = {
+            account: address,
+            title: "Solo focus",
+            start: NOW + 3_600_000,
+            end: NOW + 7_200_000,
+            updated: NOW,
+          };
+          fake.putEvent({ ...base, id: "solo-series", title: "Solo standup", repeats: 3 });
+          fake.putEvent({
+            ...base,
+            id: "team-series",
+            title: "Client sync",
+            repeats: 3,
+            guests: ["ana@client.example"],
+          });
+          fake.putEvent({
+            ...base,
+            id: "invited-one",
+            title: "Vendor demo",
+            organizer: "vendor@outside.example",
+            guests: ["vendor@outside.example", address],
+          });
+
+          // 1. Solo series deletes directly without any Confirm card.
+          const deletedSoloSeries = yield* callTool(address, "calendar_delete_event", {
+            eventId: "solo-series",
+          });
+          assert.include(deletedSoloSeries.quoted ?? "", String.raw`\"deleted\":true`);
+          assert.include(deletedSoloSeries.quoted ?? "", String.raw`\"series\":true`);
+          assert.lengthOf(cards, 0);
+          assert.strictEqual(
+            fake.load().calendar.find((one) => one.id === "solo-series")?.state,
+            "deleted",
+          );
+
+          // 2. Repeating series with other invitees MUST ask even when calendar_delete_event is Allowed.
+          yield* callTool(address, "calendar_delete_event", { eventId: "team-series" });
+          assert.lengthOf(cards, 1);
+          assert.include(cards.at(-1)!.question, "Delete this repeating series?");
+          assert.strictEqual(
+            fake.load().calendar.find((one) => one.id === "team-series")?.state,
+            "confirmed",
+          );
+          assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.strictEqual(
+            fake.load().calendar.find((one) => one.id === "team-series")?.state,
+            "deleted",
+          );
+
+          // 3. Deleting someone else's invited event refuses and points to calendar_decline_event.
+          const deleteInvited = yield* callTool(address, "calendar_delete_event", {
+            eventId: "invited-one",
+          }).pipe(Effect.flip);
+          assert.include(deleteInvited.message, "calendar_decline_event");
+
+          // 4. Declining someone else's invited event always asks on a Confirm card and declines on tap.
+          const declineDraft = yield* callTool(address, "calendar_decline_event", {
+            eventId: "invited-one",
+          });
+          assert.include(declineDraft.note ?? "", "Nothing was declined yet");
+          assert.lengthOf(cards, 2);
+          const declineCard = cards.at(-1)!;
+          assert.include(declineCard.question, "Decline this invitation?");
+          assert.include(declineCard.send!.body, "Organizer: vendor@outside.example");
+          assert.include(declineCard.send!.body, "will email the organizer that you declined.");
+          assert.isUndefined(
+            fake.load().calendar.find((one) => one.id === "invited-one")?.responses?.[address],
+          );
+          assert.deepStrictEqual(yield* tap(declineCard.widgetId, owner), {
+            state: "sent",
+            reason: null,
+          });
+          assert.strictEqual(
+            fake.load().calendar.find((one) => one.id === "invited-one")?.responses?.[address],
+            "declined",
+          );
+
+          // 5. Declining an event organized by this account refuses and points to calendar_delete_event.
+          fake.putEvent({ ...base, id: "own-event", title: "My own block" });
+          const declineOwn = yield* callTool(address, "calendar_decline_event", {
+            eventId: "own-event",
+          }).pipe(Effect.flip);
+          assert.include(declineOwn.message, "calendar_delete_event");
         }),
       ),
   );

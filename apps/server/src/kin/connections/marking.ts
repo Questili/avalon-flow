@@ -308,9 +308,51 @@ export const mergeChangedMarks = (
   };
 };
 
+const VERDICT_RANK: Record<KinDecisionVerdict, number> = {
+  no: 0,
+  unsure: 1,
+  yes: 2,
+};
+
+const verdictWorsened = (previous: KinDecisionVerdict, next: KinDecisionVerdict): boolean =>
+  VERDICT_RANK[next] > VERDICT_RANK[previous];
+
+/**
+ * True when re-marking a changed tool found a real risk escalation on any dimension
+ * (`no → unsure`, `no → yes`, `unsure → yes`), when the classifier was down (`fallback`),
+ * or when a previously un-marked row gained any non-`no` risk mark. Wording-only drift where
+ * no mark gets worse returns false so an owner's Allowed choice survives.
+ */
+export const marksWorsened = (
+  previousMarksJson: string | null,
+  nextRaw: StoredToolMarks | undefined,
+  nextMerged: StoredToolMarks | undefined,
+): boolean => {
+  if (nextRaw === undefined || nextMerged === undefined || nextRaw.source === "fallback") {
+    return true;
+  }
+  const prev = previousMarksJson === null ? Option.none() : decodeStoredMarks(previousMarksJson);
+  if (Option.isNone(prev)) {
+    return (
+      nextMerged.sendsMoney !== "no" ||
+      nextMerged.sendsMail !== "no" ||
+      nextMerged.changesAccess !== "no" ||
+      nextMerged.irreversibleDelete !== "no"
+    );
+  }
+  const p = prev.value;
+  return (
+    verdictWorsened(p.sendsMoney, nextMerged.sendsMoney) ||
+    verdictWorsened(p.sendsMail, nextMerged.sendsMail) ||
+    verdictWorsened(p.changesAccess, nextMerged.changesAccess) ||
+    verdictWorsened(p.irreversibleDelete, nextMerged.irreversibleDelete)
+  );
+};
+
 /**
  * Returns the active owner choice for `pinDigest`: `off` and `ask` never lapse on vendor edits,
- * whereas `read` ("Allowed") applies only while the tool's definition digest is unchanged.
+ * whereas `read` ("Allowed") applies to its recorded digest (which relist advances on wording-only
+ * drift and clears when any risk mark worsens).
  */
 export const activeOwnerMarks = (
   ownerMarksJson: string | null,
@@ -346,6 +388,7 @@ export const toolHold = (input: {
   if (input.mode === "off" || input.alwaysAsk) return undefined;
   if (Option.isSome(activeOwnerMarks(input.ownerMarksJson, input.pinDigest))) return undefined;
   const parsed = input.marksJson === null ? Option.none() : decodeStoredMarks(input.marksJson);
+  if (Option.isSome(parsed) && parsed.value.source === "code") return undefined;
   const lapsed =
     allowedLapsed(input.ownerMarksJson, input.pinDigest) ||
     (Option.isSome(parsed) && parsed.value.lapsedFromAllowed === true);

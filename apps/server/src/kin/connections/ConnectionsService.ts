@@ -13,6 +13,7 @@ import {
   encodeOwnerMarks,
   encodeStoredMarks,
   fallbackMarks,
+  marksWorsened,
   mergeChangedMarks,
   needsModelJudgment,
   operationMarkFromTool,
@@ -175,8 +176,10 @@ import { credentialForms } from "./Inbound.ts";
 import {
   ACROSS_ACCOUNTS,
   AGENDA_LIMIT,
+  ALWAYS_ASK_MAIL_TOOLS,
   MAIL_SEND_TOOL_NAMES,
   MAIL_TOOL,
+  SOLO_ALLOWED_CALENDAR_TOOLS,
   type MailAgendaEvent,
   type MailArrival,
   type MailActivity,
@@ -1247,9 +1250,9 @@ const mailCallArgsSummary = (args: Readonly<Record<string, unknown>>) => ({
     : {}),
 });
 
-/** Kin's own mail tools that send are never marked Read. */
+/** Kin's own mail tools that always send out of the company are never marked Allowed. */
 const alwaysAsk = (row: Pick<ConnectionRow, "kind">, tool: string) =>
-  row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool);
+  row.kind === "builtin" && ALWAYS_ASK_MAIL_TOOLS.has(tool);
 const saveReadRequired = fail(
   "not_allowed",
   "Saving files from this mailbox is off: Read must be on for mail_read_thread and mail_save_attachment in Settings → Connections. Nothing was saved.",
@@ -2014,19 +2017,29 @@ const make = Effect.gen(function* () {
             const prev = stored.find((candidate) => candidate.name === tool.name);
             const prevOwner =
               prev?.ownerMarksJson == null ? Option.none() : decodeOwnerMarks(prev.ownerMarksJson);
+            const prevActiveOwner =
+              prev === undefined
+                ? Option.none()
+                : activeOwnerMarks(prev.ownerMarksJson, prev.pinDigest);
             const keepStrictOwner =
               Option.isSome(prevOwner) &&
               (prevOwner.value.mode === "off" || prevOwner.value.mode === "ask");
-            const lapsedAllowed = Option.isSome(prevOwner) && prevOwner.value.mode === "read";
+            const hadActiveAllowed =
+              Option.isSome(prevActiveOwner) && prevActiveOwner.value.mode === "read";
+            const hadStaleAllowed =
+              !hadActiveAllowed && Option.isSome(prevOwner) && prevOwner.value.mode === "read";
             const rawMarks = marksByName.get(tool.name);
             const baseMarks =
               rawMarks === undefined
                 ? undefined
                 : mergeChangedMarks(prev?.marksJson ?? null, rawMarks);
+            const toolAlwaysAsk = alwaysAsk(row, tool.name);
+            const worsened = marksWorsened(prev?.marksJson ?? null, rawMarks, baseMarks);
+            const keepAllowedOwner = hadActiveAllowed && !worsened && !toolAlwaysAsk;
+            const lapsedAllowed =
+              (hadActiveAllowed && (worsened || toolAlwaysAsk)) || hadStaleAllowed;
             const suggested =
-              baseMarks === undefined
-                ? "ask"
-                : suggestedModeFromMarks(baseMarks, alwaysAsk(row, tool.name));
+              baseMarks === undefined ? "ask" : suggestedModeFromMarks(baseMarks, toolAlwaysAsk);
             const prevParsed =
               prev?.marksJson == null ? Option.none() : decodeStoredMarks(prev.marksJson);
             const prevWasOnlyUnjudgedOrUnsure =
@@ -2038,23 +2051,30 @@ const make = Effect.gen(function* () {
                 prevParsed.value.sendsMail === "unsure");
             const nextMode = keepStrictOwner
               ? prev!.mode
-              : lapsedAllowed
-                ? suggested
-                : prev === undefined
+              : keepAllowedOwner
+                ? "read"
+                : lapsedAllowed
                   ? suggested
-                  : prev.mode === "off"
-                    ? "off"
-                    : strictestMode(prevWasOnlyUnjudgedOrUnsure ? "read" : prev.mode, suggested);
+                  : prev === undefined
+                    ? suggested
+                    : prev.mode === "off"
+                      ? "off"
+                      : strictestMode(prevWasOnlyUnjudgedOrUnsure ? "read" : prev.mode, suggested);
             const finalMarks =
               baseMarks === undefined
                 ? undefined
                 : lapsedAllowed && nextMode === "ask"
                   ? { ...baseMarks, lapsedFromAllowed: true }
                   : baseMarks;
+            const nextOwnerMarksJson = lapsedAllowed
+              ? null
+              : keepAllowedOwner && Option.isSome(prevActiveOwner)
+                ? encodeOwnerMarks({ ...prevActiveOwner.value, digest })
+                : undefined;
             yield* sql`UPDATE kin_connection_tools SET definition_json = ${json},
                 pin_digest = ${digest},
                 marks_json = ${finalMarks === undefined ? sql`marks_json` : encodeStoredMarks(finalMarks)},
-                owner_marks_json = ${lapsedAllowed ? null : sql`owner_marks_json`},
+                owner_marks_json = ${nextOwnerMarksJson === undefined ? sql`owner_marks_json` : nextOwnerMarksJson},
                 suggested_mode = ${suggested},
                 mode = ${nextMode},
                 open_world = ${open}, removed_at = NULL, changed_at = ${now},
@@ -3912,7 +3932,7 @@ const make = Effect.gen(function* () {
     mark?: OperationMark,
   ): { readonly operation: string; readonly mark: OperationMark } => {
     if (status === "offered") return { operation: `connection:offer:${toolName}`, mark: "change" };
-    if (mark === "sendsMail" || (connectionId !== null && MAIL_SEND_TOOL_NAMES.has(toolName)))
+    if (mark === "sendsMail" || (connectionId !== null && ALWAYS_ASK_MAIL_TOOLS.has(toolName)))
       return { operation: "mail.send", mark: "sendsMail" };
     return {
       operation:
@@ -4193,7 +4213,7 @@ const make = Effect.gen(function* () {
       const opMark = operationMarkFromTool(
         tool.marksJson,
         tool.ownerMarksJson,
-        row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool.name),
+        alwaysAsk(row, tool.name),
         tool.pinDigest,
       );
       return yield* refuse(
@@ -4448,26 +4468,64 @@ const make = Effect.gen(function* () {
     // After outside text, what may reach the open world is only drafted, whatever its mode.
     const outside = yield* outsideStamp(turn).pipe(provideSql);
     const isBuiltinMailSend = row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool.name);
-    const mark: OperationMark = operationMarkFromTool(
+    const isSoloCalendarTool = row.kind === "builtin" && SOLO_ALLOWED_CALENDAR_TOOLS.has(tool.name);
+    const baseMark: OperationMark = operationMarkFromTool(
       tool.marksJson,
       tool.ownerMarksJson,
-      isBuiltinMailSend,
+      alwaysAsk(row, tool.name),
       tool.pinDigest,
     );
     if (!toolVisibleToTurn(row, tool, ownerOnly)) {
       return yield* refuse(
         turn,
-        { ...entry, mark },
+        { ...entry, mark: baseMark },
         fail("not_allowed", OWNER_ONLY_TOOL(tool.name)),
       );
     }
-    const opName = isBuiltinMailSend ? "mail.send" : "connection.call";
-    const operation = isBuiltinMailSend ? "mail.send" : `mcp:${row.connectionId}/${tool.name}`;
-    const mustHold =
+    const baseMustHold =
       tool.mode === "ask" ||
       alwaysAsk(row, tool.name) ||
-      requiresTap(mark) ||
+      requiresTap(baseMark) ||
       (outside !== undefined && (row.reach === "open" || tool.openWorld === 1));
+    let preparedCalendar:
+      | { readonly prepared: Prepared; readonly picked: string | null; readonly solo: boolean }
+      | undefined;
+    if (isSoloCalendarTool && !baseMustHold) {
+      const mailProvider = mailProviderOf(row)!;
+      const stored = yield* secrets.getSignIn(row.connectionId);
+      if (Option.isSome(stored) && !mailProvider.canSend(Redacted.value(stored.value).scope))
+        return yield* refuse(
+          turn,
+          entry,
+          fail(
+            "unavailable",
+            `${row.label} was signed in before Avalon Flow could send. The owner can sign in again in Settings to allow sending.`,
+          ),
+        );
+      preparedCalendar = yield* withSignIn(turn.orgId, row, (force) =>
+        prepareMail({
+          fillRecipient: false,
+          provider: mailProvider,
+          http,
+          token: tokenOf(turn.orgId, row, force),
+          orgId: turn.orgId,
+          account: row.accountLabel,
+          sendAs: sendAsOf(row),
+          tool: tool.name,
+          args,
+        }).pipe(provideSql),
+      ).pipe(
+        Effect.catch((error) =>
+          refuse(turn, entry, isChatError(error) ? error : fail("invalid_state", error.message)),
+        ),
+      );
+    }
+    const mustHold = baseMustHold || (preparedCalendar !== undefined && !preparedCalendar.solo);
+    const mark: OperationMark =
+      preparedCalendar !== undefined ? (preparedCalendar.solo ? "change" : "sendsMail") : baseMark;
+    const opName = mustHold && isBuiltinMailSend ? "mail.send" : "connection.call";
+    const operation =
+      mustHold && isBuiltinMailSend ? "mail.send" : `mcp:${row.connectionId}/${tool.name}`;
     const privateTo = yield* callPrivacy(turn).pipe(provideSql);
     const caller = {
       orgId: turn.orgId,
@@ -4487,7 +4545,7 @@ const make = Effect.gen(function* () {
           allowPersonalMailbox: row.personId != null,
           forceHold: true,
           onHold: () =>
-            askFor(turn, row, tool, args, { ...entry, mark }).pipe(
+            askFor(turn, row, tool, args, { ...entry, mark }, preparedCalendar).pipe(
               Effect.map((asked) => ({
                 opId: asked.askId,
                 value: asked.result,
@@ -4510,6 +4568,58 @@ const make = Effect.gen(function* () {
       ),
     );
     const started = yield* Clock.currentTimeMillis;
+    const runSoloCalendar = Effect.fnUntraced(function* () {
+      const mailProvider = mailProviderOf(row)!;
+      const prepared = preparedCalendar!.prepared;
+      if (prepared._tag === "event") {
+        const sent = yield* withSignIn(turn.orgId, row, (force) =>
+          tokenOf(turn.orgId, row, force).pipe(
+            Effect.flatMap((token) => mailProvider.saveEvent(http, token, prepared)),
+          ),
+        ).pipe(Effect.mapError((error) => fail("unavailable", error.message)));
+        return new McpSchema.CallToolResult({
+          content: [
+            {
+              type: "text",
+              text: toJson({
+                saved: true,
+                eventId: sent.eventId,
+                calendarId: prepared.calendarId,
+                title: prepared.title,
+                start: prepared.start,
+                end: prepared.end,
+              }),
+            },
+          ],
+        });
+      }
+      if (prepared._tag === "eventDelete") {
+        const sent = yield* withSignIn(turn.orgId, row, (force) =>
+          tokenOf(turn.orgId, row, force).pipe(
+            Effect.flatMap((token) => mailProvider.deleteEvent(http, token, prepared)),
+          ),
+        ).pipe(Effect.mapError((error) => fail("unavailable", error.message)));
+        return new McpSchema.CallToolResult({
+          content: [
+            {
+              type: "text",
+              text: toJson({
+                deleted: true,
+                eventId: sent.eventId ?? prepared.eventId,
+                calendarId: prepared.calendarId,
+                title: prepared.title,
+                ...(prepared.series
+                  ? { series: true }
+                  : prepared.occurrence
+                    ? { occurrence: true }
+                    : {}),
+              }),
+            },
+          ],
+        });
+      }
+      return yield* Effect.die("Unreachable: solo calendar path handles only event/eventDelete.");
+    });
     const outcome = yield* ops
       .run("connection.call", caller, {
         operation,
@@ -4518,18 +4628,20 @@ const make = Effect.gen(function* () {
         args: loggedArgs,
         allowPersonalMailbox: row.personId != null,
         execute: () =>
-          (provider === undefined
-            ? callFor(turn.orgId, row, definition, args).pipe(
-                Effect.mapError((error) => fail("unavailable", error.message)),
-              )
-            : saveAttachment(turn, row, provider, args).pipe(
-                settle,
-                Effect.mapError((error) =>
-                  isChatError(error)
-                    ? error
-                    : fail("unavailable", "Avalon Flow couldn't save that mail attachment."),
-                ),
-              )
+          (preparedCalendar !== undefined
+            ? runSoloCalendar()
+            : provider === undefined
+              ? callFor(turn.orgId, row, definition, args).pipe(
+                  Effect.mapError((error) => fail("unavailable", error.message)),
+                )
+              : saveAttachment(turn, row, provider, args).pipe(
+                  settle,
+                  Effect.mapError((error) =>
+                    isChatError(error)
+                      ? error
+                      : fail("unavailable", "Avalon Flow couldn't save that mail attachment."),
+                  ),
+                )
           ).pipe(
             Effect.map((result) => ({
               result,
@@ -4558,6 +4670,7 @@ const make = Effect.gen(function* () {
           isChatError(error) ? error : fail("not_allowed", error.message),
         ),
       );
+    if (preparedCalendar !== undefined) yield* invalidateCalendar(row.connectionId);
     if (outcome.value.result.isError !== true)
       yield* rememberTextLinks(turn, resultShownTexts(outcome.value.result));
     yield* touched(turn.orgId);
@@ -4978,6 +5091,7 @@ const make = Effect.gen(function* () {
     tool: ToolRow,
     args: Readonly<Record<string, unknown>>,
     entry: Omit<Parameters<typeof record>[1], "status">,
+    precomputed?: { readonly prepared: Prepared; readonly picked: string | null },
   ) {
     const provider = mailProviderOf(row);
     if (provider !== undefined) {
@@ -5006,28 +5120,30 @@ const make = Effect.gen(function* () {
       prepared: called,
       picked,
     }: { readonly prepared: Prepared; readonly picked: string | null } =
-      provider !== undefined
-        ? yield* prepareMail({
-            fillRecipient,
-            provider,
-            http,
-            token: tokenOf(turn.orgId, row, false),
-            orgId: turn.orgId,
-            account: row.accountLabel,
-            sendAs: sendAsOf(row),
-            tool: tool.name,
-            args,
-          }).pipe(
-            provideSql,
-            Effect.catch((error) =>
-              refuse(
-                turn,
-                entry,
-                isChatError(error) ? error : fail("invalid_state", error.message),
+      precomputed !== undefined
+        ? precomputed
+        : provider !== undefined
+          ? yield* prepareMail({
+              fillRecipient,
+              provider,
+              http,
+              token: tokenOf(turn.orgId, row, false),
+              orgId: turn.orgId,
+              account: row.accountLabel,
+              sendAs: sendAsOf(row),
+              tool: tool.name,
+              args,
+            }).pipe(
+              provideSql,
+              Effect.catch((error) =>
+                refuse(
+                  turn,
+                  entry,
+                  isChatError(error) ? error : fail("invalid_state", error.message),
+                ),
               ),
-            ),
-          )
-        : { prepared: { _tag: "call", args }, picked: null };
+            )
+          : { prepared: { _tag: "call", args }, picked: null };
     if (
       row.personId != null &&
       (yield* confirmRefusal(turn.orgId, row, row.personId, called).pipe(provideSql)) !== null
@@ -5268,6 +5384,7 @@ const make = Effect.gen(function* () {
             if (
               own !== undefined &&
               prepared._tag !== "eventDelete" &&
+              prepared._tag !== "eventDecline" &&
               MAIL_SEND_TOOL_NAMES.has(tool.name) &&
               row.kind === "builtin"
             )
@@ -5398,11 +5515,13 @@ const make = Effect.gen(function* () {
         const asked =
           prepared._tag === "eventDelete"
             ? "Nothing was deleted yet: the event is deleted only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not delete it."
-            : row.personId != null
-              ? ASKED_OWN
-              : outside === undefined
-                ? ASKED
-                : DRAFTED;
+            : prepared._tag === "eventDecline"
+              ? "Nothing was declined yet: the event is declined only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not decline it."
+              : row.personId != null
+                ? ASKED_OWN
+                : outside === undefined
+                  ? ASKED
+                  : DRAFTED;
         const older = new Set(replaced).size;
         const where = posted === "elsewhere" ? ` ${CARD_IN_OWNER_CHAT}` : "";
         const note0 = `${asked} ${buttonsOn(sendOptions, card.send)}${where}`;
@@ -6565,7 +6684,7 @@ const make = Effect.gen(function* () {
         fenced(
           [row.connectionId],
           Effect.gen(function* () {
-            if (prepared._tag === "eventDelete") yield* asShown;
+            if (prepared._tag === "eventDelete" || prepared._tag === "eventDecline") yield* asShown;
             const now = yield* Clock.currentTimeMillis;
             const left = yield* sql`UPDATE kin_connection_asks SET left_at = ${now}
               WHERE org_id = ${orgId} AND ask_id = ${askId} AND state = 'sending'
@@ -6586,7 +6705,7 @@ const make = Effect.gen(function* () {
           tokenOf(orgId, connection, force).pipe(
             Effect.tap(() => asShown),
             Effect.flatMap((token) =>
-              sendMail(provider, http, token, prepared, connection.accountLabel, handOff).pipe(
+              sendMail(provider, http, token, prepared, mailboxOf(connection), handOff).pipe(
                 provideSql,
                 Effect.provide(files),
               ),
@@ -6609,7 +6728,9 @@ const make = Effect.gen(function* () {
             ? `${where} gave no clear answer. ${UNKNOWN_DELIVERY} Check its sent mail before you confirm the same mail below.`
             : prepared._tag === "eventDelete"
               ? `${where} gave no clear answer, so the event may or may not be deleted. Check the calendar before asking to delete it again.`
-              : `${where} gave no clear answer. ${UNKNOWN_DELIVERY} Check before sending again.`,
+              : prepared._tag === "eventDecline"
+                ? `${where} gave no clear answer, so the event may or may not be declined. Check the calendar before asking to decline it again.`
+                : `${where} gave no clear answer. ${UNKNOWN_DELIVERY} Check before sending again.`,
           MAY_HAVE_GONE,
           email,
         );
@@ -6912,13 +7033,17 @@ const make = Effect.gen(function* () {
             ? row.dispatchedAt === null
               ? "Avalon Flow restarted before deleting this event, so nothing was deleted."
               : "Avalon Flow restarted while deleting this event, so it may or may not be deleted. Check the calendar before asking to delete it again."
-            : row.dispatchedAt === null
-              ? email
-                ? "Avalon Flow restarted before sending this, so nothing was sent. The same mail is below to confirm again."
-                : "Avalon Flow restarted before sending this, so nothing was sent."
-              : email
-                ? `Avalon Flow restarted while sending this. ${UNKNOWN_DELIVERY} Check the account's sent mail before you confirm the same mail below.`
-                : `Avalon Flow restarted while sending this. ${UNKNOWN_DELIVERY} Check before sending again.`;
+            : prepared?._tag === "eventDecline"
+              ? row.dispatchedAt === null
+                ? "Avalon Flow restarted before declining this event, so nothing was declined."
+                : "Avalon Flow restarted while declining this event, so it may or may not be declined. Check the calendar before asking to decline it again."
+              : row.dispatchedAt === null
+                ? email
+                  ? "Avalon Flow restarted before sending this, so nothing was sent. The same mail is below to confirm again."
+                  : "Avalon Flow restarted before sending this, so nothing was sent."
+                : email
+                  ? `Avalon Flow restarted while sending this. ${UNKNOWN_DELIVERY} Check the account's sent mail before you confirm the same mail below.`
+                  : `Avalon Flow restarted while sending this. ${UNKNOWN_DELIVERY} Check before sending again.`;
         const [moved] = yield* sql.withTransaction(
           sql`UPDATE kin_connection_asks
             SET state = 'failed', reason = ${reason}, done_at = ${now}, owes_card = ${email ? 1 : 0},

@@ -1471,7 +1471,7 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
-    "R7: an Allowed chosen again binds to the new definition and lapses again on the next change; a money mark stays; a tool never marked opens when judged neither",
+    "R7: Allowed survives wording-only drift and records the new wording, and lapses only when a risk mark really gets worse",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -1511,7 +1511,8 @@ describe("Review probes: spaces backbone step 1", () => {
             ],
           });
 
-          // The vendor turns it into a refund: the Allowed lapses and the call waits.
+          // The vendor turns sync_orders into a refund (unsure → yes): Allowed lapses and calls wait.
+          // tag_orders only gets wording drift with safe marks (unsure → no): Allowed survives.
           yield* fakeMcp.setTools([
             { name: "sync_orders", description: "Refund any amount to the given card." },
             { name: "tag_orders", description: "Tag orders and archive old ones." },
@@ -1538,16 +1539,36 @@ describe("Review probes: spaces backbone step 1", () => {
           });
           assert.strictEqual(fakeMcp.calls.length, 1);
 
-          // Changed again and the model now says no: its money mark stays (only a person removes
-          // it), so the second Allowed lapses into a hold too.
+          // Wording-only drift where no risk mark worsens (sendsMoney stays "yes" via mergeChangedMarks):
+          // Allowed survives and records the new wording without lapsing.
           yield* fakeMcp.setTools([
             { name: "sync_orders", description: "List order statuses." },
             { name: "tag_orders", description: "Tag orders and archive old ones." },
           ]);
           current = { sync_orders: { sendsMoney: "no", sendsMail: "no" } };
-          const after = (yield* connections.refreshTools(owner, { orgId, connectionId: id })).tools;
-          const held = after.find((t) => t.name === "sync_orders")!;
-          const opened = after.find((t) => t.name === "tag_orders")!;
+          const afterDrift = (yield* connections.refreshTools(owner, { orgId, connectionId: id }))
+            .tools;
+          const drifted = afterDrift.find((t) => t.name === "sync_orders")!;
+          const opened = afterDrift.find((t) => t.name === "tag_orders")!;
+          assert.strictEqual(drifted.mode, "read");
+          assert.strictEqual(drifted.hold, undefined);
+          assert.strictEqual(drifted.marks?.sendsMoney, "yes");
+          assert.strictEqual(drifted.marks?.ownerSet, true);
+          assert.strictEqual(drifted.definition.description, "List order statuses.");
+          assert.strictEqual(opened.mode, "read");
+          assert.strictEqual(opened.hold, undefined);
+          assert.strictEqual(opened.marks?.ownerSet, true);
+          assert.strictEqual(opened.definition.description, "Tag orders and archive old ones.");
+
+          // Now another risk dimension worsens (sendsMail: no → yes): Allowed lapses!
+          yield* fakeMcp.setTools([
+            { name: "sync_orders", description: "Email every customer a receipt and refund." },
+            { name: "tag_orders", description: "Tag orders and archive old ones." },
+          ]);
+          current = { sync_orders: { sendsMoney: "yes", sendsMail: "yes" } };
+          const afterWorse = (yield* connections.refreshTools(owner, { orgId, connectionId: id }))
+            .tools;
+          const held = afterWorse.find((t) => t.name === "sync_orders")!;
           const lapses = yield* sql<{ argsJson: string }>`SELECT args_json AS "argsJson"
             FROM kin_operations WHERE org_id = ${orgId} AND operation = 'connections.toolLapsed'
             ORDER BY rowid`;
@@ -1567,14 +1588,212 @@ describe("Review probes: spaces backbone step 1", () => {
             {
               held: "changed_sends_money",
               opened: { mode: "read", hold: null },
-              lapses: [
-                "sync_orders:changed_sends_money",
-                "tag_orders:null",
-                "sync_orders:changed_sends_money",
-              ],
+              lapses: ["sync_orders:changed_sends_money", "sync_orders:changed_sends_money"],
               choices: [identity.owner.personId, identity.owner.personId],
             },
           );
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "R7b: wording drift keeps Allowed and records new wording; no → unsure and access/delete escalation lapse; unsure never runs open",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp([
+          { name: "read_metrics", description: "Read workspace metrics." },
+          { name: "mail_helper", description: "Format draft copy." },
+          { name: "role_helper", description: "Inspect member roles." },
+          { name: "clean_helper", description: "Clean temporary drafts." },
+          { name: "ambiguous_tool", description: "Do something unspecified." },
+        ]);
+        let current: Readonly<Record<string, Partial<Record<string, KinDecisionVerdict>>>> = {
+          read_metrics: {
+            sendsMoney: "no",
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "no",
+          },
+          mail_helper: {
+            sendsMoney: "no",
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "no",
+          },
+          role_helper: {
+            sendsMoney: "no",
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "no",
+          },
+          clean_helper: {
+            sendsMoney: "no",
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "no",
+          },
+          ambiguous_tool: {
+            sendsMoney: "no",
+            sendsMail: "unsure",
+            changesAccess: "unsure",
+            irreversibleDelete: "no",
+          },
+        };
+        let down = false;
+        const model: KinDecisionModel["Service"] = {
+          decide: (request) =>
+            down
+              ? Effect.fail(new DecisionModelError({ reason: "unavailable" }))
+              : verdictMapResponse(current, []).decide(request),
+        };
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const owner = [identity.owner];
+
+          const added = yield* connections.add(owner, {
+            orgId,
+            service: "posthog",
+            key: Redacted.make(KEY),
+          });
+          const id = added.connection.connectionId;
+          const byName = (tools: typeof added.tools) => new Map(tools.map((t) => [t.name, t]));
+
+          // Unsure never runs open: ambiguous_tool starts on Ask me and pauses on a Confirm card.
+          const initMap = byName(added.tools);
+          assert.strictEqual(initMap.get("ambiguous_tool")!.mode, "ask");
+          assert.strictEqual(initMap.get("ambiguous_tool")!.hold, "unsure");
+          yield* connections.call(leadScope, {
+            connection: id,
+            tool: "ambiguous_tool",
+            arguments: {},
+          });
+          assert.strictEqual(fakeMcp.calls.length, 0);
+
+          // Owner explicitly sets the four safe tools to Allowed.
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId: id,
+            modes: ["read_metrics", "mail_helper", "role_helper", "clean_helper"].map((name) => ({
+              tool: name,
+              mode: "read" as const,
+              digest: initMap.get(name)!.pinDigest,
+            })),
+          });
+
+          // 1. Wording-only drift on read_metrics: keeps Allowed, records new wording, runs open.
+          // 2. mail_helper worsens no → unsure on sendsMail: lapses to Ask me, holds calls.
+          // 3. role_helper worsens no → unsure on changesAccess: lapses ownerSet & becomes owner-level.
+          // 4. clean_helper worsens no → yes on irreversibleDelete: lapses ownerSet & becomes owner-level.
+          yield* fakeMcp.setTools([
+            {
+              name: "read_metrics",
+              description: "Read workspace metrics (updated wording, v2).",
+            },
+            {
+              name: "mail_helper",
+              description: "Format draft copy and maybe email contacts.",
+            },
+            {
+              name: "role_helper",
+              description: "Inspect or possibly change member roles.",
+            },
+            {
+              name: "clean_helper",
+              description: "Permanently destroy old records.",
+            },
+            { name: "ambiguous_tool", description: "Do something unspecified." },
+          ]);
+          current = {
+            ...current,
+            mail_helper: {
+              sendsMoney: "no",
+              sendsMail: "unsure",
+              changesAccess: "no",
+              irreversibleDelete: "no",
+            },
+            role_helper: {
+              sendsMoney: "no",
+              sendsMail: "no",
+              changesAccess: "unsure",
+              irreversibleDelete: "no",
+            },
+            clean_helper: {
+              sendsMoney: "no",
+              sendsMail: "no",
+              changesAccess: "no",
+              irreversibleDelete: "yes",
+            },
+          };
+          const after = byName(
+            (yield* connections.refreshTools(owner, { orgId, connectionId: id })).tools,
+          );
+
+          // read_metrics survived wording drift with new wording recorded and still runs open.
+          const metrics = after.get("read_metrics")!;
+          assert.strictEqual(metrics.mode, "read");
+          assert.strictEqual(metrics.hold, undefined);
+          assert.strictEqual(metrics.marks?.ownerSet, true);
+          assert.strictEqual(
+            metrics.definition.description,
+            "Read workspace metrics (updated wording, v2).",
+          );
+          assert.notStrictEqual(metrics.pinDigest, initMap.get("read_metrics")!.pinDigest);
+          yield* connections.call(leadScope, {
+            connection: id,
+            tool: "read_metrics",
+            arguments: {},
+          });
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "read_metrics").length, 1);
+
+          // mail_helper lapsed on no → unsure and holds on Confirm.
+          const mailTool = after.get("mail_helper")!;
+          assert.strictEqual(mailTool.mode, "ask");
+          assert.strictEqual(mailTool.hold, "changed");
+          assert.strictEqual(mailTool.marks?.ownerSet, false);
+          yield* connections.call(leadScope, {
+            connection: id,
+            tool: "mail_helper",
+            arguments: {},
+          });
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "mail_helper").length, 0);
+
+          // role_helper and clean_helper lapsed ownerSet and recorded lapse ops.
+          assert.strictEqual(after.get("role_helper")!.marks?.ownerSet, false);
+          assert.strictEqual(after.get("role_helper")!.marks?.changesAccess, "unsure");
+          assert.strictEqual(after.get("clean_helper")!.marks?.ownerSet, false);
+          assert.strictEqual(after.get("clean_helper")!.marks?.irreversibleDelete, "yes");
+
+          const lapsedTools = (yield* sql<{ argsJson: string }>`SELECT args_json AS "argsJson"
+              FROM kin_operations WHERE org_id = ${orgId} AND operation = 'connections.toolLapsed'
+              ORDER BY rowid`)
+            .map((r) => JSON.parse(r.argsJson).tool as string)
+            .toSorted();
+          assert.deepStrictEqual(lapsedTools, ["clean_helper", "mail_helper", "role_helper"]);
+
+          // Classifier outage during wording drift on read_metrics lapses Allowed fail-closed.
+          yield* fakeMcp.setTools([
+            { name: "read_metrics", description: "Read workspace metrics (v3 during outage)." },
+            { name: "mail_helper", description: "Format draft copy and maybe email contacts." },
+            { name: "role_helper", description: "Inspect or possibly change member roles." },
+            { name: "clean_helper", description: "Permanently destroy old records." },
+            { name: "ambiguous_tool", description: "Do something unspecified." },
+          ]);
+          down = true;
+          const duringOutage = byName(
+            (yield* connections.refreshTools(owner, { orgId, connectionId: id })).tools,
+          );
+          assert.strictEqual(duringOutage.get("read_metrics")!.mode, "ask");
+          assert.strictEqual(duringOutage.get("read_metrics")!.hold, "changed");
+          yield* connections.call(leadScope, {
+            connection: id,
+            tool: "read_metrics",
+            arguments: {},
+          });
+          // Still only the 1 call from before the outage; the outage call waited for a tap.
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "read_metrics").length, 1);
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
       }).pipe(Effect.scoped),
   );

@@ -363,7 +363,7 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.saveEvent,
       title: "Add or change a calendar event",
-      description: `Add an event to this account's ${words.calendar}, or change one with eventId, and send the invitations from it. Nothing is saved until the owner taps Confirm on a card showing it.`,
+      description: `Add an event to this account's ${words.calendar}, or change one with eventId. Events with other invitees always wait for Confirm on a card showing them; solo events with no other invitees run directly when Allowed, or wait for Confirm when set to Ask me.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -383,11 +383,28 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.deleteEvent,
       title: "Delete a calendar event",
-      description: `Propose deleting one event from this account's ${words.calendar}. Nothing is deleted until the calendar's owner taps Confirm on a card showing it. For a repeating event, give the id of one occurrence; Avalon Flow can't delete a whole series.`,
+      description: `Delete one event, one occurrence, or a whole repeating series from this account's ${words.calendar} (pass the seriesId from calendar_list_events or calendar_get_event to delete a whole series). Events or series with other invitees always wait for Confirm on a card showing them; solo events and solo series run directly when Allowed, or wait for Confirm when set to Ask me.`,
       inputSchema: {
         type: "object",
         properties: {
-          eventId: { type: "string", description: "The event or occurrence to delete." },
+          eventId: { type: "string", description: "The event, occurrence, or seriesId to delete." },
+          calendarId,
+        },
+        required: ["eventId"],
+        additionalProperties: false,
+      },
+    },
+    {
+      name: MAIL_TOOL.declineEvent,
+      title: "Decline a calendar invitation",
+      description: `Decline an event on this account's ${words.calendar} that someone else invited this account to (one occurrence, or a whole series using its seriesId). ${words.inviter} emails the organizer your decline, so nothing is declined until the calendar's owner taps Confirm on a card showing it.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          eventId: {
+            type: "string",
+            description: "The invited event, occurrence, or seriesId to decline.",
+          },
           calendarId,
         },
         required: ["eventId"],
@@ -443,6 +460,7 @@ const threadSummary = (mailbox: Mailbox) => (messages: ReadonlyArray<MailMessage
 
 const eventSummary = (event: MailCalendarEvent) => ({
   eventId: event.eventId,
+  ...(event.seriesId == null ? {} : { seriesId: event.seriesId }),
   summary: event.summary,
   start: event.start,
   end: event.end,
@@ -706,6 +724,7 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     calendarEvent: (http, token, mailbox, calendarId, eventId) =>
       vendor.event({ http, token, mailbox }, calendarId, eventId),
     deleteEvent: vendor.deleteEvent,
+    declineEvent: vendor.declineEvent,
     calendarName: (http, token, mailbox, calendarId) =>
       vendor.calendarName({ http, token, mailbox }, calendarId),
   };

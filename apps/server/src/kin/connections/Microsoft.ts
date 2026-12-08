@@ -333,6 +333,7 @@ const eventOf = (event: unknown): MailCalendarEvent => ({
   meeting: text(field(event, "onlineMeeting", "joinUrl")) ?? null,
   updated: text(field(event, "lastModifiedDateTime")) ?? null,
   recurrence: recurrenceOf(event),
+  seriesId: text(field(event, "seriesMasterId")) ?? null,
   revision: text(field(event, "@odata.etag")) ?? null,
   notifiesGuests: field(event, "isOrganizer") === true,
 });
@@ -363,7 +364,7 @@ const agendaEvent = (event: unknown): ReadonlyArray<MailAgendaEvent> => {
 };
 
 const EVENT_FIELDS =
-  "id,subject,start,end,isAllDay,location,organizer,attendees,isCancelled,bodyPreview";
+  "id,subject,start,end,isAllDay,location,organizer,attendees,isCancelled,bodyPreview,type,seriesMasterId";
 const UTC = 'outlook.timezone="UTC"';
 
 const calendarBase = (calendarId: string | undefined) =>
@@ -950,6 +951,16 @@ const microsoft: MailVendor = {
       method: "DELETE",
       revision,
     }).pipe(Effect.as({ messageId: null, threadId: null, eventId })),
+  declineEvent: (http, token, { calendarId, eventId, revision }) =>
+    api(
+      { http, token },
+      `${calendarBase(calendarId)}/events/${encodeURIComponent(eventId)}/decline`,
+      {
+        method: "POST",
+        revision,
+        json: { sendResponse: true },
+      },
+    ).pipe(Effect.as({ messageId: null, threadId: null, eventId })),
 };
 
 /** Outlook mail and calendar, for work or school and personal Microsoft accounts. */

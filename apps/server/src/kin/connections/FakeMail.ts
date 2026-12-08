@@ -73,7 +73,9 @@ export type FakeMailEvent = {
   readonly notes?: string;
   readonly location?: string;
   readonly repeats?: number;
+  readonly organizer?: string;
   readonly guests?: ReadonlyArray<string>;
+  readonly responses?: Readonly<Record<string, string>>;
   readonly deletedOccurrences?: ReadonlyArray<string>;
   /** The fake's revision when it last changed: a delta round returns what moved past its own. */
   readonly rev: number;
@@ -551,57 +553,73 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     ...(item.event.allDay ? { date: iso(at).split("T")[0] } : { dateTime: iso(at) }),
     timeZone: item.event.zone,
   });
-  const googleEvent = (item: Occurrence) => ({
-    kind: "calendar#event",
-    etag: eventRevision(item),
-    id: item.id,
-    status: item.event.state === "confirmed" ? "confirmed" : "cancelled",
-    summary: item.event.title,
-    start: googleTime(item, item.start),
-    end: googleTime(item, item.end),
-    htmlLink: item.event.link,
-    description: item.event.notes,
-    location: item.event.location,
-    updated: iso(item.event.updated),
-    organizer: { email: item.event.account, self: true },
-    attendees: (item.event.guests ?? []).map((email) => ({ email })),
-    ...(item.kind === "instance"
-      ? { recurringEventId: item.event.id, originalStartTime: { dateTime: iso(item.start) } }
-      : item.kind === "master"
-        ? { recurrence: [`RRULE:FREQ=WEEKLY;COUNT=${item.event.repeats}`] }
-        : {}),
-  });
+  const googleEvent = (item: Occurrence) => {
+    const organizer = item.event.organizer ?? item.event.account;
+    return {
+      kind: "calendar#event",
+      etag: eventRevision(item),
+      id: item.id,
+      status: item.event.state === "confirmed" ? "confirmed" : "cancelled",
+      summary: item.event.title,
+      start: googleTime(item, item.start),
+      end: googleTime(item, item.end),
+      htmlLink: item.event.link,
+      description: item.event.notes,
+      location: item.event.location,
+      updated: iso(item.event.updated),
+      organizer: { email: organizer, self: lower(organizer) === lower(item.event.account) },
+      attendees: (item.event.guests ?? []).map((email) => ({
+        email,
+        ...(item.event.responses?.[lower(email)]
+          ? { responseStatus: item.event.responses[lower(email)] }
+          : {}),
+      })),
+      ...(item.kind === "instance"
+        ? { recurringEventId: item.event.id, originalStartTime: { dateTime: iso(item.start) } }
+        : item.kind === "master"
+          ? { recurrence: [`RRULE:FREQ=WEEKLY;COUNT=${item.event.repeats}`] }
+          : {}),
+    };
+  };
   const graphTime = (ms: number) => ({
     dateTime: iso(ms).replace(/\.\d+Z$/, ".0000000"),
     timeZone: "UTC",
   });
-  const graphEvent = (item: Occurrence) => ({
-    "@odata.type": "#microsoft.graph.event",
-    "@odata.etag": eventRevision(item),
-    id: item.id,
-    subject: item.event.title,
-    isCancelled: item.event.state === "cancelled",
-    isAllDay: item.event.allDay ?? false,
-    start: {
-      ...graphTime(item.start),
-      timeZone: (item.event.allDay ? item.event.zone : undefined) ?? "UTC",
-    },
-    end: {
-      ...graphTime(item.end),
-      timeZone: (item.event.allDay ? item.event.zone : undefined) ?? "UTC",
-    },
-    originalStartTimeZone: item.event.zone,
-    webLink: item.event.link,
-    lastModifiedDateTime: iso(item.event.updated),
-    type: { single: "singleInstance", master: "seriesMaster", instance: "occurrence" }[item.kind],
-    seriesMasterId: item.kind === "instance" ? item.event.id : null,
-    organizer: { emailAddress: { address: item.event.account } },
-    isOrganizer: true,
-    attendees: (item.event.guests ?? []).map((address) => ({ emailAddress: { address } })),
-    location: { displayName: item.event.location ?? "" },
-    bodyPreview: item.event.notes ?? "",
-    body: { contentType: "html", content: item.event.notes ?? "" },
-  });
+  const graphEvent = (item: Occurrence) => {
+    const organizer = item.event.organizer ?? item.event.account;
+    return {
+      "@odata.type": "#microsoft.graph.event",
+      "@odata.etag": eventRevision(item),
+      id: item.id,
+      subject: item.event.title,
+      isCancelled: item.event.state === "cancelled",
+      isAllDay: item.event.allDay ?? false,
+      start: {
+        ...graphTime(item.start),
+        timeZone: (item.event.allDay ? item.event.zone : undefined) ?? "UTC",
+      },
+      end: {
+        ...graphTime(item.end),
+        timeZone: (item.event.allDay ? item.event.zone : undefined) ?? "UTC",
+      },
+      originalStartTimeZone: item.event.zone,
+      webLink: item.event.link,
+      lastModifiedDateTime: iso(item.event.updated),
+      type: { single: "singleInstance", master: "seriesMaster", instance: "occurrence" }[item.kind],
+      seriesMasterId: item.kind === "instance" ? item.event.id : null,
+      organizer: { emailAddress: { address: organizer } },
+      isOrganizer: lower(organizer) === lower(item.event.account),
+      attendees: (item.event.guests ?? []).map((address) => ({
+        emailAddress: { address },
+        ...(item.event.responses?.[lower(address)]
+          ? { status: { response: item.event.responses[lower(address)] } }
+          : {}),
+      })),
+      location: { displayName: item.event.location ?? "" },
+      bodyPreview: item.event.notes ?? "",
+      body: { contentType: "html", content: item.event.notes ?? "" },
+    };
+  };
 
   const gmail = async (request: Request, url: URL) => {
     const body =
@@ -816,6 +834,48 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           ? json({ error: { code: 404 } }, 404)
           : deleteEvent(state, one, request);
       }
+      if (eventPath?.[1] !== undefined && request.method === "PATCH") {
+        const targetId = decodeURIComponent(eventPath[1]);
+        const one = eventById(state, account, targetId);
+        if (one !== undefined) {
+          const ifMatch = request.headers.get("if-match");
+          if (ifMatch !== null && ifMatch !== eventRevision(one)) return json({}, 412);
+          const patch = body as
+            | {
+                readonly summary?: string;
+                readonly attendees?: ReadonlyArray<{
+                  readonly email?: string;
+                  readonly responseStatus?: string;
+                }>;
+              }
+            | undefined;
+          const at = state.calendar.indexOf(one.event);
+          if (patch?.summary === undefined && Array.isArray(patch?.attendees)) {
+            const responses: Record<string, string> = { ...one.event.responses };
+            for (const guest of patch.attendees) {
+              if (typeof guest.email === "string" && typeof guest.responseStatus === "string") {
+                responses[lower(guest.email)] = guest.responseStatus;
+              }
+            }
+            state.calendar[at] = { ...one.event, responses, rev: ++state.seq };
+          } else if (patch?.summary !== undefined) {
+            state.calendar[at] = {
+              ...one.event,
+              title: patch.summary,
+              ...(Array.isArray(patch.attendees)
+                ? {
+                    guests: patch.attendees.flatMap((guest) =>
+                      typeof guest.email === "string" ? [guest.email] : [],
+                    ),
+                  }
+                : {}),
+              rev: ++state.seq,
+            };
+          }
+          state.events.push({ account: account.address, id: targetId, json: body });
+          return json({ id: targetId });
+        }
+      }
       if (eventPath !== null) {
         const id = next(state, "fev");
         state.events.push({ account: account.address, id, json: body });
@@ -855,7 +915,8 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     new RegExp(`${field} (?:eq|ge) '?((?:[^']|'')*)'?`).exec(filter)?.[1]?.replaceAll("''", "'");
 
   const graph = async (request: Request, url: URL) => {
-    const text = request.method === "POST" ? await request.text() : "";
+    const text =
+      request.method === "POST" || request.method === "PATCH" ? await request.text() : "";
     return edit((state) => {
       const account = bearer(state, request);
       if (account === undefined)
@@ -1052,11 +1113,61 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
           ...(page.next === undefined ? {} : { "@odata.nextLink": next.href }),
         });
       }
-      const graphEventId = /\/events\/([^/]+)$/.exec(path)?.[1];
-      if (graphEventId !== undefined && (request.method === "GET" || request.method === "DELETE")) {
-        const one = eventById(state, account, decodeURIComponent(graphEventId));
+      const graphDeclineId = /\/events\/([^/]+)\/decline$/.exec(path)?.[1];
+      if (graphDeclineId !== undefined && request.method === "POST") {
+        const targetId = decodeURIComponent(graphDeclineId);
+        const one = eventById(state, account, targetId);
         if (one === undefined || one.event.state === "deleted")
           return json({ error: { code: "ErrorItemNotFound" } }, 404);
+        const ifMatch = request.headers.get("if-match");
+        if (ifMatch !== null && ifMatch !== eventRevision(one)) return json({}, 412);
+        const at = state.calendar.indexOf(one.event);
+        state.calendar[at] = {
+          ...one.event,
+          responses: { ...one.event.responses, [lower(account.address)]: "declined" },
+          rev: ++state.seq,
+        };
+        state.events.push({
+          account: account.address,
+          id: targetId,
+          json: text === "" ? {} : JSON.parse(text),
+        });
+        return new Response(null, { status: 202 });
+      }
+      const graphEventId = /\/events\/([^/]+)$/.exec(path)?.[1];
+      if (
+        graphEventId !== undefined &&
+        (request.method === "GET" || request.method === "DELETE" || request.method === "PATCH")
+      ) {
+        const targetId = decodeURIComponent(graphEventId);
+        const one = eventById(state, account, targetId);
+        if (one === undefined || one.event.state === "deleted")
+          return json({ error: { code: "ErrorItemNotFound" } }, 404);
+        if (request.method === "PATCH") {
+          const patch = JSON.parse(text) as {
+            readonly subject?: string;
+            readonly attendees?: ReadonlyArray<{
+              readonly emailAddress?: { readonly address?: string };
+            }>;
+          };
+          const at = state.calendar.indexOf(one.event);
+          state.calendar[at] = {
+            ...one.event,
+            ...(typeof patch.subject === "string" ? { title: patch.subject } : {}),
+            ...(Array.isArray(patch.attendees)
+              ? {
+                  guests: patch.attendees.flatMap((guest) =>
+                    typeof guest.emailAddress?.address === "string"
+                      ? [guest.emailAddress.address]
+                      : [],
+                  ),
+                }
+              : {}),
+            rev: ++state.seq,
+          };
+          state.events.push({ account: account.address, id: targetId, json: patch });
+          return json({ id: targetId });
+        }
         return request.method === "DELETE"
           ? deleteEvent(state, one, request)
           : json(graphEvent(one));
