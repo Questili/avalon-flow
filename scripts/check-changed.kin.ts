@@ -16,6 +16,21 @@ const KIN_MIGRATIONS = /^apps\/server\/src\/kin\/persistence\/(migrations\/|KinM
 const AGENT_TOOL_INPUTS =
   /^(apps\/server\/src\/(kin\/|mcp\/|peer\/RemoteDelegation\.ts$)|packages\/(contracts|shared)\/src\/)/;
 
+/**
+ * What decides a company turn's reach and seat: the gate, `companyWork`, the session plan, each
+ * provider's adapter and T3's tool registrations. Their probes sit in other folders.
+ */
+const COMPANY_SEATS = [
+  /^apps\/server\/src\/kin\/mcp\/(KinToolGate|toolPolicy)\.ts$/,
+  /^apps\/server\/src\/kin\/lead\/(AgentSession|sessionPolicy|outsideWork|t3Tools|t3Calls|OutsideContent)\.ts$/,
+  /^apps\/server\/src\/kin\/lead\/turn\/(session\.ts$|providers\/)/,
+  /^apps\/server\/src\/kin\/dreaming\/DreamIsolation\.ts$/,
+  /^apps\/server\/src\/mcp\/toolkits\//,
+  /^apps\/server\/src\/orchestration-v2\/Adapters\//,
+  /^apps\/server\/src\/provider\//,
+  /^packages\/provider-[^/]+\/src\/server\//,
+];
+
 // Tests that read a whole tree instead of importing it: no changed file sits beside them, so
 // any change in the tree they scan runs them.
 const WHOLE_TREE: ReadonlyArray<readonly [RegExp, ...Array<string>]> = [
@@ -150,6 +165,15 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
     )
   )
     tests.push("scripts/kin-pr-reminders.test.mjs");
+  if (files.some((file) => COMPANY_SEATS.some((seat) => seat.test(file))))
+    tests.push(
+      "apps/server/src/kin/mcp/outsideWork.test.ts",
+      "apps/server/src/kin/mcp/KinToolGate.test.ts",
+      "apps/server/src/kin/lead/AgentSession.test.ts",
+      "apps/server/src/kin/lead/turn/conformance.test.ts",
+      // A folder: every seat snapshot test beside the adapters.
+      "apps/server/src/kin/lead/turn/providers/",
+    );
   for (const [tree, ...scans] of WHOLE_TREE)
     if (files.some((file) => tree.test(file))) tests.push(...scans);
   return [...new Set(tests)];

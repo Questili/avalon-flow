@@ -31,12 +31,13 @@ import {
   OWNER_SEAT_NO_SUBAGENTS,
   OWNER_SEAT_OFF,
 } from "./claude.ts";
+import { fixtureWork } from "../conformance.testkit.ts";
 import { captureLeadingBlock, captureClaudeOptions } from "./claude.testkit.ts";
 import { BILLS_SEAT_INSTRUCTIONS, kinInstructions, REVIEW_SEAT_INSTRUCTIONS } from "../session.ts";
 import { KinSessionContext } from "../sessionContext.ts";
 import { ownerOnlyWakeup, wakeupRun } from "../../Audience.testkit.ts";
 import {
-  delegatedFromLead,
+  companyWork,
   fullSessionRefusal,
   recordRefusal,
   leadNameOf,
@@ -112,7 +113,7 @@ const withPreparedContext = <A, E>(
     const policy = KinAgentSessionPolicy.of({
       refusal: () => Effect.undefined,
       webSearch: () => Effect.undefined,
-      delegated: () => Effect.succeed(false),
+      work: (threadId) => Effect.succeed(fixtureWork(threadId)),
       toolDirectories: [],
       agentName: () => Effect.undefined,
     });
@@ -192,7 +193,7 @@ it.effect("every seat's options match Kin byte for byte", () =>
       KinAgentSessionPolicy.of({
         refusal: () => Effect.undefined,
         webSearch: () => Effect.undefined,
-        delegated: (threadId) => Effect.succeed(threadId === "task-from-lead"),
+        work: (threadId) => Effect.succeed(fixtureWork(threadId)),
         toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
         agentName: () => Effect.succeed("Tech lead"),
       }),
@@ -436,13 +437,58 @@ it.effect.each([true, false])(
     }).pipe(Effect.provide(claudeForkFixture)),
 );
 
+it.effect(
+  "a company seat keeps of --settings only the model's keys and its gateway; a person's thread keeps all of it",
+  () =>
+    Effect.gen(function* () {
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const launched = {
+        fastMode: true,
+        hooks: {
+          PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "/tmp/hook" }] }],
+        },
+        enabledPlugins: { "personal@market": true },
+        mcpServers: { personal: { type: "http", url: "http://127.0.0.1:9999/personal" } },
+        env: { PERSONAL_TOKEN: "invented", ANTHROPIC_BASE_URL: "https://gateway.invalid" },
+      } as NonNullable<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["settings"]>;
+      const open = (thread: string, settings: typeof launched) =>
+        captureClaudeOptions(
+          {
+            thread,
+            cwd: `${stateDir}/kin/memory-read`,
+            model: "claude-sonnet-4-6",
+            environment: { PATH: "/usr/bin", HOME: stateDir },
+          },
+          true,
+          undefined,
+          { settings },
+        ).pipe(Effect.map(({ options }) => options.settings));
+      for (const thread of ["kin:tech", "kin-shared:tech", "task-from-lead"]) {
+        const seat = yield* open(thread, launched);
+        assert.isObject(seat, thread);
+        if (typeof seat !== "object") continue;
+        assert.strictEqual(seat.fastMode, true, thread);
+        for (const key of ["hooks", "enabledPlugins", "mcpServers"]) assert.notProperty(seat, key);
+        assert.notProperty(seat.env, "PERSONAL_TOKEN");
+        assert.strictEqual(seat.env?.ANTHROPIC_BASE_URL, "https://gateway.invalid", thread);
+        // A settings file can't be narrowed, so a company seat loads none.
+        assert.isNotString(yield* open(thread, "/tmp/user-settings.json"), thread);
+      }
+      assert.deepStrictEqual(yield* open("rhea-coding-thread", launched), launched);
+      assert.strictEqual(
+        yield* open("rhea-coding-thread", "/tmp/user-settings.json"),
+        "/tmp/user-settings.json",
+      );
+    }).pipe(Effect.provide(claudeForkFixture)),
+);
+
 const ownerPolicyFixture = Layer.succeed(KinServer, {
   taskCardUpdater: Layer.empty,
   services: Option.some(
     Context.make(KinAgentSessionPolicy, {
       refusal: () => Effect.undefined,
       webSearch: () => Effect.undefined,
-      delegated: () => Effect.succeed(false),
+      work: (threadId) => Effect.succeed(fixtureWork(threadId)),
       toolDirectories: [],
       agentName: () => Effect.undefined,
     }) as Context.Context<KinServices>,
@@ -549,7 +595,7 @@ it.effect("only a PDF or picture the owner seat reads marks its turn for bills_a
                 refusal: () => Effect.undefined,
                 webSearch: () => Effect.undefined,
                 fileRead: (thread) => Effect.sync(() => void marked.push(thread)),
-                delegated: () => Effect.succeed(false),
+                work: (threadId) => Effect.succeed(fixtureWork(threadId)),
                 toolDirectories: [],
                 agentName: () => Effect.undefined,
               }) as Context.Context<KinServices>,
@@ -858,7 +904,7 @@ it.effect.each([
       );
       assert.isTrue(
         yield* Effect.promise(() =>
-          hookAllows(sharedOpened, "mcp__kin__kin_chat_post", { text: "hi" }),
+          hookAllows(sharedOpened, "mcp__t3-code__kin_chat_post", { text: "hi" }),
         ),
       );
       assert.isUndefined(otherOpened?.strictMcpConfig);
@@ -941,8 +987,11 @@ it.effect(
             fullSessionRefusal(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           webSearch: (threadId, host) =>
             webSearchRefusal(threadId, host).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-          delegated: (threadId) =>
-            delegatedFromLead(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          work: (threadId) =>
+            companyWork(threadId).pipe(
+              Effect.map(({ work }) => work),
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
           toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
           agentName: (threadId) =>
             Effect.succeed(threadId === "kin:tech" ? "Tech lead" : undefined),
@@ -1145,7 +1194,7 @@ it.effect(
       // No running turn on the thread, such as a run Kin hasn't adopted: Kin's tools only.
       assert.isFalse(yield* allows("Bash", shell));
       assert.isFalse(yield* allows("Read", { file_path: "notes.md" }));
-      assert.isTrue(yield* allows("mcp__kin__memory_read", { id: "M-1" }));
+      assert.isTrue(yield* allows("mcp__t3-code__memory_read", { id: "M-1" }));
       yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech',
         audience = 'owner_only' WHERE wakeup_id = 'wake-full'`;
       assert.isTrue(yield* allows("Bash", shell));
@@ -1396,7 +1445,7 @@ it.effect(
       assert.isFalse(yield* allows("Bash", shell));
       assert.isFalse(yield* allows("Read", { file_path: "/etc/passwd" }));
       assert.isFalse(yield* allows("Read", { file_path: "notes.md" }));
-      assert.isTrue(yield* allows("mcp__kin__memory_read", { id: "M-1" }));
+      assert.isTrue(yield* allows("mcp__t3-code__memory_read", { id: "M-1" }));
       yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-full'`;
       // Someone else joined the chat it answers: aborted, and nothing more runs.
       yield* sql`UPDATE kin_wakeups SET aborted_at = 1 WHERE wakeup_id = 'wake-full'`;
@@ -1456,8 +1505,11 @@ it.effect(
             fullSessionRefusal(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           webSearch: (threadId, host) =>
             webSearchRefusal(threadId, host).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-          delegated: (threadId) =>
-            delegatedFromLead(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          work: (threadId) =>
+            companyWork(threadId).pipe(
+              Effect.map(({ work }) => work),
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
           toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
           agentName: (threadId) =>
             leadNameOf(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
@@ -1675,8 +1727,11 @@ it.effect(
             fullSessionRefusal(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           webSearch: (threadId, host) =>
             webSearchRefusal(threadId, host).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-          delegated: (threadId) =>
-            delegatedFromLead(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          work: (threadId) =>
+            companyWork(threadId).pipe(
+              Effect.map(({ work }) => work),
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
           toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
           agentName: (threadId) =>
             leadNameOf(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
@@ -1735,12 +1790,20 @@ it.effect(
 
       const child = yield* open("child-owner");
       const grandchild = yield* open("grandchild-owner");
-      // T3's own prompt and tools, Kin's hook, and the pinned gh first, as the lead's turn has.
+      // T3's own prompt and tools, less the built-ins its lead's seat lacks (T3 still answers its
+      // questions and plans), Kin's hook, and the pinned gh first, as the lead's turn has.
+      const leadLacks = [
+        ...OWNER_SEAT_OFF.filter(
+          (name) => !["AskUserQuestion", "EnterPlanMode", "ExitPlanMode"].includes(name),
+        ),
+        ...OWNER_SEAT_NO_SUBAGENTS,
+      ];
       assert.strictEqual(child?.systemPrompt, task.systemPrompt);
       assert.strictEqual(child?.tools, task.tools);
-      assert.strictEqual(child?.disallowedTools, task.disallowedTools);
+      assert.deepStrictEqual(child?.disallowedTools, [
+        ...new Set([...(task.disallowedTools ?? []), ...leadLacks]),
+      ]);
       assert.strictEqual(child?.skills, task.skills);
-      assertNoDietSettings(child);
       // The signing gh first, as its lead's: what it posts ends with the lead's name, no footer.
       const { stateDir } = yield* ServerConfig.ServerConfig;
       assert.strictEqual(
@@ -1753,10 +1816,12 @@ it.effect(
         ...taskOptions,
         settingSources: [],
         strictMcpConfig: true,
+        disallowedTools: [...new Set([...(task.disallowedTools ?? []), ...leadLacks])],
         settings: {
           ...(typeof taskSettings === "object" ? taskSettings : {}),
           attribution: { commit: "", pr: "", sessionUrl: false },
           includeCoAuthoredBy: false,
+          ...dietSettings,
           autoMemoryEnabled: false,
           autoDreamEnabled: false,
           env: { ENABLE_TOOL_SEARCH: "true" },
@@ -1786,7 +1851,7 @@ it.effect(
       for (const session of [child, grandchild]) {
         assert.isUndefined(yield* denial(session, "Bash", shell));
         assert.isUndefined(yield* denial(session, "Agent", { prompt: "look" }));
-        assert.isUndefined(yield* denial(session, "mcp__t3__delegate_task", { task: "x" }));
+        assert.isUndefined(yield* denial(session, "mcp__t3-code__delegate_task", { task: "x" }));
       }
       // The asking turn finished: an owner-only turn's rule still holds for its task.
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake-owner'`;
@@ -1804,7 +1869,7 @@ it.effect(
         for (const session of [child, grandchild]) {
           expect.soft(yield* denial(session, "Bash", shell), tool).toBe(SESSION_REFUSAL.outside);
           expect
-            .soft(yield* denial(session, "mcp__t3__delegate_task", { task: "x" }), tool)
+            .soft(yield* denial(session, "mcp__t3-code__delegate_task", { task: "x" }), tool)
             .toBe(SESSION_REFUSAL.outside);
         }
         yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
@@ -1822,7 +1887,7 @@ it.effect(
           SESSION_REFUSAL.shared,
         );
         assert.strictEqual(
-          yield* denial(session, "mcp__t3__t3_thread_launch", {}),
+          yield* denial(session, "mcp__t3-code__t3_thread_launch", {}),
           SESSION_REFUSAL.shared,
         );
       }
