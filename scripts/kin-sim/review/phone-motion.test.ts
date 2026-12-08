@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- replays a local recorder fixture.
 import * as NodeChildProcess from "node:child_process";
 import { expect, it } from "vite-plus/test";
+import { needs } from "../kit/needs.ts";
 
 const run = (program: string) =>
   JSON.parse(
@@ -10,7 +11,8 @@ const run = (program: string) =>
     }),
   ) as unknown;
 
-it("finds the recorded chat-body jump that the old continuous-burst algorithm missed", () => {
+it("finds the recorded chat-body jump that the old continuous-burst algorithm missed", (ctx) => {
+  needs(ctx, "python-imaging", "ffmpeg");
   expect(
     run(`
 import json
@@ -40,7 +42,8 @@ print(json.dumps({
   });
 });
 
-it("will not report latency across a 640 ms recorder gap even with device-clock calibration", () => {
+it("will not report latency across a 640 ms recorder gap even with device-clock calibration", (ctx) => {
+  needs(ctx, "python-imaging", "ffmpeg");
   expect(
     run(`
 import json
@@ -61,7 +64,8 @@ print(json.dumps({"gap":gap,"control":control}))
   });
 });
 
-it("writes both mirrored thumb overlays and bounds the maps to the original viewport", () => {
+it("writes both mirrored thumb overlays and bounds the maps to the original viewport", (ctx) => {
+  needs(ctx, "python-imaging", "ffmpeg");
   expect(
     run(`
 import json

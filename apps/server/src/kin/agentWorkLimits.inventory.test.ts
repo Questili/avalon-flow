@@ -16,6 +16,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "blocks/KinBlocks.ts": "ATTEMPTS",
   "chat/KinChatService.ts": "KIN_REPLY_PICTURES_MAX",
   "chat/attachmentTile.ts": "MAX_BYTES",
+  // Ephemeral typing fan-out per chat: a wire throttle, not agent work.
+  "chat/typing.ts": "TYPING_CHAT_MAX_PER_SEC",
   "chat/inboxResume.ts": "MAX_CHECKPOINTS MAX_ROWS MAX_CHANGES",
   "connections/ConnectionsService.ts": "SENT_LOOK_MAX CALENDAR_READ_LIMIT",
   "connections/GitHubLogin.ts": "SIGN_IN_LIMIT MAX_OUTPUT",
@@ -53,7 +55,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "github/repoRead.ts": "META_LIMIT CONTENTS_LIMIT RAW_LIMIT",
   "handler/stale.ts": "GIVE_UP_MS",
   "host/troubleCauses.ts": "MAX_DETAIL",
-  "lead/ChatWake.ts": "LIMIT_ID",
   "lead/Handoff.ts": "RELAY_MAX",
   "lead/KinEventQueue.ts": "RUN_ATTEMPTS",
   "lead/LeadDelivery.ts": "CARD_TAP_DEADLINE_MS DELIVERY_DEADLINE_MS EXCERPT_MAX",
@@ -66,7 +67,11 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/characters.ts": "LINE_CAP",
   "lead/dayRecord.ts": "LIST_CAP",
   "lead/declinedSection.ts": "DECLINED_CAP",
+  // An added agent's catch-up: a fixed prompt-size ceiling and its shape.
+  "lead/groupDigest.ts": "GROUP_DIGEST_MAX_BYTES LINE_CHAR_MAX RECENT_SAMPLE_MAX",
   "lead/providerPlanWindows.ts": "MAX_AGE",
+  // The daily-turn notice's id prefix and text; the cap itself is DEFAULT_TEAMMATE_DAILY_TURNS.
+  "lead/queueForMessage.ts": "LIMIT_ID LIMIT_NOTICE",
   "lead/routeCard.ts": "LABEL_MAX",
   "lead/routines.ts": "ROUTINE_MAX_LINES LINE_MAX TEXT_MAX",
   "lead/runSilence.ts": "MAX_RUN_MS MAX_RUN_STEERS",

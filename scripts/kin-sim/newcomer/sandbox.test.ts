@@ -18,6 +18,7 @@ import {
   runInWorkerBox,
   runSandboxedHandsShell,
 } from "./sandbox.ts";
+import { needs } from "../kit/needs.ts";
 
 const cleanupDirs: string[] = [];
 afterEach(async () => {
@@ -71,7 +72,8 @@ it("builds a least-privilege Linux bwrap command by absolute path and refuses wi
 // Runs on Linux hosts with bwrap; skipped on macOS (macOS uses sandbox-exec tests below).
 it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
   "blocks repo, truth, and write breakouts inside Linux bwrap while allowing session reads",
-  async () => {
+  async (ctx) => {
+    needs(ctx, "os-sandbox");
     const parent = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "newcomer-linux-box-"));
     cleanupDirs.push(parent);
     const paths = await sessionPaths(NodePath.join(parent, "worker"));
@@ -163,7 +165,8 @@ it("rejects port 3773 and unsafe paths in sandbox profiles", () => {
 
 it.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
   "blocks breakout attempts (repo read, arbitrary exec, test DB read, other network) while allowing session dir and app port",
-  async () => {
+  async (ctx) => {
+    needs(ctx, "os-sandbox");
     const parent = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "newcomer-box-"));
     cleanupDirs.push(parent);
     const paths = await sessionPaths(NodePath.join(parent, "worker"));
@@ -303,7 +306,8 @@ it.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
 
 it.skipIf(!["darwin", "linux"].includes(HostProcess.Platform.defaultValue()))(
   "runs the allow-listed hands shell inside the OS sandbox and rejects disallowed commands",
-  async () => {
+  async (ctx) => {
+    needs(ctx, "os-sandbox");
     const parent = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "newcomer-shell-box-"));
     cleanupDirs.push(parent);
     const paths = await sessionPaths(NodePath.join(parent, "worker"));

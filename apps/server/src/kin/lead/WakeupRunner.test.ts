@@ -4082,6 +4082,7 @@ describe("WakeupRunner", () => {
   it.effect.each([
     "worked",
     "owner group",
+    "owner group agent added",
     "owner group digest changed",
     "other chat",
     "failed",
@@ -4103,7 +4104,7 @@ describe("WakeupRunner", () => {
     let standingPart = "Owner permission is active.";
     return Effect.gen(function* () {
       const room = scenario === "confined room";
-      const group = scenario === "owner group" || scenario === "owner group digest changed";
+      const group = scenario.startsWith("owner group");
       const sql = room ? yield* seedCarryRoom : yield* seedCarry;
       if (group)
         yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
@@ -4159,11 +4160,14 @@ describe("WakeupRunner", () => {
           };
         }),
       });
-      if (scenario === "owner group digest changed") {
-        // Adding an agent changes the digest without widening the human audience or ending the thread.
+      // The audience digest counts people only, so an added agent keeps the warm session.
+      if (scenario === "owner group agent added")
         yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
           VALUES ('room-lead', ${orgId}, 'room', 'agent', ${agentId}, 'member', '2026-11-26')`;
-      }
+      // A moved history floor changes the digest without widening the human audience.
+      if (scenario === "owner group digest changed")
+        yield* sql`UPDATE kin_chat_members SET joined_seq = 1
+          WHERE org_id = ${orgId} AND chat_id = 'room' AND principal_kind = 'person'`;
       yield* runCompaction;
       yield* runCompaction;
       const ledger = yield* sql`SELECT kind, thread_id, run_id, event_ids FROM kin_wakeups
@@ -4172,7 +4176,8 @@ describe("WakeupRunner", () => {
         scenario !== "worked" &&
         scenario !== "other chat" &&
         scenario !== "failed" &&
-        scenario !== "owner group"
+        scenario !== "owner group" &&
+        scenario !== "owner group agent added"
       ) {
         assert.strictEqual(requests, 0);
         assert.deepStrictEqual(ledger, []);
