@@ -361,12 +361,21 @@ const personName = Effect.fn("KinAsks.personName")(function* (
   return person?.name;
 });
 
-const mayAnswer = Effect.fn("KinAsks.mayAnswer")(function* (ask: AskRow, personId: KinPersonId) {
+const mayAnswerRole = Effect.fn("KinAsks.mayAnswerRole")(function* (
+  ask: AskRow,
+  personId: KinPersonId,
+) {
   if (ask.recipient === "person" && ask.personId !== personId) return false;
   if ((yield* personName(ask.orgId, personId)) === undefined) return false;
-  const isOwner = yield* ownerLevel(ask.orgId, personId);
-  if (ask.protected !== 0 || ask.recipient !== "person") return isOwner;
-  if (isOwner) return true;
+  if (ask.protected !== 0 || ask.recipient !== "person")
+    return yield* ownerLevel(ask.orgId, personId);
+  return true;
+});
+
+const mayAnswer = Effect.fn("KinAsks.mayAnswer")(function* (ask: AskRow, personId: KinPersonId) {
+  if (!(yield* mayAnswerRole(ask, personId))) return false;
+  if (ask.protected !== 0 || ask.recipient !== "person") return true;
+  if (yield* ownerLevel(ask.orgId, personId)) return true;
   return yield* canPersonReadChoiceWidget(ask.orgId, personId, ask.widgetId);
 });
 
@@ -1448,7 +1457,13 @@ const make = Effect.gen(function* () {
 
   const answer = Effect.fn("KinAsks.answer")(function* (input: Answer) {
     const [row] = yield* byId(input.orgId, input.askId);
-    if (row === undefined || !(yield* mayAnswer(row, input.personId))) return yield* notAllowed;
+    if (row === undefined || !(yield* mayAnswerRole(row, input.personId))) return yield* notAllowed;
+    const readable =
+      row.protected !== 0 ||
+      row.recipient !== "person" ||
+      (yield* ownerLevel(row.orgId, input.personId)) ||
+      (yield* canPersonReadChoiceWidget(row.orgId, input.personId, row.widgetId));
+    if (!readable && (input.via !== "tap" || row.source !== "kin")) return yield* notAllowed;
     if (row.ending !== null) {
       if (row.ending === "answered" && row.answer !== null) {
         const winner = yield* decodeAnswer(row.answer);
@@ -1548,6 +1563,7 @@ const make = Effect.gen(function* () {
     // Hide this ask from a plan's own record-close moot hook. Roll back that reservation if stale,
     // keeping only the fact the card came from to tell again with the moot close.
     const plan = sealed?.plan;
+    if (!readable && plan === undefined) return yield* notAllowed;
     const ran =
       input.via === "tap" && plan !== undefined
         ? yield* sql
@@ -1563,6 +1579,7 @@ const make = Effect.gen(function* () {
                   const fact = staleRetell(outcome);
                   return yield* Effect.fail({ _tag: "StaleAskAction" as const, text, fact });
                 }
+                if (!readable) return yield* notAllowed;
                 return outcome;
               }),
             )
