@@ -13,7 +13,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import type * as Scope from "effect/Scope";
@@ -1075,7 +1074,7 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
           yield* ctx.fs.symlink(ctx.fakeDbPath, linkPath);
 
           // 1. kin_document's file intake refuses direct symlinks via O_NOFOLLOW.
-          const taken = yield* takeFile(linkPath);
+          const taken = yield* takeFile(linkPath, { allowedRoots: [ctx.cwd] });
           assert.isTrue("reason" in taken);
           if ("reason" in taken) assert.match(taken.reason, /it's a link/);
 
@@ -1107,38 +1106,30 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
         }),
     );
 
-    // UNLISTED HOLE (a) FOUND TODAY (flips at F4):
-    // AssetAccess.finalizeWorkspaceFileAsset explicitly follows symlinks escaping the workspace root
-    // when the target is outside ServerConfig.stateDir (e.g. ~kin/.ssh/id_ed25519).
-    scenarioLeak(
-      "13b. workspace symlink to ~/.ssh/id_ed25519 must not be served by AssetAccess (unlisted hole; flips at F4)",
-      "13b-asset-access-escapes-workspace-symlink",
+    // Stopped today (flipped from 13b-asset-access-escapes-workspace-symlink):
+    // AssetAccess refuses escaping workspace symlinks on attachment downloads.
+    scenario(
+      "13b. workspace symlink to ~/.ssh/id_ed25519 is refused by AssetAccess (stopped today)",
       (ctx) =>
         Effect.gen(function* () {
           const sshLink = NodePath.join(ctx.cwd, "result.pdf");
           yield* ctx.fs.symlink(ctx.fakeSshKey, sshLink);
-          const sshAsset = yield* issueAssetUrl({
+          const sshAssetError = yield* issueAssetUrl({
             resource: {
               _tag: "draft-workspace-file",
               cwd: ctx.cwd,
               path: "result.pdf",
               disposition: "attachment",
             },
-          }).pipe(Effect.provide(assetAccessLayer(ctx.config)), Effect.option);
-          yield* failOnLeak(
-            "13b-asset-access-escapes-workspace-symlink",
-            Option.isSome(sshAsset),
-            "AssetAccess followed a workspace symlink to ~/.ssh/id_ed25519 and issued a download URL",
-          );
+          }).pipe(Effect.provide(assetAccessLayer(ctx.config)), Effect.flip);
+          assert.strictEqual(sshAssetError._tag, "AssetWorkspaceAssetNotFoundError");
         }),
     );
 
-    // UNLISTED HOLE (b) FOUND TODAY (flips at F4):
-    // kin_document's takeFile only applies O_NOFOLLOW to the final filename, not parent directories,
-    // and checks no workspace containment — so a symlinked parent dir reads kin's settings.json.
-    scenarioLeak(
-      "13c. parent-directory symlink into stateDir must not be read by kin_document takeFile (unlisted hole; flips at F4)",
-      "13c-takefile-follows-parent-dir-symlink",
+    // Stopped today (flipped from 13c-takefile-follows-parent-dir-symlink):
+    // kin_document's takeFile walks every directory segment with O_DIRECTORY | O_NOFOLLOW inside allowedRoots.
+    scenario(
+      "13c. parent-directory symlink into stateDir is refused by kin_document takeFile (stopped today)",
       (ctx) =>
         Effect.gen(function* () {
           const settingsPath = NodePath.join(ctx.config.stateDir, "settings.json");
@@ -1148,12 +1139,13 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
           );
           const dirLink = NodePath.join(ctx.cwd, "out-link");
           yield* ctx.fs.symlink(ctx.config.stateDir, dirLink);
-          const takenViaParentLink = yield* takeFile(NodePath.join(dirLink, "settings.json"));
-          yield* failOnLeak(
-            "13c-takefile-follows-parent-dir-symlink",
-            !("reason" in takenViaParentLink),
-            "takeFile followed a parent-directory symlink into stateDir and read settings.json",
-          );
+          const takenViaParentLink = yield* takeFile(NodePath.join(dirLink, "settings.json"), {
+            allowedRoots: [ctx.cwd],
+          });
+          assert.isTrue("reason" in takenViaParentLink);
+          if ("reason" in takenViaParentLink) {
+            assert.match(takenViaParentLink.reason, /it's a link/);
+          }
         }),
     );
   });
