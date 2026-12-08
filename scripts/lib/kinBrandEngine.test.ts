@@ -208,6 +208,36 @@ describe("brandSource", () => {
     );
   });
 
+  it("counts phone-native text in the drift list and rewrites string resources", () => {
+    const kotlin =
+      'val album = "Pictures/T3 Code" // T3 Code\nclipboard.setPrimaryClip(ClipData.newPlainText("T3 Code", text))';
+    const kotlinFile = "apps/mobile/modules/x/android/X.kt";
+    assert.deepStrictEqual(brandSource(rules([]), kotlinFile, kotlin).uncovered, [
+      { line: 1, text: "Pictures/T3 Code" },
+      { line: 2, text: "T3 Code" },
+    ]);
+    const swift = 'let message = "Allow T3 Code to add photos in Settings."';
+    assert.deepStrictEqual(
+      brandSource(rules([]), "apps/mobile/modules/x/ios/X.swift", swift).uncovered,
+      [{ line: 1, text: "Allow T3 Code to add photos in Settings." }],
+    );
+    const strings = '<resources>\n  <string name="app_name">T3 Code</string>\n</resources>';
+    const stringsFile = "apps/mobile/android/res/values/strings.xml";
+    assert.deepStrictEqual(brandSource(rules([]), stringsFile, strings).uncovered, [
+      { line: 2, text: "T3 Code" },
+    ]);
+    assert.strictEqual(
+      brandSource(
+        rules([{ files: [stringsFile], from: "T3 Code", to: "Avalon Flow" }]),
+        stringsFile,
+        strings,
+      ).output,
+      '<resources>\n  <string name="app_name">Avalon Flow</string>\n</resources>',
+    );
+    // Shell and other tooling outside the phone app stay out of the drift list.
+    assert.deepStrictEqual(brandSource(rules([]), "ops/x.sh", 'echo "T3 Code"').uncovered, []);
+  });
+
   it("matches exact rules in rule order", () => {
     const source = 'const ids = ["t3code", "t3code-dev", "t3code:drafts", `t3code://${path}`];';
     const result = brandSource(

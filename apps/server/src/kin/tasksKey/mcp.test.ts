@@ -210,6 +210,21 @@ it.effect("a default coding agent key lists exactly the task tools", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a person's coding agent meets the server as Avalon Flow", () =>
+  Effect.gen(function* () {
+    const { orgId, rhea } = yield* team;
+    const { secret } = yield* TasksKeys.issue(rhea.app, { orgId });
+    const { call, text } = yield* endpoint(
+      (yield* Effect.context<
+        SqlClient.SqlClient | KinIdentity | KinRecords
+      >()) as unknown as Context.Context<Services>,
+      yield* SessionStore,
+    );
+    const opened = yield* call({ token: secret, method: "initialize", params: initialize });
+    assert.include(yield* text(opened), '"serverInfo":{"name":"Avalon Flow"');
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a company's stop switch refuses a live key until the company resumes", () =>
   Effect.gen(function* () {
     const { orgId, rhea, zoya } = yield* team;
@@ -2592,7 +2607,9 @@ it.effect(
       assert.strictEqual(ops[0]!.target, "key-watch");
       assert.strictEqual(ops[0]!.status, "ok");
       assert.isTrue(ops[0]!.via.startsWith("key:"));
-      assert.lengthOf(yield* sql`SELECT 1 FROM kin_audit WHERE org_id = ${orgId}`, 0);
+      const auditRows = yield* sql<{ event: string }>`SELECT event FROM kin_audit
+        WHERE org_id = ${orgId} AND event = 'watch_restarted'`;
+      assert.isAtLeast(auditRows.length, 1);
     }).pipe(Effect.scoped, Effect.provide(roundTwoLayer)),
 );
 

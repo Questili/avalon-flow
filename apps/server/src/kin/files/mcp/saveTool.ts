@@ -38,7 +38,7 @@ export const KinFilesSaveToolkit = Toolkit.make(
     failure: Schema.Union([KinChatError, OrchestratorMcpFailure]),
     failureMode: "return",
     description:
-      "Save .txt, .md or plain PDF in client or project Files (parentId and name). To revise, use the ID and revision from files_read. Only files an agent made for this person get a new version by ID. Other revisions and name clashes save a separate draft. Report its name and that the original stayed unchanged. Pass text, not a path. This never sends or issues.",
+      "Save .txt, .md or plain PDF in client or project Files (parentId and name), or directly on a task (task key and name, visible to everyone who sees the task). To revise, use the ID and revision from files_read. Only files an agent made for this person get a new version by ID. Other revisions and name clashes save a separate draft. Report its name and that the original stayed unchanged. Pass text, not a path. This never sends or issues.",
     parameters: SaveInput,
     success: SaveResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

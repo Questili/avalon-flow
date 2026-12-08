@@ -74,6 +74,7 @@ import { KinConnectionPage } from "./KinConnectionPage";
 import { OwnerClientSetup, openSignInWindow, SignInWaiting } from "./KinConnectionSignIn";
 import { KinGitHubConnect, KinGitHubPage } from "./KinGitHubConnect";
 import { KinMyMailbox, KinPeopleMailboxes } from "./KinMyMailbox";
+import { KinOwnConnections, KinTeammatesConnections } from "./KinOwnConnections";
 import { kinNewLeadTarget } from "./KinNewLeadButton";
 import { useKinFormDiscard } from "./KinFormDiscard";
 import { KinSocialConnect } from "./KinSocialConnect";
@@ -414,6 +415,12 @@ function ConnectionsBody(
           orgId={orgId}
           mailboxes={view?.mailboxes ?? []}
         />
+        <KinOwnConnections environmentId={environmentId} orgId={orgId} />
+        <KinTeammatesConnections
+          environmentId={environmentId}
+          orgId={orgId}
+          connections={view?.theirs ?? []}
+        />
         <KinSettingsSection
           title={LIST.companyMail}
           description={accounts.length === 0 ? undefined : LIST.companyMailDetail}
@@ -626,13 +633,18 @@ function MailWorkSection(
 
 type Waiting = { readonly host: string; readonly url: string; readonly opened: boolean };
 
-function AddDialog(props: {
+/** Adds a company connection, or with `own` one of the viewer's own (`mineAdd`). */
+export function AddDialog(props: {
   readonly title: string;
   /** The services offered: one (Google) skips the choice; the full list for Other services. */
   readonly offered: ReadonlyArray<KinConnectionService>;
   readonly services: ReadonlyArray<KinConnectionService>;
   readonly signInAddress: string;
-  readonly actions: ReturnType<typeof createKinConnectionActions>;
+  readonly actions: ReturnType<typeof createKinConnectionActions> | null;
+  /** One's own connection: `add` answers with the problem, if any. */
+  readonly own?: {
+    readonly add: (draft: KinConnectionDraft) => Promise<string | null>;
+  };
   readonly onClose: () => void;
   readonly onAdded: (id: KinConnectionId) => void;
 }) {
@@ -668,11 +680,22 @@ function AddDialog(props: {
 
   const submit = async () => {
     if (busy || setup) return;
+    if (props.own !== undefined) {
+      setBusy(true);
+      setProblem(null);
+      const failed = await props.own.add(draft);
+      setBusy(false);
+      if (failed === null) props.onClose();
+      else setProblem(failed);
+      return;
+    }
+    if (props.actions === null) return;
+    const actions = props.actions;
     setBusy(true);
     setProblem(null);
     if (signIn) {
       const popup = openSignInWindow();
-      const started = await props.actions.signInNew(draft, props.services, "web");
+      const started = await actions.signInNew(draft, props.services, "web");
       setBusy(false);
       if (!started.ok) {
         popup?.close();
@@ -686,7 +709,7 @@ function AddDialog(props: {
       });
       return;
     }
-    const outcome = await props.actions.add(draft, props.services);
+    const outcome = await actions.add(draft, props.services);
     setBusy(false);
     if (outcome.ok) props.onAdded(outcome.value);
     else setProblem(outcome.problem);
@@ -846,6 +869,7 @@ function AddDialog(props: {
                   signInAddress={props.signInAddress}
                   disabled={busy}
                   onSave={async (clientId, clientSecret) => {
+                    if (props.actions === null) return null;
                     const saved = await props.actions.setOwnerClient(
                       ownerClient,
                       clientId,
@@ -931,6 +955,7 @@ function AddDialog(props: {
                   signInAddress={props.signInAddress}
                   opened={waiting.opened}
                   onFinish={async (response) => {
+                    if (props.actions === null) return null;
                     const done = await props.actions.signInFinish(response);
                     if (!done.ok) return done.problem;
                     props.onAdded(done.value);

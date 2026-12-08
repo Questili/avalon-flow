@@ -65,15 +65,23 @@ export const withUpkeep = (core: FilesCore) => {
     }
     const record = roleRecord(role);
     if (record !== undefined) {
-      const [entry] = yield* sql<{ title: string; partyId: string | null }>`SELECT r.title,
-          r.party_id AS "partyId" FROM kin_records r
+      const [entry] = yield* sql<{
+        key: string;
+        title: string;
+        partyId: string | null;
+        sensitive: number;
+      }>`SELECT r.key, r.title, r.party_id AS "partyId", r.sensitive
+        FROM kin_records r
         WHERE r.org_id = ${orgId} AND r.record_id = ${record}`;
       if (entry === undefined) return yield* folderFor(orgId, "unfiled");
-      const parent =
-        role.startsWith("project:") && entry.partyId !== null
+      const parent = role.startsWith("task:")
+        ? yield* folderFor(orgId, "unfiled")
+        : role.startsWith("project:") && entry.partyId !== null
           ? yield* folderFor(orgId, `client:${entry.partyId}`)
           : yield* folderFor(orgId, "clients");
-      return yield* ensureFolder(orgId, role, entry.title, parent, null);
+      const name = role.startsWith("task:") ? `${entry.key} ${entry.title}` : entry.title;
+      const audience = role.startsWith("task:") && entry.sensitive === 1 ? "owners" : null;
+      return yield* ensureFolder(orgId, role, name, parent, audience);
     }
     const month = /^(money\.(?:invoices|quotes|bills)):(\d{4}-\d{2})$/.exec(role);
     if (month !== null) {

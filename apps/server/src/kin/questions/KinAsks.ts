@@ -1146,6 +1146,8 @@ const make = Effect.gen(function* () {
           addressedTo: owner ? { kind: "owner_level" } : { kind: "person", personId },
         },
         clientMessageId: `kin-ask:${askId}`,
+        // Written for whoever reads the chat it lands in: a group, or the asked person's own
+        // chat, though an owner's turn asks. It holds only what the agent wrote to ask.
         ...(inGroup || !owner ? { forChat: true as const } : {}),
         ...(kin ? { silent: true as const } : {}),
       },

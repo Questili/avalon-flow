@@ -41,7 +41,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { ENGINEERING_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { githubClosed } from "../work/githubEntries.ts";
-import { agentPostKeys, agentPostLines, signed } from "./agentMark.ts";
+import { agentPostLines, signed } from "./agentMark.ts";
 import { headKey, receiptOf } from "./boundReview.ts";
 import { postedLine, UNFINISHED } from "./askedFor.ts";
 import { AGENT_POSTS_FILE, GH_APP_FOLDER } from "./ghSign.ts";
@@ -988,32 +988,6 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
       return outcome;
     }),
   );
-});
-
-/**
- * What agents' shells sent this past week (`ghSign.ts`), read whole, for a one-off ask; the watch
- * reads the same log on from where it stopped (`make`). The week can span the log and its `.1`.
- */
-export const agentPostsOf = Effect.fn("KinGitHubWatch.agentPosts")(function* (
-  config: Option.Option<ServerConfig["Service"]>,
-  fileSystem: Option.Option<FileSystem.FileSystem>,
-) {
-  if (Option.isNone(config) || Option.isNone(fileSystem)) return undefined;
-  const path = `${config.value.stateDir}/kin/${GH_APP_FOLDER}/${AGENT_POSTS_FILE}`;
-  const read = (file: string) =>
-    fileSystem.value.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
-  const log = `${yield* read(`${path}.1`)}\n${yield* read(path)}`;
-  const now = yield* Clock.currentTimeMillis;
-  return agentPostKeys(log, Math.floor((now - POSTS_KEPT_MS) / 1000));
-});
-
-/** The login of Kin's GitHub App, while agents work as it. */
-export const botLoginOf = Effect.fn("KinGitHubWatch.botLogin")(function* (
-  app: Effect.Success<typeof gitHubApp>,
-) {
-  if (Option.isNone(app)) return undefined;
-  const state = yield* app.value.state();
-  return state._tag === "ok" ? state.app.botLogin : undefined;
 });
 
 export class KinGitHubWatch extends Context.Service<

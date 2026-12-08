@@ -30,6 +30,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { stageLine, stagesOf } from "./dealStages.ts";
+import { dealValueSeen, dealValuesSeen, valueSql } from "./dealValues.ts";
 import {
   accountsForTax,
   fieldList,
@@ -893,23 +894,39 @@ export const history = Effect.fn("KinCrm.history")(function* (
     title: string;
     registerId: string;
     askedBy: string | null;
+    ownerKind: string;
+    ownerId: string;
     teamFields?: string | null;
     total?: number;
   }>`SELECT c.seq, c.at, c.actor_kind AS "actorKind", c.actor_id AS "actorId", c.via, c.kind,
       c.fields_json AS "fieldsJson", r.record_id AS "recordId", r.key, r.title,
-      r.register_id AS "registerId", c.asked_by_person_id AS "askedBy"
+      r.register_id AS "registerId", c.asked_by_person_id AS "askedBy",
+      r.owner_kind AS "ownerKind", r.owner_id AS "ownerId"
       ${teammateProject || teammateClient ? sql`, ${teamChangeFields(sql, viewer)} AS "teamFields"` : sql``}
       ${input.sinceAt === undefined ? sql`` : sql`, (SELECT COUNT(*) ${from}) AS total`}
     ${from} ORDER BY c.seq DESC LIMIT ${input.limit}`;
-  const stages = rows.some((row) => row.registerId === "deals")
-    ? (yield* stagesOf(orgId)).stages
-    : [];
+  const deals = rows.some((row) => row.registerId === "deals");
+  const stages = deals ? (yield* stagesOf(orgId)).stages : [];
+  const values = deals ? yield* dealValuesSeen(orgId, viewer) : undefined;
+  // A value line a viewer may not read leaves the row, emptied: a page is cut by rows.
   const items = rows.map((row): KinWorkHistoryItem => {
+    const valued = row.registerId !== "deals" || values === undefined || dealValueSeen(values, row);
     const allFields =
       row.teamFields === undefined || (teammateClient && row.registerId === "deals");
     const clientFields =
       teammateClient && (row.recordId === anchor.recordId || row.registerId === "contacts");
     const teamFields = row.teamFields?.split(",") ?? [];
+    const fields = parseChanges(row.fieldsJson)
+      .filter((change) =>
+        allFields
+          ? change.field.trim() !== ""
+          : teamFields.includes(change.field) || (clientFields && CLIENT_LINES.has(change.field)),
+      )
+      .filter((change) => valued || change.field !== "value")
+      // A deal's stage is the company's id; the line reads its name.
+      .map((change) =>
+        row.registerId === "deals" && change.field === "stage" ? stageLine(stages, change) : change,
+      );
     return {
       seq: row.seq,
       at: iso(row.at),
@@ -919,18 +936,7 @@ export const history = Effect.fn("KinCrm.history")(function* (
         : {}),
       via: row.via,
       kind: row.kind,
-      fields: parseChanges(row.fieldsJson)
-        .filter((change) =>
-          allFields
-            ? change.field.trim() !== ""
-            : teamFields.includes(change.field) || (clientFields && CLIENT_LINES.has(change.field)),
-        )
-        // A deal's stage is the company's id; the line reads its name.
-        .map((change) =>
-          row.registerId === "deals" && change.field === "stage"
-            ? stageLine(stages, change)
-            : change,
-        ),
+      fields,
       record: {
         ...ref(row.recordId, row.key, row.title),
         list: workListOf(row.registerId),
@@ -1272,12 +1278,14 @@ export const campaignResults = Effect.fn("KinCrm.campaignResults")(function* (
       AND r.state = 'open' AND json_extract(r.fields_json, '$.source') = ${source}
       AND ${crmSeenBy(sql, viewer)}`;
   const fromIt = dealsFromCampaign(sql, orgId, campaign.key, viewer);
+  const seen = yield* dealValuesSeen(orgId, viewer);
+  const currency = valueSql(sql, seen, "currency");
   const deals = (state: "open" | "done") => sql<Counted>`
-    SELECT json_extract(r.fields_json, '$.value.currency') AS currency,
-      SUM(json_extract(r.fields_json, '$.value.minor')) AS minor, COUNT(*) AS count
+    SELECT ${currency} AS currency, SUM(${valueSql(sql, seen, "minor")}) AS minor,
+      COUNT(*) AS count
     FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'deals'
       AND r.state = ${state} AND ${fromIt} AND ${crmSeenBy(sql, viewer)}
-    GROUP BY json_extract(r.fields_json, '$.value.currency') ORDER BY currency`;
+    GROUP BY ${currency} ORDER BY ${currency}`;
   const audience = fieldText(parseFields(campaign.fieldsJson), "audience");
   const spellings = audience === null ? [] : yield* spellingsOf(orgId, audience, viewer);
   const [people] =

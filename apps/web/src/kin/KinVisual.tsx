@@ -1,7 +1,12 @@
 import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_RETRY, kinFailure, type KinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
+import {
+  useKinHostAskArmed,
+  useKinVisualMoved,
+  useKinVisualsFrozen,
+} from "@t3tools/client-runtime/kin/react/kinSettled";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, KinOrgId, KinVisualCardState } from "@t3tools/contracts";
 import {
@@ -227,70 +232,63 @@ function KinVisualHostName(props: { readonly host: string }) {
 
 /**
  * Owner only: the host a page asks to load from, and the one tap that allows it. The page can
- * raise this by itself, so it reads as the page's request and the confirm says what allowing does.
+ * raise this by itself, so it reads as the page's request and the warning sits before the tap.
+ * The page also sizes the frame above it, so the tap counts only once the row has sat still.
  */
 function KinVisualBlockedHost(props: {
   readonly host: string;
+  /** The frame's height above this row; a change moves the row, so the tap waits again. */
+  readonly frameHeight: number;
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly onAllowed: () => void;
   readonly onDismiss: () => void;
 }) {
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
-  const [state, setState] = useState<"idle" | "confirm" | "saving">("idle");
-  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<KinFailure | null>(null);
+  const settled = useKinHostAskArmed(props.host, props.frameHeight);
   const run = async () => {
-    setState("saving");
+    if (!settled || saving) return;
+    setSaving(true);
     setProblem(null);
     const result = await allow({
       environmentId: props.environmentId,
       input: { orgId: props.orgId, host: props.host },
     });
-    setState("idle");
+    setSaving(false);
     if (AsyncResult.isSuccess(result)) props.onAllowed();
-    else setProblem(kinFailureText(squashAtomCommandFailure(result), KIN_VISUAL_HOSTS.allowFailed));
+    else setProblem(kinFailure(squashAtomCommandFailure(result), KIN_VISUAL_HOSTS.allowFailed));
   };
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+    <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
       <p className="min-w-0">
         {KIN_CARD_COPY.asksToLoadFrom} <KinVisualHostName host={props.host} />.
       </p>
-      <Button
-        size="xs"
-        variant="outline"
-        disabled={state === "saving"}
-        onClick={() => setState("confirm")}
-      >
-        {state === "saving" ? "Allowing…" : "Allow"}
-      </Button>
-      <Button size="xs" variant="ghost" disabled={state === "saving"} onClick={props.onDismiss}>
-        Not now
-      </Button>
-      {problem ? (
-        <span role="alert" className="text-destructive-foreground">
-          {problem}
-        </span>
-      ) : null}
-      <AlertDialog
-        open={state === "confirm"}
-        onOpenChange={(open) => {
-          if (!open) setState((held) => (held === "confirm" ? "idle" : held));
-        }}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{KIN_CARD_COPY.allowHostTitle}</AlertDialogTitle>
-            <AlertDialogDescription>{KIN_CARD_COPY.allowHostDetail}</AlertDialogDescription>
-            <p className="rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-              <KinVisualHostName host={props.host} />
-            </p>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
-            <Button onClick={() => void run()}>{KIN_CARD_COPY.visualAllowAll}</Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+      <p className="min-w-0">
+        <span className="font-medium text-foreground">{KIN_CARD_COPY.allowHostTitle}</span>{" "}
+        {KIN_CARD_COPY.allowHostDetail}
+      </p>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {problem !== null && !problem.retry ? null : (
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={saving || !settled}
+            onClick={() => void run()}
+          >
+            {saving ? "Allowing…" : problem === null ? KIN_CARD_COPY.visualAllowAll : KIN_RETRY}
+          </Button>
+        )}
+        <Button size="xs" variant="ghost" disabled={saving} onClick={props.onDismiss}>
+          Not now
+        </Button>
+        {problem ? (
+          <span role="alert" className="text-destructive-foreground">
+            {problem.text}
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -329,6 +327,14 @@ export function KinVisual(props: {
   const [blocked, setBlocked] = useState<string | null>(null);
   const [declined, setDeclined] = useState(false);
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
+  const asking = canAllow && blocked !== null;
+  // While any visual's host ask is open, no visual moves: one above could slide that ask's tap.
+  const frozen = useKinVisualsFrozen() || asking;
+  const [wasFrozen, setWasFrozen] = useState(frozen);
+  if (frozen !== wasFrozen) {
+    setWasFrozen(frozen);
+    if (!frozen) setContentHeight(measuredHeights.get(attachmentId));
+  }
   const height = htmlRenderFrameHeight(
     {
       attachmentId,
@@ -339,6 +345,7 @@ export function KinVisual(props: {
     width,
     contentHeight,
   );
+  useKinVisualMoved(height);
   const observeBox = (box: HTMLDivElement | null) => {
     if (box === null) return;
     setWidth(box.clientWidth);
@@ -383,7 +390,7 @@ export function KinVisual(props: {
             className="block size-full border-0"
             onHeight={(next) => {
               measuredHeights.set(attachmentId, next);
-              setContentHeight(next);
+              if (!frozen) setContentHeight(next);
             }}
             onBlockedHost={(host) => {
               if (!declined) setBlocked((held) => held ?? host);
@@ -412,6 +419,7 @@ export function KinVisual(props: {
         <KinVisualBlockedHost
           key={blocked}
           host={blocked}
+          frameHeight={height}
           environmentId={props.environmentId}
           orgId={props.orgId}
           onAllowed={() => {

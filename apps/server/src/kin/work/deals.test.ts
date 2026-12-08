@@ -1447,14 +1447,11 @@ it.effect(
         { owner: { _tag: "person", personId: arjunId }, open: none, wonThisMonth: none, late: 0 },
       ]);
 
-      // Zoya sells: the team's open and won this month as she sees them, her own row and week.
+      // Zoya sells without Money: the team's open deals count, but only her own values add up.
       const hers = (yield* Deals.deals([zoya], { orgId })).numbers!;
       assert.deepStrictEqual(hers.open, {
         count: 2,
-        values: [
-          { minor: 1_800_000, currency: "EUR" },
-          { minor: 24_000_000, currency: "NOK" },
-        ],
+        values: [{ minor: 1_800_000, currency: "EUR" }],
       });
       assert.deepStrictEqual(hers.wonThisMonth, eur(1, 200_000));
       assert.deepStrictEqual(hers.people, [

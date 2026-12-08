@@ -657,6 +657,53 @@ describe("a teammate's morning page", () => {
       }).pipe(Effect.provide(chatLayer)),
   );
 
+  it.effect(
+    "leaves off every line about a client she set aside: follow-ups, coming up and expected",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* step("W-2", "DL-1", Date.UTC(2026, 10, 2, 15));
+        yield* insert({
+          id: "C-3",
+          list: "clients",
+          title: "Quillon Studios",
+          category: "prospect",
+        });
+        yield* insert({
+          id: "W-4",
+          list: "work",
+          title: "Intro call",
+          category: "task",
+          partyId: "C-3",
+          dueAt: Date.UTC(2026, 10, 4, 10),
+        });
+        yield* insert({
+          id: "C-4",
+          list: "clients",
+          title: "Fennick & Daughters",
+          category: "prospect",
+        });
+        // "Don't remind me about Corran Tiles or Quillon": her own holds, on her word.
+        for (const recordKey of ["C-1", "C-3"])
+          yield* KinPulse.aside({
+            orgId,
+            at: MONDAY - HOUR,
+            viewer: { _tag: "people", people: [zoya] },
+            by: { _tag: "person", personId: zoya },
+            recordKey,
+            action: "set",
+            until: null,
+            note: null,
+            holding: { _tag: "may", forPersonId: zoya, onWordOf: zoya },
+          });
+        yield* tickAt(MONDAY);
+        assert.deepStrictEqual(
+          (yield* pagesTo(zoya)).map((page) => page.body),
+          ["Clients:\n- Fennick & Daughters is a prospect with no deal and no next step."],
+        );
+      }).pipe(Effect.provide(chatLayer)),
+  );
+
   it.effect("keeps her own time, days and zone, and waits out her quiet hours", () =>
     Effect.gen(function* () {
       yield* seed;

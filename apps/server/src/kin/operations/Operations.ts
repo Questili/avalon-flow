@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError, type SqlError } from "effect/sql/SqlError";
 
+import * as Audit from "../audit/Audit.ts";
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { CONNECTION_LIMITS } from "../connections/limits.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
@@ -69,6 +70,9 @@ export interface OperationRunOptions<A, E, R, H = never> {
   readonly mark?: OperationMark | undefined;
   readonly target?: string | null | undefined;
   readonly args?: unknown;
+  /** Where a value it writes came from (a mail, a file, a person's words), and how sure an agent was. */
+  readonly source?: string | undefined;
+  readonly sure?: number | undefined;
   /** Personal mailbox calls/taps are authorised to that person rather than company owner level. */
   readonly allowPersonalMailbox?: boolean | undefined;
   /** Forces hold-for-tap even when `mark` alone does not require a tap (e.g. owner mode=ask or outside text). */
@@ -114,6 +118,8 @@ export interface RecordOperationInput {
   readonly tappedBy?: string | null | undefined;
   readonly privateTo?: string | null | undefined;
   readonly args?: unknown;
+  readonly source?: string | undefined;
+  readonly sure?: number | undefined;
   readonly resultBytes?: number | null | undefined;
   readonly ms?: number | null | undefined;
   readonly error?: string | null | undefined;
@@ -169,6 +175,31 @@ const isRefusalError = (error: unknown): boolean =>
 
 const newOpId = () => `op_${SecureRandom.uuidV4Unsafe()}`;
 
+const settledReturning = (sql: SqlClient.SqlClient) =>
+  sql`RETURNING org_id AS "orgId", op_id AS "opId", at, operation, mark,
+    actor_kind AS "actorKind", actor_id AS "actorId", via, target, status,
+    tapped_by AS "tappedBy", private_to AS "privateTo", error, source, sure`;
+
+const sealSettled = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  rows: ReadonlyArray<Audit.SettledOperationAuditRow>,
+) {
+  for (const row of rows) {
+    if (row.status === "held") continue;
+    const [conn] =
+      row.target === null
+        ? []
+        : yield* sql<{ personId: string | null }>`SELECT person_id AS "personId"
+            FROM kin_connections WHERE org_id = ${row.orgId} AND connection_id = ${row.target}`.pipe(
+            Effect.orElseSucceed(() => []),
+          );
+    yield* Audit.appendOperation(sql, {
+      ...row,
+      personalConnectionOwner: conn?.personId ?? null,
+    }).pipe(Effect.orDie);
+  }
+});
+
 export class Operations extends Context.Service<
   Operations,
   {
@@ -217,48 +248,69 @@ const make = Effect.gen(function* () {
     readonly resultBytes: number | null;
     readonly ms: number | null;
     readonly error: string | null;
+    readonly source?: string | undefined;
+    readonly sure?: number | undefined;
   }) {
-    yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind,
-        actor_id, via, target, status, tapped_by, private_to, args_json, result_bytes, ms, error)
+    const inserted = yield* sql<Audit.SettledOperationAuditRow>`INSERT INTO kin_operations (org_id,
+        op_id, at, operation, mark, actor_kind, actor_id, via, target, status, tapped_by,
+        private_to, args_json, result_bytes, ms, error, source, sure)
       VALUES (${row.orgId}, ${row.opId}, ${row.at}, ${row.operation}, ${row.mark}, ${row.actorKind},
         ${row.actorId}, ${row.via}, ${row.target}, ${row.status}, ${row.tappedBy}, ${row.privateTo},
-        ${row.argsJson}, ${row.resultBytes}, ${row.ms}, ${row.error})
-      ON CONFLICT (org_id, op_id) DO NOTHING`;
+        ${row.argsJson}, ${row.resultBytes}, ${row.ms}, ${row.error}, ${row.source ?? null},
+        ${row.sure ?? null})
+      ON CONFLICT (org_id, op_id) DO NOTHING
+      ${settledReturning(sql)}`;
+    yield* sealSettled(sql, inserted);
   });
 
   const record = Effect.fn("Operations.record")(function* (input: RecordOperationInput) {
     const opId = input.opId ?? newOpId();
     const at = yield* Clock.currentTimeMillis;
-    yield* insertRow({
-      orgId: input.orgId,
-      opId,
-      at,
-      operation: input.operation,
-      mark: input.mark,
-      actorKind: input.actor.kind,
-      actorId: actorIdOf(input.actor),
-      via: input.via,
-      target: input.target ?? null,
-      status: input.status,
-      tappedBy: input.tappedBy ?? null,
-      privateTo: input.privateTo ?? null,
-      argsJson: keptOperationArgs(input.args),
-      resultBytes: input.resultBytes ?? null,
-      ms: input.ms ?? null,
-      error: input.error ?? null,
-    }).pipe(Effect.orDie);
+    yield* sql
+      .withTransaction(
+        insertRow({
+          orgId: input.orgId,
+          opId,
+          at,
+          operation: input.operation,
+          mark: input.mark,
+          actorKind: input.actor.kind,
+          actorId: actorIdOf(input.actor),
+          via: input.via,
+          target: input.target ?? null,
+          status: input.status,
+          tappedBy: input.tappedBy ?? null,
+          privateTo: input.privateTo ?? null,
+          argsJson: keptOperationArgs(input.args),
+          resultBytes: input.resultBytes ?? null,
+          ms: input.ms ?? null,
+          error: input.error ?? null,
+          source: input.source,
+          sure: input.sure,
+        }),
+      )
+      .pipe(Effect.orDie);
     return opId;
   });
 
   const settleHeld = Effect.fn("Operations.settleHeld")(function* (input: SettleHeldInput) {
     const at = yield* Clock.currentTimeMillis;
-    yield* sql`UPDATE kin_operations SET status = ${input.status},
-        at = ${at},
-        tapped_by = COALESCE(${input.tappedBy ?? null}, tapped_by),
-        result_bytes = COALESCE(${input.resultBytes ?? null}, result_bytes),
-        ms = COALESCE(${input.ms ?? null}, ms),
-        error = ${input.error ?? null}
-      WHERE org_id = ${input.orgId} AND op_id = ${input.opId}`.pipe(Effect.orDie);
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const updated = yield* sql<Audit.SettledOperationAuditRow>`UPDATE kin_operations
+            SET status = ${input.status},
+              at = ${at},
+              tapped_by = COALESCE(${input.tappedBy ?? null}, tapped_by),
+              result_bytes = COALESCE(${input.resultBytes ?? null}, result_bytes),
+              ms = COALESCE(${input.ms ?? null}, ms),
+              error = ${input.error ?? null}
+            WHERE org_id = ${input.orgId} AND op_id = ${input.opId} AND status = 'held'
+            ${settledReturning(sql)}`;
+          yield* sealSettled(sql, updated);
+        }),
+      )
+      .pipe(Effect.orDie);
   });
 
   const checkAccess = Effect.fn("Operations.checkAccess")(function* (
@@ -456,12 +508,15 @@ const make = Effect.gen(function* () {
               const status = options.statusOf?.(out) ?? "ok";
               const error = options.errorOf?.(out) ?? null;
               if (caller.opId !== undefined) {
-                const updated = yield* sql<{ opId: string }>`UPDATE kin_operations
+                const updated = yield* sql<Audit.SettledOperationAuditRow>`UPDATE kin_operations
                   SET status = ${status}, at = ${at}, tapped_by = COALESCE(${tappedBy}, tapped_by),
                     result_bytes = COALESCE(${resultBytes}, result_bytes), ms = ${ms}, error = ${error}
-                  WHERE org_id = ${caller.orgId} AND op_id = ${opId}
-                  RETURNING op_id AS "opId"`.pipe(Effect.orDie);
-                if (updated.length > 0) return out;
+                  WHERE org_id = ${caller.orgId} AND op_id = ${opId} AND status = 'held'
+                  ${settledReturning(sql)}`.pipe(Effect.orDie);
+                if (updated.length > 0) {
+                  yield* sealSettled(sql, updated);
+                  return out;
+                }
               }
               yield* insertRow({
                 orgId: caller.orgId,
@@ -480,6 +535,8 @@ const make = Effect.gen(function* () {
                 resultBytes,
                 ms,
                 error,
+                source: options.source,
+                sure: options.sure,
               }).pipe(Effect.orDie);
             }
             return out;
@@ -560,6 +617,8 @@ const make = Effect.gen(function* () {
                 resultBytes: options.resultBytes?.(outcome.success) ?? null,
                 ms,
                 error: options.errorOf?.(outcome.success) ?? null,
+                source: options.source,
+                sure: options.sure,
               }).pipe(Effect.orDie);
             }
             yield* afterExecuteInTx(outcome.success);
@@ -582,6 +641,8 @@ const make = Effect.gen(function* () {
         resultBytes: options.resultBytes?.(outcome.success) ?? null,
         ms,
         error: options.errorOf?.(outcome.success) ?? null,
+        source: options.source,
+        sure: options.sure,
       });
     }
     return { _tag: "done", opId, value: outcome.success };
@@ -609,11 +670,16 @@ export const syncAskOperations = Effect.fnUntraced(function* (
   status: "refused" | "error",
   error: string | null,
   at: number,
+  tappedBy?: string | null,
 ) {
   if (askIds.length === 0) return;
-  yield* sql`UPDATE kin_operations
-    SET status = ${status}, at = ${at}, error = ${error}
-    WHERE org_id = ${orgId} AND op_id IN ${sql.in(askIds)} AND status = 'held'`.pipe(Effect.orDie);
+  const updated = yield* sql<Audit.SettledOperationAuditRow>`UPDATE kin_operations
+    SET status = ${status}, at = ${at},
+      tapped_by = COALESCE(${tappedBy ?? null}, tapped_by),
+      error = ${error}
+    WHERE org_id = ${orgId} AND op_id IN ${sql.in(askIds)} AND status = 'held'
+    ${settledReturning(sql)}`.pipe(Effect.orDie);
+  yield* sealSettled(sql, updated);
 });
 
 /**
@@ -654,7 +720,7 @@ export const copyAskOperation = Effect.fnUntraced(function* (
         CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
           THEN 'mail.send' ELSE 'mcp:' || k.connection_id || '/' || k.tool_name END,
         CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
-          THEN 'sendsMail' ELSE 'sendsMoney' END,
+          THEN 'sendsMail' ELSE 'unknown' END,
         COALESCE(${overrides.actorKind ?? null}, 'agent'),
         COALESCE(${overrides.actorId ?? null}, k.agent_id),
         COALESCE(${overrides.via ?? null}, 'turn:' || k.wakeup_id),
@@ -723,22 +789,28 @@ export const settleOrInsertAskOperation = Effect.fnUntraced(function* (
     readonly error: string | null;
   },
 ) {
-  const updated = yield* sql<{ opId: string }>`UPDATE kin_operations
+  const updated = yield* sql<Audit.SettledOperationAuditRow>`UPDATE kin_operations
       SET status = ${input.status}, at = ${input.at}, ms = ${input.ms}, error = ${input.error}
-      WHERE org_id = ${input.orgId} AND op_id = ${input.askId}
-      RETURNING op_id AS "opId"`;
-  if (updated.length > 0) return;
-  yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind, actor_id,
-        via, target, status, tapped_by, private_to, args_json, ms, error)
+      WHERE org_id = ${input.orgId} AND op_id = ${input.askId} AND status = 'held'
+      ${settledReturning(sql)}`;
+  if (updated.length > 0) {
+    yield* sealSettled(sql, updated);
+    return;
+  }
+  const inserted = yield* sql<Audit.SettledOperationAuditRow>`INSERT INTO kin_operations (org_id,
+        op_id, at, operation, mark, actor_kind, actor_id, via, target, status, tapped_by,
+        private_to, args_json, ms, error)
       SELECT k.org_id, k.ask_id, ${input.at},
         CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
           THEN 'mail.send' ELSE 'mcp:' || k.connection_id || '/' || k.tool_name END,
         CASE WHEN c.kind = 'builtin' AND k.tool_name IN ('mail_send', 'mail_reply', 'mail_forward')
-          THEN 'sendsMail' ELSE 'sendsMoney' END,
+          THEN 'sendsMail' ELSE 'unknown' END,
         'agent', k.agent_id, 'turn:' || k.wakeup_id, k.connection_id, ${input.status},
         k.decided_by, c.person_id, NULL, ${input.ms}, ${input.error}
       FROM kin_connection_asks k
       LEFT JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
       WHERE k.org_id = ${input.orgId} AND k.ask_id = ${input.askId}
-      ON CONFLICT (org_id, op_id) DO NOTHING`;
+      ON CONFLICT (org_id, op_id) DO NOTHING
+      ${settledReturning(sql)}`;
+  yield* sealSettled(sql, inserted);
 }, Effect.orDie);

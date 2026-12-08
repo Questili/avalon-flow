@@ -21,6 +21,7 @@ import {
   excerpt,
   isAllowedLeak,
   isIgnoredFile,
+  isNativeText,
   isTestPath,
   matchesAny,
   mightNeedScan,
@@ -576,7 +577,8 @@ export const kinBrand = Effect.fn("kinBrand")(function* (options: {
         if (file.endsWith(".md") || BINARY_EXTENSION.test(file)) return;
         const source = yield* fs.readFileString(destination);
         if (source.includes("\0")) return;
-        if (!named) return record(file, emptyResult(source, rawLeaks(source)));
+        if (!named && !isNativeText(file))
+          return record(file, emptyResult(source, rawLeaks(source)));
       }
       const source = yield* fs.readFileString(destination);
       if (!named && !mightNeedScan(source)) return;

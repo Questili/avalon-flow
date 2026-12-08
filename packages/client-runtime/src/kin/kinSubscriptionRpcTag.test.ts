@@ -13,6 +13,7 @@ type ExpectedKinSubscriptionRpcTag =
   | "kin.money.subscribe"
   | "kin.open.subscribe"
   | "kin.files.subscribe"
+  | "kin.spaces.subscribe"
   | "kin.push.watch"
   | "kin.push.desktopNotices";
 
