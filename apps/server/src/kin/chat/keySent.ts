@@ -41,9 +41,12 @@ const TAKEN_PRIVATE_STORED = "send:private:";
  * one test of a person's own word; `ownWords.guard.test.ts` keeps every reader on it.
  */
 export const typedSql = (m: string) =>
-  `(${m}.author_kind = 'human' AND ${m}.origin_json IS NULL
-    AND substr(COALESCE(${m}.client_message_id, ''), 1, ${TAKEN_PRIVATE_STORED.length}) <> '${TAKEN_PRIVATE_STORED}'
+  `(${m}.author_kind = 'human' AND ${m}.origin_json IS NULL AND NOT ${takenPrivateSql(m)}
     AND NOT ${keySentSql(`${m}.client_message_id`)})`;
+
+/** SQL over a trusted alias, for `sql.literal`: message `m` is Kin's "take private" copy. */
+export const takenPrivateSql = (m: string) =>
+  `(substr(COALESCE(${m}.client_message_id, ''), 1, ${TAKEN_PRIVATE_STORED.length}) = '${TAKEN_PRIVATE_STORED}')`;
 
 /** `typedSql`, by `person` in chat `chat`: whatever trusts their own words in a chat asks this. */
 export const typedBy = (
