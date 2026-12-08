@@ -1,4 +1,12 @@
+// @effect-diagnostics nodeBuiltinImport:off -- the route test starts the real server.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import { assert, it } from "@effect/vitest";
+import { onTestFinished } from "vite-plus/test";
 import {
   type KinChatError,
   MemoryItemHead,
@@ -86,6 +94,17 @@ import * as TasksKeys from "./TasksKeys.ts";
 import { KIN_GITHUB_HOOK_ROUTE } from "../github/appHook.ts";
 import * as KinGitHubHookHttp from "../github/hookHttp.ts";
 import { KinServer } from "../KinServer.ts";
+import { ROUTE_TABLE_LOG } from "../http/routeTable.ts";
+import { EnvironmentId } from "@t3tools/contracts";
+import { HttpServer } from "effect/http";
+import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
+import * as McpClientOAuth from "../../mcp/McpClientOAuth.ts";
+import * as McpGateway from "../../mcp/McpGateway.ts";
+import * as McpGatewayHttp from "../../mcp/McpGatewayHttp.ts";
+import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as McpSignInNotices from "../../mcp/McpSignInNotices.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 
 const reason = <A, E extends { readonly reason?: string }, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
@@ -1650,6 +1669,8 @@ it.effect("a key is no credential anywhere but its endpoint: every route and cre
       "metadata GET /.well-known/t3/environment",
       // Authenticates only through authenticateMcpClient, which refuses a key (above).
       "peerLink POST /api/peer-link/client-pairing",
+      // OpenRouter's sign-in return: it carries the one-time state and code it was issued.
+      "voice GET /api/voice/cloud/openrouter/callback",
       "webhooks GET /api/hooks/:hookId/:token",
       "webhooks PATCH /api/hooks/:hookId/:token",
       "webhooks POST /api/hooks/:hookId/:token",
@@ -1689,3 +1710,227 @@ it.effect("a key stays no credential when the same database restarts with Kin of
     }).pipe(Effect.provide(layerAuthTest(dir, "off")));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+/** What the MCP gateway's relay answers a bearer, before any upstream is looked up. */
+const gatewayStatus = Effect.fn("test.gatewayStatus")(function* (token: string) {
+  const registry = McpSessionRegistry.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        NodeCrypto.layer,
+        Layer.mock(ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-gateway")),
+        }),
+        Layer.mock(HttpServer.HttpServer)({ address: {} as never }),
+      ),
+    ),
+  );
+  const http = yield* HttpRouter.toHttpEffect(
+    McpGatewayHttp.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          registry,
+          Layer.mock(ServerSettingsService)({ streamChanges: Stream.never }),
+          Layer.mock(McpGateway.McpGateway)({ policyChanged: Effect.void }),
+          Layer.mock(McpClientOAuth.McpClientOAuth)({}),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+          Layer.mock(McpSignInNotices.McpSignInNotices)({}),
+        ),
+      ),
+    ),
+  );
+  const sent = yield* Deferred.make<HttpServerResponse.HttpServerResponse>();
+  yield* HttpEffect.toHandled(http, (_request, response) => Deferred.succeed(sent, response)).pipe(
+    Effect.provideService(
+      HttpServerRequest.HttpServerRequest,
+      HttpServerRequest.fromWeb(
+        new Request(`http://127.0.0.1${McpGateway.MCP_GATEWAY_PATH_PREFIX}notes`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        }),
+      ),
+    ),
+    Effect.exit,
+  );
+  return (yield* Deferred.await(sent)).status;
+});
+
+it.effect("a key or a person's session reaches no outside MCP server through /mcp/up", () =>
+  Effect.gen(function* () {
+    const { orgId, zoya } = yield* team;
+    const { secret } = yield* TasksKeys.issue(zoya.app, { orgId });
+    const script = (yield* (yield* EnvironmentAuth).issueSession({ subject: "script" })).token;
+    // Only a provider session's own MCP credential opens a relay; a key or session is none.
+    for (const token of [secret, script]) assert.strictEqual(yield* gatewayStatus(token), 401);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+/**
+ * Routes the running server adds outside `EnvironmentHttpApi`, which the route table above can't
+ * see, each with the credential that keeps a key and a chat session out. They are read from the
+ * server's own router as it starts (`kin/http/routeTable.ts`), however a layer added them, so a new
+ * one fails here until someone decides what guards it.
+ */
+const RAW_ROUTES: Record<string, string> = Object.fromEntries(
+  (
+    [
+      [["POST /api/observability/v1/traces"], "a session with orchestration:operate"],
+      [["GET /.well-known/t3/desktop-readiness"], "the desktop launch's own readiness secret"],
+      [["GET /api/assets/*"], "a signed asset URL, checked against its reader"],
+      [["POST /api/attachments/upload/*"], "a signed upload URL for its owner"],
+      [
+        [
+          "POST /api/guest/redeem",
+          "GET /api/guest/session",
+          "POST /api/guest/messages",
+          "GET /api/guest/stream",
+          "GET /api/guest/render",
+          "GET /api/guest/item",
+          "GET /api/guest/history",
+          "GET /api/guest/command-output",
+          "GET /api/guest/attachment",
+          "GET /api/guest/media",
+        ],
+        "a guest share's token; guest sharing is locked off on a Kin host",
+      ],
+      [["GET /api/kin/visual-lib/*", "GET /api/assets/kin-fonts/*"], "public files, no data"],
+      [["GET /api/kin/invites/app"], "public: names the app's link scheme, nothing else"],
+      [
+        ["POST /kin/invites/accept", "POST /api/kin/invites/accept"],
+        "an invite's one-time secret; the browser one also checks the origin",
+      ],
+      [["GET /api/kin/export/*"], "a signed link, its session still live and still the owner's"],
+      [
+        ["GET /api/kin/github-app/new", "GET /api/kin/github-app/created"],
+        "the GitHub App setup's one-time state",
+      ],
+      [["* /kin/github/hook"], "GitHub's signature over the body"],
+      [
+        [
+          "GET /api/links/thread/stream",
+          "GET /api/links/thread/history",
+          "GET /api/links/thread/item",
+        ],
+        "a peer link's own bearer; linked environments are locked off on a Kin host",
+      ],
+      [["* /api/device-hub/*"], "a media session with orchestration scopes"],
+      [
+        ["GET /api/preview-stream/*", "POST /api/preview-stream/upload"],
+        "a media session with orchestration:read",
+      ],
+      [["GET /api/preview/tunnel"], "a media session"],
+      [["GET /ws"], "a WebSocket upgrade for RPC, which refuses a key"],
+      [["GET /ws/voice"], "a WebSocket upgrade for media, which refuses a key"],
+      [
+        ["GET /api/voice/synthesis/audio"],
+        "a one-time stream token minted by an orchestration:operate route",
+      ],
+      [["* /mcp/up/*"], "a provider session's MCP credential; Kin's company turns are refused"],
+      [
+        ["GET /mcp", "PUT /mcp", "PATCH /mcp", "OPTIONS /mcp", "DELETE /mcp", "POST /mcp"],
+        "an MCP client's or provider session's bearer, which refuses a key",
+      ],
+      [
+        [
+          "GET /kin/mcp",
+          "PUT /kin/mcp",
+          "PATCH /kin/mcp",
+          "OPTIONS /kin/mcp",
+          "DELETE /kin/mcp",
+          "POST /kin/mcp",
+        ],
+        "a Kin agent session's bearer",
+      ],
+      [
+        [
+          "GET /kin/you/mcp",
+          "PUT /kin/you/mcp",
+          "PATCH /kin/you/mcp",
+          "OPTIONS /kin/you/mcp",
+          "DELETE /kin/you/mcp",
+          "POST /kin/you/mcp",
+        ],
+        "a person's tasks key, for their own coding agent",
+      ],
+      [["GET *"], "the web app's static files, no data"],
+    ] as const
+  ).flatMap(([routes, credential]) => routes.map((route) => [route, credential])),
+);
+
+/** Starts the real server on a throwaway home and reads the route table it logs as it starts. */
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const probe = NodeNet.createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      probe.close(() =>
+        resolve(typeof address === "object" && address !== null ? address.port : 0),
+      );
+    });
+  });
+
+const startedServerRoutes = (port: number) =>
+  new Promise<ReadonlyArray<string>>((resolve, reject) => {
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-route-table-"));
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      KIN_ENABLED: "true",
+      T3CODE_TELEMETRY_ENABLED: "false",
+    };
+    for (const name of ["T3CODE_HOME", "VITE_HTTP_URL", "VITE_WS_URL"]) delete env[name];
+    const child = NodeChildProcess.spawn(
+      process.execPath,
+      ["src/bin.ts", "serve", "--base-dir", home, "--port", String(port), "--host", "127.0.0.1"],
+      {
+        cwd: NodePath.join(import.meta.dirname, "../../.."),
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let output = "";
+    let done = false;
+    // Whatever ends the test, the server and its home go with it.
+    onTestFinished(() => {
+      child.kill();
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    });
+    const finish = (result: () => void) => {
+      if (done) return;
+      done = true;
+      child.kill();
+      result();
+    };
+    const read = (chunk: Buffer) => {
+      output += chunk.toString();
+      // Only whole lines: the table can arrive over several chunks.
+      const line = output
+        .split("\n")
+        .slice(0, -1)
+        .find((one) => one.includes(`${ROUTE_TABLE_LOG} [`));
+      if (line === undefined) return;
+      const table = line.slice(line.indexOf(ROUTE_TABLE_LOG) + ROUTE_TABLE_LOG.length);
+      const routes = JSON.parse(table.slice(0, table.lastIndexOf("]") + 1)) as Array<string>;
+      finish(() => resolve(routes));
+    };
+    child.stdout.on("data", read);
+    child.stderr.on("data", read);
+    child.on("exit", (code) =>
+      finish(() => reject(new Error(`server exited (${code}):\n${output.slice(-2000)}`))),
+    );
+  });
+
+it("every route the running server adds outside its HTTP API is one reviewed for keys and chat sessions", async () => {
+  const api = new Set<string>();
+  HttpApi.reflect(EnvironmentHttpApi, {
+    onGroup: () => {},
+    onEndpoint: ({ endpoint }) => void api.add(`${endpoint.method} ${endpoint.path}`),
+  });
+  const routes = await startedServerRoutes(await freePort());
+  // The API's own routes are all there, and are held to the table above instead.
+  for (const route of api) assert.include(routes, route);
+  assert.deepStrictEqual(
+    routes.filter((route) => !api.has(route)).toSorted(),
+    Object.keys(RAW_ROUTES).toSorted(),
+  );
+});

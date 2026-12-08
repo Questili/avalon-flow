@@ -462,6 +462,15 @@ const UNKNOWN_DELIVERY = "This may or may not have gone.";
 /** A stored definition: Kin wrote it, so it parses; a bad row reads as empty. */
 const stored = (json: string): unknown => Option.getOrUndefined(fromJson(json));
 
+/** The description the owner accepted, else the one the connection gives now. */
+const toolDescriptionOf = (tool: ToolRow): string | null => {
+  const definition = stored(tool.acceptedJson ?? tool.definitionJson);
+  return Predicate.hasProperty(definition, "description") &&
+    typeof definition.description === "string"
+    ? definition.description
+    : null;
+};
+
 const toolNote = (note: string | null, voice: string | undefined) =>
   voice === undefined ? (note ?? undefined) : note ? `${note}\n\n${voice}` : voice;
 
@@ -5072,6 +5081,7 @@ const make = Effect.gen(function* () {
           ...(provider === undefined ? {} : { mail: provider }),
           account: row.accountLabel,
           tool: tool.name,
+          toolDescription: toolDescriptionOf(tool),
           prepared,
           choices: (yield* choicesFor(turn.orgId, row, prepared)).map((one) => one.choice),
           ...(outside === undefined
