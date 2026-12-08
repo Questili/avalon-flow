@@ -1322,6 +1322,23 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "space-prospects",
+    "name": "Prospects, a space each person arranges for themselves, by a tap or through their agent",
+    "web": [
+      "home",
+      "button:Prospects"
+    ],
+    "phone": [],
+    "roles": {
+      "owner": "web",
+      "co_owner": "web",
+      "lead": "web",
+      "member": "web"
+    },
+    "note": "Opens from the dock at /space/prospects. Each person has their own layout, starting from the starter one; the screen switches a part's view, undoes, or goes back to the starter. What it shows is only what that person's Clients and Deals already let them read.",
+    "form": false
+  },
+  {
     "id": "client",
     "name": "A client",
     "web": [

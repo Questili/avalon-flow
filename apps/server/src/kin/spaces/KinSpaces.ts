@@ -42,6 +42,7 @@ import * as Operations from "../operations/Operations.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { campaignsNamed, partiesWhere, sourceShown } from "../work/crm.ts";
 import { stagesOf } from "../work/dealStages.ts";
+import { dealValuesSeen } from "../work/dealValues.ts";
 import * as Deals from "../work/deals.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { parseFields } from "../work/lists.ts";
@@ -312,13 +313,13 @@ const readDeals = Effect.fn("KinSpaces.readDeals")(function* (
   return { rows, more: result.more, allMoney };
 });
 
-/** Whether this person reads every deal's value, by Deals' one rule (`dealValuesSeen`). */
+/** Whether this person reads every deal's value, by the one rule (`dealValuesSeen`). */
 const seesAllMoney = Effect.fn("KinSpaces.seesAllMoney")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
   const viewer = yield* Clients.reader(people, orgId);
-  return (yield* Deals.dealValuesSeen(orgId, viewer)).all;
+  return (yield* dealValuesSeen(orgId, viewer)).all;
 });
 
 const refusedRead = (error: unknown) =>

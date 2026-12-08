@@ -31,6 +31,7 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as Deals from "../work/deals.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
+import * as RecordReads from "../work/recordReads.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as SpaceTools from "./mcp.ts";
 
@@ -243,4 +244,32 @@ it.effect("a read or change whose page counted a private deal marks the turn", (
     yield* SpaceTools.read(scope, { space });
     assert.isFalse(yield* turnSensitive(orgId, "wake"));
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a member's own turn reads a teammate's deal without its value, by key or in a list",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const party = (yield* Clients.parties([owner], { orgId })).parties[0]!.key;
+      const theirs = yield* Deals.create([owner], {
+        orgId,
+        party,
+        title: "Invented open retreat",
+        clientRequestId: "retreat",
+        value: { minor: 300_000, currency: "EUR" },
+      });
+      yield* ownChatOf(zoya);
+      const sheet = yield* RecordReads.get(scope, { key: theirs.deal.key });
+      assert.strictEqual(sheet.title, "Invented open retreat");
+      assert.notInclude(JSON.stringify(sheet), "3,000");
+      assert.notInclude(JSON.stringify(sheet), "300000");
+      const listed = yield* RecordReads.query(scope, { list: "deals" });
+      const shown = JSON.stringify(listed);
+      assert.include(shown, "Invented open retreat");
+      assert.notInclude(shown, "3,000");
+      assert.notInclude(shown, "300000");
+      // Her own deal keeps its value.
+      assert.include(shown, "1,000");
+    }).pipe(Effect.provide(layer)),
 );

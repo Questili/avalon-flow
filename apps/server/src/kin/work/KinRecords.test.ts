@@ -1774,6 +1774,7 @@ it.effect(
       const shared = { orgId, agentId: lead, wakeupId: "wake" };
       // Read and changed at the teammate's view, and contact logged; defining lists, payments and
       // the profile, how Kin is set up (company_sections) and watched numbers stay the owner's.
+      // A space is one person's own page: its tools run only in their own chat with the agent.
       const view = new Set([
         "records_query",
         "record_get",
@@ -1787,9 +1788,6 @@ it.effect(
         "dates_query",
         "deal_stages",
         "touch_log",
-        "space_catalogue",
-        "space_read",
-        "space_shape",
       ]);
       assert.lengthOf(Object.keys(KinWorkToolkit.tools), 28);
       for (const tool of Object.keys(KinWorkToolkit.tools))

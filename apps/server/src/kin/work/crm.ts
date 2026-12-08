@@ -30,6 +30,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { stageLine, stagesOf } from "./dealStages.ts";
+import { dealValuesSeen, valueSql } from "./dealValues.ts";
 import {
   accountsForTax,
   fieldList,
@@ -1272,12 +1273,14 @@ export const campaignResults = Effect.fn("KinCrm.campaignResults")(function* (
       AND r.state = 'open' AND json_extract(r.fields_json, '$.source') = ${source}
       AND ${crmSeenBy(sql, viewer)}`;
   const fromIt = dealsFromCampaign(sql, orgId, campaign.key, viewer);
+  const seen = yield* dealValuesSeen(orgId, viewer);
+  const currency = valueSql(sql, seen, "currency");
   const deals = (state: "open" | "done") => sql<Counted>`
-    SELECT json_extract(r.fields_json, '$.value.currency') AS currency,
-      SUM(json_extract(r.fields_json, '$.value.minor')) AS minor, COUNT(*) AS count
+    SELECT ${currency} AS currency, SUM(${valueSql(sql, seen, "minor")}) AS minor,
+      COUNT(*) AS count
     FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'deals'
       AND r.state = ${state} AND ${fromIt} AND ${crmSeenBy(sql, viewer)}
-    GROUP BY json_extract(r.fields_json, '$.value.currency') ORDER BY currency`;
+    GROUP BY ${currency} ORDER BY ${currency}`;
   const audience = fieldText(parseFields(campaign.fieldsJson), "audience");
   const spellings = audience === null ? [] : yield* spellingsOf(orgId, audience, viewer);
   const [people] =
