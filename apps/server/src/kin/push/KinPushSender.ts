@@ -62,7 +62,7 @@ import { MemoryCache } from "../memory/MemoryCache.ts";
 import { isHolderNotice } from "../pulse/holderNotice.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
 import { answerRings, personHoldNow, personQuietUntil } from "../triggers/quietHold.ts";
-import { canHearRecord } from "../work/recordComments.ts";
+import { canHearRecord } from "../work/recordSight.ts";
 import { aboutOf } from "./pushAbout.ts";
 import { taskMoveNews, taskNewsBanner } from "../work/assignNotices.ts";
 import { KinApnsTransport } from "./Apns.ts";

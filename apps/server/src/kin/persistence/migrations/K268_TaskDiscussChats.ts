@@ -6,7 +6,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KEY_SENT_STORED } from "../../chat/keySent.ts";
 import { shortHash } from "../../shortHash.ts";
-import { personSeesRecord } from "../../work/recordComments.ts";
+import { personSeesRecord } from "../../work/recordSight.ts";
 
 type CommentRow = {
   readonly orgId: string;

@@ -30,7 +30,7 @@ import { CATCH_UP_WINDOW, wakeEvent } from "../lead/ChatWake.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
 import { connectionReaches } from "../work/codingAgent.ts";
 import { KinRecords, requestHashOf } from "../work/KinRecords.ts";
-import { personSeesRecord } from "../work/recordComments.ts";
+import { personSeesRecord } from "../work/recordSight.ts";
 import { workFailure } from "../work/recordRows.ts";
 import { ensureTaskChatForKey } from "../work/taskDiscuss.ts";
 import { openWaiting } from "../open/KinOpen.ts";

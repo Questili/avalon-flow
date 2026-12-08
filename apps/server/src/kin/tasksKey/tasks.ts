@@ -38,7 +38,7 @@ import {
   updateAndGive,
   type Viewer,
 } from "../work/ownerWork.ts";
-import { personSeesRecord } from "../work/recordComments.ts";
+import { personSeesRecord } from "../work/recordSight.ts";
 import { notFound, type RecordRow, storedPrincipal, workFailure } from "../work/recordRows.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import { MATERIAL, taskRows, taskSheet } from "../you/projection.ts";

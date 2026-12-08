@@ -23,7 +23,7 @@ import { sectionOnFor } from "../shell/KinShell.ts";
 
 import type { CodingAgentConnection } from "../work/codingAgent.ts";
 import { dayIn, dayWords } from "../work/money.ts";
-import { personSeesRecord } from "../work/recordComments.ts";
+import { personSeesRecord } from "../work/recordSight.ts";
 import { effectivelySensitive, ownerZone } from "../work/recordRows.ts";
 import { orgOwner, toolName, toolNamesOf } from "../work/toolNames.ts";
 

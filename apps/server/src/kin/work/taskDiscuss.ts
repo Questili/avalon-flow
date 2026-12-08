@@ -39,7 +39,7 @@ import { KinRecords } from "./KinRecords.ts";
 import { fieldList, parseFields } from "./lists.ts";
 import { viewerOf, writerOf } from "./ownerWork.ts";
 import { principalText } from "./projectSpine.ts";
-import { canHearRecord, personSeesRecord } from "./recordComments.ts";
+import { canHearRecord, personSeesRecord } from "./recordSight.ts";
 import { iso, notFound, type RecordRow, unavailable, workFailure } from "./recordRows.ts";
 
 const taskChatIdFor = (orgId: KinOrgId, recordId: string) =>

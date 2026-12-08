@@ -30,7 +30,7 @@ import { CODING_AGENT_NAME, markedKey } from "./keyCall.ts";
 import { proposalWaits } from "../connections/ConnectionRows.ts";
 import { PreparedJson, shownMail } from "../connections/Sending.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
-import { teamVisible } from "./teamView.ts";
+import { personSeesRecord } from "./recordSight.ts";
 import { iso } from "../dayText.ts";
 
 type CommentRow = {
@@ -83,27 +83,6 @@ export const keyNamedFor = <A extends Pick<KinRecordChange, "by" | "codingAgent"
   (row.by._tag === "person" && row.by.personId === viewer.person.personId)
     ? row
     : { ...row, codingAgent: KIN_CODING_AGENT_UNNAMED };
-
-/** Whether this person sees the entry: the owner level every one, anyone else by `personSees`. */
-export const personSeesRecord = Effect.fn("KinRecordComments.personSees")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  recordId: string,
-) {
-  if (yield* ownerLevel(orgId, personId)) return true;
-  return (yield* teamVisible(orgId, personId, [recordId])).has(recordId);
-});
-
-export const canHearRecord = Effect.fn("KinRecordComments.canHear")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  recordId: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const here = yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId}
-    AND person_id = ${personId} AND removed_at IS NULL`;
-  return here.length > 0 && (yield* personSeesRecord(orgId, personId, recordId));
-});
 
 const decodeChoice = Schema.decodeUnknownOption(Schema.fromJsonString(KinChoiceCardState));
 /** About-text names keys between spaces, as `instr(' ' || about || ' ', ' KEY ')` reads it. */

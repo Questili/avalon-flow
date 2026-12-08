@@ -10,7 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { effectiveAudience, peopleBehind } from "../lead/Audience.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
-import { canHearRecord, personSeesRecord } from "../work/recordComments.ts";
+import { canHearRecord, personSeesRecord } from "../work/recordSight.ts";
 import { teamVisible } from "../work/teamView.ts";
 import type { AgentIdentity, PersonIdentity } from "./KinIdentity.ts";
 

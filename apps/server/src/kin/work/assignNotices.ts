@@ -29,7 +29,7 @@ import { MINUTE_MS } from "../durations.ts";
 import { awayBackOn, holdFor, holdLine } from "../triggers/quietHold.ts";
 import { textLocale, type TextClock } from "./companyProfile.ts";
 import { fieldList, parseFields } from "./lists.ts";
-import { canHearRecord } from "./recordComments.ts";
+import { canHearRecord } from "./recordSight.ts";
 import { entryAfterReading } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import {

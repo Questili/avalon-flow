@@ -62,7 +62,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { isOrgOwner } from "../lead/orgState.ts";
-import { personSeesRecord } from "../work/recordComments.ts";
+import { personSeesRecord } from "../work/recordSight.ts";
 import { personVisibleTaskRecords } from "./memberAccess.ts";
 import { sectionsOf } from "../work/docBody.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
