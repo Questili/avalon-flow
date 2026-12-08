@@ -817,6 +817,65 @@ async function checks(
     await page.getByText("Notifications", { exact: true }).first().waitFor({ timeout: 120_000 });
     return "Settings open (Notifications listed)";
   });
+  const crashed = (page: Page) =>
+    page
+      .getByText(/Something went wrong/)
+      .count()
+      .then((count) => count > 0);
+  // The network drops after Chats is up: Settings must not take the page down with it.
+  await run("chats-settings-offline", "/kin", async (page, context) => {
+    await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
+    await context.setOffline(true);
+    await page.getByRole("button", { name: "Settings", exact: true }).first().click();
+    const shown = await Promise.race([
+      page
+        .getByText("Notifications", { exact: true })
+        .first()
+        .waitFor({ timeout: 60_000 })
+        .then(() => "settings"),
+      page
+        .getByText(/This didn't load\./)
+        .first()
+        .waitFor({ timeout: 60_000 })
+        .then(() => "local error"),
+    ]);
+    if (await crashed(page)) throw new Error("the page fell to its error screen");
+    await context.setOffline(false);
+    if (shown === "local error")
+      await page.getByRole("button", { name: "Try again", exact: true }).first().click();
+    await page.getByText("Notifications", { exact: true }).first().waitFor({ timeout: 120_000 });
+    if (await crashed(page)) throw new Error("the page fell to its error screen");
+    return `offline: ${shown}; back online: Settings open`;
+  });
+  // A deploy while the tab is open: Settings' old file is gone. One reload, then a local error.
+  await run("chats-settings-after-deploy", "/kin", async (page) => {
+    let loads = 0;
+    page.on("load", () => {
+      loads += 1;
+    });
+    await page.route(/\/assets\/KinSettingsView-[^/]+\.js$/, (route) =>
+      route.fulfill({ status: 404, body: "gone" }),
+    );
+    await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
+    const before = loads;
+    await page.getByRole("button", { name: "Settings", exact: true }).first().click();
+    await page.waitForFunction(
+      () => sessionStorage.getItem("t3code:chunk-load-reloaded") !== null,
+      undefined,
+      { timeout: 60_000 },
+    );
+    // The reload reopens Settings from the address; its file is still gone, so it says so locally.
+    await page
+      .getByText(/This didn't load\./)
+      .first()
+      .waitFor({ timeout: 120_000 });
+    const reloads = loads - before;
+    if (reloads !== 1) throw new Error(`${reloads} reloads, want 1`);
+    await page.waitForTimeout(3_000);
+    if (loads - before !== 1) throw new Error(`${loads - before} reloads after the second open`);
+    if (await crashed(page)) throw new Error("the page fell to its error screen");
+    return "one reload, then Settings' own local error with the page kept";
+  });
   await run("tasks-team-tab", tasksPath, async (page) => {
     await firstTask(page).waitFor({ timeout: 60_000 });
     await page
