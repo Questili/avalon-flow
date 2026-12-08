@@ -658,6 +658,7 @@ async function measureCoding(
       ).jsonValue(),
     );
   const sidebarMs = await at(() => {
+    if (!document.body) return false;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode())
       if (
@@ -667,6 +668,9 @@ async function measureCoding(
         return performance.now();
     return false;
   });
+  // --click-after: a person reads the list first; 0 clicks the moment it shows.
+  const clickAfterMs = Number(arg("click-after", "0"));
+  if (clickAfterMs > 0) await page.waitForTimeout(clickAfterMs);
   const clickAt = await page.evaluate(() => performance.now());
   await page.getByText("New thread", { exact: true }).first().click({ timeout: 300_000 });
   const composerMs = await at(

@@ -49,4 +49,23 @@ describe("loading the task's code ahead", () => {
     await idle();
     expect(loads.task).toBe(0);
   });
+
+  it("waits for the page's own requests to go quiet when asked to", async () => {
+    vi.resetModules();
+    const { useKinLoadAhead } = await import("./kinNextCode");
+    let loaded = 0;
+    const load = async () => {
+      loaded += 1;
+    };
+    function ThreadList() {
+      useKinLoadAhead(true, load, "quiet");
+      return <p>Invented thread list</p>;
+    }
+    await using _screen = await render(<ThreadList />);
+    await idle();
+    await fetch(`/invented-still-arriving.json?${Math.random()}`).catch(() => undefined);
+    await idle();
+    expect(loaded).toBe(0);
+    await expect.poll(() => loaded, { timeout: 8_000, interval: 250 }).toBe(1);
+  });
 });

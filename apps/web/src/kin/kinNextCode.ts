@@ -30,29 +30,53 @@ const whenIdle = (run: () => void) =>
     ? void requestIdleCallback(run, { timeout: 3_000 })
     : void scheduleKinBounded({ delayMs: 1_000, maxRuns: 1 }, run);
 
-let started = false;
+// What the page itself still fetches comes first: two seconds with no request finishing (a minute at most).
+const whenNetworkQuiet = (run: () => void) => {
+  let last = performance.now();
+  let checks = 0;
+  const observer = new PerformanceObserver(() => {
+    last = performance.now();
+  });
+  observer.observe({ type: "resource" });
+  scheduleKinBounded({ delayMs: 250, maxRuns: 240 }, () => {
+    checks += 1;
+    if (performance.now() - last < 2_000 && checks < 240) return true;
+    observer.disconnect();
+    if (checks < 240) run();
+  });
+};
+
+const started = new Set<() => Promise<unknown>>();
 
 /**
- * Once a screen with task rows has drawn them from live data and the page is idle, loads the
- * task's code, so tapping a row opens it at once: never when the browser asks to save data, and
- * not at all once a tap or key came first, so it never competes with what the person asked for.
- * Screens without task rows (Chats on a phone) load nothing ahead.
+ * Once `drawn` (a screen's own list is up from live data) and the page is idle, loads the code the
+ * screen's likely next tap opens: once per page, never when the browser asks to save data, and not
+ * at all once a tap or key came first, so it never competes with what the person asked for.
  */
-export function useKinNextTaskCode(drawn: boolean) {
+export function useKinLoadAhead(
+  drawn: boolean,
+  load: () => Promise<unknown>,
+  /** Also wait for the network to go quiet, for a screen whose own parts keep arriving after it shows. */
+  afterNetwork?: "quiet",
+) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- network work after the list's first paint, once per page
   useEffect(() => {
-    if (!drawn || started || saveData()) return;
-    started = true;
+    if (!drawn || started.has(load) || saveData()) return;
+    started.add(load);
     let asked = false;
     const ask = () => {
       asked = true;
     };
     addEventListener("pointerdown", ask, { capture: true, once: true });
     addEventListener("keydown", ask, { capture: true, once: true });
-    whenIdle(() => {
+    const start = () => {
       removeEventListener("pointerdown", ask, { capture: true });
       removeEventListener("keydown", ask, { capture: true });
-      if (!asked) void loadKinTaskCode();
-    });
-  }, [drawn]);
+      if (!asked) void load();
+    };
+    whenIdle(() => (afterNetwork === "quiet" ? whenNetworkQuiet(start) : start()));
+  }, [drawn, load, afterNetwork]);
 }
+
+/** The task's code, where task rows show (Tasks, Today); Chats on a phone loads nothing ahead. */
+export const useKinNextTaskCode = (drawn: boolean) => useKinLoadAhead(drawn, loadKinTaskCode);
