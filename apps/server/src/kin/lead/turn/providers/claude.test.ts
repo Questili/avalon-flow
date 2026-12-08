@@ -31,6 +31,7 @@ import {
   OWNER_SEAT_NO_SUBAGENTS,
   OWNER_SEAT_OFF,
 } from "./claude.ts";
+import { fixtureWork } from "../conformance.testkit.ts";
 import { captureLeadingBlock, captureClaudeOptions } from "./claude.testkit.ts";
 import { BILLS_SEAT_INSTRUCTIONS, kinInstructions, REVIEW_SEAT_INSTRUCTIONS } from "../session.ts";
 import { KinSessionContext } from "../sessionContext.ts";
@@ -112,7 +113,7 @@ const withPreparedContext = <A, E>(
     const policy = KinAgentSessionPolicy.of({
       refusal: () => Effect.undefined,
       webSearch: () => Effect.undefined,
-      work: () => Effect.succeed("none"),
+      work: (threadId) => Effect.succeed(fixtureWork(threadId)),
       toolDirectories: [],
       agentName: () => Effect.undefined,
     });
@@ -192,7 +193,7 @@ it.effect("every seat's options match Kin byte for byte", () =>
       KinAgentSessionPolicy.of({
         refusal: () => Effect.undefined,
         webSearch: () => Effect.undefined,
-        work: (threadId) => Effect.succeed(threadId === "task-from-lead" ? "task" : "none"),
+        work: (threadId) => Effect.succeed(fixtureWork(threadId)),
         toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
         agentName: () => Effect.succeed("Tech lead"),
       }),
@@ -442,7 +443,7 @@ const ownerPolicyFixture = Layer.succeed(KinServer, {
     Context.make(KinAgentSessionPolicy, {
       refusal: () => Effect.undefined,
       webSearch: () => Effect.undefined,
-      work: () => Effect.succeed("none"),
+      work: (threadId) => Effect.succeed(fixtureWork(threadId)),
       toolDirectories: [],
       agentName: () => Effect.undefined,
     }) as Context.Context<KinServices>,
@@ -549,7 +550,7 @@ it.effect("only a PDF or picture the owner seat reads marks its turn for bills_a
                 refusal: () => Effect.undefined,
                 webSearch: () => Effect.undefined,
                 fileRead: (thread) => Effect.sync(() => void marked.push(thread)),
-                work: () => Effect.succeed("none"),
+                work: (threadId) => Effect.succeed(fixtureWork(threadId)),
                 toolDirectories: [],
                 agentName: () => Effect.undefined,
               }) as Context.Context<KinServices>,
@@ -858,7 +859,7 @@ it.effect.each([
       );
       assert.isTrue(
         yield* Effect.promise(() =>
-          hookAllows(sharedOpened, "mcp__kin__kin_chat_post", { text: "hi" }),
+          hookAllows(sharedOpened, "mcp__t3-code__kin_chat_post", { text: "hi" }),
         ),
       );
       assert.isUndefined(otherOpened?.strictMcpConfig);
@@ -1148,7 +1149,7 @@ it.effect(
       // No running turn on the thread, such as a run Kin hasn't adopted: Kin's tools only.
       assert.isFalse(yield* allows("Bash", shell));
       assert.isFalse(yield* allows("Read", { file_path: "notes.md" }));
-      assert.isTrue(yield* allows("mcp__kin__memory_read", { id: "M-1" }));
+      assert.isTrue(yield* allows("mcp__t3-code__memory_read", { id: "M-1" }));
       yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech',
         audience = 'owner_only' WHERE wakeup_id = 'wake-full'`;
       assert.isTrue(yield* allows("Bash", shell));
@@ -1399,7 +1400,7 @@ it.effect(
       assert.isFalse(yield* allows("Bash", shell));
       assert.isFalse(yield* allows("Read", { file_path: "/etc/passwd" }));
       assert.isFalse(yield* allows("Read", { file_path: "notes.md" }));
-      assert.isTrue(yield* allows("mcp__kin__memory_read", { id: "M-1" }));
+      assert.isTrue(yield* allows("mcp__t3-code__memory_read", { id: "M-1" }));
       yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-full'`;
       // Someone else joined the chat it answers: aborted, and nothing more runs.
       yield* sql`UPDATE kin_wakeups SET aborted_at = 1 WHERE wakeup_id = 'wake-full'`;
@@ -1805,7 +1806,7 @@ it.effect(
       for (const session of [child, grandchild]) {
         assert.isUndefined(yield* denial(session, "Bash", shell));
         assert.isUndefined(yield* denial(session, "Agent", { prompt: "look" }));
-        assert.isUndefined(yield* denial(session, "mcp__t3__delegate_task", { task: "x" }));
+        assert.isUndefined(yield* denial(session, "mcp__t3-code__delegate_task", { task: "x" }));
       }
       // The asking turn finished: an owner-only turn's rule still holds for its task.
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake-owner'`;
@@ -1823,7 +1824,7 @@ it.effect(
         for (const session of [child, grandchild]) {
           expect.soft(yield* denial(session, "Bash", shell), tool).toBe(SESSION_REFUSAL.outside);
           expect
-            .soft(yield* denial(session, "mcp__t3__delegate_task", { task: "x" }), tool)
+            .soft(yield* denial(session, "mcp__t3-code__delegate_task", { task: "x" }), tool)
             .toBe(SESSION_REFUSAL.outside);
         }
         yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
@@ -1841,7 +1842,7 @@ it.effect(
           SESSION_REFUSAL.shared,
         );
         assert.strictEqual(
-          yield* denial(session, "mcp__t3__t3_thread_launch", {}),
+          yield* denial(session, "mcp__t3-code__t3_thread_launch", {}),
           SESSION_REFUSAL.shared,
         );
       }

@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ClaudeAdapterV2 from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { DREAM_THREAD_PREFIX } from "../lead/sessionPolicy.ts";
 import {
   type AuthSettings,
   makeConfiner,
@@ -11,7 +12,7 @@ import {
   withConfinementHook,
 } from "../claudeConfinement.ts";
 
-export const threadPrefix = "kin-dream:";
+export const threadPrefix = DREAM_THREAD_PREFIX;
 export const dreamTools = ["Read", "Edit", "Write", "Glob", "Grep"];
 const blockedTools = ["Bash", "WebFetch", "WebSearch"];
 /** Flags that change who approves a tool call; a dream refuses an instance launched with one. */

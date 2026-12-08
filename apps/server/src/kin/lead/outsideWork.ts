@@ -101,10 +101,12 @@ const usesProfile = (tool: string, args: unknown) => {
   );
 };
 
-/** The host of a page a call opens, unless it is this machine's own. */
+/** The host of a page a call opens (its `url`, or a `target` of kind url), unless it is this machine's. */
 const outsidePage = (tool: string, args: unknown) => {
   if (tool !== "preview_open" && tool !== "preview_navigate") return undefined;
-  const url = field(args, "url");
+  const target = field(args, "target");
+  const url =
+    field(args, "url") ?? (field(target, "kind") === "url" ? field(target, "url") : undefined);
   if (typeof url !== "string") return undefined;
   const host = (() => {
     try {

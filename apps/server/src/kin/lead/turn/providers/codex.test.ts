@@ -18,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { fullSessionRefusal, recordRefusal, webSearchRefusal } from "../../AgentSession.ts";
 import * as ServerConfig from "../../../../config.ts";
 import * as CodexAdapterV2 from "../../../../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { fixtureWork } from "../conformance.testkit.ts";
 import * as Codex from "./codex.ts";
 import { kinInstructions } from "../session.ts";
 import { ownerOnlyWakeup } from "../../Audience.testkit.ts";
@@ -80,7 +81,7 @@ const kinServer = Layer.succeed(KinServer, {
       KinAgentSessionPolicy.of({
         refusal: () => Effect.undefined,
         webSearch: () => Effect.undefined,
-        work: (threadId) => Effect.succeed(threadId === "task-from-lead" ? "task" : "none"),
+        work: (threadId) => Effect.succeed(fixtureWork(threadId)),
         toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
         agentName: () => Effect.succeed("Tech lead"),
       }),
@@ -314,7 +315,7 @@ it.effect(
             ),
           webSearch: (thread, host) =>
             webSearchRefusal(thread, host).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-          work: () => Effect.succeed("none"),
+          work: (threadId) => Effect.succeed(fixtureWork(threadId)),
           toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
           agentName: () => Effect.succeed("Tech lead"),
         }),

@@ -10,8 +10,21 @@ import type { KinServer } from "../KinServer.ts";
  */
 export type CompanyWork = "none" | "agent" | "task" | "ended" | "dream";
 
+export const DREAM_THREAD_PREFIX = "kin-dream:";
+
 /** Every thread Kin starts has one of these ids, kept for the thread's life. */
-export const COMPANY_THREAD_PREFIXES = ["kin:", "kin-shared:", "kin-dream:"] as const;
+const COMPANY_THREAD_PREFIXES = ["kin:", "kin-shared:", DREAM_THREAD_PREFIX] as const;
+
+/**
+ * What a thread's id alone says it is: where `companyWork` starts, and all a session has to go on
+ * when Kin's policy isn't there. Never its folder.
+ */
+export const workOfId = (threadId: string): CompanyWork =>
+  threadId.startsWith(DREAM_THREAD_PREFIX)
+    ? "dream"
+    : COMPANY_THREAD_PREFIXES.some((prefix) => threadId.startsWith(prefix))
+      ? "agent"
+      : "none";
 
 /**
  * What a Kin agent's session needs from Kin to open (`turn/session.ts`), kept apart from Kin's

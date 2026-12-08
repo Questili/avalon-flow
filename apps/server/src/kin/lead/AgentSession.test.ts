@@ -18,7 +18,8 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { nudgeMessageId, steerMessageId } from "../chat/KinIdentity.ts";
 import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
 import { answeredEventId } from "../questions/approval.ts";
-import { companyWork, fullSessionRefusal, isT3Tool, visibleOnKinEndpoint } from "./AgentSession.ts";
+import { companyWork, fullSessionRefusal, visibleOnKinEndpoint } from "./AgentSession.ts";
+import { isT3Tool } from "./t3Calls.ts";
 import { SESSION_REFUSAL } from "./Audience.ts";
 import { approvedWakeup, ownerOnlyWakeup } from "./Audience.testkit.ts";
 

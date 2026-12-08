@@ -20,7 +20,7 @@ const AGENT_TOOL_INPUTS =
  */
 const COMPANY_SEATS = [
   /^apps\/server\/src\/kin\/mcp\/(KinToolGate|toolPolicy)\.ts$/,
-  /^apps\/server\/src\/kin\/lead\/(AgentSession|sessionPolicy|outsideWork|t3Tools|OutsideContent)\.ts$/,
+  /^apps\/server\/src\/kin\/lead\/(AgentSession|sessionPolicy|outsideWork|t3Tools|t3Calls|OutsideContent)\.ts$/,
   /^apps\/server\/src\/kin\/lead\/turn\/(session\.ts$|providers\/)/,
   /^apps\/server\/src\/kin\/dreaming\/DreamIsolation\.ts$/,
   /^apps\/server\/src\/mcp\/toolkits\//,

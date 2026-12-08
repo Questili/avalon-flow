@@ -19,7 +19,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../../config.ts";
 import { ServerSettingsService } from "../../../serverSettings.ts";
-import { threadPrefix as dreamThreadPrefix } from "../../dreaming/DreamIsolation.ts";
 import { agentShellScripts, GH_APP_FOLDER } from "../../github/ghSign.ts";
 import { KinEnabled, layer as kinEnabledLayer } from "../../KinEnabled.ts";
 import { KinServer } from "../../KinServer.ts";
@@ -35,7 +34,7 @@ import { REVIEW_SEARCH_REFUSAL, REVIEW_THREAD_PREFIX } from "../outsideReview.ts
 import { TOOL_DISCOVERY_NOTE, withCatalog } from "../toolCatalog.ts";
 import { instructionVersion, renderInstructions } from "../instructions.ts";
 import { instructionPlacement, type InstructionPlacement } from "./providers/provider.ts";
-import { KinAgentSessionPolicy } from "../sessionPolicy.ts";
+import { KinAgentSessionPolicy, workOfId } from "../sessionPolicy.ts";
 
 /** Where an agent's `gh`, `git` and `kin-as-owner` (`ghSign.ts`) live under Kin's state folder. */
 const GH_SIGN_FOLDER = "gh-sign";
@@ -171,6 +170,15 @@ class GitHubGuardUnavailable extends Schema.TaggedError<
   }
 }
 
+/**
+ * The only tool servers a company seat loads, on every provider and every way a session starts
+ * (start, load, resume, fork): T3's own. Not T3's Tools settings, nor the person's own config.
+ */
+export const COMPANY_SEAT_SERVERS: ReadonlySet<string> = new Set(["t3-code", "t3-code-direct"]);
+
+/** What a company seat reads when it asks to run another server's tool. */
+export const OTHER_SERVER_REFUSAL = "Only Avalon Flow's own tools run in company work.";
+
 export const ENDED_THREAD_MESSAGE =
   "This was an Avalon Flow agent's thread and it has ended, so it can be read but not continued. To carry on, ask the agent in Avalon Flow.";
 
@@ -195,7 +203,6 @@ export class KinSessions extends Context.Service<
     /** Undefined for a session that isn't Kin's: the provider leaves it as T3 made it. */
     readonly plan: (input: {
       readonly threadId: ThreadId;
-      readonly cwd: string | undefined;
       readonly driver: string;
       /** The PATH the provider would give its shell. */
       readonly path: string | undefined;
@@ -225,11 +232,6 @@ export class KinSessions extends Context.Service<
       });
       const kinDirectory = path.join(config.stateDir, "kin");
       const signDirectory = path.join(kinDirectory, GH_SIGN_FOLDER);
-      const real = (target: string) => fs.realPath(target).pipe(Effect.orElseSucceed(() => target));
-      const within = (parent: string, child: string) => {
-        const relative = path.relative(parent, child);
-        return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
-      };
       const kin = yield* Effect.serviceOption(KinServer);
       const policy = Option.flatMap(kin, (server) =>
         Option.flatMap(server.services, (services) =>
@@ -289,24 +291,15 @@ export class KinSessions extends Context.Service<
       });
       const plan = Effect.fn("KinSessions.plan")(function* (input: {
         readonly threadId: ThreadId;
-        readonly cwd: string | undefined;
         readonly driver: string;
         readonly path: string | undefined;
       }) {
-        const { threadId: thread, cwd } = input;
-        const isKin =
-          cwd !== undefined &&
-          (within(kinDirectory, path.resolve(cwd)) ||
-            within(yield* real(kinDirectory), yield* real(cwd)));
-        const isDream = thread.startsWith(dreamThreadPrefix);
-        // What the thread is to the company decides the seat, wherever its folder now is.
-        const work = isDream
-          ? "dream"
-          : Option.isSome(policy)
-            ? yield* policy.value.work(thread)
-            : "none";
+        const thread = input.threadId;
+        // What the thread is to the company (`companyWork`) decides the seat, never its folder.
+        const work = Option.isSome(policy) ? yield* policy.value.work(thread) : workOfId(thread);
         if (work === "ended") return yield* new KinEndedThread();
-        if (work === "none" && !isKin) return undefined;
+        if (work === "none") return undefined;
+        const isDream = work === "dream";
         const delegated = work === "task";
         const recorder = Option.getOrUndefined(policy)?.recordRefusal;
         const base = {

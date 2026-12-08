@@ -24,6 +24,7 @@ it.each([
   ["apps/server/src/mcp/toolkits/thread/tools.ts", ["budgets", "seats"]],
   ["apps/server/src/kin/mcp/KinToolGate.ts", ["budgets", "wire", "seats"]],
   ["apps/server/src/kin/lead/AgentSession.ts", ["budgets", "wire", "seats"]],
+  ["apps/server/src/kin/lead/t3Calls.ts", ["budgets", "wire", "seats"]],
   ["apps/server/src/kin/lead/turn/providers/acp.ts", ["budgets", "wire", "seats"]],
   ["apps/server/src/kin/lead/turn/providers/acp.testkit.ts", ["budgets", "wire", "seats"]],
   ["packages/provider-acp/src/server/adapter.ts", ["seats"]],

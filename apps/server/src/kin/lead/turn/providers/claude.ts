@@ -19,7 +19,9 @@ import { claudePromptCache } from "./claudePromptCache.ts";
 import { cacheSessionsOf } from "../../../host/cacheSessions.ts";
 import { KinServer } from "../../../KinServer.ts";
 import {
+  COMPANY_SEAT_SERVERS,
   ENDED_THREAD_MESSAGE,
+  OTHER_SERVER_REFUSAL,
   GITHUB_GUARD_UNAVAILABLE_MESSAGE,
   KinEndedThread,
   type KinSessionPlan,
@@ -188,6 +190,38 @@ const sessionContextHooks = (
 };
 
 /**
+ * What any company seat loads of the options T3 made: only T3's own servers (narrow, never widen:
+ * a dream's `[]` stays `[]`), no plugin, no settings file, and of the launch arguments only the
+ * thinking display. A plugin, `--mcp-config` or `--plugin-dir` would bring the person's servers.
+ */
+const companySeat = (options: Options): Options => {
+  const thinking = options.extraArgs?.["thinking-display"];
+  // Narrowed in place, so every other option keeps its position (the seat snapshots are bytes).
+  const {
+    plugins: _plugins,
+    pluginDelivery: _pluginDelivery,
+    ...seat
+  } = {
+    ...options,
+    ...(options.mcpServers === undefined
+      ? {}
+      : {
+          mcpServers: Object.fromEntries(
+            Object.entries(options.mcpServers).filter(([name]) => COMPANY_SEAT_SERVERS.has(name)),
+          ),
+        }),
+    ...(options.extraArgs === undefined
+      ? {}
+      : { extraArgs: thinking === undefined ? {} : { "thinking-display": thinking } }),
+  };
+  return seat;
+};
+
+/** A tool T3's own server serves, by its exact server name; any other `mcp__` server's is not. */
+const t3ServerTool = (tool: string) =>
+  [...COMPANY_SEAT_SERVERS].some((server) => tool.startsWith(`mcp__${server}__`));
+
+/**
  * One Kin session on Claude: no settings file (memory might carry a `CLAUDE.md`, `.mcp.json` or
  * hooks; the user's settings carry plugins and env), only the owner's model credentials, and a
  * PreToolUse hook that asks the plan per call.
@@ -205,17 +239,8 @@ const apply = (
     readonly forkShortCache: boolean;
   },
 ): Options => {
-  // Narrow, never widen: a dream's `[]` stays `[]` whichever wrapper runs first.
-  const t3Server =
-    options.mcpServers === undefined
-      ? {}
-      : {
-          mcpServers: Object.fromEntries(
-            Object.entries(options.mcpServers).filter(([name]) => name === "t3-code"),
-          ),
-        };
-  if (plan.seat === "dream")
-    return { ...options, ...t3Server, settingSources: [], strictMcpConfig: true };
+  const seat = companySeat(options);
+  if (plan.seat === "dream") return { ...seat, settingSources: [], strictMcpConfig: true };
   const { settings, env } = options;
   const environment = sessionEnvironment(env ?? session.environment);
   const tools = nativeTools(plan);
@@ -231,7 +256,7 @@ const apply = (
   const hooks =
     session.hook === undefined ? undefined : withConfinementHook(options.hooks, session.hook);
   return {
-    ...options,
+    ...seat,
     settingSources: [],
     ...(plan.instructions === undefined
       ? {}
@@ -261,8 +286,7 @@ const apply = (
             ]),
           ],
         }),
-    ...t3Server,
-    // The user's own MCP servers and plugins could hand a lead a shell again.
+    // The person's own MCP servers and plugins could hand a lead a shell again.
     strictMcpConfig: true,
     ...(hooks === undefined
       ? {}
@@ -347,7 +371,9 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
         await Effect.runPromise(plan.recordRefusal?.(attempted, reason) ?? Effect.void);
         return refused(reason);
       };
-      const kinTool = input.tool_name.startsWith("mcp__") || input.tool_name === "ToolSearch";
+      if (input.tool_name.startsWith("mcp__") && !t3ServerTool(input.tool_name))
+        return deny(OTHER_SERVER_REFUSAL);
+      const kinTool = t3ServerTool(input.tool_name) || input.tool_name === "ToolSearch";
       if (plan.seat === "confined") {
         if (kinTool) return {};
         if (input.tool_name !== CONFINED_SEARCH) return deny();
@@ -412,7 +438,6 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunn
           const plan = yield* sessions
             .plan({
               threadId: input.threadId,
-              cwd: input.options.cwd,
               driver: DRIVER,
               path: (input.options.env ?? environment).PATH,
             })

@@ -55,13 +55,7 @@ import {
 } from "../lead/approvedDraft.ts";
 import { TURN_EVENT_TOOLS, TURN_ONLY_EVENT_TOOLS } from "../lead/eventIds.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
-import {
-  confinedPlace,
-  companyWork,
-  isT3Tool,
-  toolAttempt,
-  workerToolScope,
-} from "../lead/AgentSession.ts";
+import { confinedPlace, companyWork, toolAttempt, workerToolScope } from "../lead/AgentSession.ts";
 import { helperModelRefusal, isDevServer, kinHelperProviders } from "../lead/leadModels.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -75,6 +69,7 @@ import {
   type SectionId,
 } from "../shell/sections.ts";
 import * as ReadTools from "./readTools.ts";
+import { isT3Tool, t3CallArguments } from "../lead/t3Calls.ts";
 import { actsOutsideWork, outsideWork, outsideWorkRefusal } from "../lead/outsideWork.ts";
 
 type Check = (
@@ -719,7 +714,7 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
           if (!Predicate.isReadonlyObject(input) || typeof input.name !== "string")
             return yield* deny("tool.worker", WORKER_REFUSAL);
           tool = input.name.trim();
-          args = input.arguments;
+          args = t3CallArguments(tool, input.arguments);
           if (
             tool === TOOL_CALL ||
             tool === TOOL_SEARCH ||

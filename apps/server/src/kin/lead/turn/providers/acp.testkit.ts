@@ -20,6 +20,11 @@ import { antigravitySessionMeta } from "../../../../provider/acp/AntigravityAcpS
 import { acp, antigravity } from "./acp.ts";
 
 type Runtime = AcpSessionRuntime.AcpSessionRuntime["Service"];
+
+const outside = (servers: AcpSessionRuntime.AcpSessionActivationOptions) =>
+  [servers.mcpServers, servers.acpMcpServers, servers.httpMcpServers].some(
+    (list) => list?.some((server) => server.name !== "t3-code") ?? false,
+  );
 type Handler = (request: unknown, context: unknown) => Effect.Effect<unknown, AcpErrors.AcpError>;
 
 const T3_PREAMBLE =
@@ -53,6 +58,20 @@ export const makeAcpFake = (driver: string, appendAdvertised = false) =>
           clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
         } as unknown as AcpAdapterV2RuntimeInput;
         let given = original;
+        const activations: Array<AcpSessionRuntime.AcpSessionActivationOptions | undefined> = [];
+        const modes: Array<string> = [];
+        const configs: Array<string | boolean> = [];
+        const activate =
+          (kind: string) =>
+          (_session: string, options?: AcpSessionRuntime.AcpSessionActivationOptions) =>
+            Effect.sync(() => {
+              activations.push(options);
+              return { sessionId: kind, modelConfigId: undefined };
+            });
+        const agentModes = ["default", "accept-edits", "auto", "plan"].map((id) => ({
+          id,
+          name: id,
+        }));
         const prompts: Array<string> = [];
         let drivePrompt = Effect.void;
         const handlers = new Map<string, Handler>();
@@ -71,6 +90,23 @@ export const makeAcpFake = (driver: string, appendAdvertised = false) =>
           handleReadTextFile: register("read"),
           handleWriteTextFile: register("write"),
           handleCreateTerminal: register("terminal"),
+          loadSession: activate("load"),
+          resumeSession: activate("resume"),
+          forkSession: activate("fork"),
+          getModeState: Effect.succeed({ currentModeId: "default", availableModes: agentModes }),
+          getConfigOptions: Effect.succeed([
+            {
+              id: "mode",
+              name: "Mode",
+              category: "mode",
+              type: "select",
+              currentValue: "default",
+              options: agentModes.map(({ id }) => ({ value: id, name: id })),
+            },
+          ]),
+          setMode: (modeId: string) => Effect.sync(() => (modes.push(modeId), {})),
+          setConfigOption: (_id: string, value: string | boolean) =>
+            Effect.sync(() => (configs.push(value), { configOptions: [] })),
         } as unknown as Runtime;
         const make: AcpMakeRuntime = (input) =>
           Effect.sync(() => {
@@ -155,9 +191,30 @@ export const makeAcpFake = (driver: string, appendAdvertised = false) =>
           kinToolsMounted: true,
           holdsBack: true,
           deferredFindable: true,
-          outsideServers: [given.mcpServers, given.acpMcpServers, given.httpMcpServers].some(
-            (servers) => servers?.some((server) => server.name !== "t3-code") ?? false,
-          ),
+          outsideServers: outside(given),
+          starts: Effect.gen(function* () {
+            const reached: Record<string, boolean> = { start: outside(given) };
+            for (const kind of ["load", "resume", "fork"] as const) {
+              const servers = {
+                mcpServers: mounted,
+                acpMcpServers: mounted,
+                httpMcpServers: mounted,
+              };
+              yield* kind === "load"
+                ? runtime.loadSession("session-1", servers as never)
+                : kind === "resume"
+                  ? runtime.resumeSession("session-1", servers as never)
+                  : runtime.forkSession("session-1", servers as never);
+              reached[kind] = outside(activations.at(-1) ?? {});
+            }
+            return reached;
+          }).pipe(Effect.orDie),
+          /** The mode the agent ends up in when T3 asks for its own Auto, by mode and by option. */
+          autoMode: Effect.gen(function* () {
+            yield* runtime.setMode("auto");
+            yield* runtime.setConfigOption("mode", "auto");
+            return { mode: modes.at(-1), option: configs.at(-1) };
+          }).pipe(Effect.orDie),
           // The agent's own skills and settings load as it decides (`ownConfigLoads`).
           personalConfig: true,
           // Kin serves an ACP agent no search of its own.

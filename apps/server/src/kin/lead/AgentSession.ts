@@ -13,23 +13,6 @@ import { sectionOfTool } from "../shell/sections.ts";
 import * as McpToolPolicy from "../mcp/toolPolicy.ts";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolExposure from "../../mcp/McpToolExposure.ts";
-import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
-import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
-import { PullRequestsToolkit } from "../../mcp/toolkits/pullRequests/tools.ts";
-import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
-import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
-import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
-import { DeviceToolkit } from "../../mcp/toolkits/device/tools.ts";
-import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
-import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
-import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
-import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
-import { IssuesToolkit } from "../../mcp/toolkits/issues/tools.ts";
-import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
-import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
-import { FeedbackToolkit } from "../../mcp/toolkits/feedback/tools.ts";
-import { ToolSearchToolkit } from "../../mcp/toolkits/toolSearch/tools.ts";
-import { WorkflowToolkit } from "../../mcp/toolkits/workflow/tools.ts";
 import { ServerConfig } from "../../config.ts";
 import { toolDirectories } from "../gendocs/toolchain.ts";
 import { KinGitHubLogin } from "../connections/GitHubLogin.ts";
@@ -38,17 +21,13 @@ import { KinServer } from "../KinServer.ts";
 import { approvalOf } from "../questions/approval.ts";
 import { aborted, effectiveAudience, SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "./Audience.ts";
 import { markFileRead, markOutside, outsideRead, OUTSIDE_TOOLS } from "./OutsideContent.ts";
-import {
-  COMPANY_THREAD_PREFIXES,
-  type CompanyWork,
-  KinAgentSessionPolicy,
-} from "./sessionPolicy.ts";
-import { threadPrefix as dreamThreadPrefix } from "../dreaming/DreamIsolation.ts";
+import { type CompanyWork, KinAgentSessionPolicy, workOfId } from "./sessionPolicy.ts";
 import { isLeadTool, listedOnSharedThread } from "./SharedTools.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts";
 import { TRIAGE_REFUSAL, TRIAGE_THREAD_PREFIX, TRIAGE_TOOLS } from "./outsideTriage.ts";
 import { REVIEW_SEARCH_REFUSAL, REVIEW_THREAD_PREFIX, REVIEW_TOOLS } from "./outsideReview.ts";
 import { CODING_T3_TOOLS, isEngineeringDomain, LEAD_T3_TOOLS } from "./t3Tools.ts";
+import { isT3Tool } from "./t3Calls.ts";
 import { isDiscoveryTool } from "./toolCatalog.ts";
 import { leadToolNames, leadToolSummaries } from "./leadToolIndex.ts";
 import { KinFiles } from "../files/KinFiles.ts";
@@ -60,33 +39,6 @@ import { leftToHome, seatHomeOf } from "./seatHome.ts";
 
 const leadT3Tools: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
 const codingT3Tools: ReadonlySet<string> = new Set(CODING_T3_TOOLS);
-
-const T3_TOOLKITS = [
-  OrchestratorToolkit,
-  ProjectToolkit,
-  PullRequestsToolkit,
-  WorktreeToolkit,
-  PreviewToolkit,
-  PreviewControlsToolkit,
-  DeviceToolkit,
-  HtmlToolkit,
-  AttachmentToolkit,
-  EnvironmentToolkit,
-  ThreadToolkit,
-  IssuesToolkit,
-  MessageToolkit,
-  ThemeToolkit,
-  FeedbackToolkit,
-  WorkflowToolkit,
-  ToolSearchToolkit,
-];
-const t3Tools: ReadonlySet<string> = new Set(
-  T3_TOOLKITS.flatMap((toolkit) => Object.keys(toolkit.tools)),
-);
-/**
- * T3 tools Kin classifies, including those it hides. Tests check upstream's registrations.
- */
-export const isT3Tool = (name: string) => t3Tools.has(name);
 
 export type RecordedToolAttempt = string & Brand.Brand<"KinRecordedToolAttempt">;
 const knownTool = Brand.nominal<RecordedToolAttempt>();
@@ -115,9 +67,6 @@ type Agent = {
 
 const NONE: Work = { work: "none", turn: undefined };
 
-const companyId = (threadId: string) =>
-  COMPANY_THREAD_PREFIXES.some((prefix) => threadId.startsWith(prefix));
-
 /** A thread Kin started, by its agent-thread row or wake-ups; `ended` once Kin stopped using it. */
 const agentThread = Effect.fnUntraced(function* (threadId: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -133,25 +82,28 @@ const agentThread = Effect.fnUntraced(function* (threadId: string) {
       agent: { orgId: row.orgId, agentId: row.agentId, personId: row.personId ?? undefined },
     };
   const woken = yield* sql`SELECT 1 FROM kin_wakeups WHERE thread_id = ${threadId} LIMIT 1`;
-  return woken.length > 0 || companyId(threadId) ? { ended: false, agent: undefined } : undefined;
+  return woken.length > 0 || workOfId(threadId) !== "none"
+    ? { ended: false, agent: undefined }
+    : undefined;
 });
 
-/** Whether a person, not an agent or Kin, sent the message that started the thread's latest run. */
+/**
+ * Whether a person has ever typed or steered into the thread: a message T3 never deletes, so once
+ * set the mark holds, whatever an agent or T3 starts in it later. Unknown authorship counts as one.
+ */
 const personLed = Effect.fnUntraced(function* (threadId: string) {
   const sql = yield* SqlClient.SqlClient;
-  const [run] = yield* sql<{ createdBy: string | null }>`
-    SELECT json_extract(m.payload_json, '$.createdBy') AS "createdBy"
-    FROM orchestration_v2_projection_runs r
-    LEFT JOIN orchestration_v2_projection_messages m ON m.thread_id = r.thread_id
-      AND m.message_id = json_extract(r.payload_json, '$.userMessageId')
-    WHERE r.thread_id = ${threadId} ORDER BY r.ordinal DESC LIMIT 1`;
-  return run?.createdBy !== "agent" && run?.createdBy !== "system";
+  const typed = yield* sql`SELECT 1 FROM orchestration_v2_projection_messages
+    WHERE thread_id = ${threadId} AND role = 'user'
+      AND COALESCE(json_extract(payload_json, '$.createdBy'), 'user') NOT IN ('agent', 'system')
+    LIMIT 1`;
+  return typed.length > 0;
 });
 
 const findWork = Effect.fnUntraced(function* (
   threadId: ThreadId,
 ): Effect.fn.Return<Work, SqlError, SqlClient.SqlClient> {
-  if (threadId.startsWith(dreamThreadPrefix)) return { work: "dream", turn: undefined };
+  if (workOfId(threadId) === "dream") return { work: "dream", turn: undefined };
   const sql = yield* SqlClient.SqlClient;
   const own = yield* agentThread(threadId);
   if (own?.ended === true) return { work: "ended", turn: undefined, agent: own.agent };

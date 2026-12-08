@@ -13,16 +13,69 @@ import type * as AcpSchema from "effect-acp/compat";
 
 import { antigravityAppendsSystemPrompt } from "../../../../provider/acp/AntigravityAcpSupport.ts";
 import { SESSION_REFUSAL } from "../../Audience.ts";
-import { type KinSessionPlan, KinSessions } from "../session.ts";
+import {
+  COMPANY_SEAT_SERVERS,
+  type KinSessionPlan,
+  KinSessions,
+  OTHER_SERVER_REFUSAL,
+} from "../session.ts";
 import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
 import type { KinProvider } from "./provider.ts";
 
 type Runtime = AcpSessionRuntime.AcpSessionRuntime["Service"];
 
 /** T3's own MCP server; T3's Tools settings add the user's after it on every list. */
-const isT3Server = (server: object) => "name" in server && server.name === "t3-code";
+const isT3Server = (server: object) =>
+  "name" in server && typeof server.name === "string" && COMPANY_SEAT_SERVERS.has(server.name);
 
-export const OTHER_SERVER_REFUSAL = "Only Avalon Flow's own tools run in company work.";
+/** A company seat's server lists, for a new session and a loaded, resumed or forked one. */
+const companyServers = <Lists extends AcpSessionRuntime.AcpSessionActivationOptions>(
+  lists: Lists,
+): Lists => ({
+  ...lists,
+  ...(lists.mcpServers === undefined ? {} : { mcpServers: lists.mcpServers.filter(isT3Server) }),
+  ...(lists.acpMcpServers === undefined
+    ? {}
+    : { acpMcpServers: lists.acpMcpServers.filter(isT3Server) }),
+  ...(lists.httpMcpServers === undefined
+    ? {}
+    : { httpMcpServers: lists.httpMcpServers.filter(isT3Server) }),
+});
+
+/** agy's mode that asks before every tool another server serves, so Kin's refusal runs. */
+const ASK_FIRST = "default";
+
+/**
+ * A company seat however its session goes on: T3 hands a loaded, resumed or forked session its
+ * servers again, and on Antigravity asks for a mode (Auto runs tools unasked) by mode or option.
+ * Until a company has its own Antigravity profile, its seats stay in the ask-first mode.
+ */
+const holdSeat = (runtime: Runtime, antigravity: boolean): Runtime => ({
+  ...runtime,
+  loadSession: (sessionId, options) =>
+    runtime.loadSession(sessionId, options && companyServers(options)),
+  resumeSession: (sessionId, options) =>
+    runtime.resumeSession(sessionId, options && companyServers(options)),
+  forkSession: (sessionId, options, meta) =>
+    runtime.forkSession(sessionId, options && companyServers(options), meta),
+  ...(antigravity
+    ? {
+        setMode: () => runtime.setMode(ASK_FIRST),
+        setConfigOption: (configId, value, options) =>
+          runtime.getConfigOptions.pipe(
+            Effect.flatMap((configs) =>
+              runtime.setConfigOption(
+                configId,
+                configs.find((config) => config.id === configId)?.category === "mode"
+                  ? ASK_FIRST
+                  : value,
+                options,
+              ),
+            ),
+          ),
+      }
+    : {}),
+});
 
 /**
  * An Antigravity ask to run a tool from another MCP server: agy also loads the user's own
@@ -129,7 +182,7 @@ const shaped = (
             )
         : Effect.succeed(`${instructions}\n\n`);
   return {
-    ...runtime,
+    ...holdSeat(runtime, antigravity),
     prompt: (payload, options) =>
       Effect.suspend(() => {
         const current: NonNullable<typeof activePrompt> = {};
@@ -251,7 +304,6 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                 : yield* sessions
                     .plan({
                       threadId: ThreadId.make(thread),
-                      cwd: input.cwd,
                       driver: kinProviderFacts(driver)?.driver ?? "acpRegistry",
                       path: input.processEnvironment?.PATH ?? environment.PATH,
                     })
@@ -263,20 +315,11 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                       ),
                     );
             if (plan === undefined) return yield* make(input);
-            const servers = {
-              mcpServers: input.mcpServers.filter(isT3Server),
-              ...(input.acpMcpServers === undefined
-                ? {}
-                : { acpMcpServers: input.acpMcpServers.filter(isT3Server) }),
-              ...(input.httpMcpServers === undefined
-                ? {}
-                : { httpMcpServers: input.httpMcpServers.filter(isT3Server) }),
-            };
-            if (plan.seat === "dream") return yield* make({ ...input, ...servers });
+            const seat = companyServers(input);
+            if (plan.seat === "dream") return holdSeat(yield* make(seat), isAntigravity);
             const confined = plan.seat === "confined";
             const runtime = yield* make({
-              ...input,
-              ...servers,
+              ...seat,
               ...(isAntigravity && plan.instructions !== undefined
                 ? { sessionSystemPromptAppend: plan.instructions.text }
                 : {}),

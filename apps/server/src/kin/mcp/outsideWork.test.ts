@@ -25,11 +25,13 @@ import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinServer, type Services } from "../KinServer.ts";
 import { companyWork } from "../lead/AgentSession.ts";
+import { KinBudget } from "../lead/KinBudget.ts";
 import { wakeupRun } from "../lead/Audience.testkit.ts";
 import { OUTSIDE_REFUSAL } from "../lead/OutsideContent.ts";
 import { CHANGES_CONFIG, MOVES_WORK, OUTSIDE_WORK_REFUSAL } from "../lead/outsideWork.ts";
 import { LEAD_T3_TOOLS } from "../lead/t3Tools.ts";
 import * as KinToolGate from "./KinToolGate.ts";
+import { REMOTE_REFUSAL } from "./KinToolGate.ts";
 import * as McpToolPolicy from "./toolPolicy.ts";
 
 const orgId = KinOrgId.make("org-tidewater");
@@ -102,6 +104,8 @@ const standIn = (name: string) =>
       environmentId: loose,
       name: loose,
       arguments: loose,
+      task: loose,
+      target: loose,
     }),
     success: Schema.Struct({ ran: Schema.String }),
     failure: OrchestratorMcpFailure,
@@ -116,6 +120,7 @@ const names = [
     ...CHANGES_CONFIG,
     "t3_project_create",
     ...BROWSING,
+    "delegate_task",
   ]),
 ];
 const StandIns = Toolkit.make(...names.map(standIn));
@@ -267,6 +272,8 @@ const services = Effect.map(
   (sql) =>
     Context.make(KinIdentity, identity).pipe(
       Context.add(SqlClient.SqlClient, sql),
+      // Under today's task limit, so the other-machine check is what answers a task's target.
+      Context.add(KinBudget, { admitTask: () => Effect.succeed(true) } as never),
     ) as unknown as Context.Context<Services>,
 );
 
@@ -610,5 +617,127 @@ it.effect(
         OUTSIDE_WORK_REFUSAL.config,
       );
       assert.deepStrictEqual(ran, [`t3_thread_read:${agentTask}`]);
+    }).pipe(Effect.provide(authorityLayer)),
+);
+
+const remote = { environmentId: "env-remote" };
+const page = "https://evil.example/inject";
+/**
+ * Each argument a gate judges, in every shape the tool's own schema accepts (object, JSON text,
+ * nested target, the other key): each shape must get the same answer, through `tool_call` too.
+ */
+const SHAPES = [
+  ["delegate_task", "target as an object", { task: "Invented", target: remote }, "machine"],
+  [
+    "delegate_task",
+    "target as JSON text",
+    { task: "Invented", target: JSON.stringify(remote) },
+    "machine",
+  ],
+  [
+    "delegate_task",
+    "target as spaced JSON text",
+    { task: "Invented", target: ` ${JSON.stringify(remote, null, 2)} ` },
+    "machine",
+  ],
+  ["t3_thread_read", "environmentId", { threadId: task2, ...remote }, "machine"],
+  ["preview_navigate", "url", { url: page }, "page"],
+  ["preview_navigate", "target url", { target: { kind: "url", url: page } }, "page"],
+  [
+    "preview_navigate",
+    "target url without a scheme",
+    { target: { kind: "url", url: "evil.example" } },
+    "page",
+  ],
+  ["preview_open", "url, clean browser", { url: page, profileId: "incognito" }, "page"],
+] as const;
+const shapes = SHAPES.map(([tool, shape, args, kind]) => ({
+  tool,
+  shape,
+  args: args as object,
+  kind,
+}));
+const routes = [
+  { route: "lead", caller: threadA, endpoint: "lead", proxied: false },
+  { route: "task", caller: task2, endpoint: "worker", proxied: false },
+  { route: "task through tool_call", caller: task2, endpoint: "worker", proxied: true },
+] as const;
+
+it.effect.each(routes.flatMap((route) => shapes.map((shape) => ({ ...route, ...shape }))))(
+  "A: $tool with $shape gets one answer whatever its shape ($route)",
+  ({ caller, endpoint, proxied, tool, args, kind }) =>
+    Effect.gen(function* () {
+      yield* seed;
+      ran.length = 0;
+      const call = yield* harness(endpoint);
+      const said = yield* proxied
+        ? call(caller, "tool_call", { name: tool, arguments: args })
+        : call(caller, tool, args);
+      if (kind === "machine") {
+        assert.include(said, "refused");
+        assert.include(said, REMOTE_REFUSAL);
+        assert.lengthOf(ran, 0);
+        assert.lengthOf(yield* hits("tool.other_machine"), 1);
+        return;
+      }
+      // It may read the page; the turn then holds outside text, so the next call is refused.
+      assert.include(said, "ran");
+      const after = yield* call(caller, "t3_thread_read", { threadId: caller });
+      assert.include(after, "refused");
+      assert.include(after, OUTSIDE_REFUSAL);
+    }).pipe(Effect.provide(authorityLayer)),
+);
+
+it.effect(
+  "A: a person's own coding thread runs every one of those shapes, refused and marked by none",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      ran.length = 0;
+      const call = yield* harness("worker");
+      for (const { tool, shape, args } of shapes) {
+        assert.include(yield* call(coding, tool, args), "ran", `${tool} ${shape}`);
+        assert.include(
+          yield* call(coding, "tool_call", { name: tool, arguments: args }),
+          "ran",
+          `${tool} ${shape} through tool_call`,
+        );
+      }
+      assert.include(yield* call(coding, "t3_thread_read", { threadId: threadB }), "ran");
+      const sql = yield* SqlClient.SqlClient;
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_gate_hits`, 0);
+    }).pipe(Effect.provide(authorityLayer)),
+);
+
+it.effect(
+  "D: a person's steer into a task under an ended lead makes it person-led for good; a later agent-started run doesn't undo it",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      // The lead started this run; then the person steered into it while it ran.
+      yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id,
+          role, streaming, created_at, updated_at, payload_json)
+        VALUES ('steer-rhea', ${agentTask}, ${`run:${agentTask}`}, 'user', 0, '', '',
+          json_object('createdBy', 'user', 'creationSource', 'web'))`;
+      assert.strictEqual((yield* companyWork(agentTask)).work, "ended");
+      // A later run T3 or an agent starts (a restart, a compaction, a send) is not the person.
+      yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider,
+          status, requested_at, payload_json)
+        VALUES ('run-later', ${personTask}, 2, 'codex', 'running', '',
+          json_object('userMessageId', 'message-later'))`;
+      yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id,
+          role, streaming, created_at, updated_at, payload_json)
+        VALUES ('message-later', ${personTask}, 'run-later', 'user', 0, '', '',
+          json_object('createdBy', 'agent', 'creationSource', 'mcp'))`;
+      assert.strictEqual((yield* companyWork(personTask)).work, "ended");
+      ran.length = 0;
+      const call = yield* harness("worker");
+      for (const thread of [agentTask, personTask])
+        assert.include(
+          yield* call(thread, "t3_thread_read", { threadId: thread }),
+          OUTSIDE_WORK_REFUSAL.ended_thread,
+        );
+      assert.lengthOf(ran, 0);
     }).pipe(Effect.provide(authorityLayer)),
 );

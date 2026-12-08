@@ -9,7 +9,12 @@ import * as Schema from "effect/Schema";
 import * as CodexAdapterV2 from "../../../../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import { AGENT_THREAD_ENV } from "../../../../preview/PortScanner.ts";
 import { sessionVariablePatterns } from "../../../claudeConfinement.ts";
-import { type KinSessionPlan, KinSessions, type KinShell } from "../session.ts";
+import {
+  COMPANY_SEAT_SERVERS,
+  type KinSessionPlan,
+  KinSessions,
+  type KinShell,
+} from "../session.ts";
 import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
 import type { KinProvider } from "./provider.ts";
 
@@ -72,9 +77,6 @@ type Server = Readonly<Record<string, Json>>;
 const isServer = (value: Json | undefined): value is Server =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** T3's own mounts: its endpoint, and the direct one a delegated task's tool lookup uses. */
-const T3_SERVERS: ReadonlySet<string> = new Set([KIN_SERVER, "t3-code-direct"]);
-
 /**
  * Only T3's own MCP servers (`keep`): every other one T3's Tools settings mount is dropped, and
  * those and the user's own Codex servers are switched off by name.
@@ -82,7 +84,7 @@ const T3_SERVERS: ReadonlySet<string> = new Set([KIN_SERVER, "t3-code-direct"]);
 const onlyT3Server = (
   config: Readonly<Record<string, Json>> | null | undefined,
   userServers: ReadonlyArray<string>,
-  keep: ReadonlySet<string> = T3_SERVERS,
+  keep: ReadonlySet<string> = COMPANY_SEAT_SERVERS,
 ) => {
   const kept: Record<string, Json> = { ...config };
   const off = new Set(userServers);
@@ -239,7 +241,8 @@ const turnParams = ({ additionalContext, ...params }: Params, plan: KinSessionPl
       ? { ...params, ...ASKING, sandboxPolicy: { type: "dangerFullAccess" } }
       : { ...params, ...(additionalContext === undefined ? {} : { additionalContext }), ...ASKING };
 
-const THREAD_METHODS = new Set(["thread/start", "thread/resume"]);
+// A fork is a new thread T3 starts from another's history: it is placed like a start.
+const THREAD_METHODS = new Set(["thread/start", "thread/resume", "thread/fork"]);
 const TURN_INPUT = new Set(["turn/start", "turn/steer"]);
 const REWRITTEN = new Set([...THREAD_METHODS, ...TURN_INPUT, "thread/inject_items"]);
 
@@ -492,7 +495,6 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
             const plan = yield* sessions
               .plan({
                 threadId: thread,
-                cwd: cwd ?? undefined,
                 driver: DRIVER,
                 path: input.environment.PATH,
               })

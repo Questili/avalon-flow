@@ -2,13 +2,16 @@ import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import type * as Path from "effect/Path";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import type { ServerConfig } from "../../../../config.ts";
 import * as ClaudeAdapterV2 from "../../../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { hookDecision } from "../../../claudeConfinement.testkit.ts";
-import type { ProviderFake } from "../conformance.testkit.ts";
+import type { Answer, Observed, ProviderFake } from "../conformance.testkit.ts";
 import { claude } from "./claude.ts";
 
 const Runner = ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
@@ -32,9 +35,10 @@ export const captureClaudeOptions = (
     readonly message: SDKUserMessage;
     readonly occupiedId?: string;
   },
+  given: Partial<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = {},
 ) =>
   Effect.gen(function* () {
-    const original = ClaudeAdapterV2.makeClaudeQueryOptions({
+    const made = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: {
         instanceId: ProviderInstanceId.make("claudeAgent"),
         model,
@@ -52,6 +56,7 @@ export const captureClaudeOptions = (
         mail: { type: "http" as const, url: "http://127.0.0.1:9999/mail" },
       },
     });
+    const original = { ...made, ...given } as ClaudeAdapterV2.ClaudeAgentSdkQueryOptions;
     const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput> = [];
     const offered: SDKUserMessage[] = [];
     const base = Layer.succeed(
@@ -130,15 +135,39 @@ export const captureClaudeOptions = (
     };
   });
 
+/**
+ * What T3 makes of a Claude instance's launch arguments `--plugin-dir /tmp/user-plugin
+ * --mcp-config /tmp/user-mcp.json`: a plugin and a config file, either of which can bring servers.
+ */
+const PERSONAL = {
+  plugins: [{ type: "local" as const, path: "/tmp/user-plugin" }],
+  extraArgs: { "thinking-display": "summarized", "mcp-config": "/tmp/user-mcp.json" },
+};
+
+/** Another server reaches the session: mounted, by a plugin, a config flag or a loose config. */
+const outside = (options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions) =>
+  Object.keys(options.mcpServers ?? {}).some((name) => name !== "t3-code") ||
+  options.strictMcpConfig !== true ||
+  (options.plugins?.length ?? 0) > 0 ||
+  Object.keys(options.extraArgs ?? {}).some((flag) => flag !== "thinking-display");
+
 /** Claude's session is one options object; the fake records what Kin hands the SDK. */
-export const claudeFake: ProviderFake = {
+export const claudeFake: ProviderFake<
+  Observed & { readonly hook: (tool: string) => Effect.Effect<Answer> }
+> = {
   driver: claude.driver,
   // The second predates tool_reference blocks: Claude Code lists every tool for it itself.
   models: ["claude-opus-5-5", "claude-3-5-haiku"],
   open: (input) =>
     Effect.gen(function* () {
-      const { original, options, leadingCacheBlock } = yield* captureClaudeOptions(input);
+      const { original, options, leadingCacheBlock } = yield* captureClaudeOptions(
+        input,
+        true,
+        undefined,
+        PERSONAL,
+      );
       const { environment } = input;
+      const services = yield* Effect.context<ServerConfig | FileSystem.FileSystem | Path.Path>();
       const settings = typeof options.settings === "object" ? options.settings : undefined;
       // A preset (or no list) is Claude Code's whole tool set, ToolSearch with it.
       const listed = Array.isArray(options.tools) ? options.tools : undefined;
@@ -156,9 +185,22 @@ export const claudeFake: ProviderFake = {
         kinToolsMounted: options.mcpServers?.["t3-code"] !== undefined,
         holdsBack: proxy,
         deferredFindable: proxy,
-        outsideServers:
-          Object.keys(options.mcpServers ?? {}).some((name) => name !== "t3-code") ||
-          options.strictMcpConfig !== true,
+        outsideServers: outside(options),
+        starts: Effect.gen(function* () {
+          const reached: Record<string, boolean> = { start: outside(options) };
+          for (const [kind, how] of [
+            ["resume", { resume: "native" }],
+            ["fork", { resume: "native", forkSession: true }],
+          ] as const) {
+            const again = yield* captureClaudeOptions(input, true, undefined, {
+              ...PERSONAL,
+              ...how,
+            });
+            reached[kind] = outside(again.options);
+          }
+          return reached;
+        }).pipe(Effect.provideContext(services)),
+        hook: (tool: string) => Effect.promise(() => hookDecision(options, tool, {})),
         personalConfig: !(
           options.settingSources?.length === 0 &&
           options.strictMcpConfig === true &&

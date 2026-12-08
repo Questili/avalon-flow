@@ -35,10 +35,14 @@ import { SESSION_REFUSAL } from "../Audience.ts";
 import { approvedWakeup, ownerOnlyWakeup } from "../Audience.testkit.ts";
 import { APPLICATION_NOTES, instructionVersion, renderInstructions } from "../instructions.ts";
 import { KinAgentSessionPolicy } from "../sessionPolicy.ts";
-import type { Answer, Observed, ProviderFake } from "./conformance.testkit.ts";
+import {
+  type Answer,
+  fixtureWork,
+  type Observed,
+  type ProviderFake,
+} from "./conformance.testkit.ts";
 import { kinProviders } from "./providers.ts";
 import { acpFake, antigravityFake, makeAcpFake } from "./providers/acp.testkit.ts";
-import { OTHER_SERVER_REFUSAL } from "./providers/acp.ts";
 import { claudeFake } from "./providers/claude.testkit.ts";
 import { claude } from "./providers/claude.ts";
 import { codexFake } from "./providers/codex.testkit.ts";
@@ -47,6 +51,7 @@ import {
   CONFINED_WEB_SEARCH,
   ENDED_THREAD_MESSAGE,
   kinInstructions,
+  OTHER_SERVER_REFUSAL,
   KinSessions,
   leadThreadInstructions,
 } from "./session.ts";
@@ -85,9 +90,7 @@ const kin = (
           work: (thread) =>
             Effect.suspend(() => {
               onPlan?.();
-              return (
-                work?.(thread) ?? Effect.succeed(thread === "task-from-lead" ? "task" : "none")
-              );
+              return work?.(thread) ?? Effect.succeed(fixtureWork(thread));
             }),
           toolDirectories: [PINNED],
           agentName: () => Effect.succeed(AGENT),
@@ -174,14 +177,12 @@ it.effect.each([false, true, "defect"] as const)(
         const unrelated = yield* sessions.plan({
           ...inputs,
           threadId: ThreadId.make("unrelated"),
-          cwd: stateDir,
         });
         assert.isUndefined(unrelated);
         return yield* sessions
           .plan({
             ...inputs,
             threadId: ThreadId.make("kin:tech"),
-            cwd: `${stateDir}/kin/memory`,
           })
           .pipe(Effect.result);
       }).pipe(Effect.provide(KinSessions.layer.pipe(Layer.provide(install))));
@@ -524,6 +525,49 @@ it.effect(
     }).pipe(Effect.provide(layer("kin-antigravity-servers-"))),
 );
 
+it.effect(
+  "C: antigravity runs every company seat in its ask-first mode, whatever Auto T3 or the lead asks for (mode or option); a person's own thread gets its Auto",
+  () =>
+    Effect.gen(function* () {
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      for (const [thread, cwd] of [
+        ["kin:tech", undefined],
+        ["kin-shared:tech", undefined],
+        ["task-from-lead", () => `${stateDir}/scratch`],
+        ["kin-dream:dream_20261208_abc:extract", undefined],
+      ] as const) {
+        const session = yield* open(antigravityFake, thread, cwd === undefined ? {} : { cwd });
+        assert.deepStrictEqual(
+          yield* session.autoMode,
+          { mode: "default", option: "default" },
+          thread,
+        );
+      }
+      const own = yield* open(antigravityFake, "rhea-coding-thread", {
+        cwd: () => "/work/project",
+      });
+      assert.deepStrictEqual(yield* own.autoMode, { mode: "auto", option: "auto" });
+    }).pipe(Effect.provide(layer("kin-antigravity-mode-"))),
+);
+
+it.effect(
+  "B: claude's hook lets a company seat run only T3's own server's tools, by its exact name; any other server's is refused on every seat",
+  () =>
+    Effect.gen(function* () {
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      for (const [thread, cwd] of [
+        ["kin:tech", undefined],
+        ["kin-shared:tech", undefined],
+        ["task-from-lead", () => `${stateDir}/scratch`],
+      ] as const) {
+        const session = yield* open(claudeFake, thread, cwd === undefined ? {} : { cwd });
+        for (const tool of ["mcp__mail__send_mail", "mcp__t3-code-evil__run", "mcp__plugin_x__run"])
+          assert.notStrictEqual(yield* session.hook(tool), "allowed", `${thread} ${tool}`);
+        assert.strictEqual(yield* session.hook("mcp__t3-code__t3_thread_read"), "allowed", thread);
+      }
+    }).pipe(Effect.provide(layer("kin-claude-hook-servers-"))),
+);
+
 const limited = (driver: string, limit: KinProviderLimit) =>
   kinProviderFacts(driver)?.limits.includes(limit) ?? false;
 
@@ -807,6 +851,29 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
   );
 
   it.effect(
+    "B: every way a session starts (start, load, resume, fork) holds the seat: no company seat gets a tool server other than T3's; a person's own thread keeps them on every one",
+    () =>
+      Effect.gen(function* () {
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        for (const [thread, cwd] of [
+          ["kin:tech", undefined],
+          ["kin-shared:tech", undefined],
+          ["task-from-lead", () => `${stateDir}/scratch`],
+          ["kin-dream:dream_20261208_abc:extract", undefined],
+        ] as const) {
+          const starts = yield* (yield* open(fake, thread, cwd === undefined ? {} : { cwd }))
+            .starts;
+          assert.isAbove(Object.keys(starts).length, 1, thread);
+          for (const [kind, reached] of Object.entries(starts))
+            assert.isFalse(reached, `${thread} ${kind}`);
+        }
+        const own = yield* (yield* open(fake, "rhea-coding-thread", { cwd: () => "/work/project" }))
+          .starts;
+        for (const [kind, reached] of Object.entries(own)) assert.isTrue(reached, kind);
+      }).pipe(Effect.provide(layer(`kin-conformance-starts-${driver}-`))),
+  );
+
+  it.effect(
     "a live lead's thread handed off out of Kin's folder keeps its seat: the plan follows the thread, not its folder",
     () =>
       Effect.gen(function* () {
@@ -835,6 +902,16 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
           ),
         ),
       ),
+  );
+
+  it.effect(
+    "D: a person's thread opened inside Kin's own folder is still theirs: what the thread is decides, never its folder",
+    () =>
+      Effect.gen(function* () {
+        const inside = yield* open(fake, "rhea-coding-thread");
+        assert.isFalse(inside.changed);
+        assert.isTrue(inside.outsideServers);
+      }).pipe(Effect.provide(layer(`kin-conformance-folder-${driver}-`))),
   );
 
   it.effect("any other thread, and every thread with Kin off, is left as T3 made it", () =>
