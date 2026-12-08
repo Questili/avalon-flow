@@ -174,7 +174,7 @@ import { KinAttachmentStore } from "./KinAttachmentStore.ts";
 import { KinIdentity, type AgentIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
-import { actorCanSeeChat, visibleTaskChatsForPerson } from "./memberAccess.ts";
+import { actorCanSeeChat, taskChatRoleFor, visibleTaskChatsForPerson } from "./memberAccess.ts";
 import * as Reactions from "./reactions.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -441,6 +441,7 @@ export type KinChatServiceShape = {
     identity: Caller,
     input: KinChatHistoryInput,
     messageIds?: ReadonlyArray<KinMessageId>,
+    options?: { readonly allowTaskViewer?: boolean | undefined },
   ) => Effect.Effect<KinChatHistoryResult, ServiceError>;
   readonly markRead: (
     identity: Caller,
@@ -1081,33 +1082,34 @@ const make = Effect.gen(function* () {
     const person = yield* identityFor(caller, target);
     return person._tag === "person" ? person : yield* notFound;
   });
-  const activeMemberFor = Effect.fn("KinChatService.activeMemberFor")(function* (
+  const activeMemberAndTask = Effect.fn("KinChatService.activeMemberAndTask")(function* (
     identity: Identity,
     chatId: KinChatId,
   ) {
-    const chat = yield* requireRecord(repo.getChat({ orgId: identity.orgId, chatId }));
-    const members = yield* repo.listMembers(chat);
-    const member = members.find(
-      (row) =>
-        row.leftAt === null &&
-        (identity._tag === "person"
-          ? row.principal._tag === "person" && row.principal.personId === identity.personId
-          : row.principal._tag === "agent" && row.principal.agentId === identity.agentId),
+    const [chat] = yield* sql<{ teamId: string | null; taskRecordId: string | null }>`SELECT
+        team_id AS "teamId", task_record_id AS "taskRecordId"
+      FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${chatId} LIMIT 1`.pipe(
+      Effect.mapError(toPersistenceSqlError("KinChatService.activeMemberFor")),
     );
-    if (member === undefined) return yield* notFound;
+    if (chat === undefined) return yield* notFound;
+    const member = yield* requireRecord(
+      repo.activeMember({ orgId: identity.orgId, chatId, principal: identity }),
+    );
     if (
-      !(yield* actorCanSeeChat(identity, chat).pipe(
+      !(yield* actorCanSeeChat(identity, { chatId, ...chat }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       ))
     )
       return yield* notFound;
-    return member;
+    return { member, taskRecordId: chat.taskRecordId };
   });
-  const memberFor = Effect.fn("KinChatService.memberFor")(function* (
+  const activeMemberFor = (identity: Identity, chatId: KinChatId) =>
+    activeMemberAndTask(identity, chatId).pipe(Effect.map(({ member }) => member));
+  const memberAndTaskFor = Effect.fn("KinChatService.memberAndTaskFor")(function* (
     identity: Identity,
     chatId: KinChatId,
   ) {
-    const member = yield* activeMemberFor(identity, chatId);
+    const found = yield* activeMemberAndTask(identity, chatId);
     if (identity._tag === "agent") {
       const agent = yield* requireRecord(repo.getAgent(identity));
       const thread = yield* requireRecord(repo.getAgentThread(identity));
@@ -1126,8 +1128,10 @@ const make = Effect.gen(function* () {
       )
         return yield* notAllowed;
     }
-    return member;
+    return found;
   });
+  const memberFor = (identity: Identity, chatId: KinChatId) =>
+    memberAndTaskFor(identity, chatId).pipe(Effect.map(({ member }) => member));
   /** Seen up to `seq` (and answered, with `answered`); open screens and pushes hear when seen moved. */
   const moveMarks = Effect.fn("KinChatService.moveMarks")(function* (
     member: KinChatMember,
@@ -3009,7 +3013,7 @@ const make = Effect.gen(function* () {
     const input: SendInput = filesOn ? asked : unmentioned;
     const identity = yield* identityFor(caller, input);
     const request = yield* decodeSend(input).pipe(Effect.mapError(() => invalidState));
-    const member = yield* memberFor(identity, request.chatId);
+    const { member, taskRecordId } = yield* memberAndTaskFor(identity, request.chatId);
     yield* canWrite(identity, member);
     if (identity._tag === "person") yield* answerable(identity, request.chatId);
     // A lead posts text; only a person's message can be files alone, or point at a doc.
@@ -3132,32 +3136,24 @@ const make = Effect.gen(function* () {
       identity._tag === "person"
         ? yield* moveMarks(member, message.seq, true)
         : { moved: false, previousSeq: 0 };
-    if (chat.task !== undefined) {
-      const [linked] = yield* sql<{
-        taskRecordId: string | null;
-      }>`SELECT task_record_id AS "taskRecordId"
-        FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId} LIMIT 1`.pipe(
-        Effect.mapError(toPersistenceSqlError("KinChatService.sendTaskRefresh")),
-      );
-      if (linked?.taskRecordId != null) {
-        const otherPeople = (yield* sql<{
-          personId: string;
-        }>`SELECT DISTINCT person_id AS "personId"
-          FROM kin_chat_members
-          WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId}
-            AND principal_kind = 'person' AND left_at IS NULL AND person_id IS NOT NULL
-            AND member_id != ${member.memberId}`.pipe(
-          Effect.mapError(toPersistenceSqlError("KinChatService.sendTaskRefreshMembers")),
-        )).map((row) => row.personId);
-        const notifyPeople =
-          identity._tag === "person" && senderRead.moved && senderRead.previousSeq < message.seq - 1
-            ? [...new Set([...otherPeople, identity.personId])]
-            : otherPeople;
-        if (notifyPeople.length > 0) {
-          yield* sql.afterCommit(
-            refreshWork(identity.orgId, [linked.taskRecordId], notifyPeople).pipe(Effect.ignore),
-          );
-        }
+    if (taskRecordId !== null) {
+      const otherPeople = (yield* sql<{
+        personId: string;
+      }>`SELECT DISTINCT person_id AS "personId"
+        FROM kin_chat_members
+        WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId}
+          AND principal_kind = 'person' AND left_at IS NULL AND person_id IS NOT NULL
+          AND member_id != ${member.memberId}`.pipe(
+        Effect.mapError(toPersistenceSqlError("KinChatService.sendTaskRefreshMembers")),
+      )).map((row) => row.personId);
+      const notifyPeople =
+        identity._tag === "person" && senderRead.moved && senderRead.previousSeq < message.seq - 1
+          ? [...new Set([...otherPeople, identity.personId])]
+          : otherPeople;
+      if (notifyPeople.length > 0) {
+        yield* sql.afterCommit(
+          refreshWork(identity.orgId, [taskRecordId], notifyPeople).pipe(Effect.ignore),
+        );
       }
     }
     // A reply someone waits on doesn't use up the hourly room for unprompted notices.
@@ -3758,7 +3754,7 @@ const make = Effect.gen(function* () {
     }, transaction),
     markUnread: Effect.fn("KinChatService.markUnread")(function* (caller, input) {
       const identity = yield* personFor(caller, input);
-      const member = yield* memberFor(identity, input.chatId);
+      const { member, taskRecordId } = yield* memberAndTaskFor(identity, input.chatId);
       const seq = yield* repo.markUnread({ ...member, updatedAt: yield* now });
       if (seq === undefined) return;
       yield* hub.publish({
@@ -3768,17 +3764,9 @@ const make = Effect.gen(function* () {
         memberId: member.memberId,
         seq,
       });
-      const [linked] = yield* sql<{
-        taskRecordId: string | null;
-      }>`SELECT task_record_id AS "taskRecordId"
-        FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${member.chatId} LIMIT 1`.pipe(
-        Effect.mapError(toPersistenceSqlError("KinChatService.markUnreadTaskRefresh")),
-      );
-      if (linked?.taskRecordId != null)
+      if (taskRecordId !== null)
         yield* sql.afterCommit(
-          refreshWork(identity.orgId, [linked.taskRecordId], [identity.personId]).pipe(
-            Effect.ignore,
-          ),
+          refreshWork(identity.orgId, [taskRecordId], [identity.personId]).pipe(Effect.ignore),
         );
     }, transaction),
     pin: Effect.fn("KinChatService.pin")(function* (caller, input) {
@@ -3894,13 +3882,10 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const identity = yield* personFor(caller, input);
           const live = yield* hub.subscribeForViewer(identity, input.chatId);
-          const member = yield* memberFor(identity, input.chatId);
-          const [linkedTask] = yield* sql<{ taskRecordId: string | null }>`SELECT
-              task_record_id AS "taskRecordId"
-            FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${input.chatId} LIMIT 1`.pipe(
-            Effect.mapError(toPersistenceSqlError("KinChatService.subscribeTaskCheck")),
+          const { member, taskRecordId: linkedTaskRecordId } = yield* memberAndTaskFor(
+            identity,
+            input.chatId,
           );
-          const linkedTaskRecordId = linkedTask?.taskRecordId ?? null;
           const settingsChanges = Option.isSome(settings)
             ? yield* settings.value.subscribeChanges
             : undefined;
@@ -4843,13 +4828,62 @@ const make = Effect.gen(function* () {
       )).messages;
     }, transaction),
     history: Effect.fn("KinChatService.history")(
-      function* (identity, input, messageIds) {
+      function* (identity, input, messageIds, options) {
         identity = yield* identityFor(identity, input);
-        const member = yield* memberFor(identity, input.chatId);
+        let viewerMemberId: KinMemberId | undefined;
+        let viewerPerson:
+          | {
+              readonly personId: KinPersonId;
+              readonly role: KinChatMember["role"];
+              readonly memberId?: KinMemberId | undefined;
+            }
+          | undefined;
+        if (options?.allowTaskViewer === true && identity._tag === "person") {
+          const [chat] = yield* sql<{
+            teamId: string | null;
+            taskRecordId: string | null;
+          }>`SELECT team_id AS "teamId", task_record_id AS "taskRecordId"
+            FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${input.chatId} LIMIT 1`.pipe(
+            Effect.mapError(toPersistenceSqlError("KinChatService.history")),
+          );
+          if (chat === undefined) return yield* notFound;
+          if (
+            !(yield* actorCanSeeChat(identity, { chatId: input.chatId, ...chat }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ))
+          )
+            return yield* notFound;
+          const members = yield* repo.listMembers({
+            orgId: identity.orgId,
+            chatId: input.chatId,
+          });
+          const existing = members.find(
+            (m) => m.principal._tag === "person" && m.principal.personId === identity.personId,
+          );
+          if (existing !== undefined && existing.leftAt === null) {
+            viewerMemberId = existing.memberId;
+          } else if (chat.taskRecordId !== null) {
+            const role = yield* taskChatRoleFor(identity.orgId, members, identity.personId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("KinChatService.history")),
+            );
+            viewerPerson = {
+              personId: identity.personId,
+              role,
+              ...(existing === undefined ? {} : { memberId: existing.memberId }),
+            };
+          } else {
+            return yield* notFound;
+          }
+        } else {
+          const member = yield* memberFor(identity, input.chatId);
+          viewerMemberId = member.memberId;
+        }
         const stored = yield* repo.history({
           ...input,
           orgId: identity.orgId,
-          viewerMemberId: member.memberId,
+          ...(viewerMemberId === undefined ? {} : { viewerMemberId }),
+          ...(viewerPerson === undefined ? {} : { viewerPerson }),
           ...(messageIds === undefined ? {} : { messageIds }),
         });
         const page = {
@@ -4872,21 +4906,12 @@ const make = Effect.gen(function* () {
     ),
     markRead: Effect.fn("KinChatService.markRead")(function* (identity, input) {
       identity = yield* identityFor(identity, input);
-      const member = yield* memberFor(identity, input.chatId);
+      const { member, taskRecordId } = yield* memberAndTaskFor(identity, input.chatId);
       const { moved } = yield* moveMarks(member, input.seq, false);
-      if (moved && identity._tag === "person") {
-        const [linked] = yield* sql<{
-          taskRecordId: string | null;
-        }>`SELECT task_record_id AS "taskRecordId"
-          FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${member.chatId} LIMIT 1`.pipe(
-          Effect.mapError(toPersistenceSqlError("KinChatService.markReadTaskRefresh")),
+      if (moved && identity._tag === "person" && taskRecordId !== null) {
+        yield* sql.afterCommit(
+          refreshWork(identity.orgId, [taskRecordId], [identity.personId]).pipe(Effect.ignore),
         );
-        if (linked?.taskRecordId != null)
-          yield* sql.afterCommit(
-            refreshWork(identity.orgId, [linked.taskRecordId], [identity.personId]).pipe(
-              Effect.ignore,
-            ),
-          );
       }
     }, transaction),
     typing: Effect.fn("KinChatService.typing")(function* (identity, input) {

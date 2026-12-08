@@ -18,6 +18,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { readableFrom } from "../chat/sharing.ts";
 import type { KinMemoryHit } from "../memory/MemoryChanges.ts";
 import { sectionOnFor } from "../shell/KinShell.ts";
 
@@ -144,6 +145,11 @@ export const taskSheet = Effect.fn("KinYouProjection.taskSheet")(function* (
   let firstSeq: number | null = null;
 
   if (chatId !== null) {
+    const joinedFrom = sql`COALESCE((
+      SELECT MAX(vm.joined_seq) FROM kin_chat_members vm
+      WHERE vm.org_id = ${orgId} AND vm.chat_id = ${chatId}
+        AND vm.principal_kind = 'person' AND vm.person_id = ${personId}
+    ), 0)`;
     const rows = yield* sql<{
       seq: number;
       authorKind: "human" | "agent" | "system";
@@ -158,6 +164,7 @@ export const taskSheet = Effect.fn("KinYouProjection.taskSheet")(function* (
       FROM kin_messages
       WHERE org_id = ${orgId} AND chat_id = ${chatId}
         AND status = 'posted' AND kind = 'text'
+        AND ${readableFrom(sql, orgId, joinedFrom)}
         AND ${beforeSeq === undefined ? sql`1 = 1` : sql`seq < ${beforeSeq}`}
       ORDER BY seq DESC LIMIT ${COMMENTS_SHOWN}`;
     const ordered = rows.toReversed();
@@ -166,7 +173,9 @@ export const taskSheet = Effect.fn("KinYouProjection.taskSheet")(function* (
       const [earlier] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
         FROM kin_messages
         WHERE org_id = ${orgId} AND chat_id = ${chatId}
-          AND status = 'posted' AND kind = 'text' AND seq < ${firstSeq}`;
+          AND status = 'posted' AND kind = 'text'
+          AND ${readableFrom(sql, orgId, joinedFrom)}
+          AND seq < ${firstSeq}`;
       older = earlier?.count ?? 0;
     }
     shownMessages = ordered.map((m) => {

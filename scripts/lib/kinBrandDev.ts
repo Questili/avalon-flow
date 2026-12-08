@@ -83,7 +83,8 @@ const MIME: Record<string, string> = {
 
 /** The Vite plugin `apps/web/vite.config.ts` lists first, for serve and `--built` dev. */
 export function kinBrandDevPlugin(env: NodeJS.ProcessEnv = process.env) {
-  const enabled = env.KIN_UNBRANDED_DEV !== "1";
+  // Tests read T3 Code's text as written: T3's own tests assert it, and Vitest is a `serve` too.
+  const enabled = env.KIN_UNBRANDED_DEV !== "1" && env.VITEST === undefined;
   let brand: KinBrandDev | undefined;
   const get = () => (brand ??= makeKinBrandDev());
   const relative = (id: string) => {

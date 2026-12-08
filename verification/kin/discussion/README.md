@@ -27,3 +27,5 @@ Confirmed against `0f37129b5a`
 Confirmed against `3c0ea045dde`
 
 **Tap record** (2026-12-08, `carry/phone-avatar-answered-line`, re-confirmed, every rule holds, 44,410 states). `KinChatService` stores a card tap's record with the card's answered line instead of the raw values. That is the record's words only; no discussion step, viewer rule or report-back changes.
+
+**Task-viewer history** (2026-12-08, `fix/solo-task-notes-and-key-read`, re-confirmed, every rule holds, 44,410 states). `KinChatService.history`'s `allowTaskViewer` branch runs only after `actorCanSeeChat` and only when `task_record_id IS NOT NULL`, deriving non-member role via `taskChatRoleFor` (shared with `ensureTaskChatMember`), and `activeMemberAndTask` keeps the same `actorCanSeeChat` gate for `memberFor`. Team-room reads, `snapshot` and hand-off report-back are unchanged.

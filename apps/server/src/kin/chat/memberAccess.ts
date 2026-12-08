@@ -2,6 +2,7 @@ import {
   KIN_TEAM_ROOM_TEAM_ID,
   KinPersonId,
   type KinChatId,
+  type KinChatMember,
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -51,6 +52,26 @@ export const actingPeopleForAgent = Effect.fn("KinChatMembers.actingPeopleForAge
     people.add(agentOwner);
   }
   return [...people];
+});
+
+/**
+ * Role a person holds (or receives upon opening Discuss) in a task chat: keeps any existing
+ * member row's role, otherwise the first owner-level person becomes the chat's owner and everyone
+ * else is a member. Shared by `ensureTaskChatMember` and task-viewer history reads so web and
+ * coding-agent keys see the exact same rows.
+ */
+export const taskChatRoleFor = Effect.fn("KinChatMembers.taskChatRoleFor")(function* (
+  orgId: KinOrgId,
+  members: ReadonlyArray<Pick<KinChatMember, "principal" | "role">>,
+  personId: KinPersonId,
+) {
+  const existing = members.find(
+    (m) => m.principal._tag === "person" && m.principal.personId === personId,
+  );
+  if (existing !== undefined) return existing.role;
+  return !members.some((m) => m.role === "owner") && (yield* ownerLevel(orgId, personId))
+    ? ("owner" as const)
+    : ("member" as const);
 });
 
 /**

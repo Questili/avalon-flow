@@ -1,0 +1,549 @@
+import {
+  KIN_SPACE_BLOCK_TYPES,
+  KIN_SPACE_LIMITS,
+  KIN_SPACE_OP_NAMES,
+  KinSpaceBody,
+  KinSpaceOp,
+  KinSpacePart,
+  kinSpaceMisfits,
+  kinSpacePropsOf,
+  kinSpaceTooBig,
+  type KinSpaceBlockType,
+  type KinSpaceField,
+  type KinSpaceList,
+  type KinSpaceOpInput,
+  type KinSpaceProblem,
+} from "@t3tools/contracts";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
+
+/**
+ * Small changes to one person's definition, addressed by id and applied in order, all or none.
+ * Every problem in a batch comes back at once, each with where, what would fit and, when only one
+ * thing would, a ready op. Pure, so the tool, the screen's RPC and the tests share it.
+ */
+
+type Json = Record<string, unknown>;
+interface Place {
+  readonly id: string;
+  readonly page: boolean;
+  readonly blocks: Array<Json>;
+}
+
+const isOp = Schema.is(KinSpaceOp);
+const decodeBody = Schema.decodeUnknownExit(KinSpaceBody);
+const decodePart = Schema.decodeUnknownExit(KinSpacePart);
+const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isType = (value: unknown): value is KinSpaceBlockType =>
+  typeof value === "string" && (KIN_SPACE_BLOCK_TYPES as ReadonlyArray<string>).includes(value);
+
+const WHO_SEES = new Set([
+  "sensitive",
+  "private",
+  "visibleTo",
+  "visibility",
+  "audience",
+  "share",
+  "shared",
+  "people",
+  "who",
+  "access",
+  "roles",
+  "teamShared",
+]);
+const NOT_SHAPE_OPS = new Set(["share", "publish", "grant", "invite", "unshare", "visible"]);
+const DATA_OPS = /^(record|deal|deals|client|clients|row)[._]|^(update|edit|create|delete)$/;
+const WHO_SEES_WORDS =
+  "Who sees what is set in Settings → Team, by a person; a space only arranges what its person can already read.";
+const DATA_WORDS =
+  "A space changes how records look, not the records: change one with the record tools or on its own page.";
+
+/** Props people reach for by another name, and the one a part takes. */
+const ALIASES: Record<string, string> = {
+  group: "groupBy",
+  groupby: "groupBy",
+  show: "columns",
+  shows: "columns",
+  date: "dateField",
+  sum: "total",
+  parts: "blocks",
+  kind: "type",
+  view: "layout",
+  filter: "source",
+  where: "source",
+};
+
+const propNames = (type: KinSpaceBlockType) =>
+  kinSpacePropsOf(type).map((name) => name.replace(/\?$/, ""));
+
+/** Every place parts sit and every part by id, read fresh from the body. */
+const indexOf = (body: Json) => {
+  const pages = body.pages as Array<Json>;
+  const places = new Map<string, Place>();
+  const parts = new Map<string, { readonly place: Place; readonly block: Json }>();
+  const walk = (place: Place) => {
+    for (const block of place.blocks) {
+      if (!isObject(block) || typeof block.id !== "string") continue;
+      parts.set(block.id, { place, block });
+      if (block.type === "container" && Array.isArray(block.blocks)) {
+        const inner = { id: block.id, page: false, blocks: block.blocks as Array<Json> };
+        places.set(block.id, inner);
+        walk(inner);
+      }
+    }
+  };
+  for (const page of pages) {
+    const place = { id: String(page.id), page: true, blocks: page.blocks as Array<Json> };
+    places.set(place.id, place);
+    walk(place);
+  }
+  return { pages, places, parts };
+};
+
+/** The parts inside a container, nested ones too, as deep as a space may nest. */
+const inside = (block: Json, level = 0): Array<Json> =>
+  block.type !== "container" || !Array.isArray(block.blocks) || level >= KIN_SPACE_LIMITS.depth
+    ? []
+    : (block.blocks as Array<unknown>)
+        .filter(isObject)
+        .flatMap((child) => [child, ...inside(child, level + 1)]);
+const problemKey = (one: KinSpaceProblem) => `${one.part ?? ""}\0${one.code}\0${one.message}`;
+
+// With `count` ids taken, one of the next `count + 1` suffixes is always free.
+const freeId = (taken: (id: string) => boolean, id: string, count: number) =>
+  Array.from({ length: count + 1 }, (_, n) => `${id}-${n + 2}`).find((free) => !taken(free)) ??
+  `${id}-${count + 2}`;
+
+const shortIssue = (cause: unknown) =>
+  String(cause)
+    .replace(/\s+/g, " ")
+    .replace(/^.*?Error:\s*/, "")
+    .slice(0, 300);
+
+export type ApplyResult =
+  | { readonly ok: true; readonly body: KinSpaceBody }
+  | { readonly ok: false; readonly errors: ReadonlyArray<KinSpaceProblem> };
+
+/**
+ * `ops` applied to `body`, checked against the lists this person may read (`fieldsOf` gives
+ * undefined for any other). A part's fit is checked only where an op touched it, so a starter
+ * part over a list someone can't read doesn't block their other changes.
+ */
+export function applyOps(
+  body: KinSpaceBody,
+  ops: ReadonlyArray<KinSpaceOpInput>,
+  fieldsOf: (list: KinSpaceList) => ReadonlyArray<KinSpaceField> | undefined,
+): ApplyResult {
+  const next = structuredClone(body) as unknown as Json;
+  const errors: Array<KinSpaceProblem> = [];
+  const touched = new Map<string, string>();
+  const before = new Set(kinSpaceMisfits(body, fieldsOf).map(problemKey));
+
+  for (const [index, raw] of ops.entries()) {
+    const at = `ops[${index}]`;
+    const fail = (problem: Omit<KinSpaceProblem, "at">) => errors.push({ at, ...problem });
+    const { pages, places, parts } = indexOf(next);
+    const taken = (id: string) => places.has(id) || parts.has(id);
+    const name = String(raw.op);
+    if (!isOp(raw)) {
+      if (NOT_SHAPE_OPS.has(name)) fail({ code: "not_a_space_change", message: WHO_SEES_WORDS });
+      else if (DATA_OPS.test(name)) fail({ code: "not_a_space_change", message: DATA_WORDS });
+      else if (KIN_SPACE_OP_NAMES.includes(name as (typeof KIN_SPACE_OP_NAMES)[number]))
+        fail({
+          code: "bad_value",
+          message: `${name} is missing something or has a value it can't take; see space_catalogue for its shape.`,
+        });
+      else
+        fail({
+          code: "unknown_op",
+          message: `There is no ${name} change.`,
+          allowed: [...KIN_SPACE_OP_NAMES],
+        });
+      continue;
+    }
+    const op = raw;
+    const pageIds = pages.map((page) => String(page.id));
+    const findPage = (id: string) => {
+      const page = pages.find((one) => one.id === id);
+      if (page === undefined)
+        fail({
+          code: "unknown_part",
+          part: id,
+          message: `There is no page ${id}.`,
+          allowed: pageIds,
+        });
+      return page;
+    };
+    const findPart = (id: string) => {
+      const found = parts.get(id);
+      if (found === undefined) {
+        const ids = [...parts.keys()];
+        fail({
+          code: "unknown_part",
+          part: id,
+          message: `There is no part ${id}.`,
+          ...(ids.length <= 20 ? { allowed: ids } : {}),
+        });
+      }
+      return found;
+    };
+    /** Where `after` puts a new item among `siblings`, or null when it names none of them. */
+    const spot = (siblings: ReadonlyArray<Json>, after: string | undefined, part?: string) => {
+      if (after === undefined) return siblings.length;
+      if (after === "start") return 0;
+      const found = siblings.findIndex((one) => one.id === after);
+      if (found >= 0) return found + 1;
+      fail({
+        code: "unknown_part",
+        ...(part === undefined ? {} : { part }),
+        message: `${after} isn't beside it to go after.`,
+        allowed: ["start", ...siblings.map((one) => String(one.id))],
+      });
+      return null;
+    };
+    /** Props checked by name: who-sees props and unknown ones are refused, with the right name. */
+    const propsFit = (type: KinSpaceBlockType, props: Json, part: string) => {
+      const allowed = propNames(type);
+      let fine = true;
+      for (const key of Object.keys(props)) {
+        if (WHO_SEES.has(key)) {
+          fail({ code: "not_a_space_change", part, message: WHO_SEES_WORDS });
+          fine = false;
+        } else if (!allowed.includes(key)) {
+          const meant = ALIASES[key.toLowerCase()];
+          fail({
+            code: "bad_value",
+            part,
+            message: `A ${type} doesn't take ${key}.`,
+            allowed,
+            ...(meant !== undefined && allowed.includes(meant)
+              ? { fix: { op: "set", part, props: { [meant]: props[key] } } }
+              : {}),
+          });
+          fine = false;
+        }
+      }
+      return fine;
+    };
+    const roomIn = (place: Place, part: string) => {
+      if (place.blocks.length < KIN_SPACE_LIMITS.partsPerPlace) return true;
+      fail({
+        code: "limit",
+        part,
+        message: `${place.id} already holds ${KIN_SPACE_LIMITS.partsPerPlace} parts; remove one or put it in another place.`,
+      });
+      return false;
+    };
+
+    switch (op.op) {
+      case "name":
+        next.name = op.name;
+        break;
+      case "dock":
+        if (op.show) delete next.dock;
+        else next.dock = false;
+        break;
+      case "page.add": {
+        if (taken(op.page.id)) {
+          const id = freeId(taken, op.page.id, places.size + parts.size);
+          fail({
+            code: "duplicate_id",
+            part: op.page.id,
+            message: `${op.page.id} is taken.`,
+            allowed: [id],
+            fix: { ...op, page: { ...op.page, id } },
+          });
+          break;
+        }
+        if (pages.length >= KIN_SPACE_LIMITS.pages) {
+          fail({
+            code: "limit",
+            message: `A space holds ${KIN_SPACE_LIMITS.pages} pages; remove one first.`,
+          });
+          break;
+        }
+        const where = spot(pages, op.after);
+        if (where === null) break;
+        pages.splice(where, 0, { ...op.page, blocks: [] });
+        touched.set(op.page.id, at);
+        break;
+      }
+      case "page.set": {
+        const page = findPage(op.page);
+        if (page === undefined) break;
+        for (const key of ["title", "param"] as const) {
+          const value = op[key];
+          if (value === null) delete page[key];
+          else if (value !== undefined) page[key] = value;
+        }
+        touched.set(op.page, at);
+        break;
+      }
+      case "page.move": {
+        const page = findPage(op.page);
+        if (page === undefined) break;
+        pages.splice(pages.indexOf(page), 1);
+        const where = spot(pages, op.after);
+        if (where === null) {
+          pages.splice(0, 0, page);
+          break;
+        }
+        pages.splice(where, 0, page);
+        break;
+      }
+      case "page.remove": {
+        const page = findPage(op.page);
+        if (page === undefined) break;
+        if (pages.length === 1) {
+          fail({ code: "limit", part: op.page, message: "A space keeps at least one page." });
+          break;
+        }
+        pages.splice(pages.indexOf(page), 1);
+        break;
+      }
+      case "add": {
+        const part = op.part;
+        const id = typeof part.id === "string" ? part.id : undefined;
+        if (id === undefined || !isType(part.type)) {
+          fail({
+            code: "bad_value",
+            ...(id === undefined ? {} : { part: id }),
+            message: "A new part needs an id and a type.",
+            allowed: [...KIN_SPACE_BLOCK_TYPES],
+          });
+          break;
+        }
+        if (taken(id)) {
+          const free = freeId(taken, id, places.size + parts.size);
+          fail({
+            code: "duplicate_id",
+            part: id,
+            message: `${id} is taken.`,
+            allowed: [free],
+            fix: { ...op, part: { ...part, id: free } },
+          });
+          break;
+        }
+        const nested = inside(part).map((child) => String(child.id));
+        const clash = nested.find(
+          (one, n) => one === id || taken(one) || nested.indexOf(one) !== n,
+        );
+        if (clash !== undefined) {
+          fail({
+            code: "duplicate_id",
+            part: clash,
+            message: `${clash} is taken; every part in a space has its own id.`,
+          });
+          break;
+        }
+        const place = places.get(op.into);
+        if (place === undefined) {
+          fail({
+            code: "unknown_part",
+            part: op.into,
+            message: `There is no page or container ${op.into} to put it in.`,
+            allowed: [...places.keys()],
+          });
+          break;
+        }
+        const { id: _id, type, ...props } = part;
+        if (!propsFit(part.type, { type, ...props }, id) || !roomIn(place, id)) break;
+        const where = spot(place.blocks, op.after, id);
+        if (where === null) break;
+        place.blocks.splice(where, 0, structuredClone(part));
+        touched.set(id, at);
+        for (const child of nested) touched.set(child, at);
+        break;
+      }
+      case "set": {
+        const found = findPart(op.part);
+        if (found === undefined) break;
+        if ("id" in op.props) {
+          fail({
+            code: "bad_value",
+            part: op.part,
+            message: "A part keeps its id; add a new one and remove this one instead.",
+          });
+          break;
+        }
+        if ("blocks" in op.props) {
+          fail({
+            code: "bad_value",
+            part: op.part,
+            message: "A container's parts change one at a time, with add, move and remove.",
+          });
+          break;
+        }
+        const type = op.props.type ?? found.block.type;
+        if (!isType(type)) {
+          fail({
+            code: "bad_value",
+            part: op.part,
+            message: `There is no ${String(type)} part.`,
+            allowed: [...KIN_SPACE_BLOCK_TYPES],
+          });
+          break;
+        }
+        if (!propsFit(type, op.props, op.part)) break;
+        for (const [key, value] of Object.entries(op.props)) {
+          if (value === null) delete found.block[key];
+          else found.block[key] = structuredClone(value);
+        }
+        if (type !== found.block.type) found.block.type = type;
+        // A part that changed kind keeps only what its new kind takes; its source stays.
+        const keeps = new Set(propNames(type));
+        for (const key of Object.keys(found.block)) if (!keeps.has(key)) delete found.block[key];
+        touched.set(op.part, at);
+        break;
+      }
+      case "move": {
+        const found = findPart(op.part);
+        const place = places.get(op.into);
+        if (found === undefined) break;
+        const within = inside(found.block).map((child) => child.id);
+        if (place === undefined || op.into === op.part || within.includes(op.into)) {
+          fail({
+            code: "unknown_part",
+            part: op.into,
+            message: `There is no page or container ${op.into} to move it into.`,
+            allowed: [...places.keys()].filter((id) => id !== op.part && !within.includes(id)),
+          });
+          break;
+        }
+        if (place !== found.place && !roomIn(place, op.part)) break;
+        found.place.blocks.splice(found.place.blocks.indexOf(found.block), 1);
+        const where = spot(place.blocks, op.after, op.part);
+        if (where === null) {
+          found.place.blocks.push(found.block);
+          break;
+        }
+        place.blocks.splice(where, 0, found.block);
+        break;
+      }
+      case "remove": {
+        const found = findPart(op.part);
+        if (found === undefined) break;
+        found.place.blocks.splice(found.place.blocks.indexOf(found.block), 1);
+        touched.delete(op.part);
+        break;
+      }
+      case "record.set": {
+        const page = findPage(op.page);
+        if (page === undefined) break;
+        const record = (page.blocks as Array<Json>).find((block) => block.type === "record");
+        if (record === undefined) {
+          const withRecord = pages
+            .filter((one) => (one.blocks as Array<Json>).some((block) => block.type === "record"))
+            .map((one) => String(one.id));
+          fail({
+            code: "unknown_part",
+            part: op.page,
+            message: `Page ${op.page} has no record part.`,
+            allowed: withRecord,
+          });
+          break;
+        }
+        record.fields = [...op.fields];
+        touched.set(String(record.id), at);
+        break;
+      }
+    }
+  }
+  const tooBig = kinSpaceTooBig(next as { pages: Array<{ blocks: Array<unknown> }> });
+  if (tooBig !== undefined)
+    return { ok: false, errors: [...errors, { code: "limit", message: tooBig }] };
+  const opErrors = errors.length;
+  const { parts } = indexOf(next);
+  for (const [id, at] of touched) {
+    const found = parts.get(id);
+    if (found === undefined) continue;
+    const block = found.block.type === "container" ? { ...found.block, blocks: [] } : found.block;
+    const decoded = decodePart(block);
+    if (Exit.isFailure(decoded)) {
+      const type = found.block.type;
+      const missing = isType(type)
+        ? kinSpacePropsOf(type).filter(
+            (prop) => !prop.endsWith("?") && found.block[prop] === undefined,
+          )
+        : [];
+      errors.push({
+        at,
+        part: id,
+        code: tooMany(found.block) ? "limit" : "bad_value",
+        message:
+          missing.length > 0
+            ? `${id} needs ${missing.join(", ")}.`
+            : `${id} doesn't fit a ${String(type)}: ${shortIssue(decoded.cause)}`,
+        ...(isType(type) ? { allowed: kinSpacePropsOf(type) } : {}),
+      });
+    }
+  }
+  // A part that decodes is checked against the lists even when other ops failed, so one
+  // answer names every problem; the whole body is decoded only once each part fits.
+  const decoded = decodeBody(next);
+  if (Exit.isFailure(decoded) && errors.length === 0)
+    return {
+      ok: false,
+      errors: [
+        { code: "bad_value", message: `That doesn't fit a space: ${shortIssue(decoded.cause)}` },
+      ],
+    };
+  if (Exit.isFailure(decoded)) return { ok: false, errors };
+  // Every problem a change brings is reported, however deep; one already there before it only
+  // where the change touched its part, so a starter part over a list someone can't read stays.
+  const malformed = new Set(errors.slice(opErrors).map((one) => one.part));
+  const misfits = kinSpaceMisfits(decoded.value, fieldsOf).flatMap((problem) => {
+    const at = problem.part === undefined ? undefined : touched.get(problem.part);
+    if (problem.part !== undefined && malformed.has(problem.part)) return [];
+    if (at === undefined && before.has(problemKey(problem))) return [];
+    return [at === undefined ? problem : { ...problem, at }];
+  });
+  const order = (one: KinSpaceProblem) => Number(/\d+/.exec(one.at ?? "")?.[0] ?? -1);
+  const all = [...errors, ...misfits].sort((a, b) => order(a) - order(b));
+  return all.length > 0 ? { ok: false, errors: all } : { ok: true, body: decoded.value };
+}
+
+const tooMany = (block: Json) => {
+  const source = isObject(block.source) ? block.source : {};
+  const length = (value: unknown) => (Array.isArray(value) ? value.length : 0);
+  return (
+    length(block.columns) > KIN_SPACE_LIMITS.shows ||
+    length(block.fields) > KIN_SPACE_LIMITS.shows ||
+    length(block.items) > KIN_SPACE_LIMITS.actions ||
+    length(source.where) > KIN_SPACE_LIMITS.where
+  );
+};
+
+/** A change in a few words for its receipt, when its maker gave no reason. */
+export function describeOps(body: KinSpaceBody, ops: ReadonlyArray<KinSpaceOpInput>): string {
+  const { parts } = indexOf(body as unknown as Json);
+  const named = (id: string) => {
+    const title = parts.get(id)?.block.title;
+    return typeof title === "string" ? title : id;
+  };
+  const words = ops.map((op) => {
+    if (!isOp(op)) return op.op;
+    switch (op.op) {
+      case "set":
+        return op.props.type !== undefined || op.props.layout !== undefined
+          ? `${named(op.part)} as ${String(op.props.layout ?? op.props.type)}`
+          : `${named(op.part)} changed`;
+      case "add":
+        return `${String(op.part.title ?? op.part.id)} added`;
+      case "remove":
+        return `${named(op.part)} removed`;
+      case "move":
+        return `${named(op.part)} moved`;
+      case "name":
+        return `named ${op.name}`;
+      case "dock":
+        return op.show ? "back in the dock" : "out of the dock";
+      case "record.set":
+        return `${op.page} shows ${op.fields.join(", ")}`;
+      default:
+        return `page ${op.page === undefined ? "" : typeof op.page === "string" ? op.page : op.page.id} changed`;
+    }
+  });
+  return words.join("; ");
+}

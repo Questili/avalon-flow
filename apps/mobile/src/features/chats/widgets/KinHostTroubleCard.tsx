@@ -30,7 +30,6 @@ const ON_PHONE: ReadonlySet<KinTroubleAction> = new Set([
   "back_up",
   "open_agent",
   "open_connection",
-  "copy_details",
 ]);
 
 /** One cause's notice in the owner's chat, on the phone: the same words and taps as on web. */
@@ -99,7 +98,13 @@ export const KinHostTroubleCard = memo(function KinHostTroubleCard(props: {
       setDone({ line: KIN_HOST_COPY.copied, failed: false });
     }
   };
-  const actions = canAct ? view.actions.filter((action) => ON_PHONE.has(action.action)) : [];
+  // The provider's own text is never on the phone's screen: Copy details carries it, for anyone.
+  const actions = [
+    ...(canAct ? view.actions.filter((action) => ON_PHONE.has(action.action)) : []),
+    ...(view.detail === null
+      ? []
+      : [{ action: "copy_details" as const, label: KIN_HOST_COPY.copyDetails }]),
+  ];
 
   return (
     <View
@@ -126,11 +131,6 @@ export const KinHostTroubleCard = memo(function KinHostTroubleCard(props: {
       {view.signInElsewhere === null ? null : (
         <Text textRole="footnote" className="text-foreground">
           {view.signInElsewhere}
-        </Text>
-      )}
-      {view.detail === null ? null : (
-        <Text textRole="caption" selectable className="text-foreground-muted">
-          {`${KIN_HOST_COPY.details}: ${view.detail}`}
         </Text>
       )}
       {/* Once the trouble closes, the card's own line says how it ended. */}

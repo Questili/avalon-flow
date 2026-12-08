@@ -182,6 +182,12 @@ const MEMBER = [
   "kin.scheduled.resume",
   "kin.scheduled.runNow",
   "kin.search",
+  // Each person shapes only their own space; what it reads is refused at its lists.
+  "kin.spaces.catalogue",
+  "kin.spaces.change",
+  "kin.spaces.list",
+  "kin.spaces.shape",
+  "kin.spaces.subscribe",
   "kin.tasksKeys.issue",
   "kin.tasksKeys.list",
   "kin.tasksKeys.revoke",

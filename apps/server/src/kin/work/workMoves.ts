@@ -229,6 +229,7 @@ export const movePage = Effect.fn("KinWork.movePage")(function* (input: {
   const sql = yield* SqlClient.SqlClient;
   const saidBy = yield* lastHolderMessageByTask(
     orgId,
+    personId,
     chased.map((one) => one.row.recordId),
   ).pipe(workFailure);
   // Tasks the reader holds: why one came back to them, and who asked today where one stands.
