@@ -897,6 +897,7 @@ export class KinChatRepository extends Context.Service<
       input: Scope &
         KinChatHistoryInput & {
           readonly viewerMemberId?: KinMemberId;
+          readonly viewerPersonId?: KinPersonId;
           readonly receipts?: false;
           readonly messageIds?: ReadonlyArray<KinMessageId>;
         },
@@ -2978,6 +2979,33 @@ const make = Effect.gen(function* () {
                   reason: "not_found",
                   message: "Avalon Flow record not found.",
                 });
+              const viewerPrincipal =
+                viewer?.principal ??
+                (input.viewerPersonId === undefined
+                  ? undefined
+                  : ({ _tag: "person", personId: input.viewerPersonId } as const));
+              const ownerFilter =
+                viewer !== null
+                  ? viewer.role === "owner"
+                    ? sql`1`
+                    : sql`0`
+                  : input.viewerPersonId !== undefined
+                    ? sql`0`
+                    : sql`1`;
+              const readability =
+                viewer !== null
+                  ? readableBy(sql, input.orgId, viewer.memberId)
+                  : input.viewerPersonId !== undefined
+                    ? readableFrom(
+                        sql,
+                        input.orgId,
+                        sql`COALESCE((SELECT MAX(vm.joined_seq) FROM kin_chat_members vm
+                          WHERE vm.org_id = ${input.orgId} AND vm.chat_id = ${input.chatId}
+                            AND vm.principal_kind = 'person'
+                            AND vm.person_id = ${input.viewerPersonId}), 0)`,
+                        sql`1`,
+                      )
+                    : sql`1 = 1`;
               const rows = yield* SqlSchema.findAll({
                 Request: Schema.Unknown,
                 Result: MessageRow,
@@ -2985,16 +3013,16 @@ const make = Effect.gen(function* () {
                   () => sql`SELECT ${sql.literal(columns)} FROM kin_messages WHERE org_id = ${input.orgId}
  AND chat_id = ${input.chatId} AND seq < ${request.beforeSeq}
  ${input.messageIds === undefined ? sql`` : sql`AND message_id IN ${sql.in(input.messageIds)}`}
- AND ${historyStatus(viewer === null || viewer.role === "owner" ? sql`1` : sql`0`, viewer?.memberId ?? null)}
- AND ${readableBy(sql, input.orgId, viewer?.memberId)}
- AND NOT ${viewer?.principal._tag === "person" ? dismissedSystemLineSql(sql) : sql`0`}
+ AND ${historyStatus(ownerFilter, viewer?.memberId ?? null)}
+ AND ${readability}
+ AND NOT ${viewerPrincipal?._tag === "person" ? dismissedSystemLineSql(sql) : sql`0`}
  ORDER BY seq DESC LIMIT ${request.limit + 1}`,
               })(input);
               const shaped = rows
                 .slice(0, request.limit)
                 .reverse()
-                .map((m) => messageForViewer(m, viewer?.principal));
-              const messages = yield* linked(input.orgId, viewer?.principal, shaped, {
+                .map((m) => messageForViewer(m, viewerPrincipal));
+              const messages = yield* linked(input.orgId, viewerPrincipal, shaped, {
                 receipts: input.receipts !== false,
               });
               const widgets =
