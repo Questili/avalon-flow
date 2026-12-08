@@ -19,6 +19,7 @@ import { nudgeMessageId, steerMessageId } from "../chat/KinIdentity.ts";
 import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
 import { answeredEventId } from "../questions/approval.ts";
 import { companyWork, fullSessionRefusal, visibleOnKinEndpoint } from "./AgentSession.ts";
+import { isWebOnlyStamp, markOutside, outsideReadOnlyWeb } from "./OutsideContent.ts";
 import { isT3Tool } from "./t3Calls.ts";
 import { SESSION_REFUSAL } from "./Audience.ts";
 import { approvedWakeup, ownerOnlyWakeup } from "./Audience.testkit.ts";
@@ -268,3 +269,61 @@ it("counts every upstream toolkit's tools as T3's, so a new one is hidden until 
     [],
   );
 });
+
+it.effect(
+  "outsideReadOnlyWeb matches only exact web stamps, rejects look-alike keys, and keeps non-web reads past the cap",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const turn = { orgId, wakeupId: "wake-web-only" };
+      yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: turn.wakeupId });
+      assert.isFalse(yield* outsideReadOnlyWeb(turn));
+
+      yield* markOutside(turn, "web search");
+      assert.isTrue(yield* outsideReadOnlyWeb(turn));
+      yield* markOutside(turn, "web:example.com");
+      assert.isTrue(yield* outsideReadOnlyWeb(turn));
+
+      // Even after 9 distinct web hosts (past READS_MAX = 8), adding a mail read drops web-only.
+      for (let i = 1; i <= 9; i += 1) yield* markOutside(turn, `web:host-${i}.example`);
+      assert.isTrue(yield* outsideReadOnlyWeb(turn));
+      yield* markOutside(turn, "conn-mail", [{ k: "mail", from: "a@vendor.example" }]);
+      assert.isFalse(yield* outsideReadOnlyWeb(turn));
+
+      // Look-alike / malformed / non-web keys never pass as web-only.
+      for (const bad of [
+        "conn_mail",
+        "web",
+        "web-mail",
+        "websearch",
+        "web search extra",
+        "web:",
+        "web:evil/path",
+        "web:bad host",
+        "web:..",
+        "web:example.com\tnot-json",
+        'web:example.com\t{"r":[]}',
+        'web:example.com\t{"r":[{"k":"unknown"}]}',
+        'web:example.com\t{"r":[{"k":"web","id":"conn-1"}]}',
+        'web:example.com\t{"r":[{"k":"web","own":"p-1"}]}',
+        "files-read",
+        "bills",
+        "social:@studio",
+        "github",
+      ]) {
+        assert.isFalse(isWebOnlyStamp(bad), bad);
+        yield* sql`INSERT OR REPLACE INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${orgId}, ${turn.wakeupId}, 0, ${bad})`;
+        assert.isFalse(yield* outsideReadOnlyWeb(turn), bad);
+      }
+      for (const good of [
+        "web search",
+        "web:example.com",
+        "web:[::1]",
+        'web search\t{"r":[{"k":"web"}]}',
+        'web:example.com\t{"r":[{"k":"web","host":"example.com"},{"k":"web"}]}',
+      ]) {
+        assert.isTrue(isWebOnlyStamp(good), good);
+      }
+    }).pipe(Effect.provide(authorityLayer)),
+);

@@ -186,7 +186,7 @@ const cards = (ctx: Ctx) =>
       w.state_json AS state, m.silent FROM kin_recommendations r
     JOIN kin_widgets w ON w.org_id = r.org_id AND w.widget_id = r.widget_id
     JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
-    WHERE r.org_id = ${ctx.orgId} ORDER BY r.posted_at`.pipe(
+    WHERE r.org_id = ${ctx.orgId} ORDER BY r.posted_at, r.rowid`.pipe(
     Effect.map((rows) =>
       rows.map((row) => ({
         widgetId: row.widgetId as KinWidgetId,
@@ -274,86 +274,83 @@ const declines = (ctx: Ctx) =>
 const NOTICED =
   "Tech lead has been paused since 30 Dec, and 3 things wait for it, 1 of them a message from you.";
 
-it.effect(
-  "the pass posts one silent card in Needs you, once, and stays silent in a company's first 14 days",
-  () =>
-    run(({ ctx }) =>
-      Effect.gen(function* () {
-        const { sql, orgId, owner } = ctx;
-        yield* techWaits(ctx);
-        yield* sql`UPDATE kin_orgs SET created_at = '1969-12-25T00:00:00.000Z' WHERE org_id = ${orgId}`;
-        assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "new_company" });
-        yield* sql`UPDATE kin_orgs SET created_at = '1969-12-01T00:00:00.000Z' WHERE org_id = ${orgId}`;
-        // Not while the Chief of staff is mid-turn: its wake-up's posts here are counted. The
-        // scheduler's next sweep, not the next hour, tries again once the turn is done.
-        yield* sql`UPDATE kin_wakeups SET status = 'running'
+it.effect("the pass posts one silent card in Needs you, once, including in a new company", () =>
+  run(({ ctx }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner } = ctx;
+      yield* techWaits(ctx);
+      // A new company (< 14 days old) is not held back.
+      yield* sql`UPDATE kin_orgs SET created_at = '1969-12-25T00:00:00.000Z' WHERE org_id = ${orgId}`;
+      // Not while the Chief of staff is mid-turn: its wake-up's posts here are counted. The
+      // scheduler's next sweep, not the next hour, tries again once the turn is done.
+      yield* sql`UPDATE kin_wakeups SET status = 'running'
           WHERE org_id = ${orgId} AND wakeup_id = 'chief-wake'`;
-        const sweep = yield* sweeps;
-        yield* sweep;
-        assert.lengthOf(yield* cards(ctx), 0);
-        yield* sql`UPDATE kin_wakeups SET status = 'completed'
+      const sweep = yield* sweeps;
+      yield* sweep;
+      assert.lengthOf(yield* cards(ctx), 0);
+      yield* sql`UPDATE kin_wakeups SET status = 'completed'
           WHERE org_id = ${orgId} AND wakeup_id = 'chief-wake'`;
-        yield* sweep;
-        const [card, ...more] = yield* cards(ctx);
-        assert.lengthOf(more, 0);
-        assert.strictEqual(card!.silent, 1);
-        assert.strictEqual(card!.state.question, "Resume Tech lead?");
-        assert.include(card!.state.detail, NOTICED);
-        assert.deepStrictEqual(
-          card!.state.options.map((option) => option.label),
-          ["Resume Tech lead", "Not now"],
-        );
-        assert.deepStrictEqual(
-          yield* sql`SELECT option_id AS "optionId", json_extract(plan_json, '$.kind') AS kind,
+      yield* sweep;
+      const [card, ...more] = yield* cards(ctx);
+      assert.lengthOf(more, 0);
+      assert.strictEqual(card!.silent, 1);
+      assert.strictEqual(card!.state.question, "Resume Tech lead?");
+      assert.include(card!.state.detail, NOTICED);
+      assert.deepStrictEqual(
+        card!.state.options.map((option) => option.label),
+        ["Resume Tech lead", "Not now"],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT option_id AS "optionId", json_extract(plan_json, '$.kind') AS kind,
               json_extract(plan_json, '$.answer') AS answer
             FROM kin_card_plans WHERE org_id = ${orgId} AND widget_id = ${card!.widgetId}
             ORDER BY option_id`,
-          [
-            { optionId: "option-1", kind: "recommend", answer: "do" },
-            { optionId: "option-2", kind: "recommend", answer: "not_now" },
-          ],
-        );
-        // It waits on Rhea in Needs you once, as the card.
-        assert.strictEqual(yield* waitingOn(ctx, card!), 1);
-        assert.strictEqual(yield* needsYouOn(ctx, card!), 1);
-        assert.deepStrictEqual(yield* list(ctx), [
-          { outcome: "Waiting in Needs you.", action: null },
-        ]);
-        // Settings dates what it noticed: "waiting now" was then.
-        assert.strictEqual(
-          (yield* KinRecommend.list(orgId, owner.personId)).rows[0]!.noticed,
-          `Noticed 3 Jan: ${NOTICED}`,
-        );
-        // One at a time: nothing more while it waits, later that day or the next.
-        assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "card_open" });
-        yield* TestClock.adjust("11 hours");
-        assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "card_open" });
-        assert.lengthOf(yield* cards(ctx), 1);
-        // At its time limit it leaves Needs you, and the sweep closes it saying it ran out,
-        // without another message in the chat.
-        yield* TestClock.adjust("13 hours");
-        const said = yield* chiefMessages(ctx);
-        assert.strictEqual(yield* needsYouOn(ctx, card!), 0);
-        yield* KinRecommend.closeRanOut(yield* Clock.currentTimeMillis);
-        assert.strictEqual(yield* waitingOn(ctx, card!), 0);
-        const [ranOut] = yield* cards(ctx);
-        assert.isNotNull(ranOut!.closedAt);
-        assert.deepStrictEqual(ranOut!.state.outcome, {
-          title: "Ran out",
-          text: "This suggestion ran out before you answered, so nothing changed. Settings, under Recommendations, can ask again.",
-        });
-        assert.deepStrictEqual(yield* chiefMessages(ctx), said);
-        // Ran out unanswered: neither yes nor no, and quiet a week.
-        yield* TestClock.adjust("1 hour");
-        assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "nothing" });
-        assert.deepStrictEqual(yield* list(ctx), [
-          {
-            outcome: "Not answered. Avalon Flow may suggest it again after 11 Jan.",
-            action: { kind: "ask_again", label: "Ask again" },
-          },
-        ]);
-      }).pipe(Effect.scoped),
-    ),
+        [
+          { optionId: "option-1", kind: "recommend", answer: "do" },
+          { optionId: "option-2", kind: "recommend", answer: "not_now" },
+        ],
+      );
+      // It waits on Rhea in Needs you once, as the card.
+      assert.strictEqual(yield* waitingOn(ctx, card!), 1);
+      assert.strictEqual(yield* needsYouOn(ctx, card!), 1);
+      assert.deepStrictEqual(yield* list(ctx), [
+        { outcome: "Waiting in Needs you.", action: null },
+      ]);
+      // Settings dates what it noticed: "waiting now" was then.
+      assert.strictEqual(
+        (yield* KinRecommend.list(orgId, owner.personId)).rows[0]!.noticed,
+        `Noticed 3 Jan: ${NOTICED}`,
+      );
+      // One at a time: nothing more while it waits, later that day or the next.
+      assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "card_open" });
+      yield* TestClock.adjust("11 hours");
+      assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "card_open" });
+      assert.lengthOf(yield* cards(ctx), 1);
+      // At its time limit it leaves Needs you, and the sweep closes it saying it ran out,
+      // without another message in the chat.
+      yield* TestClock.adjust("13 hours");
+      const said = yield* chiefMessages(ctx);
+      assert.strictEqual(yield* needsYouOn(ctx, card!), 0);
+      yield* KinRecommend.closeRanOut(yield* Clock.currentTimeMillis);
+      assert.strictEqual(yield* waitingOn(ctx, card!), 0);
+      const [ranOut] = yield* cards(ctx);
+      assert.isNotNull(ranOut!.closedAt);
+      assert.deepStrictEqual(ranOut!.state.outcome, {
+        title: "Ran out",
+        text: "This suggestion ran out before you answered, so nothing changed. Settings, under Recommendations, can ask again.",
+      });
+      assert.deepStrictEqual(yield* chiefMessages(ctx), said);
+      // Ran out unanswered: quiet for the same unchanged facts until things change or Ask again.
+      yield* TestClock.adjust("1 hour");
+      assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "nothing" });
+      assert.deepStrictEqual(yield* list(ctx), [
+        {
+          outcome: "Not answered. Avalon Flow won't suggest this again unless things change.",
+          action: { kind: "ask_again", label: "Ask again" },
+        },
+      ]);
+    }).pipe(Effect.scoped),
+  ),
 );
 
 // Kin's own suggestion is an ask to the owner: it waits until answered, its own run-out or a
@@ -399,7 +396,7 @@ it.effect("recommend: its card is an ask that lives until answered, expiry or mo
 );
 
 it.effect(
-  "clearing the chat ends an open suggestion then: its quiet week runs from the clear, and its old tap does nothing",
+  "clearing the chat ends an open suggestion then: it stays quiet for unchanged facts, and its old tap does nothing",
   () =>
     run(({ ctx }) =>
       Effect.gen(function* () {
@@ -411,7 +408,7 @@ it.effect(
         yield* ctx.chats.clear(owner, { chatId: ctx.chiefChat });
         assert.deepStrictEqual(yield* list(ctx), [
           {
-            outcome: "Not answered. Avalon Flow may suggest it again after 11 Jan.",
+            outcome: "Not answered. Avalon Flow won't suggest this again unless things change.",
             action: { kind: "ask_again", label: "Ask again" },
           },
         ]);
@@ -420,14 +417,14 @@ it.effect(
         assert.isNotNull(yield* techPausedAt(ctx));
         assert.strictEqual(
           (yield* KinRecommend.list(orgId, owner.personId)).rows[0]!.outcome,
-          "Not answered. Avalon Flow may suggest it again after 11 Jan.",
+          "Not answered. Avalon Flow won't suggest this again unless things change.",
         );
       }),
     ),
 );
 
 it.effect(
-  "Not now quiets the suggestion 30 days, then 90, then for good, and Ask again lets it speak",
+  "Not now quiets the suggestion while its facts are unchanged, re-offers when facts change, and Ask again lets it speak",
   () =>
     run(({ ctx }) =>
       Effect.gen(function* () {
@@ -447,31 +444,33 @@ it.effect(
         });
         assert.isNotNull(yield* techPausedAt(ctx));
         assert.deepStrictEqual((yield* list(ctx))[0], {
-          outcome: "Not now on 3 Jan. Avalon Flow won't suggest this before 2 Feb.",
+          outcome: "Not now on 3 Jan. Avalon Flow won't suggest this again unless things change.",
           action: { kind: "ask_again", label: "Ask again" },
         });
-        // Each step is a day on the clock, and the rest of the span for the stored rows.
-        const days = (count: number) =>
-          Effect.andThen(TestClock.adjust("24 hours"), timePasses(ctx, count - 1));
-        yield* days(29);
+        // Stays quiet on the next tick and even a year later while the underlying facts are unchanged.
         assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "nothing" });
-        yield* days(1);
-        assert.deepStrictEqual(yield* notNow, {
-          title: "Not now",
-          text: "You left it as it is. Settings, under Recommendations, can ask again.",
-        });
-        yield* days(89);
+        yield* TestClock.adjust("2 hours");
         assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "nothing" });
-        yield* days(1);
-        assert.deepStrictEqual(yield* notNow, {
-          title: "Not now",
-          text: "You left it as it is. Settings, under Recommendations, can ask again.",
-        });
-        yield* days(365);
+        yield* timePasses(ctx, 365);
         assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "nothing" });
+        // When the underlying facts change (new pause episode), it is offered again immediately —
+        // even on the same day and after repeated declines (no 30d/90d/forever ladder).
+        for (const step of [1, 2, 3]) {
+          yield* LeadProvision.setPaused({ by: owner, orgId, agentId: tech, paused: false });
+          yield* pausedTech(ctx, 4 + step, 0);
+          assert.deepStrictEqual(yield* notNow, {
+            title: "Not now",
+            text: "You left it as it is. Settings, under Recommendations, can ask again.",
+          });
+          assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "nothing" });
+        }
+        // Ask again lets it speak immediately even without a fact change.
         const [latest] = (yield* KinRecommend.list(orgId, owner.personId)).rows;
         assert.deepStrictEqual(latest!.action, { kind: "ask_again", label: "Ask again" });
-        assert.include(latest!.outcome, "Avalon Flow won't suggest this again.");
+        assert.include(
+          latest!.outcome,
+          "Avalon Flow won't suggest this again unless things change.",
+        );
         const after = yield* KinRecommend.askAgain(orgId, owner.personId, latest!.recId);
         assert.include(after.rows[0]!.outcome, "Avalon Flow may suggest it again.");
         assert.isNull(after.rows[0]!.action);
@@ -481,7 +480,7 @@ it.effect(
 );
 
 it.effect(
-  "a tap after the situation changed does nothing and says so; one a day, never past five in Needs you, never in quiet hours",
+  "a tap after the situation changed does nothing and says so; quiet hours still hold, but same-day and busy Needs you do not",
   () =>
     run(({ ctx }) =>
       Effect.gen(function* () {
@@ -499,13 +498,8 @@ it.effect(
         assert.isNull(yield* techPausedAt(ctx));
         yield* pausedTech(ctx, 4, 0);
 
-        // One a day: the same day, nothing more even with the rule firing again.
-        assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "posted_today" });
-        // Never in Rhea's quiet hours.
-        yield* TestClock.adjust("13 hours");
-        assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "quiet_hours" });
-        // Never with more than five things waiting on Rhea.
-        yield* TestClock.adjust("11 hours");
+        // No 1-card/day cap: after settling, a suggestion can post again the same day, even with
+        // more than five items waiting in Needs you.
         yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
         const [thread] = yield* sql<{ threadId: string }>`SELECT thread_id AS "threadId"
           FROM kin_leads WHERE org_id = ${orgId} AND agent_id = ${chief}`;
@@ -526,45 +520,15 @@ it.effect(
               options: [{ label: "North" }, { label: "South" }],
             },
           );
-        assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "busy" });
+        const second = yield* tick(ctx);
+        assert.strictEqual(second._tag, "posted");
+        if (second._tag !== "posted") return;
+        yield* tap(ctx, second.widgetId, "option-2");
+        // Never in Rhea's quiet hours.
+        yield* TestClock.adjust("13 hours");
+        assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "quiet_hours" });
       }),
     ),
-);
-
-it.effect("six tasks due today hold a suggestion; later or undated tasks do not", () =>
-  run(({ ctx }) =>
-    Effect.gen(function* () {
-      const { sql, orgId, owner } = ctx;
-      yield* techWaits(ctx);
-      const now = yield* Clock.currentTimeMillis;
-      yield* sql`UPDATE kin_trigger_settings SET time_zone = 'Asia/Kolkata' WHERE org_id = ${orgId}`;
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'work', 'Work', 'W', 1, 0)
-        ON CONFLICT DO NOTHING`;
-      const tomorrow = Date.parse("1970-01-03T18:30:00.000Z");
-      // Unconfirmed tasks stay in Needs you even when dated later or undated.
-      for (const n of [1, 2, 3, 4, 5, 6])
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, due_at, due_all_day, created_by_kind, created_by_id, origin_key,
-            created_at, updated_at, confirmed)
-          VALUES (${orgId}, ${`busy-task-${n}`}, 'work', ${`W-${n}`}, ${`Offsite task ${n}`},
-            'doing', 'person', ${owner.personId}, ${tomorrow - 1}, 1, 'person', ${owner.personId},
-            ${`busy-task-${n}`}, ${now}, ${now}, 0)`;
-      assert.deepStrictEqual(yield* tick(ctx), { _tag: "skipped", why: "busy" });
-
-      yield* sql`UPDATE kin_records
-        SET due_at = CASE WHEN key IN ('W-1', 'W-2', 'W-3') THEN ${tomorrow} ELSE NULL END,
-          due_all_day = 0
-        WHERE org_id = ${orgId} AND register_id = 'work'`;
-      const open = yield* KinOpen.compute({
-        orgId,
-        viewer: { personId: owner.personId, ownerLevel: true },
-        at: now,
-      });
-      assert.strictEqual(open.counts.needsYou, 6);
-      assert.include(yield* tick(ctx), { _tag: "posted" });
-    }),
-  ),
 );
 
 it.effect(
@@ -1742,6 +1706,26 @@ it.effect.each([
           (yield* cards(ctx))[0]!.state.detail,
           `from ${harborAddress} ${phrase} ops@tidewater.example since 24 Nov.`,
         );
+      }),
+    ),
+);
+
+it.effect(
+  "a bank sender suggestion posts on the same day after another suggestion was declined",
+  () =>
+    runBank(({ ctx }) =>
+      Effect.gen(function* () {
+        yield* idle(ctx);
+        yield* pausedTech(ctx, 4, 3);
+        yield* ctx.sql`UPDATE kin_events SET queued_at = ${BANK_NOW} WHERE org_id = ${ctx.orgId}`;
+        const first = yield* tick(ctx);
+        assert.strictEqual(first._tag, "posted");
+        if (first._tag !== "posted") return;
+        yield* tap(ctx, first.widgetId, "option-2");
+        yield* forwardBankMail(ctx, "", "00004821");
+        const second = yield* tick(ctx);
+        assert.strictEqual(second._tag, "posted");
+        assert.include((yield* cards(ctx)).at(-1)!.state.detail, harborAddress);
       }),
     ),
 );
