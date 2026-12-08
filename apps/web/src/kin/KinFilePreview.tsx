@@ -7,7 +7,6 @@ import { AtomRegistry } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { createContext, use, useSyncExternalStore } from "react";
 
-import { AttachmentFilePreview } from "../components/files/AttachmentFilePreview";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -20,6 +19,7 @@ import {
 import { Spinner } from "../components/ui/spinner";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinClient } from "./kinClient";
+import { LazyAttachmentFilePreview } from "./KinLazyFilePreview";
 
 /** A file the host keeps as an attachment: a chat upload, or the PDF a doc was made into. */
 export interface KinPreviewFile {
@@ -180,7 +180,7 @@ export function KinFilePreviewHost() {
           showCloseButton={false}
         >
           <DialogTitle className="sr-only">{now.file.name}</DialogTitle>
-          <AttachmentFilePreview
+          <LazyAttachmentFilePreview
             key={now.file.attachmentId}
             name={now.file.name}
             mimeType={now.file.mimeType}

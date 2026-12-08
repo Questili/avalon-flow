@@ -442,6 +442,7 @@
     "apps/server/src/relay/AgentAwarenessRelay.ts",
     "apps/server/src/scheduledTasks/webhookRoute.test.ts",
     "apps/server/src/scheduledTasks/webhookRoute.ts",
+    "apps/server/src/secrets/SecretRequests.ts",
     "apps/server/src/server.ts",
     "apps/server/src/serverSettings.ts",
     "apps/server/src/terminal/OutputProtocol.test.ts",

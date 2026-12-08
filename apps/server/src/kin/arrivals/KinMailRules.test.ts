@@ -1270,6 +1270,85 @@ it.effect("a rule pulse claims alone and keeps the setter's private destination"
   }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
 );
 
+it.effect(
+  "an edit by another owner attributes runs to the editor while keeping the original setter",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const rules = yield* MailRules.KinMailRules;
+      const queue = yield* EventQueue.KinEventQueue;
+      yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id,
+        from_address, noticed_at, class, state, sender_check)
+        VALUES ('org', 'juniper-invoice', 'mail', 'juniper-invoice', 'bill@juniper.example',
+          0, 'known_biller', 'settled', 'passed')`;
+      const rule = yield* rules.createFromTap(owners, tap);
+      const ref = { orgId, ruleId: rule.ruleId };
+      const edit = { ...ref, match, what: "File the bill and note the due date." };
+      const edited = yield* rules.update([{ _tag: "person", orgId, personId: rhea }], edit);
+      assert.strictEqual(edited.saidBy, meera);
+      assert.strictEqual(edited.setterName, "Meera");
+
+      assert.strictEqual((yield* rules.runNow(owners, ref)).status, "queued");
+      const wakeupId = KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80JD2");
+      const [ready] = yield* queue.readyLeads(orgId);
+      yield* TestClock.setTime(ready!.readyAt);
+      const [event] = yield* queue.claim({ orgId, agentId, wakeupId, model: "fixture" });
+      if (event?._tag !== "pulse") return assert.fail("Expected a rule pulse.");
+      assert.deepStrictEqual(yield* checkRuleWake(event), {
+        setterName: "Rhea",
+        what: edit.what,
+      });
+
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${rhea}`;
+      assert.deepStrictEqual(yield* checkRuleWake(event), { held: "setter_demoted" });
+      yield* sql`UPDATE kin_people SET removed_at = 1 WHERE org_id = ${orgId} AND person_id = ${rhea}`;
+      assert.deepStrictEqual(yield* checkRuleWake(event), { held: "setter_left" });
+    }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
+it.effect("a queued mail rule wake drops quietly when edited filters no longer match it", () =>
+  Effect.gen(function* () {
+    const sql = yield* seed();
+    const rules = yield* MailRules.KinMailRules;
+    const queue = yield* EventQueue.KinEventQueue;
+    yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id,
+        from_address, noticed_at, class, state, has_file, sender_check)
+        VALUES ('org', 'juniper-plain', 'mail', 'juniper-plain', 'bill@juniper.example',
+          0, 'known_biller', 'settled', 0, 'passed')`;
+    const rule = yield* rules.createFromTap(owners, tap);
+    const ref = { orgId, ruleId: rule.ruleId };
+    assert.strictEqual((yield* rules.runNow(owners, ref)).status, "queued");
+    const wakeupId = KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80JD3");
+    const [ready] = yield* queue.readyLeads(orgId);
+    yield* TestClock.setTime(ready!.readyAt);
+    const [event] = yield* queue.claim({ orgId, agentId, wakeupId, model: "fixture" });
+    if (event?._tag !== "pulse") return assert.fail("Expected a rule pulse.");
+
+    // Editing only the instruction keeps the queued wake runnable.
+    yield* rules.update(owners, { ...ref, match, what: "New words, same filters." });
+    assert.deepStrictEqual(yield* checkRuleWake(event), {
+      setterName: "Meera",
+      what: "New words, same filters.",
+    });
+
+    // Tightening the sender filter drops the queued mail.
+    yield* rules.update(owners, {
+      ...ref,
+      match: { ...match, from: [{ address: "finance@juniper.example" }] },
+      what: "Only finance bills.",
+    });
+    assert.deepStrictEqual(yield* checkRuleWake(event), { dropped: true });
+
+    // Adding a subject filter also drops mail queued without one.
+    yield* rules.update(owners, {
+      ...ref,
+      match: { ...match, subjectHas: ["invoice"] },
+      what: "Only invoice subjects.",
+    });
+    assert.deepStrictEqual(yield* checkRuleWake(event), { dropped: true });
+  }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
 it.effect("every rule change and run reaches each owner-level screen, and never a teammate's", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(9 * 60 * 60_000);
