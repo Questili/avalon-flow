@@ -29,7 +29,7 @@ import { cutLine } from "../text.ts";
 import { CODING_AGENT_NAME, markedKey } from "./keyCall.ts";
 import { proposalWaits } from "../connections/ConnectionRows.ts";
 import { PreparedJson, shownMail } from "../connections/Sending.ts";
-import { canPersonReadChoiceWidget } from "../chat/privateCards.ts";
+import { readableChoiceWidgetIds } from "../chat/privateCards.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { personSeesRecord } from "./recordSight.ts";
 import { iso } from "../dayText.ts";
@@ -295,10 +295,18 @@ export const waitingCards = Effect.fn("KinRecordComments.waitingCards")(function
     );
   }
   const byKey = new Map(records.map((record) => [record.key, record.recordId]));
+  const readableQuestions =
+    owner || questions.length === 0
+      ? undefined
+      : yield* readableChoiceWidgetIds(
+          orgId,
+          personId,
+          questions.map((question) => KinWidgetId.make(question.widgetId)),
+        );
   for (const question of questions) {
     if (
-      !owner &&
-      !(yield* canPersonReadChoiceWidget(orgId, personId, KinWidgetId.make(question.widgetId)))
+      readableQuestions !== undefined &&
+      !readableQuestions.has(KinWidgetId.make(question.widgetId))
     )
       continue;
     for (const word of aboutKeys(question.about)) {

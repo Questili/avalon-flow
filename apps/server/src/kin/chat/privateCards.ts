@@ -120,12 +120,12 @@ const isOwnerOnlyCard = (
   card.addressedTo?.kind === "owner_level" ||
   isMoneyOrMail(card, plans);
 
-const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(function* (input: {
+export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(function* (input: {
   readonly orgId: KinOrgId;
   readonly personId: KinPersonId;
   readonly isOwner: boolean;
   readonly card: ChoiceCard;
-  readonly ask: AskRowMeta | undefined;
+  readonly ask: Pick<AskRowMeta, "recipient" | "personId" | "aboutJson"> | undefined;
   readonly plans: ReadonlyArray<CardPlan>;
 }) {
   if (input.isOwner) {
@@ -298,9 +298,9 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
     const [widgetRow] = yield* sql<{ stateJson: string }>`
       SELECT state_json AS "stateJson" FROM kin_widgets
       WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId} AND type = 'choice' LIMIT 1`;
-    if (widgetRow === undefined) return true;
+    if (widgetRow === undefined) return false;
     const parsed = decodeChoiceJson(widgetRow.stateJson);
-    if (Option.isNone(parsed)) return true;
+    if (Option.isNone(parsed)) return false;
     const card = parsed.value;
     const plans =
       (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId) ?? [];
@@ -338,20 +338,22 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
 /** Whether `personId` may currently read a stored choice widget (ask or pre-ask card). */
 export const canPersonReadChoiceWidget = Effect.fn("KinPrivateCards.canPersonReadChoiceWidget")(
   function* (orgId: KinOrgId, personId: KinPersonId, widgetId: KinWidgetId) {
+    const isOwner = yield* ownerLevel(orgId, personId);
+    if (isOwner) return true;
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ type: string; stateJson: string }>`
       SELECT type, state_json AS "stateJson" FROM kin_widgets
       WHERE org_id = ${orgId} AND widget_id = ${widgetId} LIMIT 1`;
-    if (row === undefined || row.type !== "choice") return true;
+    if (row === undefined) return false;
+    if (row.type !== "choice") return true;
     const parsed = decodeChoiceJson(row.stateJson);
-    if (Option.isNone(parsed)) return true;
-    const isOwner = yield* ownerLevel(orgId, personId);
+    if (Option.isNone(parsed)) return false;
     const ask = (yield* loadAsksByWidget(orgId, [widgetId])).get(widgetId);
     const plans = (yield* loadPlansByWidget(orgId, [widgetId])).get(widgetId) ?? [];
     return yield* canPersonReadCard({
       orgId,
       personId,
-      isOwner,
+      isOwner: false,
       card: parsed.value,
       ask,
       plans,
@@ -359,28 +361,75 @@ export const canPersonReadChoiceWidget = Effect.fn("KinPrivateCards.canPersonRea
   },
 );
 
+/** Batched read-time check for which stored choice widgets `personId` may currently read. */
+export const readableChoiceWidgetIds = Effect.fn("KinPrivateCards.readableChoiceWidgetIds")(
+  function* (orgId: KinOrgId, personId: KinPersonId, widgetIds: ReadonlyArray<KinWidgetId>) {
+    const allowed = new Set<KinWidgetId>();
+    if (widgetIds.length === 0) return allowed;
+    const isOwner = yield* ownerLevel(orgId, personId);
+    if (isOwner) {
+      for (const id of widgetIds) allowed.add(id);
+      return allowed;
+    }
+    const uniqueIds = [...new Set(widgetIds)];
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ widgetId: KinWidgetId; type: string; stateJson: string }>`
+      SELECT widget_id AS "widgetId", type, state_json AS "stateJson" FROM kin_widgets
+      WHERE org_id = ${orgId} AND widget_id IN ${sql.in(uniqueIds)}`;
+    const byId = new Map(rows.map((row) => [row.widgetId, row]));
+    const choiceIds = rows.filter((row) => row.type === "choice").map((row) => row.widgetId);
+    const [asks, plansByWidget] =
+      choiceIds.length === 0
+        ? [new Map<KinWidgetId, AskRowMeta>(), new Map<KinWidgetId, Array<CardPlan>>()]
+        : yield* Effect.all([
+            loadAsksByWidget(orgId, choiceIds),
+            loadPlansByWidget(orgId, choiceIds),
+          ]);
+    for (const widgetId of uniqueIds) {
+      const row = byId.get(widgetId);
+      if (row === undefined) continue;
+      if (row.type !== "choice") {
+        allowed.add(widgetId);
+        continue;
+      }
+      const parsed = decodeChoiceJson(row.stateJson);
+      if (Option.isNone(parsed)) continue;
+      const readable = yield* canPersonReadCard({
+        orgId,
+        personId,
+        isOwner: false,
+        card: parsed.value,
+        ask: asks.get(widgetId),
+        plans: plansByWidget.get(widgetId) ?? [],
+      });
+      if (readable) allowed.add(widgetId);
+    }
+    return allowed;
+  },
+);
+
 /** Whether `personId` may currently receive a push for a choice ask widget. */
 export const canPersonPushChoiceWidget = Effect.fn("KinPrivateCards.canPersonPushChoiceWidget")(
   function* (orgId: KinOrgId, personId: KinPersonId, widgetId: KinWidgetId) {
+    const isOwner = yield* ownerLevel(orgId, personId);
+    if (isOwner) return true;
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ type: string; stateJson: string }>`
       SELECT type, state_json AS "stateJson" FROM kin_widgets
       WHERE org_id = ${orgId} AND widget_id = ${widgetId} LIMIT 1`;
-    if (row === undefined || row.type !== "choice") return true;
-    const parsed = decodeChoiceJson(row.stateJson);
-    if (Option.isNone(parsed)) return true;
+    if (row === undefined) return false;
+    if (row.type !== "choice") return true;
     const ask = (yield* loadAsksByWidget(orgId, [widgetId])).get(widgetId);
+    const parsed = decodeChoiceJson(row.stateJson);
     if (ask === undefined) {
-      return parsed.value.addressedTo?.kind === "owner_level"
-        ? yield* ownerLevel(orgId, personId)
-        : true;
+      return !(Option.isSome(parsed) && parsed.value.addressedTo?.kind === "owner_level");
     }
-    const isOwner = yield* ownerLevel(orgId, personId);
+    if (Option.isNone(parsed)) return false;
     const plans = (yield* loadPlansByWidget(orgId, [widgetId])).get(widgetId) ?? [];
     return yield* canPersonReadCard({
       orgId,
       personId,
-      isOwner,
+      isOwner: false,
       card: parsed.value,
       ask,
       plans,

@@ -147,7 +147,7 @@ import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
-import { cardsForViewer } from "./privateCards.ts";
+import { canPersonReadChoiceWidget, cardsForViewer } from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { filesSwitch } from "../files/switch.ts";
@@ -2433,6 +2433,13 @@ const make = Effect.gen(function* () {
       return isKinChatError(result) ? result : { askMessage: result };
     }
     const { widget, member } = yield* tapTarget(identity, request.widgetId);
+    if (
+      widget.type === "choice" &&
+      !(yield* canPersonReadChoiceWidget(identity.orgId, identity.personId, widget.widgetId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ))
+    )
+      return yield* notAllowed;
     if (widget.type === KIN_MAIL_RULE_CARD_TYPE)
       return yield* actOnMailRule(identity, member, widget, request);
     if (

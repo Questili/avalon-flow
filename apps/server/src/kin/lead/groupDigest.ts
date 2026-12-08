@@ -160,7 +160,7 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
       addOpenItem("an item is waiting on the owners");
       continue;
     }
-    addOpenItem(clip(card.title, 80));
+    addOpenItem("an item is waiting on someone else");
   }
 
   const recentPeople = yield* sql<{ name: string; body: string }>`

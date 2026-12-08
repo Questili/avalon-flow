@@ -30,6 +30,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { turnAudience } from "../lead/Audience.ts";
+import { canChatAudienceReadWidget, canPersonReadChoiceWidget } from "../chat/privateCards.ts";
+import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { cardText } from "../tasksKey/cardText.ts";
 import { wakeEvent } from "../lead/ChatWake.ts";
 import { keySentClientId } from "../chat/keySent.ts";
@@ -847,13 +849,13 @@ it.effect(
 it.effect("a record close moots its ask, but a Done tap answers its own ask atomically", () =>
   Effect.gen(function* () {
     const { open, asks, chat, records, direct, events, sql } = yield* seed();
-    const task = (title: string) =>
+    const task = (title: string, owner = rhea.personId) =>
       records.create(orgId, writer, {
         title,
         originKey: title,
-        owner: { _tag: "person", personId: rhea.personId },
+        owner: { _tag: "person", personId: owner },
       });
-    const { row: hand } = yield* task("Close by hand");
+    const { row: hand } = yield* task("Close by hand", zoya.personId);
     const first = yield* open({ about: [hand.key] });
     yield* records.update(orgId, writer, hand.key, { state: "done" });
     assert.strictEqual(
@@ -3976,43 +3978,180 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("withheld person-recipient ask does not mislabel askRef as ownerLevel", () =>
-  Effect.gen(function* () {
-    const { open, chat } = yield* seed();
-    const priced = yield* open({
-      to: zoya.personId,
-      question: "Approve invoice for Harbor ($12,500)?",
-      options: [{ label: "Approve" }, { label: "Hold" }],
-      clientId: "withheld-person-ref",
-    });
-    const zoyaView = yield* chat.history([zoya], { chatId: groupId, beforeSeq: 100, limit: 20 });
-    const arjunView = yield* chat.history([arjun], { chatId: groupId, beforeSeq: 100, limit: 20 });
-    assert.strictEqual(zoyaView.widgets.length, 0);
-    assert.strictEqual(arjunView.widgets.length, 0);
-    const zoyaMsg = zoyaView.messages.find((m) => m.body.includes("asked Zoya a question."));
-    const arjunMsg = arjunView.messages.find((m) => m.body.includes("asked Zoya a question."));
-    assert.isDefined(zoyaMsg);
-    assert.isDefined(arjunMsg);
-    assert.strictEqual(zoyaMsg!.kind, "system");
-    assert.isUndefined(zoyaMsg!.askRef);
-    assert.strictEqual(arjunMsg!.kind, "system");
-    assert.strictEqual(arjunMsg!.askRef?.askId, priced.askId);
-    assert.isFalse("ownerLevel" in (arjunMsg!.askRef ?? {}));
-  }).pipe(Effect.provide(layer)),
+it.effect(
+  "refuses asks.open for a person-recipient ask the asked person cannot read, and enforces the same rule on legacy rows at asks.read and chat.act",
+  () =>
+    Effect.gen(function* () {
+      const { open, asks, chat, records, sql } = yield* seed();
+      // 1. Opening a priced card for a member with no money access is refused at asks.open.
+      const openRefused = yield* Effect.flip(
+        open({
+          to: zoya.personId,
+          question: "Approve invoice for Harbor ($12,500)?",
+          options: [{ label: "Approve" }, { label: "Hold" }],
+          clientId: "unreadable-open-refused",
+        }),
+      );
+      assert.strictEqual(openRefused.reason, "not_allowed");
+      assert.strictEqual(openRefused.message, REFUSAL_WORDS.askUnreadable);
+
+      // 2. Legacy row already stored in that state (open a plain card then inject a price into state_json):
+      //    asks.read, chat.act, and chat.history all enforce the same rule.
+      const legacy = yield* open({
+        to: zoya.personId,
+        question: "Which dock should we use?",
+        options: [{ label: "North" }, { label: "South" }],
+        clientId: "unreadable-legacy-row",
+      });
+      const { widget: beforeMutate } = yield* asks.read(legacy.askId, [zoya]);
+      yield* sql`UPDATE kin_widgets
+      SET state_json = json_set(state_json, '$.question', 'Approve invoice for Harbor ($12,500)?')
+      WHERE org_id = ${orgId} AND widget_id = ${beforeMutate.widgetId}`;
+
+      const readRefused = yield* Effect.flip(asks.read(legacy.askId, [zoya]));
+      assert.strictEqual(readRefused.reason, "not_found");
+      const tapRefused = yield* Effect.flip(
+        chat.act([zoya], { ...tap(beforeMutate), clientActionId: "legacy-tap" }),
+      );
+      assert.strictEqual(tapRefused.reason, "not_allowed");
+
+      const zoyaView = yield* chat.history([zoya], { chatId: groupId, beforeSeq: 100, limit: 20 });
+      const arjunView = yield* chat.history([arjun], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.strictEqual(zoyaView.widgets.length, 0);
+      assert.strictEqual(arjunView.widgets.length, 0);
+      const zoyaMsg = zoyaView.messages.find((m) => m.body.includes("asked Zoya a question."));
+      const arjunMsg = arjunView.messages.find((m) => m.body.includes("asked Zoya a question."));
+      assert.isDefined(zoyaMsg);
+      assert.isDefined(arjunMsg);
+      assert.strictEqual(zoyaMsg!.kind, "system");
+      assert.isUndefined(zoyaMsg!.askRef);
+      assert.strictEqual(arjunMsg!.kind, "system");
+      assert.strictEqual(arjunMsg!.askRef?.askId, legacy.askId);
+      assert.isFalse("ownerLevel" in (arjunMsg!.askRef ?? {}));
+
+      // 3. Control: a person who CAN read the card (plain card, or her own task) is asked, sees it, and answers.
+      const { row: zoyaTask } = yield* records.create(orgId, writer, {
+        title: "Zoya dock check",
+        originKey: "zoya-dock-check",
+        owner: { _tag: "person", personId: zoya.personId },
+      });
+      const readable = yield* open({
+        to: zoya.personId,
+        about: [zoyaTask.key],
+        question: "Which bay for Zoya dock check?",
+        options: [{ label: "Bay A" }, { label: "Bay B" }],
+        clientId: "readable-control",
+      });
+      const shown = yield* asks.read(readable.askId, [zoya]);
+      assert.strictEqual(decode(shown.widget.state).question, "Which bay for Zoya dock check?");
+      const zoyaHistory = yield* chat.history([zoya], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isTrue(zoyaHistory.widgets.some((w) => w.widgetId === shown.widget.widgetId));
+      yield* chat.act([zoya], { ...tap(shown.widget), clientActionId: "readable-control-tap" });
+      const afterTap = yield* asks.read(readable.askId, [zoya]);
+      assert.isNotNull(afterTap.widget.closedAt);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "canPersonReadChoiceWidget and canChatAudienceReadWidget fail closed on missing or undecodable choice widgets while owner level still sees them",
+  () =>
+    Effect.gen(function* () {
+      const { open, asks, repo, sql } = yield* seed();
+      const ownersChatId = KinChatId.make("owners-fail-closed-chat");
+      yield* repo.createChat({
+        orgId,
+        chatId: ownersChatId,
+        kind: "team_group",
+        title: "Owners room",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      for (const principal of [rhea, meera, { _tag: "agent", agentId } as const]) {
+        const id = principal._tag === "person" ? principal.personId : principal.agentId;
+        yield* repo.addMember({
+          orgId,
+          chatId: ownersChatId,
+          memberId: KinMemberId.make(`fc:${id}`),
+          principal,
+          role: id === "rhea" ? "owner" : "member",
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+
+      const missingId = KinWidgetId.make("missing-choice-widget");
+      assert.isFalse(yield* canPersonReadChoiceWidget(orgId, arjun.personId, missingId));
+      assert.isTrue(yield* canPersonReadChoiceWidget(orgId, rhea.personId, missingId));
+      assert.isFalse(
+        yield* canChatAudienceReadWidget({ orgId, chatId: groupId, widgetId: missingId }),
+      );
+      assert.isTrue(
+        yield* canChatAudienceReadWidget({ orgId, chatId: ownersChatId, widgetId: missingId }),
+      );
+
+      const opened = yield* open({
+        to: zoya.personId,
+        question: "Which dock should we use?",
+        options: [{ label: "North" }, { label: "South" }],
+        clientId: "fail-closed-corrupt",
+      });
+      const { widget } = yield* asks.read(opened.askId, [zoya]);
+      yield* sql`UPDATE kin_widgets SET state_json = '{"corrupt":true}'
+      WHERE org_id = ${orgId} AND widget_id = ${widget.widgetId}`;
+
+      assert.isFalse(yield* canPersonReadChoiceWidget(orgId, arjun.personId, widget.widgetId));
+      assert.isTrue(yield* canPersonReadChoiceWidget(orgId, rhea.personId, widget.widgetId));
+      assert.isFalse(
+        yield* canChatAudienceReadWidget({ orgId, chatId: groupId, widgetId: widget.widgetId }),
+      );
+      assert.isTrue(
+        yield* canChatAudienceReadWidget({
+          orgId,
+          chatId: ownersChatId,
+          widgetId: widget.widgetId,
+        }),
+      );
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("two concurrent answers that create a missing direct chat create exactly one chat", () =>
   Effect.gen(function* () {
-    const { open, asks, chat, sql } = yield* seed();
+    const { open, asks, chat, records, sql } = yield* seed();
+    // Two tasks owned by Zoya: Zoya can read both cards, while Arjun (also in groupId) cannot,
+    // so answering both concurrently creates Zoya's missing direct chat once.
+    const { row: t1 } = yield* records.create(orgId, writer, {
+      title: "Zoya private dispatch A",
+      originKey: "zoya-concurrent-a",
+      owner: { _tag: "person", personId: zoya.personId },
+    });
+    const { row: t2 } = yield* records.create(orgId, writer, {
+      title: "Zoya private dispatch B",
+      originKey: "zoya-concurrent-b",
+      owner: { _tag: "person", personId: zoya.personId },
+    });
     const first = yield* open({
       to: zoya.personId,
-      question: "Approve vendor invoice A ($14,000)?",
+      about: [t1.key],
+      question: "Confirm dispatch slot A?",
       options: [{ label: "Approve" }, { label: "Hold" }],
       clientId: "concurrent-direct-1",
     });
     const second = yield* open({
       to: zoya.personId,
-      question: "Approve vendor invoice B ($19,000)?",
+      about: [t2.key],
+      question: "Confirm dispatch slot B?",
       options: [{ label: "Approve" }, { label: "Hold" }],
       clientId: "concurrent-direct-2",
     });

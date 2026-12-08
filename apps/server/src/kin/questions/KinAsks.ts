@@ -38,7 +38,11 @@ import * as NodeCrypto from "node:crypto";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
-import { canChatAudienceReadWidget } from "../chat/privateCards.ts";
+import {
+  canChatAudienceReadWidget,
+  canPersonReadCard,
+  canPersonReadChoiceWidget,
+} from "../chat/privateCards.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService, type ServiceError } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
@@ -205,6 +209,10 @@ const notFound = new KinChatError({
 });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const notAllowed = new KinChatError({ reason: "not_allowed", message: "This ask is not for you." });
+const unreadableAsk = new KinChatError({
+  reason: "not_allowed",
+  message: REFUSAL_WORDS.askUnreadable,
+});
 const changed = new KinChatError({ reason: "widget_changed", message: REFUSAL_WORDS.cardChanged });
 const unavailable = new KinChatError({
   reason: "unavailable",
@@ -356,9 +364,10 @@ const personName = Effect.fn("KinAsks.personName")(function* (
 const mayAnswer = Effect.fn("KinAsks.mayAnswer")(function* (ask: AskRow, personId: KinPersonId) {
   if (ask.recipient === "person" && ask.personId !== personId) return false;
   if ((yield* personName(ask.orgId, personId)) === undefined) return false;
-  return ask.protected === 0 && ask.recipient === "person"
-    ? true
-    : yield* ownerLevel(ask.orgId, personId);
+  const isOwner = yield* ownerLevel(ask.orgId, personId);
+  if (ask.protected !== 0 || ask.recipient !== "person") return isOwner;
+  if (isOwner) return true;
+  return yield* canPersonReadChoiceWidget(ask.orgId, personId, ask.widgetId);
 });
 
 /**
@@ -752,11 +761,9 @@ const make = Effect.gen(function* () {
   });
 
   /** The card as the person sees it; refused when its buttons and its actions disagree. */
-  const draw = Effect.fn("KinAsks.draw")(function* (
+  const buildCard = Effect.fn("KinAsks.buildCard")(function* (
     card: CardContent,
     where: {
-      readonly orgId: KinOrgId;
-      readonly chatId: KinChatId;
       readonly owner: boolean;
       readonly protectedAsk: boolean;
     },
@@ -816,6 +823,19 @@ const make = Effect.gen(function* () {
       )
     )
       return yield* invalid("The ask buttons don't match the actions on the card.");
+    return { state, blocks };
+  });
+
+  const draw = Effect.fn("KinAsks.draw")(function* (
+    card: CardContent,
+    where: {
+      readonly orgId: KinOrgId;
+      readonly chatId: KinChatId;
+      readonly owner: boolean;
+      readonly protectedAsk: boolean;
+    },
+  ) {
+    const { state, blocks } = yield* buildCard(card, where);
     for (const attachmentId of [
       ...blocks.show.flatMap((one) => ("attachmentId" in one ? [one.attachmentId] : [])),
       ...(state.image === undefined ? [] : [state.image.attachmentId]),
@@ -946,6 +966,26 @@ const make = Effect.gen(function* () {
     )
       return yield* invalid("This action can't run from an ask.");
     if (protectedAsk && !(yield* ownerLevel(orgId, personId))) return yield* notAllowed;
+    if (!owner && !(yield* ownerLevel(orgId, personId))) {
+      const preview = yield* buildCard(card, { owner: false, protectedAsk });
+      const readable = yield* canPersonReadCard({
+        orgId,
+        personId,
+        isOwner: false,
+        card: {
+          ...preview.state,
+          blocks: preview.blocks,
+          addressedTo: { kind: "person", personId },
+        },
+        ask: {
+          recipient: "person",
+          personId,
+          aboutJson: yield* encodeStrings(about),
+        },
+        plans: plans.flatMap((one) => (one === undefined ? [] : [one.plan])),
+      });
+      if (!readable) return yield* unreadableAsk;
+    }
 
     const recipient = owner ? "owner_level" : "person";
     const personNameForCard = owner ? "the owners" : name;
@@ -1246,6 +1286,23 @@ const make = Effect.gen(function* () {
       owner,
       protectedAsk: row.protected === 1,
     });
+    const plans = card.plans ?? [];
+    if (!owner && !(yield* ownerLevel(row.orgId, row.personId))) {
+      const readable = yield* canPersonReadCard({
+        orgId: row.orgId,
+        personId: row.personId,
+        isOwner: false,
+        card: {
+          ...state,
+          askId: row.askId,
+          blocks,
+          ...(before.addressedTo === undefined ? {} : { addressedTo: before.addressedTo }),
+        },
+        ask: row,
+        plans: plans.flatMap((one) => (one === undefined ? [] : [one.plan])),
+      });
+      if (!readable) return yield* unreadableAsk;
+    }
     const at = iso(now);
     const updated = yield* repo.updateWidget({
       ...widget,
@@ -1259,7 +1316,6 @@ const make = Effect.gen(function* () {
       expectedRevision: widget.revision,
       updatedAt: at,
     });
-    const plans = card.plans ?? [];
     yield* sql`DELETE FROM kin_card_plans
       WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId}`;
     yield* sealPlans({

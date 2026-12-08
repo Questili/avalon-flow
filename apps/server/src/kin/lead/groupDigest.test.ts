@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { KinAgentId, KinChatId, KinMemberId } from "@t3tools/contracts";
+import { KinAgentId, KinChatId, KinMemberId, KinWidgetId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -52,7 +52,7 @@ it.effect(
   "buildAddedAgentGroupDigest hides owner-only and priced open card questions from shared turns while keeping plain open items",
   () =>
     Effect.gen(function* () {
-      const { open, asks, chat } = yield* seed();
+      const { open, asks, chat, repo } = yield* seed();
       yield* chat.send(arjun, {
         chatId: groupId,
         body: "Targeting Friday for launch.",
@@ -74,7 +74,7 @@ it.effect(
         }),
       });
       yield* open({
-        to: zoya.personId,
+        to: rhea.personId,
         question: "Approve invoice for Harbor ($12,500)?",
         options: [{ label: "Approve" }, { label: "Hold" }],
         clientId: "digest-priced-card",
@@ -84,6 +84,28 @@ it.effect(
         question: "Which dock should we use?",
         options: [{ label: "North" }, { label: "South" }],
         clientId: "digest-plain-card",
+      });
+      const anchor = yield* chat.send(rhea, {
+        chatId: groupId,
+        body: "Tracking widget",
+        clientMessageId: "digest-other-widget-anchor",
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId: groupId,
+        widgetId: KinWidgetId.make("digest-other-widget"),
+        messageId: anchor.messageId,
+        widgetClass: "native",
+        type: "task",
+        revision: 1,
+        state: { title: "Confidential Q4 payroll run ($95,000)" },
+        source: null,
+        feed: null,
+        awaiting: [],
+        pinnedAt: null,
+        closedAt: null,
+        updatedAt: at,
+        audience: "chat",
       });
 
       yield* addMidGroupAgent(groupId);
@@ -98,10 +120,13 @@ it.effect(
       assert.include(digest!, "Targeting Friday for launch.");
       assert.include(digest!, "Which dock should we use?");
       assert.include(digest!, "an item is waiting on the owners");
+      assert.include(digest!, "an item is waiting on someone else");
       assert.notInclude(digest!, "$44,000");
       assert.notInclude(digest!, "Approve quote for Juniper");
       assert.notInclude(digest!, "$12,500");
       assert.notInclude(digest!, "Approve invoice for Harbor");
+      assert.notInclude(digest!, "$95,000");
+      assert.notInclude(digest!, "Confidential Q4 payroll run");
     }).pipe(Effect.provide(layer)),
 );
 
