@@ -20,7 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { keyMessageSourceKey, keySentClientId } from "../chat/keySent.ts";
+import { keySentClientId } from "../chat/keySent.ts";
 import { CATCH_UP_WINDOW, wakeEvent } from "../lead/ChatWake.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
 import { requestHashOf } from "../work/KinRecords.ts";
@@ -391,15 +391,9 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
         body: keyMessagePrefix(label) + input.text,
         replies: false,
         keyTeamMessage: true,
+        keySource: codingAgentSource(label),
       })
       .pipe(
-        Effect.tap((message) =>
-          stampEvent(
-            holder.orgId,
-            keyMessageSourceKey(message.messageId),
-            codingAgentSource(label),
-          ),
-        ),
         Effect.map((message) => ({
           sent: true as const,
           chat: message.chatId,

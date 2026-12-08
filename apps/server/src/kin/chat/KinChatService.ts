@@ -184,7 +184,8 @@ import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
-import { keySentSql } from "./keySent.ts";
+import { keyMessageSourceKey, keySentSql } from "./keySent.ts";
+import { stampEvent } from "../lead/OutsideContent.ts";
 import { canManageGroup, memberReads } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
@@ -201,6 +202,8 @@ type PersonCaller = PersonIdentity | Viewers;
 export type ServiceError = Repository.RepositoryError;
 type SendInput = KinMessagesSendInput & {
   readonly keyTeamMessage?: true;
+  /** The coding agent a key's message came from, stamped before any wake is queued. */
+  readonly keySource?: string;
   readonly intent?: KinAgentIntent;
   readonly floorGrant?: string | undefined;
   /** The authenticated session sending, set by the transport; only its own uploads are claimed. */
@@ -1558,6 +1561,7 @@ const make = Effect.gen(function* () {
       readonly serverMailRule?: true;
       readonly relay?: KinMessageRelay | undefined;
       readonly passedOn?: KinMessageOrigin | undefined;
+      readonly keySource?: string | undefined;
       /** False for a tap whose fixed action the server ran: it answers nothing else here. */
       readonly replies?: false;
       readonly silent?: true | undefined;
@@ -1618,6 +1622,11 @@ const make = Effect.gen(function* () {
       editedAt: null,
     });
     if (message.messageId !== messageId) return message;
+    // A group message queues its wakes below, and each copies this stamp as it is queued.
+    yield* stampEvent(identity.orgId, keyMessageSourceKey(message.messageId), input.keySource).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("KinChatService.keySource")),
+    );
     let queuedInSend = false;
     if (message.author._tag === "human") {
       const chat = yield* requireRecord(repo.getChat(member));
@@ -3059,6 +3068,7 @@ const make = Effect.gen(function* () {
       silent: identity._tag === "agent" ? input.silent : undefined,
       relay: toPerson ? input.relay : undefined,
       passedOn: input.passedOn,
+      keySource: input.keySource,
       ...(input.replies === false ? { replies: false as const } : {}),
     });
     if (identity._tag === "person") yield* markAnswered(member, message.seq);
