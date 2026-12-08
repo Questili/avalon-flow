@@ -1,7 +1,9 @@
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 import { resolveNodeExecutable } from "@t3tools/shared/nodeRuntime";
 import {
+  type KinAgentId,
   type KinCapability,
+  type KinOrgId,
   kinCantDo,
   kinProviderFacts,
   type ServerSettings,
@@ -24,7 +26,18 @@ import { agentShellScripts, GH_APP_FOLDER } from "../../github/ghSign.ts";
 import { KinEnabled, layer as kinEnabledLayer } from "../../KinEnabled.ts";
 import { KinServer } from "../../KinServer.ts";
 import { whyHealthState } from "../../why/healthState.ts";
+import { wakeupOfRuns } from "../../chat/wakeupRuns.ts";
+import { PAGE_NOT_GIVEN } from "../../sales/text.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "../Audience.ts";
+import {
+  normalizeWebAddress,
+  outsideReadOnlyWeb,
+  rememberPages,
+  rememberTextLinks,
+  stripWebFragment,
+  webAddressAllowed,
+} from "../OutsideContent.ts";
+import { webHost } from "./shellOutsideRead.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX } from "../billsOnly.ts";
 import {
   TRIAGE_REFUSAL,
@@ -86,10 +99,29 @@ export interface KinSessionPlan {
   /** False where the provider's own web search isn't offered at all: an outside review, bills. */
   readonly nativeSearch: boolean;
   /**
-   * Marks an owner or delegated turn on a provider web event or a recognized shell fetch. For
-   * calls with a pre-run hook, check refusal first and await this mark before allowing the call.
+   * Marks an owner or delegated turn on a provider web event or a recognized shell fetch. Shell
+   * fetches check full `refusal` first; provider web search and page fetches use
+   * `providerWebSearch` and `providerWebFetch`.
    */
   readonly webRead: (host: string | undefined) => Effect.Effect<string | undefined>;
+  /**
+   * Owner or delegated provider web search (`WebSearch`): checks full refusal, allowing a repeat
+   * after outside text only when every outside read for the turn is a web read, and marks before
+   * running.
+   */
+  readonly providerWebSearch: Effect.Effect<string | undefined>;
+  /**
+   * Owner or delegated provider page fetch (`WebFetch` or pure ACP `fetch`): checks full refusal,
+   * allowing a repeat after outside text only when every outside read is web-only AND the
+   * normalized address was typed by a person in this chat or shown to this turn, and marks before
+   * running.
+   */
+  readonly providerWebFetch: (url: unknown) => Effect.Effect<string | undefined>;
+  /** Records links shown to the turn by a provider web search or page fetch result. */
+  readonly recordWebLinks: (input: {
+    readonly urls?: ReadonlyArray<string>;
+    readonly texts?: ReadonlyArray<string | null | undefined>;
+  }) => Effect.Effect<void>;
 }
 
 const CONFINED_NOTE = "No shell, files or built-in web search. Read a public page with web_page.";
@@ -214,6 +246,50 @@ export class KinEndedThread extends Schema.TaggedError<
   }
 }
 
+/** Governing Kin turn for an agent thread or a task delegated from one (mirrors `AgentSession.findWork`). */
+const turnOfThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+  if (workOfId(threadId) === "dream") return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const [ownRow] = yield* sql<{ ended: number }>`SELECT ended_at IS NOT NULL AS ended
+    FROM kin_agent_threads WHERE thread_id = ${threadId} LIMIT 1`;
+  if (ownRow?.ended === 1) return undefined;
+  const [running] = yield* sql<{ orgId: KinOrgId; agentId: KinAgentId; wakeupId: string }>`
+    SELECT org_id AS "orgId", agent_id AS "agentId", wakeup_id AS "wakeupId" FROM kin_wakeups
+    WHERE thread_id = ${threadId} AND status = 'running'
+    ORDER BY started_at, wakeup_id LIMIT 1`;
+  if (ownRow !== undefined || running !== undefined) return running;
+  if (workOfId(threadId) !== "none") return undefined;
+  const chain: Array<string> = [threadId];
+  while (chain.length <= 64) {
+    const current = chain.at(-1)!;
+    const [link] = yield* sql<{ threadId: string; runId: string | null }>`
+      SELECT s.thread_id AS "threadId", s.run_id AS "runId"
+      FROM orchestration_v2_projection_subagents s
+      WHERE s.child_thread_id = ${current} AND s.origin = 'app_owned' ORDER BY s.subagent_id LIMIT 1`;
+    if (link === undefined || chain.includes(link.threadId)) return undefined;
+    const [rootRow] = yield* sql<{ ended: number }>`SELECT ended_at IS NOT NULL AS ended
+      FROM kin_agent_threads WHERE thread_id = ${link.threadId} LIMIT 1`;
+    const rootWoken =
+      rootRow !== undefined || workOfId(link.threadId) !== "none"
+        ? true
+        : (yield* sql`SELECT 1 FROM kin_wakeups WHERE thread_id = ${link.threadId} LIMIT 1`)
+            .length > 0;
+    if (!rootWoken) {
+      chain.push(link.threadId);
+      continue;
+    }
+    if (link.runId === null) return undefined;
+    const [turn] = yield* wakeupOfRuns(
+      sql,
+      sql`SELECT run_id, thread_id, ordinal, payload_json FROM orchestration_v2_projection_runs
+        WHERE run_id = ${link.runId} AND thread_id = ${link.threadId}`,
+      sql`w.thread_id = ${link.threadId}`,
+    );
+    return turn;
+  }
+  return undefined;
+});
+
 /**
  * Decides, once and for every provider, what a Kin session is: which turn it serves, what it may
  * use and what it is told. A provider's descriptor only applies the plan to its own session.
@@ -331,6 +407,88 @@ export class KinSessions extends Context.Service<
             ((attempted: string, why: string | undefined) => recorder(thread, attempted, why)),
           nativeSearch: true,
         };
+        const providerWeb = (sessions: KinAgentSessionPolicy["Service"]) => ({
+          providerWebSearch: sessions.refusal(thread).pipe(
+            Effect.flatMap((why) => {
+              if (why === undefined) return sessions.webSearch(thread, undefined);
+              if (why !== SESSION_REFUSAL.outside || Option.isNone(diagnostics))
+                return Effect.succeed<string | undefined>(why);
+              return Effect.gen(function* () {
+                const turn = yield* turnOfThread(thread);
+                if (turn === undefined || !(yield* outsideReadOnlyWeb(turn)))
+                  return SESSION_REFUSAL.outside;
+                return yield* sessions.webSearch(thread, undefined);
+              }).pipe(
+                Effect.provideService(SqlClient.SqlClient, diagnostics.value),
+                Effect.catchCause(() => Effect.succeed<string | undefined>(SESSION_REFUSAL.none)),
+              );
+            }),
+          ),
+          providerWebFetch: (url: unknown) =>
+            sessions.refusal(thread).pipe(
+              Effect.flatMap((why) => {
+                const raw = typeof url === "string" ? stripWebFragment(url.trim()) : undefined;
+                const normalized = raw === undefined ? undefined : normalizeWebAddress(raw);
+                const host =
+                  normalized === undefined
+                    ? webHost(url)
+                    : new URL(normalized).hostname || undefined;
+                if (why === undefined) {
+                  return sessions.webSearch(thread, host).pipe(
+                    Effect.tap((marked) => {
+                      if (
+                        marked !== undefined ||
+                        normalized === undefined ||
+                        Option.isNone(diagnostics)
+                      )
+                        return Effect.void;
+                      return turnOfThread(thread).pipe(
+                        Effect.flatMap((turn) =>
+                          turn === undefined ? Effect.void : rememberPages(turn, [normalized]),
+                        ),
+                        Effect.provideService(SqlClient.SqlClient, diagnostics.value),
+                        Effect.ignore,
+                      );
+                    }),
+                  );
+                }
+                if (why !== SESSION_REFUSAL.outside || Option.isNone(diagnostics))
+                  return Effect.succeed<string | undefined>(why);
+                return Effect.gen(function* () {
+                  const turn = yield* turnOfThread(thread);
+                  if (turn === undefined || !(yield* outsideReadOnlyWeb(turn)))
+                    return SESSION_REFUSAL.outside;
+                  if (normalized === undefined || !(yield* webAddressAllowed(turn, normalized)))
+                    return PAGE_NOT_GIVEN;
+                  const marked = yield* sessions.webSearch(thread, host);
+                  if (marked === undefined) yield* rememberPages(turn, [normalized]);
+                  return marked;
+                }).pipe(
+                  Effect.provideService(SqlClient.SqlClient, diagnostics.value),
+                  Effect.catchCause(() => Effect.succeed<string | undefined>(SESSION_REFUSAL.none)),
+                );
+              }),
+            ),
+          recordWebLinks: (links: {
+            readonly urls?: ReadonlyArray<string>;
+            readonly texts?: ReadonlyArray<string | null | undefined>;
+          }) =>
+            Option.isNone(diagnostics)
+              ? Effect.void
+              : Effect.gen(function* () {
+                  const turn = yield* turnOfThread(thread);
+                  if (turn === undefined) return;
+                  if (links.urls !== undefined && links.urls.length > 0)
+                    yield* rememberPages(turn, links.urls);
+                  if (links.texts !== undefined && links.texts.length > 0)
+                    yield* rememberTextLinks(turn, links.texts);
+                }).pipe(
+                  Effect.provideService(SqlClient.SqlClient, diagnostics.value),
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Kin session web-link recording failed", { cause }),
+                  ),
+                ),
+        });
         if (delegated && Option.isSome(policy))
           return {
             ...base,
@@ -341,6 +499,7 @@ export class KinSessions extends Context.Service<
             refusal: policy.value.refusal(thread),
             webSearch: policy.value.refusal(thread),
             webRead: (host) => policy.value.webSearch(thread, host),
+            ...providerWeb(policy.value),
           } satisfies KinSessionPlan;
         if (isDream)
           return {
@@ -352,6 +511,9 @@ export class KinSessions extends Context.Service<
             refusal: Effect.succeed(SESSION_REFUSAL.none),
             webSearch: Effect.succeed(SESSION_REFUSAL.none),
             webRead: () => Effect.succeed(SESSION_REFUSAL.none),
+            providerWebSearch: Effect.succeed(SESSION_REFUSAL.none),
+            providerWebFetch: () => Effect.succeed(SESSION_REFUSAL.none),
+            recordWebLinks: () => Effect.void,
           } satisfies KinSessionPlan;
         const catalog = Option.getOrUndefined(policy)?.toolCatalog;
         const index =
@@ -380,6 +542,7 @@ export class KinSessions extends Context.Service<
             refusal: policy.value.refusal(thread),
             webSearch: policy.value.refusal(thread),
             webRead: (host) => policy.value.webSearch(thread, host),
+            ...providerWeb(policy.value),
           } satisfies KinSessionPlan;
         const bills = thread.startsWith(BILLS_THREAD_PREFIX);
         const review = thread.startsWith(REVIEW_THREAD_PREFIX);
@@ -391,6 +554,7 @@ export class KinSessions extends Context.Service<
           abilities: nativeSearch ? "lookup" : "none",
           nativeSearch,
           shell: undefined,
+          recordWebLinks: () => Effect.void,
         } as const;
         // Bills are outside text: Kin's tools only, and of those only the bills tools (`billsOnly`).
         if (bills)
@@ -400,6 +564,8 @@ export class KinSessions extends Context.Service<
             refusal: Effect.succeed(BILLS_REFUSAL),
             webSearch: Effect.succeed(BILLS_REFUSAL),
             webRead: () => Effect.succeed(BILLS_REFUSAL),
+            providerWebSearch: Effect.succeed(BILLS_REFUSAL),
+            providerWebFetch: () => Effect.succeed(BILLS_REFUSAL),
           } satisfies KinSessionPlan;
         if (triage)
           return {
@@ -408,6 +574,8 @@ export class KinSessions extends Context.Service<
             refusal: Effect.succeed(TRIAGE_REFUSAL),
             webSearch: Effect.succeed(TRIAGE_REFUSAL),
             webRead: () => Effect.succeed(TRIAGE_REFUSAL),
+            providerWebSearch: Effect.succeed(TRIAGE_REFUSAL),
+            providerWebFetch: () => Effect.succeed(TRIAGE_REFUSAL),
           } satisfies KinSessionPlan;
         if (review)
           return {
@@ -422,17 +590,22 @@ export class KinSessions extends Context.Service<
             refusal: Effect.succeed(SESSION_REFUSAL.shared),
             webSearch: Effect.succeed(REVIEW_SEARCH_REFUSAL),
             webRead: () => Effect.succeed(REVIEW_SEARCH_REFUSAL),
+            providerWebSearch: Effect.succeed(REVIEW_SEARCH_REFUSAL),
+            providerWebFetch: () => Effect.succeed(SESSION_REFUSAL.shared),
           } satisfies KinSessionPlan;
+        const confinedRefusal = Option.isSome(policy)
+          ? policy.value.refusal(thread).pipe(Effect.map((why) => why ?? SESSION_REFUSAL.shared))
+          : Effect.succeed(SESSION_REFUSAL.none);
         return {
           ...confined,
           instructions: indexed(kinInstructions("confined", input.driver, yield* hostPlacement)),
-          refusal: Option.isSome(policy)
-            ? policy.value.refusal(thread).pipe(Effect.map((why) => why ?? SESSION_REFUSAL.shared))
-            : Effect.succeed(SESSION_REFUSAL.none),
+          refusal: confinedRefusal,
           webSearch: Option.isSome(policy)
             ? policy.value.webSearch(thread)
             : Effect.succeed(SESSION_REFUSAL.none),
           webRead: () => Effect.succeed(SESSION_REFUSAL.shared),
+          providerWebSearch: confinedRefusal,
+          providerWebFetch: () => confinedRefusal,
         } satisfies KinSessionPlan;
       });
       return KinSessions.of({ enabled, plan });

@@ -1,4 +1,4 @@
-import { KEY_MESSAGE_SOURCE_PREFIX } from "../chat/keySent.ts";
+import { KEY_MESSAGE_SOURCE_PREFIX, typedBy } from "../chat/keySent.ts";
 import { capText, cutText } from "../text.ts";
 import type { KinAgentId, KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -391,7 +391,14 @@ export const outsideSource = (key: string, reads: ReadonlyArray<OutsideReadItem>
     return [clean];
   });
   // A repo read is kept past the cap: it is what holds the turn to reading and answering.
-  const held = kept.filter((read, index) => index < READS_MAX || read.k === "repo");
+  // The first non-web read is kept past the cap too, so later web-only checks never drop it.
+  let keptNonWeb = false;
+  const held = kept.filter((read, index) => {
+    const nonWeb = read.k !== "web";
+    const keep = index < READS_MAX || read.k === "repo" || (nonWeb && !keptNonWeb);
+    if (keep && nonWeb) keptNonWeb = true;
+    return keep;
+  });
   return `${stampKey(key)}${READABLE}${JSON.stringify({ r: held })}`;
 };
 
@@ -496,6 +503,54 @@ export const followsCodingAgent = Effect.fn("KinOutsideContent.followsCodingAgen
 /** Whether the turn has read outside text. */
 export const outsideRead = (turn: Pick<Turn, "orgId" | "wakeupId">) =>
   outsideStamp(turn).pipe(Effect.map((source) => source !== undefined));
+
+const isWebHost = (host: string) =>
+  host.length > 0 &&
+  host !== "." &&
+  host !== ".." &&
+  !host.includes("..") &&
+  (/^[a-z0-9.-]+$/i.test(host) || /^\[[0-9a-f:]+\]$/i.test(host));
+
+const isWebStampKey = (key: string) =>
+  key === "web search" || (key.startsWith("web:") && isWebHost(key.slice("web:".length)));
+
+const isWebReadItem = (read: OutsideReadItem) =>
+  read.k === "web" &&
+  read.id === undefined &&
+  read.own === undefined &&
+  (read.host === undefined || isWebHost(read.host));
+
+/** Exact check that a stored outside-read stamp records only web reads (search or page). */
+export const isWebOnlyStamp = (stamp: string): boolean => {
+  const tab = stamp.indexOf(READABLE);
+  const key = tab < 0 ? stamp : stamp.slice(0, tab);
+  if (!isWebStampKey(key)) return false;
+  if (tab < 0) return true;
+  try {
+    const stored: unknown = JSON.parse(stamp.slice(tab + 1));
+    if (
+      typeof stored !== "object" ||
+      stored === null ||
+      !Array.isArray((stored as { r?: unknown }).r)
+    )
+      return false;
+    const rawReads = (stored as { r: ReadonlyArray<unknown> }).r;
+    if (rawReads.length === 0) return false;
+    return rawReads.every((raw) => {
+      const clean = cleanRead(raw);
+      return clean !== undefined && isWebReadItem(clean);
+    });
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether the turn has read outside text and every recorded outside read is a web read
+ * (a search or web page), never mail, a connected service, a file, GitHub or anything else.
+ */
+export const outsideReadOnlyWeb = (turn: Pick<Turn, "orgId" | "wakeupId">) =>
+  outsideStamp(turn).pipe(Effect.map((source) => source !== undefined && isWebOnlyStamp(source)));
 
 export type OutsideMark = {
   readonly turn: Pick<Turn, "orgId" | "wakeupId">;
@@ -868,10 +923,104 @@ export const rememberTextLinks = (
   });
 
 /** Whether the turn read this page, or something it read links to it. */
-export const pageSeen = (turn: Pick<Turn, "orgId" | "wakeupId">, address: string) => {
+const pageSeen = (turn: Pick<Turn, "orgId" | "wakeupId">, address: string) => {
   const page = pageKey(address);
   return page !== undefined && pagesSeen.get(turnKey(turn))?.has(page) === true;
 };
+
+const QUOTE_LINE = /^[ \t]*>/;
+// CommonMark: a backtick fence's info string cannot contain a backtick.
+const FENCE_LINE = /^[ \t]*(`{3,}(?![^`]*`)|~{3,})/;
+const FORWARDED_DIVIDER =
+  /^[ \t]*-{2,}[ \t]*(?:original message|forwarded message|begin forwarded message)[ \t]*-*[ \t]*$/i;
+const FORWARDED_INTRO = /^[ \t]*(?:begin[ \t]+)?forwarded message:[ \t]*$/i;
+const FROM_HEADER = /^[ \t]*from:(?:[ \t]|$)/i;
+const ON_WROTE_LINE = /^[ \t]*on\b.+\bwrote:[ \t]*$/i;
+const ON_START = /^[ \t]*on\b/i;
+const WROTE_END = /\bwrote:[ \t]*$/i;
+
+export const stripWebFragment = (address: string) => {
+  const hash = address.indexOf("#");
+  return hash < 0 ? address : address.slice(0, hash);
+};
+
+// Pasted emails land in `kin_messages.body` as plain text, so skip `>` quotes and fenced blocks
+// and stop at forwarded/reply markers (anything below has no reliable end delimiter).
+const ownTypedText = (body: string) => {
+  const lines = body.split(/\r?\n/);
+  const kept: Array<string> = [];
+  let fence: { readonly char: string; readonly length: number } | undefined;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (fence !== undefined) {
+      const close = FENCE_LINE.exec(line)?.[1];
+      if (
+        close !== undefined &&
+        close[0] === fence.char &&
+        close.length >= fence.length &&
+        line.trim() === close
+      )
+        fence = undefined;
+      continue;
+    }
+    if (QUOTE_LINE.test(line)) continue;
+    const open = FENCE_LINE.exec(line)?.[1];
+    if (open !== undefined) {
+      fence = { char: open[0]!, length: open.length };
+      continue;
+    }
+    if (
+      FORWARDED_DIVIDER.test(line) ||
+      FORWARDED_INTRO.test(line) ||
+      FROM_HEADER.test(line) ||
+      ON_WROTE_LINE.test(line)
+    )
+      break;
+    const next = lines[i + 1];
+    if (
+      ON_START.test(line) &&
+      next !== undefined &&
+      next.trim() !== "" &&
+      !QUOTE_LINE.test(next) &&
+      WROTE_END.test(next)
+    )
+      break;
+    kept.push(line);
+  }
+  return kept.join("\n");
+};
+
+const typedAddresses = (body: string): ReadonlySet<string> =>
+  new Set(extractWebLinks(ownTypedText(body)));
+
+/** Whether a person's own unquoted message that woke this turn carries the address as a token. */
+const personGave = Effect.fnUntraced(function* (turn: Turn, address: string) {
+  const wanted = normalizeWebAddress(address);
+  if (wanted === undefined) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
+    JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
+      AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message'
+      AND ${typedBy(sql, "m", sql.literal("json_extract(e.json, '$.provenance.personId')"), sql.literal("json_extract(e.json, '$.chatId')"))}`;
+  return rows.some((row) => typedAddresses(row.body).has(wanted));
+});
+
+/**
+ * Shared address rule for fetching a web page after outside text (`web_page`, Claude `WebFetch`,
+ * ACP `fetch`): the normalized address (ignoring `#fragment`) must be either a link this turn was
+ * shown (`pageSeen`) or one a person typed in this chat (`personGave`).
+ */
+export const webAddressAllowed = Effect.fn("KinOutsideContent.webAddressAllowed")(function* (
+  turn: Turn,
+  address: string,
+) {
+  const clean = stripWebFragment(address.trim());
+  if (normalizeWebAddress(clean) === undefined) return false;
+  if (pageSeen(turn, clean)) return true;
+  return yield* personGave(turn, clean);
+});
 
 /**
  * What a shared turn may still call once it read a repo (`kin_github_read` marks it): reading,
