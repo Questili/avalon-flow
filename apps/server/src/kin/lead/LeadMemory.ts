@@ -1574,8 +1574,18 @@ const make = Effect.gen(function* () {
               AND e.wakeup_id = ${ctx.wakeupId} AND e.tag = 'chat.message'
               AND ${sql.literal(ownTypedSql("m"))}
             LIMIT 1`).length > 0;
+    const prior =
+      current._tag === "Some"
+        ? current.value
+        : replaced._tag === "Some"
+          ? replaced.value
+          : undefined;
+    const textChanged =
+      prior === undefined ||
+      written.frontMatter.title !== prior.head.title ||
+      written.body.trim() !== prior.body.trim();
     const outsideSource =
-      turnStamp !== undefined ? turnStamp : sourceTypedByPerson ? null : undefined;
+      turnStamp !== undefined ? turnStamp : sourceTypedByPerson && textChanged ? null : undefined;
     const first = yield* receipt(
       ctx,
       `item:${fields.id}`,

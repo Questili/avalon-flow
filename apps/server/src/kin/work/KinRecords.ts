@@ -222,6 +222,8 @@ export type Writer = {
   readonly via: KinRecordChangeVia;
   /** An agent's own turn; on a person's write, the turn whose confirmed ask Kin carries out. */
   readonly wakeupId?: string;
+  /** The specific turn event this agent write answers, when called from a tool carrying sourceEventId. */
+  readonly sourceEventId?: string;
   readonly chatId?: KinChatId;
   /** The human who asked for this, from stored rows: becomes the assigner of work given away. */
   readonly askedBy?: KinPersonId | null;
@@ -514,20 +516,38 @@ export type QueryInput = {
 };
 
 const isChatError = Schema.is(KinChatError);
-const encodeFields = Schema.encodeEffect(
-  Schema.fromJsonString(
-    Schema.Array(
-      Schema.Struct({
-        field: Schema.String,
-        from: Schema.NullOr(Schema.String),
-        to: Schema.NullOr(Schema.String),
-        names: Schema.optional(
-          Schema.Struct({ from: Schema.NullOr(Schema.String), to: Schema.NullOr(Schema.String) }),
-        ),
-      }),
-    ),
+const fieldsSchema = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      field: Schema.String,
+      from: Schema.NullOr(Schema.String),
+      to: Schema.NullOr(Schema.String),
+      names: Schema.optional(
+        Schema.Struct({ from: Schema.NullOr(Schema.String), to: Schema.NullOr(Schema.String) }),
+      ),
+    }),
   ),
 );
+const encodeFields = Schema.encodeEffect(fieldsSchema);
+const decodeFields = Schema.decodeUnknownOption(fieldsSchema);
+const NON_CONTENT_FIELDS = new Set([
+  "state",
+  "due",
+  "date",
+  "owner",
+  "confirmed",
+  "shared",
+  "sensitive",
+  "alsoOn",
+  "waitingOn",
+  "party",
+  "project",
+  "side",
+  "repo",
+  "repeat",
+  "urgent",
+  "category",
+]);
 export type Tick = {
   readonly seq: number;
   readonly key?: string;
@@ -1180,35 +1200,85 @@ const make = Effect.gen(function* () {
             : yield* outsideStamp({ orgId, wakeupId: writer.wakeupId }).pipe(provideSql)));
     if (turnOutside !== undefined) {
       yield* stampEvent(orgId, changeStampKey(row.recordId, seq), turnOutside).pipe(provideSql);
-    } else if (
-      kind === "updated" &&
-      fields.some(
-        (one) => !["confirmed", "shared", "sensitive", "alsoOn", "owner"].includes(one.field),
-      )
-    ) {
-      // A person's own non-key edit (or a clean agent turn answering their own typed message)
-      // clears an earlier outside-read label from this change forward.
+    } else if (kind === "updated" && fields.length > 0) {
+      // A person's own non-key edit (or a clean agent turn answering the change's own person-typed
+      // sourceEventId) clears an earlier outside-read label only once every content field written
+      // by active stamped changes has been replaced.
       const personTyped =
         (writer.actor._tag === "person" && values.coding_agent_key === null) ||
         (writer.actor._tag === "agent" &&
           writer.wakeupId !== undefined &&
+          writer.sourceEventId !== undefined &&
           (yield* sql`SELECT 1 FROM kin_events e
             JOIN kin_messages m ON m.org_id = e.org_id
               AND m.chat_id = json_extract(e.json, '$.chatId')
               AND m.message_id = json_extract(e.json, '$.messageId')
-            WHERE e.org_id = ${orgId} AND e.wakeup_id = ${writer.wakeupId}
+            WHERE e.org_id = ${orgId} AND e.event_id = ${writer.sourceEventId}
+              AND e.wakeup_id = ${writer.wakeupId}
               AND e.tag = 'chat.message' AND ${sql.literal(ownTypedSql("m"))}
             LIMIT 1`).length > 0);
-      if (personTyped)
-        yield* sql`UPDATE kin_records SET outside_cleared_seq = ${seq}
-          WHERE org_id = ${orgId} AND record_id = ${row.recordId}
-            AND EXISTS (
-              SELECT 1 FROM kin_record_changes c
-              JOIN kin_wakeup_outside_reads wor
-                ON wor.org_id = c.org_id AND wor.wakeup_id = c.wakeup_id
-              WHERE c.org_id = kin_records.org_id AND c.record_id = kin_records.record_id
-                AND c.seq > COALESCE(kin_records.outside_cleared_seq, 0)
-            )`;
+      if (personTyped) {
+        const [rec] = yield* sql<{ clearedSeq: number | null; notes: string }>`
+          SELECT outside_cleared_seq AS "clearedSeq", notes FROM kin_records
+          WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+        const clearedSeq = rec?.clearedSeq ?? 0;
+        const rows = yield* sql<{
+          seq: number;
+          kind: string;
+          actorKind: string;
+          codingAgentKey: string | null;
+          fieldsJson: string;
+          stamped: number;
+        }>`SELECT c.seq, c.kind, c.actor_kind AS "actorKind",
+            c.coding_agent_key AS "codingAgentKey", c.fields_json AS "fieldsJson",
+            (o.outside_from IS NOT NULL AND c.actor_kind = 'agent') AS stamped
+          FROM kin_record_changes c
+          LEFT JOIN kin_event_outside o ON o.org_id = c.org_id
+            AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
+          WHERE c.org_id = ${orgId} AND c.record_id = ${row.recordId}
+            AND c.seq > ${clearedSeq}
+          ORDER BY c.seq ASC`;
+        if (rows.some((r) => r.stamped === 1)) {
+          const parsed = rows.map((r) => ({
+            ...r,
+            fields: Option.getOrElse(decodeFields(r.fieldsJson), () => []),
+          }));
+          const firstNotesUpdate = parsed.find(
+            (r) => r.kind === "updated" && r.fields.some((f) => f.field === "notes"),
+          );
+          const createdHadNotes =
+            firstNotesUpdate !== undefined
+              ? (firstNotesUpdate.fields.find((f) => f.field === "notes")?.from ?? "") !== ""
+              : (rec?.notes ?? "") !== "";
+          const dirty = new Set<string>();
+          let dirtyBeforeCurrent = 0;
+          for (const one of parsed) {
+            if (one.seq === seq) dirtyBeforeCurrent = dirty.size;
+            if (one.stamped === 1) {
+              const content = one.fields
+                .map((f) => f.field)
+                .filter((field) => !NON_CONTENT_FIELDS.has(field));
+              if (one.kind === "created") {
+                dirty.add("title");
+                if (createdHadNotes) dirty.add("notes");
+                for (const field of content) dirty.add(field);
+              } else if (content.length > 0) {
+                for (const field of content) dirty.add(field);
+              } else {
+                for (const f of one.fields) dirty.add(f.field);
+              }
+            } else if (
+              (one.actorKind === "person" && one.codingAgentKey === null) ||
+              one.seq === seq
+            ) {
+              for (const f of one.fields) if (f.from !== f.to) dirty.delete(f.field);
+            }
+          }
+          if (dirtyBeforeCurrent > 0 && dirty.size === 0)
+            yield* sql`UPDATE kin_records SET outside_cleared_seq = ${seq}
+              WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+        }
+      }
     }
     // Who sees it as this change leaves it, and what else of theirs it showed or hid (`personSees`).
     const [stored] = yield* sql<{ registerId: string; projectKey: string | null }>`SELECT

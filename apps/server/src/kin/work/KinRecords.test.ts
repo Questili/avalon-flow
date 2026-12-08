@@ -564,15 +564,30 @@ it.effect(
         },
       );
 
+      // Record created with both title and notes after the outside read.
+      const withNotes = (yield* LeadWork.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        records: [
+          {
+            title: "Invented: follow up with Ravi",
+            notes: "Invented: brief quoted from Ravi's mail.",
+          },
+        ],
+      })).records[0]!.key;
+
       // A clean agent turn reading the labelled record gets the label and is NOT marked outside-read.
       yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
           author_member_id, author_role, kind, body, mentions_json, status, created_at)
         VALUES ('clean-ask', ${orgId}, 'other-chat', 1, 'human', ${ownerId}, 'other-chat-owner',
           'owner', 'text', 'Check the task', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at, relay_json)
+        VALUES ('relay-ask', ${orgId}, 'other-chat', 2, 'human', ${ownerId}, 'other-chat-owner',
+          'owner', 'text', 'Relayed line', '[]', 'posted', ${at}, '{"from":"mate"}')`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
           event_ids, audience)
         VALUES ('clean-read-wake', ${orgId}, ${other}, ${`${other}-thread`}, 'test', 1, 'running',
-          '["clean-read-event"]', 'owner_only')`;
+          '["clean-read-event","relay-event"]', 'owner_only')`;
       yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
           queued_at, state, wakeup_id)
         VALUES ('clean-read-event', ${orgId}, ${other}, 'chat.message', 'P0', ${JSON.stringify({
@@ -585,6 +600,17 @@ it.effect(
           provenance: { _tag: "human", personId: ownerId, memberId: "other-chat-owner" },
           chatId: "other-chat",
           messageId: "clean-ask",
+        })}, 0, 0, 'claimed', 'clean-read-wake'),
+        ('relay-event', ${orgId}, ${other}, 'chat.message', 'P0', ${JSON.stringify({
+          _tag: "chat.message",
+          orgId,
+          agentId: other,
+          eventId: "relay-event",
+          receivedAt: at,
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: ownerId, memberId: "other-chat-owner" },
+          chatId: "other-chat",
+          messageId: "relay-ask",
         })}, 0, 0, 'claimed', 'clean-read-wake')`;
       const gotByAgent = yield* RecordReads.get(scopeOf(other), { key: after });
       assert.strictEqual(gotByAgent.afterReading, read);
@@ -592,7 +618,57 @@ it.effect(
       assert.strictEqual(queriedByAgent.records[0]?.afterReading, read);
       assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-read-wake" }));
 
-      // A person's own edit later clears the record's outside label.
+      // Changing state or due date does NOT clear the label.
+      const beforeState = yield* OwnerWork.get([owner], { orgId, key: withNotes });
+      const stateEdited = yield* OwnerWork.update([owner], {
+        orgId,
+        key: withNotes,
+        rev: beforeState.rev,
+        state: "doing",
+      });
+      assert.deepStrictEqual(stateEdited.afterReading, { made: true, source: read });
+      const dueEdited = yield* OwnerWork.update([owner], {
+        orgId,
+        key: withNotes,
+        rev: stateEdited.rev,
+        dueAt: "2026-11-28T00:00:00.000Z",
+      });
+      assert.deepStrictEqual(dueEdited.afterReading, { made: true, source: read });
+
+      // Replacing ONLY title keeps the label while stamped notes remain.
+      const titleOnly = yield* OwnerWork.update([owner], {
+        orgId,
+        key: withNotes,
+        rev: dueEdited.rev,
+        title: "Invented: call Ravi on Tuesday",
+      });
+      assert.deepStrictEqual(titleOnly.afterReading, { made: true, source: read });
+
+      // Clean agent update citing a non-person-typed sourceEventId keeps the label even though
+      // the same turn also carries a person-typed message.
+      yield* LeadWork.update(scopeOf(other), {
+        key: withNotes,
+        sourceEventId: "relay-event",
+        notes: "Invented: replaced via relayed event.",
+      });
+      assert.deepStrictEqual(
+        (yield* OwnerWork.get([owner], { orgId, key: withNotes })).afterReading,
+        { made: true, source: read },
+      );
+
+      // Replacing the remaining stamped field (notes) via a person's own edit clears the label.
+      const beforeNotesClear = yield* OwnerWork.get([owner], { orgId, key: withNotes });
+      const fullyCleared = yield* OwnerWork.update([owner], {
+        orgId,
+        key: withNotes,
+        rev: beforeNotesClear.rev,
+        notes: "Invented: owner wrote this brief directly.",
+      });
+      assert.isUndefined(fullyCleared.afterReading);
+      assert.isUndefined((yield* OwnerWork.get([owner], { orgId, key: withNotes })).afterReading);
+      assert.isUndefined((yield* RecordReads.get(scopeOf(other), { key: withNotes })).afterReading);
+
+      // On a single-content-field record (`after`, no notes), replacing its title clears the label.
       const beforeEdit = yield* OwnerWork.get([owner], { orgId, key: after });
       const edited = yield* OwnerWork.update([owner], {
         orgId,
@@ -602,7 +678,35 @@ it.effect(
       });
       assert.isUndefined(edited.afterReading);
       assert.isUndefined((yield* OwnerWork.get([owner], { orgId, key: after })).afterReading);
-      assert.isUndefined((yield* RecordReads.get(scopeOf(other), { key: after })).afterReading);
+
+      // Two outside reads in one turn: a task discussion comment is returned once (no row
+      // duplication from kin_wakeup_outside_reads) and names both reads.
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          status, event_ids, audience)
+        VALUES ('two-read-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 2, 'completed', '[]',
+          'owner_only')`;
+      yield* markOutside({ orgId, wakeupId: "two-read-wake" }, "conn:mail", [
+        { k: "mail", from: "Ravi Menon <ravi@lumen.example>", subject: "Phase 2" },
+      ]);
+      yield* markOutside({ orgId, wakeupId: "two-read-wake" }, "web:brightwell.example", [
+        { k: "web", host: "brightwell.example" },
+      ]);
+      const afterRow = yield* records.get(orgId, after);
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, task_record_id, last_seq, created_at)
+        VALUES ('task-chat-0c', ${orgId}, 'team_group', ${afterRow!.recordId}, 1, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at, joined_seq)
+        VALUES ('task-chat-0c-lead', ${orgId}, 'task-chat-0c', 'agent', ${lead}, 'member', ${at}, 0)`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_agent_id, author_member_id, author_owner_person_id, author_thread_id,
+          author_role, kind, body, mentions_json, status, created_at, posting_wakeup_id)
+        VALUES ('task-comment-0c', ${orgId}, 'task-chat-0c', 1, 'agent', ${lead}, 'task-chat-0c-lead',
+          ${ownerId}, 'lead-thread', 'member', 'text', 'Invented: noted from mail and web', '[]',
+          'posted', ${at}, 'two-read-wake')`;
+      const withComment = yield* RecordReads.get(scopeOf(other), { key: after });
+      assert.strictEqual(withComment.comments?.length, 1);
+      assert.include(withComment.comments?.[0]?.afterReading ?? "", read);
+      assert.include(withComment.comments?.[0]?.afterReading ?? "", "brightwell.example");
+
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'clean-read-wake'`;
 
       // The reading turn gives the saved task to another agent without making it the owner's ask.

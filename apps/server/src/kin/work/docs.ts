@@ -652,6 +652,45 @@ export const create = Effect.fn("KinDocs.create")(function* (
   );
 });
 
+/**
+ * Whether `candidateBody` still holds any section whose text was introduced or modified by a
+ * stamped version since the last unlabelled version.
+ */
+const hasUnreplacedOutsideSection = Effect.fn("KinDocs.hasUnreplacedOutsideSection")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+  candidateBody: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    body: string;
+    outsideSource: string | null;
+    wakeupId: string | null;
+  }>`SELECT body, outside_source AS "outsideSource", wakeup_id AS "wakeupId"
+    FROM kin_doc_versions
+    WHERE org_id = ${orgId} AND record_id = ${recordId}
+    ORDER BY version ASC`;
+  const nonEmptySections = (body: string) =>
+    sectionsOf(body).filter((section) => section.text.trim() !== "");
+  const outsideHashes = new Set<string>();
+  let prevHashes = new Map<string, string>();
+  let prevOutside: string | null = null;
+  for (const row of rows) {
+    const currentSections = new Map(nonEmptySections(row.body).map((s) => [s.id, s.hash] as const));
+    if (row.outsideSource === null) {
+      outsideHashes.clear();
+    } else if (prevOutside === null || row.outsideSource !== prevOutside || row.wakeupId !== null) {
+      for (const [id, hash] of currentSections)
+        if (prevHashes.get(id) !== hash) outsideHashes.add(hash);
+    }
+    prevHashes = currentSections;
+    prevOutside = row.outsideSource;
+  }
+  return (
+    outsideHashes.size > 0 && nonEmptySections(candidateBody).some((s) => outsideHashes.has(s.hash))
+  );
+});
+
 /** A new version from the current one, logged on the entry; `title` renames it with it. */
 const revise = Effect.fn("KinDocs.revise")(function* (
   orgId: KinOrgId,
@@ -674,11 +713,18 @@ const revise = Effect.fn("KinDocs.revise")(function* (
   const records = yield* KinRecords;
   const now = yield* Clock.currentTimeMillis;
   const version = current.version + 1;
+  const requestedOutside =
+    next.outsideSource !== undefined ? next.outsideSource : provenance.outsideSource;
   const outsideSource =
-    next.outsideSource !== undefined
-      ? next.outsideSource
-      : provenance.outsideSource !== undefined
-        ? provenance.outsideSource
+    requestedOutside === null
+      ? current.outsideSource !== null &&
+        next.kind !== "restored" &&
+        next.file === undefined &&
+        (yield* hasUnreplacedOutsideSection(orgId, row.recordId, next.body))
+        ? current.outsideSource
+        : null
+      : requestedOutside !== undefined
+        ? requestedOutside
         : current.outsideSource;
   yield* insertVersion(orgId, row.recordId, writer, provenance, {
     ...next,
@@ -994,7 +1040,9 @@ export const restore = Effect.fn("KinDocs.restore")(function* (
         restoredFrom: old.version,
         originKey: input.originKey,
         outsideSource:
-          provenance.outsideSource !== undefined ? provenance.outsideSource : old.outsideSource,
+          typeof provenance.outsideSource === "string"
+            ? provenance.outsideSource
+            : old.outsideSource,
       });
     }),
   );

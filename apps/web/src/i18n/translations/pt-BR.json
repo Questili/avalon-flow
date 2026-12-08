@@ -3094,6 +3094,7 @@
   "f19e9319e14f738a": "Changed",
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
+  "0b7212069279a896": ["Salvo após ler: ", ["source"]],
   "4c4a4ddceacb7931": "Rename it or delete it in Docs.",
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
@@ -3437,6 +3438,7 @@
   "9db018625ee17aef": "Este espaço não está mais aqui",
   "836000c7f1f89123": "Abra outro pela barra lateral.",
   "10da7d087cc8511f": "Fechar",
+  "795f6b613f378165": "Remover",
   "3d7bbc303ccd2dd1": "Mais ações",
   "956adcc722552806": "Removido",
   "9ce2ee375ccbe40c": "Restaurado",
@@ -23791,6 +23793,5 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "0b7212069279a896": ["Salvo após ler: ", ["source"]]
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
 }

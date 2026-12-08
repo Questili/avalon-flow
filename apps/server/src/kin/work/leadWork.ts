@@ -2877,10 +2877,11 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
               instr(substr(m.client_message_id, ${KEY_SENT_STORED.length + 1}), ':') - 1
             )
           LIMIT 1) AS "keyLabel",
-        wor.source AS "outsideSource"
+        (SELECT wor.source FROM kin_wakeup_outside_reads wor
+          WHERE wor.org_id = m.org_id AND wor.wakeup_id = m.posting_wakeup_id
+            AND m.author_kind = 'agent'
+          LIMIT 1) AS "outsideSource"
       FROM kin_messages m
-      LEFT JOIN kin_wakeup_outside_reads wor ON wor.org_id = m.org_id
-        AND wor.wakeup_id = m.posting_wakeup_id AND m.author_kind = 'agent'
       WHERE m.org_id = ${lead.orgId} AND m.chat_id = ${chat.chatId}
         AND m.status = 'posted' AND m.kind = 'text'
       ORDER BY m.seq DESC LIMIT ${COMMENTS_SHOWN}`;
@@ -4474,7 +4475,7 @@ const updateCore = Effect.fnUntraced(function* (lead: Lead, key: string, asked: 
   const records = yield* KinRecords;
   const team = yield* viewOf(lead);
   yield* sourceOf(lead, asked.sourceEventId);
-  const owned = yield* writerFor(lead);
+  const owned = { ...(yield* writerFor(lead)), sourceEventId: asked.sourceEventId };
   const writer = team === undefined ? owned : viewWriter(owned, team);
   const before = yield* records.get(lead.orgId, key);
   if (before === undefined) return yield* notFound(key);
@@ -4803,7 +4804,7 @@ const runHandBack = Effect.fnUntraced(function* (lead: Lead, input: typeof HandB
       reason: "not_allowed",
       message: `${before.key} is with ${name(holder) ?? "someone else"}: only they can hand it back.`,
     });
-  const owned = yield* writerFor(lead);
+  const owned = { ...(yield* writerFor(lead)), sourceEventId: input.sourceEventId };
   const writer = team === undefined ? owned : viewWriter(owned, team);
   const after = yield* records.handBack(lead.orgId, writer, input.key, holder, input.note);
   const to = toRecord(after, 0).owner;

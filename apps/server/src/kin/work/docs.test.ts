@@ -4489,7 +4489,7 @@ it.effect(
       const made = yield* LeadDocs.create(scopeOf(lead), {
         sourceEventId: "ask-event",
         title: "Invented launch brief",
-        body: "# Plan\n\nShip on Tuesday.",
+        body: "# Plan\n\nShip on Tuesday.\n\n## Budget\n\nKeep within ₹50,000.",
       });
       yield* Work.share([owner], { orgId, keys: [made.key], shared: true });
       // Owner and co-owner see full detail; member sees kind only.
@@ -4515,20 +4515,33 @@ it.effect(
       const readBack = yield* LeadDocs.read(scopeOf(lead), { key: made.key });
       assert.strictEqual(readBack.afterReading, expectedDetail);
       assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-wake" }));
-      // A person's hand edit creates v2 with the label cleared, while v1 in history keeps its label.
-      const section = ownerDoc.outline[0]!;
-      const edited = yield* OwnerDocs.editSection([owner], {
+      // A hand edit to ONLY one section keeps the label while another stamped section remains.
+      const planSection = ownerDoc.outline[0]!;
+      const budgetSection = ownerDoc.outline[1]!;
+      const partial = yield* OwnerDocs.editSection([owner], {
         orgId,
         key: made.key,
-        section: section.id,
-        hash: section.hash,
+        section: planSection.id,
+        hash: planSection.hash,
         text: "Ship on Wednesday.",
-        clientRequestId: "owner-hand-edit",
+        clientRequestId: "owner-hand-edit-1",
       });
-      assert.strictEqual(edited.version.version, 2);
-      assert.isUndefined(edited.version.afterReading);
+      assert.strictEqual(partial.version.version, 2);
+      assert.strictEqual(partial.version.afterReading, expectedDetail);
+      // Replacing the remaining stamped section clears the label on v3; v1 & v2 keep theirs in history.
+      const finalEdit = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: budgetSection.id,
+        hash: partial.outline[1]!.hash,
+        text: "Keep within ₹60,000.",
+        clientRequestId: "owner-hand-edit-2",
+      });
+      assert.strictEqual(finalEdit.version.version, 3);
+      assert.isUndefined(finalEdit.version.afterReading);
       const afterHist = yield* OwnerDocs.history([owner], { orgId, key: made.key });
       assert.isUndefined(afterHist.versions[0]?.afterReading);
       assert.strictEqual(afterHist.versions[1]?.afterReading, expectedDetail);
+      assert.strictEqual(afterHist.versions[2]?.afterReading, expectedDetail);
     }).pipe(Effect.provide(layer)),
 );

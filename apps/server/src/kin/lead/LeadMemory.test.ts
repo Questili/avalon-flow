@@ -2210,13 +2210,29 @@ it.effect(
             },
           });
           const res = yield* service.write(scope, writeInput);
+          const secondInput = yield* decodeWrite({
+            op: "create",
+            sourceEventId: "event-mail-0c",
+            quote: "look at the supplier email and take a note",
+            item: {
+              kind: "claim",
+              title: "Invented port handling fee",
+              status: "open",
+              due: null,
+              trust: "owner",
+              links: ["supplier:harbourline"],
+              sensitive: false,
+              body: "Supplier mentioned a ₹4,000 port handling fee.",
+            },
+          });
+          const second = yield* service.write(scope, secondInput);
           yield* writer.commitWakeup(orgId, mailWake, "completed");
-          return res;
+          return { first: res, second };
         }).pipe(Effect.scoped);
 
         const [labelRow] = yield* sql<{ outsideSource: string | null }>`
           SELECT outside_source AS "outsideSource" FROM kin_memory_labels
-          WHERE org_id = ${orgId} AND item_id = ${written.itemId}`;
+          WHERE org_id = ${orgId} AND item_id = ${written.first.itemId}`;
         assert.include(labelRow?.outsideSource ?? "", "lena@brightwell.example");
 
         // 2. Next clean owner turn: search & read return the label AND do NOT mark the turn.
@@ -2251,48 +2267,154 @@ it.effect(
           VALUES (${cleanWake}, ${orgId}, ${agentId}, ${threadId}, ${cleanRun.id}, 'fixture', 1794099600000, 'running', '["event-clean-0c"]', 'owner_only')`;
         yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
           VALUES ('event-clean-0c', ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify(cleanEvent)}, 0, 0, 'claimed', ${cleanWake})`;
-        yield* registry.register(threadId, {
-          orgId,
-          agentId,
-          wakeupId: cleanWake,
-          level: "L1",
-        });
-        yield* memory.prepareWakeup(orgId, cleanWake);
-
         const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Freight surcharge";
-        const found = yield* service.search(scope, { text: "freight" });
-        const hit = found.find((h) => h.id === written.itemId);
-        assert.strictEqual(hit?.afterReading, expectedDetail);
-        const opened = yield* service.read(scope, { id: written.itemId });
-        assert.strictEqual(opened.afterReading, expectedDetail);
-        assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: cleanWake }));
+        yield* Effect.gen(function* () {
+          yield* registry.register(threadId, {
+            orgId,
+            agentId,
+            wakeupId: cleanWake,
+            level: "L1",
+          });
+          yield* memory.prepareWakeup(orgId, cleanWake);
 
-        // 3. A later person-typed update in a clean turn clears the label on the item.
-        const editInput = yield* decodeWrite({
-          op: "update",
-          sourceEventId: "event-clean-0c",
-          quote: "I verified the freight surcharge myself: keep it at 10%",
-          item: {
-            id: written.itemId,
-            kind: "claim",
-            title: "Invented freight surcharge",
-            status: "done",
-            due: null,
-            trust: "owner",
-            links: ["supplier:brightwell"],
-            sensitive: false,
-            body: "Supplier asked for a 15% freight surcharge starting next month.",
-          },
+          const found = yield* service.search(scope, { text: "freight" });
+          const hit = found.find((h) => h.id === written.first.itemId);
+          assert.strictEqual(hit?.afterReading, expectedDetail);
+          const opened = yield* service.read(scope, { id: written.first.itemId });
+          assert.strictEqual(opened.afterReading, expectedDetail);
+          assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: cleanWake }));
+
+          // 3a. A clean person-typed update that keeps the same title and body (status only) KEEPS the label.
+          const unchangedTextEdit = yield* decodeWrite({
+            op: "update",
+            sourceEventId: "event-clean-0c",
+            quote: "I verified the freight surcharge myself: keep it at 10%",
+            item: {
+              id: written.first.itemId,
+              kind: "claim",
+              title: "Invented freight surcharge",
+              status: "done",
+              due: null,
+              trust: "owner",
+              links: ["supplier:brightwell"],
+              sensitive: false,
+              body: "Supplier asked for a 15% freight surcharge starting next month.",
+            },
+          });
+          yield* service.write(scope, unchangedTextEdit);
+          yield* writer.commitWakeup(orgId, cleanWake, "completed");
+
+          const [keptRow] = yield* sql<{ outsideSource: string | null }>`
+            SELECT outside_source AS "outsideSource" FROM kin_memory_labels
+            WHERE org_id = ${orgId} AND item_id = ${written.first.itemId}`;
+          assert.isNotNull(keptRow?.outsideSource ?? null);
+          const afterUnchanged = yield* service.read(scope, { id: written.first.itemId });
+          assert.strictEqual(afterUnchanged.afterReading, expectedDetail);
+        }).pipe(Effect.scoped);
+
+        // 3b. A clean person-typed supersede replacing the body CLEARS the label on the new item,
+        // while a supersede keeping the same title and body KEEPS (inherits) the label.
+        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${cleanWake}`;
+        yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("interrupt:wake-clean-0c"),
+          threadId,
+          runId: cleanRun.id,
         });
-        yield* service.write(scope, editInput);
-        yield* writer.commitWakeup(orgId, cleanWake, "completed");
+        const clearWake = KinWakeupId.make("wake-clear-0c");
+        const clearRun = yield* startWakeupRun(threadId, clearWake);
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids, audience)
+          VALUES (${clearWake}, ${orgId}, ${agentId}, ${threadId}, ${clearRun.id}, 'fixture', 1794103200000, 'running', '["event-clear-0c"]', 'owner_only')`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES ('event-clear-0c', ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify({
+            ...mailEvent,
+            eventId: "event-clear-0c",
+          })}, 0, 0, 'claimed', ${clearWake})`;
+        const copied = yield* Effect.gen(function* () {
+          yield* registry.register(threadId, {
+            orgId,
+            agentId,
+            wakeupId: clearWake,
+            level: "L1",
+          });
+          yield* memory.prepareWakeup(orgId, clearWake);
+          const sameTextSupersede = yield* decodeWrite({
+            op: "supersede",
+            supersedes: written.second.itemId,
+            sourceEventId: "event-clear-0c",
+            quote: "look at the supplier email and take a note",
+            item: {
+              id: "invented-port-handling-copied",
+              kind: "claim",
+              title: "Invented port handling fee",
+              status: "open",
+              due: null,
+              trust: "owner",
+              links: ["supplier:harbourline"],
+              sensitive: false,
+              body: "Supplier mentioned a ₹4,000 port handling fee.",
+            },
+          });
+          const res = yield* service.write(scope, sameTextSupersede);
+          yield* writer.commitWakeup(orgId, clearWake, "completed");
+          assert.strictEqual(
+            (yield* service.read(scope, { id: res.itemId })).afterReading,
+            expectedDetail,
+          );
+          return res;
+        }).pipe(Effect.scoped);
 
-        const [clearedRow] = yield* sql<{ outsideSource: string | null }>`
-          SELECT outside_source AS "outsideSource" FROM kin_memory_labels
-          WHERE org_id = ${orgId} AND item_id = ${written.itemId}`;
-        assert.isNull(clearedRow?.outsideSource ?? null);
-        const afterEdit = yield* service.read(scope, { id: written.itemId });
-        assert.isUndefined(afterEdit.afterReading);
+        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${clearWake}`;
+        yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("interrupt:wake-clear-0c"),
+          threadId,
+          runId: clearRun.id,
+        });
+        const replaceWake = KinWakeupId.make("wake-replace-0c");
+        const replaceRun = yield* startWakeupRun(threadId, replaceWake);
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids, audience)
+          VALUES (${replaceWake}, ${orgId}, ${agentId}, ${threadId}, ${replaceRun.id}, 'fixture', 1794106800000, 'running', '["event-replace-0c"]', 'owner_only')`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES ('event-replace-0c', ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify({
+            ...mailEvent,
+            eventId: "event-replace-0c",
+          })}, 0, 0, 'claimed', ${replaceWake})`;
+        yield* Effect.gen(function* () {
+          yield* registry.register(threadId, {
+            orgId,
+            agentId,
+            wakeupId: replaceWake,
+            level: "L1",
+          });
+          yield* memory.prepareWakeup(orgId, replaceWake);
+          const replacedTextEdit = yield* decodeWrite({
+            op: "supersede",
+            supersedes: copied.itemId,
+            sourceEventId: "event-replace-0c",
+            quote: "look at the supplier email and take a note",
+            item: {
+              id: "invented-port-handling-verified",
+              kind: "claim",
+              title: "Invented port handling fee (owner verified)",
+              status: "open",
+              due: null,
+              trust: "owner",
+              links: ["supplier:harbourline"],
+              sensitive: false,
+              body: "Owner verified directly: no port handling fee applies.",
+            },
+          });
+          const replaced = yield* service.write(scope, replacedTextEdit);
+          yield* writer.commitWakeup(orgId, replaceWake, "completed");
+
+          const [clearedRow] = yield* sql<{ outsideSource: string | null }>`
+            SELECT outside_source AS "outsideSource" FROM kin_memory_labels
+            WHERE org_id = ${orgId} AND item_id = ${replaced.itemId}`;
+          assert.isNull(clearedRow?.outsideSource ?? null);
+          const afterEdit = yield* service.read(scope, { id: replaced.itemId });
+          assert.isUndefined(afterEdit.afterReading);
+        }).pipe(Effect.scoped);
       }).pipe(Effect.provide(layer));
     }).pipe(
       Effect.provide(

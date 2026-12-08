@@ -172,10 +172,8 @@ export const writeProjectNote = Effect.fn("KinRecordComments.writeProjectNote")(
   const sql = yield* SqlClient.SqlClient;
   const body = input.body.trim();
   const codingAgentKey = (yield* markedKey({})) ?? null;
-  if (codingAgentKey !== null) {
-    const standing = yield* standingProjectNote(input.orgId, input.projectId);
-    if ((standing?.body ?? "") === body) return;
-  }
+  const standing = yield* standingProjectNote(input.orgId, input.projectId);
+  if (codingAgentKey !== null && (standing?.body ?? "") === body) return;
   const requestHash = requestHashOf(body, []);
   const by = input.by._tag === "person" ? input.by.personId : input.by.agentId;
   const commentId = `${NOTE_ID}${hash([input.orgId, input.projectId, by, input.requestId]).slice(0, 24)}`;
@@ -188,12 +186,21 @@ export const writeProjectNote = Effect.fn("KinRecordComments.writeProjectNote")(
       message: "That retry key already wrote a different note.",
     });
   }
+  const turnOutside =
+    input.by._tag === "agent" && input.wakeupId !== undefined
+      ? yield* outsideStamp({ orgId: input.orgId, wakeupId: input.wakeupId })
+      : undefined;
+  const keptPrior = standing?.outsideSource ?? null;
+  const personReplaced =
+    input.by._tag === "person" && codingAgentKey === null && body !== (standing?.body ?? "");
   const outsideSource =
     input.outsideSource !== undefined
       ? input.outsideSource
-      : input.by._tag === "agent" && input.wakeupId !== undefined
-        ? ((yield* outsideStamp({ orgId: input.orgId, wakeupId: input.wakeupId })) ?? null)
-        : null;
+      : turnOutside !== undefined
+        ? turnOutside
+        : personReplaced
+          ? null
+          : keptPrior;
   yield* sql`UPDATE kin_record_comments
     SET removed_at = ${input.now}, removed_by_kind = ${input.by._tag}, removed_by_id = ${by}
     WHERE org_id = ${input.orgId} AND record_id = ${input.projectId} AND removed_at IS NULL

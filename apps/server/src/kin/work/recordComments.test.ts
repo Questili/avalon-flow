@@ -46,7 +46,6 @@ import * as LeadWork from "./leadWork.ts";
 import * as OwnerClients from "./ownerClients.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import { turnSensitive } from "./sensitiveReads.ts";
-import { writeProjectNote } from "./recordComments.ts";
 import * as Comments from "./workComments.ts";
 import { buildWorkSection } from "./workPrompt.ts";
 
@@ -1110,15 +1109,29 @@ it.effect(
       };
       const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Color palette";
       yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [mail]);
-      yield* writeProjectNote({
-        orgId,
-        projectId: site.recordId,
-        by: toChief,
-        wakeupId: "wake",
-        requestId: "agent-after-mail",
-        body: "Invented: brand green is #228833",
-        now: 100,
-      });
+      // Production tool `leadProjectNote` is refused after an outside read by OUTSIDE_TOOLS.
+      const refused = yield* Effect.flip(
+        Comments.leadProjectNote(scope, {
+          key: site.key,
+          note: "Invented: blocked after outside read",
+        }),
+      );
+      assert.strictEqual(refused.reason, "not_allowed");
+      assert.isUndefined((yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote);
+      // Production helper `projectNoteBy` forwards `by.writer.wakeupId` and stamps `outside_source`.
+      const rheaViewer = yield* OwnerWork.viewerOf([rhea], orgId);
+      yield* Comments.projectNoteBy(
+        {
+          viewers: [rheaViewer],
+          writer: { actor: toChief, via: "lead", wakeupId: "wake" },
+        },
+        {
+          orgId,
+          key: site.key,
+          clientRequestId: "agent-after-mail",
+          body: "Invented: brand green is #228833",
+        },
+      );
       // Owner and co-owner see full detail; member sees kind only.
       assert.strictEqual(
         (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
@@ -1151,7 +1164,18 @@ it.effect(
       const leadView = yield* LeadWork.get(scope, { key: hero.key });
       assert.strictEqual(leadView.projectNote?.afterReading, expectedDetail);
       assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-note-wake" }));
-      // A person's own edit clears the label on the new standing note.
+      // A person edit that keeps the same text keeps the label.
+      yield* Comments.projectNote([rhea], {
+        orgId,
+        key: site.key,
+        clientRequestId: "rhea-same-body",
+        body: "Invented: brand green is #228833",
+      });
+      assert.strictEqual(
+        (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
+        expectedDetail,
+      );
+      // A person's own edit replacing the text clears the label on the new standing note.
       yield* Comments.projectNote([rhea], {
         orgId,
         key: site.key,

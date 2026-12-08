@@ -323,11 +323,9 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
               >
                 <View pointerEvents="none" className="gap-0.5 px-4 py-3">
                   <View className="flex-row items-center justify-between gap-3">
-                    <View className="flex-row flex-wrap items-center gap-2">
-                      <Text textRole="body" className="font-t3-medium text-foreground">
-                        {view.label}
-                      </Text>
-                    </View>
+                    <Text textRole="body" className="font-t3-medium text-foreground">
+                      {view.label}
+                    </Text>
                     {view.current ? (
                       <Text textRole="footnote" className="text-foreground-muted">
                         Current
