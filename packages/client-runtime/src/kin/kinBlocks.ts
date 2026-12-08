@@ -43,6 +43,7 @@ const ATTEMPTS: Readonly<Record<string, string>> = {
   chat_read: "a chat read",
   memory_write: "a memory write",
   mail_rule: "a mail rule",
+  outside_server: "an outside tool server",
 };
 
 /** What was tried: a tool or request name as stored, or a few words for the host's own kinds. */

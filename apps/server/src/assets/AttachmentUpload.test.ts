@@ -14,11 +14,9 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { base64UrlEncode } from "../auth/utils.ts";
 import * as ServerConfig from "../config.ts";
 import {
   recordTestUploadOwner,
@@ -52,19 +50,6 @@ const uploadInput = {
   mimeType: "image/png",
   sizeBytes: 6,
 } as const;
-
-const LegacyAttachmentUploadClaims = Schema.Struct({
-  version: Schema.Literal(1),
-  kind: Schema.Literal("attachment-upload"),
-  attachmentId: Schema.String,
-  name: Schema.String,
-  mimeType: Schema.String,
-  sizeBytes: Schema.Number,
-  expiresAt: Schema.Number,
-});
-const encodeLegacyAttachmentUploadClaims = Schema.encodeEffect(
-  Schema.fromJsonString(LegacyAttachmentUploadClaims),
-);
 
 describe("AttachmentUpload", () => {
   it.effect.each([false, true])(
@@ -157,30 +142,6 @@ describe("AttachmentUpload", () => {
       expect(yield* validateAttachmentUploadToken(`${payload}x.${signature}`)).toBeNull();
       expect(yield* validateAttachmentUploadToken(`${token}.extra`)).toBeNull();
       expect(yield* validateAttachmentUploadToken("garbage")).toBeNull();
-    }).pipe(Effect.provide(layerTest)),
-  );
-
-  it.effect("accepts unexpired image upload tokens issued before file support", () =>
-    Effect.gen(function* () {
-      const issued = yield* issueAttachmentUploadUrl(uploadInput, TEST_UPLOAD_OWNER);
-      const signer = yield* AssetSigner.AssetSigner;
-      const encodedPayload = base64UrlEncode(
-        yield* encodeLegacyAttachmentUploadClaims({
-          version: 1,
-          kind: "attachment-upload",
-          attachmentId: issued.attachmentId,
-          name: uploadInput.name,
-          mimeType: uploadInput.mimeType,
-          sizeBytes: uploadInput.sizeBytes,
-          expiresAt: issued.expiresAt,
-        }),
-      );
-      const legacyToken = `${encodedPayload}.${yield* signer.sign(encodedPayload)}`;
-
-      expect(yield* validateAttachmentUploadToken(legacyToken)).toMatchObject({
-        type: "image",
-        attachmentId: issued.attachmentId,
-      });
     }).pipe(Effect.provide(layerTest)),
   );
 

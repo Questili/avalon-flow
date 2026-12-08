@@ -644,6 +644,9 @@ export const KinSendCard = Schema.Struct({
    * refuses one without.
    */
   mayHaveGone: Schema.optionalKey(KinSendTry),
+  /** A call's tool as its maker describes it: the description's first sentence, if it has one. */
+  // Cut to 200 characters by the host; 400 leaves room for characters that take two code units.
+  does: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(400))),
   /** Set while the words shown are a person's saved edit, not the agent's draft: who, by name. */
   edited: Schema.optionalKey(
     Schema.Struct({

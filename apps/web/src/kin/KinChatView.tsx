@@ -143,7 +143,7 @@ import {
 import { shouldHandleComposerAttachmentPaste } from "../components/chat/composerAttachmentFiles";
 import { ExpandedImageDialogHost } from "../components/chat/ExpandedImageDialog";
 import { ComposerPrimaryActions } from "../components/chat/ComposerPrimaryActions";
-import { ComposerSurface } from "../components/chat/ComposerSurface";
+import { ComposerSurface, composerMainSurfaceClassName } from "../components/chat/ComposerSurface";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -2251,7 +2251,7 @@ function KinComposer(props: {
       )}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
-          <ComposerSurface.Main>
+          <div data-chat-composer-main-surface="true" className={composerMainSurfaceClassName()}>
             <form
               className={cn(
                 dragOver && "rounded-[inherit] bg-accent/45 ring-1 ring-inset ring-primary/70",
@@ -2391,7 +2391,7 @@ function KinComposer(props: {
                 )}
               </div>
             </form>
-          </ComposerSurface.Main>
+          </div>
         </ComposerSurface.Host>
       </ComposerSurface.Shell>
       {props.stop === null || asking === null ? null : (
