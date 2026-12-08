@@ -349,6 +349,12 @@ install_units() {
     cmp -s "$1/ops/kin/host/$unit" "$UNIT_DIR/$unit" ||
       install -m 0644 "$1/ops/kin/host/$unit" "$UNIT_DIR/$unit" || return 1
   done
+  # The `kin` command that exports and the docs tell the owner to run. setup.sh installs it too;
+  # a host set up before it existed gets it here.
+  [ -f "$1/ops/kin/host/kin" ] || return 0
+  mkdir -p "$HOME/.local/bin" || return 1
+  cmp -s "$1/ops/kin/host/kin" "$HOME/.local/bin/kin" ||
+    install -m 0755 "$1/ops/kin/host/kin" "$HOME/.local/bin/kin" || return 1
 }
 
 # Back to the previous build's env file, units and link after a failure. Returns 1 if any step fails.

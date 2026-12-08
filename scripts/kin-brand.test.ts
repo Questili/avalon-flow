@@ -340,6 +340,19 @@ describe("kin-brand", () => {
     }).pipe(Effect.scoped, Effect.provide(TestLayer)),
   );
 
+  it.live("counts the phone's native text as drift, so a T3 Code photo album can't pass", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const album = "apps/mobile/modules/x/android/Photos.kt";
+      const { root, repo } = yield* makeRepo({
+        files: { [album]: 'val album = "Pictures/T3 Code"\n' },
+      });
+      const message = yield* failure(brand(repo, path.join(root, "kin"), { check: true }));
+      assert.include(message, `new upstream text`);
+      assert.include(message, `${album}: "Pictures/T3 Code"`);
+    }).pipe(Effect.scoped, Effect.provide(TestLayer)),
+  );
+
   it.live("removes listed files and fails on a remove entry that matches nothing", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -591,55 +604,45 @@ describe("kin-brand", () => {
       const rules = yield* parseBrandRules(
         yield* fs.readFileString(path.join(checkout, "branding/rules.yaml")),
       );
-      assert.sameMembers(
-        [...(rules.scopes?.host?.files ?? [])],
-        [
-          "apps/server/src/cloud/CliTokenManager.ts",
-          "apps/server/src/cloud/CloudLink.ts",
-          "apps/server/src/cloud/ConnectReachability.ts",
-          "apps/server/src/cloud/relayResponse.ts",
-          "apps/server/src/cloud/selfUpdate.ts",
-          "apps/server/src/cloud/servicePreflight.ts",
-          "apps/server/src/kin/work/exportBundle.ts",
-          "apps/server/src/persistence/DatabaseMaintenance.ts",
-          "apps/server/src/provider/CodexAuthCallbackPage.ts",
-          "apps/server/src/serverOwnership.ts",
-          "apps/server/src/startupAccess.ts",
-          "apps/server/src/telemetry/AnalyticsService.ts",
-          "apps/web/src/browser/ServerBrowserSurface.tsx",
-          "apps/web/src/components/HostedEmptyState.tsx",
-          "apps/web/src/components/InstallT3Commands.tsx",
-          "apps/web/src/components/ServerUpdateAction.tsx",
-          "apps/web/src/components/auth/ConnectAgentSurface.tsx",
-          "apps/web/src/components/cloud/ConnectCliAuthSurface.tsx",
-          "apps/web/src/components/settings/AddEnvironmentDialog.tsx",
-          "apps/web/src/components/settings/SavedEnvironmentRows.tsx",
-          "apps/web/src/components/sidebar/updateEverything.logic.ts",
-          "packages/client-runtime/src/connection/diagnosis.ts",
-          "packages/client-runtime/src/state/server.ts",
-        ],
+      // The host gets every text rule the hosted app gets; only identity rules stay full-brand.
+      assert.includeMembers(
+        [...(rules.scopes?.web?.files ?? [])],
+        ["apps/web/**", "packages/*/src/**"],
       );
+      assert.includeMembers([...(rules.scopes?.host?.files ?? [])], ["apps/server/src/**"]);
       const scope = ["web", "host"];
       const inScope = (file: string) =>
         scope.some((name) => matchesAny(file, rules.scopes?.[name]?.files ?? []));
-      // The scope's own files, as upstream has them, the onboarding its name check reads, and one
-      // the full brand rewrites.
-      const outside = [
-        "apps/mobile/app.config.ts",
-        "apps/server/src/auth/McpOAuth.ts",
-        "apps/server/src/cloud/bootService.ts",
-        "apps/server/src/cloud/publicConfig.ts",
-        "apps/server/src/httpCors.ts",
-        "apps/server/src/terminal/Manager.ts",
-        "packages/shared/src/connectAuth.ts",
-        "packages/shared/src/providerAuthReturnUrl.ts",
-        "packages/shared/src/remote.ts",
+      // Identities the host keeps: its schemes, data home, service names and agent slices.
+      const kept: ReadonlyArray<readonly [string, string]> = [
+        ["apps/server/src/httpCors.ts", '"t3code://app"'],
+        ["apps/server/src/os-jank.ts", '".t3"'],
+        ["apps/server/src/terminal/Manager.ts", '"t3code"'],
+        ["apps/server/src/process/agentScope.ts", '"app-t3code.slice"'],
+        ["apps/server/src/serviceLauncher.ts", "t3code"],
+        ["packages/shared/src/remote.ts", "t3code://pair"],
       ];
+      const outside = ["apps/mobile/app.config.ts"];
+      // Every file a rule or guard names by path, the onboarding its name check reads, the
+      // identities above, and one the full brand alone rewrites.
+      const named = new Set([
+        ...rules.text.flatMap((rule) => rule.files),
+        ...GUARDS.map((guard) => guard.file),
+        ...versionGuards("1.0.0").map((guard) => guard.file),
+        ...(yield* fs.readDirectory(assets, { recursive: true })),
+        ...kept.map(([file]) => file),
+        "apps/server/src/cloud/publicConfig.ts",
+        "apps/web/src/hostedPairing.ts",
+      ]);
       const files = [
         ...(yield* git(checkout, "ls-files"))
           .split("\n")
           .filter(
-            (file) => inScope(file) || file.startsWith("apps/web/src/components/onboarding/"),
+            (file) =>
+              (inScope(file) && (named.has(file) || file.startsWith("assets/"))) ||
+              file.startsWith("apps/web/src/components/onboarding/") ||
+              file === "apps/web/index.html" ||
+              file === "apps/web/public/manifest.webmanifest",
           ),
         ...outside,
       ];
@@ -692,7 +695,11 @@ describe("kin-brand", () => {
         assert.notInclude(reachability, "run `t3 connect`");
         assert.notInclude(yield* read("apps/server/src/serverOwnership.ts"), "t3 update");
         // Both scopes copy their assets, including the icons the server build packages.
-        const icons = (yield* fs.readDirectory(assets, { recursive: true })).filter(inScope);
+        const icons = yield* Effect.filter(
+          (yield* fs.readDirectory(assets, { recursive: true })).filter(inScope),
+          (file) =>
+            fs.stat(path.join(assets, file)).pipe(Effect.map((info) => info.type === "File")),
+        );
         assert.includeMembers(icons, [
           "apps/web/public/favicon.ico",
           "assets/dev/blueprint-web-favicon.ico",
@@ -733,13 +740,21 @@ describe("kin-brand", () => {
             yield* fs.readFileString(path.join(checkout, file)),
           );
         }
-        // A host rule that forgets fullBrandOnly would move the live server's home or address.
-        for (const file of files.filter((file) =>
-          matchesAny(file, rules.scopes?.host?.files ?? []),
-        )) {
+        for (const [file, identity] of kept) assert.include(yield* read(file), identity, file);
+        // A host rule that forgets fullBrandOnly would move the live server's home or service.
+        for (const file of files.filter(inScope)) {
           const text = yield* read(file);
-          for (const moved of ["~/.kin", "$HOME/.kin", "kin.service", "app.avalonflow.app"])
+          for (const moved of ["~/.kin", "$HOME/.kin", "kin.service", "kin://"])
             assert.notInclude(text, moved, file);
+        }
+        // Pairing links and the server's hosted links name Avalon Flow's hosted app.
+        for (const file of [
+          "packages/shared/src/connectAuth.ts",
+          "apps/server/src/cloud/publicConfig.ts",
+        ]) {
+          const text = yield* read(file);
+          assert.include(text, '"https://app.avalonflow.app"', file);
+          assert.notMatch(text, /"https:\/\/(nightly\.)?app\.t3\.codes"/, file);
         }
       });
       // Outside the scope nothing changes, and its rules don't count as matching nothing.
