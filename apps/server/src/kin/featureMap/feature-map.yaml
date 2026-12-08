@@ -2169,8 +2169,8 @@ unlisted:
   "rpc:kin.approvals.registerKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
   "rpc:kin.approvals.revokeKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
   "rpc:kin.approvals.listKeys": Retired; returns empty keys and activity to an old phone during the same compatibility window.
-  "rpc:kin.audit.list": Served; no client shows the audit log yet.
-  "rpc:kin.audit.verify": Served; no client checks the audit log yet.
+  "rpc:kin.audit.list": Retired; answers no-longer-available after owner-level check (replaced by kin_operations).
+  "rpc:kin.audit.verify": Retired; answers no-longer-available after owner-level check (replaced by kin_operations).
   "rpc:kin.levels.get": Served; no client shows levels yet.
   "rpc:kin.levels.lower": Served; no client changes levels yet.
   "rpc:kin.levels.raise": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.

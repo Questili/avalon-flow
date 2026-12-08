@@ -48,6 +48,7 @@ import {
   mailApprove,
   mailExpire,
   fakeSocial,
+  fakeTools,
   mailSentLines,
   pushSentLines,
   parseDuration,
@@ -103,6 +104,7 @@ const HELP = `kin-verify [--instance <name>] <command>
                                           then \`as <name> rpc …\` (kin:chat alone is bound to no one)
   prompt wait "<text>" [--timeout <s>]    the lines of the agent prompt that holds text (scripted agent)
   social profile <name> <platform:handle>... [all-profiles] | social past <profileId> '<json>' | social fail-next <accountId> <reason> | social posts
+  vendor set '<json>' | vendor calls | vendor url   the fake vendor's tools, its calls, its address
   clock show                              this instance's now, in the company's zone and UTC
   clock set "<mon 09:01|tomorrow 09:30|2026-11-23 09:30>"   move now forward to then (company zone)
   clock advance <90m|12h|3d|2w>           move now forward; nothing restarts
@@ -860,6 +862,9 @@ async function main() {
     case "social":
       // The fake Zernio: profile, past, fail-next, posts, accounts (see kin-fake-social.ts).
       return console.log(fakeSocial(instance, rest));
+    case "vendor":
+      // The fake vendor's tool server and its verdicts (see kin-fake-tools.ts).
+      return console.log(fakeTools(instance, rest));
     case "push": {
       if (args.positional[0] === "sent")
         return console.log(

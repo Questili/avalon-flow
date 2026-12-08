@@ -1009,11 +1009,11 @@ const zohoCall = (
 ) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    yield* ctx.sql`INSERT INTO kin_connection_calls (org_id, call_id, connection_id, tool_name,
-        agent_id, wakeup_id, status, refused_reason, created_at)
-      VALUES (${ctx.orgId}, ${`call-${agentId}-${now - hoursAgo * 60 * 60 * 1000}-${status}-${reason.length}`}, ${zoho}, 'list_invoices',
-        ${agentId}, ${`${agentId}-wake`}, ${status}, ${status === "refused" ? reason : null},
-        ${now - hoursAgo * 60 * 60 * 1000})`;
+    yield* ctx.sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind,
+        actor_id, via, target, status, error)
+      VALUES (${ctx.orgId}, ${`call-${agentId}-${now - hoursAgo * 60 * 60 * 1000}-${status}-${reason.length}`},
+        ${now - hoursAgo * 60 * 60 * 1000}, ${`mcp:${zoho}/list_invoices`}, 'read', 'agent',
+        ${agentId}, ${`turn:${agentId}-wake`}, ${zoho}, ${status}, ${status === "refused" ? reason : null})`;
   });
 const ZOHO_NOTICED =
   "Zoho Books has been paused since 28 Dec. In the last 7 days Tech lead tried to use it 3 times and couldn't.";
@@ -1068,7 +1068,7 @@ it.effect(
         const tryOnly = Effect.fn("RecommendTest.tryOnly")(function* (
           calls: ReadonlyArray<readonly [string, number, string?, string?]>,
         ) {
-          yield* sql`DELETE FROM kin_connection_calls WHERE org_id = ${orgId}`;
+          yield* sql`DELETE FROM kin_operations WHERE org_id = ${orgId}`;
           for (const [agentId, hours, status, why] of calls)
             yield* zohoCall(ctx, agentId, hours, status, why);
         });
@@ -1164,12 +1164,12 @@ it.effect(
           "none of the tools on Zoho Books is switched on, which resuming wouldn't fix";
         for (const off of [
           sql`UPDATE kin_connection_tools SET mode = 'off' WHERE org_id = ${orgId}`,
-          sql`UPDATE kin_connection_tools SET mode = 'read', accepted_digest = NULL WHERE org_id = ${orgId}`,
+          sql`UPDATE kin_connection_tools SET mode = 'read', removed_at = 1 WHERE org_id = ${orgId}`,
         ]) {
           yield* off;
           assert.strictEqual(yield* reason, noTools);
         }
-        yield* sql`UPDATE kin_connection_tools SET accepted_digest = 'pin' WHERE org_id = ${orgId}`;
+        yield* sql`UPDATE kin_connection_tools SET removed_at = NULL WHERE org_id = ${orgId}`;
         assert.strictEqual(yield* reason, "fires");
         // Resuming wouldn't help one that needs signing in, and a removed one isn't there.
         yield* sql`UPDATE kin_connections SET state = 'needs_sign_in' WHERE org_id = ${orgId}`;

@@ -358,6 +358,7 @@
     "apps/mobile/vite.config.ts",
     "apps/server/package.json",
     "apps/server/scripts/cli.ts",
+    "apps/server/scripts/dev.ts",
     "apps/server/scripts/migrate-dev-db.test.ts",
     "apps/server/scripts/migrate-dev-db.ts",
     "apps/server/src/assets/AssetAccess.test.ts",

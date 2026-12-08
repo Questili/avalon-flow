@@ -94,6 +94,9 @@ kv mail deliver --to hello@ambermill.example --from "Anita <anita@orbitdental.ex
 kv clock set "mon 09:01"                              # now moves forward to then, company zone
 kv clock advance 3d                                   # now moves 3 days forward; nothing restarts
 kv db "select key, state from kin_records where register_id = 'invoices'"
+kv vendor set '{"tools":[{"name":"refund_payment","description":"Refund a payment.","verdicts":{"sendsMoney":"yes"}}]}'
+kv as owner rpc kin.connections.add "{\"service\":\"custom\",\"label\":\"Ledgerline\",\"url\":\"$(kv vendor url)\",\"auth\":\"none\"}"
+kv vendor calls                                        # what the fake vendor's tools were called with
 kv mail sent --json                                    # every sent mail with its body
 kv push sent --json                                    # each push: whose device, banner, deepLink, landing
 kv push tap last --to zoya                             # the phone app's own tap handler: the screens it opens
@@ -102,6 +105,13 @@ kv device add phone2                                   # the owner's next device
 kv device add chat1 --scope kin:chat                   # a narrower pairing; then `kv as chat1 rpc …`
 ```
 
+- `vendor` is a connected service's tool server, answered inside the dev server at one invented
+  `.example` host (`FakeTools.ts`), beneath the egress guard: every other host still goes through
+  the guarded lookup and no redirect is followed. The fakes come only with the rig's own server
+  entry (`apps/server/scripts/kin-verify-server.ts`); the shipped server can't load them.
+  Each tool's `verdicts` is what the decision model answers about it (a question left out is
+  unsure); `"modelDown": true` makes it fail, so new tools come in not looked
+  at yet. A new `set` is the vendor changing its tools: `refreshTools` re-lists them.
 - Pushes never leave the machine: the server writes what it would send to APNs or FCM to
   `kin-push-capture.jsonl`. `push tap` feeds one through `kinPushPayload.ts`'s
   `kinNotificationRoute`, the function the phone runs on a tap, so a landing is proven by a push,

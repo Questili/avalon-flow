@@ -1254,6 +1254,8 @@ const HOLDS_SOMEONE: Record<string, string> = {
   kin_memory_shared_writes: "person_id",
   kin_messages: "author_agent_id author_member_id author_owner_person_id author_person_id sent_by",
   kin_money_budgets: "set_by_id",
+  // Operations history stays company record (private_to keeps personal calls hidden).
+  kin_operations: "actor_id tapped_by",
   kin_org_state: "paused_by",
   kin_pending_actions: "requested_by_agent_id",
   kin_people: "person_id",

@@ -46,6 +46,7 @@ export * from "./kinPush.ts";
 
 export * from "./kinRpcs.ts";
 export * from "./kinConnections.ts";
+export * from "./kinDecisionModel.ts";
 export * from "./kinMailRules.ts";
 export * from "./kinMailGap.ts";
 export * from "./kinSocial.ts";
