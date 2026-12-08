@@ -284,6 +284,10 @@
       "types": "./src/dpop.ts",
       "import": "./src/dpop.ts"
     },
+    "./kinShownText": {
+      "types": "./src/kinShownText.ts",
+      "import": "./src/kinShownText.ts"
+    },
     "./kinGrant": {
       "types": "./src/kinGrant.ts",
       "import": "./src/kinGrant.ts"

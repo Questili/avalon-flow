@@ -3011,6 +3011,39 @@
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
   "9d28d58651b90271": "Marquer comme non lu",
+  "2b7ebfc4e4112798": "Suite plus bas",
+  "de3f2fa2c1500ee8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " élément"],
+        "other": [["count"], " éléments"]
+      }
+    ]
+  ],
+  "812339636e6dee60": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " champ"],
+        "other": [["count"], " champs"]
+      }
+    ]
+  ],
+  "2dbe34dbdb71b624": [["service"], " dit :"],
+  "b7c1692327ee3683": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " détail"],
+        "other": [["count"], " détails"]
+      }
+    ]
+  ],
+  "216536fd25102307": ["Faire ceci dans ", ["service"], " ?"],
   "f00478933da55caf": "Attend votre validation",
   "5ad9f5add8506f4d": "« Off » : les agents ne peuvent pas l’utiliser. « Allowed » : les agents l’utilisent quand ils en ont besoin. Attend votre validation : rien ne se passe tant que vous n’appuyez pas sur « Confirm » sur une carte qui montre exactement ce qu’il fera.",
   "e414a44451c54eea": "Pas encore examiné.",
@@ -9491,6 +9524,7 @@
   "09dee39aab1ced47": "Loading your briefs…",
   "c494fde8b0e73a6c": "You can't see your briefs here.",
   "7a321a89cb6e4084": "You don't get any briefs.",
+  "ac16eb6489bc1248": "Détails",
   "fa966f3aa19e55e6": "Tâche",
   "b3b87fb870e58948": "Désépingler",
   "107ff5d9c23c6c12": "Épingler",
@@ -19848,16 +19882,6 @@
     ]
   ],
   "414e3f6e0e5b0df9": "Vide",
-  "de3f2fa2c1500ee8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " élément"],
-        "other": [["count"], " éléments"]
-      }
-    ]
-  ],
   "d75009ff8e9d41d5": "Personnalisé",
   "636bd8a40cf879c5": "Hérite",
   "3c99f6570374198e": "Par défaut",

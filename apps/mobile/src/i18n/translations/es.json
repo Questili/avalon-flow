@@ -7649,6 +7649,40 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "9d28d58651b90271": "Marcar como no leído",
+  "2b7ebfc4e4112798": "Hay más abajo",
+  "de3f2fa2c1500ee8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " item"],
+        "other": [["count"], " items"]
+      }
+    ]
+  ],
+  "812339636e6dee60": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " campo"],
+        "other": [["count"], " campos"]
+      }
+    ]
+  ],
+  "2dbe34dbdb71b624": [["service"], " dice:"],
+  "b7c1692327ee3683": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " detalle"],
+        "other": [["count"], " detalles"]
+      }
+    ]
+  ],
+  "216536fd25102307": ["¿Hacer esto en ", ["service"], "?"],
   "f00478933da55caf": "Espera tu toque",
   "5ad9f5add8506f4d": "«Off»: los agentes no pueden usarlo. «Allowed»: los agentes lo usan cuando lo necesitan. Espera tu toque: no pasa nada hasta que tocas «Confirm» en una tarjeta que muestra exactamente lo que hará.",
   "e414a44451c54eea": "Aún sin revisar.",

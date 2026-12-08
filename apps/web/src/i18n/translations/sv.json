@@ -2991,6 +2991,39 @@
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
   "9d28d58651b90271": "Markera som oläst",
+  "2b7ebfc4e4112798": "Mer nedanför",
+  "de3f2fa2c1500ee8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " objekt"],
+        "other": [["count"], " objekt"]
+      }
+    ]
+  ],
+  "812339636e6dee60": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fält"],
+        "other": [["count"], " fält"]
+      }
+    ]
+  ],
+  "2dbe34dbdb71b624": [["service"], " säger:"],
+  "b7c1692327ee3683": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppgift"],
+        "other": [["count"], " uppgifter"]
+      }
+    ]
+  ],
+  "216536fd25102307": ["Gör detta i ", ["service"], "?"],
   "f00478933da55caf": "Väntar på ditt tryck",
   "5ad9f5add8506f4d": "”Off”: agenter kan inte använda det. ”Allowed”: agenter använder det när de behöver. Väntar på ditt tryck: inget händer förrän du trycker på ”Confirm” på ett kort som visar exakt vad det kommer att göra.",
   "e414a44451c54eea": "Inte granskat än.",
@@ -9388,6 +9421,7 @@
   "09dee39aab1ced47": "Loading your briefs…",
   "c494fde8b0e73a6c": "You can't see your briefs here.",
   "7a321a89cb6e4084": "You don't get any briefs.",
+  "ac16eb6489bc1248": "Uppgifter",
   "fa966f3aa19e55e6": "Uppgift",
   "b3b87fb870e58948": "Lossa",
   "107ff5d9c23c6c12": "Fäst",
@@ -19639,16 +19673,6 @@
     ]
   ],
   "414e3f6e0e5b0df9": "Tom",
-  "de3f2fa2c1500ee8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " objekt"],
-        "other": [["count"], " objekt"]
-      }
-    ]
-  ],
   "d75009ff8e9d41d5": "Anpassad",
   "636bd8a40cf879c5": "Ärver",
   "3c99f6570374198e": "Standard",
