@@ -1,6 +1,7 @@
 import { sha256Hex } from "../shortHash.ts";
 import { registerLeadToolkit } from "./registerToolkit.ts";
 import type { ThreadId } from "@t3tools/contracts";
+import { KIN_PRODUCT_NAME } from "@t3tools/shared/kinProduct";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { McpProtocol } from "effect/ai";
@@ -241,6 +242,7 @@ export const endpoint = <A, E, R>(registrations: Layer.Layer<A, E, R>) =>
       AgentSession.endpointVisibility,
       leadDiscovery,
     ),
+    { name: KIN_PRODUCT_NAME },
   ).pipe(
     Layer.provide(
       Layer.effect(

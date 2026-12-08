@@ -16,7 +16,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import { ServerSettingsService } from "../../serverSettings.ts";
-import type { OperationMark } from "../operations/registry.ts";
+import { requiresTap, type OperationMark } from "../operations/registry.ts";
 import { makeSmallModel } from "../reader/smallModel.ts";
 import { MAIL_SEND_TOOL_NAMES } from "./MailProvider.ts";
 import type { ListedTool } from "./Pinning.ts";
@@ -218,18 +218,45 @@ const builtinMailMarks = (toolName: string, digest: string): StoredToolMarks => 
   source: "code",
 });
 
+/** Maps stored tool marks to the call's risk mark; unsure counts as yes on every dimension. */
+const riskMarkFromStoredMarks = (marks: StoredToolMarks, alwaysAsk: boolean): OperationMark => {
+  if (alwaysAsk) return "sendsMail";
+  if (marks.sendsMail === "yes") return "sendsMail";
+  if (marks.sendsMoney === "yes") return "sendsMoney";
+  if (marks.sendsMoney === "unsure" || marks.sendsMail === "unsure") return "unknown";
+  if (marks.changesAccess === "yes" || marks.changesAccess === "unsure") return "changesAccess";
+  if (marks.irreversibleDelete === "yes" || marks.irreversibleDelete === "unsure")
+    return "irreversibleDelete";
+  return "read";
+};
+
 /** Money leaving, mail leaving, and unjudged/unsure tools wait for a person's tap; everything else runs open. */
 export const suggestedModeFromMarks = (
   marks: StoredToolMarks,
   alwaysAsk: boolean,
 ): KinConnectionToolMode =>
-  alwaysAsk ||
-  marks.sendsMoney === "yes" ||
-  marks.sendsMail === "yes" ||
-  marks.sendsMoney === "unsure" ||
-  marks.sendsMail === "unsure"
-    ? "ask"
-    : "read";
+  requiresTap(riskMarkFromStoredMarks(marks, alwaysAsk)) ? "ask" : "read";
+
+/**
+ * Access changes and irreversible deletes (`"yes"` or `"unsure"`) are owner-level sources:
+ * owner-level turns run them at once, while non-owner and shared/group turns are not offered them.
+ */
+const requiresOwnerLevelFromMarks = (marks: StoredToolMarks): boolean =>
+  marks.changesAccess === "yes" ||
+  marks.changesAccess === "unsure" ||
+  marks.irreversibleDelete === "yes" ||
+  marks.irreversibleDelete === "unsure";
+
+/** Same owner-level predicate from stored `marksJson` (unjudged non-builtin tools count as unsure). */
+export const requiresOwnerLevelTool = (
+  marksJson: string | null,
+  isBuiltinMail = false,
+): boolean => {
+  if (isBuiltinMail) return false;
+  if (marksJson === null) return true;
+  const parsed = decodeStoredMarks(marksJson);
+  return Option.isNone(parsed) || requiresOwnerLevelFromMarks(parsed.value);
+};
 
 const MODE_STRICTNESS: Record<KinConnectionToolMode, number> = {
   read: 0,
@@ -247,11 +274,17 @@ export const strictestMode = (
 const keepHoldVerdict = (
   previous: KinDecisionVerdict,
   next: KinDecisionVerdict,
-): KinDecisionVerdict => (previous === "yes" ? "yes" : next);
+  previousWasFallback: boolean,
+): KinDecisionVerdict => {
+  if (previous === "yes") return "yes";
+  if (!previousWasFallback && previous === "unsure" && next === "no") return "unsure";
+  return next;
+};
 
 /**
- * Re-marking a changed tool may add a risk mark, never remove a `"yes"` mark.
- * Only an explicit owner action (`owner_marks_json`) can loosen a hold.
+ * Re-marking a changed tool may only tighten a judged mark (`no` → `unsure` → `yes`), never
+ * loosen a `"yes"` or judged `"unsure"`. Only an explicit owner action (`owner_marks_json`) can
+ * loosen a hold; fallback marks from a model outage still resolve once the model answers.
  */
 export const mergeChangedMarks = (
   previousMarksJson: string | null,
@@ -259,12 +292,17 @@ export const mergeChangedMarks = (
 ): StoredToolMarks => {
   const prev = previousMarksJson === null ? Option.none() : decodeStoredMarks(previousMarksJson);
   if (Option.isNone(prev)) return next;
+  const wasFallback = prev.value.source === "fallback";
   return {
     digest: next.digest,
-    sendsMoney: keepHoldVerdict(prev.value.sendsMoney, next.sendsMoney),
-    sendsMail: keepHoldVerdict(prev.value.sendsMail, next.sendsMail),
-    changesAccess: keepHoldVerdict(prev.value.changesAccess, next.changesAccess),
-    irreversibleDelete: keepHoldVerdict(prev.value.irreversibleDelete, next.irreversibleDelete),
+    sendsMoney: keepHoldVerdict(prev.value.sendsMoney, next.sendsMoney, wasFallback),
+    sendsMail: keepHoldVerdict(prev.value.sendsMail, next.sendsMail, wasFallback),
+    changesAccess: keepHoldVerdict(prev.value.changesAccess, next.changesAccess, wasFallback),
+    irreversibleDelete: keepHoldVerdict(
+      prev.value.irreversibleDelete,
+      next.irreversibleDelete,
+      wasFallback,
+    ),
     source: next.source,
     ...(next.lapsedFromAllowed === true ? { lapsedFromAllowed: true } : {}),
   };
@@ -360,19 +398,15 @@ export const operationMarkFromTool = (
   const parsed = marksJson === null ? Option.none() : decodeStoredMarks(marksJson);
   if (Option.isSome(owner) && owner.value.mode === "read") {
     if (Option.isSome(parsed)) {
-      if (parsed.value.changesAccess === "yes") return "changesAccess";
-      if (parsed.value.irreversibleDelete === "yes") return "irreversibleDelete";
+      if (parsed.value.changesAccess === "yes" || parsed.value.changesAccess === "unsure")
+        return "changesAccess";
+      if (parsed.value.irreversibleDelete === "yes" || parsed.value.irreversibleDelete === "unsure")
+        return "irreversibleDelete";
     }
     return "read";
   }
   if (Option.isNone(parsed)) return "unknown";
-  const m = parsed.value;
-  if (m.sendsMail === "yes") return "sendsMail";
-  if (m.sendsMoney === "yes") return "sendsMoney";
-  if (m.sendsMoney === "unsure" || m.sendsMail === "unsure") return "unknown";
-  if (m.changesAccess === "yes") return "changesAccess";
-  if (m.irreversibleDelete === "yes") return "irreversibleDelete";
-  return "read";
+  return riskMarkFromStoredMarks(parsed.value, false);
 };
 
 export const toolMarksView = (
@@ -383,25 +417,14 @@ export const toolMarksView = (
   const owner = activeOwnerMarks(ownerMarksJson, pinDigest);
   const parsed = marksJson === null ? Option.none() : decodeStoredMarks(marksJson);
   if (Option.isNone(parsed)) {
-    if (Option.isSome(owner)) {
-      return {
-        sendsMoney: "no",
-        sendsMail: "no",
-        changesAccess: "no",
-        irreversibleDelete: "no",
-        unsure: false,
-        ownerSet: true,
-        source: "code",
-      };
-    }
     return {
       sendsMoney: "unsure",
       sendsMail: "unsure",
       changesAccess: "unsure",
       irreversibleDelete: "unsure",
       unsure: true,
-      ownerSet: false,
-      source: "fallback",
+      ownerSet: Option.isSome(owner),
+      ...(Option.isSome(owner) ? {} : { source: "fallback" as const }),
     };
   }
   const m = parsed.value;
@@ -410,7 +433,11 @@ export const toolMarksView = (
     sendsMail: m.sendsMail,
     changesAccess: m.changesAccess,
     irreversibleDelete: m.irreversibleDelete,
-    unsure: m.sendsMoney === "unsure" || m.sendsMail === "unsure",
+    unsure:
+      m.sendsMoney === "unsure" ||
+      m.sendsMail === "unsure" ||
+      m.changesAccess === "unsure" ||
+      m.irreversibleDelete === "unsure",
     ownerSet: Option.isSome(owner),
     source: m.source,
     ...(m.lapsedFromAllowed === true ? { lapsedFromAllowed: true } : {}),

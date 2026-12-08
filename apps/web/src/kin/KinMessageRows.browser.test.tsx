@@ -19,6 +19,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { KinMarkdown } from "./KinMarkdown";
 import { KinMessageRow } from "./KinMessageRows";
 
 const state = vi.hoisted(() => ({
@@ -77,6 +78,29 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     },
   } as never;
 });
+// A Kin file serves from the app's own origin; a blob URL stands in for the host's asset address.
+const ownFileUrl = vi.hoisted(() =>
+  URL.createObjectURL(
+    new Blob(
+      [
+        Uint8Array.from(
+          atob(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+          ),
+          (char) => char.charCodeAt(0),
+        ),
+      ],
+      { type: "image/png" },
+    ),
+  ),
+);
+vi.mock(import("~/assets/assetUrls"), async (original) => ({
+  ...(await original()),
+  useAssetUrlState: (_environmentId, resource) =>
+    resource?._tag === "attachment"
+      ? { _tag: "Success", url: ownFileUrl, expiresAt: 0 }
+      : { _tag: "Loading" },
+}));
 vi.mock(import("../connection/catalog"), async () => {
   const { Atom } = await import("effect/reactivity");
   return {
@@ -158,6 +182,22 @@ describe("Kin's morning page in a chat", () => {
 });
 
 // Ambermill, invented: the lead names a task and a client in words the renderer may not link.
+/** Every address on the page the browser would fetch by itself that is not the app's own. */
+function outsideRequests(): ReadonlyArray<string> {
+  const fetched = [...document.querySelectorAll("*")].flatMap((element) => [
+    ...["src", "poster", "data", "background", "href", "xlink:href"].flatMap((name) =>
+      element.tagName === "A" && name === "href" ? [] : (element.getAttribute(name) ?? []),
+    ),
+    ...(element.getAttribute("srcset") ?? "").split(",").map((one) => one.trim().split(/\s+/)[0]!),
+    ...[...(element.getAttribute("style") ?? "").matchAll(/url\(\s*['"]?([^'")]+)/g)].map(
+      (match) => match[1]!,
+    ),
+  ]);
+  return fetched.filter(
+    (address) => address !== "" && new URL(address, location.href).origin !== location.origin,
+  );
+}
+
 describe("an agent's reply opens what it names from its words, never from buttons under it", () => {
   const reply = (seq: number, body: string): KinMessage => ({
     ...makeKinFixtureMessages(1)[0]!,
@@ -214,6 +254,61 @@ describe("an agent's reply opens what it names from its words, never from button
     await expect.element(opens("Harbourline").inWords).toBeVisible();
     await expect.element(opens("W-3").button).not.toBeInTheDocument();
     await expect.element(opens("Harbourline").button).not.toBeInTheDocument();
+  });
+
+  it("loads no picture from outside the app; each shows as a link to open on purpose", async () => {
+    await using _screen = await drawn(
+      reply(
+        3,
+        [
+          "![a[b]](https://attacker.example/nested.png?d=1)",
+          "![a\\]b](https://attacker.example/escaped.png?d=2)",
+          "![shortcut]",
+          "![collapsed][]",
+          "![full][ref]",
+          "![plain](https://attacker.example/plain.png?d=6)",
+          '<picture><source srcset="https://attacker.example/s.png?d=7"><img src="https://attacker.example/i.png?d=8" alt="pic"></picture>',
+          '<video poster="https://attacker.example/v.png?d=9" src="https://attacker.example/v.mp4"></video>',
+          // A public-looking host: reserved ones like `.example` never get a favicon.
+          "See [the status page](https://status.ambermill-invented.com/page?d=10).",
+          "",
+          "[shortcut]: https://attacker.example/shortcut.png?d=3",
+          "[collapsed]: https://attacker.example/collapsed.png?d=4",
+          "[ref]: https://attacker.example/full.png?d=5",
+        ].join("\n\n"),
+      ),
+    );
+    const article = page.getByRole("article");
+    await expect.element(article.getByRole("link", { name: "the status page" })).toBeVisible();
+    expect(outsideRequests()).toEqual([]);
+    for (const [alt, file] of [
+      ["a[b]", "nested.png?d=1"],
+      ["a]b", "escaped.png?d=2"],
+      ["shortcut", "shortcut.png?d=3"],
+    ]) {
+      await expect
+        .element(article.getByRole("link", { name: `Image: ${alt}`, exact: true }))
+        .toHaveAttribute("href", `https://attacker.example/${file}`);
+    }
+    // The forms `kinBodyMarkdown` already turns into words before parsing.
+    for (const alt of ["collapsed", "full", "plain"]) {
+      await expect.element(article.getByText(`Image: ${alt}`, { exact: true })).toBeVisible();
+    }
+  });
+
+  it("still shows an image from one of the team's own files beside a blocked one", async () => {
+    await using _screen = await render(
+      <KinMarkdown
+        text={"![Plan](#kin-file:plan-1)\n\n![a[b]](https://attacker.example/p.png?d=1)"}
+        cwd={undefined}
+        environmentId={EnvironmentId.make("env-1")}
+        imageAttachment={(src) => (src.startsWith("#kin-file:") ? src.slice(10) : null)}
+      />,
+    );
+    await expect.element(page.getByRole("button", { name: "Preview Plan" })).toBeVisible();
+    expect(document.querySelector('img[alt="Plan"]')?.getAttribute("src")).toBe(ownFileUrl);
+    expect(outsideRequests()).toEqual([]);
+    await expect.element(page.getByRole("link", { name: "Image: a[b]" })).toBeVisible();
   });
 
   it.each([

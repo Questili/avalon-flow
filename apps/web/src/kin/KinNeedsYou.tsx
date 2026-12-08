@@ -57,7 +57,7 @@ import { kinLazy, KinLazy } from "./KinLazy";
 import { KinLoadingLine } from "./KinPageLine";
 import { KinWaitsForFolds } from "./KinWaitsFor";
 import { KinReadProblem } from "./KinReadProblem";
-import { KinWorkSection } from "./KinWorkParts";
+import { SPACE_RAISED, SPACE_ROW_STATES, SpaceHeading } from "./space/surfaces";
 import {
   useKinAttentionHandle,
   useKinAttentionRead,
@@ -299,7 +299,8 @@ export function KinNeedsYou(
     );
   // One frame from failure to rows, so focus Try again leaves there lands on the rows.
   return (
-    <KinWorkSection title={pane.title} action={action}>
+    <section className="flex flex-col gap-2">
+      <SpaceHeading className="px-1" title={pane.title} aside={action} />
       <KinReadProblem
         environmentId={props.environmentId}
         state={read === null ? problem.state : { _tag: "ready" }}
@@ -348,7 +349,7 @@ export function KinNeedsYou(
       {/* Where Cancel returns when the button that opened the dialog has gone. */}
       <div ref={section} tabIndex={-1} aria-label={pane.title} className="sr-only" />
       <KinDismissAllDialog {...dismissAll} questions={questions} />
-    </KinWorkSection>
+    </section>
   );
 }
 
@@ -401,7 +402,10 @@ function KinNeedsBlock(
             if (row.open.type === "task") pressKinTask(row.open.key, row.title);
             open(row.open);
           }}
-          className="flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+          className={cn(
+            "flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start",
+            SPACE_ROW_STATES,
+          )}
         >
           <Icon
             aria-hidden
@@ -432,10 +436,12 @@ function KinNeedsBlock(
     <>
       {shown.length === 0 && shownAttention.length === 0 && total === 0 ? (
         props.empty === null ? null : (
-          <p className="px-2 text-sm text-muted-foreground">{props.empty}</p>
+          <p className={cn("rounded-xl px-4 py-3 text-sm text-muted-foreground", SPACE_RAISED)}>
+            {props.empty}
+          </p>
         )
       ) : (
-        <ul className="flex flex-col">
+        <ul className={cn("flex flex-col gap-0.5 rounded-xl p-1", SPACE_RAISED)}>
           {shown.slice(0, lead).map(needRow)}
           {shownAttention.map((row) => (
             <KinAttentionItem

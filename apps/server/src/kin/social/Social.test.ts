@@ -99,6 +99,10 @@ const harness = (renderer: Layer.Layer<never> = Layer.empty) => {
   const keys = new Map<string, Redacted.Redacted<string>>();
   // What runs before each key is stored, so a test can hold saves there.
   const keySave = { before: Effect.void as Effect.Effect<void> };
+  // Optional hook after each HTTP response so a test can interleave between provider cancel and DB update.
+  const afterFetch = {
+    run: undefined as ((request: Request, response: Response) => Promise<void> | void) | undefined,
+  };
   const secrets = Layer.mock(KinConnectionSecrets)({
     getSocialKey: (groupId) => Effect.succeed(Option.fromNullishOr(keys.get(groupId))),
     setSocialKey: (groupId, key) =>
@@ -118,11 +122,22 @@ const harness = (renderer: Layer.Layer<never> = Layer.empty) => {
         threadId: ThreadId.make("social-thread"),
       }),
   });
+  const fakeFetch = fake.handle(() =>
+    Promise.reject(new Error("Only the fake Zernio answers here.")),
+  );
   const http = FetchHttpClient.layer.pipe(
     Layer.provide(
       Layer.succeed(
         FetchHttpClient.Fetch,
-        fake.handle(() => Promise.reject(new Error("Only the fake Zernio answers here."))),
+        Object.assign(
+          async (input: string | URL | Request, init?: RequestInit) => {
+            const request = new Request(input, init);
+            const response = await fakeFetch(request);
+            if (afterFetch.run !== undefined) await afterFetch.run(request, response);
+            return response;
+          },
+          { preconnect() {} },
+        ) satisfies typeof globalThis.fetch,
       ),
     ),
   );
@@ -139,7 +154,7 @@ const harness = (renderer: Layer.Layer<never> = Layer.empty) => {
       yield* at(NOW);
       return yield* body.pipe(Effect.provide(layer));
     });
-  return { fake, run, keys, keySave };
+  return { fake, run, keys, keySave, afterFetch };
 };
 
 /** The time on Kin's clock and the fake service's, together. */
@@ -463,7 +478,7 @@ it.effect(
           },
         ]);
 
-        // Social reads last week once; a second read is the cached one.
+        // Each explicit read fetches fresh data from the service.
         const read = (yield* social.read(scope, { group: "our own" })) as {
           groups: ReadonlyArray<{ posts: ReadonlyArray<{ caption: string }>; cost?: string }>;
         };
@@ -472,7 +487,7 @@ it.effect(
         yield* social.read(scope, { group: "our own" });
         assert.lengthOf(
           fake.load().calls.filter((call) => call === "GET /analytics"),
-          1,
+          2,
         );
 
         // A draft can't name another group's account, and Instagram needs a picture.
@@ -532,17 +547,15 @@ it.effect(
           lumenCard!.card.posts.map((post) => post.account.name),
           ["Lumen Studio"],
         );
-        assert.isFalse(lumenCard!.card.clientReview?.ok);
         // Nothing reaches the service before Confirm.
         assert.lengthOf(fake.load().posts, 0);
 
-        // The client's card: his switch for the client's OK, and nothing mixed with ours.
+        // A client's card needs no client-OK switch, only the owner's Confirm tap.
         const [, lumen] = yield* weekCard;
-        assert.match(yield* failure(tap(lumen!, "confirm", lumen!.card.digest)), /said OK/);
-        yield* tap(lumen!, "client_ok", true);
-        const [, noted] = yield* weekCard;
-        assert.isTrue(noted!.card.clientReview?.ok);
-        yield* tap(noted!, "confirm", noted!.card.digest);
+        assert.match(yield* failure(tap(lumen!, "client_ok", true)), /Unknown card action/);
+        yield* social.runDue;
+        assert.lengthOf(fake.load().posts, 0);
+        yield* tap(lumen!, "confirm", lumen!.card.digest);
         yield* social.runDue;
         assert.deepEqual(
           fake.load().posts.map((post) => post.accountId),
@@ -1085,32 +1098,347 @@ it.effect.each(["owner", "co-owner"] as const)(
   },
 );
 
-it.effect("refuses Social's tools to any other agent and confirms only safe times", () => {
+it.effect(
+  "refuses Social's tools to any other agent, accepts a 2-minute lead, and refuses past times",
+  () => {
+    const { fake, run } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        // A past time is refused.
+        assert.match(
+          yield* failure(
+            social.draft(scope, {
+              group: "our own",
+              account: "linkedin",
+              caption: "Yesterday",
+              at: iso(NOW - 60_000),
+            }),
+          ),
+          /past/i,
+        );
+        // A post 2 minutes ahead is accepted and appears on the week card.
+        yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Soon",
+          at: iso(NOW + 2 * 60_000),
+        });
+        yield* social.week(scope, { group: "our own" });
+        const [card] = yield* weekCard;
+        assert.deepStrictEqual(
+          card!.card.posts.map((post) => post.caption),
+          ["Soon"],
+        );
+        // Once its time has passed, Confirm refuses it as in the past.
+        yield* at(NOW + 3 * 60_000);
+        assert.match(yield* failure(tap(card!, "confirm", card!.card.digest)), /past/i);
+        yield* sql`UPDATE kin_leads SET domain = 'finance' WHERE agent_id = ${lead}`;
+        assert.match(yield* failure(social.read(scope, {})), /remit is social media/);
+      }),
+    );
+  },
+);
+
+it.effect(
+  "edits a scheduled post in place on one card and refuses when racing a claimed publish",
+  () => {
+    const { fake, run } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const first = (yield* social.draft(scope, {
+          group: "our own",
+          account: "instagram",
+          caption: "Launch day 🚀",
+          media: PICTURE,
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        const second = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Behind the scenes",
+          at: iso(NOW + 2 * DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        assert.lengthOf(yield* weekCard, 1);
+        assert.lengthOf(fake.load().posts, 2);
+
+        // Edit the first scheduled post in place: caption and time update on the same card.
+        const newAt = iso(NOW + 3 * DAY);
+        yield* social.draft(scope, {
+          postId: first.postId,
+          caption: "Launch day, updated 🚀",
+          at: newAt,
+        });
+        const cardsAfterEdit = yield* weekCard;
+        assert.lengthOf(cardsAfterEdit, 1, "editing in place keeps one card");
+        card = cardsAfterEdit[0]!;
+        const edited = card.card.posts.find((post) => post.postId === first.postId)!;
+        const untouched = card.card.posts.find((post) => post.postId === second.postId)!;
+        assert.equal(edited.caption, "Launch day, updated 🚀");
+        assert.equal(edited.at, newAt);
+        assert.equal(edited.state, "proposed");
+        assert.equal(untouched.state, "scheduled");
+        assert.isNull(card.card.confirmedAt);
+        assert.isNotNull(card.card.digest);
+        // The old scheduled post at the service was cancelled, and nothing new goes out before Confirm.
+        yield* social.runDue;
+        assert.deepStrictEqual(
+          fake.load().posts.map((post) => post.content),
+          ["Behind the scenes"],
+        );
+        // Confirming the refreshed card schedules the edited post without touching the other.
+        yield* tap(card, "confirm", card.card.digest);
+        yield* social.runDue;
+        assert.lengthOf(yield* weekCard, 1);
+        assert.deepStrictEqual(
+          fake
+            .load()
+            .posts.map((post) => post.content)
+            .toSorted(),
+          ["Behind the scenes", "Launch day, updated 🚀"],
+        );
+
+        // A post already claimed by the publisher (polled_at set) cannot be edited.
+        yield* sql`UPDATE kin_social_posts SET polled_at = ${NOW} WHERE post_id = ${second.postId}`;
+        assert.match(
+          yield* failure(
+            social.draft(scope, {
+              postId: second.postId,
+              caption: "Too late to change",
+            }),
+          ),
+          /already publishing/i,
+        );
+        const [stillSecond] = yield* sql<{ caption: string; state: string }>`SELECT caption, state
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${second.postId}`;
+        assert.deepStrictEqual(stillSecond, { caption: "Behind the scenes", state: "scheduled" });
+
+        // Once the publish time has arrived, editing is refused and the post stays unchanged.
+        yield* at(NOW + 3 * DAY);
+        assert.match(
+          yield* failure(
+            social.draft(scope, {
+              postId: first.postId,
+              caption: "Too late at publish time",
+            }),
+          ),
+          /already publishing/i,
+        );
+        const [stillFirst] = yield* sql<{ caption: string; state: string }>`SELECT caption, state
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${first.postId}`;
+        assert.deepStrictEqual(stillFirst, {
+          caption: "Launch day, updated 🚀",
+          state: "scheduled",
+        });
+      }),
+    );
+  },
+);
+
+it.effect(
+  "refuses a scheduled post edit when provider cancel fails, and saves it when cancel returns not_found",
+  () => {
+    const { fake, run } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Original caption",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        [card] = yield* weekCard;
+        const [beforeRow] = yield* sql<{
+          caption: string;
+          state: string;
+          servicePostId: string | null;
+        }>`SELECT caption, state, service_post_id AS "servicePostId"
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.equal(beforeRow!.state, "scheduled");
+        assert.isNotNull(beforeRow!.servicePostId);
+        const revisionBefore = card!.revision;
+
+        // Provider down: cancel fails, edit is refused, row (with service_post_id) and card stay unchanged.
+        fake.setDown(true);
+        assert.match(
+          yield* failure(
+            social.draft(scope, {
+              postId: made.postId,
+              caption: "Edited while down",
+            }),
+          ),
+          /Couldn't take the scheduled post back from Zernio just now, so nothing changed/,
+        );
+        fake.setDown(false);
+        const [afterFailRow] = yield* sql<{
+          caption: string;
+          state: string;
+          servicePostId: string | null;
+        }>`SELECT caption, state, service_post_id AS "servicePostId"
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.deepStrictEqual(afterFailRow, beforeRow);
+        const [cardAfterFail] = yield* weekCard;
+        assert.equal(cardAfterFail!.revision, revisionBefore);
+        assert.equal(cardAfterFail!.card.posts[0]!.caption, "Original caption");
+        assert.equal(cardAfterFail!.card.posts[0]!.state, "scheduled");
+        assert.isNotNull(cardAfterFail!.card.confirmedAt);
+
+        // Provider already doesn't have the post (404 not_found): edit saves cleanly on the same card.
+        fake.load().posts.length = 0;
+        yield* social.draft(scope, {
+          postId: made.postId,
+          caption: "Edited after provider gone",
+        });
+        const [afterNotFoundRow] = yield* sql<{
+          caption: string;
+          state: string;
+          servicePostId: string | null;
+        }>`SELECT caption, state, service_post_id AS "servicePostId"
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.deepStrictEqual(afterNotFoundRow, {
+          caption: "Edited after provider gone",
+          state: "proposed",
+          servicePostId: null,
+        });
+        const [cardAfterNotFound] = yield* weekCard;
+        assert.equal(cardAfterNotFound!.card.posts[0]!.caption, "Edited after provider gone");
+        assert.equal(cardAfterNotFound!.card.posts[0]!.state, "proposed");
+        assert.isNull(cardAfterNotFound!.card.confirmedAt);
+      }),
+    );
+  },
+);
+
+it.effect(
+  "reports post taken back without mutating the row when UPDATE matches nothing after cancel",
+  () => {
+    const { fake, run, afterFetch } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Before race",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        const [beforeRow] = yield* sql<{
+          caption: string;
+          state: string;
+          servicePostId: string | null;
+        }>`SELECT caption, state, service_post_id AS "servicePostId"
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.equal(beforeRow!.state, "scheduled");
+        assert.isNotNull(beforeRow!.servicePostId);
+
+        // Interleave right after DELETE succeeds at Zernio, before the guarded UPDATE runs.
+        let signalCancelDone!: () => void;
+        const cancelPromise = new Promise<void>((resolve) => {
+          signalCancelDone = resolve;
+        });
+        let allowContinue!: () => void;
+        const continuePromise = new Promise<void>((resolve) => {
+          allowContinue = resolve;
+        });
+        afterFetch.run = async (request) => {
+          if (request.method === "DELETE") {
+            afterFetch.run = undefined;
+            signalCancelDone();
+            await continuePromise;
+          }
+        };
+        const editFiber = yield* failure(
+          social.draft(scope, {
+            postId: made.postId,
+            caption: "Should not land",
+          }),
+        ).pipe(Effect.forkChild);
+        yield* Effect.promise(() => cancelPromise);
+        // Simulate a concurrent claim arriving between cancel and UPDATE.
+        yield* sql`UPDATE kin_social_posts SET polled_at = ${NOW}
+          WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        allowContinue();
+        const message = yield* Fiber.join(editFiber);
+        assert.match(message, /taken back from Zernio.*edit couldn't be saved.*Draft it again/i);
+        // Provider copy is gone, and the edit did not mutate the row.
+        assert.lengthOf(fake.load().posts, 0);
+        const [afterRow] = yield* sql<{
+          caption: string;
+          state: string;
+          servicePostId: string | null;
+        }>`SELECT caption, state, service_post_id AS "servicePostId"
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.deepStrictEqual(afterRow, beforeRow);
+        // Read-back pass later settles the scheduled row whose provider copy is gone as cancelled.
+        yield* at(NOW + DAY + 15 * 60_000);
+        yield* social.runDue;
+        [card] = yield* weekCard;
+        assert.equal(card!.card.posts[0]!.state, "cancelled");
+        assert.match(card!.card.posts[0]!.reason ?? "", /Removed at Zernio/);
+      }),
+    );
+  },
+);
+
+// The owner approved Meera's post: its turn saves that post, and its card carries it alone.
+it.effect("a scheduled post can't be edited once its Undo has closed", () => {
   const { fake, run } = harness();
   return run(
     Effect.gen(function* () {
       yield* setUp;
       const social = yield* KinSocial;
-      const sql = yield* SqlClient.SqlClient;
       yield* connectGroup(fake, { kind: "own" }, OWN);
-      yield* social.draft(scope, {
+      const made = (yield* social.draft(scope, {
         group: "our own",
         account: "linkedin",
-        caption: "Soon",
-        at: iso(NOW + 20 * 60_000),
-      });
+        caption: "Going out soon",
+        at: iso(NOW + DAY),
+      })) as { postId: string };
       yield* social.week(scope, { group: "our own" });
-      // Twenty minutes later the post is too close to schedule safely: Confirm refuses it.
-      yield* at(NOW + 15 * 60_000);
       const [card] = yield* weekCard;
-      assert.match(yield* failure(tap(card!, "confirm", card!.card.digest)), /too soon/);
-      yield* sql`UPDATE kin_leads SET domain = 'finance' WHERE agent_id = ${lead}`;
-      assert.match(yield* failure(social.read(scope, {})), /remit is social media/);
+      yield* tap(card!, "confirm", card!.card.digest);
+      yield* social.runDue;
+      assert.lengthOf(fake.load().posts, 1);
+      // Two minutes before its time the service may already be sending it: no take-back, no edit.
+      yield* at(NOW + DAY - 2 * 60_000);
+      assert.match(
+        yield* failure(social.draft(scope, { postId: made.postId, caption: "Too late" })),
+        /already publishing/,
+      );
+      assert.lengthOf(fake.load().posts, 1);
+      const [after] = yield* weekCard;
+      assert.equal(after!.card.posts[0]!.caption, "Going out soon");
+      assert.equal(after!.card.posts[0]!.state, "scheduled");
     }),
   );
 });
 
-// The owner approved Meera's post: its turn saves that post, and its card carries it alone.
 it.effect("an approved post's card carries only the saved post", () => {
   const { fake, run } = harness();
   return run(

@@ -60,6 +60,10 @@ it("classifies client and project, money, and invoice and quote surfaces", () =>
     ["payment_record", "invoices"],
     ["record_get", null],
     ["dates_query", null],
+    // A person's own page stays theirs whichever sections are on; its parts show what is.
+    ["space_read", null],
+    ["space_shape", null],
+    ["space_catalogue", null],
   ] as const)
     assert.equal(sectionOfTool(name), expected, name);
   for (const [list, key, expected] of [

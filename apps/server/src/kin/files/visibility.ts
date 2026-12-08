@@ -121,12 +121,13 @@ export const released = (role: string, fileId: string) => `${role.split("~")[0]!
 /** A role Kin files by; a given-up one is none. */
 export const filingRole = (role: string | null) =>
   role === null || role.includes("~") ? null : role;
-/** The parts of a role a client or project folder carries: `client:<record>`. */
+/** The parts of a role a client, project or task folder carries: `client:<record>`. */
 export const roleRecord = (full: string | null) => {
   if (full === null) return undefined;
   const role = full.split("~")[0]!;
   const at = role.indexOf(":");
-  return at > 0 && (role.startsWith("client:") || role.startsWith("project:"))
+  return at > 0 &&
+    (role.startsWith("client:") || role.startsWith("project:") || role.startsWith("task:"))
     ? role.slice(at + 1)
     : undefined;
 };

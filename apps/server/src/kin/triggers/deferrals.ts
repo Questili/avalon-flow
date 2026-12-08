@@ -80,7 +80,9 @@ export function planDeferral(
   if (!armed || dueAt === null) return { armed: false, dueAt, onDue, phases: [] };
   const dueFire = { phase: "due" as const, runAt: dueAt };
   const phases: DeferralPlan["phases"] =
-    onDue === "start" ? [{ phase: "heads_up", runAt: dueAt - HEADS_UP_MS }, dueFire] : [dueFire];
+    onDue === "start" && !(item.trust === "member" && item.for_chat !== true)
+      ? [{ phase: "heads_up", runAt: dueAt - HEADS_UP_MS }, dueFire]
+      : [dueFire];
   if (phases.some(({ runAt }) => runAt < 0)) return { armed: false, dueAt, onDue, phases: [] };
   return { armed, dueAt, onDue, phases };
 }
@@ -501,6 +503,10 @@ export const makeDeferralStarter = Effect.gen(function* () {
       | undefined;
     /** A start after a dropped one (`DeferralSnapshot.restarts`). */
     readonly restarts?: number;
+    /** Binds a self-wake to the direct chat it was set in. */
+    readonly chatId?: KinChatId;
+    /** Self-wakes have no decision card to close. */
+    readonly silent?: boolean;
   }) {
     const { orgId, itemId, dueAt, at, now } = input;
     if (
@@ -537,6 +543,7 @@ export const makeDeferralStarter = Effect.gen(function* () {
           subject: { type: "deferral", itemId, phase: "due" },
           lateByMs: Math.max(0, at - dueAt),
           ...(origin === undefined ? {} : { origin }),
+          ...(input.chatId === undefined ? {} : { chatId: input.chatId }),
           ...(asked.length === 0 ? {} : { askedIn: asked.map((row) => row.wakeupId) }),
         }),
       )
@@ -560,6 +567,7 @@ export const makeDeferralStarter = Effect.gen(function* () {
           }),
         }),
       );
+    if (input.silent === true) return true;
     const { note: _note, lateSince: _lateSince, ...state } = input.card;
     yield* cards.write({
       orgId,

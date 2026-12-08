@@ -306,3 +306,56 @@ test("a teammate's agent can't save over a file the teammate can't open", () =>
     assert.strictEqual(byName.name, "Terms.txt");
     assert.strictEqual((yield* files.own.chainOf(orgId, kept.id)).at(-1)!.sha256, revision);
   }));
+
+test("an agent saves task output directly on the task, linked and visible to everyone who sees the task", () =>
+  Effect.gen(function* () {
+    const { files, sql } = yield* setup;
+    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
+      VALUES (${orgId}, 'work', 'Work', 'W', 1)`;
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+        created_by_kind, origin_key, created_at, updated_at, state, sensitive) VALUES
+      (${orgId}, 'w1', 'work', 'W-1', 'Supplier research', 'person', ${meera},
+        'person', 'seed:w1', 1, 1, 'doing', 0),
+      (${orgId}, 'w2', 'work', 'W-2', 'Private board brief', 'person', ${rhea},
+        'person', 'seed:w2', 1, 1, 'doing', 1)`;
+    const turn = yield* seedFilesTurn(true);
+    const layer = Layer.mergeAll(
+      turn.identity,
+      Layer.succeed(KinFiles, files),
+      Layer.mock(KinDocRenderer)({}),
+    );
+    const saveText = (target: (typeof SaveInput.Type)["target"], text: string) =>
+      save(turn.scope, { target, text }).pipe(Effect.provide(layer));
+
+    const saved = yield* saveText(
+      { task: "W-1", name: "Research.md" },
+      "Three suppliers quoted under budget.",
+    );
+    assert.strictEqual(saved.name, "Research.md");
+    assert.strictEqual(decodeSave(saved).task, "W-1");
+
+    const links = yield* sql<{ kind: string; target: string; relation: string; label: string }>`
+      SELECT kind, target, relation, label FROM kin_record_links
+      WHERE org_id = ${orgId} AND record_id = 'w1'`;
+    assert.deepStrictEqual(links, [
+      {
+        kind: "url",
+        target: `kin://file/${saved.id}`,
+        relation: "evidence",
+        label: "Research.md",
+      },
+    ]);
+
+    // Everyone who can see W-1 (owner and teammate) can open the saved file.
+    assert.strictEqual((yield* files.get(orgId, owner, { id: saved.id })).item.name, "Research.md");
+    assert.strictEqual(
+      (yield* files.get(orgId, member, { id: saved.id })).item.name,
+      "Research.md",
+    );
+
+    // A private task that a teammate in the turn cannot see cannot be targeted.
+    const refused = yield* Effect.flip(
+      saveText({ task: "W-2", name: "Secret.md" }, "Private notes"),
+    );
+    assert.strictEqual(isKinChatError(refused) && refused.reason, "not_found");
+  }));

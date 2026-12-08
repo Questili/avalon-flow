@@ -150,20 +150,21 @@ export function KinAttentionItem(
     </>
   );
   return (
-    <li className="flex items-start gap-1 rounded-md hover:bg-accent/60">
+    // The title keeps a readable width; on a phone or at large text the actions wrap under it.
+    <li className="flex flex-wrap items-start gap-x-1 rounded-md hover:bg-accent/60">
       {opens ? (
         <button
           type="button"
           aria-label={`${row.title}, ${line}`}
           onClick={() => props.onOpen(row.open)}
-          className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset"
+          className="flex min-w-48 flex-1 items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring focus-visible:ring-2 focus-visible:ring-inset"
         >
           {body}
         </button>
       ) : (
-        <div className="flex min-w-0 flex-1 items-start gap-3 px-2 py-1.5">{body}</div>
+        <div className="flex min-w-48 flex-1 items-start gap-3 px-2 py-1.5">{body}</div>
       )}
-      <div className="flex shrink-0 items-center gap-0.5 py-1 pe-1">
+      <div className="ms-auto flex shrink-0 items-center gap-0.5 py-1 pe-1">
         {row.whatsNext === null ? (
           <Button
             size="xs"

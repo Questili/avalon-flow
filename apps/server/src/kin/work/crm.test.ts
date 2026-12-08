@@ -47,6 +47,7 @@ import * as KinRecords from "./KinRecords.ts";
 import { CodingAgentCall } from "./keyCall.ts";
 import * as LeadClients from "./leadClients.ts";
 import * as ShellMcp from "../shell/mcp.ts";
+import * as SpaceMcp from "../spaces/mcp.ts";
 import * as NumbersWatch from "../numbers/watch.ts";
 import { moneyPropose } from "./moneyPropose.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
@@ -2013,6 +2014,65 @@ it.effect(
 );
 
 it.effect(
+  "a wake with nobody asking does not make again a task its holder has open or just closed; a person's ask still does",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* setup("ask-event");
+      const sql = yield* SqlClient.SqlClient;
+      const make = (sourceEventId: string, records: typeof LeadWork.CreateInput.Type.records) =>
+        decodeCreate({ sourceEventId, records }).pipe(
+          Effect.flatMap((input) => LeadWork.create(scope, input)),
+        );
+      const pulse = {
+        _tag: "pulse",
+        orgId,
+        agentId: lead,
+        eventId: "pulse-event",
+        receivedAt: at,
+        dedupeKey: "draft:pulse-event",
+        provenance: { _tag: "system" },
+        factKeys: ["deal_no_next_step:DL-1:0"],
+        chatId: "lead-chat",
+        origin: { agentId: lead, chatId: "lead-chat", personId: ownerId },
+      };
+      const wokenBy = Effect.fn("test.wokenBy")(function* (eventId: string) {
+        yield* sql`UPDATE kin_events SET wakeup_id = CASE WHEN event_id = ${eventId} THEN 'wake'
+          ELSE NULL END`;
+      });
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('pulse-event', ${orgId}, ${lead}, 'pulse', 'P2', ${JSON.stringify(pulse)}, 0, 0,
+          'claimed', NULL)`;
+      yield* wokenBy("pulse-event");
+      // Its holder's open one on another day is the same task.
+      const again = { title: "invented monthly report", client: "C-1", due: "1970-01-09" };
+      assert.include(yield* Effect.flip(make("pulse-event", [again])), {
+        reason: "conflict",
+        message:
+          'W-1 "Invented monthly report", the same task for the same holder and client, is open, so this wake makes no new one. Pass besides: ["W-1"] only if this is another one.',
+      });
+      // Closed by them a moment ago: that is their answer.
+      yield* sql`UPDATE kin_records SET state = 'done', closed_at = 0 WHERE key = 'W-1'`;
+      assert.include(yield* Effect.flip(make("pulse-event", [again])), {
+        reason: "conflict",
+        message:
+          'W-1 "Invented monthly report", the same task for the same holder and client, was closed in the last day: that is its holder\'s answer, so this wake makes no new one. Pass besides: ["W-1"] only if this is another one.',
+      });
+      // Someone else's, or another client's, is another task.
+      const mates = yield* make("pulse-event", [{ ...again, owner: "Mate", due: "1970-01-12" }]);
+      assert.isTrue(mates.records[0]?.created);
+      yield* make("pulse-event", [{ list: "clients", title: "Invented Birch" }]);
+      const birch = yield* make("pulse-event", [{ ...again, client: "Invented Birch" }]);
+      assert.isTrue(birch.records[0]?.created);
+      // A person asking for it again gets it, at once.
+      yield* wokenBy("again-event");
+      const asked = yield* make("again-event", [again]);
+      assert.isTrue(asked.records[0]?.created);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "a row repeating an open entry from another turn is refused by name; a near one is made and said",
   () =>
     Effect.gen(function* () {
@@ -2807,6 +2867,14 @@ it.effect("every Work tool whose result shows the lead a sensitive entry marks i
       ],
       // Its record part is record_get's; contact and memory show no entry of their own.
       client_read: [LeadClients.contact(scope, { key: "C-1" }), false],
+      // The owner's own chat: her page counts the private entry, so reading it marks the turn;
+      // an Undo with nothing to undo shows no page, and the catalogue names no entry.
+      space_read: [Effect.exit(SpaceMcp.read(scope, { space: "prospects" })), true],
+      space_shape: [
+        Effect.exit(SpaceMcp.shape(scope, { space: "prospects", rev: 0, undo: true })),
+        false,
+      ],
+      space_catalogue: [Effect.exit(SpaceMcp.catalogue(scope, {})), false],
       touch_log: [
         LeadClients.logTouch(scope, {
           sourceEventId: "ask-event",
@@ -6333,29 +6401,32 @@ it.effect(
       assert.include(yield* Deals.deals([mate], { orgId, campaign: fair.key }).pipe(Effect.flip), {
         reason: "not_allowed",
       });
-      // With Clients on and Money still off, a visible deal keeps its value even in history.
+      // With Clients on and Money still off, a deal's value reads only on the deals they look
+      // after: not on its sheet nor in its history, and every total is theirs alone.
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
       const pilotSheet = yield* OwnerWork.get([mate], pilotInput);
+      assert.notInclude(
+        pilotSheet.changes.flatMap((change) => change.fields).map((one) => one.field),
+        "value",
+      );
+      assert.notProperty(pilotSheet.fields ?? {}, "value");
+      yield* Deals.update([owner], {
+        orgId,
+        key: pilotDeal.deal.key,
+        rev: pilotDeal.deal.rev,
+        owner: { _tag: "person", personId: mateId },
+      });
+      const theirSheet = yield* OwnerWork.get([mate], pilotInput);
       assert.deepInclude(
-        pilotSheet.changes.flatMap((change) => change.fields),
-        {
-          field: "value",
-          from: null,
-          to: "€10,000.00",
-        },
+        theirSheet.changes.flatMap((change) => change.fields),
+        { field: "value", from: null, to: "€10,000.00" },
       );
       const matePage = yield* Clients.project([mate], { orgId, key: fair.key });
       assert.deepStrictEqual(matePage.results, {
         prospects: 1,
         clients: 1,
-        open: {
-          count: 2,
-          values: [
-            { minor: 1_000_000, currency: "EUR" },
-            { minor: 500_000, currency: "USD" },
-          ],
-        },
-        won: { count: 1, values: [{ minor: 900_000, currency: "EUR" }] },
+        open: { count: 2, values: [{ minor: 1_000_000, currency: "EUR" }] },
+        won: { count: 1, values: [] },
         audience: 3,
       });
       assert.notInclude(JSON.stringify(matePage), "Quietbay");
@@ -6385,7 +6456,7 @@ it.effect(
       const mateWon = yield* listed(mate, "won");
       assert.deepStrictEqual(
         mateWon.deals.map((one) => one.value),
-        matePage.results!.won.values,
+        [undefined],
       );
       // Results move with the rows: winning makes a prospect a client.
       const pilot = (yield* Deals.deals([owner], { orgId, party: tallmoor.key })).deals.find(

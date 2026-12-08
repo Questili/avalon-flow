@@ -1,12 +1,14 @@
-import { type KinChatId, KinOrgId, KinPersonId } from "@t3tools/contracts";
+// @effect-diagnostics nodeBuiltinImport:off -- self-contained migration hashes deterministic ids without importing app code.
+import * as NodeCrypto from "node:crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { KEY_SENT_STORED } from "../../chat/keySent.ts";
-import { shortHash } from "../../shortHash.ts";
-import { personSeesRecord } from "../../work/recordSight.ts";
+const KEY_SENT_STORED = "send:key:";
+
+const shortHash = (value: string, length: number) =>
+  NodeCrypto.createHash("sha256").update(value).digest("hex").slice(0, length);
 
 type CommentRow = {
   readonly orgId: string;
@@ -67,31 +69,106 @@ type SkipCounts = {
   soloDeferred: number;
 };
 
+/** Self-contained copy of work-record visibility at K270 so future app changes cannot alter it. */
+const personSeesWorkRecordSql = Effect.fn("K270_TaskDiscussChats.personSeesWork")(function* (
+  orgId: string,
+  personId: string,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM kin_records r
+    WHERE r.org_id = ${orgId} AND r.record_id = ${recordId} AND r.register_id = 'work'
+      AND (
+        EXISTS (
+          SELECT 1 FROM kin_people p
+          WHERE p.org_id = r.org_id AND p.person_id = ${personId}
+            AND COALESCE(p.access, CASE WHEN EXISTS (
+              SELECT 1 FROM kin_leads al
+              JOIN kin_agents aa ON aa.org_id = al.org_id AND aa.agent_id = al.agent_id
+              WHERE al.org_id = p.org_id AND aa.owner_person_id = p.person_id
+            ) THEN 'owner' ELSE 'member' END) IN ('owner', 'co_owner')
+        )
+        OR (
+          NOT (
+            r.category = 'obligation' AND EXISTS (
+              SELECT 1 FROM kin_record_links dl
+              JOIN kin_records d ON d.org_id = dl.org_id AND d.record_id = dl.target
+              WHERE dl.org_id = r.org_id AND dl.record_id = r.record_id
+                AND dl.kind = 'record' AND d.register_id = 'deals'
+                AND (d.sensitive = 1 OR EXISTS (
+                  SELECT 1 FROM kin_company_shell sh, json_each(sh.shell_json) j
+                  WHERE sh.org_id = r.org_id
+                    AND json_extract(j.value, '$.id') IN ('deals', 'clients')
+                    AND json_extract(j.value, '$.on') = 0
+                ))
+            )
+          )
+          AND (
+            (r.owner_kind = 'person' AND r.owner_id = ${personId})
+            OR EXISTS (SELECT 1 FROM json_each(r.fields_json, '$.attendees') a WHERE a.value = 'person:' || ${personId})
+            OR EXISTS (SELECT 1 FROM json_each(r.fields_json, '$.alsoOn') o WHERE o.value = 'person:' || ${personId})
+            OR r.marked_by_person_id = ${personId}
+            OR (r.sensitive = 0 AND ((r.created_by_kind = 'person' AND r.created_by_id = ${personId})
+              OR r.assigned_by_person_id = ${personId}))
+          )
+        )
+        OR (
+          r.sensitive = 0
+          AND NOT (
+            r.category = 'obligation' AND EXISTS (
+              SELECT 1 FROM kin_record_links dl
+              JOIN kin_records d ON d.org_id = dl.org_id AND d.record_id = dl.target
+              WHERE dl.org_id = r.org_id AND dl.record_id = r.record_id
+                AND dl.kind = 'record' AND d.register_id = 'deals'
+                AND (d.sensitive = 1 OR EXISTS (
+                  SELECT 1 FROM kin_company_shell sh, json_each(sh.shell_json) j
+                  WHERE sh.org_id = r.org_id
+                    AND json_extract(j.value, '$.id') IN ('deals', 'clients')
+                    AND json_extract(j.value, '$.on') = 0
+                ))
+            )
+          )
+          AND (
+            r.team_shared = 1
+            OR EXISTS (
+              SELECT 1 FROM kin_records mp, json_each(mp.fields_json, '$.members') m
+              WHERE mp.org_id = r.org_id AND mp.register_id = 'projects'
+                AND mp.record_id = r.project_id AND m.value = 'person:' || ${personId}
+            )
+          )
+        )
+        OR (
+          r.sensitive = 0 AND EXISTS (
+            SELECT 1 FROM kin_records lp
+            WHERE lp.org_id = r.org_id AND lp.register_id = 'projects'
+              AND lp.owner_kind = 'person' AND lp.owner_id = ${personId}
+              AND lp.record_id = r.project_id
+          )
+        )
+      )
+    LIMIT 1`;
+  return rows.length > 0;
+});
+
 const migrateCommentsIntoChat = Effect.fn("K270_TaskDiscussChats.migrateTask")(function* (
   comments: ReadonlyArray<CommentRow>,
   options: {
-    readonly existingChatId?: KinChatId;
     readonly markAllMembersRead: boolean;
-    readonly markReadPersonIds?: ReadonlySet<string>;
     readonly skipped: SkipCounts;
   },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const first = comments[0]!;
   const last = comments[comments.length - 1]!;
-  const { recordId } = first;
-  const orgId = KinOrgId.make(first.orgId);
+  const { orgId, recordId } = first;
   const firstAtIso = iso(first.createdAt);
   const lastAtIso = iso(last.createdAt);
 
   const orgExists = yield* sql`SELECT 1 FROM kin_orgs WHERE org_id = ${orgId} LIMIT 1`;
   if (orgExists.length === 0) return;
 
-  const [existingChat] =
-    options.existingChatId !== undefined
-      ? [{ chatId: options.existingChatId }]
-      : yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
-          FROM kin_chats WHERE org_id = ${orgId} AND task_record_id = ${recordId} LIMIT 1`;
+  const [existingChat] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+      FROM kin_chats WHERE org_id = ${orgId} AND task_record_id = ${recordId} LIMIT 1`;
 
   // Gather task people + comment authors to evaluate who can see the task TODAY.
   const commentAuthors = new Set<string>();
@@ -124,16 +201,15 @@ const migrateCommentsIntoChat = Effect.fn("K270_TaskDiscussChats.migrateTask")(f
   for (const person of peopleRows) {
     if (person.removedAt !== null) continue;
     const isOwnerLevel = person.access === "owner" || person.access === "co_owner";
-    const sees =
-      isOwnerLevel || (yield* personSeesRecord(orgId, KinPersonId.make(person.personId), recordId));
+    const sees = isOwnerLevel || (yield* personSeesWorkRecordSql(orgId, person.personId, recordId));
     if (sees) {
       visibleActivePeople.push({ personId: person.personId, ownerLevel: isOwnerLevel });
       visibleActiveSet.add(person.personId);
     }
   }
 
-  // Never create a one-member group chat during cutover; those comments stay in
-  // kin_record_comments and migrate lazily when Discuss opens a 2+-person chat.
+  // Preserved K270 behavior: never create a one-member group chat inside K270 itself; K275
+  // migrates the remaining deferred tasks into their own task chats.
   if (existingChat === undefined && visibleActivePeople.length < 2) {
     options.skipped.soloDeferred += comments.length;
     return;
@@ -167,7 +243,6 @@ const migrateCommentsIntoChat = Effect.fn("K270_TaskDiscussChats.migrateTask")(f
   for (const person of peopleRows) {
     const isVisibleActive = visibleActiveSet.has(person.personId);
     const isAuthor = commentAuthors.has(person.personId);
-    // People who cannot see the task today are never made active members; non-authors aren't added.
     if (!isVisibleActive && !isAuthor) continue;
     const role = isVisibleActive && person.personId === chatOwnerId ? "owner" : "member";
     const leftAt = isVisibleActive ? null : firstAtIso;
@@ -196,7 +271,6 @@ const migrateCommentsIntoChat = Effect.fn("K270_TaskDiscussChats.migrateTask")(f
     }
   }
 
-  // Also include any pre-existing active person members of the chat (for lazy carry-over).
   if (existingChat !== undefined) {
     const preExisting = yield* sql<{ personId: string; memberId: string }>`SELECT
         person_id AS "personId", member_id AS "memberId"
@@ -212,7 +286,6 @@ const migrateCommentsIntoChat = Effect.fn("K270_TaskDiscussChats.migrateTask")(f
     }
   }
 
-  // Collect agent comment authors with left_at set so no default agent stays active.
   const agentIds = [
     ...new Set(comments.filter((c) => c.authorKind === "agent").map((c) => c.authorId)),
   ];
@@ -347,15 +420,8 @@ const migrateCommentsIntoChat = Effect.fn("K270_TaskDiscussChats.migrateTask")(f
           END
       WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
 
-    // Write read marks at the last migrated message so cutover never floods Waiting on you or Chats.
-    if (insertedCount > 0) {
+    if (insertedCount > 0 && options.markAllMembersRead) {
       for (const member of activeMemberIds) {
-        if (
-          !options.markAllMembersRead &&
-          options.markReadPersonIds !== undefined &&
-          !options.markReadPersonIds.has(member.personId)
-        )
-          continue;
         yield* sql`INSERT INTO kin_read_state (
             org_id, chat_id, member_id, last_read_seq, answered_seq, updated_at
           ) VALUES (
@@ -365,68 +431,6 @@ const migrateCommentsIntoChat = Effect.fn("K270_TaskDiscussChats.migrateTask")(f
     }
   }
 });
-
-/**
- * Moves any deferred standing comments on `recordId` (for example from a task that only had one
- * person at cutover) into its newly created discussion chat. Safe to call repeatedly.
- */
-export const migrateTaskCommentsForRecord = Effect.fn("K270_TaskDiscussChats.migrateRecord")(
-  function* (orgId: KinOrgId, recordId: string, chatId: KinChatId) {
-    const sql = yield* SqlClient.SqlClient;
-    const hasCommentsTable = yield* sql`SELECT 1 FROM sqlite_master
-      WHERE type = 'table' AND name = 'kin_record_comments'`;
-    if (hasCommentsTable.length === 0) return;
-
-    const commentColumns = yield* sql<{ name: string }>`PRAGMA table_info(kin_record_comments)`;
-    const hasCodingKey = commentColumns.some(({ name }) => name === "coding_agent_key");
-    const rows = yield* sql<CommentRow>`SELECT
-        c.org_id AS "orgId",
-        c.comment_id AS "commentId",
-        c.record_id AS "recordId",
-        c.seq AS seq,
-        c.author_kind AS "authorKind",
-        c.author_id AS "authorId",
-        c.body AS body,
-        c.files_json AS "filesJson",
-        c.created_at AS "createdAt",
-        ${hasCodingKey ? sql`c.coding_agent_key` : sql`NULL`} AS "codingAgentKey",
-        r.title AS "taskTitle",
-        r.owner_kind AS "ownerKind",
-        r.owner_id AS "ownerId",
-        COALESCE(r.asked_by_person_id,
-          CASE WHEN r.created_by_kind = 'person' THEN r.created_by_id END,
-          r.assigned_by_person_id) AS "askedBy",
-        r.marked_by_person_id AS "markedBy",
-        r.fields_json AS "taskFieldsJson"
-      FROM kin_record_comments c
-      JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-      WHERE c.org_id = ${orgId} AND c.record_id = ${recordId}
-        AND r.register_id = 'work'
-        AND c.removed_at IS NULL
-        AND c.comment_id NOT GLOB 'pnote_*'
-      ORDER BY c.created_at ASC, c.seq ASC`;
-    if (rows.length === 0) return;
-
-    const skipped: SkipCounts = {
-      unknownPerson: 0,
-      missingAgent: 0,
-      unexpectedAuthorKind: 0,
-      soloDeferred: 0,
-    };
-    yield* migrateCommentsIntoChat(rows, {
-      existingChatId: chatId,
-      markAllMembersRead: true,
-      skipped,
-    });
-    if (skipped.unknownPerson + skipped.missingAgent + skipped.unexpectedAuthorKind > 0) {
-      yield* Effect.logWarning("K270 skipped unmappable deferred task comments", {
-        orgId,
-        recordId,
-        ...skipped,
-      });
-    }
-  },
-);
 
 export const migrateTaskCommentsToChats = Effect.fn("K270_TaskDiscussChats.migrate")(function* () {
   const sql = yield* SqlClient.SqlClient;

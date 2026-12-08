@@ -112,6 +112,7 @@ import {
   teamVisible,
 } from "./teamView.ts";
 import { WEEK_MS } from "../durations.ts";
+import { dealValueSeen, dealValuesSeen } from "./dealValues.ts";
 
 /**
  * What people's clients read and do in Work. The owner reads and does everything; a teammate
@@ -1250,9 +1251,20 @@ const shownTo = Effect.fn("KinWork.shownTo")(function* (
     number,
     whole,
   ).pipe(workFailure);
+  const valued =
+    row.registerId !== "deals" ||
+    dealValueSeen(yield* dealValuesSeen(detail.orgId, viewerOfPeople([personId])), row);
+  const { value: _value, ...unvalued } = sheet.fields ?? {};
   return {
     ...sheet,
-    changes: sheet.changes.map((change) => keyNamedFor(viewer, change)),
+    ...(valued || sheet.fields === undefined ? {} : { fields: unvalued }),
+    changes: sheet.changes.flatMap((change) => {
+      if (valued) return [keyNamedFor(viewer, change)];
+      const fields = change.fields.filter((one) => one.field !== "value");
+      return change.kind === "updated" && fields.length === 0
+        ? []
+        : [keyNamedFor(viewer, { ...change, fields })];
+    }),
     ...extras,
     can,
   };

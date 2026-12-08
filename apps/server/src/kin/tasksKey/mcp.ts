@@ -37,6 +37,7 @@ import {
   KinMemoryItemId,
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
+import { KIN_PRODUCT_NAME } from "@t3tools/shared/kinProduct";
 import { Tool, Toolkit } from "effect/ai";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -1923,7 +1924,7 @@ const keyAsClient = Layer.mergeAll(
 /** `/kin/you/mcp`: these tools and nothing else, for a person's own coding agent. */
 const endpoint = McpHttpServer.layerMcpTransport(
   Layer.mergeAll(registerToolkit(TasksKeyToolkit, handlers), listed),
-  { instructions: TASKS_KEY_INSTRUCTIONS },
+  { instructions: TASKS_KEY_INSTRUCTIONS, name: KIN_PRODUCT_NAME },
 ).pipe(
   Layer.provide(keyAsClient),
   Layer.fresh,

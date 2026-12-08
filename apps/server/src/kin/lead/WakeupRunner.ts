@@ -98,7 +98,11 @@ import {
   turnChat,
 } from "./Audience.ts";
 import { TRIAGE_THREAD_PREFIX, outsideTriage } from "./outsideTriage.ts";
-import { REVIEW_THREAD_PREFIX, outsideReview } from "./outsideReview.ts";
+import {
+  REVIEW_ASKED_THREAD_PREFIX,
+  REVIEW_THREAD_PREFIX,
+  outsideReview,
+} from "./outsideReview.ts";
 import { BILLS_THREAD_PREFIX, billsOnly } from "./billsOnly.ts";
 import { leadListsTool } from "./seatHome.ts";
 import {
@@ -2461,8 +2465,9 @@ const make = Effect.gen(function* () {
                 lane,
                 startedAt: row.startedAt,
               });
-            // A shared turn has no file tools, so only another turn's checkout refresh is for it.
-            const fileTools = (yield* turnAudience(row).pipe(provideSql)) !== "shared";
+            const bills = yield* billsOnly(row).pipe(provideSql);
+            // A shared or bills-only turn has no file tools, so only another turn's refresh is for it.
+            const fileTools = (yield* turnAudience(row).pipe(provideSql)) !== "shared" && !bills;
             const pinned = yield* memory
               .prepareWakeup(
                 orgId,
@@ -2629,7 +2634,6 @@ const make = Effect.gen(function* () {
               confinedCandidate && turnChatId !== null
                 ? yield* sessionAudience(orgId, turnChatId).pipe(provideSql)
                 : null;
-            const bills = yield* billsOnly(row).pipe(provideSql);
             const ownerReaders =
               initialAudience === "owner_only" &&
               !bills &&
@@ -2806,11 +2810,21 @@ const make = Effect.gen(function* () {
               name: record.name,
             });
             const chatId = turnChatId;
+            // The lead's checkout holds the owner's memory, so a shared turn, and a bills turn
+            // reading outside text, works in its chat's own folder, which holds none.
+            const ownFolder = shared || bills;
+            const [reply] = ownFolder
+              ? yield* sql<{ chatId: string | null }>`SELECT reply_chat_id AS "chatId"
+                  FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`
+              : [];
+            const folder = ownFolder
+              ? yield* memory.chatCheckout(orgId, agentId, reply?.chatId ?? "")
+              : null;
             const ownerScoped = !shared && ownerAtBuild !== undefined;
             const mixed = !shared && ownerReaders !== undefined && !ownerScoped;
             // A stranger's pull request is reviewed, and bills are read, on a thread that lists
             // only that turn's tools.
-            const review = shared && (yield* outsideReview(row).pipe(provideSql)) !== undefined;
+            const outside = shared ? yield* outsideReview(row).pipe(provideSql) : undefined;
             const triage = shared ? yield* outsideTriage(row).pipe(provideSql) : undefined;
             const issueHash =
               triage === undefined
@@ -2819,8 +2833,10 @@ const make = Effect.gen(function* () {
             const confined =
               issueHash !== undefined
                 ? `${TRIAGE_THREAD_PREFIX}${issueHash}:`
-                : review
-                  ? REVIEW_THREAD_PREFIX
+                : outside !== undefined
+                  ? outside.asked
+                    ? REVIEW_ASKED_THREAD_PREFIX
+                    : REVIEW_THREAD_PREFIX
                   : bills
                     ? BILLS_THREAD_PREFIX
                     : undefined;
@@ -2841,6 +2857,8 @@ const make = Effect.gen(function* () {
                   substr(thread_id, 1, ${OWNER_CHAT_THREAD_PREFIX.length}) <> ${OWNER_CHAT_THREAD_PREFIX}
                   AND substr(thread_id, 1, ${MIXED_WAKE_THREAD_PREFIX.length}) <> ${MIXED_WAKE_THREAD_PREFIX}))
                 AND substr(thread_id, 1, ${prefix.length}) = ${prefix}
+                AND (${prefix !== REVIEW_THREAD_PREFIX} OR
+                  substr(thread_id, 1, ${REVIEW_ASKED_THREAD_PREFIX.length}) <> ${REVIEW_ASKED_THREAD_PREFIX})
                 AND (${confined === undefined ? 0 : 1} = 1
                   OR (substr(thread_id, 1, ${REVIEW_THREAD_PREFIX.length}) <> ${REVIEW_THREAD_PREFIX}
                     AND substr(thread_id, 1, ${BILLS_THREAD_PREFIX.length}) <> ${BILLS_THREAD_PREFIX}
@@ -2870,8 +2888,12 @@ const make = Effect.gen(function* () {
               const existing = yield* threads
                 .getThreadRecords(existingThreadId, [])
                 .pipe(Effect.option);
-              // A thread keeps its cwd: one from another project ends so this launches its own.
-              if (Option.isSome(existing) && existing.value.thread.projectId !== project.id) {
+              // A thread keeps its cwd: one from another project or folder ends so this launches its own.
+              if (
+                Option.isSome(existing) &&
+                (existing.value.thread.projectId !== project.id ||
+                  existing.value.thread.worktreePath !== folder)
+              ) {
                 if (existingThreadId === forkCandidate) parentMatchesProject = false;
                 else {
                   yield* identity.endAgentThread({ orgId, threadId: existingThreadId });
@@ -3411,7 +3433,10 @@ const make = Effect.gen(function* () {
                       modelSelection,
                       runtimeMode: "full-access",
                       interactionMode: "default",
-                      workspaceStrategy: { type: "root" },
+                      workspaceStrategy:
+                        folder === null
+                          ? { type: "root" }
+                          : { type: "existing_worktree", worktreePath: folder },
                       initialMessage: { messageId, text, attachments },
                       createdBy: "system",
                       creationSource: "server",

@@ -175,7 +175,7 @@ it.effect("lists a client edit, a doc version and a comment without their text",
         'DOC-5 "Pier 4 handling notes" (Docs): comment removed by Zoya, 14:05',
         'DOC-5 "Pier 4 handling notes" (Docs): comment added by Arjun, 14:05',
         'NUM-3 "Trucks out" (Numbers): 14 recorded by Zoya, 14:05',
-        "Team room: 1 new message from Kin",
+        "Team room: 1 new message from Avalon Flow",
         "Pulse: 1 new signal, 1 handled by Meera (co-owner)",
       ]),
     );
@@ -510,7 +510,7 @@ it.effect("lists Harborview contact activity and withholds sensitive and outside
     expect(lines).toEqual(
       expect.arrayContaining([
         'CL-7 "Harborview Cold Storage" (Clients): contact logged by Zoya, 14:04',
-        'CL-7 "Harborview Cold Storage" (Clients): contact removed by Kin, 14:05',
+        'CL-7 "Harborview Cold Storage" (Clients): contact removed by Avalon Flow, 14:05',
         "CL-8 (Clients): changed by Zoya, 14:05; a sensitive entry, not shown here",
         "CL-9 (Clients): changed from outside content, 14:05; its words aren't shown here",
       ]),
@@ -653,6 +653,14 @@ it.effect(
         social_draft: "outside read",
         social_week: "outside read",
         social_pack: "outside read",
+        space_read: {
+          uncovered:
+            "a layout can change on its person's screen with no record change; each read returns its rev and last five changes",
+        },
+        space_catalogue: {
+          uncovered: "the lists it offers follow the person's places, read fresh each call",
+        },
+        space_shape: "write-only",
       };
       const registered = [
         KinLeadToolkit,

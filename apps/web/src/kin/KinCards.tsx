@@ -134,7 +134,7 @@ import {
   type KinWidget,
 } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import ChatMarkdown from "../components/ChatMarkdown";
+import { KinMarkdown } from "./KinMarkdown";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
@@ -1894,7 +1894,7 @@ function KinChoiceDraft(props: {
     <>
       {line(draft.before)}
       <div className="rounded-md border border-border px-3 py-2 text-sm">
-        <ChatMarkdown
+        <KinMarkdown
           text={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
           cwd={undefined}
           environmentId={props.environmentId}

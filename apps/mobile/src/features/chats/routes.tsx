@@ -32,6 +32,10 @@ import { KinConnectionServiceScreen } from "./connections/KinConnectionServiceSc
 import { KinConnectionsScreen } from "./connections/KinConnectionsScreen";
 import { KinMailRuleScreen, KinMailRulesScreen } from "./connections/KinMailRules";
 import { KinMyMailboxScreen } from "./connections/KinMyMailboxScreen";
+import {
+  KinOwnConnectionAddScreen,
+  KinOwnConnectionKeyScreen,
+} from "./connections/KinOwnConnections";
 import { KinGitHubConnectScreen } from "./connections/KinGitHubConnect";
 import { KinSocialConnectScreen, KinSocialLinkScreen } from "./connections/KinSocialConnect";
 import { KinFileMoveScreen, KinFileNameScreen } from "./KinFileSheets";
@@ -289,6 +293,14 @@ export const KIN_SCREENS = {
   }),
   KinConnectionEdit: createNativeStackScreen({
     screen: KinConnectionEditScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+  }),
+  KinOwnConnectionAdd: createNativeStackScreen({
+    screen: KinOwnConnectionAddScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+  }),
+  KinOwnConnectionKey: createNativeStackScreen({
+    screen: KinOwnConnectionKeyScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   KinWorkAssign: createNativeStackScreen({

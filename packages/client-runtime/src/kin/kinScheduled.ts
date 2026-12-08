@@ -53,10 +53,6 @@ export const KIN_SCHEDULED = {
   runInProgress: msg("Working"),
   saved: msg("Saved"),
   deleted: msg("Deleted"),
-  pauseTitle: msg("Pause it?"),
-  pauseDetail: msg("It won't run until someone resumes it."),
-  pauseNoteLabel: msg("Note (optional)"),
-  pauseNoteHelp: msg("Shown to anyone who looks at it, so they know why."),
   deleteTitle: msg("Delete it?"),
   deleteDetail: msg("It stops for good. To have it again, ask an agent in chat."),
   editTitle: msg("Edit"),
@@ -291,9 +287,3 @@ export const kinScheduledEditInput = (
   words: draft.words.trim(),
   every: { at: draft.at, days: [...draft.days].sort((a, b) => a - b) },
 });
-
-/** The pause note as the host takes it: left out when blank. */
-export const kinScheduledPauseNote = (note: string) => {
-  const trimmed = note.trim();
-  return trimmed === "" ? {} : { note: trimmed };
-};

@@ -2304,6 +2304,7 @@ it.effect.each([
     false,
   ],
   ["a message another lead passed on waits", "owner-dm", "mate-dm", "passed-on", false],
+  ["a second message in the same chat waits for its turn", "mate-dm", "mate-dm", "", false],
 ] as const)("with two turns allowed, %s", ([, running, next, twist, overlaps]) =>
   Effect.gen(function* () {
     yield* seed();

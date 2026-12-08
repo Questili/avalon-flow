@@ -1,6 +1,7 @@
 import * as UsageService from "../../usage/UsageService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeOS from "node:os";
 import { assert, it } from "@effect/vitest";
 import { KinChatId, KinOrgId, ThreadId } from "@t3tools/contracts";
 import { McpServer } from "effect/ai";
@@ -132,6 +133,7 @@ vi.mock("../memory/Memory.ts", async (importOriginal) => {
                 read: "/private/tmp",
               };
             }),
+          chatCheckout: () => Effect.sync(() => NodeOS.tmpdir()),
           items: () => Effect.die("Unused"),
           snapshotItems: () => Effect.die("Unused"),
           standingChange: () => Effect.die("Unused"),
@@ -345,11 +347,14 @@ it.effect("starts the wake runner after a minute without chat readiness", () =>
   Effect.gen(function* () {
     yield* seed;
     const waiting = yield* Deferred.make<void>();
+    const waitingForChat = yield* Deferred.make<void>();
     const started = yield* Deferred.make<void>();
     const logs: Array<unknown> = [];
     const tracer = Tracer.make({
       span(options) {
         const span = new Tracer.NativeSpan(options);
+        if (span.name === "KinLead.waitForChatReady")
+          Deferred.doneUnsafe(waitingForChat, Effect.void);
         if (span.name === "WakeupRunner.start") Deferred.doneUnsafe(started, Effect.void);
         return span;
       },
@@ -375,6 +380,7 @@ it.effect("starts the wake runner after a minute without chat readiness", () =>
       Effect.withTracer(tracer),
     );
     yield* Deferred.await(waiting);
+    yield* Deferred.await(waitingForChat);
     yield* TestClock.adjust("59 seconds");
     assert.isFalse(yield* Deferred.isDone(started));
     yield* TestClock.adjust("1 second");

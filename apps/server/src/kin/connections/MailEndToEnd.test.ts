@@ -80,6 +80,9 @@ import { mailOutcome } from "../lead/cardTapDeliveries.ts";
 import { KinLeadPrompt } from "../lead/LeadPrompt.ts";
 import * as LevelGate from "../lead/LevelGate.ts";
 import { outsideStamp, renderSource, stampKey, stampReads } from "../lead/OutsideContent.ts";
+import { webPage } from "../sales/read.ts";
+import { PAGE_NOT_GIVEN } from "../sales/text.ts";
+import { KinWebPages } from "../sales/webPage.ts";
 import * as Memory from "../memory/Memory.ts";
 import type { MemoryItem } from "../memory/MemoryCache.ts";
 import { fingerprint } from "../memory/sensitivity.ts";
@@ -1280,36 +1283,40 @@ it.effect("one read keeps 300 matches and emits 25 sender-and-date lines plus 27
   ),
 );
 
-it.effect("matches wait through the ten-minute window and the next feed tick sends the batch", () =>
-  setUp((fake) =>
-    Effect.gen(function* () {
-      const mailbox = yield* connect(fake, "google", ACCOUNTS);
-      yield* readMail(mailbox);
-      yield* turnOnRule(mailbox);
-      ruleMail(fake, ACCOUNTS, NOW, 1);
-      yield* readMail(mailbox);
-      yield* TestClock.adjust("9 minutes");
-      ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, 2);
-      ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, 3);
-      yield* readMail(mailbox);
-      assert.lengthOf(yield* storedRuleEvents, 1);
-      assert.deepStrictEqual(
-        (yield* storedRuleMail).map((row) => row.state),
-        ["woke", "batched", "batched"],
-      );
-      yield* TestClock.adjust("1 minute");
-      assert.deepStrictEqual((yield* readMail(mailbox)).recorded, []);
-      const events = yield* storedRuleEvents;
-      assert.lengthOf(events, 2);
-      const event = events[1]?.event;
-      assert.isTrue(event?._tag === "pulse");
-      if (event?._tag === "pulse") assert.lengthOf(event.outside ?? [], 2);
-      assert.strictEqual(
-        (yield* storedRuleMail).filter((row) => row.eventId === event?.eventId).length,
-        2,
-      );
-    }),
-  ),
+it.effect(
+  "matches wake on the next feed tick with no ten-minute wait, while mail in the same poll batches",
+  () =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const mailbox = yield* connect(fake, "google", ACCOUNTS);
+        yield* readMail(mailbox);
+        yield* turnOnRule(mailbox);
+        ruleMail(fake, ACCOUNTS, NOW, 1);
+        yield* readMail(mailbox);
+        assert.lengthOf(yield* storedRuleEvents, 1);
+        assert.deepStrictEqual(
+          (yield* storedRuleMail).map((row) => row.state),
+          ["woke"],
+        );
+        yield* TestClock.adjust("1 minute");
+        ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, 2);
+        ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, 3);
+        yield* readMail(mailbox);
+        const events = yield* storedRuleEvents;
+        assert.lengthOf(events, 2);
+        assert.deepStrictEqual(
+          (yield* storedRuleMail).map((row) => row.state),
+          ["woke", "woke", "batched"],
+        );
+        const event = events[1]?.event;
+        assert.isTrue(event?._tag === "pulse");
+        if (event?._tag === "pulse") assert.lengthOf(event.outside ?? [], 2);
+        assert.strictEqual(
+          (yield* storedRuleMail).filter((row) => row.eventId === event?.eventId).length,
+          2,
+        );
+      }),
+    ),
 );
 
 const setRuleClock = (zone: string, quiet: string) =>
@@ -10464,6 +10471,70 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
             const card = yield* latest;
             assert.strictEqual(card.chatId, "cos-owner");
             assert.lengthOf(fake.sent(), 0);
+          }),
+        ),
+    );
+    it.effect(
+      "web_page opens links from a mail this turn read via mail_read_thread, and refuses unseen or unread-mail links",
+      () =>
+        withTaps((fake, { turn }) =>
+          Effect.gen(function* () {
+            const invoiceMail = fake.deliver({
+              to: ACCOUNTS,
+              from: "billing@vendor.example",
+              subject: "Invoice 123",
+              body: "Please review your invoice:\nhttps://good.example/invoice/123\nThanks.",
+              at: NOW,
+            });
+            const htmlMail = fake.deliver({
+              to: ACCOUNTS,
+              from: "receipts@vendor.example",
+              subject: "Receipt 9",
+              body: '<p>Download <a href="https://good.example/receipt?id=9&amp;view=full">receipt</a>.</p>',
+              at: NOW,
+            });
+            fake.deliver({
+              to: ACCOUNTS,
+              from: "other@vendor.example",
+              subject: "Unread thread",
+              body: "Never opened by this turn: https://unread.example/secret/456",
+              at: NOW,
+            });
+            yield* turn;
+            yield* callTool(ACCOUNTS, "mail_read_thread", { threadId: invoiceMail.threadId });
+            yield* callTool(ACCOUNTS, "mail_read_thread", { threadId: htmlMail.threadId });
+
+            const asked: Array<string> = [];
+            const webPages = Layer.succeed(KinWebPages, {
+              read: (address: string) =>
+                Effect.sync(() => asked.push(address)).pipe(
+                  Effect.as({
+                    url: address,
+                    title: "Vendor",
+                    text: "Invoice details.",
+                    cut: false,
+                    links: [],
+                  }),
+                ),
+            });
+            const open = (url: string) => webPage(scope, { url }).pipe(Effect.provide(webPages));
+
+            yield* open("https://good.example/invoice/123");
+            yield* open("https://good.example/receipt?id=9&view=full");
+            assert.deepStrictEqual(asked, [
+              "https://good.example/invoice/123",
+              "https://good.example/receipt?id=9&view=full",
+            ]);
+
+            asked.length = 0;
+            for (const url of [
+              "https://other.example/not-in-mail",
+              "https://unread.example/secret/456",
+            ]) {
+              const refused = yield* open(url).pipe(Effect.flip);
+              assert.strictEqual(isChatError(refused) ? refused.message : "", PAGE_NOT_GIVEN, url);
+            }
+            assert.deepStrictEqual(asked, []);
           }),
         ),
     );

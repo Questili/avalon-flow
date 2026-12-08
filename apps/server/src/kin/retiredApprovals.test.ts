@@ -116,13 +116,14 @@ it.effect(
         _tag: "KinApprovalError",
         reason: "not_owner",
       });
-      assert.include(yield* ownerClient["kin.audit.list"]({ orgId, limit: 1 }).pipe(Effect.flip), {
-        _tag: "KinApprovalError",
-        reason: "unavailable",
+      assert.deepStrictEqual(yield* ownerClient["kin.audit.list"]({ orgId, limit: 1 }), {
+        entries: [],
+        hasMore: false,
       });
-      assert.include(yield* ownerClient["kin.audit.verify"]({ orgId }).pipe(Effect.flip), {
-        _tag: "KinApprovalError",
-        reason: "unavailable",
+      assert.deepStrictEqual(yield* ownerClient["kin.audit.verify"]({ orgId }), {
+        ok: true,
+        checked: 0,
+        firstBadSeq: null,
       });
     }).pipe(
       Effect.scoped,

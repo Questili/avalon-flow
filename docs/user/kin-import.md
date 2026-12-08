@@ -5,7 +5,7 @@ in from a spreadsheet, in Avalon Flow itself. Projects, Work entries, entries of
 invoices, dates or any list you define) and payments received come in through one command on the
 machine that hosts Avalon Flow. Only the owner and co-owners import.
 
-Avalon Flow was called Kin before, and the command and file format below keep that name (`t3 kin
+Avalon Flow was called Kin before, and the command and file format below keep that name (`kin
 import`, `"format":"kin-import"`). Type them as shown.
 
 ## Clients, contacts and deals from a spreadsheet
@@ -108,13 +108,13 @@ before, every line it can't take and why, and money totals per list to check aga
 system:
 
 ```sh
-t3 kin import --file ./oldbooks.jsonl
+kin import --file ./oldbooks.jsonl
 ```
 
 When the plan reads right, apply it:
 
 ```sh
-t3 kin import --file ./oldbooks.jsonl --apply
+kin import --file ./oldbooks.jsonl --apply
 ```
 
 Running it again is safe. Rows imported before are skipped, and anything you or an agent changed in
@@ -127,8 +127,8 @@ order. Open Avalon Flow screens show the imported records after a refresh.
 If the result is wrong, take the batch away. As with importing, see the plan first:
 
 ```sh
-t3 kin import --undo oldbooks
-t3 kin import --undo oldbooks --apply
+kin import --undo oldbooks
+kin import --undo oldbooks --apply
 ```
 
 Undo removes the clients, projects, entries and payments the batch made, and lists it made that

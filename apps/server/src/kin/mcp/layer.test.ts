@@ -86,6 +86,7 @@ import { layerPolicy } from "./toolPolicy.ts";
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import { TASKS_KEY_TOOLS } from "../tasksKey/mcp.ts";
 import { OUTSIDE_REFUSAL, OUTSIDE_TOOLS } from "../lead/OutsideContent.ts";
+import { PAGE_NOT_GIVEN } from "../sales/text.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
 import { SHARED_TOOLS, sharedToolAllowed, toolAdmitted } from "../lead/SharedTools.ts";
@@ -966,6 +967,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         );
         assert.strictEqual(initialized.status, 200);
         assert.strictEqual(tokenLookups - lookupsBeforeInitialize, 1);
+        // An agent on Avalon Flow's own endpoint meets Avalon Flow, not T3 Code.
+        assert.include(yield* bodyOf(initialized), '"serverInfo":{"name":"Avalon Flow"');
         const toolList = yield* request(
           "/kin/mcp",
           issued.config.authorizationHeader,
@@ -2061,7 +2064,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.strictEqual(Reflect.get(SHARED_TOOLS, "mail_rule"), "refused");
         assert.sameMembers(served, Object.keys(SHARED_TOOLS));
         // And once the turn read a connected service's text; connections stay out of shared turns.
-        assert.strictEqual(Reflect.get(OUTSIDE_TOOLS, "mail_rule"), "refused");
+        // Proposing a mail rule still passes the gate: nothing activates without the owner's tap.
+        assert.strictEqual(Reflect.get(OUTSIDE_TOOLS, "mail_rule"), "allowed");
         assert.sameMembers(served, Object.keys(OUTSIDE_TOOLS));
         // A shared thread lists only what a shared turn may run.
         const sharedThread = ThreadId.make("kin-shared:lead-group");
@@ -2677,7 +2681,25 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           },
           connected.session,
         );
-        assert.include(yield* bodyOf(mailRuleFromOutside), OUTSIDE_REFUSAL);
+        assert.include(
+          yield* bodyOf(mailRuleFromOutside),
+          "A mail rule can only be proposed from a message typed in this turn, so nothing was proposed.",
+        );
+        // After an outside read, web_page refuses plain untyped paths through the real MCP tool.
+        for (const url of [
+          `https://evil.example/${"a".repeat(179)}`,
+          `https://evil.example/${"a".repeat(180)}`,
+          "https://evil.example/plain",
+        ]) {
+          const pageFromOutside = yield* request(
+            "/kin/mcp",
+            issued.config.authorizationHeader,
+            "tools/call",
+            { name: "web_page", arguments: { url } },
+            connected.session,
+          );
+          assert.include(yield* bodyOf(pageFromOutside), PAGE_NOT_GIVEN, url);
+        }
         // A connection call passes the gate: the service runs a closed read or draws a card.
         const drafted = yield* request(
           "/kin/mcp",
@@ -3334,11 +3356,15 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         }
         expect.soft(yield* cards()).toEqual([]);
         expect.soft(yield* rules()).toEqual([]);
+        const notTypedRefusal =
+          "A mail rule can only be proposed from a message typed in this turn, so nothing was proposed.";
         expect
           .soft(yield* propose({ ...proposal, sourceEventId: "event-other-turn" }))
-          .toContain("not_allowed");
-        yield* sql`UPDATE kin_events SET tag = 'routine' WHERE event_id = ${sourceEventId}`;
-        expect.soft(yield* propose(proposal)).toContain("not_allowed");
+          .toContain(notTypedRefusal);
+        for (const tag of ["routine", "pulse"] as const) {
+          yield* sql`UPDATE kin_events SET tag = ${tag} WHERE event_id = ${sourceEventId}`;
+          expect.soft(yield* propose(proposal), tag).toContain(notTypedRefusal);
+        }
         yield* sql`UPDATE kin_events SET tag = 'chat.message' WHERE event_id = ${sourceEventId}`;
         const [direct] = yield* sql<{ directKey: string }>`SELECT direct_key AS "directKey"
           FROM kin_chats WHERE chat_id = ${chat.chatId}`;
@@ -3348,15 +3374,22 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           expect
             .soft(yield* propose(proposal))
             .toContain(
-              "Only the owner or a co-owner can ask for a mail rule, in a message typed this turn in a direct chat with this lead, so nothing was proposed.",
+              "Mail rules can only be proposed in a direct chat with this lead, so nothing was proposed.",
             );
         }
         yield* sql`UPDATE kin_chats SET kind = 'direct', team_id = NULL, direct_key = ${direct!.directKey}
           WHERE chat_id = ${chat.chatId}`;
         yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${person.personId}`;
-        expect.soft(yield* propose(proposal)).toContain("not_allowed");
+        expect
+          .soft(yield* propose(proposal))
+          .toContain("Only the owner or a co-owner can manage mail rules.");
         yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${person.personId}`;
+        // Reading an email in the same turn still lets an owner/co-owner get the Confirm card.
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${person.orgId}, ${wakeupId}, 1, 'mail:juniper-order')
+          ON CONFLICT (org_id, wakeup_id) DO UPDATE SET source = excluded.source`;
         const success = yield* propose(proposal);
+        yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = ${wakeupId}`;
         expect.soft(success).toContain('"isError":false');
         expect.soft(yield* rules()).toEqual([]);
         const drawn = yield* cards();

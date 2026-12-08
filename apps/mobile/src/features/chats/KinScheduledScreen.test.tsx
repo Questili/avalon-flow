@@ -23,6 +23,8 @@ const { state } = vi.hoisted(() => ({
     host: { _tag: "host", connected: true } as Record<string, unknown>,
     resume: (async () => null) as () => Promise<unknown>,
     pushed: [] as Array<unknown>,
+    sent: [] as Array<{ readonly command: string; readonly input: unknown }>,
+    asked: [] as Array<string>,
   },
 }));
 
@@ -58,7 +60,14 @@ vi.mock("./state/kinScheduled", () => ({
   },
 }));
 vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: (command: string) => (command === "resume" ? () => state.resume() : () => null),
+  useAtomCommand: (command: string) =>
+    command === "resume"
+      ? () => state.resume()
+      : async ({ input }: { readonly input: unknown }) => {
+          state.sent.push({ command, input });
+          const { AsyncResult: Result } = await import("effect/reactivity");
+          return Result.success(null);
+        },
 }));
 vi.mock("./state/useKinHost", () => ({ useKinHostAt: () => state.host }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => {} } }));
@@ -76,7 +85,10 @@ vi.mock("../../components/ui/Button", () => ({
     </button>
   ),
 }));
-vi.mock("../../components/ui/Dialog", () => ({ confirm: () => {}, prompt: () => {} }));
+vi.mock("../../components/ui/Dialog", () => ({
+  confirm: () => state.asked.push("confirm"),
+  prompt: () => state.asked.push("prompt"),
+}));
 vi.mock("../../components/ui/EmptyState", () => ({
   EmptyState: ({ title, detail }: Props) => (
     <p data-empty="">
@@ -258,6 +270,20 @@ describe("Scheduled on the phone", () => {
       await unmount?.();
       unmount = null;
     }
+  });
+
+  it("pauses on one tap and asks before deleting", async () => {
+    state.sent = [];
+    state.asked = [];
+    const screen = await itemScreen(row("a"));
+    const tap = (label: string) =>
+      [...screen.querySelectorAll("button")].find((one) => one.textContent === label)?.click();
+    await act(async () => tap("Pause"));
+    expect(state.asked).toEqual([]);
+    expect(state.sent).toEqual([{ command: "pause", input: { orgId: "org-1", id: "a" } }]);
+    await act(async () => tap("Delete"));
+    expect(state.asked).toEqual(["confirm"]);
+    expect(state.sent).toHaveLength(1);
   });
 
   it("shows the failed run's reason once, in its history", async () => {

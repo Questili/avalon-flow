@@ -615,6 +615,35 @@ it.effect("the owner lists and removes their own paired devices", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a device that paired as T3 Code's app lists under Avalon Flow's name", () =>
+  Effect.gen(function* () {
+    const service = yield* People.KinPeople;
+    const identity = yield* KinIdentity;
+    const sessions = yield* SessionStore;
+    const sql = yield* SqlClient.SqlClient;
+    const { orgId, personId } = identity.owner;
+    const browser = yield* sessions.issue({
+      subject: "browser",
+      scopes: [AuthKinChatScope, AuthAccessWriteScope],
+      client: { label: "T3 Code Web", deviceType: "desktop" },
+    });
+    const phone = yield* sessions.issue({
+      subject: "browser",
+      scopes: AuthStandardClientScopes,
+      client: { label: "T3 Code Mobile", deviceType: "mobile" },
+    });
+    yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+      VALUES (${browser.sessionId}, ${orgId}, ${personId}, 0)`;
+    yield* pairSession(phone.sessionId);
+    const asking = yield* sessions.verify(browser.token);
+    const { devices } = yield* service.listDevices(asking, { orgId, personId });
+    assert.sameMembers(
+      devices.map((row) => row.label),
+      ["Avalon Flow Web", "Avalon Flow Mobile"],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("removing a device takes the devices linked from it and the links it left open", () =>
   Effect.gen(function* () {
     // Every device a person links themself rings their phones; an owner's invite doesn't.
@@ -3117,6 +3146,12 @@ it.effect("removing a person closes their open questions and leaves their tasks 
       VALUES (${orgId}, 'conn_arjun', 'google', 'arjun@invented.example', 'builtin', NULL,
         'gmail.googleapis.com', 'oauth', 'closed', 'active', 'arjun@invented.example', 0, 0,
         ${arjun})`;
+    // And a key connection of his own.
+    yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
+        url_host, auth, reach, state, created_at, updated_at, person_id)
+      VALUES (${orgId}, 'conn_arjun_key', NULL, 'ShipBob (Arjun)', 'remote',
+        'https://mcp.shipbob.example/mcp', 'mcp.shipbob.example', 'key', 'closed', 'active', 0, 0,
+        ${arjun})`;
     const mail = yield* chats.ask(
       {
         _tag: "agent",
@@ -3178,6 +3213,12 @@ it.effect("removing a person closes their open questions and leaves their tasks 
         JOIN kin_connection_asks k ON k.connection_id = c.connection_id
         WHERE c.connection_id = 'conn_arjun'`,
       [{ removed: 1, state: "stale" }],
+    );
+    // His key connection went the same way: removed, as his mailbox is, never left switched off.
+    assert.deepStrictEqual(
+      yield* sql`SELECT (removed_at IS NOT NULL) AS removed FROM kin_connections
+        WHERE connection_id = 'conn_arjun_key'`,
+      [{ removed: 1 }],
     );
     const mailClosed = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: mail.widgetId }));
     assert.isNotNull(mailClosed.closedAt);

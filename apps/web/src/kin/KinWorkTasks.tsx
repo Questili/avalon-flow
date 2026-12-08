@@ -108,11 +108,18 @@ import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { cn } from "../lib/utils";
+import {
+  SPACE_RAISED,
+  SPACE_ROW_STATES,
+  SpaceCount,
+  SpaceHeading,
+  SpaceRowSkeletons,
+  spaceSegment,
+} from "./space/surfaces";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
   KinFilter,
   KinWorkNotice,
-  KinWorkRowSkeletons,
   type KinFilterGroup,
   KinLoadFailed,
   KinWorkStaleLine,
@@ -151,7 +158,7 @@ function ProjectHeading(props: {
   return (
     <h3 className="-ms-2 min-w-0">
       <Button size="xs" variant="ghost" onClick={() => props.onOpen(props.project)}>
-        <span className="truncate">{props.title}</span>
+        <span className="truncate text-sm font-semibold text-foreground">{props.title}</span>
       </Button>
     </h3>
   );
@@ -417,8 +424,8 @@ export function KinWorkTaskList(
               {shown === "offline" ? (
                 <KinWorkNotice {...kinWorkOffline("tasks")} />
               ) : shown === "loading" ? (
-                <div role="status" aria-label="Loading tasks">
-                  <KinWorkRowSkeletons />
+                <div role="status" aria-label="Loading tasks" className="pt-2">
+                  <SpaceRowSkeletons />
                 </div>
               ) : shown === "failed" ? (
                 <KinLoadFailed
@@ -464,36 +471,47 @@ export function KinWorkTaskList(
             </div>
           )
         }
-        renderItem={({ item }) => {
+        renderItem={({ item, index, data }) => {
+          // Rows between two headings are one raised group; each row draws its own part of it.
+          const grouped = (at: number) => {
+            const type = data[at]?.type;
+            return type === "task" || type === "fact";
+          };
+          const segment = spaceSegment(!grouped(index - 1), !grouped(index + 1));
           switch (item.type) {
             case "heading":
               return (
-                <div className="mx-auto flex w-full max-w-3xl items-baseline gap-2 px-6 pt-5 pb-1">
+                <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-5 pt-6 pb-2">
                   {item.project === null || props.onOpenProject === undefined ? (
-                    <h3 className="min-w-0 truncate text-sm font-medium text-foreground">
-                      {item.title}
-                    </h3>
-                  ) : (
-                    <ProjectHeading
+                    <SpaceHeading
                       title={item.title}
-                      project={KinRecordKey.make(item.project.key)}
-                      onOpen={props.onOpenProject}
+                      count={item.count}
+                      aside={item.aside}
+                      className="w-full"
                     />
-                  )}
-                  {item.count === null ? null : (
-                    <span className="text-xs text-muted-foreground tabular-nums">{item.count}</span>
-                  )}
-                  {item.aside === null ? null : (
-                    <span className="ms-auto shrink-0 truncate text-xs text-muted-foreground">
-                      {item.aside}
-                    </span>
+                  ) : (
+                    <>
+                      <ProjectHeading
+                        title={item.title}
+                        project={KinRecordKey.make(item.project.key)}
+                        onOpen={props.onOpenProject}
+                      />
+                      {item.count === null ? null : <SpaceCount count={item.count} />}
+                      {item.aside === null ? null : (
+                        <span className="ms-auto shrink-0 truncate text-xs text-muted-foreground">
+                          {item.aside}
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
               );
             case "clear":
               return (
-                <div className="mx-auto w-full max-w-3xl px-4">
-                  <div className="flex items-start gap-3 rounded-md px-2 py-3">
+                <div className="mx-auto w-full max-w-3xl px-4 pt-2">
+                  <div
+                    className={cn("flex items-start gap-3 rounded-xl px-4 py-3.5", SPACE_RAISED)}
+                  >
                     <CircleCheckIcon
                       aria-hidden
                       className="mt-0.5 size-4 shrink-0 text-muted-foreground"
@@ -509,11 +527,16 @@ export function KinWorkTaskList(
               );
             case "done":
               return (
-                <div className="mx-auto w-full max-w-3xl px-4 pt-4">
+                <div className="mx-auto w-full max-w-3xl px-4 pt-6">
                   <button
                     type="button"
                     onClick={() => setFilter({ ...filter, view: "closed" })}
-                    className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+                    className={cn(
+                      "flex w-full items-center gap-3 rounded-xl px-4 py-3 text-start",
+                      SPACE_RAISED,
+                      SPACE_ROW_STATES,
+                      "focus-visible:rounded-xl",
+                    )}
                   >
                     <CircleCheckIcon
                       aria-hidden
@@ -522,7 +545,7 @@ export function KinWorkTaskList(
                     <span className="min-w-0 flex-1 truncate text-sm text-foreground">
                       {KIN_TASKS.done}
                     </span>
-                    <span className="text-xs text-muted-foreground tabular-nums">{item.count}</span>
+                    <SpaceCount count={item.count} />
                     <ChevronRightIcon
                       aria-hidden
                       className="size-4 shrink-0 text-muted-foreground"
@@ -538,15 +561,17 @@ export function KinWorkTaskList(
               );
             case "fact":
               return (
-                <ul className="mx-auto w-full max-w-3xl border-b border-border/60 px-4 py-1.5">
-                  <KinAttentionItem
-                    environmentId={environmentId}
-                    orgId={orgId}
-                    row={item.row}
-                    handler={answers}
-                    onOpen={(to) => (to.type === "record" ? props.onOpen(to.key) : undefined)}
-                  />
-                </ul>
+                <div className="mx-auto w-full max-w-3xl px-4">
+                  <ul className={cn("px-2 py-1.5", segment)}>
+                    <KinAttentionItem
+                      environmentId={environmentId}
+                      orgId={orgId}
+                      row={item.row}
+                      handler={answers}
+                      onOpen={(to) => (to.type === "record" ? props.onOpen(to.key) : undefined)}
+                    />
+                  </ul>
+                </div>
               );
             case "task": {
               const { record } = item;
@@ -558,42 +583,48 @@ export function KinWorkTaskList(
                 item.key === props.openKey,
               );
               return (
-                <div className="mx-auto w-full max-w-3xl border-b border-border/60 px-4">
-                  <KinTaskRow
-                    row={kinWorkRow(
-                      record,
-                      names,
-                      now,
-                      item.inProject ? { ...filter, project: record.project ?? null } : filter,
-                    )}
-                    line={kinTaskLine(record, names, now, {
-                      inProject: item.inProject,
-                      quietNoDate:
-                        (shown !== null && shown.kind !== "told") || item.move?.under === "noDate",
-                      ownList: within === undefined,
-                      sharedAbout,
-                    })}
-                    step={shown}
-                    status={kinTaskStepStatusShown(steps.status[record.key], shown)}
-                    ticked={item.ticked === true}
-                    saving={changed.pending[item.key] !== undefined}
-                    selected={item.key === props.openKey}
-                    onOpen={() => props.onOpen(record.key)}
-                    onAct={canChange ? (action) => act(record.key, action) : null}
-                    onChoose={
-                      canAnswer && shown !== null && shown.kind !== "nudge" && shown.kind !== "told"
-                        ? (optionId) => void steps.choose(record.key, shown, optionId)
-                        : null
-                    }
-                    onOpenCard={() => (shown === null ? undefined : openCard(shown))}
-                    onNudge={canNudge ? () => void steps.nudge(record.key) : null}
-                    onGive={() => props.onOpen(record.key)}
-                    chat={
-                      record.discussion?.chatId == null
-                        ? undefined
-                        : { environmentId, discussion: record.discussion, onOpen: openTaskChat }
-                    }
-                  />
+                <div className="mx-auto w-full max-w-3xl px-4">
+                  <div className={cn("px-2", segment)}>
+                    <KinTaskRow
+                      row={kinWorkRow(
+                        record,
+                        names,
+                        now,
+                        item.inProject ? { ...filter, project: record.project ?? null } : filter,
+                      )}
+                      line={kinTaskLine(record, names, now, {
+                        inProject: item.inProject,
+                        quietNoDate:
+                          (shown !== null && shown.kind !== "told") ||
+                          item.move?.under === "noDate",
+                        ownList: within === undefined,
+                        sharedAbout,
+                      })}
+                      step={shown}
+                      status={kinTaskStepStatusShown(steps.status[record.key], shown)}
+                      ticked={item.ticked === true}
+                      saving={changed.pending[item.key] !== undefined}
+                      selected={item.key === props.openKey}
+                      onOpen={() => props.onOpen(record.key)}
+                      onAct={canChange ? (action) => act(record.key, action) : null}
+                      onChoose={
+                        canAnswer &&
+                        shown !== null &&
+                        shown.kind !== "nudge" &&
+                        shown.kind !== "told"
+                          ? (optionId) => void steps.choose(record.key, shown, optionId)
+                          : null
+                      }
+                      onOpenCard={() => (shown === null ? undefined : openCard(shown))}
+                      onNudge={canNudge ? () => void steps.nudge(record.key) : null}
+                      onGive={() => props.onOpen(record.key)}
+                      chat={
+                        record.discussion?.chatId == null
+                          ? undefined
+                          : { environmentId, discussion: record.discussion, onOpen: openTaskChat }
+                      }
+                    />
+                  </div>
                 </div>
               );
             }

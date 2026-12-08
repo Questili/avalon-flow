@@ -61,7 +61,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/LeadMemory.ts": "TEAM_CAP_REFUSAL",
   "lead/LeadPrompt.ts":
     "SESSION_CHANGES_CAP RECENT_BODY_LIMIT BUDGET_LOW_PERCENT FEEDBACK_LIMIT INDEX_MAX_LINES ATTACHED_NAME_LIMIT",
-  "lead/OutsideContent.ts": "READS_MAX PART_MAX RENDERED_MAX PAGES_PER_TURN",
+  "lead/OutsideContent.ts": "READS_MAX PART_MAX RENDERED_MAX",
   "lead/RoutineContent.ts": "GITHUB_BUDGET OUTCOMES_CAP",
   "lead/agentPage.ts": "CHARACTER_MAX PLAYBOOKS_MAX PLAYBOOKS_READ_MAX",
   "lead/characters.ts": "LINE_CAP",
@@ -78,7 +78,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/seat.ts": "PEOPLE_CAP LISTED_CAP",
   "lead/sessionCarry.ts": "FORK_MAX_CONTEXT_TOKENS FINGERPRINT_ROWS_LIMIT SESSION_HISTORY_LIMIT",
   "lead/sessionChanges.ts": "CHANGE_ROWS_LIMIT OVERFLOW_GROUPS_LIMIT CHAT_CURSOR_LIMIT",
-  "lead/startedSection.ts": "TASKS_CAP HANDOFFS_CAP ASSIGNED_CAP",
+  "lead/startedSection.ts": "TASKS_CAP HANDOFFS_CAP ASSIGNED_CAP RELAYS_CAP",
   "lead/toolCatalog.ts": "SUMMARY_MAX_CHARS",
   "lead/turn/shellOutsideRead.ts": "MAX_NESTED_SHELLS",
   "mcp/KinToolGate.ts": "TASK_LIMIT_REFUSAL",
@@ -118,6 +118,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "reply/classify.ts": "NOTE_MAX_CHARS LABEL_MAX_CHARS",
   "sales/read.ts": "PLAIN_ADDRESS_MAX",
   "sales/webPage.ts": "REDIRECTS_MAX TITLE_MAX",
+  // A screen read size, says how many it left out; not agent work.
+  "spaces/KinSpaces.ts": "CLIENT_CAP",
   "tasksKey/chat.ts": "KEY_TEAM_MESSAGE_MAX_LENGTH",
   "tasksKey/tasks.ts": "LIST_CAP",
   "textLimits.ts": "MAIL_BODY_MAX NOTES_MAX",

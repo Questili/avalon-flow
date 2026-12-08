@@ -97,11 +97,13 @@ const MEMBER = [
   "kin.chats.pin",
   "kin.chats.subscribe",
   "kin.chats.withPerson",
-  // Their own mailbox only: `KinConnections.mine*` finds the caller's own row and no one
-  // else's (`MailEndToEnd.test.ts` pins that the owner level can't reach it either).
+  // Their own mailboxes and key connections only: `KinConnections.mine*` finds the caller's own
+  // row and no one else's (`MailEndToEnd.test.ts` pins that the owner level can't reach it).
   "kin.connections.mine",
+  "kin.connections.mineAdd",
   "kin.connections.mineCalendar",
   "kin.connections.mineRemove",
+  "kin.connections.mineSetKey",
   "kin.connections.mineSignInFinish",
   "kin.connections.mineSignInStart",
   "kin.docs.diff",
@@ -173,6 +175,12 @@ const MEMBER = [
   "kin.scheduled.resume",
   "kin.scheduled.runNow",
   "kin.search",
+  // Each person shapes only their own space; what it reads is refused at its lists.
+  "kin.spaces.catalogue",
+  "kin.spaces.change",
+  "kin.spaces.list",
+  "kin.spaces.shape",
+  "kin.spaces.subscribe",
   "kin.tasksKeys.issue",
   "kin.tasksKeys.list",
   "kin.tasksKeys.revoke",

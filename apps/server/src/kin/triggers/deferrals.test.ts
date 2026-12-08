@@ -3135,3 +3135,92 @@ it.effect("sweeps pings once a minute unless a chase just put one", () => {
     assert.deepStrictEqual(yield* stopped, [{ at: nextDay + 65_000 }]);
   }).pipe(Effect.provide(layerFor(items, { register })));
 });
+
+it.effect("a teammate's direct-chat check-back self-wakes only in that same chat", () => {
+  const checkBack = makeDeferral("def-self-wake", {
+    on_due: "ask",
+    trust: "member",
+    said_by: "teammate",
+    chat: KinChatId.make("teammate-direct"),
+    source_event: KinEventId.make("teammate-said"),
+  });
+  const archivedCheck = makeDeferral("def-self-archived", {
+    on_due: "start",
+    trust: "member",
+    said_by: "teammate2",
+    chat: KinChatId.make("teammate-gone"),
+    source_event: KinEventId.make("teammate-said-gone"),
+  });
+  return Effect.gen(function* () {
+    yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const lead = KinAgentId.make(`lead-${orgId}`);
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at) VALUES
+      ('teammate', ${orgId}, 'teammate', 'Teammate', '1970-01-01T00:00:00.000Z'),
+      ('teammate2', ${orgId}, 'teammate2', 'Teammate Two', '1970-01-01T00:00:00.000Z')`;
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at, direct_key, archived_at) VALUES
+      ('teammate-direct', ${orgId}, 'direct', NULL, 0, '1970-01-01T00:00:00.000Z', ${`teammate:${lead}`}, NULL),
+      ('teammate-gone', ${orgId}, 'direct', NULL, 0, '1970-01-01T00:00:00.000Z', ${`teammate2:${lead}`}, '1970-01-01T00:00:00.000Z')`;
+    for (const [chatId, personId] of [
+      ["teammate-direct", "teammate"],
+      ["teammate-gone", "teammate2"],
+    ] as const) {
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES (${`m-${chatId}-p`}, ${orgId}, ${chatId}, 'person', ${personId}, 'member', '1970-01-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES (${`m-${chatId}-a`}, ${orgId}, ${chatId}, 'agent', ${lead}, 'member', '1970-01-01T00:00:00.000Z')`;
+    }
+    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+        received_at, queued_at, state, wakeup_id) VALUES
+      ('teammate-said', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify({
+        _tag: "chat.message",
+        orgId,
+        agentId: lead,
+        eventId: "teammate-said",
+        receivedAt: "1970-01-01T00:00:00.000Z",
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: "teammate", memberId: "m-teammate" },
+        chatId: "teammate-direct",
+        messageId: "m-teammate-1",
+      })}, 0, 0, 'done', NULL),
+      ('teammate-said-gone', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify({
+        _tag: "chat.message",
+        orgId,
+        agentId: lead,
+        eventId: "teammate-said-gone",
+        receivedAt: "1970-01-01T00:00:00.000Z",
+        dedupeKey: null,
+        provenance: { _tag: "human", personId: "teammate2", memberId: "m-teammate2" },
+        chatId: "teammate-gone",
+        messageId: "m-teammate-2",
+      })}, 0, 0, 'done', NULL)`;
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, event_ids, started_at, status) VALUES
+      ('w-1', ${orgId}, ${lead}, 'test-model', '[]', 0, 'completed'),
+      ('w-2', ${orgId}, ${lead}, 'test-model', '[]', 0, 'completed')`;
+    yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash) VALUES
+      (${orgId}, 'w-1', 'personal-deferral:def-self-wake:teammate-said', 'teammate'),
+      (${orgId}, 'w-2', 'personal-deferral:def-self-archived:teammate-said-gone', 'teammate2')`;
+
+    const service = yield* TriggerService.KinTriggerService;
+    yield* service.syncItem(checkBack);
+    yield* service.syncItem(archivedCheck);
+    yield* tick(dueAt);
+
+    // Active direct chat self-wakes the lead bound to that exact chat, with no card.
+    const woke = yield* sql<{ itemId: string; chatId: string | null; personId: string | null }>`
+      SELECT json_extract(json, '$.subject.itemId') AS "itemId",
+        json_extract(json, '$.chatId') AS "chatId",
+        json_extract(json, '$.origin.personId') AS "personId"
+      FROM kin_events WHERE org_id = ${orgId} AND tag = 'deferral.due'
+        AND json_extract(json, '$.subject.type') = 'deferral' ORDER BY "itemId"`;
+    assert.deepStrictEqual(woke, [
+      { itemId: "def-self-wake", chatId: "teammate-direct", personId: "teammate" },
+    ]);
+    assert.equal((yield* runOf("def-self-wake"))?.state, "started");
+    // Archived direct chat skips cleanly and never posts a card or wakes ownerChat.
+    assert.isEmpty(
+      yield* sql`SELECT widget_id FROM kin_widgets WHERE org_id = ${orgId}
+        AND widget_id IN (${widgetFor("def-self-wake")}, ${widgetFor("def-self-archived")})`,
+    );
+  }).pipe(Effect.provide(layerFor([checkBack, archivedCheck])));
+});

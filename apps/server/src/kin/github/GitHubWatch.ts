@@ -41,7 +41,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { ENGINEERING_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { githubClosed } from "../work/githubEntries.ts";
-import { agentPostKeys, agentPostLines, signed } from "./agentMark.ts";
+import { agentPostLines, signed } from "./agentMark.ts";
 import { headKey, receiptOf } from "./boundReview.ts";
 import { postedLine, UNFINISHED } from "./askedFor.ts";
 import { AGENT_POSTS_FILE, GH_APP_FOLDER } from "./ghSign.ts";
@@ -789,9 +789,9 @@ export const lastReviewed = Effect.fn("KinGitHubWatch.lastReviewed")(function* (
       AND substr(trigger_key, 1, ${prefix.length}) = ${prefix}
     ORDER BY at DESC, trigger_key DESC LIMIT 20`;
   for (const row of rows) {
-    const ran = row.outcome === FIRST_REVIEW_HEAD ? `review:${at}` : row.key;
+    const keys = row.outcome === FIRST_REVIEW_HEAD ? [row.key, `review:${at}`] : [row.key];
     const [event] = yield* sql<{ state: string }>`SELECT state FROM kin_events
-      WHERE org_id = ${orgId} AND tag = 'github' AND json_extract(json, '$.trigger.key') = ${ran}
+      WHERE org_id = ${orgId} AND tag = 'github' AND json_extract(json, '$.trigger.key') IN ${sql.in(keys)}
       ORDER BY queued_at DESC, rowid DESC LIMIT 1`;
     if (event?.state === "queued" || event?.state === "claimed") return { underWay: true } as const;
     if (
@@ -884,7 +884,21 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
         FROM kin_github_handled WHERE org_id = ${orgId} AND trigger_key = ${trigger.key}`;
       const retry =
         already !== undefined && askedBy !== undefined && reclaimable(already, now, limited);
-      if (already !== undefined && !retry) return "seen" as const;
+      let reask = false;
+      if (already !== undefined && !retry) {
+        if (askedBy === undefined || already.outcome === "capped") return "seen" as const;
+        const keys =
+          already.outcome === FIRST_REVIEW_HEAD
+            ? [trigger.key, `review:${repo}#${thread.number}`]
+            : [trigger.key];
+        const [active] = yield* sql<{ state: string }>`SELECT state FROM kin_events
+          WHERE org_id = ${orgId} AND tag = 'github'
+            AND json_extract(json, '$.trigger.key') IN ${sql.in(keys)}
+            AND state IN ('queued', 'claimed')
+          LIMIT 1`;
+        if (active !== undefined) return "seen" as const;
+        reask = true;
+      }
       // A first review and an ask share one identity per head: whichever came first holds it.
       const head =
         trigger.kind === "review" && thread.pull !== undefined
@@ -932,13 +946,15 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
           ? "capped"
           : "woke";
       if (askedBy !== undefined && outcome !== "woke") return outcome;
-      yield* retry
-        ? sql`UPDATE kin_github_handled SET outcome = ${outcome}, agent_id = ${input.agentId},
-            at = ${now} WHERE org_id = ${orgId} AND trigger_key = ${trigger.key}`
-        : sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id,
-              outcome, at)
-            VALUES (${orgId}, ${trigger.key}, ${repo}, ${thread.number}, ${input.agentId},
-              ${outcome}, ${now})`;
+      // On an explicit re-ask, keep the earlier head row (its receipt and block) until a new review posts.
+      if (!reask)
+        yield* retry
+          ? sql`UPDATE kin_github_handled SET outcome = ${outcome}, agent_id = ${input.agentId},
+              at = ${now} WHERE org_id = ${orgId} AND trigger_key = ${trigger.key}`
+          : sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id,
+                outcome, at)
+              VALUES (${orgId}, ${trigger.key}, ${repo}, ${thread.number}, ${input.agentId},
+                ${outcome}, ${now})`;
       if (outcome !== "woke") return outcome;
       if (outside && limited)
         yield* sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id,
@@ -960,13 +976,21 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
         input.reReview,
         input.ownerAuthored,
       );
-      const delivery = retry ? `ask:${trigger.key}:${now}` : `poll:${trigger.key}`;
+      const repeat = retry || reask;
+      const [prior] = repeat
+        ? yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_events
+            WHERE org_id = ${orgId} AND tag = 'github'
+              AND dedupe_key LIKE ${`ask:${trigger.key}:%`}`
+        : [];
+      const attempt = `#${(prior?.count ?? 0) + 1}`;
+      const delivery = repeat ? `ask:${trigger.key}:${attempt}` : `poll:${trigger.key}`;
+      const eventId = eventIdOf(orgId, repeat ? `${trigger.key}:${attempt}` : trigger.key);
       yield* queue.enqueue(
         yield* decodeEvent({
           _tag: "github",
           orgId,
           agentId: input.agentId,
-          eventId: eventIdOf(orgId, retry ? `${trigger.key}:${now}` : trigger.key),
+          eventId,
           receivedAt: iso(now),
           dedupeKey: delivery,
           deliveryId: delivery,
@@ -985,35 +1009,12 @@ export const claimTrigger = Effect.fn("KinGitHubWatch.handle")(function* (input:
             : { chatId: input.asked.chatId, askedIn: [input.asked.wakeupId] }),
         }),
       );
+      if (reask)
+        yield* sql`UPDATE kin_events SET json = json_set(json, '$._reask', 1)
+          WHERE org_id = ${orgId} AND event_id = ${eventId}`;
       return outcome;
     }),
   );
-});
-
-/**
- * What agents' shells sent this past week (`ghSign.ts`), read whole, for a one-off ask; the watch
- * reads the same log on from where it stopped (`make`). The week can span the log and its `.1`.
- */
-export const agentPostsOf = Effect.fn("KinGitHubWatch.agentPosts")(function* (
-  config: Option.Option<ServerConfig["Service"]>,
-  fileSystem: Option.Option<FileSystem.FileSystem>,
-) {
-  if (Option.isNone(config) || Option.isNone(fileSystem)) return undefined;
-  const path = `${config.value.stateDir}/kin/${GH_APP_FOLDER}/${AGENT_POSTS_FILE}`;
-  const read = (file: string) =>
-    fileSystem.value.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
-  const log = `${yield* read(`${path}.1`)}\n${yield* read(path)}`;
-  const now = yield* Clock.currentTimeMillis;
-  return agentPostKeys(log, Math.floor((now - POSTS_KEPT_MS) / 1000));
-});
-
-/** The login of Kin's GitHub App, while agents work as it. */
-export const botLoginOf = Effect.fn("KinGitHubWatch.botLogin")(function* (
-  app: Effect.Success<typeof gitHubApp>,
-) {
-  if (Option.isNone(app)) return undefined;
-  const state = yield* app.value.state();
-  return state._tag === "ok" ? state.app.botLogin : undefined;
 });
 
 export class KinGitHubWatch extends Context.Service<

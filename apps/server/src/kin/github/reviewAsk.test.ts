@@ -45,7 +45,7 @@ import {
   REPO_READ_REFUSAL,
   stampKey,
 } from "../lead/OutsideContent.ts";
-import { SHARED_TOOLS } from "../lead/SharedTools.ts";
+import { SHARED_TOOLS, toolAdmitted } from "../lead/SharedTools.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
@@ -73,6 +73,7 @@ import { KinRecords } from "../work/KinRecords.ts";
 import { signed } from "./agentMark.ts";
 import {
   blocksLine,
+  chatOnlyLine,
   outsideBlocksLine,
   outsideLine,
   postedLine,
@@ -88,8 +89,8 @@ import { ownerFlagKey, triagedKey } from "./boundIssue.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { REVIEW_REFUSAL } from "../lead/outsideReview.ts";
 import { isOutsideTriage } from "../lead/outsideTriage.ts";
-import { headKey, POSTING } from "./boundReview.ts";
-import { checkAuthorLinked } from "./headChecks.ts";
+import { blocksKey, headKey, POSTING } from "./boundReview.ts";
+import { CHECKS_OFFER, checkAuthorLinked } from "./headChecks.ts";
 import * as People from "../people/KinPeople.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { READ_NEXT, READ_REFUSAL } from "./repoRead.ts";
@@ -436,8 +437,6 @@ const outcomes = (value: Record<string, unknown>): ReadonlyArray<readonly [strin
     `${pull.repo}#${pull.number}`,
     pull.outcome,
   ]);
-const DRAFT = PULL_REFUSAL.draft;
-const already = PULL_REFUSAL.already;
 const headOf = (github: FakeGitHub, repo: string, number: number) =>
   github.world.items.find((item) => item.repo === repo && item.number === number)!.head_sha;
 
@@ -448,6 +447,10 @@ it.effect(
   () => {
     const { github, layer } = harness();
     return Effect.gen(function* () {
+      const UNWATCHED_PUB = "otherorg/tools";
+      const UNWATCHED_PRIV = "otherorg/secret";
+      github.addRepo({ full_name: UNWATCHED_PUB, private: false });
+      github.addRepo({ full_name: UNWATCHED_PRIV, collaborators: ["dev-gh"] });
       const pr = (
         repo: string,
         author: string,
@@ -462,6 +465,9 @@ it.effect(
       });
       const devSite = pr(SITE, "dev-gh", "Fix the footer");
       const devLedger = pr(LEDGER, "dev-gh", "Round the totals");
+      const devFork = pr(FORK, "dev-gh", "Backport fix");
+      const devOther = pr(UNWATCHED_PUB, "dev-gh", "Add helper");
+      const devSecret = pr(UNWATCHED_PRIV, "dev-gh", "Rotate key");
       pr(LEDGER, "meera-gh", "Close the quarter");
       for (let index = 0; index < 100; index++) pr(BUSY, `someone-${index}`, `Busy ${index}`);
       const head = (repo: string, number: number) => headOf(github, repo, number);
@@ -508,18 +514,24 @@ it.effect(
           refused: ASK_REFUSAL.noLogin("Zoya Sheikh"),
         },
         {
-          name: "no username: a repo Kin doesn't watch",
+          name: "no username: a public unwatched repo is honored",
           who: "zoya",
           args: { repo: FORK },
-          refused: ASK_REFUSAL.watchOff(FORK),
+          expect: [[`${FORK}#${devFork}`, "queued"]],
         },
         {
-          name: "his own open PRs on every watched repo he can read, the private one too",
+          name: "no username: an unwatched private repo is still refused",
+          who: "zoya",
+          args: { repo: UNWATCHED_PRIV },
+          refused: ASK_REFUSAL.noLogin("Zoya Sheikh"),
+        },
+        {
+          name: "his own open PRs on every watched repo he can read, drafts and private included",
           who: "dev",
           args: {},
           expect: [
             [`${APP}#${devApp}`, "queued"],
-            [`${APP}#${devDraft}`, DRAFT],
+            [`${APP}#${devDraft}`, "queued"],
             [`${LEDGER}#${devLedger}`, "queued"],
             [`${SITE}#${devSite}`, "queued"],
           ],
@@ -531,16 +543,16 @@ it.effect(
           keepQueued: true,
           expect: [
             [`${APP}#${devApp}`, PULL_REFUSAL.underWay],
-            [`${APP}#${devDraft}`, DRAFT],
+            [`${APP}#${devDraft}`, PULL_REFUSAL.underWay],
             [`${LEDGER}#${devLedger}`, PULL_REFUSAL.underWay],
             [`${SITE}#${devSite}`, PULL_REFUSAL.underWay],
           ],
         },
         {
-          name: "a private repo GitHub says she can't read answers as one Kin doesn't watch",
+          name: "a private repo GitHub says she can't read",
           who: "meera",
           args: { repo: LEDGER },
-          refused: ASK_REFUSAL.unwatched(LEDGER, false),
+          refused: ASK_REFUSAL.unreadable(LEDGER),
         },
         {
           name: "her own PRs: the private repo she can't read isn't looked in",
@@ -550,20 +562,20 @@ it.effect(
           next: `Meera Iyer has no open pull requests there. Nothing was started.${cutNote}`,
         },
         {
-          name: "a PR Kin wrote",
+          name: "a PR Kin wrote is reviewed when explicitly asked",
           who: "dev",
           args: { repo: APP, number: kinsOwn },
-          expect: [[`${APP}#${kinsOwn}`, PULL_REFUSAL.kins]],
+          expect: [[`${APP}#${kinsOwn}`, "queued"]],
         },
         {
-          name: "the same heads once reviewed",
+          name: "the same heads once reviewed are reviewed again when explicitly asked",
           who: "dev",
           args: {},
           expect: [
-            [`${APP}#${devApp}`, already(firstHead)],
-            [`${APP}#${devDraft}`, DRAFT],
-            [`${LEDGER}#${devLedger}`, already(head(LEDGER, devLedger))],
-            [`${SITE}#${devSite}`, already(head(SITE, devSite))],
+            [`${APP}#${devApp}`, "queued"],
+            [`${APP}#${devDraft}`, "queued"],
+            [`${LEDGER}#${devLedger}`, "queued"],
+            [`${SITE}#${devSite}`, "queued"],
           ],
         },
         {
@@ -573,7 +585,7 @@ it.effect(
           before: () => github.push({ repo: APP, number: devApp }),
           expect: [
             [`${APP}#${devApp}`, "queued"],
-            [`${APP}#${devDraft}`, DRAFT],
+            [`${APP}#${devDraft}`, "queued"],
           ],
         },
         {
@@ -615,16 +627,34 @@ it.effect(
           refused: ASK_REFUSAL.unreachable,
         },
         {
-          name: "a repo Kin doesn't watch",
+          name: "a repo Kin doesn't watch is honored when readable",
           who: "dev",
           args: { repo: FORK },
-          refused: ASK_REFUSAL.watchOff(FORK),
+          expect: [[`${FORK}#${devFork}`, "queued"]],
         },
         {
-          name: "a repo Kin doesn't watch, asked by a co-owner, who adds it herself",
+          name: "a repo Kin doesn't watch, asked by a co-owner by number",
           who: "arjun",
-          args: { repo: FORK },
-          refused: ASK_REFUSAL.unwatched(FORK, true),
+          args: { repo: FORK, number: devFork },
+          expect: [[`${FORK}#${devFork}`, "queued"]],
+        },
+        {
+          name: "an unwatched public repo outside the company's list",
+          who: "dev",
+          args: { repo: UNWATCHED_PUB, number: devOther },
+          expect: [[`${UNWATCHED_PUB}#${devOther}`, "queued"]],
+        },
+        {
+          name: "an unwatched private repo he can read",
+          who: "dev",
+          args: { repo: UNWATCHED_PRIV, number: devSecret },
+          expect: [[`${UNWATCHED_PRIV}#${devSecret}`, "queued"]],
+        },
+        {
+          name: "an unwatched private repo she can't read",
+          who: "meera",
+          args: { repo: UNWATCHED_PRIV, number: devSecret },
+          refused: ASK_REFUSAL.unreadable(UNWATCHED_PRIV),
         },
         {
           name: "Kin's memory repo",
@@ -665,24 +695,45 @@ it.effect(
         );
       }
       github.world.failing = [];
-      // One event per head queued, in the asker's name, its own head's diff read for a turn with no shell.
+      // One event per queued ask, in the asker's name, its own head's diff read for a turn with no shell.
       const queued = yield* githubEvents;
+      const siteFirstHead = queued[5]!.trigger.pull?.headSha;
       assert.deepStrictEqual(
         queued.map((event) => [event.trigger.key, event.askedBy, event.trigger.pull?.headSha]),
         [
           [`review:${APP}#${arjunApp}:${head(APP, arjunApp)}`, "zoya", head(APP, arjunApp)],
+          [`review:${FORK}#${devFork}:${head(FORK, devFork)}`, "zoya", head(FORK, devFork)],
           [`review:${APP}#${devApp}:${firstHead}`, "dev", firstHead],
+          [`review:${APP}#${devDraft}:${head(APP, devDraft)}`, "dev", head(APP, devDraft)],
           [
             `review:${LEDGER}#${devLedger}:${head(LEDGER, devLedger)}`,
             "dev",
             head(LEDGER, devLedger),
           ],
+          [`review:${SITE}#${devSite}:${siteFirstHead}`, "dev", siteFirstHead],
+          [`review:${APP}#${kinsOwn}:${head(APP, kinsOwn)}`, "dev", head(APP, kinsOwn)],
+          [`review:${APP}#${devApp}:${firstHead}`, "dev", firstHead],
+          [`review:${APP}#${devDraft}:${head(APP, devDraft)}`, "dev", head(APP, devDraft)],
           [
-            `review:${SITE}#${devSite}:${queued[3]!.trigger.pull?.headSha}`,
+            `review:${LEDGER}#${devLedger}:${head(LEDGER, devLedger)}`,
             "dev",
-            queued[3]!.trigger.pull?.headSha,
+            head(LEDGER, devLedger),
           ],
+          [`review:${SITE}#${devSite}:${siteFirstHead}`, "dev", siteFirstHead],
           [`review:${APP}#${devApp}:${head(APP, devApp)}`, "dev", head(APP, devApp)],
+          [`review:${APP}#${devDraft}:${head(APP, devDraft)}`, "dev", head(APP, devDraft)],
+          [`review:${FORK}#${devFork}:${head(FORK, devFork)}`, "dev", head(FORK, devFork)],
+          [`review:${FORK}#${devFork}:${head(FORK, devFork)}`, "arjun", head(FORK, devFork)],
+          [
+            `review:${UNWATCHED_PUB}#${devOther}:${head(UNWATCHED_PUB, devOther)}`,
+            "dev",
+            head(UNWATCHED_PUB, devOther),
+          ],
+          [
+            `review:${UNWATCHED_PRIV}#${devSecret}:${head(UNWATCHED_PRIV, devSecret)}`,
+            "dev",
+            head(UNWATCHED_PRIV, devSecret),
+          ],
         ],
       );
       for (const event of queued) {
@@ -706,7 +757,7 @@ it.effect(
         restricted.value.message,
         ASK_REFUSAL.restricted("Dev Malhotra", "Tech lead"),
       );
-      assert.lengthOf(yield* githubEvents, 5);
+      assert.lengthOf(yield* githubEvents, 17);
     }).pipe(Effect.provide(layer));
   },
 );
@@ -734,19 +785,9 @@ it.effect(
         yield* ambermill(github);
       const room = yield* groupOf("dev", "meera");
       yield* ask("dev", room, "Review the latest changes");
-      for (const [repo, pull] of [
-        [FORK, 1],
-        [LEDGER, privateNumber],
-      ] as const) {
-        const refused = yield* review({ repo, number: pull });
-        assert.isFalse(refused.ok);
-        assert.strictEqual(
-          refused.value.message,
-          repo === FORK
-            ? `The owner turned off watching for ${FORK}. They can turn it back on in Settings, Connections. Nothing was started.`
-            : ASK_REFUSAL.unwatched(repo, false),
-        );
-      }
+      const refused = yield* review({ repo: LEDGER, number: privateNumber });
+      assert.isFalse(refused.ok);
+      assert.strictEqual(refused.value.message, ASK_REFUSAL.unreadable(LEDGER));
       assert.lengthOf(yield* githubEvents, 0);
       const queued = yield* review({ repo: APP, number });
       assert.isTrue(queued.ok, JSON.stringify(queued.value));
@@ -1121,13 +1162,12 @@ it.effect(
         [watchKey],
       );
       yield* ask("dev", devChat, "Review my site PR", { keepQueued: true });
-      const sha = headOf(github, SITE, watchFirst);
       assert.deepStrictEqual(outcomes((yield* review({ repo: SITE, number: watchFirst })).value), [
         [`${SITE}#${watchFirst}`, PULL_REFUSAL.underWay],
       ]);
       yield* ask("dev", devChat, "And now?");
       assert.deepStrictEqual(outcomes((yield* review({ repo: SITE, number: watchFirst })).value), [
-        [`${SITE}#${watchFirst}`, already(sha)],
+        [`${SITE}#${watchFirst}`, "queued"],
       ]);
 
       // Ask first: the watch's first look then finds that head taken and starts nothing.
@@ -1137,7 +1177,7 @@ it.effect(
         [`${SITE}#${askFirst}`, "queued"],
       ]);
       yield* look;
-      assert.lengthOf(yield* githubEvents, 2);
+      assert.lengthOf(yield* githubEvents, 3);
       assert.deepStrictEqual(yield* handled(`review:${SITE}#${askFirst}`), [
         { outcome: "seen", url: null },
       ]);
@@ -1158,7 +1198,7 @@ it.effect(
       });
       github.requestReview({ repo: APP, number: old, actor: "dev-gh" });
       yield* look;
-      assert.lengthOf(yield* githubEvents, 3);
+      assert.lengthOf(yield* githubEvents, 4);
 
       // A head the watch's hourly cap stopped: capped for the hour, queued after it.
       github.push({ repo: APP, number: old });
@@ -1307,11 +1347,26 @@ it.effect(
         [1, 2, 3].map((number) => [
           refOf(number),
           number === failed
-            ? `${already(headOf(github, APP, failed))}\n\nChecks at ${headOf(github, APP, failed).slice(0, 7)}: none ran on this change.`
+            ? `queued\n\nChecks at ${headOf(github, APP, failed).slice(0, 7)}: none ran on this change.`
             : "queued",
         ]),
       );
       assert.lengthOf(github.world.reviews, 2);
+      // Explicit re-review of an already-reviewed head runs and posts a fresh review.
+      yield* ask("dev", devChat, "Re-review the third PR");
+      assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number: failed })).value), [
+        [
+          refOf(failed),
+          `queued\n\nChecks at ${headOf(github, APP, failed).slice(0, 7)}: none ran on this change.`,
+        ],
+      ]);
+      const reReviewEvent = (yield* githubEvents).at(-1)!;
+      yield* end("completed");
+      yield* runReview(reReviewEvent.eventId);
+      const rePosted = yield* post(APP, failed);
+      assert.isTrue(rePosted.ok, JSON.stringify(rePosted.value));
+      yield* end("completed");
+      assert.lengthOf(github.world.reviews, 3);
 
       // The owner asking in his own chat hears its end there too.
       const mine = open("Owner's own change");
@@ -1462,7 +1517,7 @@ it.effect.each([
 
       yield* ask("dev", chat, `Did PR ${index} get a review?`);
       assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
-        [`${APP}#${number}`, `${already(head)}\n\n${checks}`],
+        [`${APP}#${number}`, `queued\n\n${checks}`],
       ]);
       yield* end("completed");
     }
@@ -1516,7 +1571,7 @@ it.effect.each([
     ]);
     yield* ask("dev", chat, "Was dispatch reviewed?");
     assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
-      [`${APP}#${number}`, `${already(head)}\n\n${checks}`],
+      [`${APP}#${number}`, `queued\n\n${checks}`],
     ]);
     yield* end("completed");
 
@@ -1842,6 +1897,268 @@ it.effect(
           url: blockedUrl,
         }),
       ]);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "a member with no confirmed username asks for a stranger's public repo: review runs for chat only and nothing posts on GitHub",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const STRANGER = "stranger-org/public-tool";
+      github.addRepo({
+        full_name: STRANGER,
+        private: false,
+        roles: { "stranger-author": "admin" },
+      });
+      const number = github.openItem({
+        repo: STRANGER,
+        pull: true,
+        author: "stranger-author",
+        association: "OWNER",
+        title: "Add helper",
+      });
+      const head = headOf(github, STRANGER, number);
+      const { review, ask, end, runReview, told, handled, directOf, githubEvents, sql, orgId } =
+        yield* ambermill(github);
+      const zoyaChat = yield* directOf("zoya");
+      yield* ask("zoya", zoyaChat, `Review ${STRANGER}#${number}`);
+      const queued = yield* review({ repo: STRANGER, number });
+      assert.isTrue(queued.ok, JSON.stringify(queued.value));
+      assert.deepStrictEqual(outcomes(queued.value), [[`${STRANGER}#${number}`, "queued"]]);
+      assert.include(
+        String(queued.value.next),
+        "the review comes to this chat; nothing is posted on that repository",
+      );
+      assert.notInclude(String(queued.value.next), "when its review is posted");
+      const [event] = yield* githubEvents;
+      assert.isFalse(event!.trigger.inside);
+      yield* end("completed");
+
+      yield* runReview(event!.eventId);
+      const [turn] = yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
+        FROM kin_events WHERE org_id = ${orgId} AND event_id = ${event!.eventId}`;
+      assert.isTrue(
+        yield* toolAdmitted({ orgId, agentId: tech, wakeupId: turn!.wakeupId }, "kin_send", {
+          text: "Findings for your chat.",
+          level: "quiet",
+        }),
+      );
+      const beforePosts = github.requests.length;
+      const attempt = yield* callAs("tech", "kin_github_review", {
+        repo: STRANGER,
+        number,
+        body: "Should never post publicly.",
+        event: "COMMENT",
+      });
+      assert.isFalse(attempt.ok);
+      assert.include(String(attempt.value.message), "nothing is posted on that repository");
+      assert.deepStrictEqual(github.world.reviews, []);
+      assert.deepStrictEqual(
+        github.requests.slice(beforePosts).filter((req) => req.call.startsWith("POST ")),
+        [],
+      );
+      yield* end("completed");
+      assert.deepStrictEqual(yield* told(zoyaChat), [chatOnlyLine(`${STRANGER}#${number}`, head)]);
+      assert.deepStrictEqual(yield* handled(event!.trigger.key), [{ outcome: "woke", url: null }]);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect("an unwatched repo under the company's own account is still reviewed and posted", () => {
+  const { github, layer } = harness();
+  return Effect.gen(function* () {
+    const number = github.openItem({
+      repo: FORK,
+      pull: true,
+      author: "dev-gh",
+      association: "MEMBER",
+      title: "Backport patch",
+    });
+    const head = headOf(github, FORK, number);
+    const { review, ask, end, runReview, told, directOf, githubEvents } = yield* ambermill(github);
+    const zoyaChat = yield* directOf("zoya");
+    yield* ask("zoya", zoyaChat, `Review ${FORK}#${number}`);
+    const queued = yield* review({ repo: FORK, number });
+    assert.isTrue(queued.ok, JSON.stringify(queued.value));
+    assert.deepStrictEqual(outcomes(queued.value), [[`${FORK}#${number}`, "queued"]]);
+    assert.include(String(queued.value.next), "when its review is posted");
+    const [event] = yield* githubEvents;
+    yield* end("completed");
+
+    yield* runReview(event!.eventId);
+    const posted = yield* callAs("tech", "kin_github_review", {
+      repo: FORK,
+      number,
+      body: "Reads cleanly.",
+      event: "COMMENT",
+    });
+    assert.isTrue(posted.ok, JSON.stringify(posted.value));
+    yield* end("completed");
+    assert.deepStrictEqual(
+      github.world.reviews.map((one) => [one.repo, one.number, one.commit_id]),
+      [[FORK, number, head]],
+    );
+    assert.deepStrictEqual(yield* told(zoyaChat), [
+      `${postedLine(`${FORK}#${number}`, head, String(posted.value.url))}\n\nChecks at ${head.slice(0, 7)}: none ran on this change.\n\n${CHECKS_OFFER}`,
+    ]);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect(
+  "a re-ask on a head with changes requested keeps the block and receipt on failure or cap, and replaces them only when posted",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const number = github.openItem({
+        repo: APP,
+        pull: true,
+        author: "dev-gh",
+        association: "MEMBER",
+        title: "Close the ledger",
+      });
+      const head = headOf(github, APP, number);
+      const ref = `${APP}#${number}`;
+      const key = headKey(APP, number, head);
+      const block = blocksKey(key);
+      const checks = `Checks at ${head.slice(0, 7)}: none ran on this change.`;
+      const {
+        review,
+        ask,
+        end,
+        runReview,
+        told,
+        handled,
+        directOf,
+        githubEvents,
+        owner,
+        sql,
+        orgId,
+      } = yield* ambermill(github);
+      const devChat = yield* directOf("dev");
+      const ownerChat = yield* directOf(owner.personId);
+
+      // First review posts REQUEST_CHANGES and records receipt + block.
+      yield* ask("dev", devChat, "Review my ledger PR");
+      assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
+        [ref, "queued"],
+      ]);
+      yield* end("completed");
+      yield* runReview((yield* githubEvents).at(-1)!.eventId);
+      const first = yield* callAs("tech", "kin_github_review", {
+        repo: APP,
+        number,
+        body: "Drops cents on rounding.",
+        event: "REQUEST_CHANGES",
+      });
+      assert.isTrue(first.ok, JSON.stringify(first.value));
+      const url1 = String(first.value.url);
+      yield* end("completed");
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url1 }]);
+      assert.deepStrictEqual(yield* handled(block), [{ outcome: "blocks", url: null }]);
+      assert.lengthOf(yield* told(ownerChat), 1);
+
+      // Re-ask #1: keeps earlier receipt + block while queued and after failure; carries checks line.
+      yield* ask("dev", devChat, "Review it again");
+      const reask1 = yield* review({ repo: APP, number });
+      assert.isTrue(reask1.ok, JSON.stringify(reask1.value));
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url1 }]);
+      assert.deepStrictEqual(yield* handled(block), [{ outcome: "blocks", url: null }]);
+      assert.deepStrictEqual(outcomes(reask1.value), [[ref, `queued\n\n${checks}`]]);
+      const failedEvent = (yield* githubEvents).at(-1)!;
+      assert.strictEqual(failedEvent.dedupeKey, `ask:${key}:#1`);
+      yield* end("completed");
+      yield* runReview(failedEvent.eventId);
+      github.world.refusing = [`repos/${APP}/pulls/${number}/reviews`];
+      assert.isFalse(
+        (yield* callAs("tech", "kin_github_review", {
+          repo: APP,
+          number,
+          body: "Still broken.",
+          event: "COMMENT",
+        })).ok,
+      );
+      github.world.refusing = [];
+      // Final attempt fails -> queue marks the event failed and settles it.
+      yield* sql`UPDATE kin_events SET attempts = 3 WHERE org_id = ${orgId} AND event_id = ${failedEvent.eventId}`;
+      yield* end("failed");
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url1 }]);
+      assert.deepStrictEqual(yield* handled(block), [{ outcome: "blocks", url: null }]);
+      assert.strictEqual((yield* told(devChat)).at(-1), unfinishedLine(ref));
+      assert.lengthOf(yield* told(ownerChat), 1);
+
+      // Re-ask while capped: refuses with capped and leaves earlier receipt + block untouched.
+      const now = yield* Clock.currentTimeMillis;
+      for (let i = 0; i < 5; i++)
+        yield* sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id, outcome, at)
+          VALUES (${orgId}, ${`cap-fill:${i}`}, ${APP}, ${number}, ${tech}, 'woke', ${now})`;
+      yield* ask("dev", devChat, "Review while capped");
+      assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
+        [ref, PULL_REFUSAL.capped],
+      ]);
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url1 }]);
+      assert.deepStrictEqual(yield* handled(block), [{ outcome: "blocks", url: null }]);
+      yield* end("completed");
+      yield* TestClock.adjust(60 * 60_000 + 1);
+
+      // Re-ask #2: posts a clean COMMENT, replacing the receipt and clearing the old block.
+      yield* ask("dev", devChat, "Review one more time");
+      assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
+        [ref, `queued\n\n${checks}`],
+      ]);
+      const postedEvent = (yield* githubEvents).at(-1)!;
+      assert.strictEqual(postedEvent.dedupeKey, `ask:${key}:#2`);
+      yield* end("completed");
+      yield* runReview(postedEvent.eventId);
+      const second = yield* callAs("tech", "kin_github_review", {
+        repo: APP,
+        number,
+        body: "Actually fine.",
+        event: "COMMENT",
+      });
+      assert.isTrue(second.ok, JSON.stringify(second.value));
+      const url2 = String(second.value.url);
+      assert.notStrictEqual(url2, url1);
+      assert.strictEqual(
+        (yield* callAs("tech", "kin_github_review", {
+          repo: APP,
+          number,
+          body: "Duplicate in same turn.",
+          event: "COMMENT",
+        })).value.message,
+        POST_REFUSAL.again(ref),
+      );
+      yield* end("completed");
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url2 }]);
+      assert.deepStrictEqual(yield* handled(block), []);
+      assert.strictEqual(
+        (yield* told(devChat)).at(-1),
+        `${postedLine(ref, head, url2)}\n\n${checks}`,
+      );
+      assert.lengthOf(yield* told(ownerChat), 1);
+
+      // Re-ask #3: posts REQUEST_CHANGES again, restoring the block and notifying the owner.
+      yield* ask("dev", devChat, "Review once more");
+      assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
+        [ref, `queued\n\n${checks}`],
+      ]);
+      const thirdEvent = (yield* githubEvents).at(-1)!;
+      assert.strictEqual(thirdEvent.dedupeKey, `ask:${key}:#3`);
+      yield* end("completed");
+      yield* runReview(thirdEvent.eventId);
+      const third = yield* callAs("tech", "kin_github_review", {
+        repo: APP,
+        number,
+        body: "Missed another overflow.",
+        event: "REQUEST_CHANGES",
+      });
+      assert.isTrue(third.ok, JSON.stringify(third.value));
+      const url3 = String(third.value.url);
+      yield* end("completed");
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url3 }]);
+      assert.deepStrictEqual(yield* handled(block), [{ outcome: "blocks", url: null }]);
+      assert.lengthOf(yield* told(ownerChat), 2);
     }).pipe(Effect.provide(layer));
   },
 );
@@ -2718,16 +3035,39 @@ it.effect.each([
   ],
   ...(
     [
-      ["escaped at sign", String.raw`Thanks \@rhea-tidewater for the report.`],
-      ["escaped hyphen after an allowed login", String.raw`cc @mallory\-rhea please`],
-      ["escaped numeric at entity", String.raw`Thanks \&#64;rhea-tidewater.`],
-      ["encoded hyphen after an allowed login", "cc @mallory&#45;rhea please"],
-      ["mention split by formatting", "@**rhea-tidewater**"],
-      ["escaped separator after an allowed login", String.raw`@mallory\/ops`],
+      [
+        "unlisted mentions",
+        "Thanks @mallory. See @arjun-gh and @tidewater/ops, or `@zoya-gh`.",
+        "@arjun-gh, @tidewater/ops",
+      ],
+      [
+        "numeric and named mention entities",
+        "&#64;rhea-tidewater &#x40;rhea-tidewater &commat;rhea-tidewater",
+        "@rhea-tidewater",
+      ],
+      [
+        "mentions after punctuation and line breaks",
+        "(@rhea-tidewater) [@rhea-tidewater]\n@rhea-tidewater\n\n>@rhea-tidewater",
+        "@rhea-tidewater",
+      ],
+      ["escaped at sign", String.raw`Thanks \@rhea-tidewater for the report.`, "@rhea-tidewater"],
+      [
+        "escaped hyphen after an allowed login",
+        String.raw`cc @mallory\-rhea please`,
+        "@mallory-rhea",
+      ],
+      ["escaped numeric at entity", String.raw`Thanks \&#64;rhea-tidewater.`, "@rhea-tidewater"],
+      ["encoded hyphen after an allowed login", "cc @mallory&#45;rhea please", "@mallory-rhea"],
+      ["mention split by formatting", "@**rhea-tidewater**", "@rhea-tidewater"],
+      ["escaped separator after an allowed login", String.raw`@mallory\/ops`, "@mallory/ops"],
     ] as const
   ).map(
-    ([name, body]) =>
-      [name, body, `Avalon Flow posts links only into ${TRIAGE_REPO} on GitHub.`] as const,
+    ([name, body, mention]) =>
+      [
+        name,
+        body,
+        `Avalon Flow does not mention ${mention} in a public triage comment; reword without the @mention. Nothing was posted.`,
+      ] as const,
   ),
   [
     "cross-reference",
@@ -2760,9 +3100,9 @@ it.effect.each([
     false,
   ],
   [
-    "outside mentions defused",
-    "Thanks @mallory. See @arjun-gh and @tidewater/ops, or `@zoya-gh`.",
-    "Thanks @mallory. See `@arjun-gh` and `@tidewater/ops`, or `@zoya-gh`.",
+    "listed mention and inline code mention preserved",
+    "Thanks @mallory, see `@zoya-gh`.",
+    "Thanks @mallory, see `@zoya-gh`.",
     false,
   ],
   [
@@ -2770,18 +3110,6 @@ it.effect.each([
     "Digest <!<!---->-- kin-agent: x -->arrives early.",
     "Digest arrives early.",
     true,
-  ],
-  [
-    "numeric and named mention entities defused",
-    "&#64;rhea-tidewater &#x40;rhea-tidewater &commat;rhea-tidewater",
-    "`@rhea-tidewater` `@rhea-tidewater` `@rhea-tidewater`",
-    false,
-  ],
-  [
-    "mentions after punctuation and line breaks defused",
-    "(@rhea-tidewater) [@rhea-tidewater]\n@rhea-tidewater\n\n>@rhea-tidewater",
-    "(`@rhea-tidewater`) [`@rhea-tidewater`]\n`@rhea-tidewater`\n\n>`@rhea-tidewater`",
-    false,
   ],
   [
     "inside links and mentions preserved",

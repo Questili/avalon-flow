@@ -1732,6 +1732,56 @@ describe("KinPulse", () => {
         assert.deepStrictEqual(yield* drafted(dropped + 14 * DAY + HOUR), [
           { personId: mate, key: step("DL-1", dropped) },
         ]);
+        // The step that wake made, done by her: not made again for a day; then, still with no
+        // next step, it is suggested again.
+        const [wake] = yield* sql<{
+          eventId: string;
+          agentId: string;
+        }>`SELECT event_id AS "eventId",
+            agent_id AS "agentId" FROM kin_events WHERE org_id = ${orgId} AND tag = 'pulse'
+            AND dedupe_key LIKE 'draft:%' AND json LIKE '%deal_no_next_step:DL-1:%'
+          ORDER BY received_at DESC, event_id DESC LIMIT 1`;
+        const done = dropped + 15 * DAY;
+        const linked = Effect.fn("test.linked")(function* (
+          id: string,
+          origin: string,
+          made: number,
+          closed: number,
+        ) {
+          yield* insert({
+            id,
+            title: "Send Ravi the pilot proposal",
+            ownerKind: "person",
+            ownerId: mate,
+            partyId: "r-C-1",
+            createdAt: made,
+          });
+          yield* sql`UPDATE kin_records SET created_by_kind = 'agent', origin_key = ${origin}
+            WHERE record_id = ${`r-${id}`}`;
+          yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation,
+              created_at)
+            VALUES (${orgId}, ${`r-${id}`}, 'record', 'r-DL-1', 'relates', ${made})`;
+          yield* drafted(made + HOUR);
+          yield* sql`UPDATE kin_records SET state = 'done', closed_at = ${closed},
+              updated_at = ${closed} WHERE record_id = ${`r-${id}`}`;
+        });
+        yield* linked(
+          "W-51",
+          `lead:${wake!.agentId}:${wake!.eventId}:send-ravi`,
+          dropped + 14 * DAY + 2 * HOUR,
+          done,
+        );
+        assert.deepStrictEqual(yield* drafted(done + MINUTE), []);
+        assert.deepStrictEqual(yield* drafted(done + 12 * HOUR), []);
+        assert.deepStrictEqual(yield* drafted(done + DAY + HOUR), [
+          { personId: mate, key: step("DL-1", done) },
+        ]);
+        // A step no wake made, done, silences nothing: the next step is asked for at once.
+        const other = done + 2 * DAY;
+        yield* linked("W-52", "lead:someone:asked-in-chat:x", done + DAY + 2 * HOUR, other);
+        assert.deepStrictEqual(yield* drafted(other + MINUTE), [
+          { personId: mate, key: step("DL-1", other) },
+        ]);
         // Deals off for the company: no step for a deal or a prospect.
         yield* insert({
           id: "DL-4",
@@ -3179,6 +3229,52 @@ describe("KinPulse", () => {
         (yield* read(at, { _tag: "people", people: [mate] })).facts.map((fact) => fact.sense),
         "holder_removed",
       );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a task with linked output is not chased as late or stalled", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* insert({
+        id: "W-80",
+        list: "work",
+        title: "Research supplier terms",
+        ownerKind: "person",
+        ownerId: mate,
+        state: "doing",
+        dueAt: B + DAY,
+      });
+      const at = B + 10 * DAY;
+      // Before output is linked, it is reported both late and stalled.
+      const before = (yield* read(at)).facts;
+      assert.lengthOf(keyed(before, "task_late", "W-80"), 1);
+      assert.lengthOf(keyed(before, "task_stalled", "W-80"), 1);
+
+      // A web link as evidence is not saved output: the task is still late.
+      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
+        VALUES (${orgId}, 'r-W-80', 'url', 'https://example.invalid/draft', 'evidence', 'Draft', ${B + 2 * DAY})`;
+      const linkOnly = (yield* read(at)).facts;
+      assert.lengthOf(keyed(linkOnly, "task_late", "W-80"), 1);
+      assert.lengthOf(keyed(linkOnly, "task_stalled", "W-80"), 1);
+
+      // Linking saved output on the task clears both late and stalled checks.
+      yield* sql`INSERT INTO kin_files (file_id, org_id, serial, kind, parent_id, name, name_key, disk_name, disk_key,
+          owners_only, untrusted, created_at, changed_at, changed_by_kind, changed_by_id) VALUES
+        ('f-root', ${orgId}, 1, 'folder', NULL, '', '', '', '', 0, 0, ${B}, ${B}, 'system', NULL),
+        ('f-out-1', ${orgId}, 2, 'file', 'f-root', 'Research.md', 'research.md', 'Research.md', 'research.md',
+          0, 0, ${B + 2 * DAY}, ${B + 2 * DAY}, 'agent', ${chief})`;
+      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
+        VALUES (${orgId}, 'r-W-80', 'url', 'kin://file/f-out-1', 'evidence', 'Research.md', ${B + 2 * DAY})`;
+      const withOutput = (yield* read(at)).facts;
+      assert.lengthOf(keyed(withOutput, "task_late", "W-80"), 0);
+      assert.lengthOf(keyed(withOutput, "task_stalled", "W-80"), 0);
+
+      // If that output file is trashed, the task is checked again.
+      yield* sql`UPDATE kin_files SET trashed_at = ${B + 3 * DAY} WHERE org_id = ${orgId} AND file_id = 'f-out-1'`;
+      const trashed = (yield* read(at)).facts;
+      assert.lengthOf(keyed(trashed, "task_late", "W-80"), 1);
+      assert.lengthOf(keyed(trashed, "task_stalled", "W-80"), 1);
     }).pipe(Effect.provide(layer)),
   );
 

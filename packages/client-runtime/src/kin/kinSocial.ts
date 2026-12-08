@@ -298,11 +298,8 @@ export interface KinSocialWeekView {
   readonly confirm: {
     readonly label: string;
     readonly digest: string;
-    readonly ready: boolean;
   } | null;
   readonly clientReview: {
-    readonly label: string;
-    readonly ok: boolean;
     readonly previewLabel: string;
     readonly making: boolean;
     readonly preview: KinSocialMedia | null;
@@ -385,7 +382,6 @@ export function kinSocialWeekView(widget: KinWidget): KinSocialWeekView | null {
         ? "Every post was removed."
         : "Nothing goes out until you confirm.";
   const review = card.clientReview;
-  const ready = review === null || review.ok;
   return {
     widgetId: widget.widgetId,
     revision: widget.revision,
@@ -397,13 +393,11 @@ export function kinSocialWeekView(widget: KinWidget): KinSocialWeekView | null {
     confirm:
       closed || confirmed || left === 0 || card.digest === null
         ? null
-        : { label: `Confirm ${plural(left, "post")}`, digest: card.digest, ready },
+        : { label: `Confirm ${plural(left, "post")}`, digest: card.digest },
     clientReview:
       review === null
         ? null
         : {
-            label: `${card.group.label} said OK`,
-            ok: review.ok,
             previewLabel: review.making
               ? "Making the preview…"
               : review.preview === null
@@ -462,12 +456,11 @@ export const KIN_SOCIAL_ACTION_LABELS: Record<
   confirm: "Confirm",
   undo: "Undo",
   retry: "Retry",
-  client_ok: "Client said OK",
   preview: "Make a preview",
   posted: "I posted it",
 };
 
-/** A tap on a social card: which post, the digest Confirm signs, or the client switch. */
+/** A tap on a social card: which post, the digest Confirm signs, or a preview request. */
 function kinSocialActInput(
   view: Pick<KinSocialWeekView, "widgetId" | "revision">,
   tap: {

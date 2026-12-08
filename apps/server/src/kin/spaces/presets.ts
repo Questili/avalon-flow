@@ -1,0 +1,115 @@
+import type { KinSpaceBody } from "@t3tools/contracts";
+
+/**
+ * The shipped spaces, read while a company has changed nothing (revision 0), so nothing is seeded
+ * and Undo back past the first change is the shipped one again. Names and labels are English data;
+ * the company renames them in the definition, as it names its own lists.
+ */
+const PROSPECTS: KinSpaceBody = {
+  name: "Prospects",
+  version: 1,
+  pages: [
+    {
+      id: "home",
+      blocks: [
+        {
+          type: "actions",
+          id: "add",
+          items: [
+            {
+              id: "new-prospect",
+              label: "New prospect",
+              op: "record.add",
+              list: "clients",
+              ask: ["title", "source"],
+              set: { kind: "prospect" },
+            },
+          ],
+        },
+        {
+          type: "container",
+          id: "figures",
+          direction: "row",
+          blocks: [
+            {
+              type: "figure",
+              id: "open-value",
+              title: "Open pipeline",
+              source: { list: "deals" },
+              agg: { op: "sum", field: "value" },
+              groupBy: "stage",
+            },
+            {
+              type: "figure",
+              id: "prospect-count",
+              title: "Prospects",
+              source: { list: "clients", where: [{ field: "kind", op: "is", value: "prospect" }] },
+              agg: { op: "count" },
+            },
+          ],
+        },
+        {
+          type: "list",
+          id: "pipeline",
+          title: "Pipeline",
+          source: { list: "deals", sort: { field: "expected" } },
+          layout: "board",
+          views: ["board", "rows", "table"],
+          groupBy: "stage",
+          columns: ["title", "party", "owner"],
+          total: "value",
+          opens: "deal",
+        },
+        {
+          type: "list",
+          id: "prospects",
+          title: "Prospects",
+          source: {
+            list: "clients",
+            where: [{ field: "kind", op: "is", value: "prospect" }],
+            sort: { field: "updated", dir: "desc" },
+          },
+          layout: "rows",
+          views: ["rows", "table"],
+          columns: ["title", "source", "owner"],
+          opens: "prospect",
+        },
+      ],
+    },
+    {
+      id: "prospect",
+      param: "key",
+      blocks: [
+        {
+          type: "record",
+          id: "prospect-record",
+          list: "clients",
+          fields: ["title", "source", "owner", "notes", "updated"],
+        },
+        {
+          type: "list",
+          id: "prospect-deals",
+          title: "Deals",
+          source: { list: "deals", where: [{ field: "party", op: "is", value: "$param.key" }] },
+          layout: "rows",
+          columns: ["title", "stage", "value"],
+          opens: "deal",
+        },
+      ],
+    },
+    {
+      id: "deal",
+      param: "key",
+      blocks: [
+        {
+          type: "record",
+          id: "deal-record",
+          list: "deals",
+          fields: ["title", "stage", "party", "value", "owner", "expected"],
+        },
+      ],
+    },
+  ],
+};
+
+export const KIN_SPACE_PRESETS: Readonly<Record<string, KinSpaceBody>> = { prospects: PROSPECTS };
