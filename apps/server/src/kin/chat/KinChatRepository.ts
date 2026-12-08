@@ -921,6 +921,13 @@ export class KinChatRepository extends Context.Service<
         readonly answered?: boolean;
       },
     ) => Effect.Effect<void, RepositoryError>;
+    /**
+     * Moves the member's read mark back to just before the last message that would count as
+     * unread for them; the new mark, or undefined when there is none or it is there already.
+     */
+    readonly markUnread: (
+      input: MemberScope & { readonly updatedAt: IsoDateTime },
+    ) => Effect.Effect<number | undefined, RepositoryError>;
     readonly unreadCount: (input: MemberScope) => Effect.Effect<number, RepositoryError>;
     /** `unreadCount` of each chat the person is in, by chat id. */
     readonly unreadCounts: (
@@ -3105,6 +3112,25 @@ const make = Effect.gen(function* () {
       },
       (effect) => sql.withTransaction(effect),
       Effect.mapError(toRepositoryError("KinChatRepository.markRead")),
+    ),
+    markUnread: Effect.fn("KinChatRepository.markUnread")(
+      function* (input) {
+        const [last] = yield* sql<{ seq: number | null }>`SELECT MAX(kin_messages.seq) AS seq
+ FROM kin_chat_members m JOIN kin_messages ON kin_messages.org_id = m.org_id AND kin_messages.chat_id = m.chat_id
+ AND kin_messages.status = 'posted' AND kin_messages.silent = 0 AND ${notStatusLine}
+ AND (kin_messages.author_member_id IS NULL OR kin_messages.author_member_id != m.member_id)
+ AND ${readableFrom(sql, input.orgId, sql`COALESCE(m.joined_seq, 0)`)}
+ WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId} AND m.member_id = ${input.memberId}
+ AND m.left_at IS NULL`;
+        if (last?.seq == null) return undefined;
+        const seq = last.seq - 1;
+        const moved = yield* sql`UPDATE kin_read_state SET last_read_seq = ${seq},
+ updated_at = ${input.updatedAt}
+ WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND member_id = ${input.memberId}
+ AND last_read_seq > ${seq} RETURNING member_id`;
+        return moved.length === 0 ? undefined : seq;
+      },
+      Effect.mapError(toRepositoryError("KinChatRepository.markUnread")),
     ),
     unreadCount,
     unreadCounts: Effect.fn("KinChatRepository.unreadCounts")(

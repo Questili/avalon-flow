@@ -83,6 +83,7 @@ import {
   type KinMessageRelay,
   type KinMessageWhen,
   type KinMessagesMarkReadInput,
+  type KinChatsMarkUnreadInput,
   type KinChatsMuteInput,
   type KinChatsPinInput,
   type KinChatsClearInput,
@@ -371,6 +372,11 @@ export type KinChatServiceShape = {
     identity: PersonCaller,
     input: KinChatsMuteInput,
   ) => Effect.Effect<KinChatMember, ServiceError>;
+  /** The caller's own read mark, back to just before the last message from someone else. */
+  readonly markUnread: (
+    identity: PersonCaller,
+    input: KinChatsMarkUnreadInput,
+  ) => Effect.Effect<void, ServiceError>;
   /** Pins or unpins a chat on the caller's own list; nobody else's row changes. */
   readonly pin: (
     identity: PersonCaller,
@@ -3715,6 +3721,31 @@ const make = Effect.gen(function* () {
         member: updated,
       });
       return updated;
+    }, transaction),
+    markUnread: Effect.fn("KinChatService.markUnread")(function* (caller, input) {
+      const identity = yield* personFor(caller, input);
+      const member = yield* memberFor(identity, input.chatId);
+      const seq = yield* repo.markUnread({ ...member, updatedAt: yield* now });
+      if (seq === undefined) return;
+      yield* hub.publish({
+        type: "read.updated",
+        orgId: member.orgId,
+        chatId: member.chatId,
+        memberId: member.memberId,
+        seq,
+      });
+      const [linked] = yield* sql<{
+        taskRecordId: string | null;
+      }>`SELECT task_record_id AS "taskRecordId"
+        FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${member.chatId} LIMIT 1`.pipe(
+        Effect.mapError(toPersistenceSqlError("KinChatService.markUnreadTaskRefresh")),
+      );
+      if (linked?.taskRecordId != null)
+        yield* sql.afterCommit(
+          refreshWork(identity.orgId, [linked.taskRecordId], [identity.personId]).pipe(
+            Effect.ignore,
+          ),
+        );
     }, transaction),
     pin: Effect.fn("KinChatService.pin")(function* (caller, input) {
       const identity = yield* personFor(caller, input);

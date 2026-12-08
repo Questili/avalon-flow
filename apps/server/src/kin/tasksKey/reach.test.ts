@@ -494,6 +494,7 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
     "not reached yet: direct chat with a teammate; ask_agent reaches Avalon Flow's agents only",
   "kin.chats.mute": "not a person action (screens only: notification preference of a screen)",
   "kin.chats.pin": "not a person action (screens only: screen ordering preference)",
+  "kin.chats.markUnread": "not a person action (screens only: the caller's own read mark)",
   "kin.chats.clear": "stays in the app: 6 (deleting or archiving)",
   "kin.chat.members": "not a person action (screens only: member list of an open chat)",
   "kin.chat.pins": "not a person action (screens only: pinned sources in an open chat)",

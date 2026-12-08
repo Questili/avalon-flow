@@ -1239,6 +1239,11 @@ export function makeKinClient<R, ER>(
       tag: KIN_CHAT_WS_METHODS.chatsPin,
       concurrency: { mode: "singleFlight", key: ({ input }) => input.chatId },
     }),
+    markUnread: createKinRpcCommand(runtime, {
+      label: "kin:mark-unread",
+      tag: KIN_CHAT_WS_METHODS.chatsMarkUnread,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.chatId },
+    }),
     chatPinsSupported: kinRefreshOn.hasTopic("pins"),
     chatPins: createKinQueryAtomFamily(runtime, {
       label: "kin:chat-pins",

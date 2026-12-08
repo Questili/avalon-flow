@@ -1352,6 +1352,11 @@ export const KinMessagesMarkReadResult = Schema.Struct({});
 /** Mutes or unmutes the caller's own notifications for one chat; the badge still counts it. */
 export const KinChatsMuteInput = Schema.Struct({ chatId: KinChatId, muted: Schema.Boolean });
 export type KinChatsMuteInput = typeof KinChatsMuteInput.Type;
+/** Moves the caller's own read mark back to just before the chat's last message from others. */
+export const KinChatsMarkUnreadInput = Schema.Struct({ chatId: KinChatId });
+export type KinChatsMarkUnreadInput = typeof KinChatsMarkUnreadInput.Type;
+export const KinChatsMarkUnreadResult = Schema.Struct({});
+export type KinChatsMarkUnreadResult = typeof KinChatsMarkUnreadResult.Type;
 /** Pins or unpins one chat at the top of the caller's own list. */
 export const KinChatsPinInput = Schema.Struct({ chatId: KinChatId, pinned: Schema.Boolean });
 export type KinChatsPinInput = typeof KinChatsPinInput.Type;
@@ -1512,6 +1517,7 @@ export const KIN_CHAT_WS_METHODS = {
   chatsWithPerson: "kin.chats.withPerson",
   chatsMute: "kin.chats.mute",
   chatsPin: "kin.chats.pin",
+  chatsMarkUnread: "kin.chats.markUnread",
   chatsClear: "kin.chats.clear",
   chatMembers: "kin.chat.members",
   chatWorking: "kin.chat.working",
@@ -1567,6 +1573,11 @@ export const KinChatRpcs = [
   Rpc.make(KIN_CHAT_WS_METHODS.chatsPin, {
     payload: KinChatsPinInput,
     success: KinChatMember,
+    error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(KIN_CHAT_WS_METHODS.chatsMarkUnread, {
+    payload: KinChatsMarkUnreadInput,
+    success: KinChatsMarkUnreadResult,
     error: Schema.Union([KinChatError, EnvironmentAuthorizationError]),
   }),
   Rpc.make(KIN_CHAT_WS_METHODS.chatsClear, {
@@ -1657,6 +1668,8 @@ export const KIN_CHAT_RPC_SCOPES = {
   [KIN_CHAT_WS_METHODS.chatsMute]: AuthKinChatScope,
   // Only orders the caller's own list, like a mute.
   [KIN_CHAT_WS_METHODS.chatsPin]: AuthKinChatScope,
+  // Only moves the caller's own read mark back, as marking a chat read moves it on.
+  [KIN_CHAT_WS_METHODS.chatsMarkUnread]: AuthKinChatScope,
   // A teammate clears their own direct chat with a lead, so chat access reaches the method; the
   // chat service decides per chat, and refuses a group to anyone but the owner.
   [KIN_CHAT_WS_METHODS.chatsClear]: AuthKinChatScope,

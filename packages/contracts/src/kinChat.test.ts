@@ -549,6 +549,8 @@ const samples = {
     { chatId: "chat-1", pinned: true },
     { chatId: "chat-1", pinned: false },
   ],
+  KinChatsMarkUnreadInput: [{ chatId: "chat-1" }],
+  KinChatsMarkUnreadResult: [{}],
   KinChatsClearInput: [{ chatId: "chat-1" }, { chatId: "chat-1", preview: true }],
   KinChatsClearResult: [{}, { keptFiles: 2 }],
   KinAgentMessageBody: ["Hello"],

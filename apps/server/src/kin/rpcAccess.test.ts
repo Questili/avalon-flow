@@ -93,6 +93,7 @@ const MEMBER = [
   "kin.chat.working",
   "kin.chats.clear",
   "kin.chats.createDirect",
+  "kin.chats.markUnread",
   "kin.chats.mute",
   "kin.chats.pin",
   "kin.chats.subscribe",
