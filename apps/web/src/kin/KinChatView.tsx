@@ -172,6 +172,8 @@ import { toastManager } from "../components/ui/toast";
 import { useAtomCommand } from "../state/use-atom-command";
 import type { KinFace } from "./KinAgentFace";
 import { KinAvatar } from "./KinAvatar";
+import { KinStopDialog } from "./KinStopDialog";
+import { kinStopDialogCopy, kinStopDialogView } from "@t3tools/client-runtime/kin/kinStopDialog";
 import { useKinChatRail } from "./KinChatRail";
 import { KinChatPinsStrip } from "./KinChatPins";
 import { KinWorkingTimer } from "./KinPresenceControls";
@@ -567,6 +569,7 @@ export function KinChatView(props: {
             retired: screen.retired !== null,
             ownerLevel,
             personId: viewer.personId,
+            groupAllows: isGroup ? group?.canStopAgents : undefined,
           })}
           stopLead={
             summary === undefined
@@ -1661,6 +1664,7 @@ function KinChatFeed(props: {
                       agentNames: props.viewer.agentNames,
                       onStop,
                       onStopAll,
+                      ask: props.direct === false,
                     }
               }
             />
@@ -1923,6 +1927,20 @@ function KinComposer(props: {
     props.stop === null || sending
       ? ({ kind: "send" } as const)
       : kinComposerAction({ ...props.stop, hasContent, sentAt: props.sentAt, now });
+  // A group's Stop dialog: the runs it opened on, and whether it has stopped any yet.
+  const [asking, setAsking] = useState<{
+    readonly wakeupIds: ReadonlyArray<string>;
+    readonly sent: boolean;
+  } | null>(null);
+  const stopView =
+    props.stop === null || asking === null
+      ? ({ kind: "none" } as const)
+      : kinStopDialogView({
+          presence: props.stop.presence,
+          asked: asking.wakeupIds,
+          stops: props.stop.stops,
+          now,
+        });
   const hint = tooLong
     ? KIN_COMPOSER_COPY.tooLong(
         lengthFormat.format(length),
@@ -2051,7 +2069,9 @@ function KinComposer(props: {
     ) {
       event.preventDefault();
       const wakeupIds = action.targets.map((target) => target.wakeupId);
-      if (wakeupIds.length > 1 && props.stop.onStopAll !== null) props.stop.onStopAll(wakeupIds);
+      if (props.stop.ask) setAsking({ wakeupIds, sent: false });
+      else if (wakeupIds.length > 1 && props.stop.onStopAll !== null)
+        props.stop.onStopAll(wakeupIds);
       else for (const wakeupId of wakeupIds) props.stop.onStop(wakeupId);
       return;
     }
@@ -2197,6 +2217,15 @@ function KinComposer(props: {
                   <KinComposerStop
                     action={action}
                     stop={props.stop}
+                    onAsk={
+                      props.stop.ask
+                        ? () =>
+                            setAsking({
+                              wakeupIds: action.targets.map((target) => target.wakeupId),
+                              sent: false,
+                            })
+                        : null
+                    }
                     // Stop turns into "Stopping…" and then goes: the person's place is the box.
                     onStopped={() => textareaRef.current?.focus()}
                   />
@@ -2245,6 +2274,27 @@ function KinComposer(props: {
           </ComposerSurface.Main>
         </ComposerSurface.Host>
       </ComposerSurface.Shell>
+      {props.stop === null || asking === null ? null : (
+        <KinStopDialog
+          open={!(asking.sent && stopView.kind === "none")}
+          view={stopView}
+          agentNames={props.stop.agentNames}
+          sent={asking.sent}
+          onStop={(wakeupId) => {
+            props.stop?.onStop(wakeupId);
+            setAsking({ ...asking, sent: true });
+          }}
+          onStopAll={(wakeupIds) => {
+            const stop = props.stop;
+            if (stop === null) return;
+            if (stop.onStopAll === null) for (const wakeupId of wakeupIds) stop.onStop(wakeupId);
+            else stop.onStopAll(wakeupIds);
+            setAsking({ ...asking, sent: true });
+          }}
+          onClose={() => setAsking(null)}
+          returnFocus={textareaRef}
+        />
+      )}
     </div>
   );
 }
@@ -2257,6 +2307,8 @@ interface KinComposerStopProps {
   readonly onStop: (wakeupId: string) => void;
   /** Stops these and every agent still waiting to answer, in one go; null where unsupported. */
   readonly onStopAll: ((wakeupIds: ReadonlyArray<string>) => void) | null;
+  /** A group's Stop asks first which agents, and says it never touches people. */
+  readonly ask: boolean;
 }
 
 /**
@@ -2268,19 +2320,22 @@ function KinComposerStop(props: {
   readonly action: Extract<ReturnType<typeof kinComposerAction>, { readonly kind: "stop" }>;
   readonly stop: KinComposerStopProps;
   readonly onStopped: () => void;
+  /** Opens the group's Stop dialog instead; null where Stop stops at once. */
+  readonly onAsk: (() => void) | null;
 }) {
   const { stop } = props;
   const { targets, several } = props.action;
   const name = (agentId: string) => stop.agentNames.get(agentId) ?? "the agent";
   const [only] = targets;
   const stopping = props.action.stopping || only === undefined;
+  const copy = kinStopDialogCopy(useMessages());
   const label = stopping
-    ? KIN_WORKING_COPY.stopping
-    : several
-      ? KIN_WORKING_COPY.stop
+    ? copy.stopping
+    : several || props.onAsk !== null
+      ? copy.stop
       : stop.stops.get(only.wakeupId) === "failed"
         ? KIN_CHAT_COPY.stopAgain
-        : KIN_CHAT_COPY.stopAgent(name(only.agentId));
+        : copy.stopAgent(name(only.agentId));
   const button = (
     <Button
       size="icon-pill"
@@ -2289,14 +2344,16 @@ function KinComposerStop(props: {
       // Stays focusable while stopping, so a keyboard user's place is kept.
       aria-disabled={stopping || undefined}
       onClick={() => {
-        if (stopping || several) return;
+        if (stopping) return;
+        if (props.onAsk !== null) return props.onAsk();
+        if (several) return;
         stop.onStop(only.wakeupId);
         props.onStopped();
       }}
     />
   );
   const glyph = <SquareIcon className="size-3 fill-current" aria-hidden="true" />;
-  if (!stopping && several)
+  if (!stopping && several && props.onAsk === null)
     return (
       <Menu>
         <MenuTrigger render={button}>{glyph}</MenuTrigger>
@@ -2310,7 +2367,7 @@ function KinComposerStop(props: {
                 props.onStopped();
               }}
             >
-              {KIN_CHAT_COPY.stopAgent(name(target.agentId))}
+              {copy.stopAgent(name(target.agentId))}
             </MenuItem>
           ))}
           {targets.length > 1 ? (

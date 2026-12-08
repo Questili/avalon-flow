@@ -470,7 +470,13 @@
     ["number"],
     " wymaga ścieżki pod body, headers lub query oraz wartości."
   ],
+  "6023ff547deece18": "Zachowane do jednorazowego użycia. Niewidoczne dla agenta ani na czacie.",
+  "31293286f8944aa9": "Trafia do pliku, który agent może czytać przez 24 godziny. Niewidoczne na czacie.",
+  "52371597d0bb5477": "Trafia do plików, które agent może czytać przez 24 godziny. Niewidoczne na czacie.",
   "a5d0450a81e31cfa": "Wklej sekret",
+  "65fab2f9707ac1f1": "Zachowane do jednorazowego użycia. Niewidoczne na czacie.",
+  "1b3c687b6d1c3986": "W pliku, który agent może czytać przez 24 godziny. Niewidoczne na czacie.",
+  "aab7149f8865b2e9": "W plikach, które agent może czytać przez 24 godziny. Niewidoczne na czacie.",
   "383ec0d25615ca90": ["Użyj odnośnika 1Password, np. ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -3438,6 +3444,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Wszyscy na tym czacie zobaczą twoją odpowiedź.",
   "7077440eb88e4644": "Odrzucono to przez Ciebie.",
   "722a60728c372f98": [["name"], " odrzuca to."],
   "4b3d8dbf30d7171c": ["Twoja odpowiedź: „", ["value"], "”"],
@@ -3812,6 +3819,20 @@
       }
     ]
   ],
+  "f53c9ccd93f89ca4": "Zatrzymać agentów w tym czacie?",
+  "55557f4866d7f245": ["Zatrzymać: ", ["name"], "?"],
+  "faa5aaa4d6ba348c": "To zatrzymuje tylko agentów, którzy pracują w tym czacie. Nie dotyczy osób tutaj ani ich wiadomości.",
+  "eb87c01fa0418124": "Agenci pracujący w tym czacie",
+  "6735e9bfb3eeb01a": "Zatrzymaj",
+  "32906eedaf3f26c6": ["Zatrzymaj ", ["name"]],
+  "66d21771a392f6b2": "Zatrzymaj wszystkich",
+  "5274e0fdc6fa45c5": "Zatrzymywanie…",
+  "3adaf82acd298f8d": "Nic nie działało",
+  "585fed01c0609e64": "W tym czacie nic teraz nie działa.",
+  "23eabcfdc10b6c25": "Anuluj",
+  "d1e37949be64f38d": "Zamknij",
+  "91f2605ea8d7f345": ["Nie udało się zatrzymać: ", ["name"], "."],
+  "00fb0bbe5db598a6": "Nie udało się ich zatrzymać.",
   "c406c37af4f11a8f": "Ten link zostanie odrzucony, bo zaczyna się od http://. Otwórz Avalon Flow pod adresem zaczynającym się od https:// i utwórz tam link.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -12519,7 +12540,6 @@
   "6f1c7414253a4eeb": "Cofanie dokończenia...",
   "172c38e93cdcebc6": "Odrzucanie...",
   "f65f3bee24798a3c": "Nie reaguje na Zatrzymaj",
-  "5274e0fdc6fa45c5": "Zatrzymywanie…",
   "382039fd6af12147": "Wymuszanie zatrzymania...",
   "a1af3dde46a1f1f9": "Wymuś zatrzymanie agenta",
   "53fefcb6e5f1ac2f": "Nie odpowiedział na Zatrzymaj. Wymuszone zatrzymanie kończy wymianę i ubija procesy agenta, chyba że współdzielą je inne działające wątki.",
@@ -14341,12 +14361,5 @@
   "729aee320c60dae6": "Ukryj wszystko",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Wywołania narzędzi na czacie",
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
-  "2428f72fe953e28e": "Wszyscy na tym czacie zobaczą twoją odpowiedź.",
-  "1b3c687b6d1c3986": "W pliku, który agent może czytać przez 24 godziny. Niewidoczne na czacie.",
-  "aab7149f8865b2e9": "W plikach, które agent może czytać przez 24 godziny. Niewidoczne na czacie.",
-  "65fab2f9707ac1f1": "Zachowane do jednorazowego użycia. Niewidoczne na czacie.",
-  "6023ff547deece18": "Zachowane do jednorazowego użycia. Niewidoczne dla agenta ani na czacie.",
-  "31293286f8944aa9": "Trafia do pliku, który agent może czytać przez 24 godziny. Niewidoczne na czacie.",
-  "52371597d0bb5477": "Trafia do plików, które agent może czytać przez 24 godziny. Niewidoczne na czacie."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
 }

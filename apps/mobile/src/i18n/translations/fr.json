@@ -457,7 +457,13 @@
     ["number"],
     " a besoin d’un chemin sous body, headers ou query, et d’une valeur."
   ],
+  "6023ff547deece18": "Conservé pour un seul usage. Ni montré à l'agent, ni affiché dans le chat.",
+  "31293286f8944aa9": "Va dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
+  "52371597d0bb5477": "Va dans des fichiers que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
   "a5d0450a81e31cfa": "Collez le secret",
+  "65fab2f9707ac1f1": "Conservé pour un seul usage. Non affiché dans le chat.",
+  "1b3c687b6d1c3986": "Dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
+  "aab7149f8865b2e9": "Dans des fichiers que l'agent peut lire pendant 24 heures. Non affichés dans le chat.",
   "383ec0d25615ca90": ["Utilisez une référence 1Password comme ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2866,6 +2872,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Tout le monde dans ce chat verra ta réponse.",
   "7077440eb88e4644": "Vous avez ignoré ceci.",
   "722a60728c372f98": [["name"], " a ignoré ceci."],
   "4b3d8dbf30d7171c": ["Vous avez répondu : « ", ["value"], " »"],
@@ -3238,6 +3245,20 @@
       }
     ]
   ],
+  "f53c9ccd93f89ca4": "Arrêter les agents de cette discussion ?",
+  "55557f4866d7f245": ["Arrêter ", ["name"], " ?"],
+  "faa5aaa4d6ba348c": "Cela arrête uniquement les agents qui travaillent dans cette discussion. Les personnes présentes et leurs messages ne sont pas concernés.",
+  "eb87c01fa0418124": "Agents au travail dans cette discussion",
+  "6735e9bfb3eeb01a": "Arrêter",
+  "32906eedaf3f26c6": ["Arrêter ", ["name"]],
+  "66d21771a392f6b2": "Tout arrêter",
+  "5274e0fdc6fa45c5": "Arrêt…",
+  "3adaf82acd298f8d": "Rien n’était en cours",
+  "585fed01c0609e64": "Rien n’est en cours dans cette discussion.",
+  "23eabcfdc10b6c25": "Annuler",
+  "d1e37949be64f38d": "Fermer",
+  "91f2605ea8d7f345": ["Impossible d’arrêter ", ["name"], "."],
+  "00fb0bbe5db598a6": "Impossible de les arrêter.",
   "c406c37af4f11a8f": "Ce lien sera refusé parce qu’il commence par http://. Ouvrez Avalon Flow à une adresse qui commence par https://, puis créez le lien à cette adresse.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -11558,7 +11579,6 @@
   "6f1c7414253a4eeb": "Réouverture...",
   "172c38e93cdcebc6": "Fermeture...",
   "f65f3bee24798a3c": "Ne répond pas à Arrêter",
-  "5274e0fdc6fa45c5": "Arrêt…",
   "382039fd6af12147": "Arrêt forcé...",
   "a1af3dde46a1f1f9": "Forcer l’arrêt de l’agent",
   "53fefcb6e5f1ac2f": "Il n’a pas répondu à Arrêter. Forcer l’arrêt termine le tour et tue les processus de l’agent, sauf si d’autres fils en cours les partagent.",
@@ -13348,12 +13368,5 @@
   "729aee320c60dae6": "Tout masquer",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Appels d’outils dans la discussion",
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
-  "2428f72fe953e28e": "Tout le monde dans ce chat verra ta réponse.",
-  "1b3c687b6d1c3986": "Dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
-  "aab7149f8865b2e9": "Dans des fichiers que l'agent peut lire pendant 24 heures. Non affichés dans le chat.",
-  "65fab2f9707ac1f1": "Conservé pour un seul usage. Non affiché dans le chat.",
-  "6023ff547deece18": "Conservé pour un seul usage. Ni montré à l'agent, ni affiché dans le chat.",
-  "31293286f8944aa9": "Va dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
-  "52371597d0bb5477": "Va dans des fichiers que l'agent peut lire pendant 24 heures. Non affiché dans le chat."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
 }

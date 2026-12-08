@@ -21,7 +21,8 @@ const host = vi.hoisted(() => ({
     | ((registry: { readonly set: (atom: never, value: never) => void }) => void)
     | null,
 }));
-// Group chats with agents at work, by chat: who is working, as wake-up ids "w-<agent>".
+// Chats with agents at work, by chat: who is working, as wake-up ids "w-<agent>". One agent at
+// work means the viewer's direct chat with it (Stop stops at once); two, a group (Stop asks).
 const WORKING: Readonly<Record<string, ReadonlyArray<string>>> = vi.hoisted(() => ({
   "chat-one": ["agent-ada"],
   "chat-two": ["agent-ada", "agent-finn"],
@@ -201,13 +202,13 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     mutedUntil: null,
   });
   const summary = (chatId: string) =>
-    chatId.startsWith("direct-")
+    chatId.startsWith("direct-") || WORKING[chatId]?.length === 1
       ? {
           ...group(chatId),
           kind: "direct",
           title: null,
           members: [
-            member(chatId, { _tag: "agent", agentId: "agent-finn" }, "m-finn", "member"),
+            member(chatId, { _tag: "agent", agentId: WORKING[chatId]![0] }, "m-agent", "member"),
             member(chatId, { _tag: "person", personId: "p-1" }, "m-me", "owner"),
           ],
         }
@@ -476,20 +477,31 @@ describe("Stop sits where Send is", () => {
     expect(host.stopped).toEqual(["w-agent-ada"]);
   });
 
-  it("asks which agent while two work, and Stop all stops both, one by one where the host has no Stop all", async () => {
+  it("in a direct chat names the agent it stops, in the reader's language, with no dialog", async () => {
+    setup(null);
+    await using _screen = await screen("chat-one", "de");
+    const stop = page.getByRole("button", { name: "Ada stoppen" });
+    await userEvent.hover(stop);
+    await expect.element(page.getByText("Ada stoppen")).toBeVisible();
+    await userEvent.click(stop);
+    expect(page.getByRole("alertdialog").query()).toBeNull();
+    expect(host.stopped).toEqual(["w-agent-ada"]);
+  });
+
+  it("in a group asks which agent in a dialog, and Stop all stops both, one by one where the host has no Stop all", async () => {
     setup(null);
     await using _screen = await screen("chat-two");
     await userEvent.click(page.getByRole("button", { name: "Stop", exact: true }));
-    const menu = page.getByRole("menu");
-    await expect.element(menu.getByRole("menuitem", { name: "Stop Ada" })).toBeVisible();
-    await expect.element(menu.getByRole("menuitem", { name: "Stop Finn" })).toBeVisible();
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog.getByRole("button", { name: "Stop Ada" })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Stop Finn" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
-    await expect.element(menu).not.toBeInTheDocument();
+    await expect.element(dialog).not.toBeInTheDocument();
     expect(host.stopped).toEqual([]);
 
     await userEvent.click(page.getByRole("button", { name: "Stop", exact: true }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Stop all" }));
-    await expect.element(page.getByRole("button", { name: "Stopping…" })).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Stop all" }));
+    await expect.element(dialog.getByText("Stopping…").first()).toBeVisible();
     expect(host.stopped).toEqual(["w-agent-ada", "w-agent-finn"]);
   });
 

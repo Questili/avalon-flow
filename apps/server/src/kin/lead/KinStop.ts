@@ -48,6 +48,7 @@ import { ownerLevelSql } from "../people/KinAccess.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import { checkLeadNoticeNow } from "../hostBackup.ts";
 import { laneFor, stopStarter } from "../reply/replyLane.ts";
+import { groupStopRefused, mayStopInChat, mayStopWakeup } from "./groupStop.ts";
 import * as Queue from "./KinEventQueue.ts";
 import { isOrgOwner, isOrgPaused, STOP_REASON } from "./orgState.ts";
 import { unansweredNotice } from "./queueForMessage.ts";
@@ -589,11 +590,12 @@ const make = Effect.gen(function* () {
     ),
     interrupt: Effect.fn("KinStop.interrupt")(function* (people, input) {
       const person = yield* member(people, input.orgId);
-      yield* Effect.gen(function* () {
-        if (yield* isOrgOwner(input.orgId, person.personId)) return;
-        const starter = yield* stopStarter(input.orgId, input.wakeupId);
-        if (starter?.personId !== person.personId) return yield* notTheirTurn;
+      const may = yield* Effect.gen(function* () {
+        const owner = yield* isOrgOwner(input.orgId, person.personId);
+        return yield* mayStopWakeup(input.orgId, input.wakeupId, person.personId, owner);
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      if (may === "refused") return yield* groupStopRefused;
+      if (may === "not_theirs") return yield* notTheirTurn;
       if (attached?.interrupt === undefined) return yield* unavailable;
       const lane = yield* heldLane(input.orgId, input.wakeupId);
       const outcome = yield* attached
@@ -627,9 +629,15 @@ const make = Effect.gen(function* () {
           AND principal_kind = 'person' AND person_id = ${person.personId} AND left_at IS NULL
         ORDER BY member_id LIMIT 1`;
       if (inChat === undefined) return yield* notFound;
-      const ownsOrg = yield* isOrgOwner(found.orgId, person.personId).pipe(
+      const group = yield* mayStopInChat(found.orgId, input.chatId, person.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
+      if (group === "refused") return yield* groupStopRefused;
+      const stopsAny =
+        group === "allowed" ||
+        (yield* isOrgOwner(found.orgId, person.personId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ));
       const messageFilter = input.messageId ?? null;
       const { cancelled, agents, running } = yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -642,7 +650,7 @@ const make = Effect.gen(function* () {
             WHERE org_id = ${found.orgId} AND state = 'queued'
               AND json_extract(json, '$.chatId') = ${input.chatId}
               AND (${messageFilter} IS NULL OR json_extract(json, '$.messageId') = ${messageFilter})
-              AND (${ownsOrg ? 1 : 0} = 1 OR json_extract(json, '$.provenance.personId') = ${person.personId})
+              AND (${stopsAny ? 1 : 0} = 1 OR json_extract(json, '$.provenance.personId') = ${person.personId})
             RETURNING agent_id AS "agentId",
               json_extract(json, '$.messageId') AS "messageId",
               CASE WHEN json_extract(json, '$.provenance._tag') = 'human'
@@ -701,7 +709,7 @@ const make = Effect.gen(function* () {
       }
       let interrupted = 0;
       for (const wakeupId of running) {
-        if (!ownsOrg) {
+        if (!stopsAny) {
           const starter = yield* stopStarter(found.orgId, wakeupId).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           );
@@ -983,10 +991,16 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
       const requested = yield* Effect.gen(function* () {
         const marked = yield* sql.withTransaction(
           Effect.gen(function* () {
-            if (!quietCard && !(yield* isOrgOwner(orgId, personId))) {
-              const starter = yield* stopStarter(orgId, wakeupId);
-              if (starter?.personId !== personId) return false;
-            }
+            if (
+              !quietCard &&
+              (yield* mayStopWakeup(
+                orgId,
+                wakeupId,
+                personId,
+                yield* isOrgOwner(orgId, personId),
+              )) !== "allowed"
+            )
+              return false;
             if (yield* Queue.wasPersonStopped({ orgId, wakeupId })) return false;
             // A run with nowhere to say so is still stopped; it only gets no line.
             const lane = Option.getOrUndefined(

@@ -457,7 +457,13 @@
     ["number"],
     " braucht einen Pfad unter body, headers oder query und einen Wert."
   ],
+  "6023ff547deece18": "Für eine einmalige Verwendung aufbewahrt. Weder dem Agenten noch im Chat angezeigt.",
+  "31293286f8944aa9": "Kommt in eine Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
+  "52371597d0bb5477": "Kommt in Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
   "a5d0450a81e31cfa": "Geheimnis einfügen",
+  "65fab2f9707ac1f1": "Für eine einmalige Verwendung aufbewahrt. Nicht im Chat angezeigt.",
+  "1b3c687b6d1c3986": "In einer Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
+  "aab7149f8865b2e9": "In Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
   "383ec0d25615ca90": ["Verwende eine 1Password-Referenz wie ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2871,6 +2877,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Alle in diesem Chat sehen deine Antwort.",
   "7077440eb88e4644": "Du hast das verworfen.",
   "722a60728c372f98": [["name"], " hat das verworfen."],
   "4b3d8dbf30d7171c": ["Deine Antwort: „", ["value"], "“"],
@@ -3243,6 +3250,20 @@
       }
     ]
   ],
+  "f53c9ccd93f89ca4": "Agenten in diesem Chat stoppen?",
+  "55557f4866d7f245": [["name"], " stoppen?"],
+  "faa5aaa4d6ba348c": "Das stoppt nur Agenten, die in diesem Chat arbeiten. Personen hier und ihre Nachrichten sind nicht betroffen.",
+  "eb87c01fa0418124": "Agenten, die in diesem Chat arbeiten",
+  "6735e9bfb3eeb01a": "Stoppen",
+  "32906eedaf3f26c6": [["name"], " stoppen"],
+  "66d21771a392f6b2": "Alle stoppen",
+  "5274e0fdc6fa45c5": "Wird gestoppt…",
+  "3adaf82acd298f8d": "Es lief nichts",
+  "585fed01c0609e64": "In diesem Chat läuft gerade nichts.",
+  "23eabcfdc10b6c25": "Abbrechen",
+  "d1e37949be64f38d": "Schließen",
+  "91f2605ea8d7f345": [["name"], " konnte nicht gestoppt werden."],
+  "00fb0bbe5db598a6": "Sie konnten nicht gestoppt werden.",
   "c406c37af4f11a8f": "Dieser Link wird abgelehnt, weil er mit http:// beginnt. Öffne Avalon Flow unter einer https://-Adresse und erstelle den Link dort.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -11551,7 +11572,6 @@
   "6f1c7414253a4eeb": "Erledigt wird aufgehoben...",
   "172c38e93cdcebc6": "Wird geschlossen...",
   "f65f3bee24798a3c": "Reagiert nicht auf Stopp",
-  "5274e0fdc6fa45c5": "Wird gestoppt…",
   "382039fd6af12147": "Stopp wird erzwungen...",
   "a1af3dde46a1f1f9": "Agent erzwungen stoppen",
   "53fefcb6e5f1ac2f": "Er hat nicht auf Stopp reagiert. Erzwungenes Stoppen beendet die Runde und beendet die Prozesse des Agenten, sofern andere arbeitende Threads sie nicht mitnutzen.",
@@ -13340,12 +13360,5 @@
   "729aee320c60dae6": "Alle ausblenden",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
-  "2428f72fe953e28e": "Alle in diesem Chat sehen deine Antwort.",
-  "1b3c687b6d1c3986": "In einer Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
-  "aab7149f8865b2e9": "In Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
-  "65fab2f9707ac1f1": "Für eine einmalige Verwendung aufbewahrt. Nicht im Chat angezeigt.",
-  "6023ff547deece18": "Für eine einmalige Verwendung aufbewahrt. Weder dem Agenten noch im Chat angezeigt.",
-  "31293286f8944aa9": "Kommt in eine Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
-  "52371597d0bb5477": "Kommt in Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
 }

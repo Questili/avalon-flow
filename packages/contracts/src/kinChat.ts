@@ -1176,6 +1176,8 @@ export const KinChatMembersResult = Schema.Struct({
   members: Schema.Array(Schema.Struct({ ...KinChatMember.fields, displayName: KinTrimmedText })),
   /** The host would let the caller rename, change and delete this group. Absent from older hosts. */
   canManage: Schema.optional(Schema.Boolean),
+  /** The host would let the caller stop agents working here. Absent from older hosts. */
+  canStopAgents: Schema.optional(Schema.Boolean),
 });
 export type KinChatMembersResult = typeof KinChatMembersResult.Type;
 /**

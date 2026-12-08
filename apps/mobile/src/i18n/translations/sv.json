@@ -447,7 +447,13 @@
     ["number"],
     " behöver en sökväg under body, headers eller query och ett värde."
   ],
+  "6023ff547deece18": "Sparas för en enda användning. Visas inte för agenten eller i chatten.",
+  "31293286f8944aa9": "Hamnar i en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
+  "52371597d0bb5477": "Hamnar i filer som agenten kan läsa i 24 timmar. Visas inte i chatten.",
   "a5d0450a81e31cfa": "Klistra in hemligheten",
+  "65fab2f9707ac1f1": "Sparas för en enda användning. Visas inte i chatten.",
+  "1b3c687b6d1c3986": "I en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
+  "aab7149f8865b2e9": "I filer som agenten kan läsa i 24 timmar. Visas inte i chatten.",
   "383ec0d25615ca90": ["Använd en 1Password-referens som ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2846,6 +2852,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Alla i den här chatten ser ditt svar.",
   "7077440eb88e4644": "Du avfärdade det här.",
   "722a60728c372f98": [["name"], " avfärdade det här."],
   "4b3d8dbf30d7171c": ["Du svarade: ”", ["value"], "”"],
@@ -3218,6 +3225,20 @@
       }
     ]
   ],
+  "f53c9ccd93f89ca4": "Stoppa agenterna i den här chatten?",
+  "55557f4866d7f245": ["Stoppa ", ["name"], "?"],
+  "faa5aaa4d6ba348c": "Det här stoppar bara agenter som arbetar i den här chatten. Det påverkar inte personerna här eller deras meddelanden.",
+  "eb87c01fa0418124": "Agenter som arbetar i den här chatten",
+  "6735e9bfb3eeb01a": "Stoppa",
+  "32906eedaf3f26c6": ["Stoppa ", ["name"]],
+  "66d21771a392f6b2": "Stoppa alla",
+  "5274e0fdc6fa45c5": "Stoppar…",
+  "3adaf82acd298f8d": "Inget pågick",
+  "585fed01c0609e64": "Inget körs i den här chatten nu.",
+  "23eabcfdc10b6c25": "Avbryt",
+  "d1e37949be64f38d": "Stäng",
+  "91f2605ea8d7f345": ["Det gick inte att stoppa ", ["name"], "."],
+  "00fb0bbe5db598a6": "Det gick inte att stoppa dem.",
   "c406c37af4f11a8f": "Länken avvisas eftersom den börjar med http://. Öppna Avalon Flow på en adress som börjar med https:// och skapa länken där.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -11419,7 +11440,6 @@
   "6f1c7414253a4eeb": "Markerar som ej klar...",
   "172c38e93cdcebc6": "Stänger...",
   "f65f3bee24798a3c": "Svarar inte på Stoppa",
-  "5274e0fdc6fa45c5": "Stoppar…",
   "382039fd6af12147": "Tvångsstoppar...",
   "a1af3dde46a1f1f9": "Tvångsstoppa agenten",
   "53fefcb6e5f1ac2f": "Den har inte svarat på Stoppa. Tvångsstopp avslutar omgången och dödar agentens processer, om inte andra arbetande trådar delar dem.",
@@ -13168,12 +13188,5 @@
   "729aee320c60dae6": "Dölj alla",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "2428f72fe953e28e": "Alla i den här chatten ser ditt svar.",
-  "1b3c687b6d1c3986": "I en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
-  "aab7149f8865b2e9": "I filer som agenten kan läsa i 24 timmar. Visas inte i chatten.",
-  "65fab2f9707ac1f1": "Sparas för en enda användning. Visas inte i chatten.",
-  "6023ff547deece18": "Sparas för en enda användning. Visas inte för agenten eller i chatten.",
-  "31293286f8944aa9": "Hamnar i en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
-  "52371597d0bb5477": "Hamnar i filer som agenten kan läsa i 24 timmar. Visas inte i chatten."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
 }

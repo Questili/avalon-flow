@@ -1,4 +1,5 @@
 import { canManageGroup } from "./sharing.ts";
+import { mayStopInChat } from "../lead/groupStop.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -681,6 +682,11 @@ const make = Effect.gen(function* () {
       const canManage = yield* query("KinGroups.manage")(
         canManageGroup(chat, person.personId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       );
+      const canStopAgents = yield* query("KinGroups.mayStop")(
+        mayStopInChat(chat.orgId, chat.chatId, person.personId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
+      );
       const members = yield* repo.listMembers(chat);
       const people = new Map(
         (yield* repo.listPeople(chat)).map((row) => [row.personId as string, row.displayName]),
@@ -694,6 +700,7 @@ const make = Effect.gen(function* () {
       return {
         chat,
         canManage,
+        canStopAgents: canStopAgents !== "refused",
         members: members
           .flatMap((member) => {
             const displayName =

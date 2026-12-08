@@ -422,7 +422,13 @@
     ["number"],
     " needs a path under body, headers or query, and a value."
   ],
+  "6023ff547deece18": "Kept for one use. Not shown to the agent or in chat.",
+  "31293286f8944aa9": "Goes into a file the agent can read for 24 hours. Not shown in chat.",
+  "52371597d0bb5477": "Goes into files the agent can read for 24 hours. Not shown in chat.",
   "a5d0450a81e31cfa": "Paste the secret",
+  "65fab2f9707ac1f1": "Kept for one use. Not shown in chat.",
+  "1b3c687b6d1c3986": "In a file the agent can read for 24 hours. Not shown in chat.",
+  "aab7149f8865b2e9": "In files the agent can read for 24 hours. Not shown in chat.",
   "383ec0d25615ca90": ["Use a 1Password reference like ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2791,6 +2797,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Everyone in this chat will see your answer.",
   "7077440eb88e4644": "You dismissed this.",
   "722a60728c372f98": [["name"], " dismissed this."],
   "4b3d8dbf30d7171c": ["You answered: “", ["value"], "”"],
@@ -3163,6 +3170,20 @@
       }
     ]
   ],
+  "f53c9ccd93f89ca4": "Stop agents in this chat?",
+  "55557f4866d7f245": ["Stop ", ["name"], "?"],
+  "faa5aaa4d6ba348c": "This only stops agents that are working in this chat. It doesn't affect people here or their messages.",
+  "eb87c01fa0418124": "Agents working in this chat",
+  "6735e9bfb3eeb01a": "Stop",
+  "32906eedaf3f26c6": ["Stop ", ["name"]],
+  "66d21771a392f6b2": "Stop all",
+  "5274e0fdc6fa45c5": "Stopping…",
+  "3adaf82acd298f8d": "Nothing was running",
+  "585fed01c0609e64": "Nothing is running in this chat now.",
+  "23eabcfdc10b6c25": "Cancel",
+  "d1e37949be64f38d": "Close",
+  "91f2605ea8d7f345": ["Couldn't stop ", ["name"], "."],
+  "00fb0bbe5db598a6": "Couldn't stop them.",
   "c406c37af4f11a8f": "This link will be refused because it starts with http://. Open Avalon Flow at an https:// address, then make the link there.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -11321,7 +11342,6 @@
   "6f1c7414253a4eeb": "Un-settling...",
   "172c38e93cdcebc6": "Dismissing...",
   "f65f3bee24798a3c": "Not responding to Stop",
-  "5274e0fdc6fa45c5": "Stopping…",
   "382039fd6af12147": "Force stopping...",
   "a1af3dde46a1f1f9": "Force stop the agent",
   "53fefcb6e5f1ac2f": "It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.",
@@ -13095,12 +13115,5 @@
   "729aee320c60dae6": "Hide all",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool calls in chat",
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "2428f72fe953e28e": "Everyone in this chat will see your answer.",
-  "1b3c687b6d1c3986": "In a file the agent can read for 24 hours. Not shown in chat.",
-  "aab7149f8865b2e9": "In files the agent can read for 24 hours. Not shown in chat.",
-  "65fab2f9707ac1f1": "Kept for one use. Not shown in chat.",
-  "6023ff547deece18": "Kept for one use. Not shown to the agent or in chat.",
-  "31293286f8944aa9": "Goes into a file the agent can read for 24 hours. Not shown in chat.",
-  "52371597d0bb5477": "Goes into files the agent can read for 24 hours. Not shown in chat."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
 }
