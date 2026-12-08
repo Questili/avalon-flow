@@ -643,6 +643,7 @@ describe("Kin migrations", () => {
       yield* sql`DROP INDEX idx_kin_messages_posting_wakeup`;
       yield* sql`ALTER TABLE kin_messages DROP COLUMN posting_wakeup_id`;
       yield* undoWhy;
+      yield* sql`ALTER TABLE kin_messages DROP COLUMN group_manager_json`;
       yield* sql`ALTER TABLE kin_tasks_keys DROP COLUMN made_by_session_id`;
       yield* sql`ALTER TABLE kin_handoffs DROP COLUMN asked_message_id`;
       yield* sql`ALTER TABLE kin_handoffs DROP COLUMN route_widget_id`;
@@ -3619,7 +3620,7 @@ describe("Kin migrations", () => {
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* migrateThrough(271);
+        yield* migrateThrough(272);
         yield* sql`INSERT INTO kin_orgs VALUES ('org', 'Fixture company', ${timestamp})`;
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('owner', 'org', 'owner', 'Owner', ${timestamp})`;

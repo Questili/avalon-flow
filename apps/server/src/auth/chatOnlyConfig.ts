@@ -2,6 +2,7 @@ import {
   AssetCreateUrlInput,
   AuthKinChatScope,
   DEFAULT_SERVER_SETTINGS,
+  SecretRequestAnswerInput,
   type AuthEnvironmentScope,
   type ServerConfig,
   WS_METHODS,
@@ -18,6 +19,10 @@ export const isChatOnly = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
 const decodeAssetCreateUrl = Schema.decodeUnknownOption(AssetCreateUrlInput);
 const requestsStoredAttachment = (payload: unknown) =>
   Option.exists(decodeAssetCreateUrl(payload), ({ resource }) => resource._tag === "attachment");
+const decodeSecretAnswer = Schema.decodeUnknownOption(SecretRequestAnswerInput);
+/** A typed answer or a decline; a reference would have the server read a saved secret. */
+const answersTyped = (payload: unknown) =>
+  Option.exists(decodeSecretAnswer(payload), ({ answer }) => answer.type !== "reference");
 
 /** No override for chat RPCs or sessions with other grants. Empty grants get no exceptions. */
 export const chatOnlyRpcDecision = (
@@ -35,7 +40,9 @@ export const chatOnlyRpcDecision = (
     method === WS_METHODS.attachmentsCreateUploadUrl ||
     method === WS_METHODS.attachmentsDelete ||
     // Uploads remain pending until claimed; authorizeAttachmentRead checks chat membership.
-    (method === WS_METHODS.assetsCreateUrl && requestsStoredAttachment(payload))
+    (method === WS_METHODS.assetsCreateUrl && requestsStoredAttachment(payload)) ||
+    // A card waiting on this person; kin/chat/secretAnswer.ts admits only the one it waits on.
+    (method === WS_METHODS.secretsAnswerRequest && answersTyped(payload))
   );
 };
 

@@ -105,6 +105,9 @@ vi.mock("@effect/atom-react", async () => {
             { personId: "arjun", displayName: "Arjun Rao" },
           ],
         });
+      // A member of "group-member" may not stop agents there; the owner of "group-owner" may.
+      if ("membersOf" in atom)
+        return AsyncResult.success({ canStopAgents: atom.membersOf !== "group-member" });
       if ("askId" in atom) {
         const askId = String(atom.askId);
         const widget = harness.asks.get(askId);
@@ -136,6 +139,9 @@ vi.mock("../state/kinClient", () => {
       connectionSendEdited: command,
       connectionSaveEdited: command,
       people: () => harness.atoms.people,
+      chatMembers: ({ input }: { readonly input: { readonly chatId: string } }) => ({
+        membersOf: input.chatId,
+      }),
       askCard: ({ input }: { readonly input: { readonly askId: string } }) => {
         harness.askReads.push(input.askId);
         harness.askInputs.push(input);
@@ -1168,4 +1174,52 @@ it("an ask card in a chat others read says everyone there will see the answer", 
     />,
   );
   expect(screen.container.textContent).not.toContain(line);
+});
+
+const stalled = (chatId: string): KinWidget =>
+  ({
+    ...oneAsk(undefined),
+    chatId,
+    widgetId: `choice:${chatId}`,
+    state: {
+      question:
+        "Still working on “the float”: no sign of progress for 15 minutes. Keep going or stop?",
+      detail: null,
+      options: [
+        {
+          optionId: "option-1",
+          label: "Keep going",
+          action: {
+            line: "It keeps working; Avalon Flow asks again if it stays quiet for an hour",
+          },
+        },
+        {
+          optionId: "option-2",
+          label: "Stop",
+          action: { line: "It stops; what it had done so far stays", stopsAgent: true },
+        },
+      ],
+      untilAnswered: true,
+      answer: null,
+    },
+  }) as never;
+const CARD_STOP_ONLY = "Only an owner here or whoever manages this group can stop it.";
+
+it("a stalled card offers a group member Keep going and says who can stop it, with no Stop to be refused", () => {
+  using screen = setup();
+  screen.render(card(stalled("group-member")));
+  expect(screen.button("Keep going")).toBeTruthy();
+  expect(screen.text(CARD_STOP_ONLY)).not.toBeNull();
+  expect(screen.buttons().some((one) => one.textContent === "Stop")).toBe(false);
+  expect(screen.text("It stops; what it had done so far stays")).toBeNull();
+});
+
+it("a stalled card offers Stop to whoever may stop agents in the group, and in a direct chat", () => {
+  using screen = setup();
+  screen.render(card(stalled("group-owner")));
+  expect(screen.buttons().some((one) => one.textContent === "Stop")).toBe(true);
+  expect(screen.text(CARD_STOP_ONLY)).toBeNull();
+  screen.render(card(stalled("group-member"), "rhea", true));
+  expect(screen.buttons().some((one) => one.textContent === "Stop")).toBe(true);
+  expect(screen.text(CARD_STOP_ONLY)).toBeNull();
 });

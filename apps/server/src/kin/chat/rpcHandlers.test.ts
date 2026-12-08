@@ -18,6 +18,7 @@ import {
   KinChatError,
   type KinChatsSubscribeInput,
   kinAccessAllows,
+  kinInboxGroupFaces,
   kinRpcAccess,
   KinMemberId,
   KinPersonId,
@@ -1197,6 +1198,23 @@ it.effect("sends a group preview at inbox open and reads the original when the c
       ),
       [{ title: "Rehearsal group", line: "Rehearsal Starts at noon." }],
     );
+    // A compact row still carries the group's picture: the other member, then the viewer.
+    assert.deepStrictEqual(
+      open.groups?.flatMap((group) =>
+        group.rows.flatMap(([chatId], index) =>
+          chatId === chat.chatId ? [kinInboxGroupFaces(group, index)] : [],
+        ),
+      ),
+      [
+        {
+          shown: [
+            { _tag: "person", personId: KinPersonId.make("preview-member") },
+            { _tag: "person", personId: person.personId },
+          ],
+          count: 2,
+        },
+      ],
+    );
     assert.notInclude(JSON.stringify(open), "test-line");
     const history = yield* client["kin.chat.history"]({
       chatId: chat.chatId,
@@ -1252,11 +1270,15 @@ it.effect(
             return assert.fail("Expected initial inbox event");
           assert.isString(event.cursor);
           cursor = event.cursor ?? null;
+          const found = event.groups?.flatMap((value) =>
+            value.rows.flatMap((row, index) =>
+              row[0] === group.chatId ? [{ row, faces: kinInboxGroupFaces(value, index) }] : [],
+            ),
+          )[0];
           return {
             event,
-            compact: event.groups
-              ?.flatMap((value) => value.rows)
-              .find(([id]) => id === group.chatId),
+            compact: found?.row,
+            faces: found?.faces,
             full: event.chats.find((row) => row.chatId === group.chatId),
           };
         });
@@ -1283,6 +1305,26 @@ it.effect(
       const scope = { orgId: group.orgId, chatId: group.chatId };
       yield* repo.updateChat({ ...scope, title: "Renamed group" });
       assert.strictEqual((yield* connect()).compact?.[2], "Renamed group");
+      yield* repo.insertPerson({
+        ...person,
+        personId: KinPersonId.make("compact-joiner"),
+        handle: "joiner",
+        displayName: "Joiner",
+        githubLogin: null,
+        createdAt: "1970-01-01T00:00:00.000Z",
+      });
+      yield* repo.addMember({
+        ...scope,
+        memberId: KinMemberId.make("compact-joiner-member"),
+        principal: { _tag: "person", personId: KinPersonId.make("compact-joiner") },
+        role: "member",
+        joinedAt: group.createdAt,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      const joined = yield* connect();
+      assert.strictEqual(joined.event._tag, "resumed", "A new member resends only that row");
+      assert.strictEqual(joined.faces?.count, 3);
       yield* chat.mute(person, { chatId: group.chatId, muted: true });
       assert.isString((yield* connect()).full?.members[0]?.mutedUntil);
       yield* chat.mute(person, { chatId: group.chatId, muted: false });

@@ -191,6 +191,7 @@ import GroupDefaultAnswerer from "./migrations/K267_GroupDefaultAnswerer.ts";
 import RunningWakeupScopes from "./migrations/K269_RunningWakeupScopes.ts";
 import TaskDiscussChats from "./migrations/K270_TaskDiscussChats.ts";
 import RunningChatKey from "./migrations/K271_RunningChatKey.ts";
+import MessageGroupManager from "./migrations/K272_MessageGroupManager.ts";
 import MessagePostingTurn from "./migrations/K273_MessagePostingTurn.ts";
 
 import * as Effect from "effect/Effect";
@@ -466,6 +467,7 @@ const migrations = {
   "269_RunningWakeupScopes": RunningWakeupScopes,
   "270_TaskDiscussChats": TaskDiscussChats,
   "271_RunningChatKey": RunningChatKey,
+  "272_MessageGroupManager": MessageGroupManager,
   "273_MessagePostingTurn": MessagePostingTurn,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);

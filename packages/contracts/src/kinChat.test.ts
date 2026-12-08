@@ -399,6 +399,11 @@ const samples = {
         ["chat-1", "member-1", "Rehearsal", 0, 1, 1, 0, "Starts at noon"],
         ["chat-2", "member-2", "Schedule", 0, 1, 1, 1, "Ready", ["person-2", "Reader"]],
       ],
+      principals: [
+        { _tag: "person", personId: "person-2" },
+        { _tag: "agent", agentId: "agent-1" },
+      ],
+      faces: [[], [4, 1, 0]],
     },
   ],
   KinChatListEvent: [

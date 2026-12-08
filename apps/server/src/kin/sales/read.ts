@@ -8,7 +8,7 @@ import { markOutside, outsideRead, pageSeen, rememberPages } from "../lead/Outsi
 import { leadTool, type Lead } from "../work/leadWork.ts";
 import { PAGE_NOT_GIVEN, PAGE_QUOTE_LABEL, pageLine } from "./text.ts";
 import { KinWebPages } from "./webPage.ts";
-import { keySentSql } from "../chat/keySent.ts";
+import { typedBy } from "../chat/keySent.ts";
 
 export const WebPageInput = Schema.Struct({
   url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_000)),
@@ -34,8 +34,8 @@ const personGave = Effect.fnUntraced(function* (lead: Lead, address: string) {
     JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
       AND m.chat_id = json_extract(e.json, '$.chatId')
     WHERE e.org_id = ${lead.orgId} AND e.agent_id = ${lead.agentId}
-      AND e.wakeup_id = ${lead.wakeupId} AND e.tag = 'chat.message' AND m.author_kind = 'human'
-      AND m.origin_json IS NULL AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+      AND e.wakeup_id = ${lead.wakeupId} AND e.tag = 'chat.message'
+      AND ${typedBy(sql, "m", sql.literal("json_extract(e.json, '$.provenance.personId')"), sql.literal("json_extract(e.json, '$.chatId')"))}
       AND instr(m.body, ${address}) > 0
     LIMIT 1`;
   return rows.length > 0;

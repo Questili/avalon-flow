@@ -5,6 +5,7 @@ import {
   type KinMailRule,
   type KinMailRuleCreateInput,
   type KinMailRuleMatch,
+  type KinMailRuleUpdateInput,
   type KinOrgId,
 } from "@t3tools/contracts";
 import { mFallback, msg, type M } from "gt-i18n";
@@ -33,6 +34,14 @@ export const kinMailRuleNewOffered = (where: {
   readonly mailboxes?: ReadonlyArray<KinMailRuleMailbox> | undefined;
 }): boolean => where.connectionId !== undefined || (where.mailboxes ?? []).length > 0;
 
+/** Whether a rule's Edit is offered: as New rule, but its own mailbox must be one to choose. */
+export const kinMailRuleEditOffered = (
+  rule: { readonly connectionId: string },
+  where: Parameters<typeof kinMailRuleNewOffered>[0],
+): boolean =>
+  where.connectionId !== undefined ||
+  (where.mailboxes ?? []).some((one) => one.connectionId === rule.connectionId);
+
 export type KinMailRuleKind = typeof KinMailRuleClass.Type;
 export const KIN_MAIL_RULE_KINDS: ReadonlyArray<KinMailRuleKind> = KinMailRuleClass.literals;
 
@@ -56,6 +65,14 @@ export const KIN_MAIL_RULE_DRAFT = {
   ),
   submit: msg("Turn on"),
   failed: msg("Couldn't turn this rule on."),
+  edit: msg({ context: "verb, opens a mail rule's form" })`Edit`,
+  editTitle: msg("Edit mail rule"),
+  editDescription: msg(
+    "It keeps its mailbox, lead, chat and history. The new filters and instruction apply to the next mail that fits.",
+  ),
+  editRow: msg("Change its filters or instruction. Its runs so far stay."),
+  editSubmit: msg("Save"),
+  editFailed: msg("Couldn't save this rule."),
   mailbox: msg("Mailbox"),
   mailboxChoose: msg("Choose a mailbox"),
   lead: msg("Lead"),
@@ -121,6 +138,17 @@ export const kinMailRuleEmptyDraft = (connectionId: string | null = null): KinMa
   withFile: false,
   kinds: [],
   what: "",
+});
+
+/** The form filled in from a rule, as Edit opens it. */
+export const kinMailRuleDraftOf = (rule: KinMailRule): KinMailRuleDraft => ({
+  connectionId: rule.connectionId,
+  agentId: rule.agentId,
+  from: (rule.match?.from ?? []).map((one) => one.address ?? one.domain).join(", "),
+  subjectHas: (rule.match?.subjectHas ?? []).join("\n"),
+  withFile: rule.match?.withFile === true,
+  kinds: rule.match?.classes ?? [],
+  what: rule.what,
 });
 
 /** What the form sends once its lead's chat is known. */
@@ -246,4 +274,28 @@ export async function kinMailRuleCreateSend(input: {
     send: () => input.create({ ...rule, chatId: chat.value.chatId, tapId: input.tapId }),
   });
   return made.ok ? { ok: true, rule: made.value } : { ok: false, problem: made.problem || failed };
+}
+
+/** Save an edited rule: same id, mailbox, lead and chat; the host checks it as it checks a new one. */
+export async function kinMailRuleUpdateSend(input: {
+  readonly ruleId: string;
+  readonly rule: KinMailRuleDraftInput;
+  readonly online: () => boolean;
+  readonly update: (
+    update: KinMailRuleUpdateInput,
+  ) => Promise<AtomCommandResult<KinMailRule, unknown>>;
+  readonly resolve?: M;
+}): Promise<
+  | { readonly ok: true; readonly rule: KinMailRule }
+  | { readonly ok: false; readonly problem: string }
+> {
+  const failed = (input.resolve ?? mFallback)(KIN_MAIL_RULE_DRAFT.editFailed);
+  const { orgId, match, what } = input.rule;
+  const saved = await kinListSend({
+    online: input.online,
+    send: () => input.update({ orgId, ruleId: input.ruleId, match, what }),
+  });
+  return saved.ok
+    ? { ok: true, rule: saved.value }
+    : { ok: false, problem: saved.problem || failed };
 }

@@ -8,8 +8,11 @@ import {
   kinBrandSample,
   kinContrastHint,
   kinHexColor,
+  KIN_LOGO_ACCEPT,
+  kinLogoFile,
   kinLogoRemoveInput,
   kinLogoResource,
+  kinLogoSetInput,
   type KinBrandDraft,
   type KinBrandField,
 } from "@t3tools/client-runtime/kin/kinBrand";
@@ -18,12 +21,21 @@ import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_SETTINGS_COPY } from "@t3tools/client-runtime/kin/kinSettingsSpread";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 
-import type { KinCompanyProfile } from "@t3tools/contracts";
-
-import { MessageSquareIcon } from "lucide-react";
-import { useId, useState } from "react";
+import type { EnvironmentId, KinAttachment, KinCompanyProfile } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+import { ImageUpIcon } from "lucide-react";
+import { useId, useRef, useState } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";
+import type { ComposerFileAttachment, ComposerImageAttachment } from "../composerDraftStore";
+import {
+  awaitAttachmentUploads,
+  getUploadedAttachments,
+  readAttachmentUpload,
+  releaseAttachmentUpload,
+  startAttachmentUpload,
+} from "../lib/attachmentUploadQueue";
+import { randomUUID } from "../lib/utils";
 import { Button } from "../components/ui/button";
 
 import { Input } from "../components/ui/input";
@@ -46,7 +58,6 @@ import { kinClient } from "./kinClient";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { KinSettingsFacts, KinSettingsRow, KinSettingsSection } from "./settings/KinSettingsLayout";
 import { kinHostConnected } from "./useKinHost";
-import { useKinAskAgent } from "./useKinMoney";
 import { type KinWorkTarget } from "./useKinWork";
 
 const SERIF = new Set(["Libertinus Serif", "New Computer Modern"]);
@@ -145,13 +156,168 @@ function ColorField(props: {
   );
 }
 
-/** The company's logo, colours, font and footer as rows; one form changes them, logo aside. */
+/** Uploads the picked file as it is, through the composer's upload path; the save claims it. */
+async function uploadLogo(
+  environmentId: EnvironmentId,
+  file: File,
+  kind: { readonly type: KinAttachment["type"]; readonly mimeType: string },
+): Promise<
+  | { readonly ok: true; readonly attachment: KinAttachment; readonly release: () => void }
+  | { readonly ok: false; readonly reason: string | null }
+> {
+  const id = randomUUID();
+  const base = { id, name: file.name, mimeType: kind.mimeType, sizeBytes: file.size, file };
+  const draft: ComposerImageAttachment | ComposerFileAttachment =
+    kind.type === "image" ? { ...base, type: "image", previewUrl: "" } : { ...base, type: "file" };
+  startAttachmentUpload({ environmentId, image: draft });
+  await awaitAttachmentUploads([id]);
+  const [uploaded] = getUploadedAttachments({ environmentId, images: [draft] }) ?? [];
+  if (uploaded === undefined) {
+    const upload = readAttachmentUpload(id);
+    releaseAttachmentUpload(id);
+    return { ok: false, reason: upload?.status === "failed" ? upload.reason : null };
+  }
+  const { name, mimeType, sizeBytes } = uploaded;
+  return {
+    ok: true,
+    attachment: { type: draft.type, id: uploaded.id, name, mimeType, sizeBytes },
+    release: () => releaseAttachmentUpload(id),
+  };
+}
+
+/** The logo as a row: pick a file to add or replace it, or remove it, each saved at once. */
+function LogoRow(
+  props: KinWorkTarget & {
+    readonly profile: KinCompanyProfile;
+    readonly logoUrl: string | null;
+    readonly canEdit: boolean;
+    readonly onRefresh: () => void;
+  },
+) {
+  const { environmentId, orgId, profile } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const set = useAtomCommand(kinClient.companyProfileSet, { reportFailure: false });
+  const picker = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<"uploading" | "removing" | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const send = async (input: Parameters<typeof set>[0]["input"]) => {
+    const outcome = await kinListSend({
+      online: () => kinHostConnected(environmentId),
+      send: () => set({ environmentId, input }),
+    });
+    props.onRefresh();
+    if (!outcome.ok) setProblem(outcome.changed ? KIN_COMPANY.changed : outcome.problem);
+  };
+  const choose = async (file: File | undefined) => {
+    if (file === undefined) return;
+    setProblem(null);
+    const kind = kinLogoFile(file, m);
+    if (!kind.ok) return setProblem(kind.problem);
+    setBusy("uploading");
+    const uploaded = await uploadLogo(environmentId, file, kind);
+    if (!uploaded.ok) {
+      setBusy(null);
+      return setProblem(uploaded.reason ?? gt`The logo didn't upload. Choose it again.`);
+    }
+    await send(kinLogoSetInput(orgId, profile, uploaded.attachment));
+    uploaded.release();
+    setBusy(null);
+  };
+  const remove = async () => {
+    setRemoving(false);
+    setProblem(null);
+    setBusy("removing");
+    await send(kinLogoRemoveInput(orgId, profile));
+    setBusy(null);
+  };
+  const hasLogo = profile.logo !== null;
+  return (
+    <>
+      <KinSettingsRow
+        title={KIN_BRAND.logo}
+        wrap
+        stack
+        detail={
+          problem === null ? (
+            (profile.logo?.name ?? KIN_BRAND.noLogo)
+          ) : (
+            <span role="alert" className="text-destructive-foreground">
+              {problem}
+            </span>
+          )
+        }
+        leading={
+          profile.logo === null ? undefined : props.logoUrl === null ? (
+            <Skeleton className="size-5" />
+          ) : (
+            <img src={props.logoUrl} alt="" className="max-h-full max-w-full object-contain" />
+          )
+        }
+        control={
+          props.canEdit ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={busy !== null}
+                aria-busy={busy === "uploading"}
+                onClick={() => picker.current?.click()}
+              >
+                <ImageUpIcon />
+                {busy === "uploading" ? gt`Uploading…` : hasLogo ? gt`Replace logo` : gt`Add logo`}
+              </Button>
+              {hasLogo ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={busy !== null}
+                  aria-busy={busy === "removing"}
+                  onClick={() => setRemoving(true)}
+                >
+                  {gt({ context: "verb, takes the company logo away" })`Remove`}
+                </Button>
+              ) : null}
+              <input
+                ref={picker}
+                type="file"
+                accept={KIN_LOGO_ACCEPT}
+                aria-label={gt`Logo file`}
+                className="hidden"
+                onChange={(event) => {
+                  void choose(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+              />
+            </div>
+          ) : null
+        }
+      />
+      <KinConfirm
+        ask={
+          removing
+            ? {
+                title: KIN_BRAND.removeTitle,
+                detail: KIN_BRAND.removeDetail,
+                action: KIN_BRAND.removeLogo,
+                destructive: true,
+              }
+            : null
+        }
+        onConfirm={() => void remove()}
+        onClose={() => setRemoving(false)}
+      />
+    </>
+  );
+}
+
+/** The company's logo, colours, font and footer as rows; the logo saves on its own. */
 export function KinBrandSection(
   props: KinWorkTarget & { readonly profile: KinCompanyProfile; readonly onRefresh: () => void },
 ) {
   const { environmentId, profile } = props;
   const canEdit = useAtomValue(kinClient.companyProfileSet.permissionAtom(environmentId));
-  const asker = useKinAskAgent(props);
   const [logoUrl = null] = useAssetUrls(
     environmentId,
     profile.logo === null ? [] : [kinLogoResource(profile.logo)],
@@ -170,26 +336,7 @@ export function KinBrandSection(
         ) : undefined
       }
     >
-      <KinSettingsRow
-        title={KIN_BRAND.logo}
-        wrap
-        detail={profile.logo === null ? KIN_BRAND_SETTINGS.logoNone : profile.logo.name}
-        leading={
-          profile.logo === null ? undefined : logoUrl === null ? (
-            <Skeleton className="size-5" />
-          ) : (
-            <img src={logoUrl} alt="" className="max-h-full max-w-full object-contain" />
-          )
-        }
-        control={
-          asker === null ? null : (
-            <Button size="xs" variant="outline" onClick={() => asker.ask(KIN_BRAND.askLogoDraft)}>
-              <MessageSquareIcon />
-              {profile.logo === null ? KIN_BRAND.askLogo : KIN_BRAND_SETTINGS.sendNew}
-            </Button>
-          )
-        }
-      />
+      <LogoRow {...props} logoUrl={logoUrl} canEdit={canEdit} />
       <div>
         <KinSettingsFacts
           facts={[

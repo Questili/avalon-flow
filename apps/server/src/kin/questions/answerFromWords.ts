@@ -2,8 +2,7 @@ import { KinChatError, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { storedClientId } from "../chat/KinChatRepository.ts";
-import { keySentSql } from "../chat/keySent.ts";
+import { typedSql } from "../chat/keySent.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 
 export const OUTSIDE_WORDS_REFUSAL =
@@ -17,11 +16,7 @@ export const TAP_ONLY_REFUSAL =
  * coding agent sent through its key (`chat/keySent.ts`), a copy from elsewhere, or a tap.
  */
 export const ownTypingSql = (m: string) =>
-  `${m}.author_kind = 'human' AND ${m}.kind = 'text' AND ${m}.status = 'posted'
-    AND ${m}.origin_json IS NULL AND trim(${m}.body) <> ''
-    AND NOT ${keySentSql(`${m}.client_message_id`)}
-    AND NOT EXISTS (SELECT 1 FROM kin_handoffs h WHERE h.org_id = ${m}.org_id
-      AND ${m}.client_message_id = '${storedClientId("send", "")}' || h.message_id)`;
+  `${typedSql(m)} AND ${m}.kind = 'text' AND ${m}.status = 'posted' AND trim(${m}.body) <> ''`;
 
 /** A turn that read outside text takes no answer from words, by any route. */
 export const refuseOutsideWords = Effect.fn("KinQuestions.refuseOutsideWords")(function* (turn: {

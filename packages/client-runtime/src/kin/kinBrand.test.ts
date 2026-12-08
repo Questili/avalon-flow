@@ -1,7 +1,13 @@
 import { KinOrgId, type KinCompanyBrand } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinBrandInput, kinContrastHint, kinHexColor } from "./kinBrand.ts";
+import {
+  kinBrandInput,
+  kinContrastHint,
+  kinHexColor,
+  kinLogoFile,
+  kinLogoResource,
+} from "./kinBrand.ts";
 
 const orgId = KinOrgId.make("org");
 const brand: KinCompanyBrand = {
@@ -57,5 +63,51 @@ describe("brand", () => {
       ok: false,
       problems: { primaryColor: "Use a colour like #1F4E79." },
     });
+  });
+
+  it.each([
+    [{ name: "logo.png", type: "image/png" }, "image", "image/png"],
+    [{ name: "LOGO.JPG", type: "" }, "image", "image/jpeg"],
+    [{ name: "mark.svg", type: "image/svg+xml" }, "file", "image/svg+xml"],
+    [{ name: "mark.svg", type: "" }, "file", "image/svg+xml"],
+  ] as const)("uploads %j as a logo", (file, type, mimeType) => {
+    expect(kinLogoFile({ ...file, size: 2048 })).toEqual({ ok: true, type, mimeType });
+  });
+
+  it("refuses what the host would, before uploading it", () => {
+    expect(kinLogoFile({ name: "logo.webp", type: "image/webp", size: 10 })).toEqual({
+      ok: false,
+      problem: "A logo is a PNG, JPEG or SVG image.",
+    });
+    expect(kinLogoFile({ name: "logo.png", type: "image/png", size: 10 * 1024 * 1024 }).ok).toBe(
+      true,
+    );
+    expect(
+      kinLogoFile({ name: "logo.png", type: "image/png", size: 10 * 1024 * 1024 + 1 }),
+    ).toEqual({ ok: false, problem: "That file is over 10 MB. Choose a smaller logo." });
+    expect(kinLogoFile({ name: "logo.png", type: "image/png", size: 0 })).toEqual({
+      ok: false,
+      problem: "That file is empty.",
+    });
+  });
+});
+
+it("asks for the logo inline, so an SVG one draws instead of downloading", () => {
+  expect(
+    kinLogoResource({
+      attachmentId: "kin-chat-1-svg",
+      name: "logo.svg",
+      mimeType: "image/svg+xml",
+      bytes: 417,
+      width: 240,
+      height: 80,
+      sha256: "0".repeat(64),
+    } as never),
+  ).toEqual({
+    _tag: "attachment",
+    attachmentId: "kin-chat-1-svg",
+    fileName: "logo.svg",
+    mimeType: "image/svg+xml",
+    disposition: "inline",
   });
 });
