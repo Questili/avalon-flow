@@ -910,7 +910,7 @@ export const keyFor = (label: string) => {
   return isFieldKey(key) ? key : undefined;
 };
 /** `Leave requests` is `leave_requests`. */
-const idFor = (name: string) => {
+export const idFor = (name: string) => {
   const id = name
     .normalize("NFKD")
     .toLowerCase()
@@ -1507,6 +1507,32 @@ export const defineList = Effect.fn("KinRegisters.defineList")(function* (
   yield* (yield* KinRefreshObserver).touch(orgId, "workLists");
 });
 
+/** Fails when the section the proposed list belongs to is turned off for this company. */
+export const sectionOffRefusal = Effect.fn("KinRegisters.sectionOffRefusal")(function* (
+  orgId: KinOrgId,
+  proposal: Proposal,
+) {
+  const register = proposal._tag === "new" ? proposal : yield* listDef(orgId, proposal.id);
+  const payments =
+    register === undefined
+      ? undefined
+      : "definition" in register
+        ? register.definition.payments
+        : register.payments;
+  const section =
+    sectionOfRegister({
+      id: proposal.id,
+      payments: payments === true ? 1 : null,
+      bankRegister: proposal._tag !== "new" && (yield* isBankRegister(orgId, proposal.id)) ? 1 : 0,
+    }) ?? sectionOfList(proposal.id);
+  if (section === null) return;
+  const shell = yield* KinShell.get(orgId);
+  if (!KinShell.sectionOn(shell, section))
+    return yield* invalid(
+      `${KinShell.sectionName(shell, section)} is turned off for this company.`,
+    );
+});
+
 /**
  * Creates or extends the list a proposal names, once the owner has answered it in this turn: by
  * tapping yes on the proposal's own card, or in a message of theirs in its chat written after it
@@ -1573,27 +1599,7 @@ export const carryOut = Effect.fn("KinRegisters.carryOut")(function* (input: {
     });
   const proposal = Option.getOrUndefined(decodeProposal(row.json));
   if (proposal === undefined) return yield* invalid("That proposal can no longer be read.");
-  const register = proposal._tag === "new" ? proposal : yield* listDef(input.orgId, proposal.id);
-  const payments =
-    register === undefined
-      ? undefined
-      : "definition" in register
-        ? register.definition.payments
-        : register.payments;
-  const section =
-    sectionOfRegister({
-      id: proposal.id,
-      payments: payments === true ? 1 : null,
-      bankRegister:
-        proposal._tag !== "new" && (yield* isBankRegister(input.orgId, proposal.id)) ? 1 : 0,
-    }) ?? sectionOfList(proposal.id);
-  if (section !== null) {
-    const shell = yield* KinShell.get(input.orgId);
-    if (!KinShell.sectionOn(shell, section))
-      return yield* invalid(
-        `${KinShell.sectionName(shell, section)} is turned off for this company.`,
-      );
-  }
+  yield* sectionOffRefusal(input.orgId, proposal);
   yield* defineList(input.orgId, proposal, input.now, answered[0]!.personId);
   yield* sql`UPDATE kin_list_proposals SET defined_at = ${input.now}
     WHERE org_id = ${input.orgId} AND proposal_id = ${input.proposalId}`;

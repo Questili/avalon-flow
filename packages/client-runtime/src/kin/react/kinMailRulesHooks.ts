@@ -11,7 +11,11 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
 import { kinListSend } from "../kinLists.ts";
-import { kinMailRuleCreateSend, type KinMailRuleDraftInput } from "../kinMailRuleDraft.ts";
+import {
+  kinMailRuleCreateSend,
+  kinMailRuleUpdateSend,
+  type KinMailRuleDraftInput,
+} from "../kinMailRuleDraft.ts";
 import {
   kinMailRulePermissions,
   kinMailRuleResumeSend,
@@ -33,6 +37,7 @@ export function makeKinMailRulesHooks<R, ER>(app: KinHookApp<R, ER>) {
     const can = kinMailRulePermissions({
       list,
       create: useAtomValue(kinClient.mailRuleCreate.permissionAtom(environmentId)),
+      update: useAtomValue(kinClient.mailRuleUpdate.permissionAtom(environmentId)),
       pause: useAtomValue(kinClient.mailRulePause.permissionAtom(environmentId)),
       resume: useAtomValue(kinClient.mailRuleResume.permissionAtom(environmentId)),
       remove: useAtomValue(kinClient.mailRuleRemove.permissionAtom(environmentId)),
@@ -58,6 +63,7 @@ export function makeKinMailRulesHooks<R, ER>(app: KinHookApp<R, ER>) {
     const remove = useAtomCommand(kinClient.mailRuleRemove, { reportFailure: false });
     const resume = useAtomCommand(kinClient.mailRuleResume, { reportFailure: false });
     const create = useAtomCommand(kinClient.mailRuleCreate, { reportFailure: false });
+    const update = useAtomCommand(kinClient.mailRuleUpdate, { reportFailure: false });
     const openChat = useAtomCommand(kinClient.chatWithAgent, { reportFailure: false });
     const online = () => kinHostConnected(environmentId);
     return {
@@ -81,6 +87,14 @@ export function makeKinMailRulesHooks<R, ER>(app: KinHookApp<R, ER>) {
           online,
           openChat: (input) => openChat({ environmentId, input }),
           create: (input) => create({ environmentId, input }),
+          ...(resolve === undefined ? {} : { resolve }),
+        }),
+      update: (ruleId: string, rule: KinMailRuleDraftInput, resolve?: M) =>
+        kinMailRuleUpdateSend({
+          ruleId,
+          rule,
+          online,
+          update: (input) => update({ environmentId, input }),
           ...(resolve === undefined ? {} : { resolve }),
         }),
       newId,

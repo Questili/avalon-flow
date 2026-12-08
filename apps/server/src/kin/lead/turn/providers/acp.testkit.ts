@@ -204,6 +204,9 @@ export const makeAcpFake = (
           holdsBack: true,
           deferredFindable: true,
           outsideServers: outside(given),
+          ...(driver === "antigravity"
+            ? { withoutUserProfile: given.isolatedProfile === true }
+            : {}),
           starts: Effect.gen(function* () {
             const reached: Record<string, boolean> = { start: outside(given) };
             for (const kind of ["load", "resume", "fork"] as const) {

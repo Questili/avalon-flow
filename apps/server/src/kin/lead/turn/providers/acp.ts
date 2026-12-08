@@ -60,7 +60,7 @@ export const NO_ASK_FIRST_REFUSAL =
 /**
  * A company seat however its session goes on: T3 hands a loaded, resumed or forked session its
  * servers again, and on Antigravity asks for a mode (Auto runs tools unasked) by mode or option.
- * Until a company has its own Antigravity profile, its seats stay in the ask-first mode.
+ * Ask-first stays as a second line behind the seat's own profile (`isolatedProfile`).
  */
 const holdSeat = (
   runtime: Runtime,
@@ -131,8 +131,8 @@ const holdSeat = (
 };
 
 /**
- * An Antigravity ask to run a tool from another MCP server: agy also loads the user's own
- * `mcp_config.json`, which a company seat can't unload, so its calls are refused here.
+ * An Antigravity ask to run a tool from another MCP server. A seat's profile has no user
+ * `mcp_config.json`; refusing here still holds if one ever reaches it.
  */
 const otherServerTool = (request: AcpSchema.RequestPermissionRequest) => {
   const title = request.toolCall.title?.trim() ?? "";
@@ -369,7 +369,8 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                       ),
                     );
             if (plan === undefined) return yield* make(input);
-            const seat = companyServers(input);
+            // Any seat on a driver that keeps the user's own servers, rules and skills runs without them.
+            const seat = { ...companyServers(input), isolatedProfile: true };
             if (plan.seat === "dream")
               return holdSeat(
                 yield* make(seat),

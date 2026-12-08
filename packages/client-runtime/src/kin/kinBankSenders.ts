@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Atom } from "effect/reactivity";
+import { msg } from "gt-i18n";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import { createKinQueryAtomFamily, createKinRpcCommand, type KinPermission } from "./kinAccess.ts";
@@ -39,7 +40,11 @@ export const KIN_BANK_SENDER_METHODS = {
   list: "kin.bankSenders.list",
   add: "kin.bankSenders.add",
   remove: "kin.bankSenders.remove",
+  approve: "kin.bankSenders.approve",
+  decline: "kin.bankSenders.decline",
 } as const;
+
+export type KinBankSenderDecision = "approve" | "decline";
 
 const ADDRESS_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 const ENDING_RE = /^\d{4}$/;
@@ -120,6 +125,25 @@ export const KIN_BANK_SENDERS = {
   bankNameTooLong: "Use 160 characters or fewer for the bank name.",
   accountsRequired: "Enter at least one four-digit account ending.",
   accountsInvalid: "Enter four-digit account endings only, like 4821 or 4821, 7310.",
+} as const;
+
+/** Approve and Decline on a waiting address, said the way Billing senders says them. */
+export const KIN_BANK_SENDER_DECIDE = {
+  action: {
+    approve: msg("Approve"),
+    decline: msg("Decline"),
+  } satisfies Readonly<Record<KinBankSenderDecision, string>>,
+  approveTitle: (address: string) => msg`Count alerts from ${{ address }}?`,
+  approveDetail: (bankName: string, endings: string) =>
+    msg`Its alerts about ${{ bankName }} accounts ending ${{ endings }} become Bank transactions, held ones too. Nothing is marked paid without a tap.`,
+  declineTitle: (address: string) => msg`Decline ${{ address }}?`,
+  declineDetail: msg(
+    "Avalon Flow won't count its alerts or ask about it again. Count alerts here adds it back at any time.",
+  ),
+  failed: {
+    approve: msg("Couldn't approve this bank alert address."),
+    decline: msg("Couldn't decline this bank alert address."),
+  } satisfies Readonly<Record<KinBankSenderDecision, string>>,
 } as const;
 
 export const KIN_BANK_SENDER_EMPTY_DRAFT: KinBankSenderDraft = {
@@ -249,10 +273,13 @@ export interface KinBankSenderRowView {
   readonly bankName: string;
   readonly state: KinBankSenderState;
   readonly stateLabel: string;
+  readonly accounts: ReadonlyArray<string>;
   readonly accountsLine: string | null;
   readonly countsLine: string | null;
   readonly decidedLine: string | null;
   readonly waitingLine: string | null;
+  /** Waiting, with the endings its alerts named, which Approve counts. */
+  readonly canDecide: boolean;
   readonly canRemove: boolean;
   readonly canAddAgain: boolean;
 }
@@ -302,6 +329,7 @@ export function kinBankSenderRowView(
     bankName: row.bankName,
     state: row.state,
     stateLabel: KIN_BANK_SENDERS.states[row.state],
+    accounts: row.accounts,
     accountsLine,
     countsLine,
     decidedLine,
@@ -310,6 +338,8 @@ export function kinBankSenderRowView(
         ? // An older server sends no flag: keep the words it was built with.
           KIN_BANK_SENDERS.waitingForOwner(options.ownerName, row.askedInChat !== false)
         : null,
+    // An older server sends a waiting address without its endings, so only chat can approve it.
+    canDecide: row.state === "waiting" && row.accounts.length > 0,
     canRemove: row.state === "approved",
     canAddAgain: row.state === "declined",
   };
@@ -342,21 +372,34 @@ export function kinBankSenderPermissions(input: {
   readonly list: KinPermission;
   readonly canAdd: boolean;
   readonly canRemove: boolean;
+  readonly canApprove?: boolean | undefined;
+  readonly canDecline?: boolean | undefined;
 }): {
   readonly visible: boolean;
   readonly canAdd: boolean;
   readonly canRemove: boolean;
+  readonly canApprove: boolean;
+  readonly canDecline: boolean;
 } {
-  if (input.list === "refused") return { visible: false, canAdd: false, canRemove: false };
+  if (input.list === "refused")
+    return {
+      visible: false,
+      canAdd: false,
+      canRemove: false,
+      canApprove: false,
+      canDecline: false,
+    };
   const ready = input.list === "granted";
   return {
     visible: true,
     canAdd: ready && input.canAdd,
     canRemove: ready && input.canRemove,
+    canApprove: ready && input.canApprove === true,
+    canDecline: ready && input.canDecline === true,
   };
 }
 
-/** The three guarded bank alert sender commands and cached list query for one app runtime. */
+/** The guarded bank alert sender commands and cached list query for one app runtime. */
 export function makeKinBankSenders<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   guardedRead: typeof kinGuardedRead,
@@ -391,6 +434,22 @@ export function makeKinBankSenders<R, ER>(
     bankSendersRemove: createKinRpcCommand(runtime, {
       label: "kin:bank-senders:remove",
       tag: KIN_BANK_SENDER_METHODS.remove,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ input }) => `${input.orgId}:${input.address.trim().toLowerCase()}`,
+      },
+    }),
+    bankSendersApprove: createKinRpcCommand(runtime, {
+      label: "kin:bank-senders:approve",
+      tag: KIN_BANK_SENDER_METHODS.approve,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ input }) => `${input.orgId}:${input.address.trim().toLowerCase()}`,
+      },
+    }),
+    bankSendersDecline: createKinRpcCommand(runtime, {
+      label: "kin:bank-senders:decline",
+      tag: KIN_BANK_SENDER_METHODS.decline,
       concurrency: {
         mode: "singleFlight",
         key: ({ input }) => `${input.orgId}:${input.address.trim().toLowerCase()}`,

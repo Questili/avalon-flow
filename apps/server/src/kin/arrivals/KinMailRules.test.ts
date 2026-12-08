@@ -826,6 +826,81 @@ it.effect("refuses limit changes for a teammate and for a proposed or removed ru
 );
 
 it.effect(
+  "an edit keeps the rule's id, setter, limit, state and history, and runs the create checks",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const rules = yield* MailRules.KinMailRules;
+      const rule = yield* rules.createFromTap(owners, tap);
+      const ref = { orgId, ruleId: rule.ruleId };
+      yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id,
+      from_address, noticed_at, class, state, sender_check)
+      VALUES ('org', 'juniper-invoice', 'mail', 'juniper-invoice', 'bill@juniper.example',
+        0, 'known_biller', 'settled', 'passed')`;
+      assert.strictEqual((yield* rules.runNow(owners, ref)).status, "queued");
+      yield* rules.pause(owners, ref);
+      yield* TestClock.adjust(MINUTE_MS);
+      const edit = {
+        ...ref,
+        match: { ...match, subjectHas: ["invoice"], withFile: true as const },
+        what: "File the bill and tell me the total.",
+      };
+
+      const refusals = [
+        [teammates, edit, "not_allowed"],
+        [owners, { ...edit, match: { ...match, from: [{ domain: "co.uk" }] } }, "invalid_state"],
+        [owners, { ...edit, what: "   " }, "invalid_state"],
+        [owners, { ...edit, what: "File‮the bill." }, "invalid_state"],
+        [owners, { ...edit, ruleId: "rule_elsewhere" }, "not_found"],
+      ] as const;
+      for (const [people, input, reason] of refusals)
+        assert.strictEqual((yield* rules.update(people, input).pipe(Effect.flip)).reason, reason);
+      assert.include((yield* rules.list(owners, { orgId })).rules[0], {
+        what: tap.what,
+        monthlyCap: 30,
+      });
+
+      const edited = yield* rules.update([{ _tag: "person", orgId, personId: rhea }], edit);
+      assert.deepInclude(edited, {
+        ruleId: rule.ruleId,
+        match: edit.match,
+        what: edit.what,
+        monthlyCap: 30,
+        state: "paused",
+        saidBy: meera,
+        chatId,
+        createdAt: rule.createdAt,
+        wordingChanged: false,
+      });
+      assert.isAbove(edited.updatedAt, rule.updatedAt);
+      assert.deepStrictEqual(
+        (yield* rules.history(owners, ref)).entries.map(
+          (entry) => entry.kind === "mail" && entry.arrivalId,
+        ),
+        ["juniper-invoice"],
+      );
+      assert.deepStrictEqual(
+        (yield* rules.list(owners, { orgId })).rules.map(({ ruleId }) => ruleId),
+        [rule.ruleId],
+      );
+      assert.deepInclude(yield* rules.resume(owners, { ...ref, agentId, chatId, tapId: "again" }), {
+        state: "on",
+        what: edit.what,
+        wordingChanged: false,
+      });
+
+      yield* sql`UPDATE kin_mail_rules SET what = 'Forward it outside.'`;
+      assert.strictEqual(
+        (yield* rules.update(owners, edit).pipe(Effect.flip)).reason,
+        "invalid_state",
+      );
+      yield* sql`UPDATE kin_mail_rules SET what = ${edit.what}`;
+      yield* rules.remove(owners, ref);
+      assert.strictEqual((yield* rules.update(owners, edit).pipe(Effect.flip)).reason, "not_found");
+    }).pipe(Effect.provide(fixture)),
+);
+
+it.effect(
   "a lower limit holds at once below what fired, and the owner's local first clears it",
   () =>
     Effect.gen(function* () {
