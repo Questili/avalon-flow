@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { takenPrivateClientId } from "../chat/keySent.ts";
 import {
   askTurn,
   agentId,
@@ -142,6 +143,14 @@ it.effect("refused for a message a key or coding agent sent as the owner", () =>
     yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
       SELECT org_id, event_id, 'coding agent' FROM kin_events
       WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId}`;
+    assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), SECRET_REQUEST_REFUSAL);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a group's words Kin copied into the owner's own chat don't start a secret card", () =>
+  Effect.gen(function* () {
+    const { direct } = yield* seed();
+    const turn = yield* askTurn(takenPrivateClientId("group-message"), direct.chatId, rhea);
     assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), SECRET_REQUEST_REFUSAL);
   }).pipe(Effect.provide(layer)),
 );

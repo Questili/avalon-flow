@@ -21,6 +21,7 @@ import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
 import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { typedBy } from "../chat/keySent.ts";
 
 type Turn = {
   readonly orgId: KinOrgId;
@@ -360,6 +361,9 @@ const ownerAlone = Effect.fn("KinSharedTools.ownerAlone")(function* (turn: Turn)
         AND json_extract(e.json, '$.origin') IS NULL
         AND json_extract(e.json, '$.provenance._tag') = 'human'
         AND json_extract(e.json, '$.provenance.personId') = a.owner_person_id
+        AND EXISTS (SELECT 1 FROM kin_messages m WHERE m.org_id = e.org_id
+          AND m.message_id = json_extract(e.json, '$.messageId')
+          AND ${typedBy(sql, "m", sql.literal("a.owner_person_id"), sql.literal("c.chat_id"))})
         AND NOT EXISTS (SELECT 1 FROM kin_event_outside o
           WHERE o.org_id = e.org_id AND o.event_id = e.event_id)) AS started
     FROM kin_chats c JOIN kin_agents a ON a.org_id = c.org_id AND a.agent_id = ${turn.agentId}
