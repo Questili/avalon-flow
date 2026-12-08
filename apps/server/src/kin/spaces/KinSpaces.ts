@@ -40,14 +40,14 @@ import { KinRefreshHub, KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { coalesced, viewHash } from "../hashedLive.ts";
 import * as Operations from "../operations/Operations.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
-import { partiesWhere } from "../work/crm.ts";
+import { campaignsNamed, partiesWhere, sourceShown } from "../work/crm.ts";
 import { stagesOf } from "../work/dealStages.ts";
+import { dealValuesSeen } from "../work/dealValues.ts";
 import * as Deals from "../work/deals.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { parseFields } from "../work/lists.ts";
 import * as Clients from "../work/ownerClients.ts";
 import { principalOfText } from "../work/projectSpine.ts";
-import { placesOf } from "../work/teamView.ts";
 import { toolNamesOf } from "../work/toolNames.ts";
 import { applyOps, describeOps } from "./patch.ts";
 import { KIN_SPACE_PRESETS } from "./presets.ts";
@@ -84,6 +84,25 @@ const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const unknownSpace = new KinChatError({ reason: "not_found", message: "There is no such space." });
+const notHere = new KinChatError({ reason: "not_allowed", message: REFUSAL_WORDS.ownerOnly });
+const accessEnded = new KinChatError({
+  reason: "not_allowed",
+  message: "Your access to this company has ended.",
+});
+
+/** The person asking in this company while they belong to it; once removed, nothing reads or changes. */
+const personIn = Effect.fn("KinSpaces.personIn")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const person = people.find((one) => one.orgId === orgId);
+  if (person === undefined) return yield* notHere;
+  const sql = yield* SqlClient.SqlClient;
+  const [here] = yield* sql`SELECT 1 AS here FROM kin_people
+    WHERE org_id = ${orgId} AND person_id = ${person.personId} AND removed_at IS NULL`;
+  if (here === undefined) return yield* accessEnded;
+  return person;
+});
 
 interface Version {
   readonly rev: number;
@@ -150,13 +169,15 @@ const fieldsFor = Effect.fn("KinSpaces.fields")(function* (
   orgId: KinOrgId,
   list: KinSpaceList,
   full: boolean,
+  ownerLevel = false,
 ) {
   if (list === "clients") {
     const all: ReadonlyArray<KinSpaceField> = [
       { name: "title", label: "Name", kind: "text", writes: true },
       { name: "kind", label: "Kind", kind: "choice", options: CLIENT_KINDS, writes: false },
       { name: "source", label: "Came from", kind: "text", writes: true },
-      { name: "owner", label: "Looks after", kind: "person", writes: true },
+      // Only the owner level hands a client to someone else, as Clients' own writer allows.
+      { name: "owner", label: "Looks after", kind: "person", writes: ownerLevel },
       { name: "notes", label: "Notes", kind: "text", writes: true, multiline: true },
       { name: "created", label: "Added", kind: "date", writes: false },
       { name: "updated", label: "Last changed", kind: "date", writes: false },
@@ -216,14 +237,22 @@ const readClients = Effect.fn("KinSpaces.readClients")(function* (
     FROM kin_records c
     WHERE ${sql.and([sql`c.org_id = ${orgId}`, sql`c.register_id = 'clients'`, ...where])}
     ORDER BY c.updated_at DESC, c.key LIMIT ${CLIENT_CAP + 1}`;
-  const rows: ReadonlyArray<KinSpaceRow> = stored.slice(0, CLIENT_CAP).map((row) => {
+  const kept = stored.slice(0, CLIENT_CAP);
+  const campaigns = works
+    ? yield* campaignsNamed(
+        orgId,
+        kept.map((row) => text(parseFields(row.fieldsJson).source)),
+        viewer,
+      )
+    : new Map();
+  const rows: ReadonlyArray<KinSpaceRow> = kept.map((row) => {
     const fields = parseFields(row.fieldsJson);
     const owner = `${row.ownerKind}:${row.ownerId}`;
     const values: KinSpaceValues = works
       ? {
           title: row.title,
           kind: row.category === "prospect" || row.category === "vendor" ? row.category : "client",
-          source: text(fields.source),
+          source: sourceShown(text(fields.source), campaigns).source ?? null,
           owner,
           notes: row.notes === "" ? null : row.notes,
           created: isoOf(row.createdAt),
@@ -247,19 +276,15 @@ const readClients = Effect.fn("KinSpaces.readClients")(function* (
     rows,
     more: Math.max(0, (counted?.count ?? stored.length) - CLIENT_CAP),
     full: works,
+    ownerLevel,
     add: ownerLevel || works,
   };
 });
 
-/**
- * Open deals as this person may read them, through Deals' own read. A deal's value is company
- * money: the owner level and anyone with Money read every one, anyone else only the value of the
- * deals they look after, so every total they see is their own.
- */
+/** Open deals as this person may read them, values included, through Deals' own read. */
 const readDeals = Effect.fn("KinSpaces.readDeals")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
-  me: string,
   _params: KinSpaceSourceParams,
 ) {
   const result = yield* Deals.deals(people, { orgId });
@@ -276,7 +301,7 @@ const readDeals = Effect.fn("KinSpaces.readDeals")(function* (
         title: deal.title,
         party: { key: deal.party.key, title: deal.party.title },
         stage: deal.stage,
-        value: allMoney || owner === me ? (deal.value ?? null) : null,
+        value: deal.value ?? null,
         owner,
         expected: deal.expectedAt,
         state: deal.state,
@@ -288,15 +313,13 @@ const readDeals = Effect.fn("KinSpaces.readDeals")(function* (
   return { rows, more: result.more, allMoney };
 });
 
-/** The owner level, or a teammate with the Money switch: who reads the company's money. */
+/** Whether this person reads every deal's value, by the one rule (`dealValuesSeen`). */
 const seesAllMoney = Effect.fn("KinSpaces.seesAllMoney")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
   const viewer = yield* Clients.reader(people, orgId);
-  if (viewer._tag === "ownerLevel") return true;
-  const person = people.find((one) => one.orgId === orgId);
-  return person === undefined ? false : (yield* placesOf(orgId, person.personId)).money;
+  return (yield* dealValuesSeen(orgId, viewer)).all;
 });
 
 const refusedRead = (error: unknown) =>
@@ -313,7 +336,7 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
   lists: ReadonlyArray<KinSpaceList>,
   params: KinSpaceSourceParams = {},
 ) {
-  const person = people.find((one) => one.orgId === orgId)!;
+  const person = yield* personIn(people, orgId);
   const me = `person:${person.personId}`;
   const out: Array<{
     list: KinSpaceList;
@@ -328,9 +351,10 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
         Effect.catchIf(refusedRead, () => Effect.succeed(null)),
       );
       if (read === null) continue;
-      out.push({ list, fields: yield* fieldsFor(orgId, list, read.full), ...read });
+      const { ownerLevel, ...rest } = read;
+      out.push({ list, fields: yield* fieldsFor(orgId, list, read.full, ownerLevel), ...rest });
     } else {
-      const read = yield* readDeals(people, orgId, me, params).pipe(
+      const read = yield* readDeals(people, orgId, params).pipe(
         Effect.catchIf(refusedRead, () => Effect.succeed(null)),
       );
       if (read === null) continue;
@@ -358,8 +382,7 @@ export const personCaller = (
   rpcTag: "kin.spaces.change" | "kin.spaces.shape",
 ): SpaceCaller | KinChatError => {
   const person = people.find((one) => one.orgId === orgId);
-  if (person === undefined)
-    return new KinChatError({ reason: "not_allowed", message: REFUSAL_WORDS.ownerOnly });
+  if (person === undefined) return notHere;
   return {
     people,
     person,
@@ -419,7 +442,7 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
   const sql = yield* SqlClient.SqlClient;
   const refresh = yield* KinRefreshObserver;
   const { orgId, space } = input;
-  const { personId } = caller.person;
+  const { personId } = yield* personIn([caller.person], orgId);
   const ops = yield* Operations.resolve();
   const outcome = yield* ops.run("space.shape", caller.operations, {
     target: space,
@@ -550,9 +573,7 @@ export const view = Effect.fn("KinSpaces.view")(function* (
   input: KinSpaceInput,
 ) {
   const { orgId } = input;
-  const person = people.find((one) => one.orgId === orgId);
-  if (person === undefined)
-    return yield* new KinChatError({ reason: "not_allowed", message: REFUSAL_WORDS.ownerOnly });
+  const person = yield* personIn(people, orgId);
   const { body, rev, from } = yield* current(orgId, input.space, person.personId);
   const lists = yield* readLists(people, orgId, kinSpaceListsRead(body));
   const names = yield* toolNamesOf(orgId, null);
@@ -577,8 +598,7 @@ export const list = Effect.fn("KinSpaces.list")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
-  const person = people.find((one) => one.orgId === orgId);
-  if (person === undefined) return { spaces: [] };
+  const person = yield* personIn(people, orgId);
   const spaces = [];
   for (const id of yield* spaceIds(orgId, person.personId)) {
     const found = yield* current(orgId, id, person.personId).pipe(Effect.option);
@@ -687,7 +707,8 @@ export const change = Effect.fn("KinSpaces.change")(function* (
   input: KinSpaceChangeInput,
 ) {
   const { orgId } = input;
-  const { body } = yield* current(orgId, input.space, caller.person.personId);
+  const { personId } = yield* personIn([caller.person], orgId);
+  const { body } = yield* current(orgId, input.space, personId);
   if (!kinSpaceListsRead(body).includes(input.change.list))
     return yield* invalid(`This space doesn't show ${input.change.list}.`);
   const ops = yield* Operations.resolve();

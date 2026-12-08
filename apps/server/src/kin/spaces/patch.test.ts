@@ -270,3 +270,109 @@ describe("applyOps", () => {
     ).toBe("Pipeline as table; add removed");
   });
 });
+
+describe("every route into a stored layout passes the same checks (review H5, H6)", () => {
+  const codes = (out: ReturnType<typeof applyOps>) =>
+    out.ok ? [] : out.errors.map((one) => [one.code, one.part ?? null]);
+  const deals = {
+    id: "evil-deals",
+    type: "list",
+    layout: "rows",
+    source: { list: "deals" },
+    columns: ["title", "value"],
+  };
+
+  it("never replaces a container's parts through set", () => {
+    const out = applyOps(
+      starter,
+      [{ op: "set", part: "figures", props: { blocks: [deals] } }],
+      clientsOnly,
+    );
+    expect(codes(out)).toEqual([["bad_value", "figures"]]);
+  });
+
+  it("checks parts nested at any depth inside an added container", () => {
+    const nested = (inner: Record<string, unknown>) => ({
+      op: "add",
+      into: "home",
+      part: {
+        id: "outer",
+        type: "container",
+        blocks: [{ id: "inner", type: "container", blocks: [inner] }],
+      },
+    });
+    // A list this person can't read, two levels down.
+    expect(codes(applyOps(starter, [nested(deals)], clientsOnly))).toEqual([
+      ["unknown_source", "evil-deals"],
+    ]);
+    // A field name that is only a JavaScript object's own word.
+    const odd = {
+      id: "odd",
+      type: "list",
+      layout: "rows",
+      source: { list: "clients", where: [{ field: "constructor", op: "is", value: "x" }] },
+      columns: ["title"],
+    };
+    expect(codes(applyOps(starter, [nested(odd)], both))).toEqual([["unknown_field", "odd"]]);
+    // An id the page already has, deep inside.
+    expect(codes(applyOps(starter, [nested({ ...deals, id: "pipeline" })], both))).toEqual([
+      ["duplicate_id", "pipeline"],
+    ]);
+  });
+
+  it("keeps to the space's depth, parts and size", () => {
+    const chain = (depth: number): Record<string, unknown> =>
+      depth === 0
+        ? { id: "leaf", type: "container", blocks: [] }
+        : { id: `level-${depth}`, type: "container", blocks: [chain(depth - 1)] };
+    expect(codes(applyOps(starter, [{ op: "add", into: "home", part: chain(8) }], both))).toEqual([
+      ["limit", null],
+    ]);
+    const wide = (n: number, prefix: string) =>
+      Array.from({ length: n }, (_, index) => ({
+        id: `${prefix}-${index}`,
+        type: "list",
+        layout: "rows",
+        source: { list: "clients" },
+        columns: ["title"],
+      }));
+    const many = Array.from({ length: 6 }, (_, index) => ({
+      op: "add",
+      into: "home",
+      part: { id: `box-${index}`, type: "container", blocks: wide(20, `row-${index}`) },
+    }));
+    expect(codes(applyOps(starter, many, both))).toEqual([["limit", null]]);
+    const long = "x".repeat(81);
+    const params = applyOps(
+      starter,
+      [
+        {
+          op: "add",
+          into: "home",
+          part: {
+            id: "dated",
+            type: "list",
+            layout: "rows",
+            source: { list: "clients", params: { asOf: long, scenario: long } },
+            columns: ["title"],
+          },
+        },
+      ],
+      both,
+    );
+    expect(params.ok).toBe(false);
+  });
+
+  it("refuses moving a container into one inside it", () => {
+    const out = applyOps(
+      starter,
+      [
+        { op: "add", into: "home", part: { id: "a", type: "container", blocks: [] } },
+        { op: "add", into: "a", part: { id: "b", type: "container", blocks: [] } },
+        { op: "move", part: "a", into: "b" },
+      ],
+      both,
+    );
+    expect(codes(out)).toEqual([["unknown_part", "b"]]);
+  });
+});

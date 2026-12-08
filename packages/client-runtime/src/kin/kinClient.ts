@@ -2360,6 +2360,11 @@ export function makeKinClient<R, ER>(
       tag: "kin.work.updateList",
       concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.list}` },
     }),
+    workListDefine: createKinRpcCommand(runtime, {
+      label: "kin:work:list:define",
+      tag: "kin.work.defineList",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.orgId },
+    }),
     workPaymentRecord: createKinRpcCommand(runtime, {
       label: "kin:work:payment:record",
       tag: "kin.work.recordPayment",

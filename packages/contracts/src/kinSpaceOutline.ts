@@ -1,6 +1,7 @@
 import { formatKinMoney } from "./kinCurrency.ts";
 import {
   kinSpaceAggregate,
+  kinSpaceCurrencyOf,
   kinSpaceGroups,
   kinSpaceListOf,
   kinSpaceSourceRows,
@@ -222,7 +223,8 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
             return;
           }
           const rows = kinSpaceSourceRows(block.source, list.fields, list.rows, context);
-          const value = sumText(kinSpaceAggregate(block.agg, rows));
+          const currency = kinSpaceCurrencyOf(block.agg, list.rows);
+          const value = sumText(kinSpaceAggregate(block.agg, rows, currency));
           const along = block.type === "chart" ? block.axis : block.groupBy;
           lines.push(
             `${named} · ${what} of ${block.source.list}${along === undefined ? "" : ` by ${label(along)}`} · ${value} over ${rows.length}`,
@@ -233,7 +235,7 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
               : grouped(rows, block.source, along).map((one) => ({
                   value: one.value,
                   count: one.rows.length,
-                  amount: sumText(kinSpaceAggregate(block.agg, one.rows)),
+                  amount: sumText(kinSpaceAggregate(block.agg, one.rows, currency)),
                 }));
           if (groups !== undefined)
             lines.push(`${pad}    ${groups.map((one) => `${one.value} ${one.amount}`).join("; ")}`);

@@ -22,6 +22,7 @@ vi.mock(import("../../state/environments"), async (original) => ({
         label: "Ambermill Studio test host",
         displayUrl: "http://localhost:12345",
         relayManaged: false,
+        pinned: false,
         entry: {
           target: new PrimaryConnectionTarget({
             environmentId: EnvironmentId.make("studio"),

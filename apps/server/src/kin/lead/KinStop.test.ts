@@ -198,7 +198,7 @@ describe("KinStop", () => {
   // QA: Stop pressed twice answered true both times, so a client couldn't tell it was done.
   it.effect.each([
     ["an owner's stop answers true once, then says who stopped it only when it ends", "stop"],
-    ["a member stops their own turn, but a chat peer cannot stop it", "member"],
+    ["a member stops their own turn in their direct chat, but nobody else can", "member"],
     ["a card stop force-stops the run after the interrupt is ignored for 30 seconds", "card"],
     ["a reply that completes before the interrupt takes effect is not called stopped", "complete"],
     ["a stopped run posts once when its reply wind-down fails", "wind-down"],
@@ -291,6 +291,9 @@ describe("KinStop", () => {
         if (mode === "member") {
           const chatId = KinChatId.make("owner-chat");
           const createdAt = DateTime.formatIso(yield* DateTime.now);
+          // A turn's starter stops it only outside groups; in a group the group's rule decides.
+          yield* sql`UPDATE kin_chats SET kind = 'direct', direct_key = 'member-direct'
+            WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
           for (const [id, name] of [
             [memberId, "Invented Member"],
             [peerId, "Invented Peer"],

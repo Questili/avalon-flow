@@ -1,4 +1,11 @@
 // @effect-diagnostics globalDate:off globalTimers:off - Pure view helpers format a mail thread's date, and a held press waits on the device's timer, outside an Effect runtime.
+import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import {
+  kinClaimText,
+  kinMarkedParts,
+  kinVisibleText,
+  type KinShownPart,
+} from "@t3tools/shared/kinShownText";
 import { formatAttachmentSize } from "../state/attachments.ts";
 import { kinNow } from "./kinNow.ts";
 import {
@@ -60,6 +67,8 @@ export interface KinChoiceCardView {
     readonly action: string | null;
     /** The yes or no of a yes/no pair, such as a send card's Confirm and Cancel. */
     readonly kind: "yes" | "no" | null;
+    /** It stops a working agent, which only someone who may stop agents in the chat can do. */
+    readonly stopsAgent: boolean;
   }>;
   /** A picture of what is asked about, such as a new logo: a file in the card's chat. */
   readonly image: { readonly attachmentId: string; readonly mimeType: string } | null;
@@ -205,6 +214,118 @@ export interface KinSendView {
     readonly at: string;
     readonly confirmId: string | null;
   } | null;
+  /** A connected tool's call: where it runs, the tool, and its arguments; null on other cards. */
+  readonly call: KinSendCall | null;
+}
+
+/**
+ * A call as a person approves it. `tool` is the tool's own name, which the service can't dress
+ * up, so it always shows; `says` is the service's description of it, its claim and never fact:
+ * the card draws `label` as its own words and `claim` apart, inside quotation marks it draws.
+ */
+export interface KinSendCall {
+  readonly service: string;
+  readonly tool: string;
+  readonly says: { readonly label: string; readonly claim: string } | null;
+  /** One labelled line each; null when the arguments aren't an object (the body shows instead). */
+  readonly args: ReadonlyArray<KinSendArg> | null;
+  /** "12 details", above the list, so a person knows how many there are before any scroll. */
+  readonly count: string;
+}
+
+/** One of a call's arguments as a person reads it; a long one is clipped until pressed. */
+export interface KinSendArg {
+  /** The argument's own name, unique on the card. */
+  readonly key: string;
+  readonly label: string;
+  /** The value as shown, each invisible character in it named, as "⟨U+202E⟩"; it is sent as is. */
+  readonly value: string;
+  readonly parts: ReadonlyArray<KinShownPart>;
+  /** What a list or a group of fields holds, as "3 fields"; null on a plain value. */
+  readonly inside: string | null;
+  readonly long: boolean;
+}
+
+/** The words around a call's arguments. */
+export const KIN_SEND_CALL_COPY = {
+  moreBelow: msg("More below"),
+} as const;
+
+/** "create_invoice" or "createInvoice" read "Create invoice". */
+function kinPlainName(name: string): string {
+  const words = name
+    .replace(/(\p{Ll}|\d)(\p{Lu})/gu, "$1 $2")
+    .replace(/[\s_\-.:/]+/gu, " ")
+    .trim();
+  const lower = words.replace(
+    /\b(\p{Lu})(\p{Ll})/gu,
+    (_, first: string, rest: string) => `${first.toLowerCase()}${rest}`,
+  );
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+const argText = (value: unknown): string =>
+  value === null
+    ? "None"
+    : typeof value === "string"
+      ? value
+      : Array.isArray(value) && value.length === 0
+        ? "None"
+        : Array.isArray(value) && value.every((one) => typeof one !== "object" || one === null)
+          ? value.map(argText).join(", ")
+          : typeof value === "object"
+            ? JSON.stringify(value)
+            : String(value);
+
+const argInside = (value: unknown, resolve: M): string | null => {
+  if (value === null || typeof value !== "object") return null;
+  if (Array.isArray(value)) {
+    const count = value.length;
+    return count === 0
+      ? null
+      : resolve(
+          msg`${plural({ count }, { one: part`${{ count }} item`, other: part`${{ count }} items` })}`,
+        );
+  }
+  const count = Object.keys(value).length;
+  return count === 0
+    ? null
+    : resolve(
+        msg`${plural({ count }, { one: part`${{ count }} field`, other: part`${{ count }} fields` })}`,
+      );
+};
+
+const parseArgs = (body: string): unknown => {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A call's arguments as sent (`JSON.stringify`), as labelled lines; null when not an object.
+ * Two names that read the same in words (`user_id`, `userId`) each show by their own name.
+ */
+function kinCallArgs(body: string, resolve: M): ReadonlyArray<KinSendArg> | null {
+  const args = parseArgs(body);
+  if (args === null || typeof args !== "object" || Array.isArray(args)) return null;
+  const named = Object.entries(args).map(([key, value]) => {
+    const own = kinVisibleText(key) || key;
+    return { key, own, plain: kinPlainName(own) || own, value };
+  });
+  return named.map(({ key, own, plain, value }) => {
+    const parts = kinMarkedParts(argText(value));
+    const shown = parts.map((one) => (one.mark ? `⟨${one.text}⟩` : one.text)).join("");
+    return {
+      key,
+      label: named.filter((one) => one.plain === plain).length > 1 ? own : plain,
+      value: shown,
+      parts,
+      inside: argInside(value, resolve),
+      long: shown.length > 100 || shown.includes("\n"),
+    };
+  });
 }
 
 /** A mail card's editable words, as its form holds them: addresses comma-separated. */
@@ -329,7 +450,12 @@ export function kinQuotedInZone(quoted: string, raw: string | null): string {
   return `On ${day} at ${time}, ${quoted.slice(`On ${raw}, `.length)}`;
 }
 
-function kinSendView(send: KinSendCard, now: Date, confirmId: string | null): KinSendView {
+function kinSendView(
+  send: KinSendCard,
+  now: Date,
+  confirmId: string | null,
+  resolve: M,
+): KinSendView {
   // Cards from before accounts carry only the account, in `from`.
   const account = send.account === undefined ? send.from : send.account;
   const legacy = send.account === undefined ? (send.from === null ? "" : ` from ${send.from}`) : "";
@@ -358,7 +484,7 @@ function kinSendView(send: KinSendCard, now: Date, confirmId: string | null): Ki
           { label: "Invites", value: send.to.length === 0 ? "No one" : send.to.join(", ") },
         ]
       : send.action === "call"
-        ? [{ label: "Tool", value: send.subject }]
+        ? []
         : [
             ...fromLines,
             { label: "To", value: send.to.join(", ") },
@@ -386,7 +512,7 @@ function kinSendView(send: KinSendCard, now: Date, confirmId: string | null): Ki
     })),
     attachments: send.attachments.map((file) => ({
       name: file.name,
-      detail: [file.label, formatAttachmentSize(file.bytes)]
+      detail: [file.label, formatAttachmentSize(file.bytes, undefined, undefined)]
         .filter((part) => part !== null)
         .join(" · "),
     })),
@@ -425,6 +551,25 @@ function kinSendView(send: KinSendCard, now: Date, confirmId: string | null): Ki
             at: send.mayHaveGone.at,
             confirmId,
           },
+    call:
+      send.action === "call" && send.calendarDelete !== true ? kinSendCall(send, resolve) : null,
+  };
+}
+
+function kinSendCall(send: KinSendCard, resolve: M): KinSendCall {
+  const service = kinVisibleText(send.service) || send.service;
+  // Cut again here: a card stored before the host cut at quotation marks shows the same claim.
+  const claim = kinClaimText(send.does ?? "");
+  const args = kinCallArgs(send.body, resolve);
+  const count = args?.length ?? 0;
+  return {
+    service,
+    tool: kinVisibleText(send.subject) || send.subject,
+    says: claim === "" ? null : { label: resolve(msg`${{ service }} says:`), claim },
+    args,
+    count: resolve(
+      msg`${plural({ count }, { one: part`${{ count }} detail`, other: part`${{ count }} details` })}`,
+    ),
   };
 }
 
@@ -444,12 +589,22 @@ const sentTitle = (send: KinSendCard) =>
         : send.action === "reply"
           ? "Reply sent"
           : "Email sent";
+/** The host asks "Run <tool> on <service>?"; the card asks it in words, keeping what follows. */
+const callQuestion = (question: string, send: KinSendCard | undefined, resolve: M) => {
+  if (send?.action !== "call" || send.calendarDelete === true) return question;
+  const raw = `Run ${send.subject} on ${send.service}?`;
+  const service = send.service;
+  return question.startsWith(raw)
+    ? `${resolve(msg`Do this in ${{ service }}?`)}${question.slice(raw.length)}`
+    : question;
+};
 // The lead writes these, so they are shown as plain text on one line.
 const line = (text: string) => text.replace(/\s+/g, " ").trim();
 
 export function kinChoiceCardView(
   widget: KinWidget,
   now: Date = kinNow(),
+  resolve: M = mFallback,
 ): KinChoiceCardView | null {
   const state = decode(widget.state);
   if (Option.isNone(state)) return null;
@@ -459,6 +614,7 @@ export function kinChoiceCardView(
     label: line(option.label),
     action: option.action === undefined ? null : line(option.action.line),
     kind: option.kind ?? null,
+    stopsAgent: option.action?.stopsAgent === true,
   }));
   // The server repeats each option's action line in `detail` for older clients; shown here once.
   const note = kinChoiceActionNote(card.options);
@@ -499,6 +655,7 @@ export function kinChoiceCardView(
           card.send,
           now,
           card.options.find((option) => option.kind === "yes")?.optionId ?? null,
+          resolve,
         );
   return {
     orgId: widget.orgId,
@@ -511,7 +668,7 @@ export function kinChoiceCardView(
         ? line(card.outcome.title)
         : card.send?.outcome != null && card.send.outcome.state !== "sending"
           ? sentTitle(card.send)
-          : line(card.question),
+          : line(callQuestion(card.question, card.send, resolve)),
     outcome:
       card.answer === null || card.outcome === undefined
         ? null

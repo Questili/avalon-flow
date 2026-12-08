@@ -72,6 +72,7 @@ import { toPersistenceSqlError, PersistenceSqlError } from "../../persistence/Er
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import { afterPersonLeft } from "../chat/groupOwner.ts";
 import { publicAddress } from "../publicAddress.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { abortChatTurns } from "../lead/Audience.ts";
@@ -1431,6 +1432,11 @@ export const make = Effect.gen(function* () {
               yield* sql.afterCommit(
                 hub.publish({ type: "member.removed", orgId: input.orgId, member: gone.value }),
               );
+            yield* afterPersonLeft(input.orgId, member.chatId, leftAt, { stop, presence }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(KinChatRepository, repo),
+              Effect.provideService(KinChatHub, hub),
+            );
           }
           for (const item of [
             ...(yield* repo.listOpenWaiting(input)),

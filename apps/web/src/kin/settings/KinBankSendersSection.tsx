@@ -2,12 +2,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { KIN_OFFLINE_PAGE, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_BANK_SENDERS,
+  KIN_BANK_SENDER_DECIDE as DECIDE,
   KIN_BANK_SENDER_EMPTY_DRAFT,
   kinBankSenderAddInput,
   kinBankSenderAddNotice,
   kinBankSenderKnownBanks,
   kinBankSenderPermissions,
   kinBankSenderRows,
+  type KinBankSenderDecision,
   type KinBankSenderDraft,
   type KinBankSenderFieldId,
   type KinBankSenderRowView,
@@ -16,6 +18,7 @@ import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { useSearchableSetting } from "../../components/settings/settingsSearch";
@@ -48,23 +51,39 @@ export function KinBankSendersSection(props: KinWorkTarget) {
   const listPermission = useAtomValue(kinClient.bankSendersList.permissionStateAtom(environmentId));
   const canAddGrant = useAtomValue(kinClient.bankSendersAdd.permissionAtom(environmentId));
   const canRemoveGrant = useAtomValue(kinClient.bankSendersRemove.permissionAtom(environmentId));
+  const canApprove = useAtomValue(kinClient.bankSendersApprove.permissionAtom(environmentId));
+  const canDecline = useAtomValue(kinClient.bankSendersDecline.permissionAtom(environmentId));
   const permissions = kinBankSenderPermissions({
     list: listPermission,
     canAdd: canAddGrant,
     canRemove: canRemoveGrant,
+    canApprove,
+    canDecline,
   });
   const gate = useKinGate(
     kinClient.bankSendersList.permissionStateAtom(environmentId),
     environmentId,
   );
 
-  const { state, refresh, add, remove: removeSender } = useKinBankSenders(props, gate === null);
+  const m = useMessages();
+  const {
+    state,
+    refresh,
+    add,
+    remove: removeSender,
+    approve,
+    decline,
+  } = useKinBankSenders(props, gate === null);
   useRefreshWhenShown(refresh, gate === null, state._tag === "ready");
   const companyProfile = useKinCompanyProfile(props, gate === null);
   const profilesResult = useKinProfiles(environmentId, orgId);
 
   const [adding, setAdding] = useState<KinBankSenderDraft | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState<{
+    readonly decision: KinBankSenderDecision;
+    readonly row: KinBankSenderRowView;
+  } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [now] = useState(() => kinNow().getTime());
@@ -147,6 +166,20 @@ export function KinBankSendersSection(props: KinWorkTarget) {
     if (!outcome.ok) setProblem(outcome.problem || KIN_BANK_SENDERS.removeFailed);
   };
 
+  const decide = async (decision: KinBankSenderDecision, row: KinBankSenderRowView) => {
+    const [first, ...rest] = row.accounts;
+    if (decision === "approve" && first === undefined) return;
+    setRemoving(row.address);
+    setProblem(null);
+    const outcome =
+      decision === "approve" && first !== undefined
+        ? await approve(row.address, [first, ...rest])
+        : await decline(row.address);
+    setRemoving(null);
+    refresh();
+    if (!outcome.ok) setProblem(outcome.problem || m(DECIDE.failed[decision]));
+  };
+
   return (
     <>
       <KinSettingsSection
@@ -181,7 +214,12 @@ export function KinBankSendersSection(props: KinWorkTarget) {
               row={row}
               canAdd={permissions.canAdd}
               canRemove={permissions.canRemove}
+              decisions={[
+                ...(permissions.canApprove ? (["approve"] as const) : []),
+                ...(permissions.canDecline ? (["decline"] as const) : []),
+              ]}
               busy={removing !== null}
+              onDecide={(decision) => setDeciding({ decision, row })}
               onRemove={() => setConfirmRemove(row.address)}
               onAddAgain={() => openAdd({ address: row.address, bankName: row.bankName })}
             />
@@ -205,6 +243,33 @@ export function KinBankSendersSection(props: KinWorkTarget) {
           if (target !== null) void remove(target);
         }}
         onClose={() => setConfirmRemove(null)}
+      />
+      <KinConfirm
+        ask={
+          deciding === null
+            ? null
+            : deciding.decision === "approve"
+              ? {
+                  title: m(DECIDE.approveTitle(deciding.row.address)),
+                  detail: m(
+                    DECIDE.approveDetail(deciding.row.bankName, deciding.row.accounts.join(", ")),
+                  ),
+                  action: m(DECIDE.action.approve),
+                  destructive: false,
+                }
+              : {
+                  title: m(DECIDE.declineTitle(deciding.row.address)),
+                  detail: m(DECIDE.declineDetail),
+                  action: m(DECIDE.action.decline),
+                  destructive: true,
+                }
+        }
+        onConfirm={() => {
+          const target = deciding;
+          setDeciding(null);
+          if (target !== null) void decide(target.decision, target.row);
+        }}
+        onClose={() => setDeciding(null)}
       />
       {adding === null ? null : (
         <AddBankSenderDialog
@@ -247,11 +312,15 @@ function BankSenderRow(props: {
   readonly row: KinBankSenderRowView;
   readonly canAdd: boolean;
   readonly canRemove: boolean;
+  readonly decisions: ReadonlyArray<KinBankSenderDecision>;
   readonly busy: boolean;
+  readonly onDecide: (decision: KinBankSenderDecision) => void;
   readonly onRemove: () => void;
   readonly onAddAgain: () => void;
 }) {
   const { row } = props;
+  const m = useMessages();
+  const decisions = row.canDecide ? props.decisions : [];
   const bankSummary =
     row.accountsLine === null ? row.bankName : `${row.bankName} · ${row.accountsLine}`;
   const stateVariant =
@@ -263,14 +332,27 @@ function BankSenderRow(props: {
       detail={
         <span className="flex flex-col gap-0.5">
           <span>{bankSummary}</span>
-          {row.waitingLine === null ? null : <span>{row.waitingLine}</span>}
+          {row.waitingLine === null || decisions.length > 0 ? null : <span>{row.waitingLine}</span>}
           {row.countsLine === null ? null : <span>{row.countsLine}</span>}
           {row.decidedLine === null ? null : <span>{row.decidedLine}</span>}
         </span>
       }
       status={<Badge variant={stateVariant}>{row.stateLabel}</Badge>}
       control={
-        row.canRemove && props.canRemove ? (
+        decisions.length > 0 ? (
+          decisions.map((decision) => (
+            <Button
+              key={decision}
+              size="xs"
+              variant={decision === "approve" ? "default" : "outline"}
+              disabled={props.busy}
+              aria-label={`${m(DECIDE.action[decision])}: ${row.address}`}
+              onClick={() => props.onDecide(decision)}
+            >
+              {m(DECIDE.action[decision])}
+            </Button>
+          ))
+        ) : row.canRemove && props.canRemove ? (
           <Button size="xs" variant="outline" disabled={props.busy} onClick={props.onRemove}>
             {KIN_BANK_SENDERS.remove}
           </Button>

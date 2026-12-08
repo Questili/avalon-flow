@@ -96,6 +96,7 @@ vi.mock("@t3tools/client-runtime/kin/react/kinMailRulesHooks", async () => {
     preview: true,
     runNow: true,
     setLimit: true,
+    update: true,
   });
   return {
     makeKinMailRulesHooks: () => ({

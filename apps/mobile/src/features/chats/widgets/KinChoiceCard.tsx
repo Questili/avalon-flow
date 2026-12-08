@@ -3,7 +3,13 @@ import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, KinPersonId, KinSendTry } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  KinChatId,
+  KinChatMembersResult,
+  KinPersonId,
+  KinSendTry,
+} from "@t3tools/contracts";
 import { Image as ExpoImage } from "expo-image";
 import {
   kinAskEnded,
@@ -17,11 +23,13 @@ import {
   type KinAskFilled,
   type KinAskView,
 } from "@t3tools/client-runtime/kin/kinAskBlocks";
+import { kinCardStopOptions, kinStopDialogCopy } from "@t3tools/client-runtime/kin/kinStopDialog";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { Alert, AppState, Pressable, TextInput, View } from "react-native";
+import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { Alert, AppState, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -74,6 +82,7 @@ import {
   kinSendTicked,
   KIN_SEND_CHECKED,
   KIN_SEND_COPY,
+  KIN_SEND_CALL_COPY,
   KIN_SEND_EDIT_COPY,
   KIN_CHOICE_DRAFT_COPY,
   KIN_CHOICE_OPEN_LABEL,
@@ -111,6 +120,7 @@ function SendLines(props: {
   readonly lines: NonNullable<KinChoiceCardView["send"]>["lines"];
   readonly fromAction?: ReactNode;
 }) {
+  if (props.lines.length === 0) return null;
   return (
     <View className="gap-0.5">
       {props.lines.map((line) => (
@@ -125,6 +135,135 @@ function SendLines(props: {
         </View>
       ))}
     </View>
+  );
+}
+
+type SendCallView = NonNullable<NonNullable<KinChoiceCardView["send"]>["call"]>;
+
+// First strong isolate and pop: the phone's way to keep a text's direction to itself, as web's <bdi>.
+const isolated = (text: string) => `\u2068${text}\u2069`;
+
+/**
+ * Where a call runs and the tool's own name, which always shows; then what the service says it
+ * does. The claim is its own text, isolated, inside quotation marks the card draws.
+ */
+function SendCallHead(props: { readonly call: SendCallView }) {
+  const { call } = props;
+  return (
+    <View className="gap-1">
+      <Text textRole="footnote" className="text-foreground-muted">
+        {call.service} ·{" "}
+        <Text textRole="footnote" className="font-mono text-foreground">
+          {isolated(call.tool)}
+        </Text>
+      </Text>
+      {call.says === null ? null : (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {call.says.label} “
+          <Text textRole="footnote" className="text-foreground-muted">
+            {isolated(call.says.claim)}
+          </Text>
+          ”
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/**
+ * A call's arguments under how many there are, each label above its value; a long value shows
+ * two lines until pressed. A long list scrolls here with "More below" under it while there is
+ * more, so the card's buttons stay in reach.
+ */
+function SendArgs(props: { readonly call: SendCallView }) {
+  const m = useMessages();
+  const [box, setBox] = useState({ shown: 0, content: 0, at: 0 });
+  const overflows = box.shown < box.content - 1;
+  const more = box.at + box.shown < box.content - 1;
+  return (
+    <View className="gap-1">
+      <Text textRole="caption" className="text-foreground-muted">
+        {props.call.count}
+      </Text>
+      <ScrollView
+        className="max-h-80 rounded-xl bg-subtle"
+        nestedScrollEnabled
+        scrollEventThrottle={100}
+        onLayout={(event) => {
+          const shown = event.nativeEvent.layout.height;
+          setBox((current) => ({ ...current, shown }));
+        }}
+        onContentSizeChange={(_, content) => setBox((current) => ({ ...current, content }))}
+        onScroll={(event) => {
+          const at = event.nativeEvent.contentOffset.y;
+          setBox((current) => ({ ...current, at }));
+        }}
+      >
+        <View className="gap-2 px-3 py-2">
+          {(props.call.args ?? []).map((arg) => (
+            <View key={arg.key} className="gap-0.5">
+              <Text textRole="caption" className="text-foreground-muted">
+                {isolated(arg.label)}
+                {arg.inside === null ? null : ` · ${arg.inside}`}
+              </Text>
+              {arg.long ? (
+                <SendArgValue parts={arg.parts} />
+              ) : (
+                <Text textRole="footnote" className="text-foreground" selectable>
+                  <ShownParts parts={arg.parts} />
+                </Text>
+              )}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+      {/* Its room stays when a scrolled list reaches its end, so Confirm below never moves. */}
+      {overflows ? (
+        <View className={more ? undefined : "opacity-0"} accessibilityElementsHidden={!more}>
+          <Text textRole="caption" className="text-center text-foreground-muted">
+            {m(KIN_SEND_CALL_COPY.moreBelow)} ↓
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+type SendArgParts = NonNullable<SendCallView["args"]>[number]["parts"];
+
+/** A value as it goes, isolated from the text around it, each invisible character in it named. */
+function ShownParts(props: { readonly parts: SendArgParts }) {
+  return (
+    <>
+      {"\u2068"}
+      {props.parts.map((part, index) =>
+        part.mark ? (
+          // oxlint-disable-next-line react/no-array-index-key -- parts are positional and never reorder
+          <Text key={index} textRole="footnote" className="font-mono text-warning-foreground">
+            ⟨{part.text}⟩
+          </Text>
+        ) : (
+          // oxlint-disable-next-line react/no-array-index-key -- parts are positional and never reorder
+          <Fragment key={index}>{part.text}</Fragment>
+        ),
+      )}
+      {"\u2069"}
+    </>
+  );
+}
+
+function SendArgValue(props: { readonly parts: SendArgParts }) {
+  const [whole, setWhole] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: whole }}
+      onPress={() => setWhole(!whole)}
+    >
+      <Text textRole="footnote" className="text-foreground" numberOfLines={whole ? undefined : 2}>
+        <ShownParts parts={props.parts} />
+      </Text>
+    </Pressable>
   );
 }
 
@@ -167,9 +306,13 @@ function SendDetail(props: {
   const accounts = [...new Set(send.fromChoices.map((one) => one.account))];
   return (
     <View className="gap-2">
-      <Text textRole="footnote" className="text-foreground-muted">
-        {send.heading}
-      </Text>
+      {send.call === null ? (
+        <Text textRole="footnote" className="text-foreground-muted">
+          {send.heading}
+        </Text>
+      ) : (
+        <SendCallHead call={send.call} />
+      )}
       {send.thread === null ? null : (
         <View className="gap-0.5 rounded-xl border border-border px-3 py-2">
           <Text textRole="footnote" className="font-t3-medium text-foreground">
@@ -247,7 +390,13 @@ function SendDetail(props: {
           {pickFrom.problem}
         </Text>
       )}
-      {send.folds ? null : <SendMessage body={send.body} quoted={send.quoted} />}
+      {send.call?.args == null ? (
+        send.folds ? null : (
+          <SendMessage body={send.body} quoted={send.quoted} />
+        )
+      ) : send.call.args.length === 0 ? null : (
+        <SendArgs call={send.call} />
+      )}
       {send.attachments.map((file) => (
         <View key={file.name} className="gap-0.5">
           <Text textRole="footnote" className="font-t3-medium text-foreground">
@@ -594,6 +743,9 @@ function ChoiceImage(props: {
   );
 }
 
+type KinMembersRead = AsyncResult.AsyncResult<KinChatMembersResult, unknown> | null;
+const noMembersAtom: Atom.Atom<KinMembersRead> = Atom.make<KinMembersRead>(null);
+
 /** A lead's question with 2-4 answers. The owner's tap is their reply; it never approves anything. */
 export const KinChoiceCard = memo(function KinChoiceCard(props: {
   readonly choice: KinChoiceCardView;
@@ -607,10 +759,24 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   readonly onTapped?: () => void;
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
   readonly direct?: boolean | undefined;
+  /** The card's chat, whose answer says whether this viewer may take an option that stops an agent. */
+  readonly chatId?: KinChatId | null | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const { choice, environmentId } = props;
+  // A Stop on a card follows the one stopping rule: the group's answer says whether to offer it.
+  const membersAtom: Atom.Atom<KinMembersRead> =
+    props.chatId != null &&
+    props.direct !== true &&
+    choice.options.some((option) => option.stopsAgent)
+      ? kinClient.chatMembers({ environmentId, input: { chatId: props.chatId } })
+      : noMembersAtom;
+  const members = useAtomValue(membersAtom);
+  const stopOptions = kinCardStopOptions(
+    choice.options,
+    members === null ? undefined : Option.getOrNull(AsyncResult.value(members))?.canStopAgents,
+  );
   const blocks = props.ask?.kind === "blocks" && choice.send === null ? props.ask : null;
   const [filled, setFilled] = useState<KinAskFilled>({});
   const wordsOnTap = blocks === null ? null : kinAskWordsOnTap(blocks);
@@ -1171,7 +1337,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
         <>
           {notice}
           <View className="gap-2 pt-1">
-            {(status?.behind === true ? [] : choice.options).map((option) => (
+            {(status?.behind === true ? [] : stopOptions.options).map((option) => (
               <View key={option.id} className="gap-0.5">
                 <Button
                   label={option.label}
@@ -1194,6 +1360,11 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 )}
               </View>
             ))}
+            {stopOptions.stopNote && status?.behind !== true ? (
+              <Text textRole="footnote" className="px-1 text-foreground-muted">
+                {kinStopDialogCopy(messages).cardStopOnly}
+              </Text>
+            ) : null}
             {editable && status?.behind !== true ? (
               <Button
                 label={KIN_SEND_EDIT_COPY.edit}

@@ -61,7 +61,7 @@ const settingsList = Effect.fn("KinBankSenders.list")(function* (
                 {
                   address: row.address,
                   bankName: row.bankName,
-                  accounts: row.accounts,
+                  accounts: row.state === "candidate" ? row.seenAccounts : row.accounts,
                   state: row.state === "candidate" ? ("waiting" as const) : row.state,
                   firstSeenAt: row.firstSeenAt,
                   decidedAt: row.decidedAt,

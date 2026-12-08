@@ -21,6 +21,7 @@ import {
   kinMentionQuery,
   kinMentionSharedText,
   kinMentionTargets,
+  kinSystemLineText,
   type KinMentionCandidate,
 } from "./kinGroups.ts";
 
@@ -266,5 +267,28 @@ describe("KIN_GROUP_PEOPLE_NOTE", () => {
   it("reads true for a co-owner as well as the owner", () => {
     expect(KIN_GROUP_PEOPLE_NOTE).not.toMatch(/only you/i);
     expect(KIN_GROUP_PEOPLE_NOTE).toMatch(/the owner or a co-owner can have one start work/);
+  });
+});
+
+describe("kinSystemLineText", () => {
+  it("says who now manages the group in the reader's words, and any other line as stored", () => {
+    const said: Array<string> = [];
+    const resolve = (message: string) => {
+      said.push(message);
+      return "Priya gère maintenant ce groupe.";
+    };
+    expect(
+      kinSystemLineText(
+        { message: { groupManager: { name: "Priya" } }, text: "Priya now manages this group." },
+        resolve as never,
+      ),
+    ).toBe("Priya gère maintenant ce groupe.");
+    expect(said).toHaveLength(1);
+    expect(kinSystemLineText({ message: { groupManager: { name: "Priya" } }, text: "x" })).toBe(
+      "Priya now manages this group.",
+    );
+    expect(kinSystemLineText({ message: {}, text: "Sam left the group." })).toBe(
+      "Sam left the group.",
+    );
   });
 });

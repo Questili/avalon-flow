@@ -3,12 +3,14 @@ import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navi
 import { KIN_OFFLINE_PAGE } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_BANK_SENDERS,
+  KIN_BANK_SENDER_DECIDE as DECIDE,
   KIN_BANK_SENDER_EMPTY_DRAFT,
   kinBankSenderAddInput,
   kinBankSenderAddNotice,
   kinBankSenderKnownBanks,
   kinBankSenderPermissions,
   kinBankSenderRows,
+  type KinBankSenderDecision,
   type KinBankSenderDraft,
   type KinBankSenderFieldId,
   type KinBankSenderRowView,
@@ -16,6 +18,7 @@ import {
 import { KIN_COMPANY } from "@t3tools/client-runtime/kin/kinCompanyProfile";
 import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
+import { useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { AppState, View } from "react-native";
 
@@ -59,16 +62,27 @@ export function KinBankSendersSection(props: KinWorkTarget) {
   const listPermission = useAtomValue(kinClient.bankSendersList.permissionStateAtom(environmentId));
   const canAddGrant = useAtomValue(kinClient.bankSendersAdd.permissionAtom(environmentId));
   const canRemoveGrant = useAtomValue(kinClient.bankSendersRemove.permissionAtom(environmentId));
+  const canApprove = useAtomValue(kinClient.bankSendersApprove.permissionAtom(environmentId));
+  const canDecline = useAtomValue(kinClient.bankSendersDecline.permissionAtom(environmentId));
   const permissions = kinBankSenderPermissions({
     list: listPermission,
     canAdd: canAddGrant,
     canRemove: canRemoveGrant,
+    canApprove,
+    canDecline,
   });
   const gate = useKinGate(
     kinClient.bankSendersList.permissionStateAtom(environmentId),
     environmentId,
   );
-  const { state, refresh, remove: removeSender } = useKinBankSenders(props, gate === null);
+  const m = useMessages();
+  const {
+    state,
+    refresh,
+    remove: removeSender,
+    approve,
+    decline,
+  } = useKinBankSenders(props, gate === null);
   useRefreshWhenShown(refresh, gate === null, state._tag === "ready");
   const { held: profiles } = useKinProfiles(environmentId, orgId);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -140,6 +154,38 @@ export function KinBankSendersSection(props: KinWorkTarget) {
       },
     });
 
+  const decide = async (decision: KinBankSenderDecision, row: KinBankSenderRowView) => {
+    const [first, ...rest] = row.accounts;
+    if (decision === "approve" && first === undefined) return;
+    setRemoving(row.address);
+    setProblem(null);
+    const outcome =
+      decision === "approve" && first !== undefined
+        ? await approve(row.address, [first, ...rest])
+        : await decline(row.address);
+    setRemoving(null);
+    refresh();
+    if (!outcome.ok) setProblem(outcome.problem || m(DECIDE.failed[decision]));
+  };
+
+  const askDecide = (decision: KinBankSenderDecision, row: KinBankSenderRowView) =>
+    Dialog.confirm(
+      decision === "approve"
+        ? {
+            title: m(DECIDE.approveTitle(row.address)),
+            message: m(DECIDE.approveDetail(row.bankName, row.accounts.join(", "))),
+            confirmText: m(DECIDE.action.approve),
+            onConfirm: () => void decide(decision, row),
+          }
+        : {
+            title: m(DECIDE.declineTitle(row.address)),
+            message: m(DECIDE.declineDetail),
+            confirmText: m(DECIDE.action.decline),
+            destructive: true,
+            onConfirm: () => void decide(decision, row),
+          },
+    );
+
   const openAdd = (prefill?: { readonly address?: string; readonly bankName?: string }) => {
     navigation.navigate("KinBankSenderAdd", {
       environmentId,
@@ -170,7 +216,12 @@ export function KinBankSendersSection(props: KinWorkTarget) {
             row={row}
             canAdd={permissions.canAdd}
             canRemove={permissions.canRemove}
+            decisions={[
+              ...(permissions.canApprove ? (["approve"] as const) : []),
+              ...(permissions.canDecline ? (["decline"] as const) : []),
+            ]}
             busy={removing !== null}
+            onDecide={(decision) => askDecide(decision, row)}
             onRemove={() => askRemove(row.address)}
             onAddAgain={() => openAdd({ address: row.address, bankName: row.bankName })}
           />
@@ -212,11 +263,16 @@ function BankSenderMobileRow(props: {
   readonly row: KinBankSenderRowView;
   readonly canAdd: boolean;
   readonly canRemove: boolean;
+  readonly decisions: ReadonlyArray<KinBankSenderDecision>;
   readonly busy: boolean;
+  readonly onDecide: (decision: KinBankSenderDecision) => void;
   readonly onRemove: () => void;
   readonly onAddAgain: () => void;
 }) {
   const { row } = props;
+  const m = useMessages();
+  // A waiting address its alerts named endings for is answered here; one without them, in chat.
+  const decisions = row.canDecide ? props.decisions : [];
   const bankSummary =
     row.accountsLine === null ? row.bankName : `${row.bankName} · ${row.accountsLine}`;
   const stateTone =
@@ -230,7 +286,7 @@ function BankSenderMobileRow(props: {
       <Text textRole="footnote" className="text-foreground-muted">
         {bankSummary}
       </Text>
-      {row.waitingLine === null ? null : (
+      {row.waitingLine === null || decisions.length > 0 ? null : (
         <Text textRole="footnote" className="text-foreground-muted">
           {row.waitingLine}
         </Text>
@@ -245,7 +301,21 @@ function BankSenderMobileRow(props: {
           {row.decidedLine}
         </Text>
       )}
-      {row.canRemove && props.canRemove ? (
+      {decisions.length > 0 ? (
+        <View className="flex-row gap-2 pt-1">
+          {decisions.map((decision) => (
+            <Button
+              key={decision}
+              tone={decision === "approve" ? "primary" : "outline"}
+              size="compact"
+              label={m(DECIDE.action[decision])}
+              accessibilityLabel={`${m(DECIDE.action[decision])}: ${row.address}`}
+              disabled={props.busy}
+              onPress={() => props.onDecide(decision)}
+            />
+          ))}
+        </View>
+      ) : row.canRemove && props.canRemove ? (
         <View className="pt-1">
           <Button
             tone="outline"

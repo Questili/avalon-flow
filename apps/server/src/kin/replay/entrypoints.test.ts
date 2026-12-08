@@ -14,6 +14,7 @@ import { authorizeRpc } from "../../auth/RpcAuthorization.ts";
 import { NpmRelease } from "../../cloud/npmRelease.ts";
 import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import { AntigravityInstallation } from "../../provider/AntigravityInstallation.ts";
+import { VendorCliInstallation } from "../../provider/VendorCliInstallation.ts";
 import { CodexInstallation } from "../../provider/CodexInstallation.ts";
 import { ProviderInstanceRegistry } from "../../provider/ProviderInstanceRegistry.ts";
 import { ProviderInstanceRegistryMutator } from "../../provider/ProviderInstanceRegistryMutator.ts";
@@ -209,10 +210,14 @@ it.effect("does not build live provider installers, look up a release, or restor
     Effect.provide(
       Layer.mergeAll(
         offlineInstallers(
-          Layer.merge(
+          Layer.mergeAll(
             Layer.effect(CodexInstallation, Effect.die("replay built a live provider installer")),
             Layer.effect(
               AntigravityInstallation,
+              Effect.die("replay built a live provider installer"),
+            ),
+            Layer.effect(
+              VendorCliInstallation,
               Effect.die("replay built a live provider installer"),
             ),
           ),

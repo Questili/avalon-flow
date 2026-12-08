@@ -11,13 +11,19 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import * as KinRefreshHub from "../chat/KinRefreshHub.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -25,6 +31,7 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import * as Deals from "../work/deals.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import * as Clients from "../work/ownerClients.ts";
+import { viewerOfPeople } from "../work/teamView.ts";
 import * as KinSpaces from "./KinSpaces.ts";
 
 // Invented company, people, prospects and deals only.
@@ -51,7 +58,7 @@ const identity = Layer.mock(KinIdentity)({
 const gate = Layer.mock(KinLevelGate)({
   ask: () => Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
 });
-const layer = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
+const layer = Layer.mergeAll(KinRecords.layer, identity, gate, KinRefreshHub.layer).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -337,5 +344,141 @@ describe("reading clients newest first", () => {
       assert.include(text, "idx_kin_records_clients_updated");
       assert.notInclude(text, "TEMP B-TREE");
     }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("the access review's probes", () => {
+  const space = { orgId, space: "prospects" } as const;
+  const reason = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.flip,
+      Effect.map((error) => (isChatError(error) ? error.reason : String(error))),
+    );
+  const remove = (name: string) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // What removing someone stores: their places reset to the defaults, and when they left.
+      yield* sql`UPDATE kin_people SET removed_at = 1, sees_clients = 1, sees_money = 0
+        WHERE person_id = ${name}`;
+    });
+
+  it.effect("a removed person reads, lists and changes nothing, and gains nothing", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      assert.deepStrictEqual((yield* KinSpaces.view(who("dev"), space)).lists, []);
+      yield* remove("dev");
+      yield* remove("zoya");
+      for (const name of ["dev", "zoya"]) {
+        assert.strictEqual(yield* reason(KinSpaces.view(who(name), space)), "not_allowed");
+        assert.strictEqual(yield* reason(KinSpaces.catalogue(who(name), orgId)), "not_allowed");
+        assert.strictEqual(yield* reason(KinSpaces.list(who(name), orgId)), "not_allowed");
+        assert.strictEqual(
+          yield* reason(shape(name, { ops: [{ op: "name", name: "Gone" }] })),
+          "not_allowed",
+        );
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("an open page ends when its person is removed", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const first = yield* Deferred.make<void>();
+      const open = yield* KinSpaces.subscribe(who("zoya"), space).pipe(
+        Stream.tap(() => Deferred.succeed(first, undefined)),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(first);
+      yield* remove("zoya");
+      yield* (yield* KinRefreshHub.KinRefreshObserver).touch(orgId, "people");
+      yield* TestClock.adjust("2 seconds");
+      const ended = yield* Fiber.await(open);
+      assert.isTrue(Exit.isFailure(ended));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a campaign shows as Clients shows it, never by its key", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* Clients.createParty([owner], {
+        orgId,
+        name: "Invented Harbour Fair lead",
+        clientRequestId: "fair",
+        prospect: true,
+        source: "campaign:P-9",
+      });
+      const rows = (yield* KinSpaces.view(who("zoya"), space)).lists.find(
+        (one) => one.list === "clients",
+      )!.rows;
+      const fair = rows.find((row) => row.values.title === "Invented Harbour Fair lead");
+      assert.strictEqual(fair?.values.source, "Campaign");
+      assert.notInclude(JSON.stringify(rows), "campaign:");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a member hands no client to someone else from a space", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const owner = (name: string) =>
+        Effect.map(
+          KinSpaces.view(who(name), space),
+          (view) =>
+            view.lists
+              .find((one) => one.list === "clients")!
+              .fields.find((field) => field.name === "owner")?.writes,
+        );
+      assert.isTrue(yield* owner("rhea"));
+      assert.isFalse(yield* owner("zoya"));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a stored layout that no longer fits opens as the starter, and back works", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json,
+          undo_to, set_by, via, set_at, why)
+        VALUES (${orgId}, 'prospects', 'zoya', 1, '{"name":"Broken","version":1,"pages":[]}', 0,
+          'person:zoya', 'rpc', 0, 'broken')`;
+      const broken = yield* KinSpaces.view(who("zoya"), space);
+      assert.strictEqual(broken.from, "starter");
+      assert.strictEqual(broken.body.name, "Prospects");
+      const back = yield* shape("zoya", { restore: 0 });
+      assert.deepStrictEqual(back, { ok: true, rev: 2, receipt: "Back to the starter layout" });
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("one rule for deal values", () => {
+  it.effect(
+    "a teammate without Money reads values and totals only on the deals he looks after, everywhere",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const listed = yield* Deals.deals(who("zoya"), { orgId });
+        assert.deepStrictEqual(
+          listed.deals
+            .filter((deal) => deal.value !== undefined)
+            .map((deal) => deal.title)
+            .sort(),
+          ["Invented loyalty cards", "Invented studio site"],
+        );
+        assert.deepStrictEqual(listed.open.values, [{ minor: 130_000, currency: "EUR" }]);
+        assert.deepStrictEqual(listed.numbers?.open.values, [{ minor: 130_000, currency: "EUR" }]);
+        const rheas = listed.deals.find((deal) => deal.title === "Invented bakery app")!;
+        const page = yield* Deals.page(who("zoya"), { orgId, key: rheas.key });
+        assert.isUndefined(page.deal.value);
+        assert.isFalse(
+          page.changes.some((change) => change.fields.some((f) => f.field === "value")),
+        );
+        const totals = yield* Deals.pipelineTotals(orgId, viewerOfPeople([id("zoya")]));
+        assert.deepStrictEqual(totals.open.values, [{ minor: 130_000, currency: "EUR" }]);
+        // Money, the owner level and a co-owner read every value, as before.
+        for (const name of ["mira", "rhea", "meera"]) {
+          const all = yield* Deals.deals(who(name), { orgId });
+          assert.deepStrictEqual(all.open.values, [{ minor: 630_000, currency: "EUR" }], name);
+        }
+      }).pipe(Effect.provide(layer)),
   );
 });

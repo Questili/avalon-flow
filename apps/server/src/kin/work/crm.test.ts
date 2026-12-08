@@ -2808,8 +2808,9 @@ it.effect("every Work tool whose result shows the lead a sensitive entry marks i
       ],
       // Its record part is record_get's; contact and memory show no entry of their own.
       client_read: [LeadClients.contact(scope, { key: "C-1" }), false],
-      // No single asker here, so each refuses; a space shows only what Clients shows them.
-      space_read: [Effect.exit(SpaceMcp.read(scope, { space: "prospects" })), false],
+      // The owner's own chat: her page counts the private entry, so reading it marks the turn;
+      // an Undo with nothing to undo shows no page, and the catalogue names no entry.
+      space_read: [Effect.exit(SpaceMcp.read(scope, { space: "prospects" })), true],
       space_shape: [
         Effect.exit(SpaceMcp.shape(scope, { space: "prospects", rev: 0, undo: true })),
         false,
@@ -6341,29 +6342,32 @@ it.effect(
       assert.include(yield* Deals.deals([mate], { orgId, campaign: fair.key }).pipe(Effect.flip), {
         reason: "not_allowed",
       });
-      // With Clients on and Money still off, a visible deal keeps its value even in history.
+      // With Clients on and Money still off, a deal's value reads only on the deals they look
+      // after: not on its sheet nor in its history, and every total is theirs alone.
       yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
       const pilotSheet = yield* OwnerWork.get([mate], pilotInput);
+      assert.notInclude(
+        pilotSheet.changes.flatMap((change) => change.fields).map((one) => one.field),
+        "value",
+      );
+      assert.notProperty(pilotSheet.fields ?? {}, "value");
+      yield* Deals.update([owner], {
+        orgId,
+        key: pilotDeal.deal.key,
+        rev: pilotDeal.deal.rev,
+        owner: { _tag: "person", personId: mateId },
+      });
+      const theirSheet = yield* OwnerWork.get([mate], pilotInput);
       assert.deepInclude(
-        pilotSheet.changes.flatMap((change) => change.fields),
-        {
-          field: "value",
-          from: null,
-          to: "€10,000.00",
-        },
+        theirSheet.changes.flatMap((change) => change.fields),
+        { field: "value", from: null, to: "€10,000.00" },
       );
       const matePage = yield* Clients.project([mate], { orgId, key: fair.key });
       assert.deepStrictEqual(matePage.results, {
         prospects: 1,
         clients: 1,
-        open: {
-          count: 2,
-          values: [
-            { minor: 1_000_000, currency: "EUR" },
-            { minor: 500_000, currency: "USD" },
-          ],
-        },
-        won: { count: 1, values: [{ minor: 900_000, currency: "EUR" }] },
+        open: { count: 2, values: [{ minor: 1_000_000, currency: "EUR" }] },
+        won: { count: 1, values: [] },
         audience: 3,
       });
       assert.notInclude(JSON.stringify(matePage), "Quietbay");
@@ -6393,7 +6397,7 @@ it.effect(
       const mateWon = yield* listed(mate, "won");
       assert.deepStrictEqual(
         mateWon.deals.map((one) => one.value),
-        matePage.results!.won.values,
+        [undefined],
       );
       // Results move with the rows: winning makes a prospect a client.
       const pilot = (yield* Deals.deals([owner], { orgId, party: tallmoor.key })).deals.find(

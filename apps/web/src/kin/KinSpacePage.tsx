@@ -4,6 +4,7 @@ import { useMessages } from "gt-react";
 import { LayoutPanelTopIcon, XIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
+import { RenderErrorBoundary } from "../components/RenderErrorBoundary";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { Button } from "../components/ui/button";
@@ -37,7 +38,35 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
   const target = { environmentId: props.environmentId, orgId: props.orgId };
   const state = useKinSpace(target, props.space);
   const send = useKinSpaceSend(target, props.space);
-  if (state._tag === "ready") return <ReadySpace {...props} view={state.value} send={send} />;
+  const reload = () => {
+    retryKinAccess(props.environmentId);
+    appAtomRegistry.refresh(
+      kinClient.spaceLive({
+        environmentId: props.environmentId,
+        input: { orgId: props.orgId, space: props.space },
+      }),
+    );
+  };
+  if (state._tag === "ready")
+    return (
+      <RenderErrorBoundary
+        resetKeys={[state.value.rev]}
+        fallback={
+          <div className="flex min-h-0 flex-1 flex-col">
+            <SpaceHeader name={state.value.body.name} />
+            <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
+              <KinWorkNotice
+                title={m(KIN_SPACE_COPY.drawFailed)}
+                detail={m(KIN_SPACE_COPY.drawFailedDetail)}
+              />
+              <BackToStarter send={send} />
+            </div>
+          </div>
+        }
+      >
+        <ReadySpace {...props} view={state.value} send={send} />
+      </RenderErrorBoundary>
+    );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <SpaceHeader name="" />
@@ -49,20 +78,15 @@ export function KinSpacePage(props: KinWorkTarget & Opening & { readonly space: 
       ) : state._tag === "gone" ? (
         <KinWorkNotice title={m(KIN_SPACE_COPY.gone)} detail={m(KIN_SPACE_COPY.goneDetail)} />
       ) : state._tag === "failed" ? (
-        <KinLoadFailed
-          what={m(KIN_SPACE_COPY.loadFailed)}
-          cause={state.cause}
-          onRetry={() => {
-            retryKinAccess(props.environmentId);
-            appAtomRegistry.refresh(
-              kinClient.spaceLive({
-                environmentId: props.environmentId,
-                input: { orgId: props.orgId, space: props.space },
-              }),
-            );
-          }}
-          className="mx-auto w-full max-w-3xl p-4"
-        />
+        <div className="mx-auto flex w-full max-w-3xl flex-col items-start gap-3 p-4">
+          <KinLoadFailed
+            what={m(KIN_SPACE_COPY.loadFailed)}
+            cause={state.cause}
+            onRetry={reload}
+            className="w-full"
+          />
+          <BackToStarter send={send} then={reload} />
+        </div>
       ) : (
         <SpaceCanvas>
           <SpaceSkeleton />
@@ -170,6 +194,26 @@ function useAgentReceipt(view: KinSpaceView, send: Send) {
       undo: async () => shapeProblem(await send.shape({ undo: true })),
     });
   }, [view.rev, view.history, m, send]);
+}
+
+/** Back to the starter layout when theirs can't be loaded or drawn; Undo brings theirs back. */
+function BackToStarter(props: { readonly send: Send; readonly then?: () => void }) {
+  const m = useMessages();
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() =>
+        void props.send.shape({ restore: 0 }).then((out) => {
+          const problem = shapeProblem(out);
+          if (problem !== null) toastKinDone("", problem);
+          else props.then?.();
+        })
+      }
+    >
+      {m(KIN_SPACE_COPY.reset)}
+    </Button>
+  );
 }
 
 /** This person's layout: Undo of their last change, and back to the starter one. */

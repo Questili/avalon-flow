@@ -476,6 +476,8 @@ export const KinMessage = Schema.Struct({
   withdrawn: Schema.optional(KinMessageWithdrawn),
   /** A question this message asked that nobody answered by its day; nothing more was done about it. Absent from older hosts. */
   lapsedQuestion: Schema.optional(Schema.Struct({ question: Schema.String, at: IsoDateTime })),
+  /** Kin's line that this person now manages the group, said in the reader's language from it. Absent from older hosts. */
+  groupManager: Schema.optional(Schema.Struct({ name: Schema.String })),
 });
 export type KinMessage = typeof KinMessage.Type;
 
@@ -534,7 +536,13 @@ export const KinChoiceOption = Schema.Struct({
   // Marks the yes/no pair a 👍/👎 reaction can answer.
   kind: Schema.optional(Schema.Literals(["yes", "no"])),
   /** Set by the server when a tap on this option runs a fixed action: what it does, in its words. */
-  action: Schema.optionalKey(Schema.Struct({ line: KinText.check(Schema.isMaxLength(200)) })),
+  action: Schema.optionalKey(
+    Schema.Struct({
+      line: KinText.check(Schema.isMaxLength(200)),
+      /** It stops a working agent: only someone who may stop agents in the chat can use it. */
+      stopsAgent: Schema.optionalKey(Schema.Literal(true)),
+    }),
+  ),
 });
 export type KinChoiceOption = typeof KinChoiceOption.Type;
 /**
@@ -636,6 +644,9 @@ export const KinSendCard = Schema.Struct({
    * refuses one without.
    */
   mayHaveGone: Schema.optionalKey(KinSendTry),
+  /** A call's tool as its maker describes it: the description's first sentence, if it has one. */
+  // Cut to 200 characters by the host; 400 leaves room for characters that take two code units.
+  does: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(400))),
   /** Set while the words shown are a person's saved edit, not the agent's draft: who, by name. */
   edited: Schema.optionalKey(
     Schema.Struct({
@@ -1000,6 +1011,16 @@ export const KinChatSummary = Schema.Struct({
   activeWakeups: Schema.optional(Schema.Array(KinActiveWakeup)),
   /** The Team room has something the viewer hasn't read: a quiet dot, never a count. */
   fresh: Schema.optional(Schema.Boolean),
+  /**
+   * A group's picture: up to three of its members, the others before the viewer, and how many it
+   * has in all. Absent from direct chats and from older hosts.
+   */
+  faces: Schema.optional(
+    Schema.Struct({
+      shown: Schema.Array(KinPrincipal).check(Schema.isMaxLength(3)),
+      count: NonNegativeInt,
+    }),
+  ),
 });
 export type KinChatSummary = typeof KinChatSummary.Type;
 
@@ -1025,8 +1046,24 @@ export const KinInboxGroup = Schema.Struct({
       Schema.optionalKey(Schema.Tuple([KinPersonId, Schema.NullOr(KinTrimmedText)])), // another author
     ]),
   ),
+  /** The members drawn in these rows' pictures, each once. Absent from older hosts. */
+  principals: Schema.optional(Schema.Array(KinPrincipal)),
+  /** Per row, in order: `[member count, ...indexes into principals]`, or `[]` without a picture. */
+  faces: Schema.optional(Schema.Array(Schema.Array(NonNegativeInt))),
 });
 export type KinInboxGroup = typeof KinInboxGroup.Type;
+
+/** A compact row's `KinChatSummary.faces`, or undefined when it has none or refers past the table. */
+export const kinInboxGroupFaces = (
+  { principals, faces }: Pick<KinInboxGroup, "principals" | "faces">,
+  row: number,
+): KinChatSummary["faces"] => {
+  const [count, ...indexes] = faces?.[row] ?? [];
+  const shown = indexes.flatMap((index) => principals?.[index] ?? []);
+  return count === undefined || shown.length !== indexes.length || shown.length > 3
+    ? undefined
+    : { shown, count };
+};
 
 export const KinChatListEvent = Schema.Union([
   Schema.TaggedStruct("snapshot", {
@@ -1202,6 +1239,8 @@ export const KinChatMembersResult = Schema.Struct({
   members: Schema.Array(Schema.Struct({ ...KinChatMember.fields, displayName: KinTrimmedText })),
   /** The host would let the caller rename, change and delete this group. Absent from older hosts. */
   canManage: Schema.optional(Schema.Boolean),
+  /** The host would let the caller stop agents working here. Absent from older hosts. */
+  canStopAgents: Schema.optional(Schema.Boolean),
 });
 export type KinChatMembersResult = typeof KinChatMembersResult.Type;
 /**

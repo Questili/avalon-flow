@@ -3506,3 +3506,73 @@ it.effect(
       assert.deepStrictEqual((yield* joined(ida.secret)).places, usual);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "a group's owner leaving the company hands the group to who joined it first, who may stop its agents",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const sql = yield* SqlClient.SqlClient;
+      const repo = yield* Repository.KinChatRepository;
+      const chats = yield* Service.KinChatService;
+      const groups = yield* Groups.KinGroups;
+      const { owner } = identity;
+      const { orgId } = owner;
+      yield* pairSession(ownerSession.sessionId);
+      const tech = KinAgentId.make("tech");
+      yield* repo.insertAgent({
+        orgId,
+        agentId: tech,
+        ownerPersonId: owner.personId,
+        displayName: "Tech lead",
+        role: "lead",
+        createdAt: at,
+      });
+      yield* identity.registerAgentThread({
+        orgId,
+        agentId: tech,
+        threadId: ThreadId.make("tech-thread"),
+      });
+      const ownerChat = yield* chats.createDirect(owner, { orgId, agentId: tech });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${tech}, ${orgId}, 'Tech lead', 0, '{}', '[]', ${ownerChat.chatId})`;
+      const join = Effect.fn("test.join")(function* (displayName: string) {
+        const accepted = yield* service.accept({
+          secret: (yield* service.createInvite(ownerSession, { orgId, displayName })).secret,
+        });
+        return { _tag: "person" as const, orgId, personId: accepted.person.personId };
+      });
+      const sam = yield* join("Sam");
+      const priya = yield* join("Priya");
+      const ravi = yield* join("Ravi");
+      // Sam made the group as a co-owner; the owner isn't in it.
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${sam.personId}`;
+      const { chatId } = yield* groups.create([sam], {
+        orgId,
+        title: "Pop-up crew",
+        agentIds: [tech],
+        personIds: [priya.personId],
+      });
+      yield* groups.addMember([sam], {
+        chatId,
+        principal: { _tag: "person", personId: ravi.personId },
+      });
+      yield* sql`UPDATE kin_chat_members SET joined_at = '2026-12-09T00:00:00.000Z'
+        WHERE chat_id = ${chatId} AND person_id = ${ravi.personId}`;
+
+      yield* service.removeAccess(ownerSession, { orgId, personId: sam.personId });
+      assert.deepStrictEqual(
+        yield* sql`SELECT person_id AS "personId" FROM kin_chat_members
+          WHERE chat_id = ${chatId} AND role = 'owner' AND left_at IS NULL`,
+        [{ personId: priya.personId }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT body, group_manager_json AS "manager" FROM kin_messages
+          WHERE chat_id = ${chatId} AND message_id LIKE 'kin-group-owner:%'`,
+        [{ body: "Priya now manages this group.", manager: '{"name":"Priya"}' }],
+      );
+      assert.isTrue((yield* groups.members([priya], { chatId })).canStopAgents);
+      assert.isFalse((yield* groups.members([ravi], { chatId })).canStopAgents);
+    }).pipe(Effect.provide(teamLayer)),
+);

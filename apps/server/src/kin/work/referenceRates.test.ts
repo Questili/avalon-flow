@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { KinCompanyProfile, KinOrgId, KinPersonId, KinRecordId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -12,6 +13,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { ServerConfig } from "../../config.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
@@ -37,6 +39,10 @@ const layer = Layer.mergeAll(
   Layer.mock(KinIdentity)({ owner, isAgentThread: () => false, isLeadThread: () => false }),
   // Saving a profile wakes agents only once a new company's country is chosen; none waits here.
   Layer.mock(KinEventQueue)({}),
+  // A logo upload keeps its file in the attachments folder; none is sent here.
+  ServerConfig.layerTest(process.cwd(), { prefix: "kin-rates-" }).pipe(
+    Layer.provideMerge(NodeServices.layer),
+  ),
 );
 const member = { _tag: "person" as const, orgId, personId: KinPersonId.make("member") };
 const ADDRESS = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml";
