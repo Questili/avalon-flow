@@ -1,17 +1,19 @@
 import {
   EnvironmentAuthorizationError,
   KinChatError,
+  KinDealStageId,
   KinSpaceBody,
-  kinOwnerLevel,
-  kinSpaceParts,
+  kinSpaceListsRead,
+  kinSpaceMisfits,
   type KinOrgId,
-  type KinPersonAccess,
   type KinPersonId,
   type KinSpaceChangeInput,
+  type KinSpaceField,
   type KinSpaceInput,
+  type KinSpaceList,
   type KinSpaceRow,
-  type KinSpaceScope,
   type KinSpaceShapeInput,
+  type KinSpaceValue,
   type KinSpaceValues,
   type KinSpaceView,
   type KinWorkPrincipal,
@@ -29,9 +31,10 @@ import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshHub, KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { coalesced, viewHash } from "../hashedLive.ts";
 import * as Operations from "../operations/Operations.ts";
-import { accessOf } from "../people/KinAccess.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { partiesWhere } from "../work/crm.ts";
+import { stagesOf } from "../work/dealStages.ts";
+import * as Deals from "../work/deals.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { parseFields } from "../work/lists.ts";
 import * as Clients from "../work/ownerClients.ts";
@@ -40,10 +43,10 @@ import { toolNamesOf } from "../work/toolNames.ts";
 import { KIN_SPACE_PRESETS } from "./presets.ts";
 
 /**
- * Spaces: records shown through a stored definition. Each scope (everyone, members, one person)
- * keeps its own copy as rows in `kin_space_shapes`, one per change; a reader is shown their own
- * copy, else their role's, else everyone's, else the preset. Rows are read per viewer through the
- * list's own read, and every change, to a row or a copy, goes through `Operations.run`.
+ * Spaces: records shown through a stored definition. The company has one definition per space,
+ * a row in `kin_space_shapes` per change with Undo walking back; a reader's own pick of a list's
+ * view stays on their device. Rows are read per viewer through each list's own read, and every
+ * change, to a row or the definition, goes through `Operations.run`.
  */
 
 const BodyJson = Schema.fromJsonString(KinSpaceBody);
@@ -76,83 +79,109 @@ const conflict = new KinChatError({
   message: "Someone changed this space just now, so nothing was saved. Look again and save.",
 });
 
-/** The scope a copy is stored under, for this person. */
-const scopeKey = (scope: KinSpaceScope, personId: KinPersonId) =>
-  scope === "mine" ? `person:${personId}` : scope === "members" ? "role:member" : "everyone";
-
-interface Copy {
+interface Version {
   readonly rev: number;
   readonly body: KinSpaceBody | null;
   readonly undoTo: number;
 }
 
+const bodyOf = (json: string | null) => (json === null ? null : Option.getOrNull(decodeBody(json)));
+
 const latest = Effect.fn("KinSpaces.latest")(function* (
   orgId: KinOrgId,
   space: string,
-  scope: string,
+  personId: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ rev: number; body: string | null; undoTo: number }>`SELECT rev,
       body_json AS body, undo_to AS "undoTo" FROM kin_space_shapes
-    WHERE org_id = ${orgId} AND space_id = ${space} AND scope = ${scope}
+    WHERE org_id = ${orgId} AND space_id = ${space} AND person_id = ${personId}
     ORDER BY rev DESC LIMIT 1`;
-  return row === undefined ? null : ({ ...row, body: bodyOf(row.body) } satisfies Copy);
+  return row === undefined ? null : ({ ...row, body: bodyOf(row.body) } satisfies Version);
 });
 
-const bodyOf = (json: string | null) => (json === null ? null : Option.getOrNull(decodeBody(json)));
-
-/** Every space this company has: the shipped ones and any it defined for everyone. */
-const spaceIds = Effect.fn("KinSpaces.ids")(function* (orgId: KinOrgId) {
+/** Every space this person has: the starter ones and any they made. */
+const spaceIds = Effect.fn("KinSpaces.ids")(function* (orgId: KinOrgId, personId: KinPersonId) {
   const sql = yield* SqlClient.SqlClient;
   const stored = yield* sql<{ id: string }>`SELECT DISTINCT space_id AS id FROM kin_space_shapes
-    WHERE org_id = ${orgId} AND scope = 'everyone' ORDER BY space_id`;
+    WHERE org_id = ${orgId} AND person_id = ${personId} ORDER BY space_id`;
   return [...new Set([...Object.keys(KIN_SPACE_PRESETS), ...stored.map((row) => row.id)])];
 });
 
-/** The copy this person is shown, whose it is, and each scope's revision. */
-const resolve = Effect.fn("KinSpaces.resolve")(function* (
+/** This person's definition, and its revision (0: none yet, the starter one). */
+const current = Effect.fn("KinSpaces.current")(function* (
   orgId: KinOrgId,
   space: string,
   personId: KinPersonId,
-  access: KinPersonAccess | undefined,
 ) {
-  const mine = yield* latest(orgId, space, scopeKey("mine", personId));
-  const members = yield* latest(orgId, space, "role:member");
-  const everyone = yield* latest(orgId, space, "everyone");
-  const revs = { mine: mine?.rev ?? 0, members: members?.rev ?? 0, everyone: everyone?.rev ?? 0 };
-  const preset = KIN_SPACE_PRESETS[space];
-  const shared = everyone?.body ?? preset ?? null;
-  if (mine?.body != null) return { body: mine.body, from: "mine" as const, revs, shared };
-  if (access === "member" && members?.body != null)
-    return { body: members.body, from: "members" as const, revs, shared };
-  if (everyone?.body != null)
-    return { body: everyone.body, from: "everyone" as const, revs, shared };
-  if (preset !== undefined) return { body: preset, from: "preset" as const, revs, shared };
-  return yield* unknownSpace;
+  const stored = yield* latest(orgId, space, personId);
+  const body = stored?.body ?? KIN_SPACE_PRESETS[space];
+  if (body === undefined) return yield* unknownSpace;
+  return {
+    body,
+    rev: stored?.rev ?? 0,
+    stored,
+    from: stored?.body == null ? ("starter" as const) : ("mine" as const),
+  };
 });
 
-/** Fields a clients row has for a space, as text; a field the list doesn't have reads null. */
-const CLIENT_READS: Readonly<Record<string, (row: ClientRow) => string | null>> = {
-  title: (row) => row.title,
-  stage: (row) => text(parseFields(row.fieldsJson).stage),
-  source: (row) => text(parseFields(row.fieldsJson).source),
-  tags: (row) => {
-    const tags = parseFields(row.fieldsJson).tags;
-    return Array.isArray(tags) ? tags.join(", ") : null;
-  },
-  owner: (row) => `${row.ownerKind}:${row.ownerId}`,
-  notes: (row) => (row.notes === "" ? null : row.notes),
-  created: (row) => isoOf(row.createdAt),
-  updated: (row) => isoOf(row.updatedAt),
-};
-/** What a space may change on a client, by field name. */
-const CLIENT_WRITES = ["title", "stage", "source", "owner", "notes"] as const;
+const CLIENT_KINDS = [
+  { id: "prospect", name: "Prospect" },
+  { id: "client", name: "Client" },
+  { id: "vendor", name: "Vendor" },
+];
+const DEAL_STATES = [
+  { id: "open", name: "Open" },
+  { id: "won", name: "Won" },
+  { id: "lost", name: "Lost" },
+];
+
+/**
+ * The fields each list offers a space, as the host's own writers take them. Without the Clients
+ * switch a person reads a client's name and nothing else, as Clients shows them.
+ */
+const fieldsFor = Effect.fn("KinSpaces.fields")(function* (
+  orgId: KinOrgId,
+  list: KinSpaceList,
+  full: boolean,
+) {
+  if (list === "clients") {
+    const all: ReadonlyArray<KinSpaceField> = [
+      { name: "title", label: "Name", kind: "text", writes: true },
+      { name: "kind", label: "Kind", kind: "choice", options: CLIENT_KINDS, writes: false },
+      { name: "source", label: "Came from", kind: "text", writes: true },
+      { name: "owner", label: "Looks after", kind: "person", writes: true },
+      { name: "notes", label: "Notes", kind: "text", writes: true },
+      { name: "created", label: "Added", kind: "date", writes: false },
+      { name: "updated", label: "Last changed", kind: "date", writes: false },
+    ];
+    return full ? all : all.filter((field) => field.name === "title");
+  }
+  const { stages } = yield* stagesOf(orgId);
+  return [
+    { name: "title", label: "Deal", kind: "text", writes: false },
+    { name: "party", label: "With", kind: "link", to: "clients", writes: false },
+    {
+      name: "stage",
+      label: "Stage",
+      kind: "choice",
+      options: stages.map((stage) => ({ id: stage.id, name: stage.name })),
+      writes: true,
+    },
+    { name: "value", label: "Value", kind: "money", writes: false },
+    { name: "owner", label: "Looks after", kind: "person", writes: false },
+    { name: "expected", label: "Expected", kind: "date", writes: false },
+    { name: "state", label: "State", kind: "choice", options: DEAL_STATES, writes: false },
+  ] satisfies ReadonlyArray<KinSpaceField>;
+});
+
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
 
 interface ClientRow {
   readonly key: string;
   readonly rev: number;
   readonly title: string;
+  readonly category: string | null;
   readonly notes: string;
   readonly ownerKind: string;
   readonly ownerId: string;
@@ -161,38 +190,141 @@ interface ClientRow {
   readonly createdAt: number;
   readonly updatedAt: number;
 }
+const CLIENT_CAP = 500;
 
-/** A body is checked against itself and the list it reads: every name it uses must exist. */
-const checkBody = (body: KinSpaceBody, shared: KinSpaceBody | null, scope: KinSpaceScope) => {
-  if (scope !== "everyone" && shared !== null) {
-    if (JSON.stringify(body.records) !== JSON.stringify(shared.records))
-      return invalid("A copy for one person or the members shows the same records as everyone's.");
+/** Clients as this person may read them, through Clients' own scoping. */
+const readClients = Effect.fn("KinSpaces.readClients")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+  me: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const viewer = yield* Clients.reader(people, orgId);
+  const ownerLevel = viewer._tag === "ownerLevel";
+  const works = yield* Clients.switchedOn(orgId, viewer);
+  const where = yield* partiesWhere(orgId, { active: true }, viewer);
+  const stored = yield* sql<ClientRow>`SELECT c.key, c.rev, c.title, c.category, c.notes,
+      c.owner_kind AS "ownerKind", c.owner_id AS "ownerId", c.fields_json AS "fieldsJson",
+      c.sensitive, c.created_at AS "createdAt", c.updated_at AS "updatedAt"
+    FROM kin_records c
+    WHERE ${sql.and([sql`c.org_id = ${orgId}`, sql`c.register_id = 'clients'`, ...where])}
+    ORDER BY c.updated_at DESC, c.key LIMIT ${CLIENT_CAP + 1}`;
+  const rows: ReadonlyArray<KinSpaceRow> = stored.slice(0, CLIENT_CAP).map((row) => {
+    const fields = parseFields(row.fieldsJson);
+    const owner = `${row.ownerKind}:${row.ownerId}`;
+    const values: KinSpaceValues = works
+      ? {
+          title: row.title,
+          kind: row.category === "prospect" || row.category === "vendor" ? row.category : "client",
+          source: text(fields.source),
+          owner,
+          notes: row.notes === "" ? null : row.notes,
+          created: isoOf(row.createdAt),
+          updated: isoOf(row.updatedAt),
+        }
+      : { title: row.title };
+    return {
+      key: row.key as KinSpaceRow["key"],
+      rev: row.rev,
+      values,
+      ...(row.sensitive === 1 ? { sensitive: true as const } : {}),
+      can: { edit: ownerLevel || (works && owner === me), remove: ownerLevel },
+    };
+  });
+  return {
+    rows,
+    more: Math.max(0, stored.length - CLIENT_CAP),
+    full: works,
+    add: ownerLevel || works,
+  };
+});
+
+/** Open deals as this person may read them, through Deals' own read. */
+const readDeals = Effect.fn("KinSpaces.readDeals")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+) {
+  const result = yield* Deals.deals(people, { orgId });
+  const rows: ReadonlyArray<KinSpaceRow> = result.deals.map((deal) => ({
+    key: deal.key,
+    rev: deal.rev,
+    values: {
+      title: deal.title,
+      party: { key: deal.party.key, title: deal.party.title },
+      stage: deal.stage,
+      value: deal.value ?? null,
+      owner:
+        deal.owner._tag === "person"
+          ? `person:${deal.owner.personId}`
+          : `agent:${deal.owner.agentId}`,
+      expected: deal.expectedAt,
+      state: deal.state,
+    },
+    ...(deal.sensitive ? { sensitive: true as const } : {}),
+    can: { edit: deal.can.move, remove: false },
+  }));
+  return { rows, more: result.more };
+});
+
+const refusedRead = (error: unknown) =>
+  (isChatError(error) && (error.reason === "not_allowed" || error.reason === "disabled")) ||
+  isAuthError(error);
+
+/**
+ * The lists this person may read, each with its fields and their rows: read through each list's
+ * own reader, so a list refused to them anywhere else is left out here too.
+ */
+const readLists = Effect.fn("KinSpaces.readLists")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+  lists: ReadonlyArray<KinSpaceList>,
+) {
+  const person = people.find((one) => one.orgId === orgId)!;
+  const me = `person:${person.personId}`;
+  const out: Array<{
+    list: KinSpaceList;
+    fields: ReadonlyArray<KinSpaceField>;
+    rows: ReadonlyArray<KinSpaceRow>;
+    more: number;
+    add: boolean;
+  }> = [];
+  for (const list of lists) {
+    if (list === "clients") {
+      const read = yield* readClients(people, orgId, me).pipe(
+        Effect.catchIf(refusedRead, () => Effect.succeed(null)),
+      );
+      if (read === null) continue;
+      out.push({ list, fields: yield* fieldsFor(orgId, list, read.full), ...read });
+    } else {
+      const read = yield* readDeals(people, orgId).pipe(
+        Effect.catchIf(refusedRead, () => Effect.succeed(null)),
+      );
+      if (read === null) continue;
+      out.push({ list, fields: yield* fieldsFor(orgId, list, true), ...read, add: false });
+    }
   }
-  const names = new Set(body.fields.map((field) => field.name));
-  const unknown = body.fields.find((field) => !(field.name in CLIENT_READS));
-  if (unknown !== undefined)
-    return invalid(
-      `A client has no field ${unknown.name}. Fields: ${Object.keys(CLIENT_READS).join(", ")}.`,
+  return out;
+});
+
+/** A body is checked against itself and the lists this person may read (`kinSpaceMisfits`). */
+const checkBody = Effect.fn("KinSpaces.checkBody")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+  body: KinSpaceBody,
+) {
+  const wanted = kinSpaceListsRead(body);
+  const readable = yield* readLists(people, orgId, wanted);
+  const missing = wanted.find((list) => !readable.some((one) => one.list === list));
+  if (missing !== undefined)
+    return yield* invalid(
+      `You can't read ${missing}, so a block can't show it. You can use: ${readable.map((one) => one.list).join(", ") || "nothing yet"}.`,
     );
-  const ids = new Set<string>();
-  for (const part of kinSpaceParts(body)) {
-    if (ids.has(part.id)) return invalid(`Two parts are called ${part.id}; each needs its own id.`);
-    ids.add(part.id);
-    const used =
-      part.type === "list"
-        ? [
-            ...part.show,
-            ...(part.where ?? []).map((where) => where.field),
-            ...(part.sort === undefined ? [] : [part.sort.field]),
-            ...(part.group === undefined ? [] : [part.group]),
-          ]
-        : [...(part.fields ?? [])];
-    const missing = used.find((name) => !names.has(name));
-    if (missing !== undefined)
-      return invalid(`${part.id} uses ${missing}, which isn't one of the space's fields.`);
-  }
-  return undefined;
-};
+  const [first] = kinSpaceMisfits(
+    body,
+    (list) => readable.find((one) => one.list === list)?.fields ?? [],
+  );
+  if (first !== undefined) return yield* invalid(first);
+});
 
 /** Who is asking, as a person: their own session, or the person an agent's turn works for. */
 export type SpaceCaller = {
@@ -217,9 +349,8 @@ export const personCaller = (
 };
 
 /**
- * A new copy of one scope's definition, an Undo of its last change, or dropping it. One's own
- * copy is anyone's to change; the members' and everyone's are the owner level's, which the
- * runner checks for every door.
+ * A person's new definition, an Undo of their last change, or back to the starter one; each is
+ * undoable and changes only what they see. Their own agent changes it the same way.
  */
 export const shape = Effect.fn("KinSpaces.shape")(function* (
   caller: SpaceCaller,
@@ -228,205 +359,191 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
   const sql = yield* SqlClient.SqlClient;
   const refresh = yield* KinRefreshObserver;
   const { orgId, space } = input;
-  const { personId } = caller.person;
-  const scope = scopeKey(input.scope, personId);
   const ops = yield* Operations.resolve();
-  const outcome = yield* ops.run(
-    input.scope === "mine" ? "space.shape" : "space.publish",
-    caller.operations,
-    {
-      target: `${space}:${input.scope}`,
-      args: { space, scope: input.scope, change: input.change._tag },
-      execute: Effect.fn("KinSpaces.writeShape")(function* () {
-        const access = yield* accessOf(orgId, personId);
-        const { shared } = yield* resolve(orgId, space, personId, access);
-        const current = yield* latest(orgId, space, scope);
-        if (input.rev !== (current?.rev ?? 0)) return yield* conflict;
-        const rev = (current?.rev ?? 0) + 1;
-        const next = yield* nextCopy(orgId, space, scope, current, input, shared);
-        const at = yield* Clock.currentTimeMillis;
-        const bodyJson = next.body === null ? null : yield* encodeBody(next.body);
-        yield* sql`INSERT INTO kin_space_shapes
-              (org_id, space_id, scope, rev, body_json, undo_to, set_by, set_at, why)
-            VALUES (${orgId}, ${space}, ${scope}, ${rev}, ${bodyJson}, ${next.undoTo},
-              ${caller.operations.actor.kind === "agent" ? `agent:${caller.operations.actor.agentId}` : `person:${personId}`},
-              ${at}, ${input.change._tag === "set" ? (input.change.why ?? null) : input.change._tag})`;
-        // A space is part of how the company is laid out: screens drawing one hear the shell.
-        yield* refresh.touch(orgId, "shell");
-        return { rev };
-      }),
-    },
-  );
+  const outcome = yield* ops.run("space.shape", caller.operations, {
+    target: space,
+    args: { space, change: input.change._tag },
+    execute: Effect.fn("KinSpaces.writeShape")(function* () {
+      const { personId } = caller.person;
+      const now = yield* current(orgId, space, personId);
+      if (input.rev !== now.rev) return yield* conflict;
+      const next = yield* nextVersion(caller.people, orgId, space, personId, now.stored, input);
+      const at = yield* Clock.currentTimeMillis;
+      const bodyJson = next.body === null ? null : yield* encodeBody(next.body);
+      const rev = now.rev + 1;
+      const actor = caller.operations.actor;
+      yield* sql`INSERT INTO kin_space_shapes
+          (org_id, space_id, person_id, rev, body_json, undo_to, set_by, set_at, why)
+        VALUES (${orgId}, ${space}, ${personId}, ${rev}, ${bodyJson}, ${next.undoTo},
+          ${actor.kind === "agent" ? `agent:${actor.agentId}` : `person:${personId}`},
+          ${at}, ${input.change._tag === "set" ? (input.change.why ?? null) : input.change._tag})`;
+      // Their open screens hear the shell, and rebuild only their own view.
+      yield* refresh.touch(orgId, "shell");
+      return { rev };
+    }),
+  });
   return outcome.value;
 }, settled);
 
-const nextCopy = Effect.fn("KinSpaces.nextCopy")(function* (
+const nextVersion = Effect.fn("KinSpaces.nextVersion")(function* (
+  people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
   space: string,
-  scope: string,
-  current: Copy | null,
+  personId: KinPersonId,
+  stored: Version | null,
   input: KinSpaceShapeInput,
-  shared: KinSpaceBody | null,
 ) {
   const change = input.change;
-  switch (change._tag) {
-    case "set": {
-      const refused = checkBody(change.body, shared, input.scope);
-      if (refused !== undefined) return yield* refused;
-      return { body: change.body, undoTo: current?.rev ?? 0 };
-    }
-    case "clear":
-      return { body: null, undoTo: current?.rev ?? 0 };
-    case "undo": {
-      if (current === null) return yield* invalid("Nothing to undo here.");
-      if (current.undoTo === 0) return { body: null, undoTo: 0 };
-      const sql = yield* SqlClient.SqlClient;
-      const [back] = yield* sql<{ body: string | null; undoTo: number }>`SELECT body_json AS body,
-          undo_to AS "undoTo" FROM kin_space_shapes
-        WHERE org_id = ${orgId} AND space_id = ${space} AND scope = ${scope}
-          AND rev = ${current.undoTo}`;
-      return { body: bodyOf(back?.body ?? null), undoTo: back?.undoTo ?? 0 };
-    }
+  if (change._tag === "set") {
+    yield* checkBody(people, orgId, change.body);
+    return { body: change.body, undoTo: stored?.rev ?? 0 };
   }
+  if (change._tag === "reset") {
+    if (stored?.body == null) return yield* invalid("This is already the starter layout.");
+    return { body: null, undoTo: stored.rev };
+  }
+  if (stored === null) return yield* invalid("Nothing to undo here.");
+  if (stored.undoTo === 0) return { body: null, undoTo: 0 };
+  const sql = yield* SqlClient.SqlClient;
+  const [back] = yield* sql<{ body: string | null; undoTo: number }>`SELECT body_json AS body,
+      undo_to AS "undoTo" FROM kin_space_shapes
+    WHERE org_id = ${orgId} AND space_id = ${space} AND person_id = ${personId}
+      AND rev = ${stored.undoTo}`;
+  return { body: bodyOf(back?.body ?? null), undoTo: back?.undoTo ?? 0 };
 });
 
-/** The space for this person: its definition, whose copy it is, and the rows they may read. */
+/** The space for this person: their definition, and per list they may read its fields and rows. */
 export const view = Effect.fn("KinSpaces.view")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinSpaceInput,
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const { orgId } = input;
-  // Clients' own gate: anyone besides the owner level needs the Clients place.
-  const viewer = yield* Clients.reader(people, orgId);
-  const person = people.find((one) => one.orgId === orgId)!;
-  const access = yield* accessOf(orgId, person.personId);
-  const ownerLevel = viewer._tag === "ownerLevel";
-  const works = yield* Clients.switchedOn(orgId, viewer);
-  const found = yield* resolve(orgId, input.space, person.personId, access);
-  const { body } = found;
-  const where = yield* partiesWhere(
-    orgId,
-    body.records.kind === "prospect"
-      ? { prospect: true, active: true }
-      : {
-          active: true,
-          ...(body.records.kind === undefined ? {} : { kind: body.records.kind as "client" }),
-        },
-    viewer,
-  );
-  const stored = yield* sql<ClientRow>`SELECT c.key, c.rev, c.title, c.notes,
-      c.owner_kind AS "ownerKind", c.owner_id AS "ownerId", c.fields_json AS "fieldsJson",
-      c.sensitive, c.created_at AS "createdAt", c.updated_at AS "updatedAt"
-    FROM kin_records c
-    WHERE ${sql.and([sql`c.org_id = ${orgId}`, sql`c.register_id = 'clients'`, ...where])}
-    ORDER BY c.updated_at DESC, c.key LIMIT 500`;
-  const me = `person:${person.personId}`;
-  // Without the Clients switch, a row is its name: what Clients shows them.
-  const shown = works ? body.fields.map((field) => field.name) : ["title"];
-  const rows: ReadonlyArray<KinSpaceRow> = stored.map((row) => {
-    const values: Record<string, string | null> = {};
-    for (const name of shown) values[name] = CLIENT_READS[name]?.(row) ?? null;
-    const theirs = `${row.ownerKind}:${row.ownerId}` === me;
-    return {
-      key: row.key as KinSpaceRow["key"],
-      rev: row.rev,
-      values,
-      ...(row.sensitive === 1 ? { sensitive: true as const } : {}),
-      can: { edit: ownerLevel || (works && theirs), remove: ownerLevel },
-    };
-  });
+  const person = people.find((one) => one.orgId === orgId);
+  if (person === undefined)
+    return yield* new KinChatError({ reason: "not_allowed", message: REFUSAL_WORDS.ownerOnly });
+  const { body, rev, from } = yield* current(orgId, input.space, person.personId);
+  const lists = yield* readLists(people, orgId, kinSpaceListsRead(body));
   const names = yield* toolNamesOf(orgId, null);
   return {
     space: input.space,
     body,
-    from: found.from,
-    revs: found.revs,
-    can: {
-      add: ownerLevel || (works && body.records.kind === "prospect"),
-      publish: kinOwnerLevel(access),
-    },
-    me,
+    from,
+    rev,
+    can: { add: lists.filter((one) => one.add).map((one) => one.list) },
+    me: `person:${person.personId}`,
     people: [
       ...[...names.people].map(([id, name]) => ({ id: `person:${id}`, name })),
       ...[...names.agents].map(([id, name]) => ({ id: `agent:${id}`, name })),
     ],
-    rows,
+    lists: lists.map(({ add: _add, ...one }) => one),
   } satisfies KinSpaceView;
 }, settled);
 
-/** The spaces this person can open, by the name they are shown. */
+/** The spaces this person has, by the name their definition gives each. */
 export const list = Effect.fn("KinSpaces.list")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
   const person = people.find((one) => one.orgId === orgId);
   if (person === undefined) return { spaces: [] };
-  const reads = yield* Clients.reader(people, orgId).pipe(
-    Effect.as(true),
-    Effect.catchIf(
-      (error) => error.reason === "not_allowed",
-      () => Effect.succeed(false),
-    ),
-  );
-  if (!reads) return { spaces: [] };
-  const access = yield* accessOf(orgId, person.personId);
   const spaces = [];
-  for (const id of yield* spaceIds(orgId)) {
-    const found = yield* resolve(orgId, id, person.personId, access).pipe(Effect.option);
+  for (const id of yield* spaceIds(orgId, person.personId)) {
+    const found = yield* current(orgId, id, person.personId).pipe(Effect.option);
     if (Option.isSome(found)) spaces.push({ id, name: found.value.body.name });
   }
   return { spaces };
 }, settled);
 
-const fieldWrites = (values: KinSpaceValues) => {
-  const unknown = Object.keys(values).find(
-    (name) => !(CLIENT_WRITES as ReadonlyArray<string>).includes(name),
+const CLIENT_WRITES = new Set(["title", "source", "owner", "notes"]);
+const textOf = (value: KinSpaceValue | undefined) =>
+  value === undefined ? undefined : typeof value === "string" ? value : null;
+
+/** A change's values as Clients' writer takes them; anything else is refused in plain words. */
+const clientWrites = (values: KinSpaceValues) => {
+  const other = Object.keys(values).find((name) => !CLIENT_WRITES.has(name));
+  if (other !== undefined)
+    return invalid(
+      `${other} changes on its own or in Clients, not here. A space changes title, source, owner and notes.`,
+    );
+  const notText = Object.entries(values).find(
+    ([, value]) => value !== null && typeof value !== "string",
   );
-  if (unknown !== undefined)
-    return invalid(`${unknown} can't be changed here; it changes on its own or in Clients.`);
-  const owner = values.owner == null ? undefined : principalOfText(values.owner);
-  if (values.owner != null && owner === null)
+  if (notText !== undefined) return invalid(`${notText[0]} takes text.`);
+  const title = textOf(values.title);
+  const source = textOf(values.source);
+  const notes = textOf(values.notes);
+  const ownerText = textOf(values.owner);
+  const owner = ownerText == null ? undefined : principalOfText(ownerText);
+  if (ownerText != null && owner === null)
     return invalid("Looks after is a person or an agent of the company.");
   return {
-    ...(values.title == null ? {} : { name: values.title }),
-    ...(values.stage === undefined ? {} : { stage: values.stage }),
-    ...(values.source === undefined ? {} : { source: values.source }),
-    ...(values.notes === undefined ? {} : { notes: values.notes ?? "" }),
+    ...(title == null || title.trim() === "" ? {} : { name: title.trim() }),
+    ...(source === undefined ? {} : { source: source === null || source === "" ? null : source }),
+    ...(notes === undefined ? {} : { notes: notes ?? "" }),
     ...(owner == null ? {} : { owner: owner as KinWorkPrincipal }),
   };
 };
 
 /**
- * A record added, changed, moved (its group's field changed), removed or brought back, through
- * the list's own writer under the runner. Removing closes it; nothing is deleted.
+ * A record added, changed, removed or brought back, through its list's own writer under the
+ * runner. A deal's stage changes through Deals' mover; nothing is deleted.
  */
 export const change = Effect.fn("KinSpaces.change")(function* (
   caller: SpaceCaller,
   input: KinSpaceChangeInput,
 ) {
   const { orgId } = input;
-  const { person } = caller;
-  const access = yield* accessOf(orgId, person.personId);
-  const { body } = yield* resolve(orgId, input.space, person.personId, access);
-  const prospect = body.records.kind === "prospect";
+  const { body } = yield* current(orgId, input.space, caller.person.personId);
+  if (!kinSpaceListsRead(body).includes(input.change.list))
+    return yield* invalid(`This space doesn't show ${input.change.list}.`);
   const ops = yield* Operations.resolve();
   const c = input.change;
+  if (c.list === "deals") {
+    if (c._tag !== "edit")
+      return yield* invalid("A deal is added and closed on its own page in Clients, not here.");
+    const other = Object.keys(c.values).find((name) => name !== "stage");
+    const stage = c.values.stage;
+    if (other !== undefined || typeof stage !== "string")
+      return yield* invalid(
+        "A space moves a deal between stages; the rest changes on its own page.",
+      );
+    const { stages } = yield* stagesOf(orgId);
+    if (!stages.some((one) => one.id === stage))
+      return yield* invalid(`Stage is one of ${stages.map((one) => one.name).join(", ")}.`);
+    const outcome = yield* ops.run("deals.move", caller.operations, {
+      target: c.key,
+      args: { space: input.space, key: c.key, stage },
+      execute: () =>
+        Deals.move(caller.people, {
+          orgId,
+          key: c.key,
+          rev: c.rev,
+          to: { _tag: "stage", stage: KinDealStageId.make(stage) },
+        }),
+    });
+    return { key: outcome.value.deal.key, rev: outcome.value.deal.rev };
+  }
   switch (c._tag) {
     case "add": {
-      const fields = fieldWrites(c.values);
+      const kind = textOf(c.values.kind);
+      const fields = clientWrites(
+        Object.fromEntries(Object.entries(c.values).filter(([name]) => name !== "kind")),
+      );
       if (isChatError(fields)) return yield* fields;
       if (fields.name === undefined) return yield* invalid("A new one needs a name.");
       const { name, ...rest } = fields;
       const outcome = yield* ops.run("record.add", caller.operations, {
         target: input.space,
-        args: { space: input.space, fields: Object.keys(c.values).sort() },
+        args: { space: input.space, list: "clients", fields: Object.keys(c.values).sort() },
         execute: () =>
           Clients.createParty(caller.people, {
             orgId,
             name,
-            ...(prospect ? { prospect: true } : {}),
-            ...(rest.stage == null ? {} : { stage: rest.stage }),
+            ...(kind === "prospect"
+              ? { prospect: true }
+              : kind === "vendor"
+                ? { kind: "vendor" as const }
+                : {}),
             ...(rest.source == null ? {} : { source: rest.source }),
             ...(rest.notes === undefined || rest.notes === "" ? {} : { notes: rest.notes }),
             ...(rest.owner === undefined ? {} : { owner: rest.owner }),
@@ -436,7 +553,7 @@ export const change = Effect.fn("KinSpaces.change")(function* (
       return { key: outcome.value.key, rev: outcome.value.rev };
     }
     case "edit": {
-      const fields = fieldWrites(c.values);
+      const fields = clientWrites(c.values);
       if (isChatError(fields)) return yield* fields;
       const outcome = yield* ops.run("record.edit", caller.operations, {
         target: c.key,

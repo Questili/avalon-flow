@@ -1724,8 +1724,6 @@ export const KinProjectsResult = Schema.Struct({
 });
 export type KinProjectsResult = typeof KinProjectsResult.Type;
 
-const KinPartyStage = KinTrimmedText.check(Schema.isMaxLength(60));
-
 /** The first person to reach there, saved with it as a contact or neither is. */
 export const KinPartyFirstContact = Schema.Struct({
   name: Name,
@@ -1743,8 +1741,6 @@ export const KinPartyCreateInput = Schema.Struct({
   kind: Schema.optional(KinPartyKind),
   /** A prospect: a client we haven't sold to yet. */
   prospect: Schema.optional(Schema.Boolean),
-  /** Where a prospect stands, in the company's own words. */
-  stage: Schema.optional(KinPartyStage),
   source: Schema.optional(Source),
   tags: Schema.optional(Tags),
   /** Defaults to the owner. Looking after a client is not an instruction to a lead. */
@@ -1777,8 +1773,6 @@ export const KinPartyUpdateInput = Schema.Struct({
   prospect: Schema.optional(Schema.Boolean),
   /** `null` clears. */
   source: Schema.optional(Schema.NullOr(Source)),
-  /** `null` clears. */
-  stage: Schema.optional(Schema.NullOr(KinPartyStage)),
   /** The whole list; empty clears it. */
   tags: Schema.optional(Tags),
   owner: Schema.optional(KinWorkPrincipal),

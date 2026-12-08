@@ -2814,6 +2814,16 @@ it.effect("every Work tool whose result shows the lead a sensitive entry marks i
         Effect.exit(SpaceMcp.shape(scope, { space: "prospects", rev: 0, undo: true })),
         false,
       ],
+      space_change: [
+        Effect.exit(
+          SpaceMcp.changeRow(scope, {
+            space: "prospects",
+            list: "clients",
+            values: { title: "x" },
+          }),
+        ),
+        false,
+      ],
       touch_log: [
         LeadClients.logTouch(scope, {
           sourceEventId: "ask-event",

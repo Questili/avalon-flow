@@ -116,19 +116,19 @@ export const OPERATION_REGISTRY = {
     mark: "change",
     transactional: true,
   },
-  /** One's own copy of a space's definition. */
+  /** A deal moved between stages, through its own mover, which checks who may. */
+  "deals.move": {
+    name: "deals.move",
+    rpcTag: "kin.spaces.change",
+    access: accessFromRpc("kin.spaces.change"),
+    mark: "change",
+    transactional: true,
+  },
+  /** A person's own definition of a space; it never changes what anyone else sees. */
   "space.shape": {
     name: "space.shape",
     rpcTag: "kin.spaces.shape",
     access: accessFromRpc("kin.spaces.shape"),
-    mark: "change",
-    transactional: true,
-  },
-  /** The members' or everyone's copy: the owner level's, whichever door asks. */
-  "space.publish": {
-    name: "space.publish",
-    rpcTag: "kin.spaces.shape",
-    access: "owner_level",
     mark: "change",
     transactional: true,
   },

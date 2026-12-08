@@ -102,6 +102,7 @@ import { kinReachPairKey } from "./kinReach.ts";
 import type { KinChatState } from "./kinInboxModel.ts";
 import { KIN_MONEY_LIVE_LABEL, kinMoneyLiveStream } from "./kinMoneyStream.ts";
 import { KIN_OPEN_LIVE_LABEL, KIN_OPEN_SENSES, kinOpenLiveStream } from "./kinOpenStream.ts";
+import { KIN_SPACE_LABEL, kinSpaceLiveStream } from "./kinSpace.ts";
 import { KIN_PULSE_LIVE_LABEL, kinPulseLiveStream } from "./kinPulseStream.ts";
 import {
   createKinDirectoryTrigger,
@@ -442,6 +443,9 @@ export function makeKinClient<R, ER>(
   );
   const readWorkDeal = kinGuardedRead(
     createKinRpcCommand(runtime, { label: "kin:work:deal:read", tag: "kin.work.deal" }),
+  );
+  const readSpaces = kinGuardedRead(
+    createKinRpcCommand(runtime, { label: "kin:spaces:list:read", tag: "kin.spaces.list" }),
   );
   const readWorkDealStages = kinGuardedRead(
     createKinRpcCommand(runtime, {
@@ -1521,6 +1525,31 @@ export function makeKinClient<R, ER>(
     moneyLive: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: KIN_MONEY_LIVE_LABEL,
       subscribe: kinMoneyLiveStream,
+    }),
+    /** The spaces this viewer can open, by the name they are shown. */
+    spacesList: createKinQueryAtomFamily(runtime, {
+      label: "kin:spaces:list",
+      execute: Effect.fn("KinClient.spacesList")(function* (input: { readonly orgId: KinOrgId }) {
+        return yield* readSpaces(input);
+      }),
+      staleTimeMs: 60_000,
+      refreshTrigger: kinRefreshOn("shell"),
+    }),
+    /** A space's definition and rows for this viewer, as the host keeps them current. */
+    spaceLive: createEnvironmentSubscriptionAtomFamily(runtime, {
+      label: KIN_SPACE_LABEL,
+      subscribe: kinSpaceLiveStream,
+    }),
+    /** A row of a space added, changed, moved, removed or brought back. */
+    spaceChange: createKinRpcCommand(runtime, {
+      label: "kin:spaces:change",
+      tag: "kin.spaces.change",
+    }),
+    /** A copy of a space's definition: one's own for anyone, a shared one for the owner level. */
+    spaceShape: createKinRpcCommand(runtime, {
+      label: "kin:spaces:shape",
+      tag: "kin.spaces.shape",
+      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.space}` },
     }),
     /** Whether the host streams Money; null until its refreshes say. */
     moneyStreamed: kinRefreshOn.serves("money"),

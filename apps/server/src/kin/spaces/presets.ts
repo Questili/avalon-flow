@@ -1,58 +1,114 @@
 import type { KinSpaceBody } from "@t3tools/contracts";
 
 /**
- * The shipped spaces, read while a company has no copy of its own (revision 0), so nothing is
- * seeded and "back to the shipped one" is dropping every copy. Names and labels are English data;
+ * The shipped spaces, read while a company has changed nothing (revision 0), so nothing is seeded
+ * and Undo back past the first change is the shipped one again. Names and labels are English data;
  * the company renames them in the definition, as it names its own lists.
  */
 const PROSPECTS: KinSpaceBody = {
   name: "Prospects",
-  records: { list: "clients", kind: "prospect" },
-  fields: [
-    { name: "title", kind: "text", label: "Name" },
-    {
-      name: "stage",
-      kind: "choice",
-      label: "Stage",
-      options: ["New", "Contacted", "Interested", "Not now"],
-    },
-    { name: "source", kind: "text", label: "Came from" },
-    { name: "owner", kind: "person", label: "Looks after" },
-    { name: "notes", kind: "text", label: "Notes" },
-    { name: "updated", kind: "date", label: "Last changed" },
-  ],
+  version: 1,
   pages: [
     {
-      type: "container",
-      id: "prospects",
-      direction: "column",
-      parts: [
+      id: "home",
+      blocks: [
+        {
+          type: "actions",
+          id: "add",
+          items: [
+            {
+              id: "new-prospect",
+              label: "New prospect",
+              op: "record.add",
+              list: "clients",
+              ask: ["title", "source"],
+              set: { kind: "prospect" },
+            },
+          ],
+        },
+        {
+          type: "container",
+          id: "figures",
+          direction: "row",
+          blocks: [
+            {
+              type: "figure",
+              id: "open-value",
+              title: "Open pipeline",
+              source: { list: "deals" },
+              agg: { op: "sum", field: "value" },
+            },
+            {
+              type: "figure",
+              id: "prospect-count",
+              title: "Prospects",
+              source: { list: "clients", where: [{ field: "kind", op: "is", value: "prospect" }] },
+              agg: { op: "count" },
+            },
+          ],
+        },
         {
           type: "list",
           id: "pipeline",
           title: "Pipeline",
-          show: ["title", "source", "owner"],
-          where: [{ field: "stage", op: "not", value: "Not now" }],
-          sort: { field: "updated", dir: "desc" },
-          group: "stage",
+          source: { list: "deals", sort: { field: "expected" } },
+          layout: "board",
+          views: ["board", "rows", "table"],
+          groupBy: "stage",
+          columns: ["title", "party", "owner"],
+          total: "value",
+          opens: "deal",
         },
         {
           type: "list",
-          id: "not-now",
-          title: "Not now",
-          show: ["title", "source", "updated"],
-          where: [{ field: "stage", op: "is", value: "Not now" }],
-          sort: { field: "updated", dir: "desc" },
+          id: "prospects",
+          title: "Prospects",
+          source: {
+            list: "clients",
+            where: [{ field: "kind", op: "is", value: "prospect" }],
+            sort: { field: "updated", dir: "desc" },
+          },
+          layout: "rows",
+          views: ["rows", "table"],
+          columns: ["title", "source", "owner"],
+          opens: "prospect",
+        },
+      ],
+    },
+    {
+      id: "prospect",
+      param: "key",
+      blocks: [
+        {
+          type: "record",
+          id: "prospect-record",
+          list: "clients",
+          fields: ["title", "source", "owner", "notes", "updated"],
+        },
+        {
+          type: "list",
+          id: "prospect-deals",
+          title: "Deals",
+          source: { list: "deals", where: [{ field: "party", op: "is", value: "$param.key" }] },
+          layout: "rows",
+          columns: ["title", "stage", "value"],
+          opens: "deal",
+        },
+      ],
+    },
+    {
+      id: "deal",
+      param: "key",
+      blocks: [
+        {
+          type: "record",
+          id: "deal-record",
+          list: "deals",
+          fields: ["title", "stage", "party", "value", "owner", "expected"],
         },
       ],
     },
   ],
-  record: {
-    type: "container",
-    id: "record",
-    direction: "column",
-    fields: ["stage", "source", "owner", "notes", "updated"],
-  },
 };
 
 export const KIN_SPACE_PRESETS: Readonly<Record<string, KinSpaceBody>> = { prospects: PROSPECTS };

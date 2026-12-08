@@ -263,6 +263,7 @@ export const SHARED_TOOLS = {
   // The asker's own view of a space; the runner checks a shared copy is the owner level's.
   space_read: "view",
   space_shape: "allowed",
+  space_change: "allowed",
   numbers_watch: "refused",
   // A statement is the owner's bank account; reading one marks the turn as a sensitive read.
   statement_read: "refused",

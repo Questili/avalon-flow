@@ -967,11 +967,10 @@ const categoryOf = (
 };
 const tagged = (
   input:
-    | Pick<KinPartyCreateInput, "source" | "tags" | "stage">
-    | Pick<KinPartyUpdateInput, "source" | "tags" | "stage">,
+    | Pick<KinPartyCreateInput, "source" | "tags">
+    | Pick<KinPartyUpdateInput, "source" | "tags">,
 ) => ({
   source: input.source,
-  stage: input.stage,
   tags:
     input.tags === undefined
       ? undefined

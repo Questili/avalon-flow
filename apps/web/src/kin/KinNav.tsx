@@ -16,9 +16,11 @@ import {
   ListIcon,
   type LucideIcon,
   MessagesSquareIcon,
+  SquareKanbanIcon,
 } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
+import { useKinSpaces } from "./useKinSpace";
 import {
   SidebarGroup,
   SidebarMenu,
@@ -124,6 +126,7 @@ function KinNavList(props: KinWorkTarget) {
               </SidebarMenuItem>
             );
           })}
+          <KinNavSpaces {...props} pathname={pathname} onOpen={close} />
           <KinNavScheduled {...props} pathname={pathname} onOpen={close} />
           <KinNavFiles {...props} pathname={pathname} onOpen={close} />
           <KinNavListSections {...props} pathname={pathname} onOpen={close} />
@@ -131,6 +134,36 @@ function KinNavList(props: KinWorkTarget) {
       </nav>
     </SidebarGroup>
   );
+}
+
+/** The company's spaces this person can open, each under the name its definition gives it. */
+function KinNavSpaces(
+  props: KinWorkTarget & { readonly pathname: string; readonly onOpen: () => void },
+) {
+  const spaces = useKinSpaces(props);
+  const open = /^\/kin\/[^/]+\/[^/]+\/space\/([^/?#]+)/.exec(props.pathname)?.[1] ?? null;
+  return spaces.map((space) => {
+    const active = open === space.id;
+    return (
+      <SidebarMenuItem key={space.id}>
+        <SidebarMenuButton
+          isActive={active}
+          aria-current={active ? "page" : undefined}
+          data-kin-space={space.id}
+          onClick={props.onOpen}
+          render={
+            <Link
+              to="/kin/$environmentId/$orgId/space/$space"
+              params={{ environmentId: props.environmentId, orgId: props.orgId, space: space.id }}
+            />
+          }
+        >
+          <SquareKanbanIcon />
+          <span className="min-w-0 flex-1 truncate">{space.name}</span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  });
 }
 
 /** Scheduled, for anyone whose session may read it: reminders and repeating runs set in chat. */
