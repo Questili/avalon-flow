@@ -241,7 +241,7 @@ function useKinUnavailableLink(
 
 /** The layout over Tasks, Money, Clients and Docs: one view, so moving between them keeps it. */
 /** Places drawn in the space kit's look: its canvas, raised groups and quiet people. */
-const SPACED_PLACES: ReadonlySet<KinPlace> = new Set<KinPlace>(["tasks", "clients"]);
+const SPACED_PLACES: ReadonlySet<KinPlace> = new Set<KinPlace>(["tasks", "money", "clients"]);
 
 export function KinPlacesRoute() {
   const { environmentId, orgId } = useParams({ from: PLACES_ROUTE });

@@ -38,12 +38,11 @@ import { useKinHostAt } from "./useKinHost";
 import { useKinAskAgent, useKinRates } from "./useKinMoney";
 import { useKinCash, useKinOutlook } from "./useKinMoneyAnswers";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
+import { SPACE_RAISED, SPACE_ROW_STATES } from "./space/surfaces";
+import { Amount } from "./space/values";
 
 /** Opens one of Money's pages; `figure` names a partner's for `entries`. */
 export type KinOpenMoneyPage = (page: KinMoneyPageName, figure?: string) => void;
-
-const OPENS =
-  "outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
 
 /** A heading over grouped rows, with an optional action beside it. */
 export function KinMoneyGroup(props: {
@@ -56,12 +55,18 @@ export function KinMoneyGroup(props: {
       {props.title === undefined && props.action === undefined ? null : (
         <div className="flex min-h-6 items-center justify-between gap-2 px-1">
           {props.title === undefined ? null : (
-            <h2 className="text-xs font-medium text-muted-foreground">{props.title}</h2>
+            <h2 className="text-sm font-semibold text-foreground">{props.title}</h2>
           )}
           {props.action}
         </div>
       )}
-      <ul className="flex flex-col divide-y divide-border/60 overflow-hidden rounded-lg border border-border/60 bg-card">
+      <ul
+        className={cn(
+          "flex flex-col divide-y overflow-hidden rounded-xl",
+          SPACE_RAISED,
+          "divide-border/70 dark:divide-foreground/[0.08]",
+        )}
+      >
         {props.children}
       </ul>
     </section>
@@ -108,7 +113,7 @@ export function KinMoneyRow(props: {
       {amounts.length === 0 && props.about == null ? null : (
         <span className="flex shrink-0 flex-col items-end text-sm text-foreground tabular-nums">
           {amounts.map((amount) => (
-            <span key={amount}>{amount}</span>
+            <Amount key={amount} text={amount} className="font-semibold" />
           ))}
           {props.about == null ? null : (
             <span className="text-xs text-muted-foreground">{props.about}</span>
@@ -126,7 +131,7 @@ export function KinMoneyRow(props: {
       {onOpen === null ? (
         <div className={shape}>{body}</div>
       ) : (
-        <button type="button" onClick={onOpen} className={cn(shape, OPENS)}>
+        <button type="button" onClick={onOpen} className={cn(shape, SPACE_ROW_STATES)}>
           {body}
         </button>
       )}
@@ -173,7 +178,7 @@ export function KinHeroFigure(props: {
             props.first && figure.large ? "text-4xl" : props.first ? "text-2xl" : "text-xl",
           )}
         >
-          {figure.amount}
+          <Amount text={figure.amount} large />
         </span>
       )}
       <span
@@ -280,7 +285,7 @@ export function KinMoneyBank(props: KinWorkTarget & { readonly onOpen: () => voi
         onClick={props.onOpen}
         className={cn(
           "-mx-2 flex w-[calc(100%+1rem)] flex-col gap-2 rounded-lg p-2 text-start",
-          OPENS,
+          SPACE_ROW_STATES,
         )}
       >
         <BankHeading estimate={estimate} />
@@ -397,9 +402,7 @@ export function KinMoneyPartners(props: KinWorkTarget & { readonly onOpenPage: K
   return (
     <div className="flex flex-col gap-2">
       {rows.length === 0 ? (
-        <h2 className="px-1 text-xs font-medium text-muted-foreground">
-          {KIN_MONEY_HOME.partners}
-        </h2>
+        <h2 className="px-1 text-sm font-semibold text-foreground">{KIN_MONEY_HOME.partners}</h2>
       ) : (
         <KinMoneyGroup title={KIN_MONEY_HOME.partners}>
           {rows.map((row) => (
