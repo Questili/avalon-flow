@@ -53,7 +53,7 @@ interface TurnScript {
 
 const MARKER = /\[kv:([A-Za-z0-9_-]{4,64})\]/g;
 /** Streamable HTTP MCP, the protocol T3's endpoint speaks; answers may come as JSON or SSE. */
-async function mcpClient(server: McpServer, fetcher: typeof fetch) {
+async function mcpClient(server: McpServer, fetcher: typeof fetch, signal?: AbortSignal) {
   const endpoint = endpointOf(server);
   if (endpoint === undefined) throw new Error("the session has no T3 MCP endpoint");
   const url = endpoint.url;
@@ -73,7 +73,12 @@ async function mcpClient(server: McpServer, fetcher: typeof fetch) {
     const body = notification
       ? { jsonrpc: "2.0", method, params }
       : { jsonrpc: "2.0", id: next++, method, params };
-    const response = await fetcher(url, { method: "POST", headers, body: JSON.stringify(body) });
+    const response = await fetcher(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      ...(signal === undefined ? {} : { signal }),
+    });
     sessionId = response.headers.get("mcp-session-id") ?? sessionId;
     if (notification) return undefined;
     const text = await response.text();
@@ -171,13 +176,27 @@ type TurnHost = {
   readonly directory: string;
   readonly connect?: () => Promise<McpClient>;
   readonly native: NativeCall;
+  readonly signal?: AbortSignal;
 };
+
+function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((done) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      done();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish, { once: true });
+  });
+}
 
 /**
  * Runs `calls` in order into `results`. The endpoint is connected at the first MCP call.
  */
 async function callAll(
-  { connect, native }: TurnHost,
+  { connect, native, signal }: TurnHost,
   calls: ReadonlyArray<Call>,
   fill: (value: unknown) => unknown,
   results: Array<CallResult> = [],
@@ -203,14 +222,18 @@ async function callAll(
     open = undefined;
   };
   for (const call of calls) {
+    if (signal?.aborted) break;
     const args = (call.arguments ?? {}) as Record<string, unknown>;
     if (call.name === "sleep") {
-      await new Promise((done) => setTimeout(done, Number(args.ms ?? 0)));
+      await waitMs(Number(args.ms ?? 0), signal);
+      if (signal?.aborted) break;
       results.push({ name: "sleep" });
       continue;
     }
     if (call.name === "shell" || call.name === "file_read" || call.name === "file_write") {
-      results.push(await native(call.name, fill(args) as Record<string, unknown>));
+      const response = await native(call.name, fill(args) as Record<string, unknown>);
+      if (signal?.aborted) break;
+      results.push(response);
       continue;
     }
     if (client === undefined) {
@@ -226,6 +249,7 @@ async function callAll(
           .map((tool) => tool.name),
       );
     }
+    if (signal?.aborted) break;
     const withEvent =
       takesEvent.has(call.name) && args.sourceEventId === undefined
         ? { ...args, sourceEventId: "$event" }
@@ -237,10 +261,11 @@ async function callAll(
     open = { toolCallId, name: call.name };
     const response =
       call.name === "tools/list" ? listed : await client.call(call.name, withKey(fill(withEvent)));
+    if (signal?.aborted) break;
     key ??= /"key"\s*:\s*"([A-Z]+-\d+)"/.exec(JSON.stringify(response))?.[1];
     results.push({ name: call.name, response });
   }
-  finish();
+  if (!signal?.aborted) finish();
   return results;
 }
 
@@ -331,9 +356,11 @@ type Report = (call: {
 }) => void;
 
 async function runTurn(host: TurnHost, prompt: string, report?: Report): Promise<Turn> {
-  const { directory, connect } = host;
+  const { directory, connect, signal } = host;
   await capture(host, prompt).catch(() => undefined);
+  if (signal?.aborted) return { reply: "" };
   const team = await teamTurn(host, prompt);
+  if (signal?.aborted) return { reply: "" };
   if (team !== undefined) return team;
   const trigger = /^This turn was started by .+, not by a person[.,]/m.test(prompt);
   const pulse = pulseOf(prompt);
@@ -345,6 +372,7 @@ async function runTurn(host: TurnHost, prompt: string, report?: Report): Promise
   const notice = marked === undefined && !due && pulse === undefined ? NOTICE.exec(prompt) : null;
   const id = checkIn ?? (due ? "due" : (marked ?? (notice === null ? undefined : "notice")));
   const idle = async () => {
+    if (signal?.aborted) return { reply: "" };
     if (!trigger) return { reply: "Noted." };
     await (await connect?.())?.call("kin_skip", {});
     return { reply: "" };
@@ -397,9 +425,11 @@ async function runTurn(host: TurnHost, prompt: string, report?: Report): Promise
   try {
     await callAll(host, script.calls ?? [], fill, results, report);
   } catch (error) {
-    results.push({ name: "error", error: String(error) });
+    if (!signal?.aborted) results.push({ name: "error", error: String(error) });
   }
-  if (script.holdMs !== undefined) await new Promise((done) => setTimeout(done, script.holdMs));
+  if (signal?.aborted) return { reply: "" };
+  if (script.holdMs !== undefined) await waitMs(script.holdMs, signal);
+  if (signal?.aborted) return { reply: "" };
   const pendingResult = `${resultPath}.${process.pid}.tmp`;
   NodeFS.writeFileSync(pendingResult, JSON.stringify({ results }, null, 2));
   NodeFS.renameSync(pendingResult, resultPath);
@@ -412,17 +442,29 @@ export function createScriptAgent(
   directory: string,
   fetcher = fetch,
 ) {
-  const sessions = new Map<string, { server: McpServer | undefined; cwd: string }>();
+  const sessions = new Map<
+    string,
+    { server: McpServer | undefined; cwd: string; activeTurn?: AbortController | undefined }
+  >();
   const pending = new Map<string, (message: JsonRpcMessage) => void>();
   const nativeOf =
-    (sessionId: string, cwd: string): NativeCall =>
+    (sessionId: string, cwd: string, signal: AbortSignal): NativeCall =>
     async (name, args) => {
+      if (signal.aborted) return { name, error: "cancelled" };
       const command = String(args.command);
       const isShell = name === "shell";
       const path = NodePath.resolve(cwd, String(args.path));
       const id = NodeCrypto.randomUUID();
       const decision = await new Promise<JsonRpcMessage>((resolve) => {
-        pending.set(id, resolve);
+        const onAbort = () => {
+          pending.delete(id);
+          resolve({});
+        };
+        pending.set(id, (message) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(message);
+        });
+        signal.addEventListener("abort", onAbort, { once: true });
         // The local ACP adapter serves permission requests even when it serves no terminal or files.
         send({
           id,
@@ -442,6 +484,7 @@ export function createScriptAgent(
           },
         });
       });
+      if (signal.aborted) return { name, error: "cancelled" };
       const outcome = (
         decision.result as
           | {
@@ -509,45 +552,62 @@ export function createScriptAgent(
         const sessionId = String(params.sessionId);
         const session = sessions.get(sessionId);
         if (session === undefined) throw new Error("Unknown ACP session");
-        const { server, cwd } = session;
-        const host = {
-          directory,
-          ...(server === undefined ? {} : { connect: () => mcpClient(server, fetcher) }),
-          native: nativeOf(sessionId, cwd),
-        };
-        const turn = await runTurn(host, promptText(params), (call) =>
-          send({
-            method: "session/update",
-            params: {
-              sessionId,
-              update: {
-                sessionUpdate: call.status === "in_progress" ? "tool_call" : "tool_call_update",
-                toolCallId: call.toolCallId,
-                title: call.name,
-                kind: "other",
-                status: call.status,
-                rawInput: { server: "kin", tool: call.name },
-                _meta: { is_mcp_tool_call: true },
+        const controller = new AbortController();
+        session.activeTurn = controller;
+        try {
+          const { server, cwd } = session;
+          const host: TurnHost = {
+            directory,
+            signal: controller.signal,
+            ...(server === undefined
+              ? {}
+              : { connect: () => mcpClient(server, fetcher, controller.signal) }),
+            native: nativeOf(sessionId, cwd, controller.signal),
+          };
+          const turn = await runTurn(host, promptText(params), (call) => {
+            if (controller.signal.aborted) return;
+            send({
+              method: "session/update",
+              params: {
+                sessionId,
+                update: {
+                  sessionUpdate: call.status === "in_progress" ? "tool_call" : "tool_call_update",
+                  toolCallId: call.toolCallId,
+                  title: call.name,
+                  kind: "other",
+                  status: call.status,
+                  rawInput: { server: "kin", tool: call.name },
+                  _meta: { is_mcp_tool_call: true },
+                },
               },
-            },
-          }),
-        );
-        if (turn.reply !== "")
-          send({
-            method: "session/update",
-            params: {
-              sessionId,
-              update: {
-                sessionUpdate: "agent_message_chunk",
-                content: { type: "text", text: turn.reply },
-              },
-            },
+            });
           });
-        return { stopReason: "end_turn" };
+          if (controller.signal.aborted) return { stopReason: "cancelled" };
+          if (turn.reply !== "")
+            send({
+              method: "session/update",
+              params: {
+                sessionId,
+                update: {
+                  sessionUpdate: "agent_message_chunk",
+                  content: { type: "text", text: turn.reply },
+                },
+              },
+            });
+          return { stopReason: "end_turn" };
+        } catch (error) {
+          if (controller.signal.aborted) return { stopReason: "cancelled" };
+          throw error;
+        } finally {
+          if (session.activeTurn === controller) session.activeTurn = undefined;
+        }
       }
-      case "session/close":
-        sessions.delete(String(params.sessionId));
+      case "session/close": {
+        const sessionId = String(params.sessionId);
+        sessions.get(sessionId)?.activeTurn?.abort();
+        sessions.delete(sessionId);
         return {};
+      }
       case "authenticate":
       case "session/set_mode":
       case "session/set_model":
@@ -562,6 +622,12 @@ export function createScriptAgent(
       const resolve = pending.get(message.id);
       pending.delete(message.id);
       resolve?.(message);
+      return;
+    }
+    if (message.method === "session/cancel") {
+      const sessionId = String(message.params?.sessionId ?? "");
+      sessions.get(sessionId)?.activeTurn?.abort();
+      if (message.id !== undefined && message.id !== null) send({ id: message.id, result: {} });
       return;
     }
     if (message.id === undefined || message.id === null) return;
