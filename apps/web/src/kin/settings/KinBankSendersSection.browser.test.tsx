@@ -174,4 +174,14 @@ describe("Settings → Bank alert addresses: a waiting address", () => {
     await expect.element(page.getByText("Waiting for the owner to answer in chat")).toBeVisible();
     await expect.element(page.getByRole("button", { name: /^Approve/ })).not.toBeInTheDocument();
   });
+
+  it("keeps the chat hint and offers no answer to a session the host won't let answer", async () => {
+    setup();
+    host.allowed = false;
+    await using _screen = await render(section());
+    await expect.element(page.getByText("Waiting for the owner to answer in chat")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /^Approve/ })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: /^Decline/ })).not.toBeInTheDocument();
+    expect(host.calls).toEqual([]);
+  });
 });
