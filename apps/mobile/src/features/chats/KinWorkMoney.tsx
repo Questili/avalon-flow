@@ -481,6 +481,7 @@ export function KinMoneyArea(props: Shared) {
         lists={kinListsOf(lists)}
         invoicesOn={invoicesOn}
         onOpenList={openList}
+        onOpenEntry={(task) => navigation.navigate("KinWorkItem", { ...target, task })}
       />
     ),
     partners: <KinMoneyPartners {...target} />,
