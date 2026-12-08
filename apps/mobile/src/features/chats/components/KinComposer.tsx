@@ -43,8 +43,10 @@ import { SendActionButton } from "../../threads/ThreadComposer";
 import { ComposerActionButton } from "../../../components/ComposerToolbar";
 import { Menu } from "../../../components/ui/Menu";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { KIN_WORKING_COPY } from "@t3tools/client-runtime/kin/kinChatWorking";
 import { kinComposerAction, type KinStopState } from "@t3tools/client-runtime/kin/kinLive";
+import { kinStopDialogCopy, kinStopDialogView } from "@t3tools/client-runtime/kin/kinStopDialog";
+import { useMessages } from "gt-react-native";
+import { KinStopSheet } from "./KinStopSheet";
 import { useKinSendHoldNow } from "@t3tools/client-runtime/kin/react/kinSendHold";
 import type { ComposerEditorHandle } from "../../../native/T3ComposerEditor.types";
 import { appAtomRegistry } from "../../../state/atom-registry";
@@ -188,6 +190,15 @@ export function KinComposer({
     readonly stops: ReadonlyMap<string, KinStopState>;
     readonly agentNames: ReadonlyMap<string, string>;
     readonly onStop: (wakeupId: string) => void;
+    /** Stops these and every agent still waiting to answer, in one go; null where unsupported. */
+    readonly onStopAll: ((wakeupIds: ReadonlyArray<string>) => void) | null;
+    /** A group's Stop asks first which agents, and says it never touches people. */
+    readonly ask: boolean;
+    /** The host refused a Stop asked here, or says this person may no longer stop agents here:
+     * the sheet says who may in place of its choices. */
+    readonly refused: boolean;
+    readonly refusedByRule: boolean;
+    readonly forgetRefused: () => void;
   } | null;
   /** While a direct chat's agent works: a message can wait for its reply instead. */
   readonly waiting: Pick<KinWaitingControls, "add"> | null;
@@ -322,6 +333,30 @@ export function KinComposer({
           sentAt: props.sentAt,
           now,
         });
+  const stopCopy = kinStopDialogCopy(useMessages());
+  // A group's Stop sheet: the runs it opened on, and whether it has stopped any yet.
+  const [asking, setAsking] = useState<{
+    readonly wakeupIds: ReadonlyArray<string>;
+    readonly sent: boolean;
+  } | null>(null);
+  const stopView =
+    props.stop === null || asking === null
+      ? ({ kind: "none" } as const)
+      : kinStopDialogView({
+          presence: props.stop.presence,
+          asked: asking.wakeupIds,
+          stops: props.stop.stops,
+          now,
+        });
+  const stopRefusal =
+    props.stop === null || asking === null
+      ? null
+      : props.stop.refused || props.stop.refusedByRule
+        ? stopCopy.refusedHere
+        : null;
+  // Once what it stopped has gone, the sheet has nothing left to say.
+  if (asking !== null && asking.sent && stopView.kind === "none" && stopRefusal === null)
+    setAsking(null);
   const tooLong = length > KIN_MESSAGE_MAX_LENGTH;
   const canSend =
     (length > 0 || hasAttachments) &&
@@ -622,7 +657,20 @@ export function KinComposer({
               onCancel={voice.cancel}
             />
             {action.kind === "stop" && props.stop !== null ? (
-              <KinComposerStop size={controlSize} action={action} stop={props.stop} />
+              <KinComposerStop
+                size={controlSize}
+                action={action}
+                stop={props.stop}
+                onAsk={
+                  props.stop.ask
+                    ? () =>
+                        setAsking({
+                          wakeupIds: action.targets.map((target) => target.wakeupId),
+                          sent: false,
+                        })
+                    : null
+                }
+              />
             ) : (
               <SendActionButton
                 size={controlSize}
@@ -650,6 +698,28 @@ export function KinComposer({
       </ComposerSurface>
       <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
       <VideoPreviewModal source={previewVideo} onRequestClose={() => setPreviewVideo(null)} />
+      {props.stop === null || asking === null ? null : (
+        <KinStopSheet
+          view={stopView}
+          refused={stopRefusal}
+          agentNames={props.stop.agentNames}
+          onStop={(wakeupId) => {
+            props.stop?.onStop(wakeupId);
+            setAsking({ ...asking, sent: true });
+          }}
+          onStopAll={(wakeupIds) => {
+            const stop = props.stop;
+            if (stop === null) return;
+            if (stop.onStopAll === null) for (const wakeupId of wakeupIds) stop.onStop(wakeupId);
+            else stop.onStopAll(wakeupIds);
+            setAsking({ ...asking, sent: true });
+          }}
+          onClose={() => {
+            props.stop?.forgetRefused();
+            setAsking(null);
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -665,19 +735,32 @@ function KinComposerStop(props: {
   readonly size: "regular" | "large";
   readonly action: Extract<ReturnType<typeof kinComposerAction>, { readonly kind: "stop" }>;
   readonly stop: NonNullable<Parameters<typeof KinComposer>[0]["stop"]>;
+  /** Opens the group's Stop sheet instead; null where Stop stops at once. */
+  readonly onAsk: (() => void) | null;
 }) {
   const { targets } = props.action;
   const { stop } = props;
+  const copy = kinStopDialogCopy(useMessages());
   const name = (agentId: string) => stop.agentNames.get(agentId) ?? "the agent";
   const [only] = targets;
   if (props.action.stopping || only === undefined)
     return (
       <ComposerActionButton
         size={props.size}
-        accessibilityLabel={KIN_WORKING_COPY.stopping}
+        accessibilityLabel={copy.stopping}
         icon="stop.fill"
         disabled
         onPress={NO_PRESS}
+      />
+    );
+  if (props.onAsk !== null)
+    return (
+      <ComposerActionButton
+        size={props.size}
+        accessibilityLabel={copy.stop}
+        icon="stop.fill"
+        variant="danger"
+        onPress={props.onAsk}
       />
     );
   if (!props.action.several)
@@ -687,7 +770,7 @@ function KinComposerStop(props: {
         accessibilityLabel={
           stop.stops.get(only.wakeupId) === "failed"
             ? KIN_CHAT_COPY.stopAgain
-            : KIN_CHAT_COPY.stopAgent(name(only.agentId))
+            : copy.stopAgent(name(only.agentId))
         }
         icon="stop.fill"
         variant="danger"
@@ -697,19 +780,21 @@ function KinComposerStop(props: {
   return (
     <Menu
       accessible
-      accessibilityLabel={KIN_WORKING_COPY.stop}
+      accessibilityLabel={copy.stop}
       accessibilityRole="button"
       actions={[
         ...targets.map((target) => ({
           id: target.wakeupId,
-          title: KIN_CHAT_COPY.stopAgent(name(target.agentId)),
+          title: copy.stopAgent(name(target.agentId)),
           attributes: { destructive: true },
         })),
         ...(targets.length > 1
-          ? [{ id: STOP_ALL, title: KIN_CHAT_COPY.stopAll, attributes: { destructive: true } }]
+          ? [{ id: STOP_ALL, title: copy.stopAll, attributes: { destructive: true } }]
           : []),
       ]}
       onPressAction={({ nativeEvent }) => {
+        if (nativeEvent.event === STOP_ALL && stop.onStopAll !== null)
+          return stop.onStopAll(targets.map((target) => target.wakeupId));
         for (const target of targets)
           if (nativeEvent.event === STOP_ALL || nativeEvent.event === target.wakeupId)
             stop.onStop(target.wakeupId);
@@ -717,7 +802,7 @@ function KinComposerStop(props: {
     >
       <ComposerActionButton
         size={props.size}
-        accessibilityLabel={KIN_WORKING_COPY.stop}
+        accessibilityLabel={copy.stop}
         icon="stop.fill"
         variant="danger"
         onPress={NO_PRESS}

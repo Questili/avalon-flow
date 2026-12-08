@@ -3,7 +3,12 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- a pure, synchronous content hash; Digest would add a service to every caller.
 import * as NodeCrypto from "node:crypto";
 import * as NodeZlib from "node:zlib";
-import { KinChatError, type KinCompanyLogo, type KinOrgId } from "@t3tools/contracts";
+import {
+  KIN_LOGO_MAX_BYTES,
+  KinChatError,
+  type KinCompanyLogo,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -23,7 +28,7 @@ import { svgProblem } from "./svgCheck.ts";
 
 /** Where the logo is in a render's root, as a template reads it. */
 export const logoPath = (extension: string) => `/brand/logo.${extension}`;
-const LOGO_CAPS = { bytes: 10 * 1024 * 1024, side: 12_000 } as const;
+const LOGO_CAPS = { bytes: KIN_LOGO_MAX_BYTES, side: 12_000 } as const;
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
 type Sniffed = { readonly mimeType: KinCompanyLogo["mimeType"]; readonly extension: string };
@@ -307,6 +312,17 @@ export const takeLogo = Effect.fn("KinBrand.takeLogo")(function* (
 ) {
   const [file] = yield* chatFiles(orgId, chatId, [attachmentId]);
   if (file === undefined) return yield* invalid(`${attachmentId} ${NOT_HERE} Nothing changed.`);
+  return yield* keepLogo(orgId, file);
+});
+
+/**
+ * A stored file, from a chat or the owner's own upload, checked as a logo and copied to a file
+ * the org owns: the same bytes again are the same file. Nothing is re-encoded.
+ */
+export const keepLogo = Effect.fn("KinBrand.keepLogo")(function* (
+  orgId: KinOrgId,
+  file: Pick<ChatFile, "attachmentId" | "name">,
+) {
   const read = yield* readStoredFile(file.attachmentId, LOGO_CAPS.bytes);
   if ("error" in read)
     return yield* invalid(`That logo can't be used: ${read.error}. Nothing changed.`);

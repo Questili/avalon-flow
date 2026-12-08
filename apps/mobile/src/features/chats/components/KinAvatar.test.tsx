@@ -17,7 +17,12 @@ vi.mock("expo-image", () => ({
 }));
 vi.mock("@blobatar/react-native", () => ({ Blobatar: () => null }));
 vi.mock("./KinAgentFace", () => ({ KinAgentFace: () => null, KinFittedBlobatar: () => null }));
-vi.mock("../../../components/ui/AppText", () => ({ AppText: () => null }));
+vi.mock("../../../components/ui/AppText", () => ({
+  AppText: ({ children }: Props) => <span>{children}</span>,
+}));
+vi.mock("../../../components/ui/AppSymbol", () => ({
+  SymbolView: ({ name }: { readonly name: string }) => <i data-symbol={name} />,
+}));
 vi.mock("../../../state/assets", () => ({ useAssetUrl: () => "https://host/picture" }));
 vi.mock("../state/useKinProfiles", () => ({
   useKinHostProfiles: () => ({
@@ -56,5 +61,27 @@ it("a person's picture is clipped by its round frame at every size", async () =>
       borderRadius: px / 2,
     });
   }
+  await act(async () => root.unmount());
+});
+
+it("a group shows a few of its members inside one clipped circle, else the people symbol", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const member = (id: string) => ({ kind: "person" as const, seed: kinPersonSeed(id as never) });
+  const group = (shown: ReadonlyArray<string>, count: number) => ({
+    kind: "group" as const,
+    seed: "group-1",
+    members: { shown: shown.map(member), count },
+  });
+
+  // Every member has a picture here (the asset mock), so two faces and the rest as +3.
+  await act(async () => root.render(<KinAvatar avatar={group(["rhea", "omar", "lin"], 5)} />));
+  expect(container.querySelectorAll('[data-testid="kin-avatar-picture"]')).toHaveLength(2);
+  expect(container.textContent).toContain("+3");
+  expect(container.querySelector("[data-symbol]")).toBeNull();
+
+  await act(async () => root.render(<KinAvatar avatar={group(["rhea"], 1)} />));
+  expect(container.querySelector("[data-symbol]")?.getAttribute("data-symbol")).toBe("person.2");
+  expect(container.querySelector('[data-testid="kin-avatar-picture"]')).toBeNull();
   await act(async () => root.unmount());
 });

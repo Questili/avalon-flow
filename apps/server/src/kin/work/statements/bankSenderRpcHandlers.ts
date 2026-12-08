@@ -43,5 +43,9 @@ export const makeKinBankSenderHandlers = Effect.fn("makeKinBankSenderHandlers")(
       run(orgId, (person) => BankSenders.add(orgId, person.personId, input)),
     "kin.bankSenders.remove": ({ orgId, address }) =>
       run(orgId, (person) => BankSenders.remove(orgId, person.personId, address)),
+    "kin.bankSenders.approve": ({ orgId, address, accounts }) =>
+      run(orgId, (person) => BankSenders.approve(orgId, person.personId, address, accounts)),
+    "kin.bankSenders.decline": ({ orgId, address }) =>
+      run(orgId, (person) => BankSenders.decline(orgId, person.personId, address)),
   });
 });

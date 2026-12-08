@@ -103,6 +103,7 @@ export const KinWidgetView = memo(function KinWidgetView(props: {
           viewerPersonId={props.viewerPersonId}
           ownerLevel={access === null ? undefined : kinOwnerLevel(access)}
           direct={props.direct}
+          chatId={props.widget?.chatId ?? null}
           {...(props.onTapped === undefined ? {} : { onTapped: props.onTapped })}
         />
       );

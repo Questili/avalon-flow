@@ -6,6 +6,7 @@ import {
   type KinAgentId,
   type KinChatMembersResult,
   type KinMemberId,
+  type KinMessage,
   type KinPrincipal,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -24,6 +25,17 @@ export const KIN_GROUP_PEOPLE_NOTE =
   "People in a group can ask its agents to talk things through; only the owner or a co-owner can have one start work there. Anyone can give an agent a task, and it then works with that person's access, never more.";
 
 type GroupMember = KinChatMembersResult["members"][number];
+
+/** A system line as its reader reads it: Kin's "now manages this group" line in their language. */
+export function kinSystemLineText(
+  row: { readonly message: Pick<KinMessage, "groupManager">; readonly text: string },
+  resolve: M = mFallback,
+): string {
+  const manager = row.message.groupManager;
+  if (manager === undefined) return row.text;
+  const { name } = manager;
+  return resolve(msg`${{ name }} now manages this group.`);
+}
 
 /** Whether its owner may add to this group: the host refuses every add to the Team room. */
 export const kinGroupTakesAdds = (chat: { readonly teamId: string | null }) =>

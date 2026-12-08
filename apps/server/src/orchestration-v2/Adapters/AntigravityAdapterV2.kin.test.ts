@@ -11,11 +11,13 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { AgentScopeThreadId } from "@t3tools/shared/AgentScope";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as EffectAcpErrors from "effect-acp/errors";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -30,8 +32,12 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   type AntigravityAdapterV2RuntimeInput,
+  makeAntigravityAcpAdapterFlavor,
   makeAntigravityAdapterV2,
 } from "./AntigravityAdapterV2.ts";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import type { AcpAdapterV2RuntimeInput } from "@t3tools/provider-acp/server/adapter";
+import { antigravitySeatProfile } from "../../kin/lead/turn/providers/antigravitySeatProfile.ts";
 
 const layerSession = Layer.mergeAll(
   NodeServices.layer,
@@ -193,5 +199,140 @@ describe("AntigravityAdapterV2 session system prompt", () => {
         assert.include(sent, "<pull_request_linking>");
         assert.include(sent, "through the Antigravity harness, as gemini-test-low");
       }).pipe(Effect.provide(layerSession)),
+  );
+});
+
+describe("AntigravityAdapterV2 fork after the agent was lost", () => {
+  it.effect(
+    "restarts the agent as the thread the fork opens, so a seat never runs on the source's profile",
+    () =>
+      Effect.gen(function* () {
+        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const crypto = yield* SecureRandom.SecureRandom;
+        const mockAgentPath = yield* path.fromFileUrl(
+          new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+        );
+        const instanceId = ProviderInstanceId.make("antigravity-fork-restart-test");
+        const launchedFor: Array<string | undefined> = [];
+        const terminations: Array<AntigravityAdapterV2RuntimeInput["onTermination"]> = [];
+        const adapter = yield* makeAntigravityAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          makeRuntime: (input) =>
+            Effect.sync(() => terminations.push(input.onTermination)).pipe(
+              Effect.andThen(
+                makeAntigravityAcpRuntime({
+                  ...input,
+                  childProcessSpawner,
+                  spawn: {
+                    command: process.execPath,
+                    args: [mockAgentPath],
+                    cwd: input.cwd,
+                    env: { T3_ACP_ANTIGRAVITY: "1", T3_ACP_SESSION_LIFECYCLE: "1" },
+                  },
+                }),
+              ),
+              Effect.provideService(SecureRandom.SecureRandom, crypto),
+            ),
+          withProcess: (_stop, task) => task,
+          defaultModel: Effect.undefined,
+        }).pipe(
+          Effect.provideService(
+            AcpSessionShaper,
+            (make) => (input) =>
+              AgentScopeThreadId.pipe(
+                Effect.tap((thread) => Effect.sync(() => launchedFor.push(thread))),
+                Effect.andThen(make(input)),
+              ),
+          ),
+        );
+        const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ag-fork-" });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: workspace,
+        });
+        const source = ThreadId.make("thread-antigravity-fork-source");
+        const target = ThreadId.make("thread-antigravity-fork-target");
+        const modelSelection = { instanceId, model: "gemini-test-low" } as const;
+        const session = yield* adapter.openSession({
+          threadId: source,
+          providerSessionId: ProviderSessionId.make("provider-session-antigravity-fork"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const sourceProviderThread = yield* session.ensureThread({
+          threadId: source,
+          modelSelection,
+          runtimePolicy,
+        });
+        assert.deepStrictEqual(launchedFor, [source]);
+        yield* terminations[0]!(
+          new EffectAcpErrors.AcpTransportError({ detail: "Injected agent exit", cause: "test" }),
+        );
+        yield* session.forkThread({ sourceProviderThread, targetThreadId: target });
+        assert.deepStrictEqual(launchedFor, [source, target]);
+      }).pipe(Effect.provide(layerSession)),
+  );
+});
+
+describe("AntigravityAdapterV2 readers for a company seat", () => {
+  it.effect("finds a seat's detached subagents still at work in the seat's profile", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "kin-ag-seat-readers-" });
+      const profile = path.join(root, "profile");
+      const session = "7d40e54d-5977-4239-940b-246cdd81a12b";
+      const child = "a357bf2720914589dd1ec49f7a816115";
+      const brain = path.join(antigravitySeatProfile(profile), "antigravity-acp", "brain");
+      const writeJson = (segments: ReadonlyArray<string>, value: unknown) =>
+        fileSystem
+          .makeDirectory(path.dirname(path.join(brain, ...segments)), { recursive: true })
+          .pipe(
+            Effect.andThen(
+              fileSystem.writeFileString(path.join(brain, ...segments), JSON.stringify(value)),
+            ),
+          );
+      yield* writeJson([session, ".system_generated", "subagents", `${child}.json`], {
+        conversationId: child,
+        subagentDescriptor: { typeName: "research", role: "Readme Reader" },
+        state: "SUBAGENT_STATE_ALIVE",
+      });
+      yield* writeJson([child, ".system_generated", "messages", "launch.json"], {
+        sender: session,
+        content: "Read README.md",
+        sourceMetadata: {
+          tool: { conversationId: session, toolCall: { id: "call_seat", name: "invoke_subagent" } },
+        },
+      });
+      const flavor = makeAntigravityAcpAdapterFlavor({
+        instanceId: ProviderInstanceId.make("antigravity-seat-readers"),
+        selfInvocation: yield* resolveSelfInvocation(),
+        makeRuntime: () =>
+          Effect.succeed({
+            start: () => Effect.succeed({ sessionId: session }),
+          } as unknown as AcpSessionRuntime.AcpSessionRuntime["Service"]),
+        withProcess: (_stop, task) => task,
+        defaultModel: Effect.undefined,
+        profileDirectory: profile,
+        random: yield* SecureRandom.SecureRandom,
+        fileSystem,
+        path,
+        host: yield* ProviderHost.ProviderHost,
+      });
+      const runtime = yield* flavor.makeRuntime({
+        cwd: root,
+        isolatedProfile: true,
+      } as unknown as AcpAdapterV2RuntimeInput);
+      yield* runtime.start();
+      const atWork = yield* flavor.outlivingSubagentsAtWork!({ sessionId: session });
+      assert.deepStrictEqual(
+        atWork.map((work) => work.childSessionId),
+        [child],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerSession)),
   );
 });
