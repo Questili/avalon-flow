@@ -1696,10 +1696,16 @@ const make = Effect.gen(function* () {
       });
       if (item.secretStatus === "pending") {
         wake.secrets.set(widgetId, state);
+        wake.lastOutputAt = yield* Clock.currentTimeMillis;
+        yield* show(wake, "working", PHASE_LABELS.secret);
         return;
       }
-      wake.secrets.delete(widgetId);
+      const waited = wake.secrets.delete(widgetId);
       yield* updateCard(wake.orgId, widgetId, state, true);
+      if (waited && wake.secrets.size === 0) {
+        wake.lastOutputAt = yield* Clock.currentTimeMillis;
+        yield* show(wake, "working", PHASE_LABELS.tool);
+      }
     },
     withCardServices,
     Effect.catchCause((cause) =>
@@ -1836,6 +1842,8 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const remaining = wake.lastOutputAt + STALL_MS - (yield* Clock.currentTimeMillis);
           if (remaining > 0) return remaining;
+          // Waiting on the owner's secret is waiting on them, never a stalled agent.
+          if (wake.secrets.size > 0) return STALL_MS;
           if (wake.state !== "stalled") yield* show(wake, "stalled", null, wake.lastOutputAt);
           return STALL_MS;
         }),

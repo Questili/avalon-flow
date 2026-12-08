@@ -5517,6 +5517,34 @@ describe("T3's secret request in a company chat", () => {
     });
 
   it.effect(
+    "a turn waiting on the owner's secret says it waits for them, never that it stalled",
+    () =>
+      Effect.gen(function* () {
+        const { fake, runId, services, chatId, wakeupId, owner } = yield* setup({
+          ask: "File the GST return.",
+        });
+        fake.items = [text("a", 3, "Filed.", runId)];
+        const presence = Context.get(services, KinPresence);
+        const line = () =>
+          presence.lines(owner.orgId, chatId).find((row) => row.wakeupId === wakeupId);
+        const opened = yield* settled(Context.get(services, KinChatHub), false);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+        yield* Fiber.join(opened);
+        // The owner may take most of an hour to find the password.
+        yield* TestClock.adjust("10 minutes");
+        assert.deepInclude(line(), { state: "working", label: "Waiting for you" });
+        // Answered, the agent's own silence counts again.
+        const closed = yield* settled(Context.get(services, KinChatHub), true);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
+        yield* Fiber.join(closed);
+        yield* TestClock.adjust("119 seconds");
+        assert.notStrictEqual(line()?.state, "stalled");
+        yield* TestClock.adjust("2 seconds");
+        assert.strictEqual(line()?.state, "stalled");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
     "draws T3's card in the owner's chat waiting on them; answered, it says so and holds no value",
     () =>
       Effect.gen(function* () {
