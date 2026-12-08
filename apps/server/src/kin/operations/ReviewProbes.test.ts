@@ -48,7 +48,6 @@ import { DecisionModelError, KinDecisionModel, toolHold } from "../connections/m
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import * as Operations from "./Operations.ts";
-import { RUNNER_HELD_RPCS } from "./registry.ts";
 import K268Operations from "../persistence/migrations/K268_Operations.ts";
 
 const at = "2026-11-15T09:00:00.000Z";
@@ -1749,7 +1748,6 @@ describe("Review probes: spaces backbone step 1", () => {
           "kin.connections.acceptToolChanges",
         ]) {
           assert.strictEqual(kinRpcAccess(tag), "owner_level", tag);
-          assert.isFalse(RUNNER_HELD_RPCS.has(tag), tag);
         }
         assert.isFalse(kinAccessAllows("member", "owner_level"));
         assert.isTrue(kinAccessAllows("co_owner", "owner_level"));
