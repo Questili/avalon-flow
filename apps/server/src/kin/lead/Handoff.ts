@@ -1213,8 +1213,8 @@ const make = Effect.gen(function* () {
                 AND json_extract(m.relay_json, '$.personId') = ${asker}
                 AND NOT EXISTS (
                   SELECT 1 FROM kin_messages reply
-                  WHERE reply.org_id = m.org_id AND reply.chat_id = m.chat_id
-                    AND reply.author_kind = 'human' AND reply.author_person_id = ${to.personId}
+                  WHERE reply.org_id = m.org_id
+                    AND ${typedBy(sql, "reply", to.personId, sql.literal("m.chat_id"))}
                     AND reply.status = 'posted' AND reply.seq > m.seq
                 )
               ORDER BY m.seq DESC LIMIT 1`

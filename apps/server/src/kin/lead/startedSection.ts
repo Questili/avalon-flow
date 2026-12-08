@@ -2,6 +2,7 @@ import type { KinAgentId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { typedBy } from "../chat/keySent.ts";
 import { heldWork } from "./KinBudget.ts";
 import { DAY_MS } from "../durations.ts";
 import { iso } from "../dayText.ts";
@@ -81,12 +82,11 @@ export const relaysFor = Effect.fn("KinLeadPrompt.relays")(function* (input: {
     if (row.resolvedAt !== null && row.resolution !== "answered") {
       state = row.resolution ?? "closed";
     } else {
-      const [reply] = yield* sql<{ body: string }>`SELECT body FROM kin_messages
-        WHERE org_id = ${orgId} AND chat_id = ${row.chatId}
-          AND author_kind = 'human' AND author_person_id = ${row.personId}
-          AND status = 'posted' AND kind = 'text' AND seq > ${row.messageSeq}
-          ${row.resolvedAt === null ? sql`` : sql`AND created_at <= ${row.resolvedAt}`}
-        ORDER BY seq DESC LIMIT 1`;
+      const [reply] = yield* sql<{ body: string }>`SELECT m.body FROM kin_messages m
+        WHERE m.org_id = ${orgId} AND ${typedBy(sql, "m", row.personId, row.chatId)}
+          AND m.status = 'posted' AND m.kind = 'text' AND m.seq > ${row.messageSeq}
+          ${row.resolvedAt === null ? sql`` : sql`AND m.created_at <= ${row.resolvedAt}`}
+        ORDER BY m.seq DESC LIMIT 1`;
       state =
         reply !== undefined
           ? `answered: ${cut(reply.body)}`
