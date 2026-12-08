@@ -1,0 +1,263 @@
+import { KIN_SPACE_COPY, kinSpaceListView } from "@t3tools/client-runtime/kin/kinSpace";
+import {
+  kinSpaceValueKey,
+  type KinSpaceField,
+  type KinSpaceList,
+  type KinSpaceRecordBlock,
+  type KinSpaceRow,
+} from "@t3tools/contracts";
+import { EllipsisIcon } from "lucide-react";
+import { useState } from "react";
+
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select";
+import { Textarea } from "../../components/ui/textarea";
+import { cn } from "../../lib/utils";
+import { toastKinDone, toastKinUndo } from "../kinUndoToast";
+import { UNDO_FOR, type Kit } from "./kit";
+import { SpaceNote } from "./surfaces";
+import { ChoiceValue, FieldValue, NoValue, PersonValue } from "./values";
+
+/**
+ * A field that reads as its value until it is pointed at or focused, then shows it can be changed:
+ * the record's properties are read far more often than they are edited.
+ */
+const QUIET_FIELD =
+  "-ms-2 flex w-[calc(100%+0.5rem)] min-w-0 items-center rounded-md border border-transparent text-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-foreground/[0.04] has-focus-visible:border-ring has-focus-visible:bg-background has-focus-visible:ring-2 has-focus-visible:ring-ring/20 has-focus-visible:ring-inset [&_input]:px-2 [&_textarea]:px-2";
+
+/** The page's record: its name, then its fields as quiet editors where this reader may change them. */
+export function RecordBlock(props: { readonly block: KinSpaceRecordBlock; readonly kit: Kit }) {
+  const { block, kit } = props;
+  const { m, view } = kit;
+  const { fields, rows } = kinSpaceListView(view, block.list);
+  const row = rows.find((one) => one.key === kit.param);
+  if (row === undefined) return <SpaceNote>{m(KIN_SPACE_COPY.notOpen)}</SpaceNote>;
+  const [first, ...rest] = block.fields;
+  const titleField = fields.find((field) => field.name === first);
+  const title = kit.text(titleField, row.values[first ?? ""]) ?? row.key;
+  const remove = async () => {
+    const out = await kit.send.change({
+      _tag: "remove",
+      list: block.list,
+      key: row.key,
+      rev: row.rev,
+    });
+    if (!out.ok) {
+      toastKinDone("", out.problem);
+      return;
+    }
+    toastKinUndo({
+      title: `${m(KIN_SPACE_COPY.removed)}: ${title}`,
+      timeout: UNDO_FOR,
+      undone: m(KIN_SPACE_COPY.restored),
+      undo: async () => {
+        const back = await kit.send.change({
+          _tag: "restore",
+          list: block.list,
+          key: row.key,
+          rev: out.value.rev,
+        });
+        return back.ok ? null : back.problem;
+      },
+    });
+  };
+  return (
+    <section className="flex flex-col gap-5" data-kin-block={block.id} data-kin-record={row.key}>
+      <div className="flex flex-col gap-2">
+        {row.sensitive === true ? (
+          <div>
+            <Badge variant="outline">{m(KIN_SPACE_COPY.privateMark)}</Badge>
+          </div>
+        ) : null}
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            {titleField?.writes === true && row.can.edit ? (
+              <span
+                className={cn(QUIET_FIELD, "text-xl font-semibold tracking-tight [&_input]:h-10")}
+              >
+                <TextEditor
+                  id={`${row.key}-${titleField.name}`}
+                  label={titleField.label}
+                  value={title}
+                  onSave={(next) =>
+                    next.trim() === ""
+                      ? Promise.resolve(false)
+                      : kit.edit(block.list, row, { [titleField.name]: next.trim() })
+                  }
+                />
+              </span>
+            ) : (
+              <h2 className="text-xl font-semibold tracking-tight text-foreground">{title}</h2>
+            )}
+          </div>
+          {row.can.remove ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost-muted"
+                    className="mt-1.5"
+                    aria-label={`${m(KIN_SPACE_COPY.moreActions)}: ${title}`}
+                  >
+                    <EllipsisIcon />
+                  </Button>
+                }
+              />
+              <MenuPopup align="end">
+                <MenuItem variant="destructive" onClick={() => void remove()}>
+                  {m(KIN_SPACE_COPY.remove)}
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : null}
+        </div>
+      </div>
+      <dl className="grid grid-cols-[minmax(6rem,8rem)_minmax(0,1fr)] items-start gap-x-4 gap-y-1">
+        {rest.map((name) => {
+          const field = fields.find((one) => one.name === name);
+          if (field === undefined) return null;
+          const id = `${row.key}-${name}`;
+          const editable = field.writes && row.can.edit;
+          return (
+            <div key={name} className="contents">
+              <dt className="flex min-h-9 items-center text-xs font-medium text-muted-foreground">
+                <label htmlFor={editable ? id : undefined}>{field.label}</label>
+              </dt>
+              <dd className="flex min-h-9 min-w-0 items-center text-sm text-foreground">
+                {editable ? (
+                  <FieldEditor kit={kit} list={block.list} row={row} field={field} id={id} />
+                ) : (
+                  <ReadValue kit={kit} row={row} field={field} />
+                )}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+    </section>
+  );
+}
+
+function ReadValue(props: {
+  readonly kit: Kit;
+  readonly row: KinSpaceRow;
+  readonly field: KinSpaceField;
+}) {
+  const shown = (
+    <FieldValue kit={props.kit} field={props.field} row={props.row} name={props.field.name} />
+  );
+  return props.kit.text(props.field, props.row.values[props.field.name]) === null ? (
+    <NoValue label={props.kit.m(KIN_SPACE_COPY.none)} />
+  ) : (
+    shown
+  );
+}
+
+function FieldEditor(props: {
+  readonly kit: Kit;
+  readonly list: KinSpaceList;
+  readonly row: KinSpaceRow;
+  readonly field: KinSpaceField;
+  readonly id: string;
+}) {
+  const { kit, row, field } = props;
+  const value = kinSpaceValueKey(row.values[field.name]) ?? "";
+  const save = (next: string) => kit.edit(props.list, row, { [field.name]: next });
+  if (field.kind === "choice" || field.kind === "person") {
+    const items =
+      field.kind === "choice"
+        ? (field.options ?? []).map((option) => ({ value: option.id, label: option.name }))
+        : kit.view.people.map((one) => ({ value: one.id, label: one.name }));
+    const picked = items.find((item) => item.value === value);
+    return (
+      <div className="-ms-2 w-[calc(100%+0.5rem)] min-w-0">
+        <Select value={value} onValueChange={(next) => void save(String(next ?? ""))}>
+          <SelectTrigger id={props.id} variant="ghost" size="sm" className="w-full">
+            <SelectValue>
+              {picked === undefined ? (
+                <span className="text-muted-foreground">{kit.m(KIN_SPACE_COPY.none)}</span>
+              ) : field.kind === "person" ? (
+                <PersonValue id={picked.value} name={picked.label} className="text-foreground" />
+              ) : (
+                <ChoiceValue field={field} id={picked.value} name={picked.label} />
+              )}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup alignItemWithTrigger={false}>
+            {items.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </div>
+    );
+  }
+  return (
+    <span className={cn(QUIET_FIELD, field.multiline === true && "bg-foreground/[0.03] py-1")}>
+      <TextEditor
+        id={props.id}
+        label={field.label}
+        value={value}
+        multiline={field.multiline === true}
+        onSave={save}
+      />
+    </span>
+  );
+}
+
+/** Saved when it loses focus, if it changed; Escape puts it back. */
+function TextEditor(props: {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly multiline?: boolean;
+  readonly onSave: (next: string) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shared = {
+    id: props.id,
+    "aria-label": props.label,
+    value: draft ?? props.value,
+    onBlur: () => {
+      if (draft === null || draft === props.value) {
+        setDraft(null);
+        return;
+      }
+      void props.onSave(draft).then(() => setDraft(null));
+    },
+  };
+  return props.multiline === true ? (
+    <Textarea
+      unstyled
+      className="w-full"
+      {...shared}
+      onChange={(event) => setDraft(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setDraft(null);
+      }}
+    />
+  ) : (
+    <Input
+      unstyled
+      className="w-full"
+      {...shared}
+      onChange={(event) => setDraft(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setDraft(null);
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
+    />
+  );
+}

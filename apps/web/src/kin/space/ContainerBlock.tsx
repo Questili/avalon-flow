@@ -1,0 +1,81 @@
+import type { KinSpaceBlock, KinSpaceContainer } from "@t3tools/contracts";
+
+import { cn } from "../../lib/utils";
+import { BlockHeader } from "./BlockHeader";
+import { FigureBlock } from "./FigureBlock";
+import type { Kit } from "./kit";
+import { SPACE_RAISED } from "./surfaces";
+
+/** Columns for a row of n parts: they share the width evenly, two to a line on a phone. */
+const COLUMNS = [
+  "",
+  "grid-cols-1",
+  "grid-cols-2",
+  "grid-cols-2 sm:grid-cols-3",
+  "grid-cols-2 lg:grid-cols-4",
+];
+const columnsFor = (count: number) => COLUMNS[Math.min(count, 4)]!;
+/** An odd one out on the last line takes the whole line instead of leaving a hole. */
+const LAST_ODD = "max-sm:[&:last-child:nth-child(odd)]:col-span-2";
+
+/**
+ * Parts side by side or stacked. A row of figures is one strip, divided by hairlines, so the
+ * page's numbers read together as its first stop; any other row shares the width evenly.
+ */
+export function ContainerBlock(props: {
+  readonly block: KinSpaceContainer;
+  readonly kit: Kit;
+  /** How a child is drawn: the space's own block switch. */
+  readonly Child: React.ComponentType<{ readonly block: KinSpaceBlock; readonly kit: Kit }>;
+}) {
+  const { block, kit } = props;
+  const shown = block.blocks.filter((child) => child.hidden !== true);
+  const row = block.direction === "row";
+  const strip = row && shown.length > 1 && shown.every((child) => child.type === "figure");
+  return (
+    <section className="flex min-w-0 flex-col gap-3" data-kin-block={block.id}>
+      {block.title === undefined ? null : <BlockHeader block={block} kit={kit} />}
+      {shown.length === 0 ? null : strip ? (
+        <div
+          className={cn(
+            "grid gap-px overflow-hidden rounded-xl",
+            SPACE_RAISED,
+            "bg-border",
+            columnsFor(shown.length),
+          )}
+        >
+          {shown.map((child) =>
+            child.type === "figure" ? (
+              <div
+                key={child.id}
+                className={cn(
+                  "min-w-0 bg-card",
+                  LAST_ODD,
+                  child.groupBy !== undefined && "max-sm:col-span-2",
+                )}
+              >
+                <FigureBlock block={child} kit={kit} framed={false} />
+              </div>
+            ) : null,
+          )}
+        </div>
+      ) : row ? (
+        <div className={cn("grid items-stretch gap-3", columnsFor(shown.length))}>
+          {shown.map((child) => (
+            <div key={child.id} className={cn("min-w-0", LAST_ODD)}>
+              <props.Child block={child} kit={kit} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-8">
+          {shown.map((child) => (
+            <div key={child.id} className="min-w-0">
+              <props.Child block={child} kit={kit} />
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

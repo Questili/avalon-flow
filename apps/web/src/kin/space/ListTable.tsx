@@ -1,0 +1,186 @@
+import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+
+import { cn } from "../../lib/utils";
+import {
+  amountColumn,
+  fieldOf,
+  GroupLabel,
+  nameOf,
+  openRow,
+  restColumns,
+  type Drawn,
+} from "./listParts";
+import { SPACE_HAIRLINE, SPACE_ROW_STATES, SPACE_WELL, SpaceSurface } from "./surfaces";
+import { Amount, FieldValue, isNumeric, NoValue } from "./values";
+
+/**
+ * Records in columns, with group bands and a total line. On a phone each record folds into two
+ * lines, its name and amount first, so no money is ever scrolled out of sight.
+ */
+export function ListTable(props: Drawn) {
+  const { block, kit, groups } = props;
+  const amount = amountColumn(props);
+  const columns = [
+    block.columns[0] ?? "title",
+    ...restColumns(props),
+    ...(amount === undefined ? [] : [amount]),
+  ];
+  const numeric = (name: string) => isNumeric(fieldOf(props, name));
+  const all = groups.flatMap((group) => group.rows);
+  const total = block.total === undefined ? null : props.sum(all);
+  const cellFold = (name: string, index: number) =>
+    index === 0
+      ? amount === undefined
+        ? "max-sm:order-1 max-sm:basis-full"
+        : "max-sm:order-1 max-sm:basis-[60%]"
+      : name === amount
+        ? "max-sm:order-2 max-sm:basis-[calc(40%-0.75rem)]"
+        : "max-sm:order-3 max-sm:text-xs";
+  return (
+    <SpaceSurface className="overflow-hidden">
+      <table className="w-full text-sm max-sm:block">
+        <thead
+          className={cn(
+            "border-b text-xs text-muted-foreground max-sm:sr-only",
+            SPACE_WELL,
+            SPACE_HAIRLINE,
+          )}
+        >
+          <tr>
+            {columns.map((name) => (
+              <th
+                key={name}
+                scope="col"
+                className={cn("h-9 px-4 text-start font-medium", numeric(name) && "text-end")}
+              >
+                {fieldOf(props, name)?.label ?? name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        {groups.map((group) =>
+          group.rows.length === 0 ? null : (
+            <tbody key={group.value ?? ""} className="max-sm:block">
+              {block.groupBy === undefined ? null : (
+                <tr
+                  className={cn(
+                    "border-t first:border-t-0 max-sm:flex",
+                    SPACE_WELL,
+                    SPACE_HAIRLINE,
+                  )}
+                >
+                  <th
+                    scope="rowgroup"
+                    colSpan={columns.length}
+                    className="h-9 px-4 text-start text-xs font-normal max-sm:flex max-sm:flex-1 max-sm:items-center"
+                  >
+                    <span className="flex w-full items-center gap-2">
+                      <GroupLabel drawn={props} value={group.value} />
+                      <span className="tabular-nums text-muted-foreground">
+                        {group.rows.length}
+                      </span>
+                      <Amount
+                        text={props.sum(group.rows) ?? ""}
+                        className="ms-auto font-semibold text-foreground"
+                      />
+                    </span>
+                  </th>
+                </tr>
+              )}
+              {group.rows.map((row) => {
+                const open = openRow(props, row);
+                return (
+                  <tr
+                    key={row.key}
+                    data-kin-row={row.key}
+                    aria-current={kit.openKey === row.key ? true : undefined}
+                    className={cn(
+                      "group/row border-t max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-2.5",
+                      SPACE_HAIRLINE,
+                      open !== undefined && cn("cursor-pointer", SPACE_ROW_STATES),
+                    )}
+                    onClick={open}
+                  >
+                    {columns.map((name, index) => {
+                      const value =
+                        index === 0 ? null : (
+                          <FieldValue
+                            kit={kit}
+                            field={fieldOf(props, name)}
+                            row={row}
+                            name={name}
+                            className={name === amount ? "font-semibold" : undefined}
+                          />
+                        );
+                      return (
+                        <td
+                          key={name}
+                          className={cn(
+                            "h-11 max-w-72 px-4 max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
+                            index === 0 ? "text-foreground" : "text-muted-foreground",
+                            numeric(name) && "text-end",
+                            cellFold(name, index),
+                          )}
+                        >
+                          {index === 0 ? (
+                            open === undefined ? (
+                              <span className="block truncate font-medium">
+                                {nameOf(props, row)}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="block max-w-full truncate text-start font-medium outline-none focus-visible:underline"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  open();
+                                }}
+                              >
+                                {nameOf(props, row)}
+                              </button>
+                            )
+                          ) : (
+                            <span
+                              className={cn(
+                                "flex min-w-0 items-center",
+                                numeric(name) && "justify-end",
+                              )}
+                            >
+                              {value ?? (
+                                <span className="max-sm:hidden">
+                                  <NoValue label={kit.m(KIN_SPACE_COPY.none)} />
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          ),
+        )}
+        {total === null ? null : (
+          <tfoot className="max-sm:block">
+            <tr
+              className={cn("border-t max-sm:flex max-sm:items-center max-sm:px-4", SPACE_HAIRLINE)}
+            >
+              <th
+                scope="row"
+                colSpan={columns.length - 1}
+                className="h-11 px-4 text-start text-xs font-medium text-muted-foreground max-sm:flex-1 max-sm:p-0"
+              >
+                {kit.m(KIN_SPACE_COPY.total)}
+              </th>
+              <td className="h-11 px-4 text-end max-sm:p-0">
+                <Amount text={total} className="font-semibold text-foreground" />
+              </td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </SpaceSurface>
+  );
+}
