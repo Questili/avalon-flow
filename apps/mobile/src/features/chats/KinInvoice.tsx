@@ -48,7 +48,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -430,6 +430,24 @@ export function KinInvoicePayments(
                     openRecord("KinWorkItem", { environmentId, orgId, task: creditNote.key })
                   }
                 />
+              ) : receipt?._tag === "ready" ? (
+                // A payment with its receipt opens the receipt's PDF from its own row.
+                <ListRow
+                  label={payment.amount}
+                  description={detail}
+                  {...(payment.received === null
+                    ? {}
+                    : {
+                        meta: (
+                          <Text textRole="footnote" className="tabular-nums text-foreground-muted">
+                            {payment.received}
+                          </Text>
+                        ),
+                      })}
+                  onPress={() =>
+                    openRecord("KinDoc", { environmentId, orgId, doc: receipt.document })
+                  }
+                />
               ) : (
                 <ListRowLayout
                   label={payment.amount}
@@ -446,14 +464,7 @@ export function KinInvoicePayments(
                   disabled={payment.voided}
                 />
               )}
-              {receipt?._tag === "ready" ? (
-                <ListActionRow
-                  label={`${KIN_INVOICES.openPdf} ${number ?? ""}`.trim()}
-                  onPress={() =>
-                    openRecord("KinDoc", { environmentId, orgId, doc: receipt.document })
-                  }
-                />
-              ) : receipt === null || !canReceipt ? null : (
+              {receipt?._tag === "ready" || receipt === null || !canReceipt ? null : (
                 <ListActionRow
                   label={`${receipt._tag === "noPdf" ? KIN_INVOICES.makePdf : KIN_INVOICES.makeReceipt} for ${payment.amount}`}
                   disabled={busy}
@@ -604,9 +615,11 @@ export function KinDocFileRows(props: {
   return (
     <View className="gap-2">
       <ListSection>
-        <ListRowLayout icon="doc.text" label={file.name} description={kinDocFileLine(file)} />
-        <ListActionRow
-          label="Open"
+        {/* The file's own row opens it. */}
+        <ListRow
+          icon="doc.text"
+          label={file.name}
+          description={kinDocFileLine(file)}
           onPress={() =>
             setPreview({
               kind: file.mimeType === "application/pdf" ? "pdf" : "document",
@@ -925,7 +938,8 @@ export function KinReceiptsSection(props: KinWorkTarget & { readonly seq: number
       ) : (
         shown.map((receipt) => (
           <View key={receipt.key}>
-            <ListRowLayout
+            {/* A receipt with its PDF opens it from its own row. */}
+            <KinReceiptRow
               label={[
                 receipt.heading,
                 receipt.advance ? KIN_RECEIPTS.advance : null,
@@ -938,16 +952,14 @@ export function KinReceiptsSection(props: KinWorkTarget & { readonly seq: number
                 .join(" · ")}
               detail={receipt.amount ?? undefined}
               disabled={receipt.void}
+              onOpen={
+                receipt.document === null
+                  ? null
+                  : () =>
+                      receipt.document !== null &&
+                      openRecord("KinDoc", { environmentId, orgId, doc: receipt.document })
+              }
             />
-            {receipt.document === null ? null : (
-              <ListActionRow
-                label={`${KIN_INVOICES.openPdf} ${receipt.heading}`}
-                onPress={() =>
-                  receipt.document !== null &&
-                  openRecord("KinDoc", { environmentId, orgId, doc: receipt.document })
-                }
-              />
-            )}
             {receipt.settable === null || !canMake ? null : (
               <ListActionRow
                 label={KIN_RECEIPTS.setAgainst}
@@ -1235,5 +1247,20 @@ function ApplyReceipt(
         </ListSection>
       )}
     </KinWorkFrame>
+  );
+}
+
+/** A row that opens what it names when there is something to open, and is plain text otherwise. */
+function KinReceiptRow(
+  props: Omit<ComponentProps<typeof ListRowLayout>, "accessory"> & {
+    readonly onOpen: (() => void) | null;
+  },
+) {
+  // A void receipt's PDF still opens; its label says Void.
+  const { onOpen, disabled, ...row } = props;
+  return onOpen === null ? (
+    <ListRowLayout {...row} disabled={disabled} />
+  ) : (
+    <ListRow {...row} onPress={onOpen} />
   );
 }

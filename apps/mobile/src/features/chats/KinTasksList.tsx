@@ -75,7 +75,7 @@ import type { KinRecord, KinRecordKey } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
@@ -448,7 +448,12 @@ export function KinTasksList(
           onEndReached={() => void list.loadMore()}
           onEndReachedThreshold={0.5}
           ListHeaderComponent={
-            <View className="gap-3 pt-2">
+            // Room under the compact Mine/Team for its touch area: on Android the first row
+            // below would take a tap there.
+            <View
+              className="gap-3 pt-2"
+              style={{ paddingBottom: Platform.OS === "android" ? 8 : 0 }}
+            >
               {within?.header}
               {shown === "rows" && (props.stale || listState.stale) ? (
                 <View className="px-4">

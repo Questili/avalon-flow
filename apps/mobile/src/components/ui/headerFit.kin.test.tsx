@@ -10,6 +10,7 @@ const screen = { width: 360, fontScale: 1 };
 const drawn: Drawn[] = [];
 const menus: Array<{ readonly label: string; readonly rows: ReadonlyArray<MenuRow> }> = [];
 let menuRows: ReadonlyArray<MenuRow> = [];
+const titleFonts: number[] = [];
 
 vi.mock("react-native", () => ({
   View: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
@@ -17,13 +18,21 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@expo/ui/jetpack-compose", () => ({
   Column: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
-  Text: (props: { readonly children?: ReactNode }) => <span>{props.children}</span>,
+  Text: (props: { readonly children?: ReactNode; readonly style?: { fontSize?: number } }) => {
+    if (props.style?.fontSize !== undefined) titleFonts.push(props.style.fontSize);
+    return <span>{props.children}</span>;
+  },
   RNHostView: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
 }));
 vi.mock("./NativeAppBar.android", () => ({
-  NativeAppBar: (props: { readonly navigationIcon?: ReactNode; readonly actions?: ReactNode }) => (
+  NativeAppBar: (props: {
+    readonly title?: ReactNode;
+    readonly navigationIcon?: ReactNode;
+    readonly actions?: ReactNode;
+  }) => (
     <div>
       {props.navigationIcon}
+      {props.title}
       {props.actions}
     </div>
   ),
@@ -49,7 +58,7 @@ vi.mock("./AndroidAnchoredMenu.android", () => ({
 }));
 vi.mock("./AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
 vi.mock("../../features/settings/appearance/useScaledTextRole", () => ({
-  useScaledTextRole: () => ({}),
+  useScaledTextRole: () => ({ fontSize: 21, lineHeight: 28 }),
 }));
 vi.mock("./useToolbarLayout", () => ({
   useToolbarLayout: () => ({ height: 48, paddingTop: 0, paddingBottom: 0 }),
@@ -57,13 +66,7 @@ vi.mock("./useToolbarLayout", () => ({
 vi.mock("./useControlTheme", () => ({ useControlTheme: () => ({ colors: {} }) }));
 
 import { AndroidScreenHeader } from "./AndroidScreenHeader.android";
-import {
-  fitHeader,
-  HEADER_BUTTON,
-  headerButtonRoom,
-  headerTitleRoom,
-  iosHeaderEntries,
-} from "./headerFit";
+import { fitHeader, HEADER_BUTTON, headerButtonRoom, iosHeaderEntries } from "./headerFit";
 
 const noop = () => {};
 const act = (label: string, icon: string, more: Partial<AppBarAction> = {}): AppBarAction => ({
@@ -87,6 +90,8 @@ const more = menu("More", "ellipsis");
 
 interface Bar {
   readonly back: boolean;
+  /** The bar's title; a tab's is its name. */
+  readonly title?: string;
   readonly search?: AppBarAction;
   readonly actions: ReadonlyArray<AppBarAction>;
   readonly menus: ReadonlyArray<AppBarMenu>;
@@ -133,6 +138,14 @@ const PAGES: Record<string, Bar> = {
 
 // Each Home tab's bar (KinTasksList, KinClientsList, KinDocsList, KinDealsList, KinListScreen).
 const TABS: Record<string, Bar> = {
+  // KinChatsScreen: search is one of its actions, and New is its add menu.
+  Chats: {
+    back: false,
+    title: "Avalon Flow",
+    actions: [search, settings],
+    menus: [menu("New", "plus", { primary: true })],
+    mustShow: ["New", "Settings"],
+  },
   Tasks: {
     back: false,
     search,
@@ -189,12 +202,13 @@ const labelsOf = (bar: Bar) => [
 const rowTitles = (rows: ReadonlyArray<MenuRow>): string[] =>
   rows.flatMap((row) => [row.title ?? "", ...rowTitles(row.subactions ?? [])]);
 
-function drawAndroid(bar: Bar) {
+function drawAndroid(bar: Bar, name = "Page") {
   drawn.length = 0;
   menus.length = 0;
+  titleFonts.length = 0;
   renderToStaticMarkup(
     <AndroidScreenHeader
-      title="Page"
+      title={bar.title ?? name}
       {...(bar.back ? { onBack: noop } : {})}
       {...(bar.search === undefined ? {} : { search: bar.search })}
       actions={bar.actions}
@@ -206,7 +220,8 @@ function drawAndroid(bar: Bar) {
   const folded = menus
     .filter((m) => overflow.some((b) => b.label === m.label))
     .flatMap((m) => rowTitles(m.rows));
-  return { buttons, overflow, folded };
+  expect(titleFonts).toHaveLength(1);
+  return { buttons, overflow, folded, titleFont: titleFonts[0]! };
 }
 
 const SIZES = [
@@ -214,13 +229,24 @@ const SIZES = [
   { name: "largest text", fontScale: 2 },
 ] as const;
 
-describe.each(SIZES)("Android at 360 dp, $name", ({ fontScale }) => {
-  it.each(Object.entries({ ...PAGES, ...TABS }))(
-    "%s: one overflow at most, the must-haves shown, nothing lost, room for the title",
-    (_, bar) => {
-      screen.width = 360;
+describe.each(SIZES)("Android, $name", ({ fontScale }) => {
+  it.each(
+    [360, 411].flatMap((width) =>
+      [
+        // A page's title is its own name, which may cut short; a tab's is fixed and must fit.
+        ...Object.entries(PAGES).map(([name, bar]): [string, Bar] => [
+          name,
+          { title: "Brief", ...bar },
+        ]),
+        ...Object.entries(TABS),
+      ].map(([name, bar]) => [width, name, bar] as const),
+    ),
+  )(
+    "%s dp, %s: one overflow at most, the must-haves shown, nothing lost, the title whole",
+    (width, name, bar) => {
+      screen.width = width;
       screen.fontScale = fontScale;
-      const { buttons, overflow, folded } = drawAndroid(bar);
+      const { buttons, overflow, folded, titleFont } = drawAndroid(bar, name);
       expect(overflow.length).toBeLessThanOrEqual(1);
       for (const label of bar.mustShow) {
         expect(buttons.map((b) => b.label)).toContain(label);
@@ -229,10 +255,12 @@ describe.each(SIZES)("Android at 360 dp, $name", ({ fontScale }) => {
         const shown = buttons.some((b) => b.label === label);
         expect(shown || folded.includes(label), label).toBe(true);
       }
-      // The title keeps its room unless only the must-haves and the overflow are left.
+      // The title stops growing at 1.5×, and fits beside the buttons at about half an em a letter.
+      const drawnFont = titleFont * fontScale;
+      expect(drawnFont).toBeLessThanOrEqual(21 * 1.5 + 0.01);
       const used = (buttons.length + (bar.back ? 1 : 0)) * HEADER_BUTTON + 24;
-      const bare = buttons.length <= bar.mustShow.length + 1;
-      expect(bare || 360 - used >= headerTitleRoom(fontScale)).toBe(true);
+      const title = bar.title ?? name;
+      expect(width - used, title).toBeGreaterThanOrEqual(title.length * 0.53 * drawnFont);
     },
   );
 });
@@ -240,7 +268,7 @@ describe.each(SIZES)("Android at 360 dp, $name", ({ fontScale }) => {
 it("brings folded buttons back when there is room", () => {
   screen.width = 800;
   screen.fontScale = 1;
-  const { buttons } = drawAndroid(TABS.Tasks!);
+  const { buttons } = drawAndroid(TABS.Tasks!, "Tasks");
   expect(buttons.map((b) => b.label)).toEqual([
     "Search",
     "Filter",
@@ -267,17 +295,27 @@ it("folds in a fixed order: other actions first, then menus, then search", () =>
 });
 
 describe.each(SIZES)("iOS at 393 pt, $name", ({ fontScale }) => {
-  it.each(Object.entries(TABS))("%s keeps add and Settings and at most four buttons", (_, bar) => {
-    const room = headerButtonRoom({ width: 393, fontScale, leading: 0, trailing: 0, inset: 32 });
-    // iOS draws search under the title, so the bar's buttons are its actions and menus.
-    const entries = iosHeaderEntries({ ...bar, room, moreTitle: "More actions" });
-    const shown = entries.map((entry) =>
-      entry.kind === "menu" ? entry.item.title : entry.item.accessibilityLabel,
-    );
-    for (const label of bar.mustShow) expect(shown).toContain(label);
-    expect(shown.filter((label) => label === "More actions").length).toBeLessThanOrEqual(1);
-    expect(entries.length).toBeLessThanOrEqual(4);
-    // UIKit draws the first entry at the edge, so Settings sits just inside the overflow.
-    expect(shown.slice(0, 2)).toContain("Settings");
-  });
+  it.each(Object.entries(TABS))(
+    "%s keeps add and Settings and at most four buttons",
+    (name, bar) => {
+      const room = headerButtonRoom({
+        width: 393,
+        fontScale,
+        title: bar.title ?? name,
+        leading: 0,
+        trailing: 0,
+        inset: 32,
+      });
+      // iOS draws search under the title, so the bar's buttons are its actions and menus.
+      const entries = iosHeaderEntries({ ...bar, room, moreTitle: "More actions" });
+      const shown = entries.map((entry) =>
+        entry.kind === "menu" ? entry.item.title : entry.item.accessibilityLabel,
+      );
+      for (const label of bar.mustShow) expect(shown).toContain(label);
+      expect(shown.filter((label) => label === "More actions").length).toBeLessThanOrEqual(1);
+      expect(entries.length).toBeLessThanOrEqual(4);
+      // UIKit draws the first entry at the edge, so Settings sits just inside the overflow.
+      expect(shown.slice(0, 2)).toContain("Settings");
+    },
+  );
 });

@@ -8,7 +8,7 @@ import type { AppSymbolName } from "./AppSymbol";
 import { NativeAppBar } from "./NativeAppBar.android";
 import { IconButton } from "./IconButton";
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
-import { fitHeader, headerButtonRoom, headerOverflowItems } from "./headerFit";
+import { fitHeader, headerButtonRoom, headerOverflowItems, headerTitleScale } from "./headerFit";
 import { findAppBarMenuItem, menuActionsFromAppBarItems } from "./menuActionItems";
 import type { AppBarMenu, AppBarMenuItem } from "./AppBar.types";
 import { useScaledTextRole } from "../../features/settings/appearance/useScaledTextRole";
@@ -64,6 +64,12 @@ export function AndroidScreenHeader(props: {
   const { paddingTop, paddingBottom } = useToolbarLayout(props.embedded || inFormSheet);
   const [headerWidth, setHeaderWidth] = useState(0);
   const screen = useWindowDimensions();
+  // Compose sizes text in sp, which the system scales again; this stops the title at 1.5×.
+  const titleFit = headerTitleScale(screen.fontScale) / Math.max(screen.fontScale, 1);
+  const titleStyle = {
+    fontSize: titleTypography.fontSize * titleFit,
+    lineHeight: titleTypography.lineHeight * titleFit,
+  };
   const fit = fitHeader({
     search: props.search,
     actions: props.actions ?? [],
@@ -72,6 +78,7 @@ export function AndroidScreenHeader(props: {
     room: headerButtonRoom({
       width: headerWidth || screen.width,
       fontScale: screen.fontScale,
+      title: props.title,
       leading: (props.onBack ? 1 : 0) + (props.leading ? 1 : 0),
       trailing: props.trailing ? 1 : 0,
       // Material's 4dp bar insets and 16dp after the title.
@@ -128,7 +135,7 @@ export function AndroidScreenHeader(props: {
               color={colors["--color-header-foreground"]}
               maxLines={1}
               overflow="ellipsis"
-              style={titleTypography}
+              style={titleStyle}
             >
               {props.title}
             </NativeText>
@@ -138,7 +145,7 @@ export function AndroidScreenHeader(props: {
                 color={colors["--color-header-foreground"]}
                 maxLines={1}
                 overflow="ellipsis"
-                style={titleTypography}
+                style={titleStyle}
               >
                 {props.title}
               </NativeText>
