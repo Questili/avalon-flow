@@ -30,6 +30,7 @@ import {
   KinSessions,
 } from "../session.ts";
 import * as SessionContext from "../sessionContext.ts";
+import { SESSION_REFUSAL } from "../../Audience.ts";
 import { OWNER_FORK_THREAD_PREFIX } from "../../sessionAudience.ts";
 import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
 import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
@@ -381,6 +382,13 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
         return reason === undefined ? {} : deny(reason);
       }
       if (kinTool && plan.seat !== "delegated") return {};
+      const toolInput = input.tool_input as { command?: unknown; url?: unknown } | undefined;
+      if (WEB_READS.has(input.tool_name)) {
+        const reason = await Effect.runPromise(plan.refusal);
+        if (reason !== undefined && reason !== SESSION_REFUSAL.outside) return deny(reason);
+        const marked = await Effect.runPromise(plan.webRead(webHost(toolInput?.url)));
+        return marked === undefined ? {} : deny(marked);
+      }
       const reason = await Effect.runPromise(plan.refusal);
       if (reason !== undefined) return deny(reason);
       if (input.tool_name === "Read" && plan.fileRead !== undefined) {
@@ -388,17 +396,14 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
         const marked = await Effect.runPromise(plan.fileRead(file));
         return marked === undefined ? {} : deny(marked);
       }
-      const toolInput = input.tool_input as { command?: unknown; url?: unknown } | undefined;
       const shellRead =
         (input.tool_name === "Monitor" ||
           capabilities.shell.some((tool) => tool === input.tool_name)) &&
         typeof toolInput?.command === "string"
           ? shellOutsideRead(toolInput.command)
           : undefined;
-      if (shellRead === undefined && !WEB_READS.has(input.tool_name)) return {};
-      const marked = await Effect.runPromise(
-        plan.webRead(shellRead?.host ?? webHost(toolInput?.url)),
-      );
+      if (shellRead === undefined) return {};
+      const marked = await Effect.runPromise(plan.webRead(shellRead.host));
       return marked === undefined ? {} : deny(marked);
     },
   ],

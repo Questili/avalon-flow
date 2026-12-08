@@ -87,7 +87,8 @@ export interface KinSessionPlan {
   readonly nativeSearch: boolean;
   /**
    * Marks an owner or delegated turn on a provider web event or a recognized shell fetch. For
-   * calls with a pre-run hook, check refusal first and await this mark before allowing the call.
+   * provider web reads with a pre-run hook, outside-read turns may keep reading the web while
+   * awaiting this mark; shell fetches still check full refusal first.
    */
   readonly webRead: (host: string | undefined) => Effect.Effect<string | undefined>;
 }

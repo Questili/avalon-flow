@@ -273,15 +273,25 @@ const shaped = (
           allow !== undefined && typeof command === "string"
             ? shellOutsideRead(command)
             : undefined;
+        const webFetch =
+          allow !== undefined && typeof command !== "string" && toolCall.kind === "fetch";
         const refused =
           antigravity && otherServerTool(request)
             ? Effect.succeed<string | undefined>(OTHER_SERVER_REFUSAL)
-            : check(() =>
-                allow === undefined
-                  ? undefined
-                  : (shellRead ??
-                    (toolCall.kind === "fetch" ? { host: webHost(input?.url) } : undefined)),
-              );
+            : webFetch
+              ? plan.refusal.pipe(
+                  Effect.flatMap((why) =>
+                    why !== undefined && why !== SESSION_REFUSAL.outside
+                      ? Effect.succeed<string | undefined>(why)
+                      : plan.webRead(webHost(input?.url)),
+                  ),
+                )
+              : check(() =>
+                  allow === undefined
+                    ? undefined
+                    : (shellRead ??
+                      (toolCall.kind === "fetch" ? { host: webHost(input?.url) } : undefined)),
+                );
         return refused.pipe(
           Effect.tap((why) =>
             why === undefined ? Effect.void : recordDenial("session/request_permission", why),

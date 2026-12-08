@@ -1440,7 +1440,11 @@ it.effect(
       yield* sql`DROP TRIGGER test_fail_block`;
       assert.deepStrictEqual(yield* read, [{ k: "web", host: "example.com" }]);
       assert.isTrue(yield* allows("WebSearch", { query: "invented vendor" }));
-      assert.deepStrictEqual(yield* read, [{ k: "web" }]);
+      assert.isTrue(yield* allows("WebSearch", { query: "invented vendor pricing" }));
+      assert.isTrue(yield* allows("WebFetch", { url: "https://example.com/compare" }));
+      assert.isFalse(yield* allows("Bash", shell));
+      assert.isFalse(yield* allows("Read", { file_path: "notes.md" }));
+      assert.deepStrictEqual(yield* read, [{ k: "web" }, { k: "web", host: "example.com" }]);
       // Once the turn read a connected service's text, Claude Code's own tools are gone for the
       // rest of it, as on every provider; memory stays open through Kin's memory tools.
       yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
@@ -1877,14 +1881,37 @@ it.effect(
         }
         yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
       }
+      // A delegated research task can keep searching and reading pages after its first web read,
+      // while shell and further delegation stay refused.
+      assert.isUndefined(yield* denial(child, "WebSearch", { query: "invented vendor" }));
+      assert.isUndefined(yield* denial(child, "WebSearch", { query: "invented vendor pricing" }));
+      assert.isUndefined(yield* denial(child, "WebFetch", { url: "https://example.com/docs" }));
+      assert.strictEqual(yield* denial(child, "Bash", shell), SESSION_REFUSAL.outside);
+      assert.strictEqual(
+        yield* denial(child, "mcp__t3-code__delegate_task", { task: "x" }),
+        SESSION_REFUSAL.outside,
+      );
+      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
       // Someone else joined the chat: the turn is shared now, and so are its tasks.
       yield* sql`UPDATE kin_wakeups SET aborted_at = 1 WHERE wakeup_id = 'wake-owner'`;
       assert.strictEqual(yield* denial(grandchild, "Bash", shell), SESSION_REFUSAL.aborted);
+      assert.strictEqual(
+        yield* denial(grandchild, "WebSearch", { query: "invented vendor" }),
+        SESSION_REFUSAL.aborted,
+      );
 
       // A teammate's turn: no child or grandchild ever gets a shell or T3's tools.
       for (const threadId of ["child-mate", "grandchild-mate"]) {
         const session = yield* open(threadId);
         assert.strictEqual(yield* denial(session, "Bash", shell), SESSION_REFUSAL.shared);
+        assert.strictEqual(
+          yield* denial(session, "WebSearch", { query: "invented vendor" }),
+          SESSION_REFUSAL.shared,
+        );
+        assert.strictEqual(
+          yield* denial(session, "WebFetch", { url: "https://example.com/docs" }),
+          SESSION_REFUSAL.shared,
+        );
         assert.strictEqual(
           yield* denial(session, "Edit", { file_path: "x" }),
           SESSION_REFUSAL.shared,

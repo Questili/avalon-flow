@@ -30,9 +30,14 @@ import { kinSecretVariables } from "../../claudeConfinement.testkit.ts";
 import { KinServer, type Services as KinServices } from "../../KinServer.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
-import { companyWork, fullSessionRefusal, recordRefusal } from "../AgentSession.ts";
+import {
+  companyWork,
+  fullSessionRefusal,
+  recordRefusal,
+  webSearchRefusal,
+} from "../AgentSession.ts";
 import { SESSION_REFUSAL } from "../Audience.ts";
-import { approvedWakeup, ownerOnlyWakeup } from "../Audience.testkit.ts";
+import { approvedWakeup, ownerOnlyWakeup, wakeupRun } from "../Audience.testkit.ts";
 import { APPLICATION_NOTES, instructionVersion, renderInstructions } from "../instructions.ts";
 import { KinAgentSessionPolicy } from "../sessionPolicy.ts";
 import {
@@ -489,8 +494,78 @@ it.effect.each([
       yield* session.askRead,
       host !== undefined && !failed ? { refused: SESSION_REFUSAL.outside } : "allowed",
     );
-    assert.deepStrictEqual(reads, host === undefined ? [] : [[thread, host]]);
+    if (request === "fetch") {
+      // A pure provider web fetch keeps working after outside text, while file reads stay refused.
+      assert.deepStrictEqual(
+        yield* session.permission({
+          toolCall: {
+            toolCallId: "tool-fixture-2",
+            kind: "fetch",
+            rawInput: { url: "https://second.example/page" },
+          },
+        }),
+        { outcome: { outcome: "selected", optionId: "fixture-allow" } },
+      );
+      assert.deepStrictEqual(yield* session.askRead, { refused: SESSION_REFUSAL.outside });
+      assert.deepStrictEqual(reads, [
+        [thread, host],
+        [thread, "second.example"],
+      ]);
+    } else {
+      assert.deepStrictEqual(reads, host === undefined ? [] : [[thread, host]]);
+    }
   }).pipe(Effect.provide(layer("kin-acp-outside-read-"))),
+);
+
+it.effect(
+  "claude: owner seat and delegated thread allow a second web search after outside text, while refusing shell",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const orgId = KinOrgId.make("org-multi-search");
+      const agentId = KinAgentId.make("tech");
+      const wakeupId = "wake-multi-search";
+      yield* ownerOnlyWakeup({ orgId, agentId, wakeupId });
+      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech',
+        audience = 'owner_only', run_id = 'run-multi' WHERE wakeup_id = ${wakeupId}`;
+      yield* wakeupRun({
+        threadId: "kin:tech",
+        runId: "run-multi",
+        ordinal: 1,
+        wakeupId,
+      });
+      yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
+          parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+        VALUES ('task-multi', 'kin:tech', 'run-multi', 'node', 'claudeAgent', 'task-from-lead',
+          'app_owned', 'running', '', '{}')`;
+      const policy = (thread: ThreadId) =>
+        fullSessionRefusal(thread).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const webRead = (thread: ThreadId, host: string | undefined) =>
+        webSearchRefusal(thread, host).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const work = (thread: ThreadId) =>
+        companyWork(thread).pipe(
+          Effect.map((found) => found.work),
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+      for (const thread of ["kin:tech", "task-from-lead"] as const) {
+        yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = ${wakeupId}`;
+        const session = yield* open(claudeFake, thread, { policy, webRead, work });
+        assert.strictEqual(yield* session.hook("WebSearch"), "allowed", `${thread} first search`);
+        assert.strictEqual(yield* session.hook("WebSearch"), "allowed", `${thread} second search`);
+        assert.deepStrictEqual(
+          yield* asked(session.askShell),
+          { refused: SESSION_REFUSAL.outside },
+          `${thread} shell after search`,
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layer("kin-conformance-multi-search-"),
+          KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+        ),
+      ),
+    ),
 );
 
 it.effect(
