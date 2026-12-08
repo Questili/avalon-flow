@@ -3009,3 +3009,155 @@ it.effect("quiet hours hold a personal question's push and the sender hears once
     }),
   ),
 );
+
+it.effect("burst relays from one teammate fold into one tracked item with answered state", () =>
+  runTeammate(({ ctx, handoff, mate }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chats, chiefChat, services } = ctx;
+      yield* sql`UPDATE kin_people SET display_name = 'Zoya' WHERE org_id = ${orgId} AND person_id = ${mate.meera.personId}`;
+      yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, 'UTC',
+        '08:30', '18:30', '03:00', 0, 1, '09:00', '{"from":"22:00","to":"07:00"}')`;
+      yield* TestClock.setTime(Date.UTC(1970, 0, 1, 12, 0));
+
+      const to = yield* ownerName(ctx);
+      const nextTurn = Effect.fn("test.nextTurn")(function* (
+        wakeupId: string,
+        eventId: string,
+        body: string,
+      ) {
+        yield* sql`UPDATE kin_wakeups SET status = 'completed'
+          WHERE org_id = ${orgId} AND agent_id = ${chief} AND status = 'running'`;
+        yield* stopEndedRuns(orgId);
+        yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = NULL
+          WHERE org_id = ${orgId} AND agent_id = ${chief} AND state <> 'done'`;
+        const run = yield* startWakeupRun(ThreadId.make(`${chief}-thread`), wakeupId);
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids)
+          VALUES (${wakeupId}, ${orgId}, ${chief}, ${`${chief}-thread`}, ${run.id}, 'test', 0, 'running', '[]')`;
+        const sent = yield* chats.send(mate.meera, {
+          chatId: mate.direct,
+          body,
+          clientMessageId: eventId,
+        });
+        const event = {
+          _tag: "chat.message" as const,
+          orgId,
+          eventId,
+          agentId: chief,
+          receivedAt: "1970-01-01T00:00:00.000Z",
+          dedupeKey: eventId,
+          provenance: sent.author,
+          chatId: mate.direct,
+          messageId: sent.messageId,
+        };
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES (${eventId}, ${orgId}, ${chief}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0, 'claimed', ${wakeupId})`;
+      });
+
+      yield* mate.ask("burst-1", "Can we extend the staging window?");
+      yield* handoff.relay(
+        scopeFor(chief),
+        { to, text: "Can we extend the staging window?", sourceEventId: "burst-1" },
+        Context.get(services, KinLevelGate).postTo,
+      );
+
+      // A second relay from Zoya 3 minutes later folds into the same open tracked item.
+      yield* TestClock.adjust("3 minutes");
+      yield* nextTurn("chief-wake-2", "burst-2", "Also can we invite the QA contractor?");
+      yield* handoff.relay(
+        scopeFor(chief),
+        { to, text: "Also can we invite the QA contractor?", sourceEventId: "burst-2" },
+        Context.get(services, KinLevelGate).postTo,
+      );
+
+      const history = yield* personHistory(ctx, chiefChat);
+      const relayed = history.messages.filter(
+        (message) => message.relay?.personId === mate.meera.personId,
+      );
+      assert.lengthOf(relayed, 1);
+      assert.include(relayed[0]!.body, "Can we extend the staging window?");
+      assert.include(relayed[0]!.body, "Also can we invite the QA contractor?");
+
+      const waitingRows = yield* sql<{ waitingId: string; resolution: string | null }>`
+        SELECT waiting_id AS "waitingId", resolution FROM kin_waiting
+        WHERE org_id = ${orgId} AND chat_id = ${chiefChat} AND person_id = ${owner.personId}
+          AND reason = 'question' AND widget_id IS NULL`;
+      assert.lengthOf(waitingRows, 1);
+      assert.isNull(waitingRows[0]!.resolution);
+
+      const { relaysFor } = yield* Effect.promise(() => import("./startedSection.ts"));
+      const now = Date.UTC(1970, 0, 1, 12, 5);
+      const openFacts = yield* relaysFor({
+        orgId,
+        agentId: chief,
+        now,
+        personId: mate.meera.personId,
+      });
+      assert.lengthOf(openFacts, 1);
+      assert.strictEqual(openFacts[0]!.state, "open");
+
+      // Owner answers: the teammate's agent immediately reads "answered: …" even before resolution.
+      yield* TestClock.adjust("2 minutes");
+      const reply = yield* chats.send(owner, {
+        chatId: chiefChat,
+        body: "Yes to both — extend staging and invite QA.",
+        clientMessageId: "owner-answer-burst",
+      });
+      const answeredBeforeResolve = yield* relaysFor({
+        orgId,
+        agentId: chief,
+        now: Date.UTC(1970, 0, 1, 12, 8),
+        personId: mate.meera.personId,
+      });
+      assert.lengthOf(answeredBeforeResolve, 1);
+      assert.strictEqual(
+        answeredBeforeResolve[0]!.state,
+        "answered: Yes to both — extend staging and invite QA.",
+      );
+      yield* sql`UPDATE kin_waiting SET resolved_at = ${reply.createdAt}, resolution = 'answered'
+        WHERE org_id = ${orgId} AND waiting_id = ${waitingRows[0]!.waitingId}`;
+      const answeredFacts = yield* relaysFor({
+        orgId,
+        agentId: chief,
+        now: Date.UTC(1970, 0, 1, 12, 10),
+        personId: mate.meera.personId,
+      });
+      assert.lengthOf(answeredFacts, 1);
+      assert.strictEqual(
+        answeredFacts[0]!.state,
+        "answered: Yes to both — extend staging and invite QA.",
+      );
+
+      // Once answered, a new relay from Zoya opens a fresh tracked item.
+      yield* nextTurn("chief-wake-3", "burst-3", "One more: which branch do we tag?");
+      yield* handoff.relay(
+        scopeFor(chief),
+        { to, text: "One more: which branch do we tag?", sourceEventId: "burst-3" },
+        Context.get(services, KinLevelGate).postTo,
+      );
+      const afterHistory = yield* personHistory(ctx, chiefChat);
+      const afterRelayed = afterHistory.messages.filter(
+        (message) => message.relay?.personId === mate.meera.personId,
+      );
+      assert.lengthOf(afterRelayed, 2);
+
+      // Forwarded hand-off brief is hidden from people's chat view.
+      const { isAgentHandoff } = yield* Effect.promise(() => import("../chat/sharing.ts"));
+      const { message: brief } = yield* chats.notice({
+        orgId,
+        chatId: mate.direct,
+        audience: "chat",
+        messageId: KinMessageId.make("kin-forwarded-context-test-1"),
+        body: "Context from Chief of staff: internal brief",
+        relay: { kind: "sent_by", agentId: chief },
+        silent: true,
+      });
+      assert.isTrue(isAgentHandoff(brief));
+      const mateView = yield* chats.history(mate.meera, {
+        chatId: mate.direct,
+        beforeSeq: 100,
+        limit: 50,
+      });
+      assert.isFalse(mateView.messages.some((m) => m.messageId === "kin-forwarded-context-test-1"));
+    }),
+  ),
+);

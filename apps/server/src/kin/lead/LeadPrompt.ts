@@ -18,6 +18,7 @@ import {
   type KinMessage,
   type KinMessageRef,
   KinMessageId,
+  type KinPersonId,
   KinRoleTags,
   type KinWakeupId,
   formatKinWhen,
@@ -73,7 +74,7 @@ import {
   WITHDRAWN_WORK,
   WORK_RULE,
 } from "../work/workPrompt.ts";
-import { buildStartedSection, STARTED_RULE } from "./startedSection.ts";
+import { buildStartedSection, relaysFor, STARTED_RULE } from "./startedSection.ts";
 import { DECLINED_RULE, declinedRequests } from "./declinedSection.ts";
 import {
   buildPulseSection,
@@ -1325,7 +1326,9 @@ export class KinLeadPrompt extends Context.Service<
                 ? Option.getOrUndefined(yield* dueItem(orgId, event.subject.itemId))
                 : undefined;
             const selfWake =
+              event._tag === "deferral.due" &&
               ownDue !== undefined &&
+              ownDue.head.kind === "deferral" &&
               ownDue.head.trust === "member" &&
               ownDue.head.for_chat !== true &&
               ownDue.head.chat === event.chatId
@@ -1940,7 +1943,9 @@ export class KinLeadPrompt extends Context.Service<
             (message) =>
               message.seq >= from &&
               message.status === "posted" &&
-              (ownerOnly || !isAgentHandoff(message)) &&
+              (ownerOnly ||
+                !isAgentHandoff(message) ||
+                message.messageId.startsWith("kin-forwarded-context-")) &&
               (message.author._tag !== "system" ||
                 isOutcomeLine(message.messageId) ||
                 (continued && ownerOnly && message.messageId.startsWith("bills:"))) &&
@@ -2201,6 +2206,25 @@ export class KinLeadPrompt extends Context.Service<
               Effect.catch(readFailed("Kin started section unavailable")),
             )
           : undefined;
+        // In a teammate's direct chat, show only the status of relays that teammate asked for.
+        const personRelays =
+          ownerOnly || lane === undefined
+            ? []
+            : yield* Effect.gen(function* () {
+                const people = yield* sql<{
+                  personId: KinPersonId;
+                }>`SELECT m.person_id AS "personId"
+                  FROM kin_chats c
+                  JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+                  WHERE c.org_id = ${orgId} AND c.chat_id = ${lane.chatId} AND c.kind = 'direct'
+                    AND m.principal_kind = 'person' AND m.left_at IS NULL
+                  LIMIT 2`;
+                if (people.length !== 1) return [];
+                return yield* relaysFor({ orgId, agentId, now, personId: people[0]!.personId });
+              }).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.orElseSucceed(() => []),
+              );
         // Kin's facts on what needs attention, on turns a fact or the morning brief woke; owner-only.
         const pulseWoke = input.events.flatMap((event) =>
           event._tag === "pulse" ? event.factKeys : [],
@@ -3163,6 +3187,19 @@ export class KinLeadPrompt extends Context.Service<
                   ownerPart("message", STARTED_RULE),
                   ownerPart("message", quote(QUOTE_LABELS.started, started, true)),
                 ]),
+          ...(personRelays.length === 0
+            ? []
+            : [
+                sharedPart("message", PROMPT_HEADINGS.started),
+                sharedPart(
+                  "message",
+                  quote(
+                    QUOTE_LABELS.started,
+                    { asOf: DateTime.formatIso(DateTime.makeUnsafe(now)), relays: personRelays },
+                    true,
+                  ),
+                ),
+              ]),
           ...(weekly === null
             ? [
                 ownerPart(promptSectionPlaces.weekly, PROMPT_HEADINGS.weekly),
