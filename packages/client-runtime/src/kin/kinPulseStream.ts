@@ -1,6 +1,6 @@
 import { type KinPulseSubscribeInput, kinPulseApply } from "@t3tools/contracts";
 
-import { subscribeDynamic } from "../rpc/index.ts";
+import { subscribeKinDynamic } from "./kinSubscription.ts";
 import { kinHashedLive } from "./kinHashedLive.ts";
 
 export const KIN_PULSE_LIVE_LABEL = "kin:pulse:live";
@@ -10,7 +10,7 @@ export const KIN_PULSE_LIVE_LABEL = "kin:pulse:live";
  * what moved in it. Only for a host whose refreshes list `pulse` in `streams`.
  */
 export const kinPulseLiveStream = (input: KinPulseSubscribeInput) =>
-  kinHashedLive(input, (held) => subscribeDynamic("kin.pulse.subscribe", held), {
+  kinHashedLive(input, (held) => subscribeKinDynamic("kin.pulse.subscribe", held), {
     snapshot: (event) => event.read,
     apply: (held, event) => kinPulseApply(held, event),
   });

@@ -56,8 +56,6 @@ interface KinWaitingAskProps {
   readonly onReread: () => void;
 }
 
-const KIN_WAITING_ONE_ASK_COPY = { open: "Open" } as const;
-
 /** An open question in Waiting on you: an ask by its id, else the question as before. */
 export function KinWaitingAsk(props: KinWaitingAskProps) {
   const askId = props.item.askId;
@@ -76,9 +74,9 @@ function KinWaitingAskFacts(props: { readonly ask: KinWaitingAskView }) {
 }
 
 /**
- * An ask in Waiting on you, short: its status, its main button and Open,
- * which shows the whole card. A card with fields to fill, or one this build can't draw, opens
- * first. The card is read once by id, as its in-place line reads it.
+ * An ask in Waiting on you, short: its status and its main button. The row above it is the way
+ * to the whole card (its chat, or the card in place). The card is read once by id, as its
+ * in-place line reads it.
  */
 function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId }) {
   const { environmentId, item } = props;
@@ -91,7 +89,6 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
   const viewer = useKinAskViewer(environmentId, props.viewerPersonId);
   const canAct = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(kinClient.widgetAction, { reportFailure: false });
-  const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [behind, setBehind] = useState<KinWaitingItem | null>(null);
@@ -141,8 +138,8 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
           {main === null || !canAct || !kinAskSharedShown(direct, main.mayTap) ? null : (
             <p className="text-xs text-muted-foreground">{m(KIN_ASK_SHARED_COPY)}</p>
           )}
-          <div className="flex flex-wrap gap-1.5">
-            {main === null || !canAct ? null : (
+          {main === null || !canAct ? null : (
+            <div className="flex flex-wrap gap-1.5">
               <Button
                 size="compact"
                 disabled={pending !== null || !main.mayTap}
@@ -151,16 +148,8 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
               >
                 <KinPendingLabel pending={pending === main.id}>{main.label}</KinPendingLabel>
               </Button>
-            )}
-            <Button
-              size="compact"
-              variant={main === null || !canAct ? "default" : "ghost"}
-              aria-haspopup="dialog"
-              onClick={() => setOpen(true)}
-            >
-              {KIN_WAITING_ONE_ASK_COPY.open}
-            </Button>
-          </div>
+            </div>
+          )}
         </div>
       )}
       {problem === null || rereading ? null : (
@@ -168,25 +157,13 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
           {problem}
         </p>
       )}
-      {widget === null ? null : (
-        <KinAskDialog
-          askId={props.askId}
-          environmentId={environmentId}
-          orgId={item.orgId}
-          viewerPersonId={props.viewerPersonId}
-          chats={props.chats}
-          label={item.question ?? KIN_WAITING_ONE_ASK_COPY.open}
-          open={open}
-          onOpenChange={setOpen}
-        />
-      )}
     </div>
   );
 }
 
 /**
- * One ask's whole card in a dialog, read by id: Waiting on you's Open, and a Needs-you row whose
- * card is in a chat the viewer isn't in.
+ * One ask's whole card in a dialog, read by id: a Waiting-on-you or Needs-you row whose card is
+ * in a chat the viewer isn't in.
  */
 export function KinAskDialog(props: {
   readonly askId: KinAskId;

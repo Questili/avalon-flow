@@ -173,7 +173,7 @@ it.live("serves and removes a cached tile under the original attachment's access
             Layer.mock(NativeAppIconResolver.NativeAppIconResolver)({}),
             Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
             Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-            Layer.succeed(SourceControlDrivers)([]),
+            Layer.mock(SourceControlDrivers)({ kinds: [], loaded: () => [] }),
           ),
         ),
         Layer.provideMerge(ServerConfig.layer(config)),
@@ -255,7 +255,7 @@ it.live("serves and removes a cached tile under the original attachment's access
   }).pipe(
     Effect.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "kin-attachment-tile-" }).pipe(
-        Layer.provideMerge(NodeServices.layer),
+        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest)),
       ),
     ),
   ),
