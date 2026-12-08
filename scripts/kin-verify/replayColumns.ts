@@ -350,6 +350,10 @@ export const replayColumns = new Map([
     "kin_social_posts",
     "account_id agent_id at_ms attempt_at caption card_id confirmed_at confirmed_by created_at digest group_id kind media_json org_id polled_at post_id reason service_post_id state updated_at url where_text",
   ],
+  [
+    "kin_space_shapes",
+    "about agent_id body_json org_id person_id rev set_at set_by space_id undo_to until via why",
+  ],
   ["kin_sql_migrations", "created_at migration_id name"],
   ["kin_task_charges", "day org_id thread_id tokens_json units"],
   ["kin_team_agents", "agent_id org_id set_at set_by"],
@@ -541,7 +545,7 @@ export const replayOtherColumns = new Map([
   ["kin_key_pushes", "body change message_id org_id owed_at sent_at thumbprint"],
   [
     "kin_operations",
-    "actor_id actor_kind args_json at error mark ms op_id operation org_id private_to result_bytes status tapped_by target via",
+    "actor_id actor_kind args_json at error mark ms op_id operation org_id private_to result_bytes source status sure tapped_by target via",
   ],
   [
     "kin_people_invites",

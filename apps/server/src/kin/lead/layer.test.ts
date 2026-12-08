@@ -1,6 +1,7 @@
 import * as UsageService from "../../usage/UsageService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeOS from "node:os";
 import { assert, it } from "@effect/vitest";
 import { KinChatId, KinOrgId, ThreadId } from "@t3tools/contracts";
 import { McpServer } from "effect/ai";
@@ -132,6 +133,7 @@ vi.mock("../memory/Memory.ts", async (importOriginal) => {
                 read: "/private/tmp",
               };
             }),
+          chatCheckout: () => Effect.sync(() => NodeOS.tmpdir()),
           items: () => Effect.die("Unused"),
           snapshotItems: () => Effect.die("Unused"),
           standingChange: () => Effect.die("Unused"),

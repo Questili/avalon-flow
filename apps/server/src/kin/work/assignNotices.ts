@@ -349,29 +349,38 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** A sentence ends once: a note that ends in its own stop gets no second one. */
 const ended = (text: string) => (/[.!?…]["”’)]?$/.test(text) ? text : `${text}.`);
 
+const humanSource = (source: string) => {
+  if (source === "a mail") return "an email";
+  if (source.startsWith("mail ")) return `an email ${source.slice(5)}`;
+  if (source === "outside text in a check-in") return "a check-in";
+  if (source === "text from GitHub") return "GitHub";
+  return source;
+};
+
 /**
- * Each task given to `personId` that its giver made or changed after an outside read says so,
- * as the task's sheet does, with as much of the source as they may see (`renderSource`).
+ * Each task given to `personId` that its giver made or changed after an outside read says where
+ * it came from in plain terms, unless it came from `personId`'s own request.
  */
 const withAfterReading = Effect.fn("KinAssignNotices.withAfterReading")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   notices: ReadonlyArray<AssignNotice>,
+  senderId?: KinPersonId | null,
 ) {
-  if (!notices.some((notice) => notice.kind === "given")) return notices;
+  if (senderId === personId || !notices.some((notice) => notice.kind === "given")) return notices;
   const detailed = yield* ownerLevel(orgId, personId);
   const out: Array<AssignNotice> = [];
   for (const notice of notices) {
     const read =
       notice.kind === "given"
-        ? yield* entryAfterReading(orgId, notice.row.recordId, detailed)
+        ? yield* entryAfterReading(orgId, notice.row.recordId, detailed, personId)
         : undefined;
     out.push(
       read === undefined
         ? notice
         : {
             ...notice,
-            afterReading: `${read.made ? "Made" : "Changed"} after reading: ${read.source}`,
+            afterReading: `${read.made ? "From" : "Updated from"} ${humanSource(read.source)}`,
           },
     );
   }
@@ -596,6 +605,7 @@ export const tellHolding = Effect.fn("KinAssignNotices.tell")(function* (
       turn.orgId,
       person,
       yield* dropUnheard(turn.orgId, person, all),
+      senderId,
     );
     if (theirs.length === 0) continue;
     if (here !== undefined) {

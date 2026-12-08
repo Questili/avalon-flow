@@ -73,6 +73,21 @@ export const OPERATION_REGISTRY = {
     transactional: true,
     humanOnly: true,
   },
+  // A person's own key connection: added, switched or removed by them, or by the owner level.
+  "connections.ownAdded": {
+    name: "connections.ownAdded",
+    rpcTag: "kin.connections.mineAdd",
+    access: accessFromRpc("kin.connections.mineAdd"),
+    mark: "changesAccess",
+    transactional: true,
+  },
+  "connections.ownRemoved": {
+    name: "connections.ownRemoved",
+    rpcTag: "kin.connections.mineRemove",
+    access: accessFromRpc("kin.connections.mineRemove"),
+    mark: "changesAccess",
+    transactional: true,
+  },
   "connections.toolLapsed": {
     name: "connections.toolLapsed",
     rpcTag: undefined,
@@ -98,6 +113,37 @@ export const OPERATION_REGISTRY = {
     name: "watches.again",
     rpcTag: "kin.watches.again",
     access: accessFromRpc("kin.watches.again"),
+    mark: "change",
+    transactional: true,
+  },
+  // A space's rows go through the list's own writer, which applies each person's finer rules.
+  "record.add": {
+    name: "record.add",
+    rpcTag: "kin.spaces.change",
+    access: accessFromRpc("kin.spaces.change"),
+    mark: "change",
+    transactional: true,
+  },
+  "record.edit": {
+    name: "record.edit",
+    rpcTag: "kin.spaces.change",
+    access: accessFromRpc("kin.spaces.change"),
+    mark: "change",
+    transactional: true,
+  },
+  /** A deal moved between stages, through its own mover, which checks who may. */
+  "deals.move": {
+    name: "deals.move",
+    rpcTag: "kin.spaces.change",
+    access: accessFromRpc("kin.spaces.change"),
+    mark: "change",
+    transactional: true,
+  },
+  /** A person's own definition of a space; it never changes what anyone else sees. */
+  "space.shape": {
+    name: "space.shape",
+    rpcTag: "kin.spaces.shape",
+    access: accessFromRpc("kin.spaces.shape"),
     mark: "change",
     transactional: true,
   },

@@ -5,6 +5,7 @@ import {
   KIN_COMPANY_SETTINGS_RPC_SCOPES,
 } from "./kinCompanySettings.ts";
 import { KinShellRpcs, KIN_SHELL_RPC_SCOPES } from "./kinShell.ts";
+import { KinSpaceRpcs, KIN_SPACE_RPC_SCOPES } from "./kinSpace.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
@@ -225,6 +226,7 @@ export type KinSubscriptionRpcTag =
   | "kin.refreshes.subscribe"
   | "kin.pulse.subscribe"
   | "kin.money.subscribe"
+  | "kin.spaces.subscribe"
   | "kin.open.subscribe"
   | "kin.files.subscribe"
   | (typeof KIN_PUSH_WS_METHODS)["watch" | "desktopNotices"];
@@ -249,6 +251,7 @@ export const KinRpcs = [
   ...KinPushRpcs,
   ...KinPeopleRpcs,
   ...KinShellRpcs,
+  ...KinSpaceRpcs,
   ...KinTasksKeyRpcs,
   ...KinConnectionRpcs,
   ...KinMailRuleRpcs,
@@ -294,6 +297,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_PUSH_RPC_SCOPES,
   ...KIN_PEOPLE_RPC_SCOPES,
   ...KIN_SHELL_RPC_SCOPES,
+  ...KIN_SPACE_RPC_SCOPES,
   ...KIN_TASKS_KEY_RPC_SCOPES,
   ...KIN_VISUAL_RPC_SCOPES,
   ...KIN_CONNECTION_RPC_SCOPES,
@@ -576,6 +580,12 @@ const KIN_RPC_ACCESS = {
   "kin.work.setCompanyProfile": "owner_level",
   "kin.work.answerCountryCard": "owner_level",
   "kin.shell.set": "owner_level",
+  // A space's rows are each reader's own; the runner and the services decide each change.
+  "kin.spaces.list": "person",
+  "kin.spaces.subscribe": "person",
+  "kin.spaces.change": "person",
+  "kin.spaces.shape": "person",
+  "kin.spaces.catalogue": "person",
   "kin.work.issue": "owner_level",
   "kin.work.nextNumber": "owner_level",
   "kin.work.void": "owner_level",
@@ -723,6 +733,8 @@ const KIN_RPC_ACCESS = {
   "kin.connections.mineSignInStart": "person",
   "kin.connections.mineSignInFinish": "person",
   "kin.connections.mineRemove": "person",
+  "kin.connections.mineAdd": "person",
+  "kin.connections.mineSetKey": "person",
   // Both ways are the owner level's; the service moves only the caller's own (`moveMailbox`).
   "kin.connections.moveMailbox": "owner_level",
   "kin.github.connect.status": "owner_level",
@@ -1020,6 +1032,11 @@ export const KIN_RPC_AGGREGATES = {
   "kin.work.setCompanyProfile": "kin-work",
   "kin.work.answerCountryCard": "kin-work",
   "kin.shell.set": "kin-work",
+  "kin.spaces.list": "kin-work",
+  "kin.spaces.subscribe": "kin-work",
+  "kin.spaces.change": "kin-work",
+  "kin.spaces.shape": "kin-work",
+  "kin.spaces.catalogue": "kin-work",
   "kin.work.issue": "kin-work",
   "kin.work.void": "kin-work",
   "kin.work.unvoid": "kin-work",
@@ -1097,6 +1114,8 @@ export const KIN_RPC_AGGREGATES = {
   "kin.connections.mineSignInStart": "kin-connections",
   "kin.connections.mineSignInFinish": "kin-connections",
   "kin.connections.mineRemove": "kin-connections",
+  "kin.connections.mineAdd": "kin-connections",
+  "kin.connections.mineSetKey": "kin-connections",
   "kin.connections.moveMailbox": "kin-connections",
   "kin.github.connect.status": "kin-connections",
   "kin.github.connect.start": "kin-connections",

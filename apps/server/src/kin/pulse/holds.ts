@@ -378,6 +378,34 @@ export const holdCoversRecord = (
     (row.projectId === hold.recordId || row.clientId === hold.recordId));
 
 /**
+ * Which of these records a live hold sets aside for `personId` now (the company's or their own), on
+ * the record, its project or its client: what every server-written page and notice leaves out.
+ */
+export const asideRecords = Effect.fn("KinHolds.asideRecords")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly holds: ReadonlyArray<Hold>;
+  readonly personId: string;
+  readonly recordIds: ReadonlyArray<string>;
+}) {
+  const holds = holdsFor(input.holds, { _tag: "people", people: [input.personId] });
+  if (holds.length === 0 || input.recordIds.length === 0) return new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ recordId: string; projectId: string | null; clientId: string | null }>`
+    SELECT r.record_id AS "recordId", p.record_id AS "projectId", c.record_id AS "clientId"
+    FROM kin_records r
+      LEFT JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.project_id
+      LEFT JOIN kin_records c ON c.org_id = r.org_id
+        AND c.record_id = COALESCE(r.party_id, p.party_id)
+    WHERE r.org_id = ${input.orgId} AND r.record_id IN ${sql.in([...new Set(input.recordIds)])}
+    ORDER BY r.record_id`;
+  return new Set(
+    rows
+      .filter((row) => holds.some((hold) => holdCoversRecord(hold, row)))
+      .map((row) => row.recordId),
+  );
+});
+
+/**
  * The live hold on any of these records, or on its project or client, that counts for `personId`
  * (the company's, or that person's own): what a question about them may not be raised over.
  */

@@ -7,7 +7,7 @@ import { isKinTeammateGate } from "./kinTeammateGate";
 
 // Looked up by name at use, so a T3 merge that drops one fails here instead of at module load.
 function fromT3<T>(value: T | undefined, name: string): T {
-  if (typeof value !== "function") throw new Error(`Kin needs T3's ${name}, which is missing.`);
+  if (typeof value !== "function") throw new Error(`This Avalon Flow build is missing ${name}.`);
   return value;
 }
 

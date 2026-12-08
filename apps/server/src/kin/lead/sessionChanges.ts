@@ -225,7 +225,7 @@ const whoOf = (row: Speaker, agentId: KinAgentId, via?: string, chat?: string | 
         ? "you"
         : `you, in ${cappedText(chat ?? "another chat", 120)}`
       : `${cappedText(row.agent ?? "unknown", 120)} (agent)`;
-  if (row.actorKind !== "person") return "Kin";
+  if (row.actorKind !== "person") return "Avalon Flow";
   const name = cappedText(row.person ?? "someone", 120);
   return row.access === "owner"
     ? `${name} (owner)`
@@ -587,7 +587,7 @@ const memoryChanges = Effect.fn("KinSessionChanges.memory")(function* (input: In
       continue;
     }
     const when = chatClock(at, input.now, input.zone);
-    let who = /: owner /.test(subject) ? "the owner in Memory" : "Kin";
+    let who = /: owner /.test(subject) ? "the owner in Memory" : "Avalon Flow";
     const writer = /^kin\(([^)]+)\): wake-up (\S+)$/.exec(subject);
     if (writer?.[1] === agentId && writer[2] !== undefined) {
       const ownTurn = writer[2];
