@@ -3515,7 +3515,7 @@ describe("Kin migrations", () => {
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
-  // K034 keeps the agent to one turn; K270's chat key is the rule that stays once K034 goes.
+  // K034 keeps the agent to one turn; K271's chat key is the rule that stays once K034 goes.
   it.effect.each([
     { k034: "kept", refused: ["same-chat", "mate-turn", "no-chat-turn", "upkeep"], running: [] },
     { k034: "dropped", refused: ["same-chat", "upkeep"], running: ["mate-turn", "no-chat-turn"] },
