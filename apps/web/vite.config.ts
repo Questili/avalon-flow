@@ -24,6 +24,8 @@ import { tracedPlaywright } from "./vite/browserPageTrace";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
+import { kinBrowserCommands } from "./src/kin/kinBrowserCommands";
+import { kinWebStartupChunks } from "./src/kin/kinWebStartupChunks";
 
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
@@ -180,6 +182,7 @@ const browserTestProject = {
         pointerUp: async ({ page }) => {
           await page.mouse.up();
         },
+        ...kinBrowserCommands,
       },
     },
   },
@@ -541,6 +544,7 @@ export default defineConfig(({ command, mode }) => {
       rolldownOptions: {
         input: ["index.html", "epub-preview.html"],
         output: {
+          ...(command === "build" && !builtDev ? { codeSplitting: kinWebStartupChunks } : {}),
           // PDF.js resolves decoder modules and ICC data relative to wasmUrl.
           assetFileNames: (asset) =>
             asset.originalFileNames.some((path) => /[/\\]pdfjs-dist[/\\]wasm[/\\]/.test(path))
