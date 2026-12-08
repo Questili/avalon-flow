@@ -1,5 +1,6 @@
 import { Blobatar } from "@blobatar/react-native";
 import {
+  kinGroupCluster,
   kinInitials,
   kinInitialsFontSize,
   kinInitialsTone,
@@ -49,26 +50,14 @@ export function KinAvatar(props: {
   );
 }
 
-// Each member's place in a group's circle, as fractions of it: centre x, centre y, diameter.
-const TWO = [
-  [0.352, 0.352, 0.54],
-  [0.648, 0.648, 0.54],
-] as const;
-const THREE = [
-  [0.292, 0.38, 0.5],
-  [0.708, 0.38, 0.5],
-  [0.5, 0.74, 0.5],
-] as const;
-
 /**
- * A group is a muted circle holding its members' own still pictures: three, or two and how many
- * more. Below 36 pt two faces; below 24 pt, or from a host that sends no members, the people
- * symbol, since a cluster that small reads as a smudge.
+ * A group is a muted circle holding a few of its members' own still pictures (`kinGroupCluster`),
+ * else the people symbol. The circle clips, so a face's ring never spills past it.
  */
 function KinGroupAvatar(props: { readonly avatar: KinAvatarView; readonly size: number }) {
   const { size } = props;
-  const members = props.avatar.members;
-  if (members === undefined || members.shown.length === 0 || size < 24)
+  const cluster = kinGroupCluster(props.avatar, size);
+  if (cluster === null)
     return (
       <View
         className="items-center justify-center rounded-full bg-grouped-card"
@@ -82,17 +71,14 @@ function KinGroupAvatar(props: { readonly avatar: KinAvatarView; readonly size: 
         />
       </View>
     );
-  const roomy = size >= 36 && members.shown.length >= 3;
-  const more = members.count - 2;
-  const places = roomy ? THREE : TWO;
-  const slots = roomy && more > 1 ? [...members.shown.slice(0, 2), null] : members.shown;
   const ring = size / 32;
   return (
-    <View className="rounded-full bg-grouped-card" style={{ width: size, height: size }}>
-      {places.map(([x, y, d], index) => {
-        const member = slots[index];
-        if (member === undefined) return null;
-        const inner = d * size;
+    <View
+      className="bg-grouped-card"
+      style={{ width: size, height: size, borderRadius: size / 2, overflow: "hidden" }}
+    >
+      {cluster.slots.map(({ x, y, diameter, member }) => {
+        const inner = diameter * size;
         const outer = inner + ring * 2;
         return (
           <View
@@ -114,9 +100,9 @@ function KinGroupAvatar(props: { readonly avatar: KinAvatarView; readonly size: 
                   allowFontScaling={false}
                   numberOfLines={1}
                   className="font-t3-bold tabular-nums text-foreground-muted"
-                  style={{ fontSize: kinInitialsFontSize(`+${more}`, inner), lineHeight: inner }}
+                  style={{ fontSize: kinInitialsFontSize(cluster.more, inner), lineHeight: inner }}
                 >
-                  {`+${more}`}
+                  {cluster.more}
                 </Text>
               </View>
             ) : member.kind === "person" ? (

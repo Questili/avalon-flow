@@ -1,6 +1,7 @@
 import type { KinMessage, KinPresence } from "@t3tools/contracts";
 
 import { kinFailedTurnNotice } from "./kinChatFeed.ts";
+import type { KinAvatarView } from "./kinScreenState.ts";
 
 // People: initials
 
@@ -271,4 +272,50 @@ export function kinLiveFaces(input: {
   const header = input.direct;
   const room = KIN_LIVE_FACES_MAX - (header ? 1 : 0);
   return { header, lines: new Set(input.lines.slice(0, Math.max(0, room))) };
+}
+
+// Groups: a few members' faces
+
+/** One face in a group's circle, as fractions of it, or the "+N" disc when `member` is null. */
+export interface KinGroupSlot {
+  readonly x: number;
+  readonly y: number;
+  readonly diameter: number;
+  readonly member: KinAvatarView | null;
+}
+
+const TWO_PLACES = [
+  [0.352, 0.352, 0.54],
+  [0.648, 0.648, 0.54],
+] as const;
+const THREE_PLACES = [
+  [0.292, 0.38, 0.5],
+  [0.708, 0.38, 0.5],
+  [0.5, 0.74, 0.5],
+] as const;
+
+/**
+ * A group's picture at `size` px or pt: three members, or two and "+N" for the rest; two below 32;
+ * null (draw the people symbol) below 24, for a group of one, or from a host that sends no
+ * members, since a cluster that small reads as a smudge and a lone face reads as one person.
+ */
+export function kinGroupCluster(
+  avatar: KinAvatarView,
+  size: number,
+): { readonly slots: ReadonlyArray<KinGroupSlot>; readonly more: string } | null {
+  const members = avatar.members;
+  if (members === undefined || members.shown.length < 2 || size < 24) return null;
+  const three = size >= 32 && members.shown.length >= 3;
+  const rest = members.count - 2;
+  const faces = three && rest > 1 ? [...members.shown.slice(0, 2), null] : members.shown;
+  const places = three ? THREE_PLACES : TWO_PLACES;
+  return {
+    slots: places.map(([x, y, diameter], index) => ({
+      x,
+      y,
+      diameter,
+      member: faces[index] ?? null,
+    })),
+    more: rest > 99 ? "99+" : `+${rest}`,
+  };
 }

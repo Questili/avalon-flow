@@ -318,9 +318,10 @@ export interface KinChatRowView {
 }
 
 /**
- * An agent or group is a blobatar drawn from `seed`, an id rather than a name, so a rename keeps
- * the face and web and mobile draw the same one. A person is their chosen picture, else their
- * initials on a colour from `seed`; both are looked up by `seed` in the org's profiles.
+ * An agent is a blobatar drawn from `seed`, an id rather than a name, so a rename keeps the face
+ * and web and mobile draw the same one. A person is their chosen picture, else their initials on a
+ * colour from `seed`; both are looked up by `seed` in the org's profiles. A group is a few of its
+ * members (`kinGroupCluster`).
  */
 export interface KinAvatarView {
   readonly kind: "agent" | "person" | "group";
