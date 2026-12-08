@@ -1096,7 +1096,7 @@ it.effect("late due starts run immediately and carry lateByMs", () => {
     assert.deepStrictEqual(
       claimed.map((event) => [
         event._tag === "deferral.due" && event.subject.type === "deferral"
-          ? event.subject.itemId
+          ? String(event.subject.itemId)
           : null,
         event._tag === "deferral.due" ? event.lateByMs : null,
       ]),
