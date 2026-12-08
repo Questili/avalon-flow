@@ -88,7 +88,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { fetchLayer } from "./replay/httpTransport.ts";
 import * as Connections from "./connections/ConnectionsService.ts";
 import * as ConnectionSecrets from "./connections/ConnectionSecrets.ts";
-import * as DevFakeMail from "./connections/DevFakeMail.ts";
+import * as DevFakes from "./connections/DevFakes.ts";
 import * as EgressGuard from "./connections/EgressGuard.ts";
 import * as DevClock from "./DevClock.ts";
 import * as McpGateway from "./connections/McpGateway.ts";
@@ -147,7 +147,7 @@ const enabled = Layer.effect(
         ),
       );
 
-      yield* DevFakeMail.connectFakeAccounts(owner).pipe(Effect.provide(services));
+      yield* DevFakes.connectFakeAccounts(owner).pipe(Effect.provide(services));
     }
     const hub = yield* KinChatHub;
     const scope = yield* Effect.scope;
@@ -227,7 +227,7 @@ const enabled = Layer.effect(
       Connections.layer.pipe(
         Layer.provide(ConnectionSecrets.layer),
         Layer.provide(McpGateway.layer),
-        Layer.provide(DevFakeMail.egress),
+        Layer.provide(DevFakes.egress),
         // Kin's GitHub App: the identity agents' shells and Kin's own GitHub writes use.
         Layer.provideMerge(
           KinGitHubAppSetup.layer.pipe(

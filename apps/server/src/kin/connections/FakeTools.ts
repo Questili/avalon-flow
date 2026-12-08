@@ -12,7 +12,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import { DecisionModelError, type KinDecisionModel } from "./marking.ts";
 
 /**
- * A vendor's tool server for `kin-verify` (`KIN_DEV_FAKE_TOOLS`), answered inside the process.
+ * A vendor's tool server for `kin-verify` (`KIN_VERIFY_FAKE_TOOLS`), answered inside the process.
  * It owns one invented host that no resolver answers, so the egress guard checks its URL like any
  * other and nothing else changes: loopback and private addresses stay refused.
  */

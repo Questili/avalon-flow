@@ -106,10 +106,11 @@ kv device add chat1 --scope kin:chat                   # a narrower pairing; the
 ```
 
 - `vendor` is a connected service's tool server, answered inside the dev server at one invented
-  `.example` host (`KIN_DEV_FAKE_TOOLS`, `FakeTools.ts`), beneath the egress guard: every other
-  host still goes through the guarded lookup, no redirect is followed, and a release build never
-  turns it on. Each tool's `verdicts` is what the decision model answers about it (a
-  question left out is unsure); `"modelDown": true` makes it fail, so new tools come in not looked
+  `.example` host (`FakeTools.ts`), beneath the egress guard: every other host still goes through
+  the guarded lookup and no redirect is followed. The fakes come only with the rig's own server
+  entry (`apps/server/scripts/kin-verify-server.ts`); the shipped server can't load them.
+  Each tool's `verdicts` is what the decision model answers about it (a question left out is
+  unsure); `"modelDown": true` makes it fail, so new tools come in not looked
   at yet. A new `set` is the vendor changing its tools: `refreshTools` re-lists them.
 - Pushes never leave the machine: the server writes what it would send to APNs or FCM to
   `kin-push-capture.jsonl`. `push tap` feeds one through `kinPushPayload.ts`'s

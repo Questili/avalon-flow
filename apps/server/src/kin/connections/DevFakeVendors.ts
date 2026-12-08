@@ -2,7 +2,6 @@
 import * as NodeDns from "node:dns";
 
 import type { KinOrgId, KinPersonId } from "@t3tools/contracts";
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -10,22 +9,24 @@ import * as Redacted from "effect/Redacted";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 
-import { ServerConfig, telemetryChannel } from "../../config.ts";
+import { ServerConfig } from "../../config.ts";
 import { KinConnections } from "./ConnectionsService.ts";
-import { devFakesAllowed, devFakeTools } from "./DevFakeTools.ts";
+import type { KinDevFakesShape } from "./DevFakes.ts";
 import * as EgressGuard from "./EgressGuard.ts";
 import { type FakeMailProvider, fileStore, makeFakeMail } from "./FakeMail.ts";
+import { makeFakeTools } from "./FakeTools.ts";
+import * as Marking from "./marking.ts";
 
 /**
- * `vp run dev` with `KIN_DEV_FAKE_MAIL=google:a@x.example,microsoft:b@x.example`: Google and
- * Microsoft calls go to a local mailbox file instead, and those accounts are connected at start.
- * Only with a dev server in a build no release workflow made (`devFakesAllowed`).
+ * Fake vendors for tests and the kin-verify rig, never imported by the shipped server: they reach
+ * it only through `DevFakes` (`installKinDevFakes`, or a test's layer).
+ *
+ * `mail` (`google:a@x.example,microsoft:b@x.example`): Google and Microsoft calls go to a mailbox
+ * file in the state folder, and those accounts are connected at start.
  */
-const devFakeMail = Effect.gen(function* () {
+const fakeMail = Effect.fn("KinDevFakeVendors.fakeMail")(function* (mail: string) {
   const config = yield* ServerConfig;
-  const raw = yield* Config.String("KIN_DEV_FAKE_MAIL").pipe(Config.withDefault(""));
-  if (!devFakesAllowed(config.devUrl, telemetryChannel) || raw.trim() === "") return undefined;
-  const accounts = raw.split(",").flatMap((entry) => {
+  const accounts = mail.split(",").flatMap((entry) => {
     const [provider, address] = entry.trim().split(":");
     return (provider === "google" || provider === "microsoft") && address?.includes("@")
       ? [{ provider: provider as FakeMailProvider, address: address.trim() }]
@@ -36,6 +37,13 @@ const devFakeMail = Effect.gen(function* () {
   for (const account of accounts)
     fake.addAccount({ ...account, name: account.address.split("@")[0]! });
   return { fake, accounts, path };
+});
+
+/** A vendor's tool server, and the decision model judging its tools, from `kin-fake-tools.json`. */
+const fakeTools = Effect.gen(function* () {
+  const config = yield* ServerConfig;
+  const path = (yield* Path.Path).join(config.stateDir, "kin-fake-tools.json");
+  return { path, fake: makeFakeTools(path) };
 });
 
 /** A dev fake answering its own exact hosts inside this process. */
@@ -79,23 +87,6 @@ export const guardedWithFakes = (
   return Layer.fresh(EgressGuard.guarded).pipe(Layer.provide(routed));
 };
 
-/** The connections' way out: the egress guard, with the fake mailbox and tools beneath it when on. */
-export const egress = Layer.unwrap(
-  Effect.gen(function* () {
-    const dev = yield* devFakeMail;
-    const tools = yield* devFakeTools;
-    if (dev === undefined && tools === undefined) return EgressGuard.layer;
-    if (dev !== undefined)
-      yield* Effect.logWarning(`Kin mail goes to the fake mailbox at ${dev.path}`);
-    if (tools !== undefined)
-      yield* Effect.logWarning(`Kin's connected tools include the fake vendor at ${tools.path}`);
-    return guardedWithFakes([
-      ...(dev === undefined ? [] : [dev.fake]),
-      ...(tools === undefined ? [] : [tools.fake]),
-    ]);
-  }),
-);
-
 const READ = [
   "mail_list_threads",
   "mail_search",
@@ -106,10 +97,9 @@ const READ = [
 const ASK = ["mail_send", "mail_reply", "calendar_save_event", "calendar_delete_event"];
 
 /** Signs the owner in to each fake account not yet connected, through the real sign-in. */
-export const connectFakeAccounts = Effect.fn("KinDevFakeMail.connect")(
-  function* (owner: { readonly orgId: KinOrgId; readonly personId: KinPersonId }) {
-    const dev = yield* devFakeMail;
-    if (dev === undefined) return;
+const connectFakeAccounts = Effect.fn("KinDevFakeMail.connect")(
+  function* (mail: string, owner: { readonly orgId: KinOrgId; readonly personId: KinPersonId }) {
+    const dev = yield* fakeMail(mail);
     const connections = yield* KinConnections;
     const people = [{ _tag: "person" as const, ...owner }];
     const orgId = owner.orgId;
@@ -159,3 +149,38 @@ export const connectFakeAccounts = Effect.fn("KinDevFakeMail.connect")(
     Effect.logWarning("Kin couldn't connect the fake mail accounts", cause),
   ),
 );
+
+/** The fakes a test or the rig hands to `DevFakes`: the mailbox when `mail` names accounts. */
+export const kinDevFakes = (options: {
+  readonly mail?: string | undefined;
+  readonly tools?: boolean | undefined;
+}): KinDevFakesShape => {
+  const mail = options.mail?.trim() === "" ? undefined : options.mail;
+  return {
+    egress: Layer.unwrap(
+      Effect.gen(function* () {
+        const dev = mail === undefined ? undefined : yield* fakeMail(mail);
+        const tools = options.tools === true ? yield* fakeTools : undefined;
+        if (dev !== undefined)
+          yield* Effect.logWarning(`Kin mail goes to the fake mailbox at ${dev.path}`);
+        if (tools !== undefined)
+          yield* Effect.logWarning(
+            `Kin's connected tools include the fake vendor at ${tools.path}`,
+          );
+        return guardedWithFakes([
+          ...(dev === undefined ? [] : [dev.fake]),
+          ...(tools === undefined ? [] : [tools.fake]),
+        ]);
+      }),
+    ),
+    decisionModel:
+      options.tools === true
+        ? Layer.unwrap(
+            Effect.map(fakeTools, (tools) =>
+              Layer.succeed(Marking.KinDecisionModel, tools.fake.decisionModel),
+            ),
+          )
+        : undefined,
+    connect: (owner) => (mail === undefined ? Effect.void : connectFakeAccounts(mail, owner)),
+  };
+};

@@ -7,7 +7,7 @@ import { WEEK_MS } from "../durations.ts";
 /**
  * A local mailbox that answers the Gmail, Google token, Microsoft Graph and Microsoft token calls
  * Kin's real providers make, so connecting, polling, reading and sending all run their real code
- * with nothing leaving the machine. For tests, and for `vp run dev` with `KIN_DEV_FAKE_MAIL`.
+ * with nothing leaving the machine. For tests and the kin-verify rig (`KIN_VERIFY_FAKE_MAIL`).
  */
 export type FakeMailProvider = "google" | "microsoft";
 

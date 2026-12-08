@@ -100,7 +100,7 @@ export const mailExpire = (instance: Instance, args: ReadonlyArray<string>) =>
 export function mailApprove(instance: Instance, authorizationUrl: string, address: string) {
   if (!NodeFS.existsSync(mailbox(instance)))
     throw new VerifyError(
-      "this instance has no fake mailbox (KIN_DEV_FAKE_MAIL), so no sign-in here",
+      "this instance has no fake mailbox (KIN_VERIFY_FAKE_MAIL), so no sign-in here",
     );
   return fakeMail(instance, ["approve", authorizationUrl, address]).trim();
 }

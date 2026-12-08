@@ -80,6 +80,7 @@
         "scripts/kin-push-test.ts",
         "scripts/kin-replay-providers.ts",
         "scripts/kin-update-test-shard-weights.ts",
+        "scripts/kin-verify-server.ts",
         "scripts/kin-week-measure.ts",
         "scripts/kin-wire-scaled.ts",
         "scripts/probe-claude-fork-local-rollback-replay.ts",
