@@ -1728,7 +1728,7 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
-    "R10: no agent, key or member door clears a hold: the agent reaches only tools, call, offer and note; every mode-changing RPC is owner-level at its door",
+    "R10: no agent, key or member door clears a hold: the agent reaches only tools, call, offer, note and the key card; every mode-changing RPC is owner-level at its door",
     () =>
       Effect.gen(function* () {
         const source = yield* Effect.promise(() =>
@@ -1739,7 +1739,15 @@ describe("Review probes: spaces backbone step 1", () => {
         const reached = [...source.matchAll(/\(yield\* KinConnections\)\.(\w+)\(/g)].map(
           (match) => match[1],
         );
-        assert.deepStrictEqual(reached.toSorted(), ["call", "note", "offer", "tools"]);
+        // keyFromCard stores what the owner types on their own card; a new key only lapses an
+        // Allowed, and Off and Ask me stay held (replaceKey).
+        assert.deepStrictEqual(reached.toSorted(), [
+          "call",
+          "keyFromCard",
+          "note",
+          "offer",
+          "tools",
+        ]);
         for (const tag of [
           "kin.connections.add",
           "kin.connections.remove",

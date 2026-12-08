@@ -353,6 +353,7 @@ export class KinLeadPromptError extends Schema.TaggedError<KinLeadPromptError>()
         reason: KinMailRuleHoldReason,
       }),
     ),
+    mailRuleDrop: Schema.optional(Schema.Struct({ eventId: KinEventId })),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
@@ -646,6 +647,13 @@ export class KinLeadPrompt extends Context.Service<
                     ),
                   )
                 : { held: "destination_unavailable" as const };
+            if ("dropped" in checked) {
+              return yield* new KinLeadPromptError({
+                orgId,
+                reason: "mail_rule_no_match",
+                mailRuleDrop: { eventId: event.eventId },
+              });
+            }
             if ("held" in checked || !ownerOnly) {
               const reason = "held" in checked ? checked.held : "destination_unavailable";
               return yield* new KinLeadPromptError({

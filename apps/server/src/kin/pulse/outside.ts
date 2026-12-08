@@ -210,6 +210,7 @@ interface RuleMatch {
     readonly agentId: KinAgentId;
     readonly chatId: KinChatId;
     readonly saidBy: KinPersonId;
+    readonly subjectHas?: ReadonlyArray<string>;
   };
 }
 
@@ -376,6 +377,9 @@ export const wakeMatches = Effect.fn("KinPulseOutside.wakeMatches")(function* (
                   ruleId: match.rule.ruleId,
                   activation: match.rule.activation,
                   ...(match.rule.manual === true ? { manual: true } : {}),
+                  ...(match.rule.subjectHas === undefined
+                    ? {}
+                    : { subjectHas: match.rule.subjectHas }),
                 },
                 ...(match.notListed > 0 ? { outsideNotListed: match.notListed } : {}),
               }

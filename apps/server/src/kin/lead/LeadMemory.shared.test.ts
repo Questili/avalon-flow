@@ -949,8 +949,11 @@ it.effect(
           (yield* Effect.flip(rewrite("def-drop", change, op))).message,
           "Another agent's reminder: use kin_cancel, which works on the owner's word in their own chat with you.",
         );
-      // Nor a routine in its place without his own typed word.
-      assert.strictEqual((yield* Effect.flip(routine("copied-said"))).message, notMine);
+      // Nor a routine in its place without his own typed word: a copy is no owner's say-so.
+      assert.include(
+        (yield* Effect.flip(routine("copied-said"))).message,
+        "Only the owner's own message can set up a scheduled task",
+      );
       assert.lengthOf(staged, 0);
       assert.lengthOf(yield* told, 0);
 
