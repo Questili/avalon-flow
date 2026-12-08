@@ -2880,7 +2880,7 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
         wor.source AS "outsideSource"
       FROM kin_messages m
       LEFT JOIN kin_wakeup_outside_reads wor ON wor.org_id = m.org_id
-        AND wor.wakeup_id = m.source_wakeup_id AND m.author_kind = 'agent'
+        AND wor.wakeup_id = m.posting_wakeup_id AND m.author_kind = 'agent'
       WHERE m.org_id = ${lead.orgId} AND m.chat_id = ${chat.chatId}
         AND m.status = 'posted' AND m.kind = 'text'
       ORDER BY m.seq DESC LIMIT ${COMMENTS_SHOWN}`;

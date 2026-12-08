@@ -196,7 +196,8 @@ import MailRuleEditedBy from "./migrations/K273_MailRuleEditedBy.ts";
 import SpaceShapes from "./migrations/K274_SpaceShapes.ts";
 import SoloTaskCommentsToChats from "./migrations/K275_SoloTaskCommentsToChats.ts";
 import BackfillConnectionCalls from "./migrations/K276_BackfillConnectionCalls.ts";
-import OutsideSourceLabels from "./migrations/K277_OutsideSourceLabels.ts";
+import MessagePostingTurn from "./migrations/K277_MessagePostingTurn.ts";
+import OutsideSourceLabels from "./migrations/K278_OutsideSourceLabels.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -476,7 +477,8 @@ const migrations = {
   "274_SpaceShapes": SpaceShapes,
   "275_SoloTaskCommentsToChats": SoloTaskCommentsToChats,
   "276_BackfillConnectionCalls": BackfillConnectionCalls,
-  "277_OutsideSourceLabels": OutsideSourceLabels,
+  "277_MessagePostingTurn": MessagePostingTurn,
+  "278_OutsideSourceLabels": OutsideSourceLabels,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

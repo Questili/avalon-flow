@@ -36,6 +36,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { KinAgentId, KinOrgId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
@@ -470,6 +471,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_messages_agent_thread" },
           { name: "idx_kin_messages_changes" },
           { name: "idx_kin_messages_conversation" },
+          { name: "idx_kin_messages_posting_wakeup" },
           { name: "idx_kin_offline_skips_at" },
           { name: "idx_kin_operations_at" },
           { name: "idx_kin_operations_org_at" },
@@ -639,6 +641,8 @@ describe("Kin migrations", () => {
       yield* sql`DROP INDEX idx_kin_messages_changes`;
       yield* sql`DROP INDEX kin_message_wakeup_cards`;
       yield* sql`DROP INDEX idx_kin_record_changes_wakeup`;
+      yield* sql`DROP INDEX idx_kin_messages_posting_wakeup`;
+      yield* sql`ALTER TABLE kin_messages DROP COLUMN posting_wakeup_id`;
       yield* undoWhy;
       yield* sql`ALTER TABLE kin_messages DROP COLUMN group_manager_json`;
       yield* sql`ALTER TABLE kin_tasks_keys DROP COLUMN made_by_session_id`;
@@ -3612,6 +3616,79 @@ describe("Kin migrations", () => {
     }).pipe(Effect.provide(Sqlite.layerMemory)),
   );
 
+  it.effect(
+    "K277 names each old agent message's turn once, by its own turn first and none for Kin's own posts",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* migrateThrough(276);
+        yield* sql`INSERT INTO kin_orgs VALUES ('org', 'Fixture company', ${timestamp})`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('owner', 'org', 'owner', 'Owner', ${timestamp})`;
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('lead', 'org', 'Lead', 'lead', 'owner', ${timestamp})`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('chat', 'org', 'direct', 'owner:lead', 0, ${timestamp})`;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('lead', 'org', 'Lead', 0, '{}', '[]', 'chat')`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+          agent_id, role, joined_at)
+        VALUES ('owner-member', 'org', 'chat', 'person', 'owner', NULL, 'owner', ${timestamp}),
+          ('agent-member', 'org', 'chat', 'agent', NULL, 'lead', 'member', ${timestamp})`;
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+          ended_at, status, event_ids)
+        VALUES ('first', 'org', 'lead', 'thread', 'test', 1000, 5000, 'completed', '[]'),
+          ('second', 'org', 'lead', 'thread', 'test', 6000, NULL, 'running', '[]'),
+          ('elsewhere', 'org', 'lead', 'other-thread', 'test', 0, 9000, 'completed', '[]')`;
+        const at = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+        let seq = 0;
+        for (const [id, kind, thread, ms, source] of [
+          ["during-first", "agent", "thread", 2000, null],
+          ["during-second", "agent", "thread", 7000, null],
+          ["named-source", "agent", "thread", 2000, "elsewhere"],
+          ["kin-server-post:card", "agent", "thread", 7000, null],
+          ["kin-server-post:ask", "agent", "thread", 2000, "first"],
+          ["after-first-ended", "agent", "thread", 5500, null],
+          ["kin-held:late", "agent", "thread", 7000, null],
+          ["kin-default-taken:question", "agent", "thread", 7000, null],
+          ["before-any", "agent", "thread", 500, null],
+          ["a-person", "human", null, 7000, null],
+        ] as const)
+          yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+            author_person_id, author_agent_id, author_owner_person_id, author_thread_id,
+            author_member_id, author_role, kind, body, mentions_json, status, created_at,
+            source_wakeup_id)
+          VALUES (${id}, 'org', 'chat', ${++seq}, ${kind}, ${kind === "agent" ? null : "owner"},
+            ${kind === "agent" ? "lead" : null}, ${kind === "agent" ? "owner" : null}, ${thread},
+            ${kind === "agent" ? "agent-member" : "owner-member"}, 'member', 'text', 'Invented.',
+            '[]', 'posted', ${at(ms)}, ${source})`;
+        assert.deepStrictEqual(yield* migrateThrough(277), [[277, "MessagePostingTurn"]]);
+        const posted = sql`SELECT message_id AS id, posting_wakeup_id AS turn FROM kin_messages
+        ORDER BY message_id`;
+        const expected = [
+          { id: "a-person", turn: null },
+          { id: "after-first-ended", turn: null },
+          { id: "before-any", turn: null },
+          { id: "during-first", turn: "first" },
+          { id: "during-second", turn: "second" },
+          { id: "kin-default-taken:question", turn: null },
+          { id: "kin-held:late", turn: null },
+          { id: "kin-server-post:ask", turn: "first" },
+          { id: "kin-server-post:card", turn: null },
+          { id: "named-source", turn: "elsewhere" },
+        ];
+        assert.deepStrictEqual(yield* posted, expected);
+        // A rerun changes nothing, and the backfill's working index is gone.
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 277`;
+        yield* migrateThrough(277);
+        assert.deepStrictEqual(yield* posted, expected);
+        assert.deepStrictEqual(
+          yield* sql`SELECT name FROM sqlite_master WHERE name = 'kin_wakeups_thread_started_backfill'`,
+          [],
+        );
+      }).pipe(Effect.provide(Sqlite.layerMemory)),
+  );
+
   it.effect("K266 adds where a person's chat opens things, once, as the fresh schema has it", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -5778,24 +5855,30 @@ it.effect("K178 counts a send under way at the upgrade as started, and nothing e
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("K277 adds nullable outside-source label columns and is safe to run twice", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* runKinMigrations();
-    yield* sql`ALTER TABLE kin_memory_labels DROP COLUMN outside_source`;
-    yield* sql`ALTER TABLE kin_doc_versions DROP COLUMN outside_source`;
-    yield* sql`ALTER TABLE kin_record_comments DROP COLUMN outside_source`;
-    yield* sql`ALTER TABLE kin_records DROP COLUMN outside_cleared_seq`;
-    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 277`;
-    yield* sql`PRAGMA foreign_keys = OFF`;
-    yield* sql`INSERT INTO kin_memory_labels (org_id, item_id) VALUES ('org', 'legacy-item')`;
-    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(277));
-    const [row] = yield* sql<{ outside_source: string | null }>`
-      SELECT outside_source FROM kin_memory_labels WHERE org_id = 'org' AND item_id = 'legacy-item'`;
-    assert.isNull(row?.outside_source);
-    // Safe to run a second time without dropping or touching existing columns.
-    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 277`;
-    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(277));
-    assert.deepStrictEqual(yield* runKinMigrations(), []);
-  }).pipe(Effect.provide(layer)),
+it.effect(
+  "K278 adds nullable outside-source label columns on a K277 database and is safe to run twice",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`ALTER TABLE kin_memory_labels DROP COLUMN outside_source`;
+      yield* sql`ALTER TABLE kin_doc_versions DROP COLUMN outside_source`;
+      yield* sql`ALTER TABLE kin_record_comments DROP COLUMN outside_source`;
+      yield* sql`ALTER TABLE kin_records DROP COLUMN outside_cleared_seq`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 278`;
+      // Main's K277 is already applied on this database.
+      const [k277] = yield* sql<{ name: string }>`
+        SELECT name FROM kin_sql_migrations WHERE migration_id = 277`;
+      assert.strictEqual(k277?.name, "MessagePostingTurn");
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      yield* sql`INSERT INTO kin_memory_labels (org_id, item_id) VALUES ('org', 'legacy-item')`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(278));
+      const [row] = yield* sql<{ outside_source: string | null }>`
+        SELECT outside_source FROM kin_memory_labels WHERE org_id = 'org' AND item_id = 'legacy-item'`;
+      assert.isNull(row?.outside_source);
+      // Safe to run a second time without dropping or touching existing columns.
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 278`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(278));
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
 );

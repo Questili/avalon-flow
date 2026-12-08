@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-const addColumn = Effect.fn("K277.addColumn")(function* (
+const addColumn = Effect.fn("K278.addColumn")(function* (
   table: string,
   column: string,
   type: string,

@@ -198,7 +198,7 @@ export const replayColumns = new Map([
   ["kin_message_names", "message_id names_json org_id"],
   [
     "kin_messages",
-    "ask_ref_json attachments_json author_agent_id author_kind author_member_id author_owner_person_id author_person_id author_role author_thread_id body change_seq chat_id client_message_id created_at discussion_id edited_at embeds_json file_refs_json floor_run_id form group_manager_json intent kind lapsed_question_json mentions_json message_id org_id origin_json refs_json relay_json reply_to sent_by seq silent source_wakeup_id status when_json why_no_turn widget_id withdrawn_json",
+    "ask_ref_json attachments_json author_agent_id author_kind author_member_id author_owner_person_id author_person_id author_role author_thread_id body change_seq chat_id client_message_id created_at discussion_id edited_at embeds_json file_refs_json floor_run_id form group_manager_json intent kind lapsed_question_json mentions_json message_id org_id origin_json posting_wakeup_id refs_json relay_json reply_to sent_by seq silent source_wakeup_id status when_json why_no_turn widget_id withdrawn_json",
   ],
   [
     "kin_money_budget_receipts",
