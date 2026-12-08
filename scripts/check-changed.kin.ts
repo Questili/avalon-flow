@@ -14,6 +14,21 @@ const KIN_MIGRATIONS = /^apps\/server\/src\/kin\/persistence\/(migrations\/|KinM
 const AGENT_TOOL_INPUTS =
   /^(apps\/server\/src\/(kin\/|mcp\/|peer\/RemoteDelegation\.ts$)|packages\/(contracts|shared)\/src\/)/;
 
+/**
+ * What decides a company turn's reach and seat: the gate, `companyWork`, the session plan, each
+ * provider's adapter and T3's tool registrations. Their probes sit in other folders.
+ */
+const COMPANY_SEATS = [
+  /^apps\/server\/src\/kin\/mcp\/(KinToolGate|toolPolicy)\.ts$/,
+  /^apps\/server\/src\/kin\/lead\/(AgentSession|sessionPolicy|outsideWork|t3Tools|OutsideContent)\.ts$/,
+  /^apps\/server\/src\/kin\/lead\/turn\/(session\.ts$|providers\/)/,
+  /^apps\/server\/src\/kin\/dreaming\/DreamIsolation\.ts$/,
+  /^apps\/server\/src\/mcp\/toolkits\//,
+  /^apps\/server\/src\/orchestration-v2\/Adapters\/(Claude|Codex)AdapterV2\.ts$/,
+  /^apps\/server\/src\/provider\/(antigravityAuthSupport|acp\/AntigravityAcpSupport)\.ts$/,
+  /^packages\/provider-acp\/src\/server\/adapter\.ts$/,
+];
+
 export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegExp) => {
   const tests: string[] = [];
   if (files.some((file) => /^(apps\/mobile|packages\/client-runtime)\/src\//.test(file)))
@@ -93,6 +108,15 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
     )
   )
     tests.push("scripts/kin-pr-reminders.test.mjs");
+  if (files.some((file) => COMPANY_SEATS.some((seat) => seat.test(file))))
+    tests.push(
+      "apps/server/src/kin/mcp/outsideWork.test.ts",
+      "apps/server/src/kin/mcp/KinToolGate.test.ts",
+      "apps/server/src/kin/lead/AgentSession.test.ts",
+      "apps/server/src/kin/lead/turn/conformance.test.ts",
+      "apps/server/src/kin/lead/turn/providers/claude.test.ts",
+      "apps/server/src/kin/lead/turn/providers/codex.test.ts",
+    );
   return tests;
 };
 
