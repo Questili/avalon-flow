@@ -81,14 +81,20 @@ export function FigureBlock(props: {
   return (
     <Frame className={frame} data-kin-block={block.id} data-kin-layout="figure">
       {head}
-      <div className="flex flex-col">
-        {big.map((one) => (
-          <Amount
-            key={`${one.currency}`}
-            text={kit.amount(one.amount, one.currency)}
-            className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl xl:text-4xl"
-          />
-        ))}
+      <div className="flex min-h-9 flex-col justify-center sm:min-h-10">
+        {/* A money sum with nothing to add and no currency to name: a rule, never a bare 0. */}
+        {summed?.kind === "money" && big.every((one) => one.currency === null) ? (
+          <NoValue label={kit.m(KIN_SPACE_COPY.none)} large />
+        ) : null}
+        {big.map((one) =>
+          summed?.kind === "money" && one.currency === null ? null : (
+            <Amount
+              key={`${one.currency}`}
+              text={kit.amount(one.amount, one.currency)}
+              className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl xl:text-4xl"
+            />
+          ),
+        )}
       </div>
       {summed?.note === undefined ? null : (
         <p className="mt-0.5 text-xs text-muted-foreground">{summed.note}</p>

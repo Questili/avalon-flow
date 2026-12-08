@@ -61,10 +61,15 @@ export function Amount(props: { readonly text: string; readonly className?: stri
 }
 
 /** Where a value is missing or not this reader's to see: a short rule, named for screen readers. */
-export function NoValue(props: { readonly label: string }) {
+export function NoValue(props: { readonly label: string; readonly large?: boolean }) {
   return (
     <span className="inline-flex items-center" role="img" aria-label={props.label}>
-      <span className="h-px w-3 bg-muted-foreground/60" />
+      <span
+        className={cn(
+          "bg-muted-foreground/60",
+          props.large === true ? "h-0.5 w-7 rounded-full" : "h-px w-3",
+        )}
+      />
     </span>
   );
 }

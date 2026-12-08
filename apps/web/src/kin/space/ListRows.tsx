@@ -16,8 +16,9 @@ import { SPACE_HAIRLINE, SPACE_ROW_STATES, SPACE_WELL, SpaceSurface } from "./su
 import { Amount, FieldValue, NoValue } from "./values";
 
 /**
- * Records as lines in one surface. On a wide screen every line keeps the same column tracks, so the
- * values stand in columns; on a phone a line is the name and its amount, with the rest beneath.
+ * Records as lines in one surface. Where the block is wide, every line keeps the same column tracks, so the
+ * values stand in columns; where it is narrow (a phone, an open record) a line is the name and its
+ * amount, with the rest beneath.
  */
 export function ListRows(props: Drawn) {
   const { block, kit, groups } = props;
@@ -31,7 +32,7 @@ export function ListRows(props: Drawn) {
     ...(opens ? ["1rem"] : []),
   ].join(" ");
   return (
-    <SpaceSurface className="overflow-hidden">
+    <SpaceSurface className="@container/rows overflow-hidden">
       {groups.map((group) =>
         group.rows.length === 0 ? null : (
           <div key={group.value ?? ""} className={cn("border-t first:border-t-0", SPACE_HAIRLINE)}>
@@ -57,14 +58,14 @@ export function ListRows(props: Drawn) {
                 const total = rowTotal(props, row);
                 const inner = (
                   <span
-                    className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:grid sm:grid-cols-(--tracks) sm:gap-x-4"
+                    className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @xl/rows:grid @xl/rows:grid-cols-(--tracks) @xl/rows:gap-x-4"
                     style={{ "--tracks": tracks } as React.CSSProperties}
                   >
-                    <span className="order-1 min-w-0 flex-1 sm:order-none">
+                    <span className="order-1 min-w-0 flex-1 @xl/rows:order-none">
                       <RowName drawn={props} row={row} />
                     </span>
                     {rest.length === 0 ? null : (
-                      <span className="order-3 flex min-w-0 basis-full items-center gap-x-3 text-xs text-muted-foreground sm:contents sm:text-sm">
+                      <span className="order-3 flex min-w-0 basis-full items-center gap-x-3 text-xs text-muted-foreground @xl/rows:contents @xl/rows:text-sm">
                         {rest.map((name) => (
                           <span key={name} className="flex min-w-0 items-center">
                             <FieldValue
@@ -78,7 +79,7 @@ export function ListRows(props: Drawn) {
                       </span>
                     )}
                     {hasTotal ? (
-                      <span className="order-2 shrink-0 text-end sm:order-none">
+                      <span className="order-2 shrink-0 text-end @xl/rows:order-none">
                         {total === null ? (
                           <NoValue label={kit.m(KIN_SPACE_COPY.none)} />
                         ) : (
@@ -89,7 +90,7 @@ export function ListRows(props: Drawn) {
                     {opens ? (
                       <ChevronRightIcon
                         aria-hidden
-                        className="order-2 size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground sm:order-none rtl:rotate-180"
+                        className="order-2 size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground @xl/rows:order-none rtl:rotate-180"
                       />
                     ) : null}
                   </span>
