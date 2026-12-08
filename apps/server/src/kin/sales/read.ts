@@ -19,9 +19,7 @@ import { typedBy } from "../chat/keySent.ts";
 
 export const WebPageInput = Schema.Struct({
   url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2_000)),
-  offset: Schema.optional(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(10_000_000)),
-  ),
+  cursor: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40))),
 });
 export const WebPageResult = Schema.Struct({
   /** Where the page ended up, after any redirect, without its query. */
@@ -29,8 +27,8 @@ export const WebPageResult = Schema.Struct({
   /** The page's title and readable text, quoted as outside text. */
   text: Schema.String,
   cut: Schema.optional(Schema.Literal(true)),
-  /** Character offset to pass on the next `web_page` call when more text follows. */
-  nextOffset: Schema.optional(Schema.Number),
+  /** Continuation cursor to pass on the next `web_page` call when more content follows. */
+  nextCursor: Schema.optional(Schema.String),
   answer: Schema.String,
 });
 
@@ -122,7 +120,7 @@ const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPag
   const address = stripFragment(input.url.trim());
   if ((yield* outsideRead(lead)) && !pageSeen(lead, address) && !(yield* personGave(lead, address)))
     return yield* new KinChatError({ reason: "not_allowed", message: PAGE_NOT_GIVEN });
-  const page = yield* (yield* KinWebPages).read(address, { offset: input.offset });
+  const page = yield* (yield* KinWebPages).read(address, { cursor: input.cursor });
   yield* markOutside(lead, `web:${new URL(page.url).hostname.slice(0, 120)}`);
   yield* rememberPages(lead, [address, page.url, ...page.links, ...extractWebLinks(page.text)]);
   const moreLinks = page.links.filter((link) => !page.text.includes(`(${link})`));
@@ -138,8 +136,8 @@ const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPag
       ...(moreLinks.length > 0 ? { more_links: moreLinks } : {}),
     }),
     ...(page.cut ? { cut: true as const } : {}),
-    ...(page.nextOffset !== undefined ? { nextOffset: page.nextOffset } : {}),
-    answer: pageLine(page.text.length, page.cut, page.nextOffset),
+    ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+    answer: pageLine(page.text.length, page.cut, page.nextCursor),
   };
 });
 

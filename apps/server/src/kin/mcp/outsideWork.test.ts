@@ -347,7 +347,9 @@ it.effect.each([
             }
           : {}),
       };
+      const sql = yield* SqlClient.SqlClient;
       for (const tool of threadTools) {
+        yield* sql`DELETE FROM kin_wakeup_outside_reads`;
         for (const [what, target] of Object.entries(outside)) {
           const said = yield* call(caller, tool, THREAD_CALLS[tool](target));
           assert.include(said, "refused", `${tool} → ${what}`);
@@ -524,7 +526,8 @@ it.effect.each([
         "ran",
       );
       assert.include(yield* call(caller, "preview_snapshot", {}), "ran");
-      const after = yield* call(caller, "t3_thread_read", { threadId: caller });
+      assert.include(yield* call(caller, "t3_thread_read", { threadId: caller }), "ran");
+      const after = yield* call(caller, "t3_thread_send", { threadId: caller, message: MESSAGE });
       assert.include(after, "refused");
       assert.include(after, OUTSIDE_REFUSAL);
       const recorded = yield* hits();
@@ -680,9 +683,12 @@ it.effect.each(routes.flatMap((route) => shapes.map((shape) => ({ ...route, ...s
         assert.lengthOf(yield* hits("tool.other_machine"), 1);
         return;
       }
-      // It may read the page; the turn then holds outside text, so the next call is refused.
+      // It may read the page; the turn then holds outside text, so acting tools are refused while
+      // pure reads of its own thread/children stay open.
       assert.include(said, "ran");
-      const after = yield* call(caller, "t3_thread_read", { threadId: caller });
+      const ownRead = yield* call(caller, "t3_thread_read", { threadId: caller });
+      assert.include(ownRead, "ran");
+      const after = yield* call(caller, "t3_thread_send", { threadId: caller, message: MESSAGE });
       assert.include(after, "refused");
       assert.include(after, OUTSIDE_REFUSAL);
     }).pipe(Effect.provide(authorityLayer)),

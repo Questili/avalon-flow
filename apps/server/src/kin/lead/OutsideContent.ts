@@ -260,6 +260,11 @@ export const OUTSIDE_TOOLS = {
     (typeof LEAD_T3_TOOLS)[number],
     "refused"
   >),
+  // Reading the state or result of a thread or task this lead started is not acting; reading a
+  // child marks the reading turn outside-read (`outsideWork`), so nothing is laundered.
+  task_status: "allowed",
+  t3_thread_read: "allowed",
+  t3_thread_wait: "allowed",
   // An outside page it opened marks the turn (`outsideWork`); reading that page stays open.
   preview_status: "allowed",
   preview_snapshot: "allowed",

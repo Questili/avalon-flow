@@ -55,7 +55,13 @@ import {
 } from "../lead/approvedDraft.ts";
 import { TURN_EVENT_TOOLS, TURN_ONLY_EVENT_TOOLS } from "../lead/eventIds.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
-import { confinedPlace, companyWork, toolAttempt, workerToolScope } from "../lead/AgentSession.ts";
+import {
+  confinedPlace,
+  companyWorkWithTask,
+  taskOutsideTurn,
+  toolAttempt,
+  workerToolScope,
+} from "../lead/AgentSession.ts";
 import { helperModelRefusal, isDevServer, kinHelperProviders } from "../lead/leadModels.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -649,8 +655,13 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
   const rosters = new WeakMap<object, "ordinary" | "engineering" | "helper">();
   const lineage = (thread: McpThreadCaller | undefined) =>
     thread === undefined
-      ? Effect.succeed({ work: "none", turn: undefined } as const)
-      : companyWork(thread.threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      ? Effect.succeed({
+          work: "none",
+          turn: undefined,
+          taskRoot: undefined,
+          agent: undefined,
+        } as const)
+      : companyWorkWithTask(thread.threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   const caller = Effect.map(Effect.serviceOption(McpInvocationContext), Option.getOrUndefined);
   const asking = Effect.flatMap(caller, (scope) => lineage(scope?.thread));
   const engineering = Effect.fn("KinToolGate.workerEngineeringSeat")(
@@ -688,7 +699,7 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
       ),
     refusal: Effect.fn("KinToolGate.workerRefusal")(
       function* (name: string, input: unknown) {
-        const { work, turn, agent } = yield* asking;
+        const { work, turn, taskRoot, agent } = yield* asking;
         if (work === "none") return undefined;
         const deny = Effect.fnUntraced(
           function* (rule: KinBlockRuleId, refusal: McpToolPolicy.ToolRefusal, attempted = name) {
@@ -736,6 +747,13 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
         for (const [check, refusal, rule] of kinChecks)
           if (!(yield* check(turn, tool, args).pipe(Effect.provideContext(services))))
             return yield* deny(rule, refusal, attempted);
+        if (
+          taskRoot !== undefined &&
+          !(yield* outsideToolAllowed(taskOutsideTurn(turn, taskRoot), tool, args).pipe(
+            Effect.provideContext(services),
+          ))
+        )
+          return yield* deny("tool.outside", OUTSIDE_REFUSAL, attempted);
         if (reach === "engineering" && !(yield* engineering(turn)))
           return yield* deny("tool.worker", WORKER_REFUSAL, attempted);
         const outside = yield* outsideWorkRefusal(

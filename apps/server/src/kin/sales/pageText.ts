@@ -138,8 +138,8 @@ export type PageText = {
 };
 
 export interface PageTextReader {
-  /** Feed one decoded chunk; returns true once this part is full and more text is known to follow. */
-  readonly push: (chunk: string) => boolean;
+  /** Feed one decoded chunk; when `collect` is false, advances parser state without emitting. */
+  readonly push: (chunk: string, collect?: boolean) => boolean;
   /** Flush any trailing partial token and return the extracted page part. */
   readonly finish: () => PageText;
 }
@@ -172,9 +172,10 @@ export const createPageTextReader = (base: URL, limits: PageTextLimits): PageTex
   let depth = 0;
   let mode: Mode = { _tag: "normal" };
   let pending = "";
+  let collecting = true;
 
   const emitRaw = (piece: string) => {
-    if (piece.length === 0 || cut) return;
+    if (!collecting || piece.length === 0 || cut) return;
     const start = emitted;
     const end = start + piece.length;
     emitted = end;
@@ -526,7 +527,7 @@ export const createPageTextReader = (base: URL, limits: PageTextLimits): PageTex
         closeLink();
         if (href !== undefined) {
           openLink = href;
-          if (links.size < limits.links) links.add(href);
+          if (collecting && links.size < limits.links) links.add(href);
         }
       }
       if (name === "li") {
@@ -537,11 +538,13 @@ export const createPageTextReader = (base: URL, limits: PageTextLimits): PageTex
   };
 
   return {
-    push: (chunk: string) => {
+    push: (chunk: string, collect = true) => {
+      collecting = collect;
       process(chunk, false);
       return cut;
     },
     finish: () => {
+      collecting = true;
       process("", true);
       closeLink();
       const text = out.join("");
@@ -589,8 +592,8 @@ export const createPlainTextReader = (limits: {
   };
 
   return {
-    push: (chunk: string) => {
-      if (cut || chunk.length === 0) return cut;
+    push: (chunk: string, collect = true) => {
+      if (!collect || cut || chunk.length === 0) return cut;
       let text = chunk;
       if (!started) {
         text = text.trimStart();

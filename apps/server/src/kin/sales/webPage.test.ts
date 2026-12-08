@@ -18,6 +18,7 @@ import {
   PAGE_REFUSED,
   PAGE_SELF,
   PAGE_TOO_MANY_REDIRECTS,
+  pageLine,
   pageStatus,
   pageTooSlow,
 } from "./text.ts";
@@ -225,17 +226,17 @@ it.effect(
       const huge = yield* read("https://corran.example/huge");
       assert.isTrue(huge.cut);
       assert.strictEqual(huge.text.length, PAGE_TEXT_CHARS);
-      assert.strictEqual(huge.nextOffset, PAGE_TEXT_CHARS);
+      assert.strictEqual(huge.nextCursor, `c:${PAGE_TEXT_CHARS}`);
       assert.isBelow(chunksPulled, 20);
 
-      // Continuing from nextOffset reads the remainder of a long page, including trailing links.
+      // Continuing from nextCursor reads the remainder of a long page, including trailing links.
       const part1 = yield* read("https://corran.example/long");
       assert.isTrue(part1.cut);
       assert.strictEqual(part1.text.length, PAGE_TEXT_CHARS);
-      assert.strictEqual(part1.nextOffset, PAGE_TEXT_CHARS);
-      const part2 = yield* read("https://corran.example/long", { offset: part1.nextOffset });
+      assert.strictEqual(part1.nextCursor, `c:${PAGE_TEXT_CHARS}`);
+      const part2 = yield* read("https://corran.example/long", { cursor: part1.nextCursor });
       assert.isFalse(part2.cut);
-      assert.isUndefined(part2.nextOffset);
+      assert.isUndefined(part2.nextCursor);
       assert.strictEqual(part2.title, "Invented Long");
       assert.include(part2.text, "Pricing (https://corran.example/pricing)");
       assert.include(part2.text, "Contact (https://corran.example/contact)");
@@ -260,8 +261,13 @@ it.effect(
       "<html><head><title>Invented Compressed</title></head><body><p>Hello from compressed HTML &amp; text.</p></body></html>";
     // A tiny compressed bomb (~30 KB) that expands to 30 MB of text.
     const textBomb = NodeZlib.gzipSync(Buffer.from(`<p>${"x".repeat(30 * 1024 * 1024)}</p>`));
-    // A tiny compressed bomb (~30 KB) that expands to 25 MB of whitespace (zero readable text).
-    const blankBomb = NodeZlib.gzipSync(Buffer.from(" ".repeat(25 * 1024 * 1024)));
+    // A tiny compressed bomb (~30 KB) that expands to 25 MB of whitespace, then trailing text.
+    const blankBomb = NodeZlib.gzipSync(
+      Buffer.from(`${" ".repeat(20 * 1024 * 1024)}<p>Reached after 16 MiB blank bomb.</p>`),
+    );
+    // Over 16 MiB of non-text markup between intro and tail (tests per-call work bound continuation).
+    const padBlock = `<!--${"p".repeat(1017)}-->`;
+    const overWorkBoundHtml = `<title>Invented Heavy</title><p>Intro before 16 MiB bound.</p>${padBlock.repeat(16_500)}<p>Pricing beyond 16 MiB bound: $49/mo</p><a href="/beyond">Beyond</a>`;
     const site = web({
       "https://corran.example/gz": {
         headers: { "content-encoding": "gzip" },
@@ -283,6 +289,13 @@ it.effect(
         headers: { "content-encoding": "gzip" },
         body: new Uint8Array(blankBomb),
       },
+      "https://corran.example/over-bound": {
+        body: overWorkBoundHtml,
+      },
+      "https://corran.example/over-bound-gz": {
+        headers: { "content-encoding": "gzip" },
+        body: new Uint8Array(NodeZlib.gzipSync(Buffer.from(overWorkBoundHtml))),
+      },
     });
     return Effect.gen(function* () {
       for (const path of ["gz", "def", "br"]) {
@@ -294,12 +307,39 @@ it.effect(
       const bomb = yield* read("https://corran.example/text-bomb");
       assert.isTrue(bomb.cut);
       assert.strictEqual(bomb.text.length, PAGE_TEXT_CHARS);
-      assert.strictEqual(bomb.nextOffset, PAGE_TEXT_CHARS);
+      assert.strictEqual(bomb.nextCursor, `c:${PAGE_TEXT_CHARS}`);
 
-      const blank = yield* read("https://corran.example/blank-bomb");
-      assert.isTrue(blank.cut);
-      assert.strictEqual(blank.text, "");
-      assert.isUndefined(blank.nextOffset);
+      // Hitting the 16 MiB per-call work bound returns text so far + more available, and continuing
+      // advances past the bound to read trailing text (both plain and gzip-compressed).
+      for (const path of ["over-bound", "over-bound-gz"]) {
+        const first = yield* read(`https://corran.example/${path}`);
+        assert.isTrue(first.cut, path);
+        assert.strictEqual(first.text, "Intro before 16 MiB bound.", path);
+        assert.strictEqual(first.nextCursor, `b:${16 * 1024 * 1024}`, path);
+        assert.include(
+          pageLine(first.text.length, first.cut, first.nextCursor),
+          `more available; pass cursor "${first.nextCursor}" to continue`,
+          path,
+        );
+        const second = yield* read(`https://corran.example/${path}`, { cursor: first.nextCursor });
+        assert.isFalse(second.cut, path);
+        assert.isUndefined(second.nextCursor, path);
+        assert.strictEqual(second.title, "Invented Heavy", path);
+        assert.notInclude(second.text, "Intro before 16 MiB bound.", path);
+        assert.include(second.text, "Pricing beyond 16 MiB bound: $49/mo", path);
+        assert.deepStrictEqual(second.links, ["https://corran.example/beyond"], path);
+      }
+
+      // Compressed 20 MiB whitespace bomb stops at 16 MiB with a cursor; continuing reaches the tail.
+      const blank1 = yield* read("https://corran.example/blank-bomb");
+      assert.isTrue(blank1.cut);
+      assert.strictEqual(blank1.text, "");
+      assert.strictEqual(blank1.nextCursor, `b:${16 * 1024 * 1024}`);
+      const blank2 = yield* read("https://corran.example/blank-bomb", {
+        cursor: blank1.nextCursor,
+      });
+      assert.isFalse(blank2.cut);
+      assert.strictEqual(blank2.text, "Reached after 16 MiB blank bomb.");
 
       assert.strictEqual(site.released.count, site.asked.length);
     }).pipe(Effect.provide(site.layer));

@@ -47,14 +47,32 @@ export type WebPage = {
   readonly text: string;
   /** More of the page follows, or the per-call scan bound stopped early. */
   readonly cut: boolean;
-  /** Character offset to pass on the next `web_page` call when more readable text follows. */
-  readonly nextOffset?: number | undefined;
+  /** Continuation cursor to pass on the next `web_page` call when more content follows. */
+  readonly nextCursor?: string | undefined;
   /** The links read so far on this part of the page, as absolute addresses. */
   readonly links: ReadonlyArray<string>;
 };
 
 export type WebPageReadOptions = {
-  readonly offset?: number | undefined;
+  readonly cursor?: string | undefined;
+};
+
+type ParsedCursor = {
+  readonly startByte: number;
+  readonly charOffset: number;
+};
+
+const parseCursor = (raw: string | undefined): ParsedCursor => {
+  if (raw === undefined) return { startByte: 0, charOffset: 0 };
+  const trimmed = raw.trim();
+  const byteAndChar = /^b:(\d+):(\d+)$/.exec(trimmed);
+  if (byteAndChar !== null)
+    return { startByte: Number(byteAndChar[1]), charOffset: Number(byteAndChar[2]) };
+  const byteOnly = /^b:(\d+)$/.exec(trimmed);
+  if (byteOnly !== null) return { startByte: Number(byteOnly[1]), charOffset: 0 };
+  const charOnly = /^(?:c:)?(\d+)$/.exec(trimmed);
+  if (charOnly !== null) return { startByte: 0, charOffset: Number(charOnly[1]) };
+  return { startByte: 0, charOffset: 0 };
 };
 
 const isChatError = Schema.is(KinChatError);
@@ -121,7 +139,11 @@ const make = Effect.gen(function* () {
   const client = HttpClient.withScope(yield* HttpClient.HttpClient);
   // Read where Kin keeps its public address, with the setting and T3 Connect as built.
   const own = ownHosts().pipe(Effect.provideContext(yield* Effect.context<never>()));
-  const hop = Effect.fn("KinWebPages.hop")(function* (url: URL, last: boolean, offset: number) {
+  const hop = Effect.fn("KinWebPages.hop")(function* (
+    url: URL,
+    last: boolean,
+    cursor: ParsedCursor,
+  ) {
     const response = yield* client
       .get(url.href, {
         headers: {
@@ -147,25 +169,37 @@ const make = Effect.gen(function* () {
     const encodings = parseEncodings(response.headers["content-encoding"]);
     if (encodings === undefined) return yield* notRead(PAGE_UNREACHABLE);
 
+    const { startByte, charOffset } = cursor;
     const reader = /^text\/plain\b/i.test(type)
-      ? createPlainTextReader({ offset, chars: PAGE_TEXT_CHARS })
+      ? createPlainTextReader({ offset: charOffset, chars: PAGE_TEXT_CHARS })
       : createPageTextReader(url, {
-          offset,
+          offset: charOffset,
           chars: PAGE_TEXT_CHARS,
           links: PAGE_LINKS,
           title: TITLE_MAX,
         });
     const decoder = new TextDecoder();
-    let wireBytes = 0;
+    let skipWireBytes = 0;
+    let workWireBytes = 0;
     let decompressedBytes = 0;
+    let workDecompressedBytes = 0;
     let hitWorkBound = false;
     let filled = false;
+    const maxSkipWireBytes = Math.max(CALL_WORK_BYTES, startByte * 2);
 
     const wireBounded = response.stream.pipe(
       Stream.mapError(() => notRead(PAGE_UNREACHABLE)),
       Stream.takeUntil((chunk) => {
-        wireBytes += chunk.length;
-        if (wireBytes >= CALL_WORK_BYTES) {
+        if (decompressedBytes < startByte) {
+          skipWireBytes += chunk.length;
+          if (skipWireBytes > maxSkipWireBytes) {
+            hitWorkBound = true;
+            return true;
+          }
+          return false;
+        }
+        workWireBytes += chunk.length;
+        if (workWireBytes > CALL_WORK_BYTES) {
           hitWorkBound = true;
           return true;
         }
@@ -185,14 +219,29 @@ const make = Effect.gen(function* () {
           : Stream.fail(isChatError(error) ? error : notRead(PAGE_UNREACHABLE)),
       ),
       Stream.takeUntil((chunk) => {
-        const remaining = CALL_WORK_BYTES - decompressedBytes;
-        const slice = chunk.length > remaining ? chunk.subarray(0, Math.max(0, remaining)) : chunk;
+        let active = chunk;
+        if (decompressedBytes < startByte) {
+          const toSkip = Math.min(active.length, startByte - decompressedBytes);
+          const skipped = toSkip === active.length ? active : active.subarray(0, toSkip);
+          decompressedBytes += skipped.length;
+          if (skipped.length > 0) reader.push(decoder.decode(skipped, { stream: true }), false);
+          if (toSkip === active.length) return false;
+          active = active.subarray(toSkip);
+        }
+        const remaining = CALL_WORK_BYTES - workDecompressedBytes;
+        if (remaining <= 0) {
+          hitWorkBound = true;
+          return true;
+        }
+        const overflowed = active.length > remaining;
+        const slice = overflowed ? active.subarray(0, remaining) : active;
         decompressedBytes += slice.length;
-        if (slice.length > 0 && reader.push(decoder.decode(slice, { stream: true }))) {
+        workDecompressedBytes += slice.length;
+        if (slice.length > 0 && reader.push(decoder.decode(slice, { stream: true }), true)) {
           filled = true;
           return true;
         }
-        if (decompressedBytes >= CALL_WORK_BYTES) {
+        if (overflowed) {
           hitWorkBound = true;
           return true;
         }
@@ -203,9 +252,17 @@ const make = Effect.gen(function* () {
 
     if (!filled && !hitWorkBound) {
       const tail = decoder.decode();
-      if (tail.length > 0) reader.push(tail);
+      if (tail.length > 0) reader.push(tail, decompressedBytes >= startByte);
     }
     const read = reader.finish();
+    const nextCursor =
+      read.nextOffset !== undefined
+        ? startByte > 0
+          ? `b:${startByte}:${read.nextOffset}`
+          : `c:${read.nextOffset}`
+        : hitWorkBound && decompressedBytes > startByte
+          ? `b:${decompressedBytes}`
+          : undefined;
     return {
       _tag: "page",
       page: {
@@ -213,7 +270,7 @@ const make = Effect.gen(function* () {
         title: clean(read.title) || url.hostname,
         text: clean(read.text),
         cut: read.cut || hitWorkBound,
-        nextOffset: read.nextOffset,
+        nextCursor,
         links: read.links,
       },
     } satisfies Hop;
@@ -221,7 +278,7 @@ const make = Effect.gen(function* () {
   const read = Effect.fn("KinWebPages.read")(
     function* (address: string, options?: WebPageReadOptions) {
       if (!URL.canParse(address)) return yield* notRead(PAGE_NOT_HTTPS);
-      const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+      const cursor = parseCursor(options?.cursor);
       let url = new URL(address);
       const self = new Set(yield* own);
       for (let count = 0; ; count += 1) {
@@ -231,7 +288,7 @@ const make = Effect.gen(function* () {
         // https on 443 only (the parser drops an explicit 443), and never Kin itself.
         if (url.port !== "") return yield* notRead(PAGE_PORT);
         if (self.has(normalizeHostname(url.hostname))) return yield* notRead(PAGE_SELF);
-        const answer = yield* hop(url, count >= REDIRECTS_MAX, offset);
+        const answer = yield* hop(url, count >= REDIRECTS_MAX, cursor);
         if (answer._tag === "page") return answer.page;
         url = answer.to;
       }

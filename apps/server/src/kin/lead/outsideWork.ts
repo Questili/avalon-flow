@@ -2,14 +2,14 @@ import {
   INCOGNITO_BROWSER_PROFILE_ID,
   type KinBlockDetail,
   kinIsLocalOnlyHost,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { companyWork } from "./AgentSession.ts";
-import { markOutside } from "./OutsideContent.ts";
+import { companyWorkWithTask, taskOutsideTurn } from "./AgentSession.ts";
+import { markOutside, outsideStamp } from "./OutsideContent.ts";
 
 /** What a company turn reads when a T3 tool would act outside its own work. */
 export const OUTSIDE_WORK_REFUSAL = {
@@ -121,8 +121,11 @@ const outsidePage = (tool: string, args: unknown) => {
   return kinIsLocalOnlyHost(host) ? undefined : host.slice(0, 120);
 };
 
-/** Whether a call lists threads, names one, moves work, changes configuration or browses. */
+const READS_CHILD_THREAD: ReadonlySet<string> = new Set(["t3_thread_read", "t3_thread_wait"]);
+
+/** Whether a call lists threads, names one, reads a child task, moves work, changes configuration or browses. */
 export const actsOutsideWork = (tool: string, args: unknown) =>
+  tool === "task_status" ||
   LISTS_THREADS.has(tool) ||
   MOVES_WORK.has(tool) ||
   CHANGES_CONFIG.has(tool) ||
@@ -164,11 +167,55 @@ export const outsideWorkRefusal = Effect.fn("KinOutsideWork.refusal")(
     for (const target of named)
       if (typeof target !== "string" || !(yield* inOwnWork(caller!, target)))
         return outsideWork("thread");
+    const callerWork = caller === undefined ? undefined : yield* companyWorkWithTask(caller);
+    const callerTarget =
+      callerWork?.turn === undefined
+        ? undefined
+        : callerWork.taskRoot === undefined
+          ? callerWork.turn
+          : taskOutsideTurn(callerWork.turn, callerWork.taskRoot);
     const host = outsidePage(tool, args);
-    if (host !== undefined) {
-      // With no turn, the shared and no-turn gates have already refused it.
-      const turn = caller === undefined ? undefined : (yield* companyWork(caller)).turn;
-      if (turn !== undefined) yield* markOutside(turn, `web:${host}`);
+    if (host !== undefined && callerTarget !== undefined)
+      yield* markOutside(callerTarget, `web:${host}`);
+    if (caller !== undefined && callerTarget !== undefined && callerWork?.turn !== undefined) {
+      if (tool === "task_status") {
+        const taskId = field(args, "taskId");
+        const sql = yield* SqlClient.SqlClient;
+        const [link] =
+          typeof taskId === "string"
+            ? yield* sql<{ childThreadId: string | null }>`SELECT child_thread_id AS "childThreadId"
+                FROM orchestration_v2_projection_subagents
+                WHERE thread_id = ${caller} AND subagent_id = ${taskId}
+                  AND origin = 'app_owned' LIMIT 1`
+            : [];
+        const childRoot =
+          link?.childThreadId != null
+            ? ((yield* companyWorkWithTask(ThreadId.make(link.childThreadId))).taskRoot ??
+              ThreadId.make(link.childThreadId))
+            : undefined;
+        const childStamp =
+          childRoot === undefined
+            ? undefined
+            : yield* outsideStamp(taskOutsideTurn(callerWork.turn, childRoot));
+        yield* markOutside(callerTarget, childStamp ?? "delegated-task");
+      } else if (READS_CHILD_THREAD.has(tool)) {
+        const childTargets = named.filter(
+          (target): target is string => typeof target === "string" && target !== caller,
+        );
+        if (childTargets.length > 0) {
+          let stamped = false;
+          for (const target of childTargets) {
+            const childRoot =
+              (yield* companyWorkWithTask(ThreadId.make(target))).taskRoot ?? ThreadId.make(target);
+            const childStamp = yield* outsideStamp(taskOutsideTurn(callerWork.turn, childRoot));
+            if (childStamp !== undefined) {
+              yield* markOutside(callerTarget, childStamp);
+              stamped = true;
+            }
+          }
+          if (!stamped) yield* markOutside(callerTarget, "delegated-task");
+        }
+      }
     }
     return undefined;
   },

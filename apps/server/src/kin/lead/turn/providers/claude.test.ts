@@ -1869,17 +1869,23 @@ it.effect(
       ] as const) {
         expect.soft(yield* denial(grandchild, tool, { command }), tool).toBeUndefined();
         const [marked] = yield* sql<{ source: string }>`SELECT source FROM kin_wakeup_outside_reads
-          WHERE wakeup_id = 'wake-owner'`;
+          WHERE wakeup_id = 'task:child-owner'`;
         expect
           .soft(stampReads(marked?.source ?? ""), tool)
           .toEqual([{ k: "web", host: "example.com" }]);
+        // Child's outside reads stay scoped to its task tree, not the parent's delegating wakeup.
+        const parentMarked = yield* sql<{
+          source: string;
+        }>`SELECT source FROM kin_wakeup_outside_reads
+          WHERE wakeup_id = 'wake-owner'`;
+        expect.soft(parentMarked, tool).toEqual([]);
         for (const session of [child, grandchild]) {
           expect.soft(yield* denial(session, "Bash", shell), tool).toBe(SESSION_REFUSAL.outside);
           expect
             .soft(yield* denial(session, "mcp__t3-code__delegate_task", { task: "x" }), tool)
             .toBe(SESSION_REFUSAL.outside);
         }
-        yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
+        yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'task:child-owner'`;
       }
       // A delegated research task can keep searching and reading pages after its first web read,
       // while shell and further delegation stay refused.
@@ -1891,7 +1897,7 @@ it.effect(
         yield* denial(child, "mcp__t3-code__delegate_task", { task: "x" }),
         SESSION_REFUSAL.outside,
       );
-      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
+      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'task:child-owner'`;
       // Someone else joined the chat: the turn is shared now, and so are its tasks.
       yield* sql`UPDATE kin_wakeups SET aborted_at = 1 WHERE wakeup_id = 'wake-owner'`;
       assert.strictEqual(yield* denial(grandchild, "Bash", shell), SESSION_REFUSAL.aborted);
