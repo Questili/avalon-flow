@@ -110,7 +110,7 @@ export const KIN_FILES = {
   historyDetail: msg("Who saved each version. Bring back the one before for 30 days."),
   historyEmpty: msg("No earlier versions."),
   historyFailed: msg("Couldn't read this file's versions."),
-  versionFirst: msg("Uploaded"),
+  versionFirst: msg("First version"),
   versionSaved: msg("Saved a new version"),
   versionNow: msg({ context: "the version a file is now" })`Current`,
   bringBack: msg("Bring this back"),
@@ -122,6 +122,7 @@ export const KIN_FILES = {
   filedUnderEmpty: msg("No files here yet."),
   filedUnderFailed: msg("Couldn't read these files."),
   whatWeSell: msg("What we sell"),
+  allInFiles: msg("See all in Files"),
 } as const;
 
 /** What the person reads for one action on one item; `files` says how this app opens a file. */

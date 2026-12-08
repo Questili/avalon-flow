@@ -72,6 +72,8 @@ vi.mock("@t3tools/client-runtime/kin/kinAccess", async () => {
   const owner = Atom.make("owner" as const);
   return { kinAccessAtom: () => owner };
 });
+// Docs read through Files' client, which this page never opens.
+vi.mock("./useKinFiles", () => ({ kinFiles: {} }));
 vi.mock("./KinAvatar", () => ({ KinAvatar: () => null, KinInitials: () => null }));
 vi.mock("./KinAway", () => ({
   KinAwayRow: () => null,

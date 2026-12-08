@@ -113,7 +113,7 @@ describe("registerKinListCommands", () => {
       made.remove(),
     );
     const clicked: Array<string> = [];
-    for (const name of ["chats", "tasks", "money", "clients", "docs"]) {
+    for (const name of ["chats", "tasks", "money", "clients", "files"]) {
       const link = nav.appendChild(document.createElement("a"));
       link.textContent = name;
       link.setAttribute("data-kin-destination", name);
@@ -139,7 +139,7 @@ describe("registerKinListCommands", () => {
     digit(5);
     digit(6);
 
-    expect(clicked).toEqual(["docs"]);
+    expect(clicked).toEqual(["files"]);
   });
 
   it("leads from a coding thread back into Kin, and is no way out of Kin", () => {

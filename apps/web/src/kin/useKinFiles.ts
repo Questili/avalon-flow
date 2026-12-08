@@ -16,10 +16,14 @@ import { kinHookApp } from "./kinHookApp";
 /** Files' reads and changes on this browser's connection. */
 export const kinFiles = makeKinFilesClient(connectionAtomRuntime);
 
-export const { useKinFilesOn, useKinFilesChanges, useKinFilesSearch } = makeKinFilesHooks(
-  kinHookApp,
-  kinFiles,
-);
+export const {
+  useKinFilesRev,
+  useKinFilesUnder,
+  useKinFileItem,
+  useKinFileLines,
+  useKinFilesChanges,
+  useKinFilesSearch,
+} = makeKinFilesHooks(kinHookApp, kinFiles);
 
 /**
  * One file's bytes through the composer's upload path; the host claims it into the folder.

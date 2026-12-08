@@ -133,7 +133,7 @@ function KinSectionRow(props: {
   );
 }
 
-/** The dock switch of Money, Clients or Docs: off while the section is, or while the dock is full. */
+/** The dock switch of Money, Clients or Files: off while the section is, or while the dock is full. */
 function KinPlaceDockRow(props: {
   readonly id: KinDockPlace;
   readonly shell: KinShell;
@@ -162,7 +162,7 @@ function KinPlaceDockRow(props: {
   );
 }
 
-/** Docs is always on: on Sections it has only its place in the phone's dock. */
+/** Files is always on: on Sections it has only its place in the phone's dock. */
 function KinDocsDockSection(props: { readonly held: KinHeldShell; readonly shell: KinShell }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -170,7 +170,7 @@ function KinDocsDockSection(props: { readonly held: KinHeldShell; readonly shell
     <KinSettingsSection problem={problem}>
       <KinSettingsRow title={kinSectionName(props.shell, "docs")} />
       <KinPlaceDockRow
-        id="docs"
+        id="files"
         shell={props.shell}
         busy={busy}
         onChange={async (change) => {
@@ -325,7 +325,7 @@ function KinSectionRenameDialog(props: {
 
 /**
  * Settings › Sections: each section the company can switch, with Clients' own name. The owner
- * level only; Docs is always on, so it has only its dock switch.
+ * level only; Files is always on, so it has only its dock switch.
  */
 export function KinSectionsSettings(props: KinWorkTarget) {
   const may = useKinSectionCanSet(props.environmentId);

@@ -386,7 +386,7 @@ function AgentPageBody(props: {
             {page.playbooks.map((playbook) => (
               <li key={playbook.key}>
                 <Link
-                  to={KIN_PLACE_PATH.docs}
+                  to={KIN_PLACE_PATH.files}
                   params={{ environmentId, orgId }}
                   search={{ doc: playbook.key }}
                   onClick={props.onClose}
@@ -623,7 +623,7 @@ function AgentCharacter(props: {
               onClick={() => {
                 props.onClose();
                 void navigate({
-                  to: KIN_PLACE_PATH.docs,
+                  to: KIN_PLACE_PATH.files,
                   params: { environmentId, orgId },
                   search: { doc: character.key, history: true },
                 });
@@ -785,7 +785,7 @@ function AgentInHand(props: {
 
 const changePlace = (change: KinAgentChange) =>
   change.registerId === "docs"
-    ? { to: KIN_PLACE_PATH.docs, search: { doc: change.key } }
+    ? { to: KIN_PLACE_PATH.files, search: { doc: change.key } }
     : change.registerId === "clients"
       ? { to: KIN_PLACE_PATH.clients, search: { client: change.key } }
       : change.registerId === "projects"

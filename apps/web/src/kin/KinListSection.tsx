@@ -31,7 +31,7 @@ export interface KinListSectionGo {
   readonly onOpenClient: (key: KinRecordKey) => void;
   readonly onOpenProject: (key: KinRecordKey) => void;
   readonly onOpenDoc: (key: KinRecordKey) => void;
-  /** The list is gone: to Docs, where the company's lists are. */
+  /** The list is gone: to Lists, where the company's lists are. */
   readonly onGone: () => void;
 }
 
@@ -65,9 +65,9 @@ export function KinListSectionPage(
         </WorkspaceBreadcrumb>
       </WorkspacePageHeader>
       {state._tag === "refused" ? (
-        <KinWorkNotice {...kinWorkOnlyOwner("docs")} />
+        <KinWorkNotice {...kinWorkOnlyOwner("lists")} />
       ) : state._tag === "offline" ? (
-        <KinWorkNotice {...kinWorkOffline("docs")} />
+        <KinWorkNotice {...kinWorkOffline("lists")} />
       ) : state._tag === "failed" ? (
         <KinLoadFailed
           what={KIN_WORK_LOAD_FAILED}

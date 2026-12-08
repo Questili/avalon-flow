@@ -73,7 +73,7 @@ describe("a task's Linked section", () => {
       />,
     );
     await expect.element(screen.getByText("Tasks")).toBeVisible();
-    await expect.element(screen.getByText("Docs")).toBeVisible();
+    await expect.element(screen.getByText("Files")).toBeVisible();
     await expect.element(screen.getByText("Ambermill price list")).toBeVisible();
 
     await userEvent.click(page.getByRole("button", { name: /W-2/ }));

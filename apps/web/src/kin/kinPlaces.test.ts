@@ -27,16 +27,16 @@ describe("kinPlaceOfWork", () => {
     [{ show: "projects" }, "clients", { tab: "projects" }],
     [{ show: "money" }, "money", {}],
     [{ show: "dates" }, "money", { dates: true }],
-    [{ show: "docs" }, "docs", {}],
-    [{ show: "lists" }, "docs", {}],
+    [{ show: "docs" }, "files", {}],
+    [{ show: "files" }, "files", {}],
     [{ task: key }, "tasks", { task: key }],
     [{ show: "money", task: key }, "money", { task: key }],
     [{ client: party }, "clients", { client: party }],
     [{ project: party, show: "projects" }, "clients", { project: party }],
-    [{ doc: party, section: "s" }, "docs", { doc: party, section: "s" }],
+    [{ doc: party, section: "s" }, "files", { doc: party, section: "s" }],
     [{ list: KinListId.make("invoices") }, "money", { list: "invoices" }],
     [{ list: KinListId.make("expenses") }, "money", { list: "expenses" }],
-    [{ list: KinListId.make("renewals"), show: "lists" }, "docs", { list: "renewals" }],
+    [{ list: KinListId.make("renewals"), show: "lists" }, "tasks", { list: "renewals" }],
     // A record named in the address wins over the part it was shown from.
     [{ show: "dates", client: party }, "clients", { client: party }],
   ] as const)("%j lands on %s", (search, place, kept) => {
@@ -49,7 +49,7 @@ describe("kinRecordPlace", () => {
     ["task", "W-1", "tasks", { task: "W-1" }],
     ["client", "C-1", "clients", { client: "C-1" }],
     ["project", "P-1", "clients", { project: "P-1" }],
-    ["doc", "D-1", "docs", { doc: "D-1" }],
+    ["doc", "D-1", "files", { doc: "D-1" }],
     ["entry", "INV-1", "money", { task: "INV-1" }],
     // A deal lives on Clients' Deals tab, however a message, notice or search names it.
     ["entry", "DL-1", "clients", { tab: "deals", task: "DL-1" }],
@@ -68,8 +68,8 @@ describe("kinSearchHitPlace", () => {
     ["work", "DL-1", null, "clients", { tab: "deals", task: "DL-1" }],
     ["clients", "C-1", null, "clients", { client: "C-1" }],
     ["projects", "P-1", null, "clients", { project: "P-1" }],
-    ["docs", "D-1", "s2", "docs", { doc: "D-1", section: "s2" }],
-    ["docs", "D-1", null, "docs", { doc: "D-1" }],
+    ["docs", "D-1", "s2", "files", { doc: "D-1", section: "s2" }],
+    ["docs", "D-1", null, "files", { doc: "D-1" }],
     ["invoices", "INV-1", null, "money", { task: "INV-1" }],
     ["receipts", "RC-1", null, "money", { task: "RC-1" }],
     ["contacts", "CT-1", null, "tasks", { task: "CT-1" }],
@@ -168,7 +168,14 @@ describe("place addresses", () => {
     ],
     // A deal opens over the Deals tab, which stays in the address.
     ["clients", { tab: "deals" }, "/kin/$environmentId/$orgId/clients", { tab: "deals" }],
-    ["docs", { doc: party, v: 2 }, "/kin/$environmentId/$orgId/docs", { doc: party, v: 2 }],
+    ["files", { doc: party, v: 2 }, "/kin/$environmentId/$orgId/files", { doc: party, v: 2 }],
+    // Files keeps the folder a doc was opened from, so closing the task leaves it there.
+    [
+      "files",
+      { folder: "F-4" as never, file: "F-9" as never },
+      "/kin/$environmentId/$orgId/files",
+      { file: "F-9", folder: "F-4" },
+    ],
     // The Projects tab is the Clients place's alone, and a dialog closes as a task opens.
     [
       "tasks",
@@ -195,7 +202,7 @@ describe("place addresses", () => {
     const search = validateKinPlaceSearch({ view: "map" });
     expect(search).toEqual({});
     expect(kinRecordOf(search)).toBeNull();
-    expect(kinPlaceOfWork({ ...search, show: "docs" })).toEqual({ place: "docs", search: {} });
+    expect(kinPlaceOfWork({ ...search, show: "docs" })).toEqual({ place: "files", search: {} });
   });
 
   it("drops what isn't a record key or a version", () => {

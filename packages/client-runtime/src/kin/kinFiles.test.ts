@@ -97,7 +97,7 @@ describe("kinFileVersions", () => {
     );
     expect(versions.map((one) => [one.who, one.what, one.current, one.bringBack])).toEqual([
       ["Finance, for Maya Rossi", "Saved a new version", true, null],
-      ["Maya Rossi", "Uploaded", false, "b2"],
+      ["Maya Rossi", "First version", false, "b2"],
     ]);
     // A save already undone is no version; past 30 days the one before can't come back.
     expect(

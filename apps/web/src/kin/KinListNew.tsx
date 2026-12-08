@@ -27,7 +27,7 @@ import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsC
 import { useKinListNew } from "./useKinMoney";
 import type { KinWorkTarget } from "./useKinWork";
 
-/** Docs' New list: the button and its form, for the owner level only. Opens the list it made. */
+/** Lists' New list: the button and its form, for the owner level only. Opens the list it made. */
 export function KinListNewButton(
   props: KinWorkTarget & { readonly onMade: (list: KinListId) => void },
 ) {

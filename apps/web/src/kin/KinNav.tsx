@@ -35,7 +35,7 @@ import { useKinTasksNeedsYou } from "./useKinAttention";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinDestinations } from "./useKinPlaces";
-import { kinListsOf, useKinLists } from "./useKinMoney";
+import { kinListsOf, useKinLists, useKinListsReach } from "./useKinMoney";
 import { useKinShell } from "./useKinShell";
 import type { KinWorkTarget } from "./useKinWork";
 
@@ -123,9 +123,12 @@ function KinNavList(props: KinWorkTarget) {
             );
           })}
           <KinNavScheduled {...props} pathname={pathname} onOpen={close} />
-          {entries.some((entry) => entry.destination === "tasks") ? (
-            <KinNavLists {...props} pathname={pathname} onOpen={close} />
-          ) : null}
+          <KinNavLists
+            {...props}
+            money={entries.some((entry) => entry.destination === "money")}
+            pathname={pathname}
+            onOpen={close}
+          />
           <KinNavListSections {...props} pathname={pathname} onOpen={close} />
         </SidebarMenu>
       </nav>
@@ -162,17 +165,23 @@ function KinNavScheduled(
   );
 }
 
-/** Lists: every list the company keeps, for anyone who reads Work. */
+/** Lists: every list the company keeps, for whoever may read them. */
 function KinNavLists(
-  props: KinWorkTarget & { readonly pathname: string; readonly onOpen: () => void },
+  props: KinWorkTarget & {
+    readonly money: boolean;
+    readonly pathname: string;
+    readonly onOpen: () => void;
+  },
 ) {
+  const reach = useKinListsReach(props, props.money);
+  if (!reach) return null;
   const active = /^\/kin\/[^/]+\/[^/]+\/lists(?:$|[/?#])/.test(props.pathname);
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={active}
         aria-current={active ? "page" : undefined}
-        data-kin-destination="lists"
+        data-kin-page="lists"
         onClick={props.onOpen}
         render={
           <Link

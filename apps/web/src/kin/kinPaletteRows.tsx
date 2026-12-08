@@ -16,7 +16,7 @@ import {
   CalendarDaysIcon,
   FileUpIcon,
   ContactRoundIcon,
-  FileTextIcon,
+  FolderIcon,
   FolderKanbanIcon,
   ListChecksIcon,
   ListIcon,
@@ -30,6 +30,7 @@ import { KinAvatar } from "./KinAvatar";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinDestinationLink } from "./kinListSwitch";
 import { KIN_PLACE_PATH } from "./kinPlaces";
+import { useKinListsReach } from "./useKinMoney";
 import { kinClient } from "./kinClient";
 import { kinScheduled } from "./useKinScheduled";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
@@ -61,10 +62,21 @@ const PLACE: Record<
     icon: ContactRoundIcon,
     words: ["clients", "vendors", "crm", "contacts", "owe", "obligations"],
   },
-  docs: {
-    title: "Docs: what your agents have written up",
-    icon: FileTextIcon,
-    words: ["docs", "documents", "notes", "plans", "proposals", "writing"],
+  files: {
+    title: "Files: every document and file, in its folder",
+    icon: FolderIcon,
+    words: [
+      "files",
+      "folders",
+      "docs",
+      "documents",
+      "notes",
+      "plans",
+      "proposals",
+      "pdf",
+      "upload",
+      "playbooks",
+    ],
   },
 };
 
@@ -90,6 +102,10 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const shell = useKinShell(target?.environmentId ?? null);
   const named = (text: string) => kinSectionNamed(shell, text);
   const destinations = shown?.destinations ?? [];
+  const reachesLists = useKinListsReach(
+    destinations.length === 0 ? null : target,
+    destinations.includes("money"),
+  );
   if (target === null || destinations.length === 0) return [];
   const row = (
     value: string,
@@ -106,6 +122,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
     run,
   });
   const has = (place: KinDestination) => destinations.includes(place);
+  const listsReach = reachesLists;
   const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
   return [
     ...destinations.map((destination, index) => ({
@@ -191,7 +208,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
           ),
         ]
       : []),
-    ...(has("tasks")
+    ...(listsReach
       ? [
           row(
             "lists",

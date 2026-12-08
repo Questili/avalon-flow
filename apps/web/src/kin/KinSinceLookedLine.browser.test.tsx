@@ -29,15 +29,6 @@ vi.mock(import("./useKinOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinOwnerLevel: () => true,
 }));
-vi.mock(import("./useKinDocDelete"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useKinDocDelete: (() => ({
-    allowed: false,
-    busy: null,
-    remove: async () => null,
-    restore: async () => null,
-  })) as never,
-}));
 vi.mock(import("./useKinShell"), async (importOriginal) => ({
   ...(await importOriginal()),
   useKinShell: () => null,

@@ -1,4 +1,10 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-// The places share one view in their layout, so a filter set in one survives a visit to another.
-export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/_places/docs")({});
+import { KIN_PLACE_PATH } from "../kin/kinPlaces";
+
+// Docs became Files: an old address, a bookmark or a link lands on the same doc and section there.
+export const Route = createFileRoute("/_chat/kin/$environmentId/$orgId/_places/docs")({
+  beforeLoad: ({ params, search }) => {
+    throw redirect({ to: KIN_PLACE_PATH.files, params, search, replace: true });
+  },
+});

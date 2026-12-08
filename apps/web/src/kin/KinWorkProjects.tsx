@@ -1,4 +1,3 @@
-import type { KinDocsUnder as KinDocsUnderOf } from "@t3tools/client-runtime/kin/kinDocs";
 import { useAtomValue } from "@effect/atom-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -71,7 +70,7 @@ import { KinAskRecord } from "./KinAskRecord";
 import { KinPeoplePickerList } from "./KinPeoplePicker";
 import { KinPinToChatDialog } from "./KinPinToChatDialog";
 import { KinAsideNote, KinAttentionSection } from "./KinAttention";
-import { KinDocsUnder } from "./KinDocsList";
+import { KinFileList } from "./KinFileList";
 import { KinProjectNoteSection } from "./KinProjectNote";
 import { KinProjectPeopleSection } from "./KinProjectPeople";
 import { KinMilestoneDialog, KinProjectDialog } from "./KinWorkForms";
@@ -127,8 +126,6 @@ type PageProps = KinWorkTarget & {
   readonly onOpenClient: (key: KinRecordKey) => void;
   readonly onOpenProject: (key: KinRecordKey) => void;
   readonly onOpenDoc: (key: KinRecordKey) => void;
-  /** Opens Docs narrowed to this project. */
-  readonly onSeeAllDocs: (under: KinDocsUnderOf) => void;
   /** Opens Tasks narrowed to this project's waiting ones. */
   readonly onSeeWaiting: (project: KinWorkRef) => void;
   /** Opens Tasks narrowed to this project, on its open or its done and dropped tasks. */
@@ -493,14 +490,12 @@ function ProjectPage(
             onChangeLead={busy ? null : changeLead}
             onChanged={props.onRefresh}
           />
-          <KinDocsUnder
+          <KinFileList
             environmentId={props.environmentId}
             orgId={props.orgId}
             directory={props.directory}
-            under={{ project: view.ref }}
+            filedUnder={view.ref.key}
             shown={KIN_PROJECT_SHOWN.web.docs}
-            onOpen={props.onOpenDoc}
-            onSeeAll={props.onSeeAllDocs}
           />
           {view.money.length === 0 ? null : (
             <KinWorkSection

@@ -55,7 +55,7 @@ function KinListSectionRoute() {
       onOpenProject={(key) => place("clients", { project: key })}
       onOpenDoc={(key) =>
         void openKinDoc({ environmentId: environmentId as EnvironmentId, orgId }, key, () =>
-          place("docs", { doc: key }),
+          place("files", { doc: key }),
         )
       }
       onGone={() => void navigate({ to: "/kin/$environmentId/$orgId/lists", params })}

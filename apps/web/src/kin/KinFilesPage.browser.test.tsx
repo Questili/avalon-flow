@@ -58,7 +58,6 @@ vi.mock(import("./useKinFiles"), async () => {
   const hooks = makeKinFilesHooks({ useAtomCommand }, kinFiles);
   return {
     kinFiles,
-    useKinFilesOn: () => "on" as const,
     useKinFilesChanges: hooks.useKinFilesChanges,
     useKinFilesSearch: hooks.useKinFilesSearch,
     uploadKinFile: (async () => {
@@ -66,6 +65,11 @@ vi.mock(import("./useKinFiles"), async () => {
     }) as never,
   };
 });
+
+vi.mock(import("./useKinDocs"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useKinWhatWeSellStart: (() => null) as never,
+}));
 
 vi.mock(import("./useKinWork"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -109,6 +113,9 @@ const filesPage = () => (
         onOpenFolder={() => {}}
         onOpenTrash={() => {}}
         onOpenDoc={() => {}}
+        onOpenFile={() => {}}
+        selected={null}
+        hidden={false}
       />
     </ToastProvider>
   </AppAtomRegistryProvider>
