@@ -567,15 +567,11 @@ const make = Effect.gen(function* () {
           itemId: string | null;
           budgetDeferred: number;
           wakeupId: string | null;
-          startedAt: number | null;
-          endedAt: number | null;
         }>`SELECT e.state, json_extract(e.json, '$.subject.runId') AS "runId",
             COALESCE(json_extract(e.json, '$.subject.triggerId'),
               CASE WHEN json_valid(i.payload_json) THEN json_extract(i.payload_json, '$.payload.triggerId') END
             ) AS "triggerId",
-            json_extract(e.json, '$.subject.itemId') AS "itemId", e.budget_deferred AS "budgetDeferred", w.wakeup_id AS "wakeupId",
-            w.started_at AS "startedAt",
-            w.ended_at AS "endedAt"
+            json_extract(e.json, '$.subject.itemId') AS "itemId", e.budget_deferred AS "budgetDeferred", w.wakeup_id AS "wakeupId"
           FROM kin_events e
           LEFT JOIN kin_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id
           LEFT JOIN kin_trigger_inbox i ON ${row.kind === "scheduled_task" ? 1 : 0}
@@ -648,8 +644,6 @@ const make = Effect.gen(function* () {
         }
         if (row.kind === "card_tap") return yield* finish("delivered", null);
         // Schedules link to the lead's message; reminders and routines need a free card slot.
-        const from = iso(event.startedAt ?? now);
-        const until = iso(event.endedAt ?? now);
         const sendKey =
           event.wakeupId === null
             ? null
@@ -658,17 +652,16 @@ const make = Effect.gen(function* () {
                 sendClientMessageId(KinWakeupId.make(event.wakeupId)),
               );
         const continuation = Repository.isContinuation(sql, "m");
+        // The turn's own message, never one posted here meanwhile by another turn or by Kin.
         const [message] = yield* sql<{ messageId: string; body: string }>`
           SELECT message_id AS "messageId", body FROM kin_messages m
           WHERE org_id = ${orgId} AND chat_id = ${row.chatId} AND author_kind = 'agent'
             AND author_agent_id = ${row.agentId} AND status = 'posted'
+            AND (posting_wakeup_id = ${event.wakeupId} OR source_wakeup_id = ${event.wakeupId})
             ${
               row.kind === "scheduled_task"
-                ? sql`AND NOT ${continuation}
-                  AND (source_wakeup_id = ${event.wakeupId} OR
-                    (source_wakeup_id IS NULL AND created_at >= ${from} AND created_at <= ${until}))`
-                : sql`AND kind = 'text' AND widget_id IS NULL
-                  AND created_at >= ${from} AND created_at <= ${until}`
+                ? sql`AND NOT ${continuation}`
+                : sql`AND kind = 'text' AND widget_id IS NULL`
             }
           ORDER BY CASE WHEN source_wakeup_id = ${event.wakeupId}
             AND (client_message_id = ${sendKey}
