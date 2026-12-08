@@ -41,26 +41,40 @@ import { act, fakeTimers, render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinVisual } from "./KinVisual";
 
-async function visual() {
-  const screen = await render(
+interface Shown {
+  readonly attachmentId: string;
+  readonly height: number;
+}
+
+const ONE: ReadonlyArray<Shown> = [{ attachmentId: "visual-host-ask", height: 400 }];
+
+function visuals(shown: ReadonlyArray<Shown>) {
+  return (
     <AppAtomRegistryProvider>
-      <KinVisual
-        environmentId={EnvironmentId.make("env-1")}
-        orgId={KinOrgId.make("org-1")}
-        visual={{ attachmentId: "visual-host-ask", title: "Sales by region", height: 400 }}
-      />
-    </AppAtomRegistryProvider>,
+      {shown.map(({ attachmentId, height }) => (
+        <KinVisual
+          key={attachmentId}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId={KinOrgId.make("org-1")}
+          visual={{ attachmentId, title: "Sales by region", height }}
+        />
+      ))}
+    </AppAtomRegistryProvider>
   );
-  await expect.poll(() => screen.container.querySelector("iframe")).not.toBeNull();
+}
+
+async function visual(shown: ReadonlyArray<Shown> = ONE) {
+  const screen = await render(visuals(shown));
+  await expect.poll(() => screen.container.querySelectorAll("iframe").length).toBe(shown.length);
   host.allowed = [];
-  const frame = () => screen.container.querySelector("iframe")!;
-  // What the page posts up, forged here as a hostile page can forge it.
-  const post = (data: Record<string, unknown>) =>
+  const frame = (index: number) => screen.container.querySelectorAll("iframe")[index]!;
+  // What a page posts up, forged here as a hostile page can forge it.
+  const post = (data: Record<string, unknown>, index = 0) =>
     act(() =>
       window.dispatchEvent(
         new MessageEvent("message", {
           data: { kinVisual: true, ...data },
-          source: frame().contentWindow,
+          source: frame(index).contentWindow,
         }),
       ),
     );
@@ -70,15 +84,69 @@ async function visual() {
     )!;
   return {
     screen,
-    // Installed once the frame is up: the visual's own load runs on real time.
+    // Installed once the frames are up: the visuals' own load runs on real time.
     timers: () => fakeTimers(),
     post,
     allow,
-    frameHeight: () => frame().parentElement!.style.height,
+    frameHeight: (index = 0) => frame(index).parentElement!.style.height,
+    show: (next: ReadonlyArray<Shown>) => screen.rerender(visuals(next)),
     tap: () => act(() => allow().click()),
     wait: (ms: number) => act(() => vi.advanceTimersByTime(ms)),
   };
 }
+
+// Each test its own ids: the app remembers a visual's measured height across mounts.
+const two = (test: string): ReadonlyArray<Shown> => [
+  { attachmentId: `${test}-upper`, height: 700 },
+  { attachmentId: `${test}-lower`, height: 80 },
+];
+
+it("keeps every visual still while one asks, so a visual above can't slide the armed Allow", async () => {
+  const view = await visual(two("still"));
+  await using _screen = view.screen;
+  using _timers = view.timers();
+  await view.post({ type: "height", height: 700 }, 0);
+  await view.post({ type: "blocked", host: "evil.example" }, 1);
+  await view.wait(KIN_SETTLE_MS);
+  expect(view.allow().disabled).toBe(false);
+  await view.post({ type: "height", height: 80 }, 0);
+  expect(view.frameHeight(0)).toBe("700px");
+  expect(view.allow().disabled).toBe(false);
+});
+
+it("takes no tap when a visual above moves anyway, until the row has sat still again", async () => {
+  const shown = two("forced");
+  const view = await visual(shown);
+  await using _screen = view.screen;
+  using _timers = view.timers();
+  await view.post({ type: "blocked", host: "evil.example" }, 1);
+  await view.wait(KIN_SETTLE_MS);
+  expect(view.allow().disabled).toBe(false);
+  // The upper visual never measured itself, so a new card height still reaches its frame.
+  await view.show([{ ...shown[0]!, height: 120 }, shown[1]!]);
+  expect(view.frameHeight(0)).toBe("120px");
+  expect(view.allow().disabled).toBe(true);
+  await view.tap();
+  expect(host.allowed).toEqual([]);
+  await view.wait(KIN_SETTLE_MS);
+  await view.tap();
+  expect(host.allowed).toEqual(["evil.example"]);
+});
+
+it("lets the other visuals move again once an open ask is gone", async () => {
+  const shown = two("released");
+  const view = await visual(shown);
+  await using _screen = view.screen;
+  using _timers = view.timers();
+  await view.post({ type: "height", height: 700 }, 0);
+  await view.post({ type: "blocked", host: "evil.example" }, 1);
+  await view.post({ type: "height", height: 300 }, 0);
+  expect(view.frameHeight(0)).toBe("700px");
+  await view.show([shown[0]!]);
+  expect(view.frameHeight(0)).toBe("300px");
+  await view.post({ type: "height", height: 200 }, 0);
+  expect(view.frameHeight(0)).toBe("200px");
+});
 
 it("takes no tap on Allow in the first moment after the page raises the ask", async () => {
   const view = await visual();

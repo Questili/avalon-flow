@@ -2,7 +2,11 @@ import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_RETRY, kinFailure, type KinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
-import { useKinSettled } from "@t3tools/client-runtime/kin/react/kinSettled";
+import {
+  useKinHostAskArmed,
+  useKinVisualMoved,
+  useKinVisualsFrozen,
+} from "@t3tools/client-runtime/kin/react/kinSettled";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, KinOrgId, KinVisualCardState } from "@t3tools/contracts";
 import {
@@ -243,7 +247,7 @@ function KinVisualBlockedHost(props: {
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<KinFailure | null>(null);
-  const settled = useKinSettled(`${props.host}@${props.frameHeight}`);
+  const settled = useKinHostAskArmed(props.host, props.frameHeight);
   const run = async () => {
     if (!settled || saving) return;
     setSaving(true);
@@ -324,6 +328,13 @@ export function KinVisual(props: {
   const [declined, setDeclined] = useState(false);
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
   const asking = canAllow && blocked !== null;
+  // While any visual's host ask is open, no visual moves: one above could slide that ask's tap.
+  const frozen = useKinVisualsFrozen() || asking;
+  const [wasFrozen, setWasFrozen] = useState(frozen);
+  if (frozen !== wasFrozen) {
+    setWasFrozen(frozen);
+    if (!frozen) setContentHeight(measuredHeights.get(attachmentId));
+  }
   const height = htmlRenderFrameHeight(
     {
       attachmentId,
@@ -334,6 +345,7 @@ export function KinVisual(props: {
     width,
     contentHeight,
   );
+  useKinVisualMoved(height);
   const observeBox = (box: HTMLDivElement | null) => {
     if (box === null) return;
     setWidth(box.clientWidth);
@@ -378,8 +390,7 @@ export function KinVisual(props: {
             className="block size-full border-0"
             onHeight={(next) => {
               measuredHeights.set(attachmentId, next);
-              // While the host ask shows, the visual can't move it: the frame keeps its height.
-              if (!asking) setContentHeight(next);
+              if (!frozen) setContentHeight(next);
             }}
             onBlockedHost={(host) => {
               if (!declined) setBlocked((held) => held ?? host);
@@ -413,13 +424,11 @@ export function KinVisual(props: {
           orgId={props.orgId}
           onAllowed={() => {
             setBlocked(null);
-            setContentHeight(measuredHeights.get(attachmentId));
             // The same URL now answers with the wider policy.
             setAttempt((value) => value + 1);
           }}
           onDismiss={() => {
             setBlocked(null);
-            setContentHeight(measuredHeights.get(attachmentId));
             setDeclined(true);
           }}
         />

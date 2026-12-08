@@ -1,6 +1,6 @@
 import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_RETRY, kinFailure, type KinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
-import { useKinSettled } from "@t3tools/client-runtime/kin/react/kinSettled";
+import { useKinHostAskArmed } from "@t3tools/client-runtime/kin/react/kinSettled";
 import { kinVisualHostUnicode } from "@t3tools/shared/kinVisual";
 import { T, useGT, Var } from "gt-react-native";
 import { useState } from "react";
@@ -31,7 +31,7 @@ export function KinVisualHostAsk(props: {
   const unicode = kinVisualHostUnicode(host);
   const shownAs = unicode === null ? "" : gt`(shown as “${{ unicode }}”)`;
   const tap = kinAllowTap(problem);
-  const settled = useKinSettled(`${host}@${props.frameHeight}`);
+  const settled = useKinHostAskArmed(host, props.frameHeight);
 
   const allowHost = async () => {
     if (!settled || allowing) return;
