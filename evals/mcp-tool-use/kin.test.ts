@@ -500,7 +500,7 @@ it("gives a Kin lead Claude Code's tools and T3's lead tools only in a turn with
   assert.include(upFront, "mcp__t3-code__tool_call");
   assert.include(upFront, "mcp__t3-code__kin_skip");
   assert.include(upFront, "mcp__t3-code__kin_send");
-  assert.notInclude(upFront, "mcp__t3-code__doc_create");
+  assert.include(upFront, "mcp__t3-code__doc_create");
   assert.notInclude(upFront, "mcp__t3-code__delegate_task");
   assert.isFalse(before.some((name) => name.endsWith("Bash")));
   for (const name of ["mcp__t3-code__delegate_task", "mcp__t3-code__task_status"])

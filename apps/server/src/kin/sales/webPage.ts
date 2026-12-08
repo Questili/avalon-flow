@@ -1,11 +1,14 @@
-import { capText } from "../text.ts";
+// @effect-diagnostics nodeBuiltinImport:off -- DNS lookup and HTTP decompression need Node's dns and zlib.
 import * as NodeDns from "node:dns";
+import * as NodeZlib from "node:zlib";
+import * as NodeStream from "@effect/platform-node/NodeStream";
 import { KinChatError } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 
@@ -15,7 +18,6 @@ import { layerWithGuardedLookup, urlRefusal } from "../connections/EgressGuard.t
 import { ownHosts } from "../publicAddress.ts";
 import { clean } from "../connections/ResultText.ts";
 import {
-  PAGE_ENCODED,
   PAGE_NOT_HTTPS,
   PAGE_NOT_TEXT,
   PAGE_PORT,
@@ -24,15 +26,14 @@ import {
   PAGE_TOO_MANY_REDIRECTS,
   PAGE_UNREACHABLE,
   pageStatus,
-  pageTooBig,
   pageTooSlow,
 } from "./text.ts";
-import { pageText } from "./pageText.ts";
+import { createPageTextReader, createPlainTextReader } from "./pageText.ts";
 
-/** A page's readable text is cut here; what is past it is dropped. */
+/** One call returns up to this many readable characters; longer pages continue via `offset`. */
 export const PAGE_TEXT_CHARS = 40_000;
-const PAGE_MEGABYTES = 1;
-const PAGE_BYTES = PAGE_MEGABYTES * 1024 * 1024;
+/** Per-call decompressed and wire scan safeguard so a zero-text bomb stops cleanly without refusing. */
+const CALL_WORK_BYTES = 16 * 1024 * 1024;
 const PAGE_SECONDS = 20;
 const REDIRECTS_MAX = 5;
 const TITLE_MAX = 200;
@@ -44,12 +45,19 @@ export type WebPage = {
   readonly url: string;
   readonly title: string;
   readonly text: string;
-  /** Its text ran past `PAGE_TEXT_CHARS`. */
+  /** More of the page follows, or the per-call scan bound stopped early. */
   readonly cut: boolean;
-  /** The links the whole page shows, past any cut, as absolute addresses. */
+  /** Character offset to pass on the next `web_page` call when more readable text follows. */
+  readonly nextOffset?: number | undefined;
+  /** The links read so far on this part of the page, as absolute addresses. */
   readonly links: ReadonlyArray<string>;
 };
 
+export type WebPageReadOptions = {
+  readonly offset?: number | undefined;
+};
+
+const isChatError = Schema.is(KinChatError);
 const notRead = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
 /** Whether the socket's lookup refused the address it resolved (`guardedLookup`), however wrapped. */
@@ -61,6 +69,34 @@ const lookupRefused = (error: unknown, depth = 0): boolean =>
     lookupRefused(Reflect.get(error, "cause"), depth + 1) ||
     lookupRefused(Reflect.get(error, "reason"), depth + 1));
 
+type ContentEncoding = "gzip" | "deflate" | "br";
+
+const parseEncodings = (header: string | undefined): ReadonlyArray<ContentEncoding> | undefined => {
+  if (header === undefined || header.trim() === "") return [];
+  const parsed: Array<ContentEncoding> = [];
+  for (const raw of header.split(",")) {
+    const token = raw.trim().toLowerCase();
+    if (token === "" || token === "identity") continue;
+    if (token === "gzip" || token === "x-gzip") parsed.push("gzip");
+    else if (token === "deflate") parsed.push("deflate");
+    else if (token === "br") parsed.push("br");
+    else return undefined;
+  }
+  // HTTP applies encodings left to right, so decode in reverse order.
+  return parsed.reverse();
+};
+
+const makeDecoder = (encoding: ContentEncoding) => {
+  switch (encoding) {
+    case "gzip":
+      return NodeZlib.createGunzip();
+    case "deflate":
+      return NodeZlib.createInflate();
+    case "br":
+      return NodeZlib.createBrotliDecompress();
+  }
+};
+
 /**
  * Reads one public https page for an agent. Every address, the first and each redirect's, passes
  * `urlRefusal`, port 443 and Kin's own hosts, and every socket resolves through `guardedLookup`,
@@ -68,7 +104,12 @@ const lookupRefused = (error: unknown, depth = 0): boolean =>
  */
 export class KinWebPages extends Context.Service<
   KinWebPages,
-  { readonly read: (address: string) => Effect.Effect<WebPage, KinChatError> }
+  {
+    readonly read: (
+      address: string,
+      options?: WebPageReadOptions,
+    ) => Effect.Effect<WebPage, KinChatError>;
+  }
 >()("t3/kin/sales/webPage/KinWebPages") {}
 
 type Hop =
@@ -80,12 +121,12 @@ const make = Effect.gen(function* () {
   const client = HttpClient.withScope(yield* HttpClient.HttpClient);
   // Read where Kin keeps its public address, with the setting and T3 Connect as built.
   const own = ownHosts().pipe(Effect.provideContext(yield* Effect.context<never>()));
-  const hop = Effect.fn("KinWebPages.hop")(function* (url: URL, last: boolean) {
+  const hop = Effect.fn("KinWebPages.hop")(function* (url: URL, last: boolean, offset: number) {
     const response = yield* client
       .get(url.href, {
         headers: {
           accept: "text/html, application/xhtml+xml, text/plain;q=0.8",
-          "accept-encoding": "identity",
+          "accept-encoding": "gzip, deflate, br",
         },
       })
       .pipe(
@@ -103,54 +144,84 @@ const make = Effect.gen(function* () {
     if (response.status >= 400) return yield* notRead(pageStatus(response.status));
     const type = response.headers["content-type"] ?? "text/html";
     if (!TEXT_TYPES.test(type)) return yield* notRead(PAGE_NOT_TEXT);
-    const encoding = (response.headers["content-encoding"] ?? "identity").trim().toLowerCase();
-    if (encoding !== "identity" && encoding !== "") return yield* notRead(PAGE_ENCODED);
-    const declared = Number(response.headers["content-length"] ?? "0");
-    if (declared > PAGE_BYTES) return yield* notRead(pageTooBig(PAGE_MEGABYTES));
-    const parts: Array<Uint8Array> = [];
-    let size = 0;
-    yield* response.stream.pipe(
+    const encodings = parseEncodings(response.headers["content-encoding"]);
+    if (encodings === undefined) return yield* notRead(PAGE_UNREACHABLE);
+
+    const reader = /^text\/plain\b/i.test(type)
+      ? createPlainTextReader({ offset, chars: PAGE_TEXT_CHARS })
+      : createPageTextReader(url, {
+          offset,
+          chars: PAGE_TEXT_CHARS,
+          links: PAGE_LINKS,
+          title: TITLE_MAX,
+        });
+    const decoder = new TextDecoder();
+    let wireBytes = 0;
+    let decompressedBytes = 0;
+    let hitWorkBound = false;
+    let filled = false;
+
+    const wireBounded = response.stream.pipe(
       Stream.mapError(() => notRead(PAGE_UNREACHABLE)),
-      Stream.runForEach((chunk) => {
-        size += chunk.length;
-        if (size > PAGE_BYTES) return Effect.fail(notRead(pageTooBig(PAGE_MEGABYTES)));
-        parts.push(chunk);
-        return Effect.void;
+      Stream.takeUntil((chunk) => {
+        wireBytes += chunk.length;
+        if (wireBytes >= CALL_WORK_BYTES) {
+          hitWorkBound = true;
+          return true;
+        }
+        return false;
       }),
     );
-    const bytes = new Uint8Array(size);
-    let at = 0;
-    for (const part of parts) {
-      bytes.set(part, at);
-      at += part.length;
+
+    const decodedStream = encodings.reduce<Stream.Stream<Uint8Array, unknown>>(
+      (stream, encoding) => stream.pipe(NodeStream.pipeThroughSimple(() => makeDecoder(encoding))),
+      wireBounded,
+    );
+
+    yield* decodedStream.pipe(
+      Stream.catch((error) =>
+        filled || hitWorkBound
+          ? Stream.empty
+          : Stream.fail(isChatError(error) ? error : notRead(PAGE_UNREACHABLE)),
+      ),
+      Stream.takeUntil((chunk) => {
+        const remaining = CALL_WORK_BYTES - decompressedBytes;
+        const slice = chunk.length > remaining ? chunk.subarray(0, Math.max(0, remaining)) : chunk;
+        decompressedBytes += slice.length;
+        if (slice.length > 0 && reader.push(decoder.decode(slice, { stream: true }))) {
+          filled = true;
+          return true;
+        }
+        if (decompressedBytes >= CALL_WORK_BYTES) {
+          hitWorkBound = true;
+          return true;
+        }
+        return false;
+      }),
+      Stream.runDrain,
+    );
+
+    if (!filled && !hitWorkBound) {
+      const tail = decoder.decode();
+      if (tail.length > 0) reader.push(tail);
     }
-    const raw = new TextDecoder().decode(bytes);
-    const read = /^text\/plain\b/i.test(type)
-      ? (() => {
-          const text = raw.trim();
-          const cut = text.length > PAGE_TEXT_CHARS;
-          return {
-            title: "",
-            text: cut ? capText(text, PAGE_TEXT_CHARS) : text,
-            links: [],
-            cut,
-          };
-        })()
-      : pageText(raw, url, { chars: PAGE_TEXT_CHARS, links: PAGE_LINKS, title: TITLE_MAX });
+    const read = reader.finish();
     return {
       _tag: "page",
       page: {
         url: url.href,
         title: clean(read.title) || url.hostname,
         text: clean(read.text),
-        cut: read.cut,
+        cut: read.cut || hitWorkBound,
+        nextOffset: read.nextOffset,
         links: read.links,
       },
     } satisfies Hop;
   }, Effect.scoped);
   const read = Effect.fn("KinWebPages.read")(
-    function* (address: string) {
+    function* (address: string, options?: WebPageReadOptions) {
       if (!URL.canParse(address)) return yield* notRead(PAGE_NOT_HTTPS);
+      const offset = Math.max(0, Math.floor(options?.offset ?? 0));
       let url = new URL(address);
       const self = new Set(yield* own);
       for (let count = 0; ; count += 1) {
@@ -160,7 +231,7 @@ const make = Effect.gen(function* () {
         // https on 443 only (the parser drops an explicit 443), and never Kin itself.
         if (url.port !== "") return yield* notRead(PAGE_PORT);
         if (self.has(normalizeHostname(url.hostname))) return yield* notRead(PAGE_SELF);
-        const answer = yield* hop(url, count >= REDIRECTS_MAX);
+        const answer = yield* hop(url, count >= REDIRECTS_MAX, offset);
         if (answer._tag === "page") return answer.page;
         url = answer.to;
       }
