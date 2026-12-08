@@ -408,7 +408,11 @@ export async function pickComposerFiles(input: {
         }
         let fileUri = attachment.fileUri;
         try {
-          const candidate = await fitComposerImageFile({ uri: fileUri, mimeType, maxEdge: input.maxEdge });
+          const candidate = await fitComposerImageFile({
+            uri: fileUri,
+            mimeType,
+            maxEdge: input.maxEdge,
+          });
           const fitted =
             candidate !== null && candidate.sizeBytes <= PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
               ? candidate
@@ -732,9 +736,12 @@ export async function convertPastedImagesToAttachments(input: {
       let mimeType = isProviderSendTurnSupportedImageMimeType(sourceMimeType)
         ? sourceMimeType
         : "image/jpeg";
-      const rendered = mimeType === sourceMimeType ? null : await renderPhoto(uri, "jpeg", input.maxEdge);
+      const rendered =
+        mimeType === sourceMimeType ? null : await renderPhoto(uri, "jpeg", input.maxEdge);
       const pastedBase64 = rendered?.base64 ?? previewBase64 ?? (await file.base64());
-      const fitted = rendered ?? (await fitComposerImage({ uri, mimeType, base64: pastedBase64, maxEdge: input.maxEdge }));
+      const fitted =
+        rendered ??
+        (await fitComposerImage({ uri, mimeType, base64: pastedBase64, maxEdge: input.maxEdge }));
       if (fitted !== null) {
         temporaryUris.push(fitted.uri);
       }

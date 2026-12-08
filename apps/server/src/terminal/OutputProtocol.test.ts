@@ -141,8 +141,22 @@ describe("terminal output window", () => {
       ackWindow: 4,
       releasedPerAck: 1,
     },
-    { tag: "kin.chat.subscribe", field: "data", size: 1, limit: 8, ackWindow: 4, releasedPerAck: 4 },
-    { tag: "kin.work.subscribe", field: "data", size: 1, limit: 8, ackWindow: 4, releasedPerAck: 4 },
+    {
+      tag: "kin.chat.subscribe",
+      field: "data",
+      size: 1,
+      limit: 8,
+      ackWindow: 4,
+      releasedPerAck: 4,
+    },
+    {
+      tag: "kin.work.subscribe",
+      field: "data",
+      size: 1,
+      limit: 8,
+      ackWindow: 4,
+      releasedPerAck: 4,
+    },
   ] as const)(
     "limits $tag ($size-byte $field, ackWindow=$ackWindow) to $limit pending and releases $releasedPerAck per Ack",
     ({ tag, field, size, limit, ackWindow, releasedPerAck }) =>

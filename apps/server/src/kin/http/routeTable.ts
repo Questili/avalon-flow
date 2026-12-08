@@ -3,7 +3,7 @@ import * as Layer from "effect/Layer";
 import { HttpRouter } from "effect/http";
 
 /** One route as the server's router received it: method and full path, prefix included. */
-export interface RouteEntry {
+interface RouteEntry {
   readonly method: string;
   readonly path: string;
 }
@@ -12,9 +12,6 @@ const table: Array<RouteEntry> = [];
 
 /** The start of the one log line that carries the table, as JSON after a space. */
 export const ROUTE_TABLE_LOG = "HTTP route table";
-
-/** Every route the running server added to its router, in the order it added them. */
-export const routeTable = (): ReadonlyArray<RouteEntry> => table;
 
 const joined = (prefix: string, path: string) => `${prefix.replace(/\/$/, "")}${path}`;
 

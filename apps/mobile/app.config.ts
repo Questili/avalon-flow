@@ -17,10 +17,9 @@ const isKinOnly = isKinOnlyBuild(repoEnv.EXPO_PUBLIC_KIN_ONLY);
 // The share extension and the widgets feed coding threads, so a Kin-only app ships neither.
 const shipsCodingExtensions = !isIosPersonalTeamBuild && !isKinOnly;
 // One camera permission on iOS serves both the QR scanner and Kin's photos of bills.
-const CAMERA_PURPOSE =
-  isKinOnly
-    ? "Allow T3 Code to access your camera so you can scan pairing QR codes and take photos of bills."
-    : "Allow T3 Code to use your camera to scan pairing QR codes and take photos to attach.";
+const CAMERA_PURPOSE = isKinOnly
+  ? "Allow T3 Code to access your camera so you can scan pairing QR codes and take photos of bills."
+  : "Allow T3 Code to use your camera to scan pairing QR codes and take photos to attach.";
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");

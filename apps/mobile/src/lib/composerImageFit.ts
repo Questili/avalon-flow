@@ -134,7 +134,8 @@ export async function fitComposerImage(image: {
   if (mimeType === null) return null;
   try {
     const dimensions = readImageDimensions(decodeBase64HeaderBytes(image.base64));
-    if (dimensions === null || fitImageAttachmentSize(dimensions, image.maxEdge) === null) return null;
+    if (dimensions === null || fitImageAttachmentSize(dimensions, image.maxEdge) === null)
+      return null;
     return await renderPhoto(image.uri, mimeType === "image/png" ? "png" : "jpeg", image.maxEdge);
   } catch (error) {
     console.warn("[composer-images] could not scale an oversized image", error);
@@ -157,8 +158,13 @@ export async function fitComposerImageFile(image: {
       bytes = decodeBase64HeaderBytes(await new File(image.uri).base64());
     }
     const dimensions = readImageDimensions(bytes);
-    if (dimensions === null || fitImageAttachmentSize(dimensions, image.maxEdge) === null) return null;
-    return await renderPhotoFile(image.uri, mimeType === "image/png" ? "png" : "jpeg", image.maxEdge);
+    if (dimensions === null || fitImageAttachmentSize(dimensions, image.maxEdge) === null)
+      return null;
+    return await renderPhotoFile(
+      image.uri,
+      mimeType === "image/png" ? "png" : "jpeg",
+      image.maxEdge,
+    );
   } catch (error) {
     console.warn("[composer-images] could not scale an oversized image", error);
     return null;

@@ -58,7 +58,10 @@ const make = Effect.gen(function* () {
         message: "The bundle must be a pending upload from t3_attachment_prepare_upload.",
       });
     }
-    const ownsUpload = yield* Upload.ownsPendingUpload(input.bundle.attachmentId, input.uploadOwner).pipe(
+    const ownsUpload = yield* Upload.ownsPendingUpload(
+      input.bundle.attachmentId,
+      input.uploadOwner,
+    ).pipe(
       Effect.provideService(ServerConfig.ServerConfig, config),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
     );
@@ -78,7 +81,10 @@ const make = Effect.gen(function* () {
         message: "The bundle upload was not found. Upload it again.",
       });
     }
-    const cleanupPendingUpload = Upload.deletePendingAttachment(input.bundle.attachmentId, input.uploadOwner).pipe(
+    const cleanupPendingUpload = Upload.deletePendingAttachment(
+      input.bundle.attachmentId,
+      input.uploadOwner,
+    ).pipe(
       Effect.provideService(ServerConfig.ServerConfig, config),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.ignore,

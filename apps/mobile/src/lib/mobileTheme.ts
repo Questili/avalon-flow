@@ -6,7 +6,9 @@ export * from "@t3tools/shared/mobileTheme";
 
 export const MOBILE_THEME_OPTIONS = kinOnlyThemeOptions([...Shared.MOBILE_THEME_OPTIONS]);
 
-export function resolveMobileThemeIds(preferences: Parameters<typeof Shared.resolveMobileThemeIds>[0]) {
+export function resolveMobileThemeIds(
+  preferences: Parameters<typeof Shared.resolveMobileThemeIds>[0],
+) {
   const allowed = kinOnlyThemeIds(Shared.MOBILE_THEME_IDS);
   const supported = (id: unknown) =>
     id === undefined || (typeof id === "string" && allowed.includes(id))

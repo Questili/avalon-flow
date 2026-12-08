@@ -162,13 +162,15 @@ const appLinking = {
       joinRefusals.refused(url, problem),
     ),
   getInitialURL: async () =>
-    joinRefusals.launched(await consumeInitialAppURL({
-      getInitialURL: () => Linking.getInitialURL(),
-      clearInitialURL: () => Linking.clearInitialURL(),
-      consumeNativeLaunchIntent: () => consumeAndroidLaunchIntent("url"),
-      cloudConfigured: hasCloudPublicConfig(),
-      isAndroid: Platform.OS === "android",
-    })) ?? (await phoneHome.restoreLaunchURL(launchWorkspaceURL)),
+    joinRefusals.launched(
+      await consumeInitialAppURL({
+        getInitialURL: () => Linking.getInitialURL(),
+        clearInitialURL: () => Linking.clearInitialURL(),
+        consumeNativeLaunchIntent: () => consumeAndroidLaunchIntent("url"),
+        cloudConfigured: hasCloudPublicConfig(),
+        isAndroid: Platform.OS === "android",
+      }),
+    ) ?? (await phoneHome.restoreLaunchURL(launchWorkspaceURL)),
   getActionFromState: (
     state: Parameters<typeof getActionFromState>[0],
     options: Parameters<typeof getActionFromState>[1],
