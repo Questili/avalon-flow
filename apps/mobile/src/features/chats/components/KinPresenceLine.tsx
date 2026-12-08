@@ -15,6 +15,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
 import { useReduceMotionEnabled } from "../../../lib/appState";
 import { KinAvatar } from "./KinAvatar";
+import { kinLines, useKinTextGrows } from "./kinTextGrows";
 import { kinAgentFaceState, kinLiveFaces } from "@t3tools/client-runtime/kin/kinFaces";
 import { useKinDoneFaces, useKinLineSlots } from "@t3tools/client-runtime/kin/react/kinFaceHooks";
 import { kinAgentAvatar } from "@t3tools/client-runtime/kin/kinScreenState";
@@ -156,6 +157,8 @@ function KinPresenceLine(props: {
 
   const { stop } = props;
   const timerStart = kinPresenceTimerStart(presence);
+  // Larger text wraps the name and what it is doing onto more lines rather than cut either.
+  const large = useKinTextGrows();
   return (
     <View className="min-h-12 flex-row items-center gap-2 px-5 py-0.5 android:min-h-[52px]">
       {line.motion === "dots" ? (
@@ -167,13 +170,18 @@ function KinPresenceLine(props: {
           face={{ state: kinAgentFaceState(props.row, false), live: props.live }}
         />
       )}
-      <View className="min-w-0 shrink flex-row items-center gap-1.5">
+      <View
+        className={cn(
+          "min-w-0 shrink flex-row items-center",
+          large ? "flex-wrap gap-x-1.5" : "gap-1.5",
+        )}
+      >
         {showName ? (
           <>
             <Text
               textRole="footnote"
-              className="max-w-[140px] shrink font-t3-medium text-foreground"
-              numberOfLines={1}
+              className={cn("shrink font-t3-medium text-foreground", !large && "max-w-[140px]")}
+              numberOfLines={kinLines(1, large)}
               ellipsizeMode="tail"
             >
               {props.name}
@@ -187,7 +195,7 @@ function KinPresenceLine(props: {
           <Text
             textRole="footnote"
             className="text-foreground-muted"
-            numberOfLines={1}
+            numberOfLines={kinLines(1, large)}
             ellipsizeMode="tail"
           >
             {line.text}

@@ -270,6 +270,7 @@
     "apps/mobile/src/Stack.tsx",
     "apps/mobile/src/components/CompactBrandTitle.tsx",
     "apps/mobile/src/components/ComposerEditor.tsx",
+    "apps/mobile/src/components/ui/AndroidAnchoredMenu.android.tsx",
     "apps/mobile/src/components/ui/AndroidScreenHeader.android.tsx",
     "apps/mobile/src/components/ui/AppBar.android.tsx",
     "apps/mobile/src/components/ui/AppBar.tsx",
