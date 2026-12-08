@@ -1370,6 +1370,56 @@ describe("T3's secret request in a company chat", () => {
     expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth + 1);
     expect(answered.container.querySelector("input")).toBeNull();
   });
+
+  it("draws the card for a teammate in her own chat, saying the value goes when the reply ends", async () => {
+    await page.viewport(390, 700);
+    const zoya = KinPersonId.make("zoya");
+    const hers = (secretStatus: "pending" | "saved"): KinWidget =>
+      ({
+        ...asked(secretStatus),
+        chatId: "finance-zoya",
+        awaiting: secretStatus === "pending" ? [zoya] : [],
+        state: {
+          ...(asked(secretStatus).state as object),
+          label: "Courier portal password",
+          reason: "To book Friday's pickup.",
+          lifetime: "reply",
+        },
+      }) as never;
+    const card = (widget: KinWidget) => (
+      <AppAtomRegistryProvider>
+        <KinCard
+          widget={widget}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="org-1"
+          viewerPersonId={zoya}
+          heldFor={null}
+          direct
+        />
+      </AppAtomRegistryProvider>
+    );
+    const screen = await render(card(hers("pending")));
+    await expect.element(screen.getByText("Courier portal password")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    await expect
+      .element(
+        screen.getByText(
+          "Goes into a file on the company's computer, deleted when this reply ends. Not shown in chat.",
+        ),
+      )
+      .toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/24 hours|the agent can read|secur|privat/i);
+    await screen.unmount();
+
+    await using answered = await render(card(hers("saved")));
+    const line = answered.getByText(
+      "Courier portal password · In a file on the company's computer, deleted when the reply ends. Not shown in chat.",
+    );
+    await expect.element(line).toBeVisible();
+    const shown = line.element() as HTMLElement;
+    expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth + 1);
+    expect(answered.container.querySelector("input")).toBeNull();
+  });
 });
 
 describe("an ask card in a chat others read", () => {

@@ -422,7 +422,17 @@
     ["number"],
     " needs a path under body, headers or query, and a value."
   ],
+  "6023ff547deece18": "Kept for one use. Not shown to the agent or in chat.",
+  "c1fb7922fbe89ff7": "Goes into a file on the company's computer, deleted when this reply ends. Not shown in chat.",
+  "73f707bf2384b9a1": "Goes into files on the company's computer, deleted when this reply ends. Not shown in chat.",
+  "31293286f8944aa9": "Goes into a file the agent can read for 24 hours. Not shown in chat.",
+  "52371597d0bb5477": "Goes into files the agent can read for 24 hours. Not shown in chat.",
   "a5d0450a81e31cfa": "Paste the secret",
+  "65fab2f9707ac1f1": "Kept for one use. Not shown in chat.",
+  "0410a7639f88a672": "In a file on the company's computer, deleted when the reply ends. Not shown in chat.",
+  "70b5a0fcba375fb8": "In files on the company's computer, deleted when the reply ends. Not shown in chat.",
+  "1b3c687b6d1c3986": "In a file the agent can read for 24 hours. Not shown in chat.",
+  "aab7149f8865b2e9": "In files the agent can read for 24 hours. Not shown in chat.",
   "383ec0d25615ca90": ["Use a 1Password reference like ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2791,6 +2801,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Everyone in this chat will see your answer.",
   "7077440eb88e4644": "You dismissed this.",
   "722a60728c372f98": [["name"], " dismissed this."],
   "4b3d8dbf30d7171c": ["You answered: “", ["value"], "”"],
@@ -13095,12 +13106,5 @@
   "729aee320c60dae6": "Hide all",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool calls in chat",
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
-  "2428f72fe953e28e": "Everyone in this chat will see your answer.",
-  "1b3c687b6d1c3986": "In a file the agent can read for 24 hours. Not shown in chat.",
-  "aab7149f8865b2e9": "In files the agent can read for 24 hours. Not shown in chat.",
-  "65fab2f9707ac1f1": "Kept for one use. Not shown in chat.",
-  "6023ff547deece18": "Kept for one use. Not shown to the agent or in chat.",
-  "31293286f8944aa9": "Goes into a file the agent can read for 24 hours. Not shown in chat.",
-  "52371597d0bb5477": "Goes into files the agent can read for 24 hours. Not shown in chat."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
 }

@@ -48,3 +48,27 @@ describe("a secret request waiting for its answer", () => {
     for (const line of words) expect(line).not.toMatch(/secur|privat/i);
   });
 });
+
+describe("a company chat's secret request", () => {
+  it("says its value is deleted when the reply ends, before and after the answer", () => {
+    const company = { delivery: "file", lifetime: "reply" } as const;
+    expect(secretRequestPrivacyNote(company)).toBe(
+      "Goes into a file on the company's computer, deleted when this reply ends. Not shown in chat.",
+    );
+    expect(secretRequestPrivacyNote({ ...company, fields: [] })).toBe(
+      "Goes into files on the company's computer, deleted when this reply ends. Not shown in chat.",
+    );
+    expect(secretRequestDisplay({ secretStatus: "saved", ...company }, "local")).toMatchObject({
+      label: "In a file on the company's computer, deleted when the reply ends. Not shown in chat.",
+    });
+    expect(
+      secretRequestDisplay({ secretStatus: "saved", ...company, fields: [] }, "local"),
+    ).toMatchObject({
+      label: "In files on the company's computer, deleted when the reply ends. Not shown in chat.",
+    });
+    // T3's own threads carry no lifetime and keep T3's 24 hours.
+    expect(secretRequestPrivacyNote({ delivery: "file" })).toBe(
+      "Goes into a file the agent can read for 24 hours. Not shown in chat.",
+    );
+  });
+});

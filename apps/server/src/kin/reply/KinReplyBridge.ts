@@ -59,12 +59,13 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { KIN_VISUAL_CARD_TYPE } from "@t3tools/shared/kinVisual";
-import { postCard, updateCard } from "../chat/ownerCards.ts";
+import { ownerOf, postCard, updateCard } from "../chat/ownerCards.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 
 import { reconnect } from "../followDomainEvents.ts";
 import type { OrchestratorV2Error } from "../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
@@ -76,6 +77,7 @@ import {
   isContinuation,
   isPrivateWriteRefused,
   storedClientId,
+  type WriteAudience,
 } from "../chat/KinChatRepository.ts";
 import { refusedReplyRun } from "../floor/KinFloor.ts";
 import {
@@ -114,6 +116,7 @@ import {
 import { privateTo } from "../connections/privateTurn.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
 import { leftNote } from "../lead/Handoff.ts";
+import { secretAddressee } from "../lead/SharedTools.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
 import { holdLine, personQuiet } from "../triggers/quietHold.ts";
@@ -484,8 +487,14 @@ type Wake = {
   stall: Fiber.Fiber<void> | undefined;
   // What the line reads once the model has the turn: its files, when the message brought some.
   readonly opening: string;
-  // T3's secret requests drawn in the chat, still waiting: closed if the wake-up ends first.
-  readonly secrets: Map<KinWidgetId, KinSecretRequestCardState>;
+  // T3's secret requests drawn in the chat, still waiting, with the audience each was posted
+  // for: closed if the wake-up ends first.
+  readonly secrets: Map<
+    KinWidgetId,
+    { readonly state: KinSecretRequestCardState; readonly audience: WriteAudience }
+  >;
+  // Every secret request this wake-up asked: its value is deleted when the wake-up ends.
+  readonly secretItems: Map<string, ThreadId>;
   // The reply is settled or the wake-up ended: nothing may show a line for it again.
   done: boolean;
   // Latency stages already stamped on the wake-up row.
@@ -617,6 +626,7 @@ const make = Effect.gen(function* () {
     Option.isSome(care) ? care.value.troubleOpen(orgId, cause) : Effect.succeed(false);
   const identity = yield* KinIdentity;
   const presence = yield* KinPresence;
+  const secretRequests = yield* Effect.serviceOption(SecretRequests.SecretRequests);
   const settings = yield* Effect.serviceOption(ServerSettingsService);
   const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
   const scope = yield* Effect.scope;
@@ -1668,8 +1678,9 @@ const make = Effect.gen(function* () {
       .toSorted((a, b) => a.ordinal - b.ordinal);
 
   /**
-   * T3's own private card for a secret, drawn in the chat the agent is answering: what it asks,
-   * never the value, which goes from T3's card to T3's store. It waits on the owner until answered.
+   * T3's own secret card, drawn in the direct chat the agent is answering: what it asks, never the
+   * value, which goes from T3's card to T3's store. It waits on that chat's one person, the only
+   * one who can see or answer it (`secretAddressee`); with no such person it isn't drawn at all.
    */
   const secretCard = Effect.fn("KinReplyBridge.secretCard")(
     function* (wake: Wake, item: Extract<OrchestrationV2TurnItem, { type: "secret_request" }>) {
@@ -1684,7 +1695,13 @@ const make = Effect.gen(function* () {
         ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
         ...(item.fields === undefined ? {} : { fields: item.fields }),
         secretStatus: item.secretStatus,
+        lifetime: "reply",
       };
+      wake.secretItems.set(item.id, item.threadId);
+      const to = yield* secretAddressee(wake);
+      if (to === undefined) return;
+      const audience: WriteAudience =
+        to === (yield* ownerOf(wake.orgId, wake.agentId)) ? "owner" : "chat";
       const widgetId = yield* postCard({
         orgId: wake.orgId,
         chatId: wake.lane.chatId,
@@ -1693,16 +1710,17 @@ const make = Effect.gen(function* () {
         type: KIN_SECRET_REQUEST_CARD,
         text: `Asked for: ${item.label}`,
         state,
+        to,
         sourceWakeupId: wake.wakeupId,
       });
       if (item.secretStatus === "pending") {
-        wake.secrets.set(widgetId, state);
+        wake.secrets.set(widgetId, { state, audience });
         wake.lastOutputAt = yield* Clock.currentTimeMillis;
         yield* show(wake, "working", PHASE_LABELS.secret);
         return;
       }
       const waited = wake.secrets.delete(widgetId);
-      yield* updateCard(wake.orgId, widgetId, state, true);
+      yield* updateCard(wake.orgId, widgetId, state, true, undefined, audience);
       if (waited && wake.secrets.size === 0) {
         wake.lastOutputAt = yield* Clock.currentTimeMillis;
         yield* show(wake, "working", PHASE_LABELS.tool);
@@ -1716,10 +1734,10 @@ const make = Effect.gen(function* () {
 
   // Per stream event for registered lead threads only; a span each would swamp tracing.
   const onItem = Effect.fnUntraced(function* (wake: Wake, item: OrchestrationV2TurnItem) {
+    wake.latest = Math.max(wake.latest, item.ordinal);
     if (item.type === "secret_request") return yield* secretCard(wake, item);
     const now = yield* Clock.currentTimeMillis;
     wake.lastOutputAt = now;
-    wake.latest = Math.max(wake.latest, item.ordinal);
     reopen(wake, item);
     const early = wake.earlyTool;
     if (
@@ -2290,12 +2308,14 @@ const make = Effect.gen(function* () {
         wake.done = true;
         if (wake.stall !== undefined) yield* Fiber.interrupt(wake.stall);
         // T3 closes a request with its run; a card still waiting here says it ended.
-        for (const [widgetId, state] of wake.secrets)
+        for (const [widgetId, { state, audience }] of wake.secrets)
           yield* updateCard(
             wake.orgId,
             widgetId,
             { ...state, secretStatus: "cancelled" },
             true,
+            undefined,
+            audience,
           ).pipe(
             withCardServices,
             Effect.catchCause((cause) =>
@@ -2303,6 +2323,11 @@ const make = Effect.gen(function* () {
             ),
           );
         wake.secrets.clear();
+        // A value the turn asked for lives only as long as the turn, not T3's 24 hours.
+        if (Option.isSome(secretRequests))
+          for (const [turnItemId, threadId] of wake.secretItems)
+            yield* secretRequests.value.removeFiles({ threadId, turnItemId });
+        wake.secretItems.clear();
         yield* presence.clear(wake.orgId, wake.lane.chatId, wake.agentId);
       }),
     );
@@ -3045,6 +3070,7 @@ const make = Effect.gen(function* () {
         done: false,
         stamped: new Set(),
         secrets: new Map(),
+        secretItems: new Map(),
       };
       const previous = wakes.get(input.threadId);
       if (previous !== undefined) yield* end(previous);

@@ -452,7 +452,17 @@
     ["number"],
     " precisa de um caminho em body, headers ou query e de um valor."
   ],
+  "6023ff547deece18": "Guardado para um único uso. Não aparece para o agente nem no chat.",
+  "c1fb7922fbe89ff7": "Vai para um arquivo no computador da empresa, apagado quando esta resposta terminar. Não aparece no chat.",
+  "73f707bf2384b9a1": "Vai para arquivos no computador da empresa, apagados quando esta resposta terminar. Não aparece no chat.",
+  "31293286f8944aa9": "Vai para um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
+  "52371597d0bb5477": "Vai para arquivos que o agente pode ler por 24 horas. Não aparece no chat.",
   "a5d0450a81e31cfa": "Cole o segredo",
+  "65fab2f9707ac1f1": "Guardado para um único uso. Não aparece no chat.",
+  "0410a7639f88a672": "Em um arquivo no computador da empresa, apagado quando a resposta terminar. Não aparece no chat.",
+  "70b5a0fcba375fb8": "Em arquivos no computador da empresa, apagados quando a resposta terminar. Não aparece no chat.",
+  "1b3c687b6d1c3986": "Em um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
+  "aab7149f8865b2e9": "Em arquivos que o agente pode ler por 24 horas. Não aparecem no chat.",
   "383ec0d25615ca90": ["Use uma referência do 1Password como ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2843,6 +2853,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Todos neste chat verão sua resposta.",
   "7077440eb88e4644": "Você dispensou isto.",
   "722a60728c372f98": [["name"], " dispensou isto."],
   "4b3d8dbf30d7171c": ["Você respondeu: “", ["value"], "”"],
@@ -22786,12 +22797,5 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "2428f72fe953e28e": "Todos neste chat verão sua resposta.",
-  "1b3c687b6d1c3986": "Em um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
-  "aab7149f8865b2e9": "Em arquivos que o agente pode ler por 24 horas. Não aparecem no chat.",
-  "65fab2f9707ac1f1": "Guardado para um único uso. Não aparece no chat.",
-  "6023ff547deece18": "Guardado para um único uso. Não aparece para o agente nem no chat.",
-  "31293286f8944aa9": "Vai para um arquivo que o agente pode ler por 24 horas. Não aparece no chat.",
-  "52371597d0bb5477": "Vai para arquivos que o agente pode ler por 24 horas. Não aparece no chat."
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
 }

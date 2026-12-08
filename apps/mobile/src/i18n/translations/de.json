@@ -457,7 +457,17 @@
     ["number"],
     " braucht einen Pfad unter body, headers oder query und einen Wert."
   ],
+  "6023ff547deece18": "Für eine einmalige Verwendung aufbewahrt. Weder dem Agenten noch im Chat angezeigt.",
+  "c1fb7922fbe89ff7": "Kommt in eine Datei auf dem Computer des Unternehmens und wird gelöscht, wenn diese Antwort endet. Nicht im Chat angezeigt.",
+  "73f707bf2384b9a1": "Kommt in Dateien auf dem Computer des Unternehmens und wird gelöscht, wenn diese Antwort endet. Nicht im Chat angezeigt.",
+  "31293286f8944aa9": "Kommt in eine Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
+  "52371597d0bb5477": "Kommt in Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
   "a5d0450a81e31cfa": "Geheimnis einfügen",
+  "65fab2f9707ac1f1": "Für eine einmalige Verwendung aufbewahrt. Nicht im Chat angezeigt.",
+  "0410a7639f88a672": "In einer Datei auf dem Computer des Unternehmens, gelöscht, wenn die Antwort endet. Nicht im Chat angezeigt.",
+  "70b5a0fcba375fb8": "In Dateien auf dem Computer des Unternehmens, gelöscht, wenn die Antwort endet. Nicht im Chat angezeigt.",
+  "1b3c687b6d1c3986": "In einer Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
+  "aab7149f8865b2e9": "In Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
   "383ec0d25615ca90": ["Verwende eine 1Password-Referenz wie ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2871,6 +2881,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Alle in diesem Chat sehen deine Antwort.",
   "7077440eb88e4644": "Du hast das verworfen.",
   "722a60728c372f98": [["name"], " hat das verworfen."],
   "4b3d8dbf30d7171c": ["Deine Antwort: „", ["value"], "“"],
@@ -13340,12 +13351,5 @@
   "729aee320c60dae6": "Alle ausblenden",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
-  "2428f72fe953e28e": "Alle in diesem Chat sehen deine Antwort.",
-  "1b3c687b6d1c3986": "In einer Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
-  "aab7149f8865b2e9": "In Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
-  "65fab2f9707ac1f1": "Für eine einmalige Verwendung aufbewahrt. Nicht im Chat angezeigt.",
-  "6023ff547deece18": "Für eine einmalige Verwendung aufbewahrt. Weder dem Agenten noch im Chat angezeigt.",
-  "31293286f8944aa9": "Kommt in eine Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
-  "52371597d0bb5477": "Kommt in Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
 }

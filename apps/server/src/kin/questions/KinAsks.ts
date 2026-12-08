@@ -244,14 +244,14 @@ const answerTyped = (answer: {
     .filter(Boolean)
     .join(", ");
 /**
- * The settled card's answered line, shown to whoever reads the card: the person's words, else
- * the filled-in fields in the card's order, as "Label: value" when the card has several (an
- * amount's own commas stay clear). Private values never come here: they go through request_secret.
+ * The person's words, else the fields as "Label: value" in the card's order, else the option's
+ * label, then what was typed. Private values never come here: they go through request_secret.
  */
-const answerLine = (
+export const answerLine = (
   answer: {
     readonly words?: string | undefined;
     readonly values?: Readonly<Record<string, string>> | undefined;
+    readonly button?: string | undefined;
   },
   blocks: KinAskBlocks | null,
 ) => {
@@ -264,9 +264,12 @@ const answerLine = (
     const value = answer.values?.[id]?.trim();
     return value ? [{ label, value }] : [];
   });
-  return fields.length === 1
-    ? (filled[0]?.value ?? "")
-    : filled.map(({ label, value }) => `${label}: ${value}`).join(" · ");
+  const line =
+    fields.length === 1
+      ? (filled[0]?.value ?? "")
+      : filled.map(({ label, value }) => `${label}: ${value}`).join(" · ");
+  if (line !== "" || fields.length > 0) return line;
+  return answer.button?.trim() || answerTyped(answer);
 };
 const encodePlan = Schema.encodeEffect(CardPlan);
 const AnswerJson = Schema.fromJsonString(StoredAnswer);
@@ -1431,7 +1434,7 @@ const make = Effect.gen(function* () {
     const said =
       answerTyped({ words: input.words, values }) === ""
         ? option.label
-        : answerLine({ words: input.words, values }, blocks);
+        : answerLine({ words: input.words, values, button: option.label }, blocks);
     return {
       replayed: false as const,
       ...(said === "" ? {} : { said }),

@@ -95,6 +95,7 @@ import { markPrivate } from "../connections/privateTurn.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import * as SecretRequests from "../../secrets/SecretRequests.ts";
 
 const threadId = ThreadId.make("lead-thread");
 const agentId = KinAgentId.make("lead");
@@ -298,6 +299,8 @@ const setup = Effect.fn("test.setup")(function* (input: {
   readonly beforeExtend?: Effect.Effect<void>;
   readonly afterExtend?: Effect.Effect<void>;
   readonly journalLines?: Array<string>;
+  /** T3's secret requests whose values the bridge deleted, by turn item. */
+  readonly removedSecrets?: Array<string>;
   readonly sendOnly?: true | "default";
   readonly postError?: KinChatError;
   readonly onNotice?: () => void;
@@ -463,6 +466,12 @@ const setup = Effect.fn("test.setup")(function* (input: {
           fakeThreads(fake, wakeupId),
           journal,
           settings,
+          input.removedSecrets === undefined
+            ? Layer.empty
+            : Layer.mock(SecretRequests.SecretRequests)({
+                removeFiles: ({ turnItemId }) =>
+                  Effect.sync(() => input.removedSecrets?.push(turnItemId)),
+              }),
           Option.isNone(starts)
             ? Layer.empty
             : Layer.succeed(ToolStarts.ToolBlockStarts, starts.value),
@@ -5610,6 +5619,79 @@ describe("T3's secret request in a company chat", () => {
       assert.isNotNull(card!.closed);
       assert.deepStrictEqual(JSON.parse(card!.awaiting), []);
       assert.strictEqual(JSON.parse(card!.state).secretStatus, "cancelled");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a teammate's card waits on her alone, in her own chat, and its value goes when the turn ends",
+    () =>
+      Effect.gen(function* () {
+        const removedSecrets: Array<string> = [];
+        const { fake, runId, complete, sql, services, owner, chatId } = yield* setup({
+          ask: "Book the courier pickup.",
+          lane: "teammate",
+          removedSecrets,
+        });
+        fake.items = [text("a", 3, "Booked.", runId)];
+        const opened = yield* settled(Context.get(services, KinChatHub), false);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+        yield* Fiber.join(opened);
+        const [pending] = yield* cardOf(sql);
+        assert.deepStrictEqual(JSON.parse(pending!.awaiting), ["mate"]);
+        assert.deepInclude(JSON.parse(pending!.state), {
+          secretStatus: "pending",
+          lifetime: "reply",
+        });
+        const [row] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_widgets
+          WHERE type = 'secret_request'`;
+        assert.strictEqual(row!.chatId, chatId);
+        // Nothing waits on the owner, and the owner is in no chat the card is in.
+        const owners = yield* sql`SELECT 1 FROM kin_waiting WHERE person_id = ${owner.personId}
+          AND resolved_at IS NULL`;
+        assert.lengthOf(owners, 0);
+        const seen = yield* sql`SELECT 1 FROM kin_chat_members WHERE chat_id = ${chatId}
+          AND person_id = ${owner.personId}`;
+        assert.lengthOf(seen, 0);
+
+        const done = yield* settled(Context.get(services, KinChatHub), true);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
+        yield* Fiber.join(done);
+        assert.deepStrictEqual(removedSecrets, []);
+        yield* complete;
+        assert.deepStrictEqual(removedSecrets, ["secret-1"]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("the owner's own card's value goes when the turn ends too", () =>
+    Effect.gen(function* () {
+      const removedSecrets: Array<string> = [];
+      const { fake, runId, complete, services } = yield* setup({
+        ask: "File the GST return.",
+        removedSecrets,
+      });
+      fake.items = [text("a", 3, "Filed.", runId)];
+      const done = yield* settled(Context.get(services, KinChatHub), true);
+      yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+      yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
+      yield* Fiber.join(done);
+      yield* complete;
+      assert.deepStrictEqual(removedSecrets, ["secret-1"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("no card is drawn where no one person started the turn in their own chat", () =>
+    Effect.gen(function* () {
+      const removedSecrets: Array<string> = [];
+      const { fake, runId, complete, sql } = yield* setup({
+        ask: "Log in for the team.",
+        lane: "group",
+        removedSecrets,
+      });
+      fake.items = [text("a", 3, "Done.", runId)];
+      yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+      yield* complete;
+      assert.lengthOf(yield* cardOf(sql), 0);
+      assert.deepStrictEqual(removedSecrets, ["secret-1"]);
     }).pipe(Effect.provide(layer)),
   );
 });

@@ -38,7 +38,7 @@ import { approvalOf } from "../questions/approval.ts";
 import { aborted, effectiveAudience, SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "./Audience.ts";
 import { markFileRead, markOutside, outsideRead, OUTSIDE_TOOLS } from "./OutsideContent.ts";
 import { KinAgentSessionPolicy } from "./sessionPolicy.ts";
-import { isLeadTool, listedOnSharedThread } from "./SharedTools.ts";
+import { isLeadTool, listedOnSharedThread, SECRET_TOOL } from "./SharedTools.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts";
 import { TRIAGE_REFUSAL, TRIAGE_THREAD_PREFIX, TRIAGE_TOOLS } from "./outsideTriage.ts";
 import { REVIEW_SEARCH_REFUSAL, REVIEW_THREAD_PREFIX, REVIEW_TOOLS } from "./outsideReview.ts";
@@ -322,6 +322,8 @@ export const visibleOnKinEndpoint = Effect.fn("KinAgentSession.visible")(functio
   if (threadId.startsWith(BILLS_THREAD_PREFIX)) return BILLS_TOOLS.has(name);
   if (threadId.startsWith(TRIAGE_THREAD_PREFIX)) return TRIAGE_TOOLS.has(name);
   const shared = threadId.startsWith(SHARED_THREAD_PREFIX);
+  // A teammate's own direct chat runs on a shared thread; `KinToolGate` admits the card only there.
+  if (name === SECRET_TOOL) return !threadId.startsWith(REVIEW_THREAD_PREFIX);
   if (
     threadId.startsWith(REVIEW_THREAD_PREFIX)
       ? !REVIEW_TOOLS.has(name)

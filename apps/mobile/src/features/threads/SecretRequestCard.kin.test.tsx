@@ -107,3 +107,18 @@ it.each([
   const row = [...card.host.querySelectorAll("p")].find((one) => one.textContent?.includes(line));
   expect(row?.dataset.lines).toBe("any");
 });
+
+it("in a teammate's own company chat, it says the value goes when the agent's reply ends", () => {
+  const hers = { ...asked, label: "Courier portal password", lifetime: "reply" } as const;
+  using pending = draw({ ...hers, secretStatus: "pending" });
+  expect(pending.host.querySelector("input[type=password]")).not.toBeNull();
+  expect(pending.text()).toContain(
+    "Goes into a file on the company's computer, deleted when this reply ends. Not shown in chat.",
+  );
+  expect(pending.text()).not.toMatch(/24 hours|the agent can read|secur|privat/i);
+  using answered = draw({ ...hers, secretStatus: "saved" });
+  expect(answered.text()).toContain(
+    "Courier portal password · In a file on the company's computer, deleted when the reply ends. Not shown in chat.",
+  );
+  expect(answered.host.querySelector("input")).toBeNull();
+});

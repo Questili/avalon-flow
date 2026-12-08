@@ -447,7 +447,17 @@
     ["number"],
     " behöver en sökväg under body, headers eller query och ett värde."
   ],
+  "6023ff547deece18": "Sparas för en enda användning. Visas inte för agenten eller i chatten.",
+  "c1fb7922fbe89ff7": "Hamnar i en fil på företagets dator och raderas när det här svaret är klart. Visas inte i chatten.",
+  "73f707bf2384b9a1": "Hamnar i filer på företagets dator och raderas när det här svaret är klart. Visas inte i chatten.",
+  "31293286f8944aa9": "Hamnar i en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
+  "52371597d0bb5477": "Hamnar i filer som agenten kan läsa i 24 timmar. Visas inte i chatten.",
   "a5d0450a81e31cfa": "Klistra in hemligheten",
+  "65fab2f9707ac1f1": "Sparas för en enda användning. Visas inte i chatten.",
+  "0410a7639f88a672": "I en fil på företagets dator, raderas när svaret är klart. Visas inte i chatten.",
+  "70b5a0fcba375fb8": "I filer på företagets dator, raderas när svaret är klart. Visas inte i chatten.",
+  "1b3c687b6d1c3986": "I en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
+  "aab7149f8865b2e9": "I filer som agenten kan läsa i 24 timmar. Visas inte i chatten.",
   "383ec0d25615ca90": ["Använd en 1Password-referens som ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2846,6 +2856,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Alla i den här chatten ser ditt svar.",
   "7077440eb88e4644": "Du avfärdade det här.",
   "722a60728c372f98": [["name"], " avfärdade det här."],
   "4b3d8dbf30d7171c": ["Du svarade: ”", ["value"], "”"],
@@ -13168,12 +13179,5 @@
   "729aee320c60dae6": "Dölj alla",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
-  "2428f72fe953e28e": "Alla i den här chatten ser ditt svar.",
-  "1b3c687b6d1c3986": "I en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
-  "aab7149f8865b2e9": "I filer som agenten kan läsa i 24 timmar. Visas inte i chatten.",
-  "65fab2f9707ac1f1": "Sparas för en enda användning. Visas inte i chatten.",
-  "6023ff547deece18": "Sparas för en enda användning. Visas inte för agenten eller i chatten.",
-  "31293286f8944aa9": "Hamnar i en fil som agenten kan läsa i 24 timmar. Visas inte i chatten.",
-  "52371597d0bb5477": "Hamnar i filer som agenten kan läsa i 24 timmar. Visas inte i chatten."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
 }

@@ -457,7 +457,17 @@
     ["number"],
     " a besoin d’un chemin sous body, headers ou query, et d’une valeur."
   ],
+  "6023ff547deece18": "Conservé pour un seul usage. Ni montré à l'agent, ni affiché dans le chat.",
+  "c1fb7922fbe89ff7": "Va dans un fichier sur l’ordinateur de l’entreprise, supprimé à la fin de cette réponse. Pas affiché dans le chat.",
+  "73f707bf2384b9a1": "Va dans des fichiers sur l’ordinateur de l’entreprise, supprimés à la fin de cette réponse. Pas affiché dans le chat.",
+  "31293286f8944aa9": "Va dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
+  "52371597d0bb5477": "Va dans des fichiers que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
   "a5d0450a81e31cfa": "Collez le secret",
+  "65fab2f9707ac1f1": "Conservé pour un seul usage. Non affiché dans le chat.",
+  "0410a7639f88a672": "Dans un fichier sur l’ordinateur de l’entreprise, supprimé à la fin de la réponse. Pas affiché dans le chat.",
+  "70b5a0fcba375fb8": "Dans des fichiers sur l’ordinateur de l’entreprise, supprimés à la fin de la réponse. Pas affiché dans le chat.",
+  "1b3c687b6d1c3986": "Dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
+  "aab7149f8865b2e9": "Dans des fichiers que l'agent peut lire pendant 24 heures. Non affichés dans le chat.",
   "383ec0d25615ca90": ["Utilisez une référence 1Password comme ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2866,6 +2876,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Tout le monde dans ce chat verra ta réponse.",
   "7077440eb88e4644": "Vous avez ignoré ceci.",
   "722a60728c372f98": [["name"], " a ignoré ceci."],
   "4b3d8dbf30d7171c": ["Vous avez répondu : « ", ["value"], " »"],
@@ -22880,12 +22891,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "2428f72fe953e28e": "Tout le monde dans ce chat verra ta réponse.",
-  "1b3c687b6d1c3986": "Dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
-  "aab7149f8865b2e9": "Dans des fichiers que l'agent peut lire pendant 24 heures. Non affichés dans le chat.",
-  "65fab2f9707ac1f1": "Conservé pour un seul usage. Non affiché dans le chat.",
-  "6023ff547deece18": "Conservé pour un seul usage. Ni montré à l'agent, ni affiché dans le chat.",
-  "31293286f8944aa9": "Va dans un fichier que l'agent peut lire pendant 24 heures. Non affiché dans le chat.",
-  "52371597d0bb5477": "Va dans des fichiers que l'agent peut lire pendant 24 heures. Non affiché dans le chat."
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

@@ -268,7 +268,7 @@ export const KIN_PLACES = [
   },
   {
     "id": "private-values",
-    "name": "An agent asks the owner for a password on T3's secret card",
+    "name": "An agent asks a person for a password on T3's secret card",
     "web": [
       "home",
       "chat",
@@ -281,11 +281,11 @@ export const KIN_PLACES = [
     ],
     "roles": {
       "owner": "both",
-      "co_owner": "none",
-      "lead": "none",
-      "member": "none"
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
-    "note": "T3's own request_secret and its card, drawn in the owner's own chat with the agent and waiting on them (so it rings). Refused in a group, a task's chat or a teammate's chat, and not given to delegated tasks. The value goes to T3's secret store; the chat, the card's state, the push and every record hold only what was asked and whether it was answered.",
+    "note": "T3's own request_secret and its card, drawn in a person's own chat with the agent on a turn their own message or tap started, and waiting on that person alone (so it rings only for them). Only their session can answer it; anyone else, the owner included, is told it doesn't exist. Refused in a group, the Team room, a task's chat, a scheduled run or a coding agent's message, and not given to delegated tasks. The value goes to a file on the company's computer that is deleted when the reply ends; the chat, the card's state, the push and every record hold only what was asked and whether it was answered.",
     "form": false
   },
   {

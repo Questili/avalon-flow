@@ -2,6 +2,7 @@ import { kinSimWebSocketProtocol } from "./kin/simProtocol.ts";
 import { makeKinHandlerContext, servedWsRpcGroup, withoutKinRpcs } from "./kin/rpcHandlers.ts";
 import { guardWorkflowDefinitions } from "./kin/workflowDefinitions.ts";
 import { authorizeAttachmentReadOnHost } from "./kin/chat/attachmentAccess.ts";
+import { admitSecretAnswer } from "./kin/chat/secretAnswer.ts";
 import { gateKinFile, loadKinAppConnection, type KinAppConnection } from "./kin/appRequirement.ts";
 import {
   AgentToolsListError,
@@ -2531,6 +2532,7 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.secretsAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+            Effect.andThen(admitSecretAnswer(currentSession, input)),
             Effect.andThen(secretRequests.answer(input)),
           ),
         [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),

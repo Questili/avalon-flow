@@ -24,5 +24,7 @@ export const KinSecretRequestCardState = Schema.Struct({
   delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
   fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
   secretStatus: OrchestrationV2SecretRequestStatus,
+  /** The value is deleted when the agent's reply ends; an older server keeps T3's 24 hours. */
+  lifetime: Schema.optional(Schema.Literal("reply")),
 });
 export type KinSecretRequestCardState = typeof KinSecretRequestCardState.Type;
