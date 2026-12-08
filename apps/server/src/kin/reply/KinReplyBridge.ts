@@ -788,8 +788,7 @@ const make = Effect.gen(function* () {
     function* (wake: Wake) {
       const rows = yield* sql<{ body: string }>`SELECT body FROM kin_messages
       WHERE org_id = ${wake.orgId} AND chat_id = ${wake.lane.chatId} AND author_kind = 'agent'
-        AND author_agent_id = ${wake.agentId} AND author_thread_id = ${wake.threadId}
-        AND created_at >= ${iso(wake.startedAt)}
+        AND posting_wakeup_id = ${wake.wakeupId}
         AND substr(COALESCE(client_message_id, ''), 1, ${STORED_UPDATE_PREFIX.length}) <> ${STORED_UPDATE_PREFIX}
       ORDER BY seq`;
       return new Set(rows.map((row) => normalized(row.body)));
@@ -806,8 +805,7 @@ const make = Effect.gen(function* () {
       SELECT json_extract(w.state_json, '$.question') AS question FROM kin_widgets w
       JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
       WHERE w.org_id = ${wake.orgId} AND w.chat_id = ${wake.lane.chatId} AND w.type = 'choice'
-        AND m.author_kind = 'agent' AND m.author_agent_id = ${wake.agentId}
-        AND m.author_thread_id = ${wake.threadId} AND m.created_at >= ${iso(wake.startedAt)}
+        AND m.posting_wakeup_id = ${wake.wakeupId}
       ORDER BY m.seq`;
     return rows.flatMap((row) => (row.question === null ? [] : [row.question]));
   });
@@ -969,15 +967,13 @@ const make = Effect.gen(function* () {
     const [row] = yield* sql<{ messageId: KinMessageId; body: string }>`SELECT
         message_id AS "messageId", body FROM kin_messages
       WHERE org_id = ${wake.orgId} AND chat_id = ${wake.lane.chatId} AND author_kind = 'agent'
-        AND author_agent_id = ${wake.agentId} AND author_thread_id = ${wake.threadId}
-        AND created_at >= ${iso(wake.startedAt)} AND kind = 'text' AND body <> ''
+        AND posting_wakeup_id = ${wake.wakeupId} AND kind = 'text' AND body <> ''
         AND form = 'brief' AND status = 'posted'
       ORDER BY seq LIMIT 1`;
     return wake.lastReply?.messageId === row?.messageId ? wake.lastReply : row;
   });
   // Cards this turn raised that wait on the lane's person, as each card itself says it.
   const waitingOn = Effect.fn("KinReplyBridge.waitingOn")(function* (wake: Wake) {
-    const since = iso(wake.startedAt);
     const rows = yield* sql<{ line: string | null }>`SELECT line FROM (
       SELECT w.created_at AS at, w.waiting_id AS id, CASE WHEN w.reason = 'approval' THEN m.body
           ELSE COALESCE(json_extract(g.state_json, '$.question'), json_extract(g.state_json, '$.title'),
@@ -988,16 +984,14 @@ const make = Effect.gen(function* () {
         WHERE w.org_id = ${wake.orgId} AND w.resolved_at IS NULL AND w.reason <> 'mention'
           AND w.person_id IN (SELECT person_id FROM kin_chat_members WHERE org_id = ${wake.orgId}
             AND chat_id = ${wake.lane.chatId} AND person_id IS NOT NULL AND left_at IS NULL)
-          AND ((m.author_kind = 'agent' AND m.author_agent_id = ${wake.agentId}
-              AND m.author_thread_id = ${wake.threadId} AND m.created_at >= ${since})
+          AND (m.posting_wakeup_id = ${wake.wakeupId}
             OR (g.type = 'approval' AND EXISTS (SELECT 1 FROM kin_pending_actions a
               WHERE a.org_id = w.org_id AND a.action_id = json_extract(g.state_json, '$.actionId')
                 AND a.requested_by_thread_id = ${wake.threadId} AND a.created_at >= ${wake.startedAt})))
       UNION ALL
       SELECT created_at, message_id, body FROM kin_messages
         WHERE org_id = ${wake.orgId} AND status = 'suggested' AND author_kind = 'agent'
-          AND author_agent_id = ${wake.agentId} AND author_thread_id = ${wake.threadId}
-          AND created_at >= ${since})
+          AND posting_wakeup_id = ${wake.wakeupId})
       ORDER BY at, id`;
     return rows.flatMap((row) => {
       const line = row.line?.split("\n").find((one) => one.trim() !== "");
@@ -2104,8 +2098,7 @@ const make = Effect.gen(function* () {
     const nudge = `send:${NUDGE_PREFIX}`;
     const rows = yield* sql`SELECT 1 FROM kin_messages a
         WHERE org_id = ${wake.orgId} AND chat_id = ${wake.lane.chatId} AND author_kind = 'agent'
-          AND author_agent_id = ${wake.agentId} AND author_thread_id = ${wake.threadId}
-          AND created_at >= ${iso(wake.startedAt)}
+          AND posting_wakeup_id = ${wake.wakeupId}
           AND substr(COALESCE(client_message_id, ''), 1, ${relay.length}) <> ${relay}
           AND substr(COALESCE(client_message_id, ''), 1, ${nudge.length}) <> ${nudge}
           AND substr(COALESCE(client_message_id, ''), 1, ${STORED_UPDATE_PREFIX.length}) <> ${STORED_UPDATE_PREFIX}
@@ -2120,8 +2113,7 @@ const make = Effect.gen(function* () {
     const rows = yield* sql`SELECT 1 FROM kin_messages m JOIN kin_widgets w
         ON w.org_id = m.org_id AND w.message_id = m.message_id AND w.type IN ${sql.in(SHOWS_ONLY)}
       WHERE m.org_id = ${wake.orgId} AND m.chat_id = ${wake.lane.chatId} AND m.author_kind = 'agent'
-        AND m.author_agent_id = ${wake.agentId} AND m.author_thread_id = ${wake.threadId}
-        AND m.created_at >= ${iso(wake.startedAt)}
+        AND m.posting_wakeup_id = ${wake.wakeupId}
       LIMIT 1`;
     return rows.length > 0;
   });

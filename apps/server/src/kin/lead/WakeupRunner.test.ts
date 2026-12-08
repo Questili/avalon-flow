@@ -7606,11 +7606,11 @@ describe("WakeupRunner", () => {
         SELECT 100 UNION ALL SELECT seq + 1 FROM held WHERE seq < ${100 + SESSION_CHANGES_CAP * 4}
       )
       INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
-        author_thread_id, author_owner_person_id, author_member_id, source_wakeup_id, author_role,
-        kind, body, mentions_json, status, created_at)
+        author_thread_id, author_owner_person_id, author_member_id, source_wakeup_id,
+        posting_wakeup_id, author_role, kind, body, mentions_json, status, created_at)
       SELECT 'held-' || seq, ${orgId}, 'direct', seq, 'agent', ${agentId}, ${carrying!.threadId},
-        'owner', 'direct-lead', ${carrying!.wakeupId}, 'member', 'text', 'Invented', '[]', 'posted',
-        '2026-11-26' FROM held`;
+        'owner', 'direct-lead', ${carrying!.wakeupId}, ${carrying!.wakeupId}, 'member', 'text',
+        'Invented', '[]', 'posted', '2026-11-26' FROM held`;
       yield* sql`INSERT INTO kin_org_state (org_id, paused, paused_at, paused_by) VALUES (${orgId}, 1, 1000, 'owner')`;
       yield* threads.interruptThread({
         projectId: projection.thread.projectId,
