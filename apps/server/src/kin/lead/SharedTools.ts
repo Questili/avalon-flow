@@ -339,19 +339,32 @@ const asksForRef = (args: unknown) =>
   (args.fields === undefined && args.value === undefined && args.delivery !== "file");
 
 /**
- * T3's private card answers through the owner's own session, so it is asked only in a chat where
- * the agent's owner is the one person: never in a group or a task's chat.
+ * T3's private card is answered through the owner's own session, so it is asked only in the
+ * owner's direct chat with the agent, with no other person in it, in a turn the owner started
+ * there by a message or a tap of their own: never in a group, the Team room, a task's chat, an
+ * unattended run, a turn another lead passed on, or a message a key or coding agent sent.
  */
 const ownerAlone = Effect.fn("KinSharedTools.ownerAlone")(function* (turn: Turn) {
   const chat = yield* turnChat(turn);
-  if (chat === undefined) return false;
+  if (chat === undefined || !chat.asked) return false;
   const sql = yield* SqlClient.SqlClient;
-  const people = yield* sql<{ personId: string; owner: number }>`SELECT m.person_id AS "personId",
-      m.person_id = a.owner_person_id AS owner
-    FROM kin_chat_members m JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = ${turn.agentId}
-    WHERE m.org_id = ${turn.orgId} AND m.chat_id = ${chat.chatId}
-      AND m.principal_kind = 'person' AND m.left_at IS NULL`;
-  return people.length === 1 && people[0]!.owner === 1;
+  const [found] = yield* sql<{ people: number; owner: number; started: number }>`SELECT
+      (SELECT COUNT(*) FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+        AND m.principal_kind = 'person' AND m.left_at IS NULL) AS people,
+      (SELECT COUNT(*) FROM kin_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
+        AND m.principal_kind = 'person' AND m.left_at IS NULL
+        AND m.person_id = a.owner_person_id) AS owner,
+      (SELECT COUNT(*) FROM kin_events e WHERE e.org_id = c.org_id AND e.agent_id = a.agent_id
+        AND e.wakeup_id = ${turn.wakeupId} AND e.tag IN ('chat.message', 'widget.action')
+        AND json_extract(e.json, '$.chatId') = c.chat_id
+        AND json_extract(e.json, '$.origin') IS NULL
+        AND json_extract(e.json, '$.provenance._tag') = 'human'
+        AND json_extract(e.json, '$.provenance.personId') = a.owner_person_id
+        AND NOT EXISTS (SELECT 1 FROM kin_event_outside o
+          WHERE o.org_id = e.org_id AND o.event_id = e.event_id)) AS started
+    FROM kin_chats c JOIN kin_agents a ON a.org_id = c.org_id AND a.agent_id = ${turn.agentId}
+    WHERE c.org_id = ${turn.orgId} AND c.chat_id = ${chat.chatId} AND c.kind = 'direct'`;
+  return found !== undefined && found.people === 1 && found.owner === 1 && found.started > 0;
 });
 
 export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
