@@ -711,7 +711,7 @@ export const KinChoiceCardState = Schema.Struct({
    * (that chat, or its agent when the chat is someone's own). Never the answer itself.
    */
   toldTo: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(200))),
-  /** An ask answered in words: the person's own words, as the host took them. */
+  /** What the person wrote: their words (on the card or in chat), else the values they filled in. */
   answerWords: Schema.optionalKey(KinText.check(Schema.isMaxLength(2000))),
   /** Who settled the card, by name at the time; set by the host beside `answer`. */
   decidedBy: Schema.optionalKey(

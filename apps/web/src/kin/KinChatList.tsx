@@ -801,6 +801,7 @@ function KinWaiting(props: {
                     item={item}
                     viewerPersonId={props.meIn(item.orgId)}
                     environmentId={props.environmentId}
+                    chats={props.chats}
                     onReread={props.onReread}
                   />
                 )}

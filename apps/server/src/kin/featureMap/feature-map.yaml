@@ -190,6 +190,26 @@ features:
       - packages/client-runtime/src/kin/kinInboxModel.test.ts
       - apps/server/src/kin/questions/openQuestions.test.ts
 
+  - id: private-values
+    name: An agent asks the owner for a password on T3's secret card
+    tab: chats
+    web: [home, chat, card:Secret request]
+    phone: [tab:chats, KinChat, card:Secret request]
+    roles: { owner: both, co_owner: none, lead: none, member: none }
+    tools: [request_secret]
+    note: >-
+      T3's own request_secret and its card, drawn in the owner's own chat with the agent and
+      waiting on them (so it rings). Refused in a group, a task's chat or a teammate's chat, and
+      not given to delegated tasks. The value goes to T3's secret store; the chat, the card's state,
+      the push and every record hold only what was asked and whether it was answered.
+    proof:
+      - apps/server/src/kin/lead/secretRequestGate.test.ts
+      - apps/server/src/kin/reply/KinReplyBridge.test.ts
+      - apps/server/src/kin/push/KinPushSender.test.ts
+      - packages/client-runtime/src/kin/kinCardPresentation.test.ts
+      - apps/web/src/kin/KinCards.browser.test.tsx
+      - apps/mobile/src/features/chats/widgets/KinChoiceCard.test.tsx
+
   - id: open-questions
     name: An agent's question with its default and day, asked once
     tab: chats
@@ -2147,8 +2167,8 @@ unlisted:
   "rpc:kin.approvals.registerKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
   "rpc:kin.approvals.revokeKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
   "rpc:kin.approvals.listKeys": Retired; returns empty keys and activity to an old phone during the same compatibility window.
-  "rpc:kin.audit.list": Served; no client shows the audit log yet.
-  "rpc:kin.audit.verify": Served; no client checks the audit log yet.
+  "rpc:kin.audit.list": Retired; answers no-longer-available after owner-level check (replaced by kin_operations).
+  "rpc:kin.audit.verify": Retired; answers no-longer-available after owner-level check (replaced by kin_operations).
   "rpc:kin.levels.get": Served; no client shows levels yet.
   "rpc:kin.levels.lower": Served; no client changes levels yet.
   "rpc:kin.levels.raise": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.

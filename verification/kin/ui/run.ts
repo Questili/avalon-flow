@@ -50,7 +50,8 @@ const env: NodeJS.ProcessEnv = {
   KIN_ENABLED: "true",
   T3CODE_DEV_SEED: "0",
   T3CODE_DEV_AUTH_TOKEN: NodeCrypto.randomBytes(24).toString("hex"),
-  KIN_DEV_FAKE_MAIL: "google:accounts@ambermill.example",
+  KIN_VERIFY_SERVER_ENTRY: "scripts/kin-verify-server.ts",
+  KIN_VERIFY_FAKE_MAIL: "google:accounts@ambermill.example",
 };
 for (const name of ["VITE_HTTP_URL", "VITE_WS_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"])
   delete env[name];

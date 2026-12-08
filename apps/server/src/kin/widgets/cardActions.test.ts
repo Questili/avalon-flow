@@ -37,6 +37,8 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinConnections, NOT_CHECKED } from "../connections/ConnectionsService.ts";
+import { KinDevFakes } from "../connections/DevFakes.ts";
+import { kinDevFakes } from "../connections/DevFakeVendors.ts";
 import { fileStore, makeFakeMail } from "../connections/FakeMail.ts";
 import * as ServerConfig from "../../config.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -135,9 +137,8 @@ const devMail = Layer.mergeAll(
       devUrl: new URL("http://localhost:5733"),
     })),
   ),
-  ConfigProvider.layer(
-    ConfigProvider.fromUnknown({ KIN_ENABLED: true, KIN_DEV_FAKE_MAIL: `microsoft:${HELLO}` }),
-  ),
+  ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true })),
+  Layer.succeed(KinDevFakes, kinDevFakes({ mail: `microsoft:${HELLO}` })),
 ).pipe(Layer.provide(kinSecretsTest));
 const layerOver = (dev: boolean) =>
   Layer.mergeAll(

@@ -1,0 +1,109 @@
+import type { EnvironmentId } from "@t3tools/contracts";
+import type { ReactNode } from "react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+
+type Props = { readonly children?: ReactNode } & Record<string, unknown>;
+
+vi.mock("react-native", () => ({
+  View: ({ children }: Props) => <div>{children}</div>,
+}));
+vi.mock("../../components/ui/AppSymbol", () => ({
+  SymbolView: ({ name }: Props) => <i data-symbol={JSON.stringify(name)} />,
+}));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: ({ children, numberOfLines }: Props) => (
+    <p data-lines={String(numberOfLines ?? "any")}>{children}</p>
+  ),
+  AppTextInput: () => <input />,
+}));
+vi.mock("../../components/ui/SecretTextInput", () => ({
+  SecretTextInput: ({ accessibilityLabel }: Props) => (
+    <input type="password" aria-label={String(accessibilityLabel)} />
+  ),
+}));
+vi.mock("../../components/ui/Button", () => ({
+  Button: ({ label }: Props) => <button type="button">{String(label)}</button>,
+}));
+vi.mock("../../components/ui/Chip", () => ({ Chip: () => null }));
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: { answerSecretRequest: {}, configValueAtom: () => ({}) },
+}));
+vi.mock("../../state/session", () => ({ useEnvironmentScope: () => false }));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () => ({}) }));
+vi.mock("../../lib/openExternalUrl", () => ({ tryOpenExternalUrl: () => {} }));
+
+import { SecretRequestCard } from "./SecretRequestCard";
+
+const ENV = "env-1" as EnvironmentId;
+const asked = {
+  type: "secret_request",
+  id: "secret-1",
+  threadId: "chief-thread",
+  label: "GST portal password for the Juniper Cold Chain filing",
+  reason: "To file this month's return.",
+  delivery: "file",
+} as const;
+
+function draw(item: object) {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() =>
+    root.render(
+      <SecretRequestCard
+        environmentId={ENV}
+        projectedItem={{ item: item as never, visibility: "local" }}
+        iconColor="#888"
+      />,
+    ),
+  );
+  return {
+    text: () => host.textContent ?? "",
+    host,
+    [Symbol.dispose]: () => act(() => root.unmount()),
+  };
+}
+
+it("asks with Save, and says before the answer what the answered card will say", () => {
+  using card = draw({ ...asked, secretStatus: "pending" });
+  expect(card.host.querySelector("input[type=password]")).not.toBeNull();
+  expect([...card.host.querySelectorAll("button")].map((one) => one.textContent)).toEqual([
+    "Save",
+    "Decline",
+  ]);
+  expect(card.text()).toContain(
+    "Goes into a file the agent can read for 24 hours. Not shown in chat.",
+  );
+  expect(card.text()).not.toMatch(/secur|privat/i);
+});
+
+it.each([
+  {
+    what: "one file",
+    item: { ...asked, secretStatus: "saved" },
+    line: "In a file the agent can read for 24 hours. Not shown in chat.",
+  },
+  {
+    what: "several files",
+    item: {
+      ...asked,
+      fields: [
+        { name: "user", label: "User ID" },
+        { name: "password", label: "Password" },
+      ],
+      secretStatus: "saved",
+    },
+    line: "In files the agent can read for 24 hours. Not shown in chat.",
+  },
+  { what: "refused", item: { ...asked, secretStatus: "declined" }, line: "Declined" },
+])("answered ($what), it says so in full, holds no input, and wraps", ({ item, line }) => {
+  using card = draw(item);
+  expect(card.text()).toContain(`${asked.label} · ${line}`);
+  expect(card.host.querySelector("input")).toBeNull();
+  // No line cap: at the largest text on a narrow phone, the line wraps instead of cutting off.
+  const row = [...card.host.querySelectorAll("p")].find((one) => one.textContent?.includes(line));
+  expect(row?.dataset.lines).toBe("any");
+});

@@ -1,10 +1,13 @@
 import {
+  AuthKinChatScope,
+  EnvironmentAuthorizationError,
   KinChatError,
   KinAsksDismissAllRpc,
   KinConnectionRpcs,
   type KinGitHubStatus,
   type KinOrgId,
   KinWidgetId,
+  authScopeRequiredResponse,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -32,6 +35,8 @@ import { ghApiLayer, KinGitHubApi } from "../github/GitHubWatch.ts";
 import { agentsView, KinGitHubApp } from "../github/KinGitHubApp.ts";
 import { KinGitHubLogin } from "./GitHubLogin.ts";
 import { KinRecords } from "../work/KinRecords.ts";
+import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { Operations } from "../operations/Operations.ts";
 
 const group = RpcGroup.make(...KinConnectionRpcs, KinAsksDismissAllRpc);
 const isChatError = Schema.is(KinChatError);
@@ -73,7 +78,8 @@ export const makeKinConnectionHandlers = Effect.fn("makeKinConnectionHandlers")(
       people: ReadonlyArray<PersonIdentity>,
       chat: KinChatService["Service"],
       records: KinRecords["Service"],
-    ) => Effect.Effect<A, KinChatError>,
+      operations: Operations["Service"],
+    ) => Effect.Effect<A, KinChatError | EnvironmentAuthorizationError>,
   ) {
     if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* disabled;
     const services = kin.value.services.value;
@@ -83,6 +89,7 @@ export const makeKinConnectionHandlers = Effect.fn("makeKinConnectionHandlers")(
       people,
       Context.get(services, KinChatService),
       Context.get(services, KinRecords),
+      Context.get(services, Operations),
     );
   });
   const github = Effect.fn("KinGitHubLogin.rpc")(function* <A>(
@@ -335,36 +342,55 @@ export const makeKinConnectionHandlers = Effect.fn("makeKinConnectionHandlers")(
     "kin.connections.setSignInClient": (input) =>
       call((c, people) => c.setSignInClient(people, input)),
     "kin.connections.sendEdited": (input) =>
-      call((c, people, chat, records) =>
-        c.sendEdited(people, input, {
-          close: (widgetId) =>
-            chat
-              .closeReplaced({ orgId: input.orgId, widgetId: KinWidgetId.make(widgetId) })
-              .pipe(Effect.mapError(chatFailure)),
-          post: (agent, card) =>
-            chat
-              .ask(agent, {
-                ...card,
-                options: [
-                  { label: "Confirm", kind: "yes" },
-                  { label: "Cancel", kind: "no" },
-                ],
-              })
-              .pipe(Effect.mapError(chatFailure)),
-          canTap: (person, widgetId) =>
-            chat
-              .canTap(person, { widgetId: KinWidgetId.make(widgetId) })
-              .pipe(Effect.mapError(chatFailure)),
-          act: (person, act) => chat.act(person, act).pipe(Effect.mapError(chatFailure)),
-          // Only the refusal's warning redraw rewrites here: Tasks rows read the warning again.
-          rewrite: (card) =>
-            chat
-              .setSendCard({
-                ...card,
-                orgId: input.orgId,
-                widgetId: KinWidgetId.make(card.widgetId),
-              })
-              .pipe(Effect.mapError(chatFailure), Effect.tap(records.announce(input.orgId))),
+      call((c, people, chat, records, operations) =>
+        Effect.gen(function* () {
+          const caller = people.find((person) => person.orgId === input.orgId);
+          if (caller === undefined) {
+            return yield* new EnvironmentAuthorizationError({
+              message: REFUSAL_WORDS.ownerOnly,
+              ...authScopeRequiredResponse(AuthKinChatScope),
+            });
+          }
+          yield* operations.checkAccess(
+            "mail.send",
+            {
+              orgId: input.orgId,
+              actor: { kind: "person", personId: caller.personId },
+              via: "rpc",
+              rpcTag: "kin.connections.sendEdited",
+            },
+            { target: input.widgetId, args: { widgetId: input.widgetId } },
+          );
+          return yield* c.sendEdited(people, input, {
+            close: (widgetId) =>
+              chat
+                .closeReplaced({ orgId: input.orgId, widgetId: KinWidgetId.make(widgetId) })
+                .pipe(Effect.mapError(chatFailure)),
+            post: (agent, card) =>
+              chat
+                .ask(agent, {
+                  ...card,
+                  options: [
+                    { label: "Confirm", kind: "yes" },
+                    { label: "Cancel", kind: "no" },
+                  ],
+                })
+                .pipe(Effect.mapError(chatFailure)),
+            canTap: (person, widgetId) =>
+              chat
+                .canTap(person, { widgetId: KinWidgetId.make(widgetId) })
+                .pipe(Effect.mapError(chatFailure)),
+            act: (person, act) => chat.act(person, act).pipe(Effect.mapError(chatFailure)),
+            // Only the refusal's warning redraw rewrites here: Tasks rows read the warning again.
+            rewrite: (card) =>
+              chat
+                .setSendCard({
+                  ...card,
+                  orgId: input.orgId,
+                  widgetId: KinWidgetId.make(card.widgetId),
+                })
+                .pipe(Effect.mapError(chatFailure), Effect.tap(records.announce(input.orgId))),
+          });
         }),
       ),
     "kin.connections.saveEdited": (input) =>

@@ -7,7 +7,7 @@ import { WEEK_MS } from "../durations.ts";
 /**
  * A local mailbox that answers the Gmail, Google token, Microsoft Graph and Microsoft token calls
  * Kin's real providers make, so connecting, polling, reading and sending all run their real code
- * with nothing leaving the machine. For tests, and for `vp run dev` with `KIN_DEV_FAKE_MAIL`.
+ * with nothing leaving the machine. For tests and the kin-verify rig (`KIN_VERIFY_FAKE_MAIL`).
  */
 export type FakeMailProvider = "google" | "microsoft";
 
@@ -128,6 +128,13 @@ export const fileStore = (path: string): FakeMailStore => ({
   save: (state) => NodeFS.writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`),
 });
 
+const VENDOR_HOSTS = new Set([
+  "oauth2.googleapis.com",
+  "login.microsoftonline.com",
+  "gmail.googleapis.com",
+  "www.googleapis.com",
+  "graph.microsoft.com",
+]);
 const GMAIL = "/gmail/v1/users/me";
 const GRAPH = "/v1.0/me";
 
@@ -1076,6 +1083,9 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     });
   };
 
+  /** The vendors' hosts this fake answers for, and nothing else. */
+  const answers = (url: URL) => url.protocol === "https:" && VENDOR_HOSTS.has(url.host);
+
   /** Answers for the vendors' hosts; anything else goes to `fallback`. */
   const handle = (fallback: typeof globalThis.fetch) =>
     Object.assign(
@@ -1104,6 +1114,7 @@ export const makeFakeMail = (store: FakeMailStore = memoryStore(), now = Date.no
     failRead,
     putEvent,
     sent,
+    owns: answers,
     handle,
     load: store.load,
   };
