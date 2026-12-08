@@ -43,4 +43,5 @@ export const attachmentEnvironment = {
   // A Kin teammate's chat-only session may upload; the host grants it upload URLs only.
   createUploadUrl: requireAttachmentWriteAccess(commands.createUploadUrl, true),
   remove: requireAttachmentWriteAccess(commands.remove),
+  checkHttpOrigin: commands.checkHttpOrigin,
 };

@@ -512,7 +512,7 @@ function kinSendView(
     })),
     attachments: send.attachments.map((file) => ({
       name: file.name,
-      detail: [file.label, formatAttachmentSize(file.bytes)]
+      detail: [file.label, formatAttachmentSize(file.bytes, undefined, undefined)]
         .filter((part) => part !== null)
         .join(" · "),
     })),
