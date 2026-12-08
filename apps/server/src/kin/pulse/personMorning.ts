@@ -18,7 +18,7 @@ import { validZone } from "../triggers/quietHold.ts";
 import { storedWorkHours } from "../triggers/quietHours.ts";
 import { dueWhenText, endOfDay, ownerZone, startOfDay } from "../work/recordRows.ts";
 import { KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";
-import { asideOf, type Hold } from "./holds.ts";
+import { asideOf, asideRecords, type Hold } from "./holds.ts";
 import { holderLine, noticeHolder } from "./holderNotice.ts";
 import { LOOKED_AFTER_SENSES } from "./senses/deals.ts";
 import { type SenseContext, type SensedFact } from "./senses/shared.ts";
@@ -266,16 +266,17 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     const clock = { zone, locale: KIN_TEXT_LOCALE };
     const when = (row: { readonly dueAt: number; readonly allDay: number }) =>
       dueWhenText(row.dueAt, row.allDay === 1, ctx.zone, clock, "day");
-    const [today] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_records r
+    const today = yield* sql<{
+      recordId: string;
+    }>`SELECT r.record_id AS "recordId" FROM kin_records r
       WHERE r.org_id = ${orgId} AND r.register_id = 'work' AND r.side = 'ours'
         AND r.state IN ('open', 'doing', 'waiting') AND r.party_id IS NOT NULL
         AND COALESCE(r.category, '') <> 'obligation'
         AND r.owner_kind = 'person' AND r.owner_id = ${personId}
-        AND r.due_at >= ${from} AND r.due_at <= ${to}`;
+        AND r.due_at >= ${from} AND r.due_at <= ${to} ORDER BY r.record_id`;
     const clientsOn = sectionOn(input.shell, "clients");
-    const followUps = clientsOn ? (today?.count ?? 0) : 0;
     // Promises of theirs due from today through the week, each once: here, not in Needs you.
-    const promised = !clientsOn
+    const promisedRows = !clientsOn
       ? []
       : yield* sql<{
           recordId: string;
@@ -291,6 +292,19 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
         AND r.owner_kind = 'person' AND r.owner_id = ${personId}
         AND r.due_at >= ${from} AND r.due_at <= ${day7} AND ${seenBy(sql, viewer)}
       ORDER BY r.due_at, r.key`;
+    // What they set aside, or the company did, is on no line of the page.
+    const setAside = (rows: ReadonlyArray<{ readonly recordId: string }>) =>
+      asideRecords({
+        orgId,
+        holds: input.holds,
+        personId,
+        recordIds: rows.map((row) => row.recordId),
+      });
+    const held = yield* setAside([...today, ...promisedRows]);
+    const free = <Row extends { readonly recordId: string }>(rows: ReadonlyArray<Row>) =>
+      rows.filter((row) => !held.has(row.recordId));
+    const followUps = clientsOn ? free(today).length : 0;
+    const promised = free(promisedRows);
     const promisedIds = new Set(promised.map((row) => row.recordId));
     // What a client owes them that is late is a line on the client, not their own late task.
     const listed = (fact: KinPulseFact) =>
@@ -352,11 +366,13 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     const steps = !clientsOn
       ? []
       : yield* sql<{
+          recordId: string;
           title: string;
           client: string;
           dueAt: number;
           allDay: number;
-        }>`SELECT r.title, c.title AS client, r.due_at AS "dueAt", r.due_all_day AS "allDay"
+        }>`SELECT r.record_id AS "recordId", r.title, c.title AS client, r.due_at AS "dueAt",
+        r.due_all_day AS "allDay"
       FROM kin_records r JOIN kin_records c ON c.org_id = r.org_id AND c.record_id = r.party_id
       WHERE r.org_id = ${orgId} AND r.register_id = 'work' AND r.side = 'ours'
         AND COALESCE(r.category, '') <> 'obligation'
@@ -368,11 +384,13 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     const owed = !clientsOn
       ? []
       : yield* sql<{
+          recordId: string;
           title: string;
           client: string;
           dueAt: number;
           allDay: number;
-        }>`SELECT r.title, c.title AS client, r.due_at AS "dueAt", r.due_all_day AS "allDay"
+        }>`SELECT r.record_id AS "recordId", r.title, c.title AS client, r.due_at AS "dueAt",
+        r.due_all_day AS "allDay"
       FROM kin_records r JOIN kin_records c ON c.org_id = r.org_id AND c.record_id = r.party_id
       WHERE r.org_id = ${orgId} AND r.register_id = 'work' AND r.side = 'theirs'
         AND r.category = 'obligation' AND r.state IN ('open', 'doing', 'waiting')
@@ -382,30 +400,37 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     const expected = !sectionOn(input.shell, "deals")
       ? []
       : yield* sql<{
+          recordId: string;
           title: string;
           client: string;
           dueAt: number;
           allDay: number;
-        }>`SELECT r.title, c.title AS client, r.due_at AS "dueAt", r.due_all_day AS "allDay"
+        }>`SELECT r.record_id AS "recordId", r.title, c.title AS client, r.due_at AS "dueAt",
+        r.due_all_day AS "allDay"
       FROM kin_records r JOIN kin_records c ON c.org_id = r.org_id AND c.record_id = r.party_id
       WHERE r.org_id = ${orgId} AND r.register_id = 'deals' AND r.state = 'open'
         AND r.owner_kind = 'person' AND r.owner_id = ${personId} AND ${seenBy(sql, viewer)}
         AND r.due_at > ${to} AND r.due_at <= ${day7}
       ORDER BY r.due_at, r.key LIMIT ${SHOWN}`;
+    const ahead = yield* setAside([...steps, ...owed, ...expected]);
     const comingUp = [
       ...steps.map((row) => ({
+        recordId: row.recordId,
         at: row.dueAt,
         line: `${row.title} (${row.client}), ${when(row)}.`,
       })),
       ...expected.map((row) => ({
+        recordId: row.recordId,
         at: row.dueAt,
         line: `${row.title} for ${row.client} is expected by ${when(row)}.`,
       })),
       ...owed.map((row) => ({
+        recordId: row.recordId,
         at: row.dueAt,
         line: `${row.title} from ${row.client}, by ${when(row)}.`,
       })),
     ]
+      .filter((one) => !ahead.has(one.recordId))
       .toSorted((a, b) => a.at - b.at)
       .map((one) => one.line);
     const body = morningBody({ needsYou, money, clients, comingUp });

@@ -218,6 +218,10 @@ export const OUTSIDE_TOOLS = {
   company_profile: "allowed",
   // Only a card: the owner's Confirm applies it, in their own tap.
   company_sections: "allowed",
+  // How the asker's own space looks; recorded and undone like any change, and grants nothing.
+  space_read: "allowed",
+  space_shape: "allowed",
+  space_catalogue: "allowed",
   // A feed it proposes would fetch from a source outside text named, on a schedule.
   numbers_watch: "refused",
   statement_read: "allowed",

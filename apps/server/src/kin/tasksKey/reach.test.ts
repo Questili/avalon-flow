@@ -883,6 +883,14 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.companySettings.set": "stays in the app: 5 (host, company sections and settings)",
   "kin.app.requirement": "not a person action (screens only: whether this phone app is new enough)",
   "kin.app.builds": "not a person action (screens only: which phone apps are in use)",
+  "kin.spaces.list": "not a person action (screens only: the spaces in the dock)",
+  "kin.spaces.subscribe": "not a person action (screens only: live space stream)",
+  "kin.spaces.catalogue":
+    "not a person action (screens only: a person's own layout; their agent shapes it in chat)",
+  "kin.spaces.shape":
+    "not a person action (screens only: a person's own layout; their agent shapes it in chat)",
+  "kin.spaces.change":
+    "not a person action (screens only: a space's forms; keys use create_client, update_client and update_deal)",
 };
 
 it("the reach table covers every Kin RPC and names exactly the coding agent tools", () => {

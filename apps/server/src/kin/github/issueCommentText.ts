@@ -15,7 +15,8 @@ const COMMENT_RULE = {
   slash: "Avalon Flow does not post lines starting with /.",
   length: "Avalon Flow posts at most 2,000 characters.",
   empty: "Avalon Flow needs a comment body.",
-  mention: (name: string) => `Avalon Flow wrote ${name} as text, so it notified no one.`,
+  mention: (names: ReadonlyArray<string>) =>
+    `Avalon Flow does not mention ${names.join(", ")} in a public triage comment; reword without the @mention. Nothing was posted.`,
 };
 
 const intoRepo = (value: string, repo: string) => {
@@ -43,7 +44,7 @@ const markdownNodes = (tree: Markdown) => {
     const node = pending.pop()!;
     nodes.push(node);
     if ("children" in node) {
-      for (const child of node.children) pending.push(child);
+      for (let i = node.children.length - 1; i >= 0; i -= 1) pending.push(node.children[i]!);
     }
   }
   return nodes;
@@ -64,14 +65,19 @@ const inlineText = (node: Node): string => {
   }
 };
 
-const hasUnlistedMention = (value: string, people: ReadonlySet<string>) =>
-  Array.from(value.matchAll(/(^|[^\w])@([A-Za-z0-9-]+(?:\/[\w.-]+)?)/g)).some(
-    ([, , login]) => !people.has(login!.toLowerCase()),
-  );
+const unlistedMentions = (value: string, people: ReadonlySet<string>) => {
+  const found: string[] = [];
+  const seen = new Set<string>();
+  for (const [, , login] of value.matchAll(/(^|[^\w])@([A-Za-z0-9-]+(?:\/[\w.-]+)?)/g)) {
+    const lower = login!.toLowerCase();
+    if (people.has(lower) || seen.has(lower)) continue;
+    seen.add(lower);
+    found.push(`@${login}`);
+  }
+  return found;
+};
 
-type CommentText =
-  | { readonly body: string; readonly notes: ReadonlyArray<string> }
-  | { readonly refusal: string };
+type CommentText = { readonly body: string } | { readonly refusal: string };
 
 export const issueCommentText = (
   input: string,
@@ -89,19 +95,10 @@ export const issueCommentText = (
   body = body.trimEnd();
   if (body.trim() === "") return { refusal: COMMENT_RULE.empty };
   if (limited && Array.from(body).length > MAX_COMMENT) return { refusal: COMMENT_RULE.length };
-  let safe = body;
-  const defused = new Set<string>();
   if (people !== undefined) {
     const nodes = markdownNodes(markdown.parse(body));
-    const literalTicks = new Set<number>();
-    for (const node of nodes) {
-      if (node.type === "text")
-        for (const ticks of node.value.matchAll(/`+/g)) literalTicks.add(ticks[0].length);
-    }
-    let ticks = 1;
-    while (literalTicks.has(ticks)) ticks += 1;
-    const delimiter = "`".repeat(ticks);
-    const edits: { start: number; end: number; replacement: string }[] = [];
+    const mentions: string[] = [];
+    const seenMentions = new Set<string>();
     for (const node of nodes) {
       if (node.type === "html") return { refusal: COMMENT_RULE.html };
       if (node.type === "image" || node.type === "imageReference")
@@ -118,27 +115,18 @@ export const issueCommentText = (
       }
       for (const match of body
         .slice(start, end)
-        .matchAll(/(?:@|&#0*64;?|&#x0*40;?|&commat;)([\w-]+(?:\/[\w-]+)?)/gi)) {
+        .matchAll(/(?:^|[^\w])(?:@|&#0*64;?|&#x0*40;?|&commat;)([\w-]+(?:\/[\w-]+)?)/gi)) {
         const login = match[1]!;
-        if (people.has(login.toLowerCase())) continue;
-        const at = start + match.index;
-        const end = at + match[0].length;
-        const before = body[at - 1] === "`" ? " " : "";
-        const after = body[end] === "`" ? " " : "";
-        edits.push({
-          start: at,
-          end,
-          replacement: `${before}${delimiter}@${login}${delimiter}${after}`,
-        });
-        defused.add(`@${login}`);
+        const lower = login.toLowerCase();
+        if (people.has(lower) || seenMentions.has(lower)) continue;
+        seenMentions.add(lower);
+        mentions.push(`@${login}`);
       }
     }
     if (/^[^\S\r\n]*\//m.test(body)) return { refusal: COMMENT_RULE.slash };
-    for (const { start, end, replacement } of edits.toSorted((a, b) => b.start - a.start)) {
-      safe = safe.slice(0, start) + replacement + safe.slice(end);
-    }
+    if (mentions.length > 0) return { refusal: COMMENT_RULE.mention(mentions) };
   }
-  const posted = signed(safe, agentName);
+  const posted = signed(body, agentName);
   if (limited && Array.from(posted).length > MAX_COMMENT) return { refusal: COMMENT_RULE.length };
   if (people !== undefined) {
     // After parsing, a backtick inside a text node is literal, not protection from a mention.
@@ -149,8 +137,9 @@ export const issueCommentText = (
           : node.type === "paragraph" || node.type === "heading" || node.type === "tableCell"
             ? node.children.map(inlineText).join("")
             : "";
-      if (hasUnlistedMention(value, people)) return { refusal: COMMENT_RULE.links(repo) };
+      const found = unlistedMentions(value, people);
+      if (found.length > 0) return { refusal: COMMENT_RULE.mention(found) };
     }
   }
-  return { body: posted, notes: [...defused].map(COMMENT_RULE.mention) };
+  return { body: posted };
 };

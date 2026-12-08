@@ -34,6 +34,7 @@ import { codingAgentSource, storedStamp } from "./OutsideContent.ts";
 import { noticeExcerpt, postPrivateNotice } from "./privateNoticeChat.ts";
 import * as Reach from "./Reach.ts";
 import { retiredAgentNotice, retiredNoticeId } from "./Retirement.ts";
+import { retryTyped } from "./typedRetry.ts";
 
 export const UNANSWERED_NOTICE_PREFIX = "kin-unanswered:";
 const LIMIT_ID = "kin-dm-limit-";
@@ -404,6 +405,8 @@ export const queueForMessage = Effect.fn("KinChatWake.queueForMessage")(function
   );
   const { chatMeta, targets } = yield* answerersForMessage(message);
   if (chatMeta === undefined) return [] as KinAgentId[];
+  if (!catchingUp && message.kind === "text" && (yield* retryTyped(message)))
+    return [] as KinAgentId[];
   if (targets.length === 0) {
     if (chatMeta.kind === "direct" || (catchingUp && chatMeta.defaultAnswerer !== 0)) {
       const retired = yield* retiredLeadInChat(sql, message.orgId, message.chatId);

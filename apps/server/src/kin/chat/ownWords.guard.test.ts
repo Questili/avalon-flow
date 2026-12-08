@@ -84,6 +84,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/work/leadWork.ts": [1, 2, 5, OWN_WORD],
   "kin/work/recordRows.ts": [0, 2, 0, OWN_WORD],
   "kin/work/registers.ts": [0, 2, 0, OWN_WORD],
+  // Stamps carried-over coding-agent comments with KEY_SENT_STORED so typedSql keeps excluding them.
+  "kin/work/taskCommentCarryOver.ts": [0, 0, 2, OWN_WORD],
   "kin/work/taskDiscuss.ts": [1, 0, 0, SHOWN],
 };
 

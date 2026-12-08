@@ -306,6 +306,8 @@ const TOOL_LABELS: ReadonlyArray<readonly [RegExp, string | null]> = [
     /(?:^|__|\.)(?:records_query|record_get|client_read|pipeline_read|deal_stages|dates_query)$/,
     "Reading records",
   ],
+  [/(?:^|__|\.)(?:space_read|space_catalogue)$/, "Looking over your page"],
+  [/(?:^|__|\.)space_shape$/, "Rearranging your page"],
   [/(?:^|__|\.)record_create$/, "Adding a record"],
   [/(?:^|__|\.)record_comment$/, "Commenting on a record"],
   [/(?:^|__|\.)record_\w+$/, "Updating a record"],
