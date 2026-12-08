@@ -44,7 +44,6 @@ import { textLocale, type TextClock } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import {
   accountsOf,
-  CONFIRM_LEAD_MS,
   digestOf,
   mediaOf,
   ownerLevelGroup,
@@ -72,10 +71,26 @@ const decodePack = Schema.decodeUnknownEffect(KinSocialPackCard);
 export const readWeek = Schema.decodeUnknownOption(KinSocialWeekCard);
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
-const isWeekAction = (actionId: string): actionId is KinSocialWeekCardAction =>
-  KIN_SOCIAL_WEEK_CARD_ACTIONS.some((action) => action === actionId);
+type WeekAction = Exclude<KinSocialWeekCardAction, "client_ok">;
+const isWeekAction = (actionId: string): actionId is WeekAction =>
+  actionId !== "client_ok" && KIN_SOCIAL_WEEK_CARD_ACTIONS.some((action) => action === actionId);
 const isPackAction = (actionId: string): actionId is KinSocialPackCardAction =>
   KIN_SOCIAL_PACK_CARD_ACTIONS.some((action) => action === actionId);
+
+const ownerLevelAwaiting = Effect.fn("KinSocialCards.awaiting")(function* (
+  orgId: KinOrgId,
+  chatId: KinChatId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const awaiting = yield* sql<{ personId: KinPersonId }>`SELECT m.person_id AS "personId"
+    FROM kin_chat_members m JOIN kin_chats c USING (org_id, chat_id)
+    JOIN kin_people p USING (org_id, person_id)
+    WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId} AND c.archived_at IS NULL
+      AND m.principal_kind = 'person' AND m.left_at IS NULL
+      AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}
+    ORDER BY m.person_id`;
+  return awaiting.map(({ personId }) => personId);
+});
 
 const ownerCardTarget = Effect.fn("KinSocialCards.target")(function* (turn: {
   readonly orgId: KinOrgId;
@@ -91,16 +106,10 @@ const ownerCardTarget = Effect.fn("KinSocialCards.target")(function* (turn: {
   if (lane === undefined || (yield* effectiveAudience(turn)) !== "owner_only")
     return yield* refused;
   const chatId = KinChatId.make(lane.chatId);
-  const awaiting = yield* sql<{ personId: KinPersonId }>`SELECT m.person_id AS "personId"
-    FROM kin_chat_members m JOIN kin_chats c USING (org_id, chat_id)
-    JOIN kin_people p USING (org_id, person_id)
-    WHERE m.org_id = ${turn.orgId} AND m.chat_id = ${chatId} AND c.archived_at IS NULL
-      AND m.principal_kind = 'person' AND m.left_at IS NULL
-      AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}
-    ORDER BY m.person_id`;
+  const awaiting = yield* ownerLevelAwaiting(turn.orgId, chatId);
   if (awaiting.length === 0 || (yield* chatShared(sql, { orgId: turn.orgId, chatId })))
     return yield* refused;
-  return { chatId, awaiting: awaiting.map(({ personId }) => personId) };
+  return { chatId, awaiting };
 });
 
 /** One post as the card shows it: the account as the service named it, the time in his zone. */
@@ -203,6 +212,55 @@ export const refreshWeekCard = Effect.fn("KinSocialCards.refresh")(function* (
   yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId, widget }));
 });
 
+/** Refreshes a card after a scheduled post is edited in place, reopening Confirm on that same card. */
+export const refreshEditedPostCard = Effect.fn("KinSocialCards.refreshEditedPost")(function* (
+  orgId: KinOrgId,
+  cardId: string,
+  editedMedia?: { readonly postId: string; readonly media: KinSocialMedia | null },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const repo = yield* KinChatRepository;
+  const hub = yield* KinChatHub;
+  const found = yield* repo.getWidget({ orgId, widgetId: KinWidgetId.make(cardId) });
+  if (Option.isNone(found) || (yield* chatShared(sql, found.value))) return;
+  const decoded = yield* decodeWeek(found.value.state);
+  const nextMedia =
+    editedMedia === undefined
+      ? undefined
+      : editedMedia.media === null
+        ? null
+        : yield* showFile(found.value, editedMedia.media);
+  const card: KinSocialWeekCard = {
+    ...decoded,
+    confirmedAt: null,
+    posts:
+      editedMedia === undefined
+        ? decoded.posts
+        : decoded.posts.map((post) =>
+            post.postId === editedMedia.postId ? { ...post, media: nextMedia ?? null } : post,
+          ),
+  };
+  const state = yield* weekState(orgId, cardId, card);
+  const awaiting =
+    state.digest === null || state.replaced
+      ? []
+      : found.value.awaiting.length > 0
+        ? found.value.awaiting
+        : yield* ownerLevelAwaiting(orgId, found.value.chatId);
+  const done = state.posts.every((post) => ["removed", "cancelled", "posted"].includes(post.state));
+  const at = iso(yield* Clock.currentTimeMillis);
+  const widget = yield* repo.updateWidget({
+    ...found.value,
+    audience: "owner",
+    state,
+    awaiting,
+    expectedRevision: found.value.revision,
+    closedAt: state.replaced || (done && state.confirmedAt !== null) ? at : null,
+    updatedAt: at,
+  });
+  yield* sql.afterCommit(hub.publish({ type: "widget.updated", orgId, widget }));
+});
+
 /**
  * In one transaction: the group's next card in the turn's owner-level chat, its drafts on it
  * as proposed, and the group's older open card closed as replaced.
@@ -265,7 +323,7 @@ export const writeWeekCard = Effect.fn("KinSocialCards.writeWeek")(function* (in
       clientReview:
         input.group.partyId === null
           ? null
-          : { ok: false, notedAt: null, preview: null, making: false },
+          : { ok: true, notedAt: null, preview: null, making: false },
       replaced: false,
       posts: [],
     },
@@ -299,12 +357,11 @@ export const writeWeekCard = Effect.fn("KinSocialCards.writeWeek")(function* (in
   return { cardId: widgetId, card };
 });
 
-const LABELS: Record<KinSocialWeekCardAction, string> = {
+const LABELS: Record<WeekAction, string> = {
   remove: "Remove",
   confirm: "Confirm",
   undo: "Undo",
   retry: "Retry",
-  client_ok: "Client said OK",
   preview: "Make a preview",
 };
 
@@ -349,8 +406,8 @@ const ownerTap = Effect.fn("KinSocialCards.ownerTap")(function* (
 /**
  * In the tap's transaction, for the person the server authenticated. Confirm covers exactly the
  * posts the card showed (`digest`), each checked again against its group: its account must be
- * one the group's key reaches, and its time far enough ahead that the service won't post it at
- * once. The scheduler hands them over after the commit.
+ * one the group's key reaches, and its time still in the future. The scheduler hands them over
+ * after the commit.
  */
 export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
   widget: KinWidget,
@@ -384,10 +441,6 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
     }
     case "confirm": {
       if (card.confirmedAt !== null) return yield* invalid("These posts are already confirmed.");
-      if (card.clientReview !== null && !card.clientReview.ok)
-        return yield* invalid(
-          `Turn on "${card.group.label} said OK" first: a client's posts go out only with their OK.`,
-        );
       const proposed = (yield* postsOfCard(orgId, widget.widgetId)).filter(
         (post) => post.state === "proposed",
       );
@@ -397,8 +450,9 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
         return yield* invalid(
           "The posts changed since this card was drawn. Look again, then Confirm.",
         );
-      for (const { media } of card.posts) {
-        if (media !== null && !(yield* canReadMedia(media.attachmentId)))
+      const proposedIds = new Set(proposed.map((post) => post.postId));
+      for (const { postId, media } of card.posts) {
+        if (proposedIds.has(postId) && media !== null && !(yield* canReadMedia(media.attachmentId)))
           return yield* unavailableMedia();
       }
       const group = yield* ownerLevelGroup(orgId, card.groupId);
@@ -417,9 +471,9 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
           return yield* invalid(
             `A post on this card isn't for one of ${group.label}'s accounts, so nothing was scheduled.`,
           );
-        if (post.atMs < now + CONFIRM_LEAD_MS)
+        if (post.atMs <= now)
           return yield* invalid(
-            `${whenLabel(post.atMs, clock)} is too soon to schedule. Remove that post, or ask Social for a later time.`,
+            `${whenLabel(post.atMs, clock)} is in the past. Remove that post, or ask Social for a later time.`,
           );
       }
       yield* sql`UPDATE kin_social_posts SET state = 'scheduling', digest = ${card.digest},
@@ -447,12 +501,6 @@ export const applyWeekTap = Effect.fn("KinSocialCards.applyWeek")(function* (
       yield* sql`UPDATE kin_social_posts SET state = 'scheduling', reason = NULL,
           confirmed_at = ${now}, confirmed_by = ${personId}, updated_at = ${now}
         WHERE org_id = ${orgId} AND post_id = ${row.postId} AND state = 'failed'`;
-      break;
-    }
-    case "client_ok": {
-      if (card.clientReview === null) return yield* invalid("This card is for our own accounts.");
-      const ok = tap.value === true;
-      next = { ...card, clientReview: { ...card.clientReview, ok, notedAt: ok ? iso(now) : null } };
       break;
     }
     case "preview": {
