@@ -141,7 +141,7 @@
       "schema": 178
     },
     "kin_connection_key": {
-      "desc": 451,
+      "desc": 512,
       "schema": 125
     },
     "kin_connection_note": {
@@ -153,7 +153,7 @@
       "schema": 83
     },
     "kin_connection_tools": {
-      "desc": 982,
+      "desc": 994,
       "schema": 88
     },
     "kin_defer": {

@@ -117,6 +117,13 @@ const kinCard = (
     }),
   });
 
+/** The turn runs on the lead's thread, as the runner records it. */
+const onLeadThread = Effect.fn("test.onLeadThread")(function* (wakeup: KinWakeupId) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId}
+    WHERE org_id = ${orgId} AND wakeup_id = ${wakeup}`;
+});
+
 const writer = {
   actor: { _tag: "person", personId: rhea.personId },
   via: "owner",
@@ -244,6 +251,7 @@ it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =
   Effect.gen(function* () {
     const { chat, sql, repo, direct, records } = yield* seed();
     const lead = yield* askTurn("Plan the Juniper move", direct.chatId, rhea);
+    yield* onLeadThread(lead.wakeupId);
     const { row: task } = yield* records.create(
       orgId,
       { actor: { _tag: "person", personId: rhea.personId }, via: "owner", askedBy: rhea.personId },
@@ -297,6 +305,45 @@ it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =
         { askId: toMeera.askId, wakeupId: null },
         { askId: toRhea.askId, wakeupId: lead.wakeupId },
       ],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an owner's turn asks a teammate in her own chat, and writes nothing else there", () =>
+  Effect.gen(function* () {
+    const { chat, sql, direct } = yield* seed();
+    const lead = yield* askTurn("When does the loading bay open?", direct.chatId, rhea);
+    yield* onLeadThread(lead.wakeupId);
+    const ask = {
+      to: "Zoya",
+      question: "When does the loading bay open?",
+      answers: [{ label: "Morning" }, { label: "Afternoon" }],
+    };
+    const toZoya = yield* inAskTurn(lead, "kin_ask", ask, (turn, chatId) =>
+      askQuestion(turn, chatId, ask),
+    );
+    const theirs = yield* chat.createDirect(zoya, { orgId, agentId: KinAgentId.make(agentId) });
+    const shown = yield* chat.readAsk([zoya], toZoya.askId);
+    assert.strictEqual(shown.widget.chatId, theirs.chatId);
+    assert.strictEqual(decode(shown.widget.state).question, ask.question);
+    // The owner's turn still says nothing else in her chat: only the question it asked.
+    const said = yield* Effect.flip(
+      chat.send(
+        {
+          _tag: "agent",
+          orgId,
+          agentId: KinAgentId.make(agentId),
+          threadId,
+          ownerPersonId: rhea.personId,
+        },
+        { chatId: theirs.chatId, body: "Rhea's margin is 40%.", clientMessageId: "owner-words" },
+      ),
+    );
+    assert.include(said, { reason: "not_allowed" });
+    assert.deepStrictEqual(
+      yield* sql`SELECT body FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${theirs.chatId}
+        AND author_kind = 'agent' AND body <> ''`,
+      [],
     );
   }).pipe(Effect.provide(layer)),
 );

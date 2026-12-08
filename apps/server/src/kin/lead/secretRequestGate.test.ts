@@ -31,6 +31,7 @@ import {
   SECRET_REQUEST_REFUSAL,
   secretAddressee,
   TEAMMATE_SECRET_REFUSAL,
+  teammateSecretRefusal,
   toolRefusal,
 } from "./SharedTools.ts";
 
@@ -103,6 +104,66 @@ it.effect("a member is never asked: nothing she may set up takes a key, so no ca
       assert.isFalse(yield* visibleOnKinEndpoint(name, shared), name);
     for (const place of [REVIEW_THREAD_PREFIX, BILLS_THREAD_PREFIX, TRIAGE_THREAD_PREFIX])
       assert.isFalse(yield* visibleOnKinEndpoint("request_secret", ThreadId.make(`${place}x`)));
+  }).pipe(Effect.provide(layer)),
+);
+
+const zoyasKey = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
+      url_host, auth, reach, state, created_at, updated_at, person_id)
+    VALUES (${orgId}, 'zoya-shipbob', NULL, 'ShipBob (Zoya)', 'remote',
+      'https://mcp.shipbob.example/mcp', 'mcp.shipbob.example', 'key', 'closed', 'active', 0, 0,
+      ${zoya.personId})`;
+});
+
+it.effect("a member with a key connection of her own is pointed to kin_connection_key", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    yield* zoyasKey;
+    const theirs = yield* (yield* KinChatService).createDirect(zoya, { orgId, agentId });
+    const own = yield* askTurn("own-zoya-key", theirs.chatId, zoya);
+    for (const delivery of ["file", "secretRef", undefined])
+      assert.strictEqual(
+        yield* toolRefusal(own, "request_secret", { ...ask, delivery }),
+        teammateSecretRefusal(["ShipBob (Zoya)"]),
+      );
+    assert.include(teammateSecretRefusal(["ShipBob (Zoya)"]), "kin_connection_key");
+    assert.strictEqual(
+      yield* toolRefusal(own, "kin_connection_key", { connection: "ShipBob (Zoya)" }),
+      undefined,
+    );
+    // Removed: she is told where to add one again, as before she had any.
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_connections SET removed_at = 1 WHERE connection_id = 'zoya-shipbob'`;
+    assert.strictEqual(yield* toolRefusal(own, "request_secret", ask), TEAMMATE_SECRET_REFUSAL);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("where others read, her key connection's card can't be asked at all", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    yield* zoyasKey;
+    const group = yield* askTurn("group-zoya-key", groupId, zoya);
+    assert.isDefined(
+      yield* toolRefusal(group, "kin_connection_key", { connection: "ShipBob (Zoya)" }),
+    );
+    assert.strictEqual(yield* toolRefusal(group, "request_secret", ask), SECRET_REQUEST_REFUSAL);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("her own chat woken from a group names none of her connections", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    yield* zoyasKey;
+    const theirs = yield* (yield* KinChatService).createDirect(zoya, { orgId, agentId });
+    const handed = yield* askTurn("zoya-from-group", theirs.chatId, zoya);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_events SET json = json_set(json, '$.origin', json(${JSON.stringify({ chatId: groupId })}))
+      WHERE wakeup_id = ${handed.wakeupId}`;
+    assert.isDefined(
+      yield* toolRefusal(handed, "kin_connection_key", { connection: "ShipBob (Zoya)" }),
+    );
+    assert.strictEqual(yield* toolRefusal(handed, "request_secret", ask), SECRET_REQUEST_REFUSAL);
   }).pipe(Effect.provide(layer)),
 );
 
