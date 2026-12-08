@@ -7,6 +7,8 @@ import {
   KIN_TASK_DISCUSSION_PREVIEW_MAX,
   KinAgentId,
   type KinChatId,
+  type KinChatListEvent,
+  type KinChatSummary,
   KinPersonId,
   KinPushData,
   type KinPushToken,
@@ -2754,6 +2756,119 @@ it.effect(
           0,
           "the stale row still quotes the promise's chat",
         );
+      }),
+    ),
+);
+
+it.effect(
+  "REVIEW 2-1: someone who loses sight of a task hears only that its chat is gone, never its new title or step",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: kiln rota",
+          owner: { _tag: "person", personId: zoyaId },
+          alsoOn: [{ _tag: "person", personId: arjunId }],
+          steps: ["Sweep the shelves"],
+          clientRequestId: "r21-task",
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const chatId = opened.chat.chatId;
+
+        const events = yield* Queue.unbounded<KinChatListEvent>();
+        yield* ctx.chats.subscribeChats([ctx.arjun], { orgId: ctx.orgId }).pipe(
+          Stream.runForEach((event) => Queue.offer(events, event)),
+          Effect.forkScoped,
+        );
+        assert.strictEqual((yield* Queue.take(events))._tag, "snapshot");
+        const open = yield* Stream.toQueue(ctx.chats.subscribe(ctx.arjun, { chatId }), {
+          capacity: "unbounded",
+        });
+        yield* Queue.take(open);
+
+        // Made private, taken off, retitled and given a new step in one change: Arjun loses sight.
+        yield* OwnerWork.update([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: task.key,
+          rev: task.rev,
+          sensitive: true,
+          alsoOn: [],
+          title: "Invented: SECRET layoff plan",
+          steps: [{ title: "Invented: SECRET severance list", done: false }],
+        });
+        let gone: KinChatSummary | undefined;
+        while (gone === undefined) {
+          const event = yield* Queue.take(events);
+          assert.notInclude(JSON.stringify(event), "SECRET");
+          if (event._tag === "chat" && event.chat.chatId === chatId) gone = event.chat;
+        }
+        assert.isTrue(gone.members.every((member) => member.leftAt !== null));
+        assert.isNull(gone.title);
+        assert.notProperty(gone, "task");
+        assert.isNull(gone.lastMessage);
+        // His open chat hears only that he left, then ends.
+        const seen = yield* Stream.runCollect(Stream.fromQueue(open).pipe(Stream.take(1)));
+        assert.notInclude(JSON.stringify(seen), "SECRET");
+        assert.deepInclude(seen[0], { _tag: "member" });
+      }),
+    ),
+);
+
+it.effect(
+  "REVIEW 2-1: a co-owner lowered to member hears only that a private task's chat is gone",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: board pack",
+          owner: { _tag: "person", personId: zoyaId },
+          steps: ["Invented: draft the pack"],
+          clientRequestId: "r21-demote",
+        });
+        yield* OwnerWork.update([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: task.key,
+          rev: task.rev,
+          sensitive: true,
+        });
+        const opened = yield* discuss([ctx.meera], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const events = yield* Stream.toQueue(
+          ctx.chats.subscribeChats([ctx.meera], { orgId: ctx.orgId }),
+          { capacity: "unbounded" },
+        );
+        assert.strictEqual((yield* Queue.take(events))._tag, "snapshot");
+        const people = yield* KinPeople.KinPeople.pipe(
+          Effect.provide(
+            KinPeople.layer.pipe(
+              Layer.provide(
+                Layer.mock(SessionStore)({ cookieName: "test", legacyCookieName: undefined }),
+              ),
+            ),
+          ),
+        );
+        yield* ctx.sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
+        VALUES ('r21-owner', ${ctx.orgId}, ${ctx.rhea.personId}, ${NOW})`;
+        yield* people.setAccess(
+          {
+            sessionId: AuthSessionId.make("r21-owner"),
+            subject: "owner",
+            method: "bearer-access-token",
+            scopes: [AuthKinChatScope],
+          },
+          { orgId: ctx.orgId, personId: meeraId, access: "member" },
+        );
+        let gone: KinChatSummary | undefined;
+        while (gone === undefined) {
+          const event = yield* Queue.take(events);
+          if (event._tag === "chat" && event.chat.chatId === opened.chat.chatId) gone = event.chat;
+        }
+        assert.isTrue(gone.members.every((member) => member.leftAt !== null));
+        assert.isNull(gone.title);
+        assert.notProperty(gone, "task");
       }),
     ),
 );

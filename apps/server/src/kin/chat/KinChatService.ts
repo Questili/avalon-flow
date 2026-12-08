@@ -4434,10 +4434,19 @@ const make = Effect.gen(function* () {
                 }
                 // The viewer was taken out, or the group ended: the row leaves their list.
                 if (event.type === "member.removed") {
-                  const chat = yield* requireRecord(repo.getChat(event.member));
+                  // A task chat's leaver may have just lost sight of the task: its title, step and
+                  // holder stay behind, so the row says only that the chat is gone.
+                  const { task, ...chat } = yield* requireRecord(repo.getChat(event.member));
+                  const hidden = task === undefined ? {} : { title: null, lastMessageAt: null };
                   return {
                     _tag: "chat" as const,
-                    chat: { ...chat, members: [event.member], lastMessage: null, unread: 0 },
+                    chat: {
+                      ...chat,
+                      ...hidden,
+                      members: [event.member],
+                      lastMessage: null,
+                      unread: 0,
+                    },
                     cursor: null,
                   };
                 }
