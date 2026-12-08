@@ -22,7 +22,6 @@ import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import {
   DeferralSnapshot,
-  HEADS_UP_MS,
   agentPaused,
   confirmText,
   deferralFingerprint,
@@ -40,9 +39,7 @@ import {
 export type DeferralCommitted = Option.Option<{
   readonly head: MemoryItemHead;
   readonly body: string;
-  readonly githubAtMove?: ReadonlyArray<GithubLinkState> | null;
 }>;
-import type { GithubLinkState } from "../triggers/deferralGithub.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { iso } from "../dayText.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
@@ -194,7 +191,7 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
       const { graceEndsAt: _grace, ...rest } = snapshot;
       const moved = yield* encodeSnapshot({
         ...rest,
-        ...deferralSnapshot(item.head, item.githubAtMove ?? null),
+        ...deferralSnapshot(item.head, null),
         movedFrom: snapshot.movedFrom ?? dueAt,
       });
       yield* sql`UPDATE kin_deferral_runs SET state = 'armed', due_at = ${monday},
@@ -202,9 +199,6 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
         WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = ${run.state}`;
       const fires: ReadonlyArray<readonly [string, number]> = [
         [deferralTriggerId(itemId, "due"), monday],
-        ...(card.onDue === "start"
-          ? [[deferralTriggerId(itemId, "heads_up"), monday - HEADS_UP_MS] as const]
-          : []),
       ];
       // Both columns carry the new instant, so a later replan from memory rewrites them whole.
       for (const [triggerId, at] of fires) {

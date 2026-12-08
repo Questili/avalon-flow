@@ -17,6 +17,7 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { MemorySyncHooks } from "../memory/Memory.ts";
 import { withRuns } from "../triggers/deferralRuns.ts";
+import * as TriggerScheduler from "../triggers/KinTriggerScheduler.ts";
 import * as TriggerService from "../triggers/KinTriggerService.ts";
 import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testkit.ts";
 import * as KinShell from "../shell/KinShell.ts";
@@ -47,7 +48,34 @@ const deferral = (id: string, overrides: Partial<MemoryItemHead> = {}) =>
 const own = deferral("def-1");
 const other = deferral("def-2", { said_by: "arjun", due: "2026-11-25T09:40:00.000Z" });
 const held = deferral("def-3", { title: "Check C-1", said_by: "arjun" });
-const heads = [other, held, own];
+const shared = deferral("def-4", {
+  title: "Invented shared follow-up",
+  said_by: "zoya",
+  source: "kin:chat:chat-group:message:msg-group-1",
+  on_due: "remind",
+  for_chat: true,
+  chat: KinChatId.make("chat-group"),
+  due: "2026-11-25T10:40:00.000Z",
+});
+const sharedHidden = deferral("def-5", {
+  title: "Check C-1 in group",
+  said_by: "zoya",
+  source: "kin:chat:chat-group:message:msg-group-1",
+  on_due: "remind",
+  for_chat: true,
+  chat: KinChatId.make("chat-group"),
+  due: "2026-11-25T11:40:00.000Z",
+});
+const sharedNamedHidden = deferral("def-6", {
+  title: "Follow up with Secret Harbor Ltd",
+  said_by: "zoya",
+  source: "kin:chat:chat-group:message:msg-group-1",
+  on_due: "remind",
+  for_chat: true,
+  chat: KinChatId.make("chat-group"),
+  due: "2026-11-25T12:40:00.000Z",
+});
+const heads = [other, held, own, shared, sharedHidden, sharedNamedHidden];
 const testLayer = FollowUps.rememberSnapshots.pipe(
   Layer.provide(TriggerService.syncHooksLayer),
   Layer.provideMerge(TriggerService.layer),
@@ -72,6 +100,18 @@ const setup = Effect.fn("test.followUpsSetup")(function* () {
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
       VALUES (${person.personId}, ${orgId}, ${person.personId}, ${name}, ${access}, ${dueAt})`;
   }
+  yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+    VALUES ('chat-group', ${orgId}, 'team_group', 'Invented group', 1, '2026-11-24T00:00:00.000Z')`;
+  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+    VALUES ('cg-rhea', ${orgId}, 'chat-group', 'person', ${rhea.personId}, 'owner', '2026-11-24T00:00:00.000Z'),
+           ('cg-zoya', ${orgId}, 'chat-group', 'person', ${zoya.personId}, 'member', '2026-11-24T00:00:00.000Z'),
+           ('cg-arjun', ${orgId}, 'chat-group', 'person', ${arjun.personId}, 'member', '2026-11-24T00:00:00.000Z')`;
+  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+    VALUES ('cg-lead', ${orgId}, 'chat-group', 'agent', 'lead-a', 'member', '2026-11-24T00:00:00.000Z')`;
+  yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+      author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+    VALUES ('msg-group-1', ${orgId}, 'chat-group', 1, 'human', ${zoya.personId}, 'cg-zoya',
+      'member', 'text', 'Remind us later about the draft', '[]', 'posted', '2026-11-24T12:00:00.000Z')`;
   yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
     VALUES (${orgId}, '[{"id":"clients","on":false}]', 1, ${rhea.personId}, 0)`;
   yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
@@ -80,6 +120,10 @@ const setup = Effect.fn("test.followUpsSetup")(function* () {
       owner_id, side, confirmed, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
     VALUES (${orgId}, 'tidewater', 'clients', 'C-1', 'Tidewater Freight', 'open', 'person', ${rhea.personId},
       'ours', 1, 'person', ${rhea.personId}, 'invented-tidewater', 0, 0, '{}')`;
+  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+      owner_id, side, sensitive, confirmed, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
+    VALUES (${orgId}, 'secret-harbor', 'clients', 'C-2', 'Secret Harbor Ltd', 'open', 'person', ${rhea.personId},
+      'ours', 1, 1, 'person', ${rhea.personId}, 'invented-secret-harbor', 0, 0, '{}')`;
   const hooks = yield* MemorySyncHooks;
   yield* hooks.syncItems(orgId, {
     head: "invented",
@@ -96,7 +140,7 @@ it.effect(
       const all = (yield* FollowUps.list(orgId, rhea)).followUps;
       assert.deepStrictEqual(
         all.map((one) => one.itemId),
-        [own.id, held.id, other.id],
+        [own.id, held.id, other.id, shared.id, sharedHidden.id, sharedNamedHidden.id],
       );
       assert.deepInclude(all[0], {
         title: own.title,
@@ -116,13 +160,21 @@ it.effect(
       );
       assert.deepStrictEqual((yield* FollowUps.list(orgId, zoya)).followUps, [
         { ...all[0], title: "" },
+        all[3],
+        { ...all[4], title: "" },
+        { ...all[5], title: "" },
       ]);
+      // Arjun (not the asker) sees the shared follow-up with no hidden refs/words, not own, sharedHidden, or sharedNamedHidden.
+      assert.deepStrictEqual(
+        (yield* FollowUps.list(orgId, arjun)).followUps.map((one) => one.itemId),
+        [held.id, other.id, shared.id],
+      );
       assert.deepStrictEqual((yield* FollowUps.list(otherOrg, rhea)).followUps, []);
     }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
-  "stops only an own or owner-level follow-up, leaving the card and memory cancelled once",
+  "stops an own, visible shared, or owner-level follow-up, records who stopped it, notifies the chat, can start again, and refuses hidden ones with not_found",
   () =>
     Effect.gen(function* () {
       yield* setup();
@@ -134,10 +186,61 @@ it.effect(
       });
       const run = sql`SELECT state, updated_at FROM kin_deferral_runs WHERE org_id = ${orgId}
       AND item_id = ${own.id} ORDER BY item_id`;
-      assert.include(yield* FollowUps.stop(orgId, arjun, own.id).pipe(Effect.flip), {
-        reason: "not_allowed",
-        message: "Only the person who asked for this, or an owner, can stop it.",
+      // Arjun cannot see own (private chat-a), sharedHidden (C-1 key), or sharedNamedHidden (sensitive client name in words): not_found.
+      for (const hiddenId of [own.id, sharedHidden.id, sharedNamedHidden.id]) {
+        assert.deepInclude(yield* FollowUps.stop(orgId, arjun, hiddenId).pipe(Effect.flip), {
+          reason: "not_found",
+          message: "No such follow-up here.",
+        });
+      }
+      // Point 2: if a card's title drifts from head.title, list hides it from non-asker Arjun and stop also refuses with not_found.
+      const driftWidgetId = KinWidgetId.make(`deferral:${orgId}:${shared.id}`);
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('drift-msg', ${orgId}, 'chat-group', 2, 'system', 'member', 'system', 'Reminder',
+          '[]', 'posted', '2026-11-24T12:01:00.000Z')`;
+      yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+          type, state_json, awaiting_json, revision, updated_at)
+        VALUES (${driftWidgetId}, ${orgId}, 'chat-group', 'drift-msg', 'native', 'deferral',
+          ${JSON.stringify({ itemId: shared.id, title: "Different card title", text: "Reminder", dueAt: shared.due, onDue: "remind", actions: [] })},
+          '[]', 1, '2026-11-24T12:01:00.000Z')`;
+      assert.isFalse(
+        (yield* FollowUps.list(orgId, arjun)).followUps.some((one) => one.itemId === shared.id),
+      );
+      assert.deepInclude(yield* FollowUps.stop(orgId, arjun, shared.id).pipe(Effect.flip), {
+        reason: "not_found",
+        message: "No such follow-up here.",
       });
+      // Remove the drifted card so shared is back to a no-card follow-up in chat-group.
+      yield* sql`DELETE FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = ${driftWidgetId}`;
+      yield* sql`DELETE FROM kin_messages WHERE org_id = ${orgId} AND message_id = 'drift-msg'`;
+
+      // Arjun CAN stop shared (in chat-group, no card yet): recorded, plain system line posted to chat-group, and can be started again.
+      yield* FollowUps.stop(orgId, arjun, shared.id);
+      const stoppedShared = (yield* FollowUps.list(orgId, zoya)).followUps.find(
+        (one) => one.itemId === shared.id,
+      );
+      assert.deepInclude(stoppedShared?.stopped, {
+        at: dueAt,
+        by: { personId: arjun.personId, name: "Arjun", you: false },
+      });
+      const notices = yield* sql<{ kind: string; authorKind: string; body: string }>`
+        SELECT kind, author_kind AS "authorKind", body FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = 'chat-group' AND kind = 'system' ORDER BY seq`;
+      assert.lengthOf(notices, 1);
+      assert.strictEqual(notices[0]?.authorKind, "system");
+      assert.include(notices[0]!.body, "Arjun");
+      assert.include(notices[0]!.body, "stopped");
+      // Hidden member cannot start a hidden follow-up; Zoya (setter) can start shared again.
+      assert.deepInclude(yield* FollowUps.start(orgId, arjun, own.id).pipe(Effect.flip), {
+        reason: "not_found",
+        message: "No such follow-up here.",
+      });
+      yield* FollowUps.start(orgId, zoya, shared.id);
+      const restarted = (yield* FollowUps.list(orgId, zoya)).followUps.find(
+        (one) => one.itemId === shared.id,
+      );
+      assert.isUndefined(restarted?.stopped);
       const events = yield* (yield* KinChatHub).subscribeAll;
       yield* FollowUps.stop(orgId, zoya, own.id);
       const closed = Option.getOrThrow(yield* widget);
@@ -152,13 +255,14 @@ it.effect(
       assert.deepStrictEqual(
         yield* sql`SELECT enabled, next_run_at FROM kin_triggers WHERE org_id = ${orgId}
         AND trigger_id IN (${`deferral:${own.id}:heads_up`}, ${`deferral:${own.id}:due`}) ORDER BY trigger_id`,
-        [
-          { enabled: 0, next_run_at: null },
-          { enabled: 0, next_run_at: null },
-        ],
+        [{ enabled: 0, next_run_at: null }],
       );
       assert.equal((yield* withRuns(orgId, [own]))[0]?.status, "cancelled");
-      assert.deepStrictEqual((yield* FollowUps.list(orgId, zoya)).followUps, []);
+      assert.deepInclude(
+        (yield* FollowUps.list(orgId, zoya)).followUps.find((one) => one.itemId === own.id)
+          ?.stopped,
+        { at: dueAt, by: { personId: zoya.personId, name: "Zoya", you: true } },
+      );
       yield* TestClock.setTime(Date.parse(dueAt) + 1);
       yield* FollowUps.stop(orgId, zoya, own.id);
       assert.deepStrictEqual(yield* run, stopped);
@@ -167,10 +271,99 @@ it.effect(
         yield* FollowUps.stop(otherOrg, reader("owner-b", true), other.id).pipe(Effect.flip),
         { reason: "not_found" },
       );
+      // Co-owner (meera) and owner (rhea) can stop any org follow-up.
       yield* FollowUps.stop(orgId, meera, other.id);
+      yield* FollowUps.stop(orgId, rhea, sharedHidden.id);
       assert.deepStrictEqual(
-        (yield* FollowUps.list(orgId, rhea)).followUps.map((one) => one.itemId),
-        [held.id],
+        (yield* FollowUps.list(orgId, rhea)).followUps
+          .filter((one) => one.stopped === undefined)
+          .map((one) => one.itemId),
+        [held.id, shared.id, sharedNamedHidden.id],
       );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "start refuses card-cancelled runs (no stoppedBy), group stop notices omit titles while direct chats keep them, and past-due restarts arm only due and fire once",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const now = Date.parse(dueAt);
+
+      // 1. Card-cancelled run (undone with no stoppedBy): neither teammate nor asker can restart it.
+      assert.isTrue(yield* TriggerService.cancelDeferralRun({ orgId, itemId: shared.id, now }));
+      for (const who of [arjun, zoya]) {
+        assert.deepInclude(yield* FollowUps.start(orgId, who, shared.id).pipe(Effect.flip), {
+          reason: "not_found",
+          message: "No such follow-up here.",
+        });
+      }
+      assert.isFalse(yield* TriggerService.rearmDeferralRun({ orgId, itemId: shared.id, now }));
+
+      // 2. Group chat stop notice omits the title even when the asker (co-owner meera) can see a sensitive client,
+      //    so plain member arjun's view of chat-group never sees "Secret Harbor Ltd"; direct chat keeps the title.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('cg-meera', ${orgId}, 'chat-group', 'person', ${meera.personId}, 'member', '2026-11-24T00:00:00.000Z')`;
+      const groupFollowUp = deferral("def-7", {
+        title: "Follow up with Secret Harbor Ltd",
+        said_by: "meera",
+        source: "kin:chat:chat-group:message:msg-group-1",
+        on_due: "remind",
+        for_chat: true,
+        chat: KinChatId.make("chat-group"),
+        due: "2026-11-25T13:40:00.000Z",
+      });
+      const hooks = yield* MemorySyncHooks;
+      yield* hooks.syncItems(orgId, {
+        head: "invented-r3",
+        items: [...heads, groupFollowUp].map((head) => ({ head, body: "" })),
+        duplicateIds: new Set(),
+      });
+      yield* FollowUps.stop(orgId, rhea, groupFollowUp.id);
+      const groupNotices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = 'chat-group' AND kind = 'system' ORDER BY seq`;
+      assert.deepStrictEqual(groupNotices, [{ body: "Rhea stopped a follow-up." }]);
+      assert.notInclude(groupNotices[0]!.body, "Secret Harbor Ltd");
+
+      // Direct chat stop notice keeps the title.
+      yield* FollowUps.stop(orgId, meera, other.id);
+      const directNotices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = 'chat-a' AND kind = 'system'
+          AND message_id LIKE 'kin-followup-stopped:%' ORDER BY seq`;
+      assert.deepStrictEqual(directNotices, [
+        { body: `Meera stopped the follow-up: ${other.title}` },
+      ]);
+
+      // 3. Past-due restart: Stop own, seed a stale heads_up row, advance past dueAt, restart,
+      //    confirm only `due` is armed (heads_up stays off), and scheduler fires it once, not twice.
+      yield* FollowUps.stop(orgId, zoya, own.id);
+      yield* sql`INSERT INTO kin_triggers (trigger_id, org_id, subject_json, schedule_json, time_zone,
+          enabled, next_run_at, last_fire_id, created_at, updated_at)
+        VALUES (${`deferral:${own.id}:heads_up`}, ${orgId},
+          ${JSON.stringify({ type: "deferral", itemId: own.id, phase: "heads_up" })},
+          ${JSON.stringify({ type: "once", runAt: "2026-11-25T08:10:00.000Z" })},
+          'UTC', 0, NULL, NULL, ${now}, ${now})`;
+      const pastDue = now + 60_000;
+      yield* TestClock.setTime(pastDue);
+      yield* FollowUps.start(orgId, zoya, own.id);
+      assert.deepStrictEqual(
+        yield* sql<{ id: string; enabled: number; next: number | null }>`
+          SELECT trigger_id AS id, enabled, next_run_at AS next FROM kin_triggers
+          WHERE org_id = ${orgId}
+            AND trigger_id IN (${`deferral:${own.id}:heads_up`}, ${`deferral:${own.id}:due`})
+          ORDER BY trigger_id`,
+        [
+          { id: `deferral:${own.id}:due`, enabled: 1, next: now },
+          { id: `deferral:${own.id}:heads_up`, enabled: 0, next: null },
+        ],
+      );
+      const scheduler = yield* TriggerScheduler.KinTriggerScheduler;
+      yield* scheduler.runDue();
+      yield* TestClock.setTime(pastDue + 60_000);
+      yield* scheduler.runDue();
+      const fires = yield* sql<{ fireId: string }>`SELECT fire_id AS "fireId" FROM kin_trigger_inbox
+        WHERE org_id = ${orgId} AND json_extract(payload_json, '$.payload.triggerId') = ${`deferral:${own.id}:due`}`;
+      assert.lengthOf(fires, 1);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );

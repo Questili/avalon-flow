@@ -132,11 +132,7 @@ import * as CardPlans from "../widgets/cardPlans.ts";
 import * as Asks from "../questions/KinAsks.ts";
 import * as ChoiceCard from "../widgets/choiceCard.ts";
 import { answerByReply, askedForCard, questionForCard } from "../questions/openQuestions.ts";
-import {
-  asPersonWaits,
-  KinDeferralGithubReader,
-  readGithubLinks,
-} from "../triggers/deferralGithub.ts";
+import { asPersonWaits, type KinDeferralGithubReader } from "../triggers/deferralGithub.ts";
 import { undoDeferral } from "../triggers/KinTriggerService.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
@@ -147,6 +143,7 @@ import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
+import { cardsForViewer } from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { filesSwitch } from "../files/switch.ts";
@@ -1001,7 +998,6 @@ const make = Effect.gen(function* () {
   let deferralItems:
     | {
         readonly read: DeferralItemReader;
-        readonly github: typeof KinDeferralGithubReader.Service | undefined;
       }
     | undefined;
   const instanceClock = yield* Clock.Clock;
@@ -1210,6 +1206,19 @@ const make = Effect.gen(function* () {
     identity._tag === "agent"
       ? sharedTurn(identity).pipe(Effect.map((shared) => ({ sharedTurn: shared })))
       : Effect.succeed(identity);
+  const redactForViewer = (
+    orgId: KinOrgId,
+    viewer: { readonly personId: KinPersonId } | { readonly sharedTurn: boolean },
+    page: {
+      readonly messages: ReadonlyArray<KinMessage>;
+      readonly widgets: ReadonlyArray<KinWidget>;
+    },
+  ) =>
+    docsForViewer(orgId, viewer, page).pipe(
+      Effect.flatMap((next) => cardsForViewer(orgId, viewer, next)),
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("KinChatService.privateDocs")),
+    );
   /** A person's words are the chat's; a lead's are the owner's alone on an owner-only turn. */
   const authorAudience = (identity: Identity) =>
     identity._tag === "agent"
@@ -2518,33 +2527,11 @@ const make = Effect.gen(function* () {
     if (Option.isNone(identity)) return undefined;
     const itemId = kinDeferralItemIdFromWidgetId(identity.value.orgId, input.widgetId);
     if (itemId === null) return undefined;
-    const { orgId, personId } = identity.value;
-    const item = yield* attached.read(orgId, KinMemoryItemId.make(itemId)).pipe(
+    const { orgId } = identity.value;
+    return yield* attached.read(orgId, KinMemoryItemId.make(itemId)).pipe(
       asPersonWaits,
       Effect.orElseSucceed(() => undefined),
     );
-    if (item === undefined || Option.isNone(item) || input.actionId !== "monday") return item;
-    const target = yield* tapTarget(identity.value, input.widgetId).pipe(Effect.option);
-    if (Option.isNone(target)) return item;
-    const { widget } = target.value;
-    const card = Option.getOrUndefined(decodeDeferralCardOption(widget.state));
-    if (
-      widget.type !== "deferral" ||
-      widget.revision !== input.revision ||
-      widget.closedAt !== null ||
-      card?.actions?.includes("monday") !== true ||
-      !(yield* ownerLevel(orgId, personId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.orElseSucceed(() => false),
-      ))
-    )
-      return item;
-    const reader = attached.github ?? (yield* KinDeferralGithubReader);
-    const githubAtMove = yield* readGithubLinks(orgId, item.value.head.links).pipe(
-      Effect.provideService(KinDeferralGithubReader, reader),
-      asPersonWaits,
-    );
-    return Option.some({ ...item.value, githubAtMove });
   });
   /** The cards a newer one replaced say what was chosen on it, once (`closeReplaced`'s `by`). */
   const tellReplaced = Effect.fn("KinChatService.tellReplaced")(function* (
@@ -2832,11 +2819,29 @@ const make = Effect.gen(function* () {
     });
     const messages =
       messageIds.length === 0 ? [] : yield* repo.previewMessages({ orgId, personId, messageIds });
-    const viewed = yield* docsForViewer(orgId, identity, { messages, widgets: [] }).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(toPersistenceSqlError("KinChatService.privateDocs")),
-    );
+    const viewed = yield* redactForViewer(orgId, identity, { messages, widgets: [] });
     const lastByChat = new Map(viewed.messages.map((message) => [message.chatId, message]));
+    if (viewed.messages.length < messages.length) {
+      const missingChats = entries.filter(
+        ({ chat }) =>
+          !lastByChat.has(chat.chatId) && (historyByChat.get(chat.chatId)?.length ?? 0) > 1,
+      );
+      for (const { chat } of missingChats) {
+        const candidates = (historyByChat.get(chat.chatId) ?? []).filter(
+          (message) => message.status !== "dismissed" && !isBookkeeping(message, byWidgetId),
+        );
+        const fallbackIds = candidates.slice(1).map((message) => message.messageId);
+        if (fallbackIds.length === 0) continue;
+        const loaded = yield* repo.previewMessages({ orgId, personId, messageIds: fallbackIds });
+        const byId = new Map(
+          (yield* redactForViewer(orgId, identity, { messages: loaded, widgets: [] })).messages.map(
+            (message) => [message.messageId, message],
+          ),
+        );
+        const found = fallbackIds.map((id) => byId.get(id)).find((m) => m !== undefined);
+        if (found !== undefined) lastByChat.set(chat.chatId, found);
+      }
+    }
     const memberChatIds = entries.flatMap(({ chat }) =>
       chat.kind === "direct" || kinIsPeopleChat(chat) || isPicturedGroup(chat) ? [chat.chatId] : [],
     );
@@ -3897,10 +3902,7 @@ const make = Effect.gen(function* () {
           >(page: T) {
             return {
               ...page,
-              ...(yield* docsForViewer(identity.orgId, identity, page).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.mapError(toPersistenceSqlError("KinChatService.privateDocs")),
-              )),
+              ...(yield* redactForViewer(identity.orgId, identity, page)),
             };
           });
           const resumed = yield* viewed(
@@ -4205,14 +4207,20 @@ const make = Effect.gen(function* () {
                     messages: event._tag === "message" ? [event.message] : [],
                     widgets: event._tag === "widget" ? [event.widget] : [],
                   }).pipe(
-                    Effect.map((page): KinChatStreamEvent =>
+                    Effect.map((page): Option.Option<KinChatStreamEvent> =>
                       event._tag === "message"
-                        ? { ...event, message: page.messages[0]! }
-                        : { ...event, widget: page.widgets[0]! },
+                        ? page.messages[0] === undefined
+                          ? Option.none()
+                          : Option.some({ ...event, message: page.messages[0] })
+                        : page.widgets[0] === undefined
+                          ? Option.none()
+                          : Option.some({ ...event, widget: page.widgets[0] }),
                     ),
                   )
-                : Effect.succeed(event),
+                : Effect.succeedSome(event),
             ),
+            Stream.filter(Option.isSome),
+            Stream.map((event) => event.value),
             // Widget writes bump their anchor's change_seq, so they count toward the refresh too.
             // The dedupe state above is updated per event; the hub delivers one event per chunk.
             Stream.mapEffect((event) =>
@@ -4822,10 +4830,8 @@ const make = Effect.gen(function* () {
         identity._tag === "agent"
           ? messages.filter((message) => !isNotificationTimeNote(message.messageId))
           : messages;
-      return (yield* docsForViewer(identity.orgId, viewer, { messages: visible, widgets: [] }).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError(toPersistenceSqlError("KinChatService.privateDocs")),
-      )).messages;
+      return (yield* redactForViewer(identity.orgId, viewer, { messages: visible, widgets: [] }))
+        .messages;
     }, transaction),
     history: Effect.fn("KinChatService.history")(
       function* (identity, input, messageIds, options) {
@@ -4888,10 +4894,7 @@ const make = Effect.gen(function* () {
         });
         const page = {
           ...stored,
-          ...(yield* docsForViewer(identity.orgId, yield* docViewer(identity), stored).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(toPersistenceSqlError("KinChatService.privateDocs")),
-          )),
+          ...(yield* redactForViewer(identity.orgId, yield* docViewer(identity), stored)),
         };
         return {
           ...page,
@@ -5478,8 +5481,8 @@ const make = Effect.gen(function* () {
         input,
       );
     }),
-    attachDeferralItems: Effect.fn("KinChatService.attachDeferralItems")(function* (read, github) {
-      const attached = { read, github };
+    attachDeferralItems: Effect.fn("KinChatService.attachDeferralItems")(function* (read, _github) {
+      const attached = { read };
       yield* Effect.acquireRelease(
         Effect.sync(() => {
           deferralItems = attached;

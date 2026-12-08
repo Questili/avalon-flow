@@ -3,10 +3,10 @@ import type { KinChatId, KinMemberId, KinOrgId } from "@t3tools/contracts";
 /** Forward at most one `typing: true` event per person per chat in this window. */
 export const TYPING_PERSON_INTERVAL_MS = 3_000;
 /** Forward at most `TYPING_CHAT_MAX_PER_SEC` typing events per chat within this sliding window. */
-const TYPING_CHAT_WINDOW_MS = 1_000;
+export const TYPING_CHAT_WINDOW_MS = 1_000;
 export const TYPING_CHAT_MAX_PER_SEC = 2;
 /** Prune stale in-memory typing state after this long without updates. */
-const TYPING_TTL_MS = 6_000;
+export const TYPING_TTL_MS = 6_000;
 /** Batch live `reads` updates for other members at most once every 2 seconds per stream. */
 export const READS_BATCH_MS = 2_000;
 
@@ -15,6 +15,15 @@ interface ChatTypingState {
   readonly recentEmits: Array<number>;
 }
 
+const pruneState = (state: ChatTypingState, now: number) => {
+  for (const [memberId, lastAt] of state.members) {
+    if (now - lastAt >= TYPING_TTL_MS) state.members.delete(memberId);
+  }
+  while (state.recentEmits.length > 0 && now - state.recentEmits[0]! >= TYPING_CHAT_WINDOW_MS) {
+    state.recentEmits.shift();
+  }
+};
+
 /**
  * In-memory typing rate-limiter per chat. Never persisted, never reaches the inbox stream or push,
  * and never wakes agents.
@@ -22,8 +31,22 @@ interface ChatTypingState {
 export function makeTypingTracker() {
   const chats = new Map<string, ChatTypingState>();
   const keyOf = (orgId: KinOrgId, chatId: KinChatId) => `${orgId}\u0000${chatId}`;
+  let lastSweep = -Infinity;
+
+  const sweep = (now: number) => {
+    if (now - lastSweep < TYPING_CHAT_WINDOW_MS) return;
+    lastSweep = now;
+    for (const [key, state] of chats) {
+      pruneState(state, now);
+      if (state.members.size === 0 && state.recentEmits.length === 0) {
+        chats.delete(key);
+      }
+    }
+  };
 
   return {
+    /** Number of chats currently tracked in memory (idle chats are pruned once expired). */
+    size: () => chats.size,
     /**
      * Records a typing pulse or clear (`typing: false`) and returns true when the event should be
      * forwarded to other open viewers in the chat.
@@ -35,6 +58,7 @@ export function makeTypingTracker() {
       readonly typing: boolean;
       readonly now: number;
     }): boolean {
+      sweep(input.now);
       const key = keyOf(input.orgId, input.chatId);
       let state = chats.get(key);
       if (state === undefined) {
@@ -43,16 +67,7 @@ export function makeTypingTracker() {
         chats.set(key, state);
       }
 
-      // Prune stale members and expired rate-limit window entries.
-      for (const [memberId, lastAt] of state.members) {
-        if (input.now - lastAt >= TYPING_TTL_MS) state.members.delete(memberId);
-      }
-      while (
-        state.recentEmits.length > 0 &&
-        input.now - state.recentEmits[0]! >= TYPING_CHAT_WINDOW_MS
-      ) {
-        state.recentEmits.shift();
-      }
+      pruneState(state, input.now);
 
       const lastAt = state.members.get(input.memberId);
       if (input.typing) {
@@ -77,7 +92,6 @@ export function makeTypingTracker() {
         return false;
       }
       state.recentEmits.push(input.now);
-      if (state.members.size === 0 && state.recentEmits.length === 0) chats.delete(key);
       return true;
     },
   };

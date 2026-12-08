@@ -209,10 +209,15 @@ export function rehypeNormalizeLocalFileLinks() {
   };
 }
 
+// A `<source>` would load its `srcset` unresolved; the color-scheme ones are already on the
+// `<img>` by now, and one nested deeper only reaches `<picture>` once sanitizing unwraps it.
+const { source: _source, ...defaultAttributes } = defaultSchema.attributes ?? {};
+
 export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
   ...defaultSchema,
+  tagNames: (defaultSchema.tagNames ?? []).filter((tag) => tag !== "source"),
   attributes: {
-    ...defaultSchema.attributes,
+    ...defaultAttributes,
     "*": (defaultSchema.attributes?.["*"] ?? []).filter((attribute) => attribute !== "title"),
     // Fence languages plus the two math classes the web chat's math plugin emits.
     code: [

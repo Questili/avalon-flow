@@ -59,7 +59,6 @@ import {
   deferralFingerprint,
   deferralLead,
   promiserLead,
-  deferredSectionOff,
   makeDeferralCards,
   hex,
 } from "../../triggers/deferrals.ts";
@@ -547,12 +546,6 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     return Effect.gen(function* () {
       if (!(yield* currentRun)) return;
       const title = item?.title ?? itemId;
-      if (
-        yield* deferredSectionOff(orgId, title, item?.links).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        )
-      )
-        return { outcome: "skipped", code: "section_off", chatId: item?.chat, hold: true } as const;
       if (skippedRecord !== undefined) {
         yield* skipSetAside(orgId, itemId, run, snapshot, skippedRecord, now);
         return {

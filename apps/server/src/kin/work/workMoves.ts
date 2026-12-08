@@ -314,15 +314,6 @@ export const nudge = Effect.fn("KinWork.nudge")(function* (
   if (isClosed(row.state)) return yield* refuse("That task is already closed.");
   if (row.ownerKind !== "person" || row.ownerId === me)
     return yield* refuse("Only a person holding a task can be asked where it stands.");
-  const sql = yield* SqlClient.SqlClient;
-  const [asked] = yield* sql<{ askedBy: string | null }>`SELECT COALESCE(r.asked_by_person_id,
-      CASE WHEN r.created_by_kind = 'person' THEN r.created_by_id END,
-      r.assigned_by_person_id) AS "askedBy"
-    FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${row.recordId}`.pipe(
-    workFailure,
-  );
-  if (viewer.teammate && asked?.askedBy !== me)
-    return yield* refuse("Only whoever asked for it, or an owner, can ask where it stands.");
   const now = yield* Clock.currentTimeMillis;
   const day = dayIn(now, yield* ownerZone(orgId).pipe(workFailure));
   const messageId = nudgeMessageId(orgId, row.recordId, me, day);
