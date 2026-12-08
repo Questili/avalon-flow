@@ -962,12 +962,90 @@ describe("KinConnections", () => {
           // Asked again once it went: the agent is told so, and no card is drawn.
           assert.strictEqual((yield* flag()).note, Connections.ASK_CLOSED.sent);
           assert.lengthOf(cards, 4);
+          // A key changes only from what its person types on their own card (`kin_connection_key`).
           assert.sameMembers(Object.keys(KinConnectionsToolkit.tools), [
             "kin_connection_tools",
             "kin_connection_call",
             "kin_connection_offer",
             "kin_connection_note",
+            "kin_connection_key",
           ]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "replaces a key only from what its person types on their own card, kept nowhere else",
+    () =>
+      withFake(BASE, (fake) =>
+        Effect.gen(function* () {
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const id = (yield* addPosthog).connection.connectionId;
+          const typed = "phx_INVENTED_card_key_7d1a";
+          const asked: Array<unknown> = [];
+          const ask =
+            (answer: "value" | "declined"): Connections.KinKeyAsk =>
+            (input) =>
+              Effect.sync(() => {
+                asked.push({ person: input.person, label: input.label });
+                return answer === "value"
+                  ? { _tag: "value" as const, key: Redacted.make(typed) }
+                  : { _tag: "unsaved" as const, status: "declined" as const, note: "Declined." };
+              });
+          const reason = "The old key expired.";
+          // Declined: nothing changes.
+          const declined = yield* connections.keyFromCard(
+            scope,
+            { connection: id, reason },
+            ask("declined"),
+          );
+          assert.deepStrictEqual(declined, {
+            status: "declined",
+            connection: "PostHog",
+            note: "Declined.",
+          });
+          const saved = yield* connections.keyFromCard(
+            scope,
+            { connection: id, reason },
+            ask("value"),
+          );
+          assert.deepStrictEqual(saved, { status: "saved", connection: "PostHog" });
+          assert.deepStrictEqual(asked, [
+            { person: ownerId, label: "PostHog" },
+            { person: ownerId, label: "PostHog" },
+          ]);
+          // The service is reached with the typed key from now on.
+          yield* connections.refreshTools(owner, { orgId, connectionId: id });
+          assert.strictEqual(fake.requests.at(-1)!.headers.get("authorization"), `Bearer ${typed}`);
+          // Who replaced it and how is recorded; the value is in no table.
+          const [op] = yield* sql<{ via: string; actor: string }>`SELECT via, actor_id AS actor
+          FROM kin_operations WHERE operation = 'connections.keyReplaced' ORDER BY at DESC LIMIT 1`;
+          assert.deepStrictEqual(op, { via: "secret-card", actor: ownerId });
+          const tables = yield* sql<{
+            name: string;
+          }>`SELECT name FROM sqlite_master WHERE type = 'table'`;
+          for (const { name } of tables) {
+            const rows = yield* sql.unsafe(`SELECT * FROM "${name}"`);
+            assert.notInclude(JSON.stringify(rows), typed, name);
+          }
+          assert.notInclude(JSON.stringify(saved), typed);
+
+          // A teammate's turn, or one that read outside text, asks nothing.
+          asked.length = 0;
+          yield* sql`UPDATE kin_wakeups SET audience = 'shared' WHERE wakeup_id = 'wake'`;
+          const shared = yield* connections
+            .keyFromCard(scope, { connection: id, reason }, ask("value"))
+            .pipe(Effect.flip);
+          assert.strictEqual(shared.message, Connections.KEY_FROM_TEAMMATE);
+          yield* sql`UPDATE kin_wakeups SET audience = 'owner_only' WHERE wakeup_id = 'wake'`;
+          yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+          VALUES (${orgId}, 'ask-event', 'mail')`;
+          const outside = yield* connections
+            .keyFromCard(scope, { connection: id, reason }, ask("value"))
+            .pipe(Effect.flip);
+          assert.strictEqual(outside.reason, "not_allowed");
+          assert.lengthOf(asked, 0);
         }),
       ),
   );

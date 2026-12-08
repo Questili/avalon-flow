@@ -1,0 +1,100 @@
+import {
+  KIN_SECRET_REQUEST_CARD,
+  KinChatError,
+  type KinOrgId,
+  type KinPersonId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import { OrchestratorMcpService } from "../../mcp/OrchestratorMcpService.ts";
+import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { SecretRequests } from "../../secrets/SecretRequests.ts";
+import type { KinKeyAsk } from "./ConnectionsService.ts";
+import { markAsked } from "./keyCardUses.ts";
+
+const unusable = (message: string) => new KinChatError({ reason: "invalid_state", message });
+const UNTIED =
+  "The key wasn't used: it couldn't be tied to the card asked in this chat in this reply. Ask again.";
+
+/**
+ * Spends a one-use secret ref from a key card, only for the card asked in this turn, in this
+ * person's own chat, for this connection. T3's store gives the value once; a second use fails.
+ */
+export const spendKeyRef = Effect.fn("KinKeyCard.spend")(function* (input: {
+  readonly turn: { readonly orgId: KinOrgId; readonly wakeupId: string };
+  readonly person: KinPersonId;
+  readonly threadId: ThreadId;
+  readonly label: string;
+  readonly ref: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const secrets = yield* SecretRequests;
+  const threads = yield* ThreadManagementService;
+  const cards = yield* sql<{ itemId: string }>`
+    SELECT json_extract(g.state_json, '$.id') AS "itemId" FROM kin_widgets g
+    JOIN kin_messages m ON m.org_id = g.org_id AND m.message_id = g.widget_id
+    WHERE g.org_id = ${input.turn.orgId} AND g.type = ${KIN_SECRET_REQUEST_CARD}
+      AND m.source_wakeup_id = ${input.turn.wakeupId}
+      AND json_extract(g.state_json, '$.threadId') = ${input.threadId}
+      AND json_extract(g.state_json, '$.use.label') = ${input.label}
+      AND (SELECT COUNT(*) FROM kin_chat_members p WHERE p.org_id = g.org_id
+        AND p.chat_id = g.chat_id AND p.principal_kind = 'person' AND p.left_at IS NULL) = 1
+      AND EXISTS (SELECT 1 FROM kin_chat_members p WHERE p.org_id = g.org_id
+        AND p.chat_id = g.chat_id AND p.principal_kind = 'person' AND p.left_at IS NULL
+        AND p.person_id = ${input.person})`;
+  let tied = false;
+  for (const card of cards) {
+    const ref = yield* secrets.savedRef({ threadId: input.threadId, turnItemId: card.itemId });
+    if (Option.contains(ref, input.ref)) tied = true;
+  }
+  if (!tied) return yield* unusable(UNTIED);
+  const records = yield* threads
+    .getThreadRecords(input.threadId, ["turnItems"], {
+      turnItemTypes: ["secret_request"],
+      messageRoles: [],
+    })
+    .pipe(Effect.mapError(() => unusable(UNTIED)));
+  const value = yield* secrets
+    .consume({ ref: input.ref as never, projectId: records.thread.projectId })
+    .pipe(
+      Effect.mapError(() =>
+        unusable("The key wasn't used: it was used already or has expired. Ask again."),
+      ),
+    );
+  return Redacted.make(value);
+});
+
+/** Asks on T3's own card with a one-use ref, then spends it at once: the agent never holds it. */
+export const askKeyOnCard = Effect.fn("KinKeyCard.ask")(
+  function* (scope: McpInvocationScope, input: Parameters<KinKeyAsk>[0]) {
+    const thread = scope.thread;
+    if (thread === undefined) return yield* unusable(UNTIED);
+    const orchestrator = yield* OrchestratorMcpService;
+    const label = `${input.label} key`;
+    const release = markAsked(thread.threadId, label, {
+      kind: "connection_key",
+      label: input.label,
+    });
+    const result = yield* orchestrator.requestSecret(scope, { label, reason: input.reason }).pipe(
+      Effect.ensuring(Effect.sync(release)),
+      Effect.mapError((error) => unusable(error.message)),
+    );
+    if (result.status !== "saved")
+      return { _tag: "unsaved" as const, status: result.status, note: result.note };
+    if (!("secretRef" in result)) return yield* unusable(UNTIED);
+    const value = yield* spendKeyRef({
+      turn: input.turn,
+      person: input.person,
+      threadId: thread.threadId,
+      label: input.label,
+      ref: result.secretRef,
+    });
+    return { _tag: "value" as const, key: value };
+  },
+  Effect.catchTags({ SqlError: () => Effect.fail(unusable(UNTIED)) }),
+);

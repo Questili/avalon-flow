@@ -1,9 +1,4 @@
-import {
-  KIN_COMPANY_CHAT_TEAM_ID,
-  KinPersonId,
-  type KinAgentId,
-  type KinOrgId,
-} from "@t3tools/contracts";
+import { KIN_COMPANY_CHAT_TEAM_ID, type KinAgentId, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -26,6 +21,7 @@ import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
 import { PERSONAL_RUN_REFUSAL, personalRunMayUse } from "../scheduled/personalTools.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { secretAddressee, teammateAlone } from "./secretAddressee.ts";
 
 type Turn = {
   readonly orgId: KinOrgId;
@@ -288,6 +284,7 @@ export const SHARED_TOOLS = {
   kin_connection_call: ownDirectTurn,
   kin_connection_offer: "refused",
   kin_connection_note: "refused",
+  kin_connection_key: "refused",
   mail_rule: "refused",
   // Only making a draft is available outside the owner's Social turn.
   social_read: "refused",
@@ -333,53 +330,26 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
  * the call run it again inside them.
  */
 export const SECRET_REQUEST_REFUSAL =
-  "A private value is asked only right after the person messages you in their own chat with you. Don't ask for it here, on a kin_ask card or in a message: tell them to message you directly, then ask again there.";
+  "A private value is asked only right after the owner messages you in their own chat with you. Don't ask for it here, on a kin_ask card or in a message: tell them to message you directly, then ask again there.";
 
 export const SECRET_REF_REFUSAL =
-  'In a company chat, ask with delivery: "file": no tool here takes a secretRef. Use the file only inside a command, as "$(cat <file>)", and never print it.';
+  'In a company chat, ask with delivery: "file" for a command, or replace a connection\'s key with kin_connection_key: no other tool here takes a secretRef. Use the file only inside a command, as "$(cat <file>)", and never print it.';
 
-/** T3's secret card: the one tool a turn someone besides the owner reads may list from T3. */
-export const SECRET_TOOL = "request_secret";
+/** A teammate's turn: nothing a teammate may set up takes a key or password from them. */
+export const TEAMMATE_SECRET_REFUSAL =
+  "Nothing here can use a key or password from a teammate. The owner or a co-owner enters keys in Settings → Connections; tell them that, and never ask for it in chat.";
 
-/** A request that returns a one-use secretRef, which no company tool can spend yet. */
+export const PASTED_SECRET_REFUSAL =
+  'A value written in chat isn\'t saved to a file here. Ask with request_secret and delivery: "file", so they type it on the card.';
+
+/** T3's secret card, in the owner's or a co-owner's own chat with the agent. */
+const SECRET_TOOL = "request_secret";
+
+/** A request that returns a one-use secretRef: only `kin_connection_key` spends one here. */
 const asksForRef = (args: unknown) =>
-  !Predicate.isReadonlyObject(args) ||
-  (args.fields === undefined && args.value === undefined && args.delivery !== "file");
+  !Predicate.isReadonlyObject(args) || (args.fields === undefined && args.delivery !== "file");
 
-/**
- * Whom T3's secret card may ask in this turn: the one person in a direct chat with the agent,
- * when every event of the turn is that person's own message or tap there. Never a group, the Team
- * room, a task's chat, an unattended run, a turn another lead passed on, a message a key or coding
- * agent sent, or a turn that also carries anyone or anything else. Only they can answer the card.
- */
-export const secretAddressee = Effect.fn("KinSharedTools.secretAddressee")(function* (turn: Turn) {
-  const chat = yield* turnChat(turn);
-  if (chat === undefined || !chat.asked) return undefined;
-  const sql = yield* SqlClient.SqlClient;
-  const [found] = yield* sql<{ personId: string; people: number; started: number; other: number }>`
-    WITH person AS (SELECT MIN(m.person_id) AS id, COUNT(*) AS people FROM kin_chat_members m
-        JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.kind = 'direct'
-        WHERE m.org_id = ${turn.orgId} AND m.chat_id = ${chat.chatId}
-          AND m.principal_kind = 'person' AND m.left_at IS NULL),
-      own AS (SELECT e.event_id FROM kin_events e, person p
-        WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
-          AND e.wakeup_id = ${turn.wakeupId} AND e.tag IN ('chat.message', 'widget.action')
-          AND json_extract(e.json, '$.chatId') = ${chat.chatId}
-          AND json_extract(e.json, '$.origin') IS NULL
-          AND json_extract(e.json, '$.provenance._tag') = 'human'
-          AND json_extract(e.json, '$.provenance.personId') = p.id
-          AND NOT EXISTS (SELECT 1 FROM kin_event_outside o
-            WHERE o.org_id = e.org_id AND o.event_id = e.event_id))
-    SELECT p.id AS "personId", p.people,
-      (SELECT COUNT(*) FROM own) AS started,
-      (SELECT COUNT(*) FROM kin_events e WHERE e.org_id = ${turn.orgId}
-        AND e.agent_id = ${turn.agentId} AND e.wakeup_id = ${turn.wakeupId}
-        AND e.event_id NOT IN (SELECT event_id FROM own)) AS other
-    FROM person p`;
-  return found !== undefined && found.people === 1 && found.started > 0 && found.other === 0
-    ? KinPersonId.make(found.personId)
-    : undefined;
-});
+export { secretAddressee };
 
 export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
   function* (turn: Turn, name: string, args: unknown, confined = false) {
@@ -394,7 +364,10 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
     const bills = yield* billToolAllowed(turn, name, args);
     if (bills !== undefined) return bills ? undefined : refusal;
     if (name === SECRET_TOOL) {
-      if ((yield* secretAddressee(turn)) === undefined) return SECRET_REQUEST_REFUSAL;
+      if ((yield* secretAddressee(turn)) === undefined)
+        return (yield* teammateAlone(turn)) ? TEAMMATE_SECRET_REFUSAL : SECRET_REQUEST_REFUSAL;
+      if (Predicate.isReadonlyObject(args) && args.value !== undefined)
+        return PASTED_SECRET_REFUSAL;
       return asksForRef(args) ? SECRET_REF_REFUSAL : undefined;
     }
     if ((yield* effectiveAudience(turn)) === "owner_only") return undefined;

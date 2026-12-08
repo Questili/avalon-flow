@@ -24,7 +24,11 @@ export const KinSecretRequestCardState = Schema.Struct({
   delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
   fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
   secretStatus: OrchestrationV2SecretRequestStatus,
-  /** The value is deleted when the agent's reply ends; an older server keeps T3's 24 hours. */
+  /** The value's file is deleted when the agent's reply ends, or within a day at the latest. */
   lifetime: Schema.optional(Schema.Literal("reply")),
+  /** Avalon Flow uses the value once itself (`kin_connection_key`); the agent never gets it. */
+  use: Schema.optional(
+    Schema.Struct({ kind: Schema.Literal("connection_key"), label: TrimmedNonEmptyString }),
+  ),
 });
 export type KinSecretRequestCardState = typeof KinSecretRequestCardState.Type;

@@ -144,6 +144,7 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "kin_connection_call",
     "social_draft",
     "request_secret",
+    "kin_connection_key",
   ].map((name) => [name, "refused"] as const),
 ]);
 

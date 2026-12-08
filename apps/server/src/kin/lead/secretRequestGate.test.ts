@@ -25,9 +25,11 @@ import { REVIEW_THREAD_PREFIX } from "./outsideReview.ts";
 import { TRIAGE_THREAD_PREFIX } from "./outsideTriage.ts";
 import { OUTSIDE_TOOLS } from "./OutsideContent.ts";
 import {
+  PASTED_SECRET_REFUSAL,
   SECRET_REF_REFUSAL,
   SECRET_REQUEST_REFUSAL,
   secretAddressee,
+  TEAMMATE_SECRET_REFUSAL,
   toolRefusal,
 } from "./SharedTools.ts";
 
@@ -52,7 +54,7 @@ it.effect("T3's secret card may be asked in the owner's own chat with the agent"
 );
 
 it.effect(
-  "a company agent's secret goes to a file: no company tool can spend a one-use reference",
+  "a raw one-use reference is refused: only kin_connection_key spends one, inside the server",
   () =>
     Effect.gen(function* () {
       const { direct } = yield* seed();
@@ -73,33 +75,41 @@ it.effect("T3's secret card is refused in a group, even when the owner is the on
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each([
-  { who: "a co-owner", person: meera },
-  { who: "a member", person: zoya },
-] as const)(
-  "asked of $who in their own chat with the agent, on a turn they started",
-  ({ person }) =>
-    Effect.gen(function* () {
-      yield* seed();
-      const theirs = yield* (yield* KinChatService).createDirect(person, { orgId, agentId });
-      const turn = yield* askTurn(`own-${person.personId}`, theirs.chatId, person);
-      assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), undefined);
-      assert.strictEqual(yield* secretAddressee(turn), person.personId);
-      // Their own chat runs on a shared thread, which lists the card and no other T3 tool.
-      const shared = ThreadId.make(`${SHARED_THREAD_PREFIX}finance:${person.personId}`);
-      assert.isTrue(yield* visibleOnKinEndpoint("request_secret", shared));
-      assert.isFalse(yield* visibleOnKinEndpoint("delegate_task", shared));
-      assert.isFalse(yield* visibleOnKinEndpoint("t3_thread_send", shared));
-      for (const place of [REVIEW_THREAD_PREFIX, BILLS_THREAD_PREFIX, TRIAGE_THREAD_PREFIX])
-        assert.isFalse(yield* visibleOnKinEndpoint("request_secret", ThreadId.make(`${place}x`)));
-    }).pipe(Effect.provide(layer)),
+it.effect("asked of a co-owner in their own chat with the agent, on a turn they started", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const theirs = yield* (yield* KinChatService).createDirect(meera, { orgId, agentId });
+    const turn = yield* askTurn("own-meera", theirs.chatId, meera);
+    assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), undefined);
+    assert.strictEqual(yield* secretAddressee(turn), meera.personId);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a member is never asked: nothing she may set up takes a key, so no card or file", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const theirs = yield* (yield* KinChatService).createDirect(zoya, { orgId, agentId });
+    const turn = yield* askTurn("own-zoya", theirs.chatId, zoya);
+    for (const delivery of ["file", "secretRef", undefined])
+      assert.strictEqual(
+        yield* toolRefusal(turn, "request_secret", { ...ask, delivery }),
+        TEAMMATE_SECRET_REFUSAL,
+      );
+    assert.isUndefined(yield* secretAddressee(turn));
+    // A teammate's own chat runs on a shared thread, which lists no T3 tool at all.
+    const shared = ThreadId.make(`${SHARED_THREAD_PREFIX}finance:${zoya.personId}`);
+    for (const name of ["request_secret", "delegate_task", "t3_thread_send"])
+      assert.isFalse(yield* visibleOnKinEndpoint(name, shared), name);
+    for (const place of [REVIEW_THREAD_PREFIX, BILLS_THREAD_PREFIX, TRIAGE_THREAD_PREFIX])
+      assert.isFalse(yield* visibleOnKinEndpoint("request_secret", ThreadId.make(`${place}x`)));
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("refused when the turn also carries someone else's message", () =>
   Effect.gen(function* () {
     yield* seed();
-    const theirs = yield* (yield* KinChatService).createDirect(zoya, { orgId, agentId });
-    const turn = yield* askTurn("zoya-and-more", theirs.chatId, zoya);
+    const theirs = yield* (yield* KinChatService).createDirect(meera, { orgId, agentId });
+    const turn = yield* askTurn("meera-and-more", theirs.chatId, meera);
     const sql = yield* SqlClient.SqlClient;
     yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, wakeup_id, tag, json, priority,
         received_at, queued_at, state)
@@ -109,6 +119,30 @@ it.effect("refused when the turn also carries someone else's message", () =>
       FROM kin_events WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId}`;
     assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), SECRET_REQUEST_REFUSAL);
     assert.isUndefined(yield* secretAddressee(turn));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a group's words Kin copied into the owner's own chat don't start a secret card", () =>
+  Effect.gen(function* () {
+    const { direct } = yield* seed();
+    // `KinHandoff.takePrivate` posts the group message as theirs with this client id.
+    const turn = yield* askTurn("private:group-message", direct.chatId, rhea);
+    assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), SECRET_REQUEST_REFUSAL);
+    assert.isUndefined(yield* secretAddressee(turn));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a value written in chat isn't put in a file on a company turn", () =>
+  Effect.gen(function* () {
+    const { direct } = yield* seed();
+    const turn = yield* askTurn("pasted", direct.chatId, rhea);
+    const refusal = yield* toolRefusal(turn, "request_secret", {
+      label: "Token",
+      reason: "x",
+      value: "Typed-9",
+    });
+    assert.isString(refusal);
+    assert.strictEqual(refusal, PASTED_SECRET_REFUSAL);
   }).pipe(Effect.provide(layer)),
 );
 

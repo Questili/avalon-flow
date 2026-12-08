@@ -238,6 +238,11 @@ describe("kinCardView", () => {
         known(),
       ),
     ).toEqual({ kind: "secret_request", item: { ...asked, lifetime: "reply" } });
+    const key = { ...asked, use: { kind: "connection_key", label: "ShipBob" } } as const;
+    expect(kinCardView(widget({ type: "secret_request", state: key }), HOST, known())).toEqual({
+      kind: "secret_request",
+      item: key,
+    });
     expect(
       kinCardView(widget({ type: "secret_request", state: { ...asked, label: "" } }), HOST, known())
         .kind,

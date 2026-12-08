@@ -45,6 +45,8 @@ import {
   type TurnItemId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
+import * as Schedule from "effect/Schedule";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
@@ -66,6 +68,7 @@ import { reconnect } from "../followDomainEvents.ts";
 import type { OrchestratorV2Error } from "../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
+import { askedUse } from "../connections/keyCardUses.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
@@ -605,6 +608,35 @@ const textOf = (item: AnswerItem, projection?: Pick<OrchestrationV2ThreadProject
   );
 /** Cards that show a chart, visual or file but say nothing: the turn still owes a line. */
 const SHOWS_ONLY = ["chart", KIN_VISUAL_CARD_TYPE, KIN_DOC_CARD];
+/**
+ * A company turn's secret files go when it ends (`settleLine`); a restart, a hung turn or a missed
+ * stream event leaves them. At start and hourly, files of a company thread with no running turn
+ * go, for requests of the last day (T3's own sweep removes anything older).
+ */
+const sweepSecretFiles = Effect.fn("KinReplyBridge.sweepSecretFiles")(
+  function* (
+    sql: SqlClient.SqlClient,
+    secretRequests: Option.Option<SecretRequests.SecretRequests["Service"]>,
+    atStart: boolean,
+  ) {
+    if (Option.isNone(secretRequests)) return;
+    const since = DateTime.formatIso(
+      DateTime.makeUnsafe((yield* Clock.currentTimeMillis) - Duration.toMillis(Duration.hours(25))),
+    );
+    const left = yield* sql<{ threadId: ThreadId; turnItemId: string }>`
+      SELECT i.thread_id AS "threadId", i.turn_item_id AS "turnItemId"
+      FROM orchestration_v2_projection_turn_items i
+      WHERE i.type = 'secret_request' AND i.updated_at >= ${since}
+        AND (i.thread_id LIKE 'kin:%' OR i.thread_id LIKE 'kin-shared:%')
+        AND (${atStart ? 1 : 0} = 1 OR NOT EXISTS (SELECT 1 FROM kin_wakeups w
+          WHERE w.thread_id = i.thread_id AND w.status = 'running'))`;
+    for (const one of left) yield* secretRequests.value.removeFiles(one);
+    if (left.length > 0)
+      yield* Effect.logDebug("Kin swept secret files", { requests: left.length });
+  },
+  Effect.catchCause((cause) => Effect.logWarning("Kin couldn't sweep secret files", { cause })),
+);
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const digest = yield* Digest.Digest;
@@ -1684,6 +1716,7 @@ const make = Effect.gen(function* () {
    */
   const secretCard = Effect.fn("KinReplyBridge.secretCard")(
     function* (wake: Wake, item: Extract<OrchestrationV2TurnItem, { type: "secret_request" }>) {
+      const use = askedUse(item.threadId, item.label);
       const state: KinSecretRequestCardState = {
         type: "secret_request",
         threadId: item.threadId,
@@ -1695,7 +1728,8 @@ const make = Effect.gen(function* () {
         ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
         ...(item.fields === undefined ? {} : { fields: item.fields }),
         secretStatus: item.secretStatus,
-        lifetime: "reply",
+        ...(item.delivery === "file" ? { lifetime: "reply" as const } : {}),
+        ...(item.delivery === undefined && use !== undefined ? { use } : {}),
       };
       wake.secretItems.set(item.id, item.threadId);
       const to = yield* secretAddressee(wake);
@@ -3088,6 +3122,15 @@ const make = Effect.gen(function* () {
   yield* threads.streamDomainEvents.pipe(
     Stream.runForEach(onEvent),
     reconnect("reply bridge"),
+    Effect.forkIn(scope),
+  );
+
+  // No reply outlives the process, so at start every company card's file goes, even when its
+  // turn still reads as running.
+  yield* sweepSecretFiles(sql, secretRequests, true);
+  yield* sweepSecretFiles(sql, secretRequests, false).pipe(
+    Effect.delay(Duration.hours(1)),
+    Effect.repeat(Schedule.spaced(Duration.hours(1))),
     Effect.forkIn(scope),
   );
 

@@ -146,7 +146,7 @@ import {
   TRIAGE_SEAT_INSTRUCTIONS,
 } from "../../apps/server/src/kin/lead/outsideTriage.ts";
 import { type KinSeat, kinSeatOf, reviewToolVisible, triageToolVisible } from "./kin-seat.ts";
-import { listedOnSharedThread, SECRET_TOOL } from "../../apps/server/src/kin/lead/SharedTools.ts";
+import { listedOnSharedThread } from "../../apps/server/src/kin/lead/SharedTools.ts";
 import { BILLS_TOOLS } from "../../apps/server/src/kin/lead/billsOnly.ts";
 import { KinChatToolkit } from "../../apps/server/src/kin/mcp/KinChatToolkit.ts";
 import { KinStatementToolkit } from "../../apps/server/src/kin/work/mcp/statementTools.ts";
@@ -401,9 +401,7 @@ const ANY_KIN = names(
 export const kinToolVisible = (name: string, options: KinSeatOptions, claude = false) => {
   if (options.kinBills === true) return BILLS_TOOLS.has(name);
   if (FILES.has(name) && options.kinFiles !== true) return false;
-  // A turn others read runs on a shared thread, which lists only what it may run, and T3's
-  // secret card for a teammate's own chat (`KinToolGate` admits it only there).
-  if (options.kinShared === true && name === SECRET_TOOL) return true;
+  // A turn others read runs on a shared thread, which lists only what it may run.
   if (options.kinShared === true && !listedOnSharedThread(name)) return false;
   if (options.kinAgent !== true && options.kinLead !== true) return !ANY_KIN.has(name);
   if (claude && options.kinLead === true) {

@@ -53,6 +53,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import { markAsked } from "../connections/keyCardUses.ts";
 import * as TestClock from "effect/testing/TestClock";
 
 import { CLAUDE_PROVIDER } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
@@ -5636,43 +5637,93 @@ describe("T3's secret request in a company chat", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a teammate's turn draws no card, and anything it was given goes when it ends", () =>
+    Effect.gen(function* () {
+      const removedSecrets: Array<string> = [];
+      const { fake, runId, complete, sql } = yield* setup({
+        ask: "Book the courier pickup.",
+        lane: "teammate",
+        removedSecrets,
+      });
+      fake.items = [text("a", 3, "Booked.", runId)];
+      yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+      yield* complete;
+      assert.lengthOf(yield* cardOf(sql), 0);
+      assert.deepStrictEqual(removedSecrets, ["secret-1"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
-    "a teammate's card waits on her alone, in her own chat, and its value goes when the turn ends",
+    "a key card says what Avalon Flow uses it for; a file card, that it goes with the reply",
     () =>
       Effect.gen(function* () {
-        const removedSecrets: Array<string> = [];
-        const { fake, runId, complete, sql, services, owner, chatId } = yield* setup({
-          ask: "Book the courier pickup.",
-          lane: "teammate",
-          removedSecrets,
+        const { fake, runId, services, sql } = yield* setup({ ask: "Renew the Ledgerline key." });
+        fake.items = [text("a", 3, "Done.", runId)];
+        const keyItem = secretItem(runId, "pending");
+        const release = markAsked(keyItem.threadId, "GST portal password", {
+          kind: "connection_key",
+          label: "Ledgerline",
         });
-        fake.items = [text("a", 3, "Booked.", runId)];
         const opened = yield* settled(Context.get(services, KinChatHub), false);
-        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+        yield* Queue.offer(fake.live, itemEvent(keyItem));
         yield* Fiber.join(opened);
-        const [pending] = yield* cardOf(sql);
-        assert.deepStrictEqual(JSON.parse(pending!.awaiting), ["mate"]);
-        assert.deepInclude(JSON.parse(pending!.state), {
-          secretStatus: "pending",
-          lifetime: "reply",
-        });
-        const [row] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_widgets
-          WHERE type = 'secret_request'`;
-        assert.strictEqual(row!.chatId, chatId);
-        // Nothing waits on the owner, and the owner is in no chat the card is in.
-        const owners = yield* sql`SELECT 1 FROM kin_waiting WHERE person_id = ${owner.personId}
-          AND resolved_at IS NULL`;
-        assert.lengthOf(owners, 0);
-        const seen = yield* sql`SELECT 1 FROM kin_chat_members WHERE chat_id = ${chatId}
-          AND person_id = ${owner.personId}`;
-        assert.lengthOf(seen, 0);
+        release();
+        const [card] = yield* cardOf(sql);
+        const state = JSON.parse(card!.state);
+        assert.deepStrictEqual(state.use, { kind: "connection_key", label: "Ledgerline" });
+        assert.notProperty(state, "lifetime");
+        const fileItem = {
+          ...secretItem(runId, "pending"),
+          id: "secret-2",
+          delivery: "file" as const,
+        };
+        const second = yield* settled(Context.get(services, KinChatHub), false);
+        yield* Queue.offer(fake.live, itemEvent(fileItem as OrchestrationV2TurnItem));
+        yield* Fiber.join(second);
+        const states = (yield* cardOf(sql)).map((one) => JSON.parse(one.state));
+        const file = states.find((one) => one.id === "secret-2");
+        assert.strictEqual(file?.lifetime, "reply");
+        assert.notProperty(file, "use");
+      }).pipe(Effect.provide(layer)),
+  );
 
-        const done = yield* settled(Context.get(services, KinChatHub), true);
-        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
-        yield* Fiber.join(done);
-        assert.deepStrictEqual(removedSecrets, []);
-        yield* complete;
-        assert.deepStrictEqual(removedSecrets, ["secret-1"]);
+  it.effect(
+    "company cards' files go at start even mid-turn, then hourly once their turn ends",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const item = (id: string, thread: string) =>
+          Effect.gen(function* () {
+            const now = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+            yield* sql`INSERT INTO orchestration_v2_projection_turn_items (
+              turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+            VALUES (${id}, ${thread}, NULL, 1, 'secret_request', 'completed', ${now}, '{}')`;
+          });
+        // Only the sweep reads these rows, so they stand alone, without an org or agent.
+        const running = (id: string, thread: string) =>
+          sql`PRAGMA foreign_keys = OFF`.pipe(
+            Effect.andThen(sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id,
+              model, started_at, status, event_ids) VALUES (${id}, 'sweep-org', ${id}, ${thread},
+              'fixture', 0, 'running', '[]')`),
+            Effect.ensuring(sql`PRAGMA foreign_keys = ON`.pipe(Effect.orDie)),
+          );
+        yield* item("left-company", "kin:owner-chat:old");
+        yield* item("left-coding", "t3-coding-thread");
+        // A restart killed this turn mid-reply, but its row still reads as running.
+        yield* item("left-mid-turn", "kin:owner-chat:crashed");
+        yield* running("crashed-turn", "kin:owner-chat:crashed");
+        const removedSecrets: Array<string> = [];
+        yield* setup({ ask: "Anything.", removedSecrets });
+        assert.sameMembers(removedSecrets, ["left-company", "left-mid-turn"]);
+
+        removedSecrets.length = 0;
+        yield* item("hung-turn", "kin:owner-chat:hung");
+        yield* running("hung-wake", "kin:owner-chat:hung");
+        yield* item("ended-turn", "kin:owner-chat:ended");
+        yield* TestClock.adjust(Duration.hours(1));
+        assert.includeMembers(removedSecrets, ["ended-turn"]);
+        assert.notInclude(removedSecrets, "hung-turn");
+        assert.notInclude(removedSecrets, "left-coding");
       }).pipe(Effect.provide(layer)),
   );
 

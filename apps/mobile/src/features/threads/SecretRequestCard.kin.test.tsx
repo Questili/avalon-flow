@@ -108,17 +108,31 @@ it.each([
   expect(row?.dataset.lines).toBe("any");
 });
 
-it("in a teammate's own company chat, it says the value goes when the agent's reply ends", () => {
-  const hers = { ...asked, label: "Courier portal password", lifetime: "reply" } as const;
-  using pending = draw({ ...hers, secretStatus: "pending" });
+it("a connection's key card names its one use, before and after the answer", () => {
+  const key = {
+    ...asked,
+    label: "ShipBob key",
+    delivery: undefined,
+    use: { kind: "connection_key", label: "ShipBob" },
+  } as const;
+  const words = "Used once to replace ShipBob's key. Not stored in chat.";
+  using pending = draw({ ...key, secretStatus: "pending" });
   expect(pending.host.querySelector("input[type=password]")).not.toBeNull();
-  expect(pending.text()).toContain(
-    "Goes into a file on the company's computer, deleted when this reply ends. Not shown in chat.",
-  );
+  expect(pending.text()).toContain(words);
   expect(pending.text()).not.toMatch(/24 hours|the agent can read|secur|privat/i);
-  using answered = draw({ ...hers, secretStatus: "saved" });
-  expect(answered.text()).toContain(
-    "Courier portal password · In a file on the company's computer, deleted when the reply ends. Not shown in chat.",
-  );
+  using answered = draw({ ...key, secretStatus: "saved" });
+  expect(answered.text()).toContain(`ShipBob key · ${words}`);
   expect(answered.host.querySelector("input")).toBeNull();
+});
+
+it("a company reply's file says it goes when the reply ends, or within 25 hours", () => {
+  const file = { ...asked, lifetime: "reply" } as const;
+  using pending = draw({ ...file, secretStatus: "pending" });
+  expect(pending.text()).toContain(
+    "Goes into a file on the company's computer for this reply, deleted when it ends or within 25 hours. Not shown in chat.",
+  );
+  using answered = draw({ ...file, secretStatus: "saved" });
+  expect(answered.text()).toContain(
+    `${asked.label} · Saved to a file on the company's computer for that reply, deleted when it ends or within 25 hours. Not shown in chat.`,
+  );
 });

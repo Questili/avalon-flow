@@ -86,7 +86,7 @@ import { TASKS_KEY_TOOLS } from "../tasksKey/mcp.ts";
 import { OUTSIDE_REFUSAL, OUTSIDE_TOOLS } from "../lead/OutsideContent.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
-import { SECRET_TOOL, SHARED_TOOLS, sharedToolAllowed, toolAdmitted } from "../lead/SharedTools.ts";
+import { SHARED_TOOLS, sharedToolAllowed, toolAdmitted } from "../lead/SharedTools.ts";
 import { LEAD_T3_TOOLS } from "../lead/t3Tools.ts";
 import { leadCatalog, visibleOnKinEndpoint } from "../lead/AgentSession.ts";
 import { isT3Tool } from "../lead/t3Calls.ts";
@@ -3108,14 +3108,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         yield* sql`DELETE FROM kin_questions WHERE question_id = 'q-approved'`;
         yield* sql`UPDATE kin_events SET wakeup_id = ${running!.wakeupId} WHERE wakeup_id = 'parked'`;
         yield* sql`DELETE FROM kin_wakeups WHERE wakeup_id = 'parked'`;
-        // A turn others read runs on a shared thread, which lists none of them but T3's secret card,
-        // which `KinToolGate` admits only in one person's own direct chat.
+        // A turn others read runs on a shared thread, which never lists them.
         for (const name of LEAD_T3_TOOLS)
-          assert.strictEqual(
-            yield* visibleOnKinEndpoint(name, ThreadId.make("kin-shared:lead-group")),
-            name === SECRET_TOOL,
-            name,
-          );
+          assert.isFalse(yield* visibleOnKinEndpoint(name, ThreadId.make("kin-shared:lead-group")));
         const agentSessions = Context.get(services, KinAgentSessions);
         const servedToolListSha = agentSessions.lastToolList(threadId);
         assert.match(servedToolListSha ?? "", /^[a-f0-9]{64}$/);

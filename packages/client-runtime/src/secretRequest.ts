@@ -12,7 +12,7 @@ import { builtInSecretProviderDefinitions } from "@t3tools/secret-provider-defin
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mFallback, msg, type Msg } from "gt-i18n";
-import { kinReplyFileNote } from "./kin/kinSecretLifetime.ts";
+import { kinSecretNote, type KinSecretCardExtra } from "./kin/kinSecretCard.ts";
 import type { M } from "gt-i18n";
 
 export type SecretRequestItem = Extract<
@@ -33,19 +33,20 @@ export type SecretRequestCardItem = Pick<
   | "delivery"
   | "fields"
   | "secretStatus"
-> & { readonly lifetime?: "reply" | undefined };
+> &
+  KinSecretCardExtra;
 
 /** A `file` request lets the agent's commands read the value, so its card must not promise more. */
 export const secretRequestPrivacyNote = (
-  item: Pick<SecretRequestCardItem, "delivery" | "fields" | "lifetime">,
+  item: Pick<SecretRequestCardItem, "delivery" | "fields" | keyof KinSecretCardExtra>,
   resolve: M = mFallback,
 ) =>
-  item.delivery !== "file"
+  kinSecretNote(item, "pending", resolve) ??
+  (item.delivery !== "file"
     ? resolve(msg("Kept for one use. Not shown to the agent or in chat."))
-    : (kinReplyFileNote(item, "pending", resolve) ??
-      (item.fields === undefined
-        ? resolve(msg("Goes into a file the agent can read for 24 hours. Not shown in chat."))
-        : resolve(msg("Goes into files the agent can read for 24 hours. Not shown in chat."))));
+    : item.fields === undefined
+      ? resolve(msg("Goes into a file the agent can read for 24 hours. Not shown in chat."))
+      : resolve(msg("Goes into files the agent can read for 24 hours. Not shown in chat.")));
 const SECRET_REQUEST_DEFAULT_PLACEHOLDER = msg("Paste the secret");
 
 export interface SecretRequestInput {
@@ -148,7 +149,10 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
-  item: Pick<SecretRequestCardItem, "secretStatus" | "delivery" | "fields" | "lifetime">,
+  item: Pick<
+    SecretRequestCardItem,
+    "secretStatus" | "delivery" | "fields" | keyof KinSecretCardExtra
+  >,
   visibility: "local" | "inherited" | "synthetic",
   resolve: M = mFallback,
 ): SecretRequestDisplay {
@@ -166,12 +170,12 @@ export function secretRequestDisplay(
         outcome: "saved",
         // Says what happened to the value, as the pending note does, and nothing more.
         label:
-          item.delivery !== "file"
+          kinSecretNote(item, "answered", resolve) ??
+          (item.delivery !== "file"
             ? resolve(msg("Kept for one use. Not shown in chat."))
-            : (kinReplyFileNote(item, "answered", resolve) ??
-              (item.fields === undefined
-                ? resolve(msg("In a file the agent can read for 24 hours. Not shown in chat."))
-                : resolve(msg("In files the agent can read for 24 hours. Not shown in chat.")))),
+            : item.fields === undefined
+              ? resolve(msg("In a file the agent can read for 24 hours. Not shown in chat."))
+              : resolve(msg("In files the agent can read for 24 hours. Not shown in chat."))),
       };
     case "declined":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
