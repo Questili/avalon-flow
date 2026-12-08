@@ -5548,7 +5548,7 @@ describe("T3's secret request in a company chat", () => {
     "draws T3's card in the owner's chat waiting on them; answered, it says so and holds no value",
     () =>
       Effect.gen(function* () {
-        const { fake, runId, complete, sql, services, owner, chatId } = yield* setup({
+        const { fake, runId, complete, sql, services, owner, chatId, wakeupId } = yield* setup({
           ask: "File the GST return.",
         });
         const secret = "Invented-Pa55-7731";
@@ -5570,6 +5570,11 @@ describe("T3's secret request in a company chat", () => {
         const [row] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_widgets
           WHERE type = 'secret_request'`;
         assert.strictEqual(row!.chatId, chatId);
+        // Its message names the turn, so a push in quiet hours rings as that turn's answer does.
+        const [source] = yield* sql<{ wakeupId: string | null }>`
+          SELECT m.source_wakeup_id AS "wakeupId" FROM kin_widgets w
+          JOIN kin_messages m ON m.message_id = w.message_id WHERE w.type = 'secret_request'`;
+        assert.strictEqual(source!.wakeupId, wakeupId);
 
         // Even a request that somehow carried its value would not bring it here.
         const done = yield* settled(Context.get(services, KinChatHub), true);

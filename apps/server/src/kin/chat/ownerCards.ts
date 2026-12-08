@@ -5,6 +5,7 @@ import {
   KinPersonId,
   KinWidgetId,
   type KinOrgId,
+  type KinWakeupId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -41,6 +42,8 @@ export const postCard = Effect.fn("KinOwnerCards.postCard")(function* (input: {
   readonly text: string;
   readonly state: unknown;
   readonly needsAnswer?: false;
+  /** The turn the card answers, so its push follows that turn's rules (an answer to an ask rings). */
+  readonly sourceWakeupId?: KinWakeupId;
 }) {
   const repo = yield* KinChatRepository;
   const hub = yield* KinChatHub;
@@ -68,6 +71,7 @@ export const postCard = Effect.fn("KinOwnerCards.postCard")(function* (input: {
     clientMessageId: null,
     createdAt: at,
     editedAt: null,
+    ...(input.sourceWakeupId === undefined ? {} : { sourceWakeupId: input.sourceWakeupId }),
   });
   const widget = {
     orgId: input.orgId,

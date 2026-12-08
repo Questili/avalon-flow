@@ -1693,6 +1693,7 @@ const make = Effect.gen(function* () {
         type: KIN_SECRET_REQUEST_CARD,
         text: `Asked privately: ${item.label}`,
         state,
+        sourceWakeupId: wake.wakeupId,
       });
       if (item.secretStatus === "pending") {
         wake.secrets.set(widgetId, state);
