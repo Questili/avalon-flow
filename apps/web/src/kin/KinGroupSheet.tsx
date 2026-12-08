@@ -25,6 +25,7 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react";
 import { useId, useState } from "react";
 
 import {
@@ -67,6 +68,8 @@ function Section(props: { readonly title: string; readonly children: React.React
   );
 }
 
+const ONLY_WHEN_NAMED = "only-when-named";
+
 type Confirm =
   | { readonly kind: "remove"; readonly member: KinGroupMemberView }
   | { readonly kind: "clear" }
@@ -99,9 +102,11 @@ export function KinGroupSheet(props: {
   });
   // The host decides again on every call; this only hides what it would refuse.
   const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && manages;
-  // Where the answerer is chosen, its row needn't say the same words again.
-  const choosesAnswerer =
-    canChange && (answerers.length > 1 || (silent !== null && answerers.length > 0));
+  // Any agent at work, or none: a message that names no one goes to the one chosen.
+  const choosesAnswerer = canChange && answerers.length > 0;
+  const onlyWhenNamed = group.chat.defaultAnswerer === false;
+  const answering = onlyWhenNamed ? null : (answerers.find((lead) => lead.answers) ?? null);
+  const gt = useGT();
   const canMute = useAtomValue(kinClient.mute.permissionAtom(environmentId));
   const mute = useAtomCommand(kinClient.mute, { reportFailure: false });
   const rename = useAtomCommand(kinClient.groupRename, { reportFailure: false });
@@ -114,16 +119,23 @@ export function KinGroupSheet(props: {
   const title = group.chat.title ?? "Group";
   const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A refusal shows by what was changed: who answers under its choice, anything else on top.
   const [problem, setProblem] = useState<string | null>(null);
+  const [problemAt, setProblemAt] = useState<"top" | "answers">("top");
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const muteId = useId();
   const nameId = useId();
 
   /** Runs one change, then reads the group again; a refusal shows in the sheet. */
-  const change = async <A, E>(doing: string, run: () => Promise<AsyncResult.AsyncResult<A, E>>) => {
+  const change = async <A, E>(
+    doing: string,
+    run: () => Promise<AsyncResult.AsyncResult<A, E>>,
+    at: "top" | "answers" = "top",
+  ) => {
     if (busy) return false;
     setBusy(true);
     setProblem(null);
+    setProblemAt(at);
     const result = await run();
     setBusy(false);
     if (AsyncResult.isSuccess(result)) {
@@ -141,6 +153,7 @@ export function KinGroupSheet(props: {
 
   const saveName = async () => {
     const checked = kinGroupNameCheck(name ?? title);
+    setProblemAt("top");
     if (!checked.ok) return setProblem(checked.problem);
     if (checked.title === title) return setName(null);
     const done = await change("rename this group", () =>
@@ -194,7 +207,7 @@ export function KinGroupSheet(props: {
           </div>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6">
-          {problem === null ? null : (
+          {problem === null || problemAt !== "top" ? null : (
             <Alert variant="error">
               <AlertDescription>{problem}</AlertDescription>
             </Alert>
@@ -228,6 +241,10 @@ export function KinGroupSheet(props: {
             </ul>
             {leads.length === 0 ? (
               <p className="text-xs text-muted-foreground">{KIN_GROUP_FORM.noAgent}</p>
+            ) : onlyWhenNamed && !choosesAnswerer && answerers.length > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {gt`Agents here answer only when a message names them with @.`}
+              </p>
             ) : null}
             {canChange && kinGroupTakesAdds(group.chat) ? (
               <Button
@@ -252,14 +269,24 @@ export function KinGroupSheet(props: {
                 </p>
               )}
               <RadioGroup
-                value={answerers.find((lead) => lead.answers)?.memberId ?? ""}
+                value={onlyWhenNamed ? ONLY_WHEN_NAMED : (answering?.memberId ?? "")}
                 disabled={busy}
-                onValueChange={(memberId) => {
-                  const lead = leads.find((held) => held.memberId === memberId);
+                onValueChange={(value) => {
+                  if (value === ONLY_WHEN_NAMED) {
+                    void change(
+                      "change who answers",
+                      () => setLead({ environmentId, input: { chatId, agentId: null } }),
+                      "answers",
+                    );
+                    return;
+                  }
+                  const lead = leads.find((held) => held.memberId === value);
                   if (lead === undefined || lead.principal._tag !== "agent") return;
                   const { agentId } = lead.principal;
-                  void change("change who answers", () =>
-                    setLead({ environmentId, input: { chatId, agentId } }),
+                  void change(
+                    "change who answers",
+                    () => setLead({ environmentId, input: { chatId, agentId } }),
+                    "answers",
                   );
                 }}
               >
@@ -270,8 +297,23 @@ export function KinGroupSheet(props: {
                     <span className="truncate text-sm text-foreground">{lead.name}</span>
                   </label>
                 ))}
+                <label className="flex cursor-pointer items-center gap-3">
+                  <Radio value={ONLY_WHEN_NAMED} />
+                  {/* Where the agents show their face, so the names line up. */}
+                  <span aria-hidden className="size-6 shrink-0" />
+                  <span className="truncate text-sm text-foreground">{gt`Only when named`}</span>
+                </label>
               </RadioGroup>
-              <p className="text-xs text-muted-foreground">{KIN_GROUP_FORM.nameAnother}</p>
+              <p className="text-xs text-muted-foreground">
+                {answering === null
+                  ? gt`A message that names no agent gets no answer. Name one with @ to ask it.`
+                  : gt`${{ name: answering.name }} answers a message that names no agent. Name another with @ to ask it instead.`}
+              </p>
+              {problem === null || problemAt !== "answers" ? null : (
+                <Alert variant="error">
+                  <AlertDescription>{problem}</AlertDescription>
+                </Alert>
+              )}
             </Section>
           ) : null}
           {canMute ? (

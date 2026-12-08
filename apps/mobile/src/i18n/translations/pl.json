@@ -3624,6 +3624,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Wskazuje oboje",
+  "a6077dae8344d8d2": ["Wskazuje wszystkich (", ["count"], ")"],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "Odśwież",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -3784,6 +3786,23 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Wyświetlone przez: ", ["name"]],
+  "6af136db3c9d994e": ["Wyświetlone przez: ", ["first"], " i ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Wyświetlone przez: ", ["count"]],
+  "8b976303a755b7d8": [["name"], " pisze"],
+  "fc37d58cf28ccb26": [["first"], " i ", ["second"], " piszą"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " osoba pisze"],
+        "few": [["count"], " osoby piszą"],
+        "many": [["count"], " osób pisze"],
+        "other": [["count"], " osoby piszą"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "Ten link zostanie odrzucony, bo zaczyna się od http://. Otwórz Avalon Flow pod adresem zaczynającym się od https:// i utwórz tam link.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -13791,6 +13810,7 @@
     "."
   ],
   "1cddd78588e82fc5": "Czaty",
+  "1d2837a414edb583": "Ustawienia",
   "e680f3baa388d993": "Szukaj zgłoszeń",
   "f86e230035fbc5eb": "Filtruj zgłoszenia",
   "34bb3200495d37ad": "Filtruj pull requesty",
@@ -13866,7 +13886,7 @@
   "d818bb7d6e141dec": "Wątki",
   "266afba0a5935799": "Pulle",
   "307416b42698c471": "Zgłoszenia",
-  "7fff1526d95995cd": "Workflows",
+  "7fff1526d95995cd": "Procesy",
   "3230b4dad06dff84": "Użycie",
   "d203713c8ff65b1e": "PR-y",
   "3abbdc3094b1008f": "Przewodnik przeglądu",

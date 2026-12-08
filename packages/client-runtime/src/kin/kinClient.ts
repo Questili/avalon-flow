@@ -1330,6 +1330,17 @@ export function makeKinClient<R, ER>(
       tag: "kin.lead.interrupt",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.wakeupId },
     }),
+    /** Stops every agent answering in a chat, and those still waiting to; the host decides which. */
+    chatStopAll: createKinRpcCommand(runtime, {
+      label: "kin:chat:stop-all",
+      tag: KIN_CHAT_WS_METHODS.chatStopAll,
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.chatId },
+    }),
+    /** This person is typing in a chat, or stopped; nobody else's screen keeps it past seconds. */
+    chatTyping: createKinRpcCommand(runtime, {
+      label: "kin:chat:typing",
+      tag: KIN_CHAT_WS_METHODS.chatTyping,
+    }),
     /** The composer's Stop pressed again past its window: asks again even while an earlier ask is out. */
     leadInterruptAgain: createKinRpcCommand(runtime, {
       label: "kin:lead:interrupt",

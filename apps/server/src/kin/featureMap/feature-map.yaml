@@ -2169,5 +2169,3 @@ unlisted:
   "rpc:kin.files.chips": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
   "rpc:kin.files.reach": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
   "rpc:kin.files.check": Served when the host turns Files on (KIN_FILES_ENABLED); the web and phone Files screens don't use it yet.
-  "rpc:kin.chat.stopAll": Served for group Stop all (cancels running and queued agents); web and phone Stop menus will wire it in the client pass.
-  "rpc:kin.chat.typing": Served for ephemeral group typing indicators; web and phone composers will wire it in the client pass.

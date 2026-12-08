@@ -2683,6 +2683,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "둘 다 지목",
+  "a6077dae8344d8d2": [["count"], "명 모두 지목"],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "새로 고침",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -2843,6 +2845,20 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": [["name"], "님이 읽음"],
+  "6af136db3c9d994e": [["first"], "님과 ", ["second"], "님이 읽음"],
+  "cd9dddf4cc1a3fe9": [["count"], "명이 읽음"],
+  "8b976303a755b7d8": [["name"], "님이 입력 중"],
+  "fc37d58cf28ccb26": [["first"], "님과 ", ["second"], "님이 입력 중"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "명이 입력 중"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "이 링크는 http://로 시작하므로 거부됩니다. https://로 시작하는 주소에서 Avalon Flow를 열고 링크를 만드세요.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -8487,6 +8503,9 @@
   "107ff5d9c23c6c12": "고정",
   "3467c1409ffeabf9": "채팅으로 돌아가기",
   "98445e1881643eb7": "이전 활동 불러오기",
+  "3adaf82acd298f8d": "실행 중인 것이 없었습니다",
+  "9e79db8d37d87669": "지목할 수 있는 사람과 에이전트",
+  "04e275b137d23a5e": "답을 받으려면 @로 에이전트를 지목하세요",
   "4eb6c25012d3cca4": "Turn it on to run it now",
   "6830e0c8c5f82bd5": "Statement passwords",
   "d1781cf975ee2cf7": "Saved for locked bank statements",
@@ -8500,6 +8519,13 @@
   "2d01cb662c30d02e": "파일을 여는 중…",
   "c9c57ada4f259aae": "파일이 열리지 않았습니다",
   "54aa046892677e0e": "다시 시도",
+  "0ef451be9d70b523": "여기서는 메시지에서 @로 지목된 에이전트만 답합니다.",
+  "48915ca5f246d975": "지목될 때만",
+  "f6a455cd320d2694": "에이전트를 지목하지 않은 메시지에는 답이 없습니다. 물어볼 에이전트를 @로 지목하세요.",
+  "fa21a2239bb4785d": [
+    ["name"],
+    "이(가) 에이전트를 지목하지 않은 메시지에 답합니다. 다른 에이전트에게 물으려면 @로 지목하세요."
+  ],
   "ad83b97b10a0e223": "PDF 열기",
   "46377bad527326ed": "다운로드",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
@@ -8523,11 +8549,17 @@
       "v": "v"
     }
   ],
+  "fab5426401966a29": "채팅으로 돌아가기",
   "d04daddd8fa18b9a": "채팅",
   "abc750cf24b670c2": "Checking where this question stands…",
   "c9e1130bdf7173dc": "You can't open this question here. It may be settled already, or not shared with you.",
   "437d935b2b76f284": "Couldn't load this question.",
   "be773595ce6b17fd": "Loading this question…",
+  "a51910a198939c9e": "채팅에서 열 위치",
+  "59e07f30e19227d2": "채팅에서 연 기록이나 파일이 표시되는 위치입니다. 모든 기기에 적용됩니다.",
+  "e91808ffe30aa3d4": "열리는 위치를 저장하지 못했습니다.",
+  "8467ff4782eb3d00": "사이드 패널",
+  "2843b5e02c1d158e": "메인 보기",
   "e91952ce5869d80c": "지금",
   "d4d809a01c4bf173": "Open your team's join link in your browser instead.",
   "e224eb6d20f0d98f": "Company details",
@@ -18223,8 +18255,6 @@
     "-클릭 또는 가운데 클릭은 대신 사이드 패널에서 엽니다."
   ],
   "18b71ad624469523": "서브에이전트와 사이드 채팅을 여는 위치 기본값으로 재설정",
-  "8467ff4782eb3d00": "사이드 패널",
-  "2843b5e02c1d158e": "메인 보기",
   "67ade6d93560c517": "화면 낭독기",
   "f81a46ae2bdf1781": "에이전트가 실행하는 명령, 편집, 검색을 숨깁니다. 성공한 항목 숨기기는 실패를 남겨 둡니다. Zen은 최종 답변만 표시합니다. 승인, 질문, 오류는 항상 표시됩니다.",
   "d9507e2ba61f5d8a": "채팅의 도구 호출 기본값으로 재설정",
@@ -21469,6 +21499,8 @@
   "eeb1387135b7fac1": "부트스트랩 후 인증된 세션을 기다리다 시간이 초과되었습니다.",
   "aee0d3fc14ca731a": "계속하려면 페어링 토큰을 입력하세요.",
   "819c3ca502415a0b": "로컬 환경이 꺼져 있습니다.",
+  "e57c6bcaf24ddcb8": "Avalon Flow의 모양과 채팅에서 연 항목이 표시되는 위치입니다.",
+  "ca0ca8ef76cb6e40": "이 브라우저에만 적용됩니다. 다른 기기는 각자의 설정을 유지합니다.",
   "32a8a6575fc8bb32": "Only this machine can connect right now, so this link works only in a browser or app on this machine. To pair a phone or another computer, allow network access first.",
   "3e5e45243ecb88be": "Couldn't load saved passwords.",
   "cf6efdba6cbdf5d6": "Passwords for locked bank statements that Avalon Flow keeps so it can read the next one. The password itself is never shown.",
@@ -21626,11 +21658,5 @@
   "8a7fde7c3ead39fc": "검토 가이드 준비됨",
   "6d7f7e9d1c304fbf": "검토 가이드 실패",
   "3c0251c48f1b09b1": "가이드 열기",
-  "f105ebba00bd4f07": "검토 가이드를 시작할 수 없습니다",
-  "a51910a198939c9e": "채팅에서 열 위치",
-  "59e07f30e19227d2": "채팅에서 연 기록이나 파일이 표시되는 위치입니다. 모든 기기에 적용됩니다.",
-  "e91808ffe30aa3d4": "열리는 위치를 저장하지 못했습니다.",
-  "e57c6bcaf24ddcb8": "Avalon Flow의 모양과 채팅에서 연 항목이 표시되는 위치입니다.",
-  "ca0ca8ef76cb6e40": "이 브라우저에만 적용됩니다. 다른 기기는 각자의 설정을 유지합니다.",
-  "fab5426401966a29": "채팅으로 돌아가기"
+  "f105ebba00bd4f07": "검토 가이드를 시작할 수 없습니다"
 }
