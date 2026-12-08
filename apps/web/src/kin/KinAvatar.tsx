@@ -1,10 +1,12 @@
 import { Blobatar } from "@blobatar/react";
 import {
+  kinGroupCluster,
   kinInitials,
   kinInitialsFontSize,
   kinInitialsTone,
 } from "@t3tools/client-runtime/kin/kinFaces";
 import type { KinAvatarView } from "@t3tools/client-runtime/kin/kinScreenState";
+import { UsersIcon } from "lucide-react";
 
 import { KinAgentFace, KinFittedBlobatar, type KinFace } from "./KinAgentFace";
 import { useKinPersonFace } from "./kinPictures";
@@ -13,8 +15,9 @@ import { useKinPersonFace } from "./kinPictures";
 const PIXELS = { lg: 72, header: 32, md: 32, sm: 24, xs: 16 } as const;
 
 /**
- * Who a chat is with. A person is the picture they chose, else their initials; an agent or a
- * group is the blobatar for its stable id. With `face`, an agent's face shows what it is doing.
+ * Who a chat is with. A person is the picture they chose, else their initials; an agent is the
+ * blobatar for its stable id, and a group is a few of its members. With `face`, an agent's face
+ * shows what it is doing.
  */
 export function KinAvatar(props: {
   readonly avatar: KinAvatarView;
@@ -29,6 +32,8 @@ export function KinAvatar(props: {
     <span aria-hidden data-kin-avatar={avatar.kind} className="flex shrink-0">
       {avatar.kind === "person" ? (
         <KinPersonAvatar avatar={avatar} size={size} />
+      ) : avatar.kind === "group" ? (
+        <KinGroupAvatar avatar={avatar} size={size} />
       ) : avatar.kind === "agent" && props.face !== undefined ? (
         <KinAgentFace seed={avatar.seed} size={size} face={props.face} />
       ) : props.size === "header" ? (
@@ -36,6 +41,70 @@ export function KinAvatar(props: {
       ) : (
         <Blobatar name={avatar.seed} size={size} alt="" draggable={false} />
       )}
+    </span>
+  );
+}
+
+// Opaque, so each face's ring hides the one it overlaps; near the phone's grouped card in both themes.
+const GROUP_FILL = "bg-message";
+
+/**
+ * A group is a muted circle holding a few of its members' own still pictures (`kinGroupCluster`),
+ * else the people symbol. The circle clips, so a face's ring never spills past it.
+ */
+function KinGroupAvatar(props: { readonly avatar: KinAvatarView; readonly size: number }) {
+  const { size } = props;
+  const cluster = kinGroupCluster(props.avatar, size);
+  if (cluster === null)
+    return (
+      <span
+        data-kin-group-symbol=""
+        className={`flex items-center justify-center rounded-full text-muted-foreground ${GROUP_FILL}`}
+        style={{ width: size, height: size }}
+      >
+        <UsersIcon style={{ width: size * 0.55, height: size * 0.55 }} />
+      </span>
+    );
+  const ring = size / 32;
+  return (
+    <span
+      className={`relative block overflow-hidden rounded-full ${GROUP_FILL}`}
+      style={{ width: size, height: size }}
+    >
+      {cluster.slots.map(({ x, y, diameter, member }) => {
+        const inner = diameter * size;
+        const outer = inner + ring * 2;
+        return (
+          <span
+            key={member?.seed ?? "more"}
+            data-kin-group-face={member?.kind ?? "more"}
+            className={`absolute flex items-center justify-center rounded-full ${GROUP_FILL}`}
+            style={{
+              left: x * size - outer / 2,
+              top: y * size - outer / 2,
+              width: outer,
+              height: outer,
+            }}
+          >
+            {member === null ? (
+              <span
+                className="flex select-none items-center justify-center rounded-full bg-background font-semibold text-muted-foreground tabular-nums leading-none"
+                style={{
+                  width: inner,
+                  height: inner,
+                  fontSize: kinInitialsFontSize(cluster.more, inner),
+                }}
+              >
+                {cluster.more}
+              </span>
+            ) : member.kind === "person" ? (
+              <KinPersonAvatar avatar={member} size={inner} />
+            ) : (
+              <KinFittedBlobatar seed={member.seed} size={inner} />
+            )}
+          </span>
+        );
+      })}
     </span>
   );
 }
