@@ -62,6 +62,7 @@ import {
   normalizeAntigravityToolCall,
 } from "../../provider/acp/AntigravityProtocol.ts";
 import { isAntigravitySignInRequiredError } from "../../provider/antigravityAuthSupport.ts";
+import { makeAntigravitySeatSessions } from "../../kin/lead/turn/providers/antigravitySeatProfile.ts";
 import {
   AcpProviderCapabilitiesV2,
   makeAcpAdapterV2,
@@ -93,7 +94,7 @@ const AntigravityProviderCapabilitiesV2 = {
 export type AntigravityAdapterV2RuntimeInput = Omit<
   AntigravityAcpRuntimeInput,
   "spawn" | "childProcessSpawner"
-> & { readonly processEnvironment?: NodeJS.ProcessEnv };
+> & { readonly processEnvironment?: NodeJS.ProcessEnv; readonly isolatedProfile?: boolean };
 
 export interface AntigravityAdapterV2Options {
   readonly instanceId: ProviderInstanceId;
@@ -170,6 +171,7 @@ export function makeAntigravityAcpAdapterFlavor(
     function* (input: AcpAdapterV2RuntimeInput) {
       const scope = yield* Scope.fork(yield* Effect.scope);
       const spawnedAt = yield* Clock.currentTimeMillis;
+      const profileDirectory = seats.launchProfile(input.isolatedProfile, options.profileDirectory);
       let profileMcpChecked = profileDirectory === undefined;
       let stopProfileMcpWait: Deferred.Deferred<void> | undefined;
       const runtime = yield* options
@@ -189,7 +191,7 @@ export function makeAntigravityAcpAdapterFlavor(
       // Served reads are reported from the read handler, so they take turns with agent updates.
       const updates = yield* Semaphore.make(1);
       let projectUpdate: Parameters<typeof runtime.handleSessionUpdate>[0] | undefined;
-      return {
+      return seats.track(input.isolatedProfile, {
         ...runtime,
         handleReadTextFile: (handler) =>
           runtime.handleReadTextFile((request, context) =>
@@ -264,7 +266,7 @@ export function makeAntigravityAcpAdapterFlavor(
                 }) ?? Effect.void,
             ),
           ),
-      } satisfies typeof runtime;
+      } satisfies typeof runtime);
     },
     Effect.provideService(SecureRandom.SecureRandom, options.random),
     Effect.mapError((cause): EffectAcpErrors.AcpError =>
@@ -274,6 +276,7 @@ export function makeAntigravityAcpAdapterFlavor(
     ),
   );
 
+  const seats = makeAntigravitySeatSessions();
   return {
     driver: ANTIGRAVITY_PROVIDER,
     runtimeHarness: "Antigravity",
@@ -369,17 +372,24 @@ export function makeAntigravityAcpAdapterFlavor(
       ? {}
       : {
           watchPromptOutcome: (sessionId, turnStart) =>
-            watchAntigravityPromptOutcome(profileDirectory, sessionId, turnStart),
+            watchAntigravityPromptOutcome(
+              seats.profileOf(sessionId, profileDirectory),
+              sessionId,
+              turnStart,
+            ),
           subagentsOutlivingPrompt: ({ sessionId, nativeTaskIds, childSessionIds }) =>
             readAntigravityChildrenAtWork({
-              profileDirectory,
+              profileDirectory: seats.profileOf(sessionId, profileDirectory),
               rootSessionId: sessionId,
               toolCallIds: nativeTaskIds,
               ...(childSessionIds === undefined ? {} : { childSessionIds }),
             }),
           toolMayChangeOutlivingSubagents: antigravityToolMayChangeOutlivingSubagents,
           outlivingSubagentsAtWork: ({ sessionId }) =>
-            readAntigravityDetachedChildrenAtWork({ profileDirectory, rootSessionId: sessionId }),
+            readAntigravityDetachedChildrenAtWork({
+              profileDirectory: seats.profileOf(sessionId, profileDirectory),
+              rootSessionId: sessionId,
+            }),
           readSubagentTranscript: ({
             sessionId,
             nativeTaskId,
@@ -389,7 +399,7 @@ export function makeAntigravityAcpAdapterFlavor(
             finalize,
           }) =>
             readAntigravitySubagentTranscript({
-              profileDirectory,
+              profileDirectory: seats.profileOf(sessionId, profileDirectory),
               rootSessionId: sessionId,
               nativeTaskId,
               childSessionId,
@@ -399,11 +409,14 @@ export function makeAntigravityAcpAdapterFlavor(
             }),
           hasPendingReply: (sessionId: string) =>
             readAntigravityPendingReply({
-              profileDirectory,
+              profileDirectory: seats.profileOf(sessionId, profileDirectory),
               sessionId,
             }),
           executedModel: (sessionId: string) =>
-            readAntigravityExecutedModel({ profileDirectory, sessionId }),
+            readAntigravityExecutedModel({
+              profileDirectory: seats.profileOf(sessionId, profileDirectory),
+              sessionId,
+            }),
         }),
   };
 }

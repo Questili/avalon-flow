@@ -834,6 +834,21 @@ const KIN_MUTED_FOREVER = "9999-12-31T23:59:59.999Z";
 const mayWrite = (member: KinChatMember, agent: boolean, now: number) =>
   member.role !== "guest" &&
   !(agent && member.mutedUntil !== null && Date.parse(member.mutedUntil) > now);
+const isPicturedGroup = (chat: KinChat) =>
+  (chat.kind === "team_group" || chat.kind === "project_group") && !kinIsPeopleChat(chat);
+/** A group's picture: three of its present members, the viewer only when too few others. */
+const groupFaces = (rows: ReadonlyArray<KinChatMember>, viewer: string) => {
+  const present = rows.filter((row) => row.leftAt === null);
+  return {
+    shown: [
+      ...present.filter((row) => row.memberId !== viewer),
+      ...present.filter((row) => row.memberId === viewer),
+    ]
+      .slice(0, 3)
+      .map((row) => row.principal),
+    count: present.length,
+  };
+};
 const notAllowed = new KinChatError({
   reason: "not_allowed",
   message: "Chat operation not allowed.",
@@ -2824,7 +2839,7 @@ const make = Effect.gen(function* () {
     );
     const lastByChat = new Map(viewed.messages.map((message) => [message.chatId, message]));
     const memberChatIds = entries.flatMap(({ chat }) =>
-      chat.kind === "direct" || kinIsPeopleChat(chat) ? [chat.chatId] : [],
+      chat.kind === "direct" || kinIsPeopleChat(chat) || isPicturedGroup(chat) ? [chat.chatId] : [],
     );
     const members =
       memberChatIds.length === 0
@@ -2890,6 +2905,9 @@ const make = Effect.gen(function* () {
         ...(chat.teamId === KIN_TEAM_ROOM_TEAM_ID ? { unread: 0, fresh: unread > 0 } : { unread }),
         working: lines.some((line) => WORKING_PRESENCE.has(line.state)),
         ...(activeWakeups.length === 0 ? {} : { activeWakeups }),
+        ...(isPicturedGroup(chat)
+          ? { faces: groupFaces(membersByChat.get(chat.chatId) ?? [], member.memberId) }
+          : {}),
       };
     });
   });

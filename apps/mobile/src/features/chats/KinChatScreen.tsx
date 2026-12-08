@@ -194,6 +194,11 @@ import {
   type KinLabelHoldSnapshot,
   type KinStopState,
 } from "@t3tools/client-runtime/kin/kinLive";
+import {
+  kinStopOutcome,
+  kinStopRefusal,
+  type KinStopRefused,
+} from "@t3tools/client-runtime/kin/kinStopDialog";
 import { useKinLabelHold } from "@t3tools/client-runtime/kin/react/kinFaceHooks";
 import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
 import { kinLatestStop, useKinStopsNow } from "@t3tools/client-runtime/kin/react/kinStopPending";
@@ -408,6 +413,9 @@ function KinLiveChat(props: {
   );
   const navigation = useNavigation();
   const canInterrupt = useAtomValue(kinClient.leadInterrupt.permissionAtom(props.environmentId));
+  const canStopAll = useAtomValue(kinClient.chatStopAll.permissionAtom(props.environmentId));
+  // In a group the host says who may stop its agents; elsewhere it is the owner's.
+  const groupAllows = group ? groupRead?.canStopAgents : undefined;
   const session = useAtomValue(
     environmentId === null
       ? noSessionAtom
@@ -470,7 +478,24 @@ function KinLiveChat(props: {
           retired: screen.retired !== null,
           ownerLevel,
           personId: viewer.personId,
+          groupAllows,
         })}
+        stopsRefused={groupAllows === false}
+        stopAll={
+          environmentId === null || chatId === null || !group || !canStopAll
+            ? null
+            : () =>
+                runKinCommand(appAtomRegistry, kinClient.chatStopAll, {
+                  environmentId,
+                  input: { chatId },
+                }).then((result) =>
+                  result._tag !== "Success"
+                    ? (kinStopRefusal(result) ?? "unanswered")
+                    : result.value.interrupted + result.value.cancelled > 0
+                      ? "stopped"
+                      : "nothing",
+                )
+        }
         stopLead={
           environmentId === null || summary === undefined
             ? null
@@ -482,7 +507,7 @@ function KinLiveChat(props: {
                     environmentId,
                     input: { orgId: summary.orgId, wakeupId: wakeupId as KinWakeupId },
                   },
-                ).then((result) => result._tag === "Success")
+                ).then((result) => kinStopRefusal(result) ?? result._tag === "Success")
         }
         markRead={
           environmentId === null || chatId === null
@@ -567,7 +592,7 @@ function KinLiveChat(props: {
                 )
         }
         onRetry={retry}
-        canInterrupt={canInterrupt && ownerLevel}
+        canInterrupt={canInterrupt && (groupAllows ?? ownerLevel)}
         workingChats={chats?.flatMap((chat) => (chat.working === true ? [chat.chatId] : [])) ?? []}
         readHistory={
           state._tag === "ready" && state.connected
@@ -651,7 +676,10 @@ type ReadHistory = (
 ) => Promise<Exit.Exit<KinChatHistoryResult, unknown>>;
 
 type MarkRead = (seq: number) => Promise<boolean>;
-type StopLead = (wakeupId: string, again: boolean) => Promise<boolean>;
+/** True once stopped, false when it failed, or the host's refusal. */
+type StopLead = (wakeupId: string, again: boolean) => Promise<boolean | KinStopRefused>;
+/** A group's Stop all: its agents, and those still waiting to answer, in one call. */
+type StopAll = () => Promise<"stopped" | "nothing" | "unanswered" | KinStopRefused>;
 
 /** The lead's presence while the feed is live; a stale one would claim work that may be over. */
 const livePresence = (state: KinChatScreenState): KinPresence | undefined =>
@@ -789,6 +817,10 @@ function KinChatPage(props: {
   readonly stopLead?: StopLead | null;
   /** Whether the viewer may stop this agent's run here; the host still decides. */
   readonly mayStop?: (agentId: string, presence?: KinPresence) => boolean;
+  /** A group's Stop all; null elsewhere or where the host can't. */
+  readonly stopAll?: StopAll | null;
+  /** The host says this person may not stop agents in this group. */
+  readonly stopsRefused?: boolean;
   /** The viewer's mute for this chat's notifications; null until it can be set. */
   readonly mute?: { readonly muted: boolean; readonly toggle: () => void } | null;
   readonly state: KinChatScreenState;
@@ -917,6 +949,8 @@ function KinChatPage(props: {
             held={held}
             mayStop={props.mayStop ?? noStop}
             stopLead={props.stopLead ?? null}
+            stopAll={props.stopAll ?? null}
+            stopsRefused={props.stopsRefused ?? false}
             members={props.members ?? []}
             direct={props.direct}
             waitingChat={props.waitingChat ?? null}
@@ -1108,6 +1142,8 @@ function KinChatFeed(props: {
   readonly held: KinLabelHoldSnapshot;
   readonly mayStop: (agentId: string, presence?: KinPresence) => boolean;
   readonly stopLead: StopLead | null;
+  readonly stopAll: StopAll | null;
+  readonly stopsRefused: boolean;
   readonly members: ReadonlyArray<KinChatMember>;
   /** Undefined until the chat is read: its cards show their neutral form meanwhile. */
   readonly direct: boolean | undefined;
@@ -1316,6 +1352,8 @@ function KinChatFeed(props: {
   const [stops, setStops] = useState<ReadonlyMap<string, KinStopState>>(new Map());
   const [stopPressedAt, setStopPressedAt] = useState<ReadonlyMap<string, number>>(new Map());
   const [latestStop] = useState(kinLatestStop);
+  // The host refused a Stop asked here: the group's Stop sheet says who may, until it closes.
+  const [stopRefused, setStopRefused] = useState(false);
   // A Stop that never lands is usable again after a while, as on a coding thread.
   const composerStops = useKinStopsNow(stops, stopPressedAt);
   // This person's last send here, from the composer or a tapped prompt: the composer's Stop waits on it.
@@ -1341,6 +1379,15 @@ function KinChatFeed(props: {
   if (waitingOpen && waiting.rows.length === 0) setWaitingOpen(false);
   const setStopState = (wakeupId: string, state: KinStopState) =>
     setStops((current) => new Map(current).set(wakeupId, state));
+  const refuse = (wakeupIds: ReadonlyArray<string>) => {
+    for (const wakeupId of wakeupIds) setStopState(wakeupId, "idle");
+    setStopPressedAt((current) => {
+      const next = new Map(current);
+      for (const wakeupId of wakeupIds) next.delete(wakeupId);
+      return next;
+    });
+    setStopRefused(true);
+  };
   const onStop =
     stopLead === null
       ? null
@@ -1353,9 +1400,46 @@ function KinChatFeed(props: {
           setStopPressedAt((current) => new Map(current).set(wakeupId, at));
           // Stopping holds until the wake-up's presence clears; past the window it asks again.
           // Any press after the first asks afresh: the first request may still be in flight.
-          const sent = stopLead(wakeupId, stopPressedAt.has(wakeupId));
+          const sent = stopLead(wakeupId, stopPressedAt.has(wakeupId)).then((outcome) => {
+            const meant = kinStopOutcome(outcome, props.direct);
+            if (meant === "refused") refuse([wakeupId]);
+            return meant !== "failed";
+          });
           void latestStop(wakeupId, sent).then((ok) => {
             if (!ok) setStopState(wakeupId, "failed");
+          });
+        };
+  const { stopAll } = props;
+  const onStopAll =
+    stopLead === null || stopAll === null
+      ? null
+      : (wakeupIds: ReadonlyArray<string>) => {
+          const at = kinNowMs();
+          for (const wakeupId of wakeupIds) {
+            waiting.stopped(wakeupId);
+            setStopState(wakeupId, "stopping");
+          }
+          setStopPressedAt((current) => {
+            const next = new Map(current);
+            for (const wakeupId of wakeupIds) next.set(wakeupId, at);
+            return next;
+          });
+          // One call stops them together, and the agents still waiting to answer. A host
+          // without it is asked for each running one instead.
+          void stopAll().then((outcome) => {
+            if (outcome === "stopped") return;
+            // Refused is an answer: asking for each agent would only be refused again.
+            if (typeof outcome === "object") return refuse(wakeupIds);
+            if (outcome === "nothing") {
+              for (const wakeupId of wakeupIds) setStopState(wakeupId, "finished");
+              return;
+            }
+            for (const wakeupId of wakeupIds) {
+              const sent = stopLead(wakeupId, true).then((again) => again === true);
+              void latestStop(wakeupId, sent).then((stopped) => {
+                if (!stopped) setStopState(wakeupId, "failed");
+              });
+            }
           });
         };
   const landed = useRef<string | null>(null);
@@ -1940,6 +2024,11 @@ function KinChatFeed(props: {
                 stops: composerStops,
                 agentNames: props.viewer.agentNames,
                 onStop,
+                onStopAll,
+                ask: props.direct === false,
+                refused: stopRefused,
+                refusedByRule: props.stopsRefused,
+                forgetRefused: () => setStopRefused(false),
               }
         }
       />

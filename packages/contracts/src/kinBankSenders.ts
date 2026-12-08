@@ -11,6 +11,7 @@ const Row = Schema.Struct({
   address: Address,
   bankName: KinTrimmedText,
   state: Schema.Literals(["approved", "declined", "waiting"]),
+  /** Counted endings; for a waiting address, the endings seen in its alerts, which Approve counts. */
   accounts: Schema.Array(Ending),
   firstSeenAt: Schema.NullOr(NonNegativeInt),
   decidedAt: Schema.NullOr(NonNegativeInt),
@@ -27,6 +28,8 @@ const methods = {
   list: "kin.bankSenders.list",
   add: "kin.bankSenders.add",
   remove: "kin.bankSenders.remove",
+  approve: "kin.bankSenders.approve",
+  decline: "kin.bankSenders.decline",
 } as const;
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 
@@ -49,10 +52,24 @@ export const KinBankSenderRpcs = [
     payload: Schema.Struct({ orgId: KinOrgId, address: Address }),
     error,
   }),
+  Rpc.make(methods.approve, {
+    payload: Schema.Struct({
+      orgId: KinOrgId,
+      address: Address,
+      accounts: Schema.NonEmptyArray(Ending).check(Schema.isMaxLength(10_000)),
+    }),
+    error,
+  }),
+  Rpc.make(methods.decline, {
+    payload: Schema.Struct({ orgId: KinOrgId, address: Address }),
+    error,
+  }),
 ] as const;
 
 export const KIN_BANK_SENDER_RPC_SCOPES = {
   [methods.list]: AuthKinChatScope,
   [methods.add]: AuthKinChatScope,
   [methods.remove]: AuthKinChatScope,
+  [methods.approve]: AuthKinChatScope,
+  [methods.decline]: AuthKinChatScope,
 } as const;

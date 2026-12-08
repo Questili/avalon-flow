@@ -11,6 +11,7 @@ import {
   type KinDatesInput,
   type KinIssueInput,
   type KinDraftCreditNoteInput,
+  type KinListDefineInput,
   type KinListsInput,
   type KinListUpdateInput,
   type KinMoney,
@@ -32,9 +33,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
+import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { readableFrom } from "../chat/sharing.ts";
+import { keepLogo } from "../gendocs/brand.ts";
 import { remakeForEntry, WriteTransactionRenderKind } from "../gendocs/make.ts";
 import { issueEntry } from "../gendocs/amounts.ts";
 import * as Numbers from "../gendocs/numbering.ts";
@@ -52,13 +56,17 @@ import { findBankList } from "./statements/bankList.ts";
 import {
   allLists,
   checkWatch,
+  defineList as makeList,
   encodeDefinition,
   type FieldDef,
+  idFor,
   isBankRegister,
   isUnissuedDraft,
   listDef,
   openCounts,
+  proposalFor,
   remindTarget,
+  sectionOffRefusal,
   sectionOptionsRefusal,
   storedCategoryLabels,
   teamListChange,
@@ -275,6 +283,51 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
         input.accept,
         (yield* findBankList(input.orgId))?.id === def.id,
       );
+    }),
+  );
+}, workFailure);
+
+/**
+ * A new list from the owner level's New list button, checked as `list_define` checks one. The tap
+ * is the agreement, so no proposal card is posted; the refusals are the host's own sentences.
+ */
+export const defineList = Effect.fn("KinMoney.defineList")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: KinListDefineInput,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const person = yield* theOwner(people, input.orgId);
+      // A person names the list on a form with no prefix field; `list_define`'s refusals tell an
+      // agent which call to make instead, so these say what to change in the form.
+      const id = idFor(input.name) ?? null;
+      const [same] = yield* sql<{ name: string }>`SELECT name FROM kin_registers
+        WHERE org_id = ${input.orgId} AND built_in = 0
+          AND (register_id = ${id} OR lower(trim(name)) = ${input.name.trim().toLowerCase()})`;
+      if (same !== undefined)
+        return yield* invalid(`There is already a list called ${same.name}. Choose another name.`);
+      const proposal = yield* proposalFor(input.orgId, {
+        name: input.name,
+        fields: input.fields,
+        categories: input.categories,
+        amount: input.amount,
+        currency: input.currency,
+        team: input.team,
+      });
+      if (proposal._tag === "new") {
+        const [sharing] = yield* sql<{ name: string }>`SELECT name FROM kin_registers
+          WHERE org_id = ${input.orgId} AND key_prefix = ${proposal.prefix}`;
+        if (sharing !== undefined)
+          return yield* invalid(
+            `${sharing.name} already numbers its entries ${proposal.prefix}-1, ${proposal.prefix}-2 and on, and a new list takes its numbers from its name. Choose a name that starts with different letters.`,
+          );
+      }
+      yield* sectionOffRefusal(input.orgId, proposal);
+      yield* makeList(input.orgId, proposal, yield* Clock.currentTimeMillis, person.personId);
+      const stored = yield* listDef(input.orgId, proposal.id);
+      if (stored === undefined) return yield* unknownList(proposal.id);
+      return toDefinition(stored, 0, input.accept, false);
     }),
   );
 }, workFailure);
@@ -605,20 +658,41 @@ export const companyProfile = Effect.fn("KinMoney.companyProfile")(function* (
   return yield* readProfile(input.orgId);
 }, workFailure);
 
+/**
+ * A new logo is the caller's own fresh upload: claimed, checked as an agent's would be, and
+ * copied to the org's file; the claimed upload goes once the profile holds the copy.
+ */
 export const setCompanyProfile = Effect.fn("KinMoney.setCompanyProfile")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinCompanyProfileSetInput,
+  uploader?: PendingUploadOwner,
 ) {
   const person = yield* theOwner(people, input.orgId);
-  const { orgId, rev, ...patch } = input;
-  return yield* asViewer(
+  const { orgId, rev, logo: upload, ...fields } = input;
+  const store = yield* Effect.serviceOption(KinAttachmentStore);
+  const claimed =
+    upload == null
+      ? undefined
+      : Option.isNone(store) || uploader === undefined
+        ? yield* new KinChatError({ reason: "unavailable", message: "Logos can't be saved here." })
+        : yield* store.value.claim([upload], uploader);
+  const [file] = claimed?.attachments ?? [];
+  if (upload != null && file === undefined)
+    return yield* new KinChatError({ reason: "invalid_state", message: "The logo didn't upload." });
+  const saved = yield* asViewer(
     person,
     Effect.gen(function* () {
+      const logo =
+        upload === null
+          ? null
+          : file === undefined
+            ? undefined
+            : (yield* keepLogo(orgId, { attachmentId: file.id, name: file.name })).logo;
       const before = yield* waitingOnCountry(orgId);
       const saved = yield* setProfile(
         orgId,
         { _tag: "person", personId: person.personId },
-        patch,
+        { ...fields, ...(logo === undefined ? {} : { logo }) },
         rev,
       );
       // The save that chose a new company's country cleared its list: each on it is woken once.
@@ -626,7 +700,17 @@ export const setCompanyProfile = Effect.fn("KinMoney.setCompanyProfile")(functio
         yield* wakeRefused(orgId, before.waiting, saved.country, saved.homeCurrency);
       return saved;
     }),
+  ).pipe(
+    Effect.tapError(() =>
+      claimed === undefined || Option.isNone(store) ? Effect.void : store.value.release(claimed),
+    ),
   );
+  if (claimed !== undefined && Option.isSome(store) && upload != null)
+    yield* Effect.andThen(
+      store.value.remove(claimed.attachments.map(({ id }) => id)),
+      store.value.discardPending([upload]),
+    );
+  return saved;
 }, workFailure);
 
 /** Receipts for Money: newest first, each with its number, who it was from and what for. */

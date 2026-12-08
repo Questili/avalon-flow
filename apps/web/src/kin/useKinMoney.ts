@@ -24,6 +24,7 @@ export const {
   useKinEntryChanges,
   useKinWorkFiles,
   useKinListChanges,
+  useKinListNew,
   useKinAskAgent,
   useKinCompanyProfile,
   useKinBankSenders,
