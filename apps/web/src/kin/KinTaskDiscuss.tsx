@@ -226,7 +226,9 @@ export function KinTaskDiscussCard(
         {card.chatId === null ? (
           <span className="text-sm text-muted-foreground">{startLine(card.others)}</span>
         ) : last === null ? (
-          <span className="text-sm text-muted-foreground">{gt`No messages yet.`}</span>
+          <span className="text-sm text-muted-foreground">
+            {messages(KIN_TASK_DISCUSS_COPY.noMessages)}
+          </span>
         ) : (
           <span className="flex min-w-0 gap-2.5">
             <span className="pt-0.5">

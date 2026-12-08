@@ -10,7 +10,7 @@ type GT = ReturnType<typeof useGT>;
 /** A task's Discuss card, its picker, its pinned task and its unread pill, in the reader's language. */
 export const kinTaskDiscussWords = (gt: GT, resolve: M) => ({
   title: gt({ context: "heading: talk a task over with its people" })`Discuss`,
-  noMessages: gt`No messages yet.`,
+  noMessages: resolve(KIN_TASK_DISCUSS_COPY.noMessages),
   join: resolve(KIN_TASK_DISCUSS_COPY.join),
   dropped: resolve(KIN_TASK_DISCUSS_COPY.dropped),
   solo: resolve(KIN_TASK_DISCUSS_COPY.solo),

@@ -245,6 +245,7 @@ export const KIN_TASK_DISCUSS_COPY = {
   join: msg`You're not in this chat yet. Opening it adds you.`,
   solo: msg`Only you are on this task. Pick who to talk it over with.`,
   notOpened: msg`The chat didn't open.`,
+  noMessages: msg`No messages yet.`,
   /** Under the holder in a task chat's members, where Remove would be. */
   holderStays: msg`Holds this task, so stays in this chat. Hand the task over first.`,
 };
