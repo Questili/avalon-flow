@@ -2,6 +2,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   KIN_CONNECTIONS_COPY,
+  KIN_MAIL_COPY,
   kinConnectionAddCheck,
 } from "@t3tools/client-runtime/kin/kinConnections";
 import {
@@ -215,7 +216,7 @@ function ReplaceKey(props: {
       description={KIN_CONNECTIONS_COPY.replaceKeyDetail}
       submitLabel={m(COPY.replaceKey)}
       busy={busy}
-      notReady={key === "" ? KIN_CONNECTIONS_COPY.keyNeeded : key.length > 4096 ? "" : null}
+      notReady={key === "" ? KIN_MAIL_COPY.keyNeeded : key.length > 4096 ? "" : null}
       problem={problem}
       typed={key !== ""}
       onSubmit={() => {
