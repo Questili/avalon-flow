@@ -513,3 +513,5 @@ export const SHARED_ELSEWHERE =
   "In a chat with other people you post only in the chat you were asked in. Nothing was sent.";
 export const PRIVATE_DESTINATION =
   "Other people are in that chat, so nothing was sent there. Avalon Flow told the owner.";
+export const PRIVATE_UNOPENED =
+  "Other people would be in that chat, so it wasn't opened and nothing was sent.";

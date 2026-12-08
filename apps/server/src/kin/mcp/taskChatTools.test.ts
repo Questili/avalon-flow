@@ -15,7 +15,9 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
@@ -23,6 +25,7 @@ import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as McpSessions from "../../mcp/McpSessionRegistry.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
+import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
@@ -32,6 +35,7 @@ import type { Services } from "../KinServer.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import * as OwnerWork from "../work/ownerWork.ts";
 import { discuss } from "../work/taskDiscuss.ts";
+import { PRIVATE_UNOPENED, SHARED_ELSEWHERE } from "../lead/Audience.ts";
 import { KinChatToolkit, handlers } from "./KinChatToolkit.ts";
 import * as KinMcp from "./layer.ts";
 
@@ -112,6 +116,8 @@ const answer = (result: McpSchema.CallToolResult) => {
 const ISO = "2026-11-18T12:00:00.000Z";
 const zoyaId = KinPersonId.make("zoya");
 const arjunId = KinPersonId.make("arjun");
+const meeraId = KinPersonId.make("meera");
+const priyaId = KinPersonId.make("priya");
 
 const seed = Effect.gen(function* () {
   const services = Option.getOrThrow((yield* Kin.KinServer).services);
@@ -135,7 +141,9 @@ const seed = Effect.gen(function* () {
     VALUES (${agentId}, ${orgId}, 'Chief', 'L1', 0, '{}', '[]', ${ownerChat.chatId})`;
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access, sees_clients)
     VALUES (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${ISO}, 'member', 1),
-           (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${ISO}, 'member', 1)`;
+           (${arjunId}, ${orgId}, 'arjun', 'Arjun', ${ISO}, 'member', 1),
+           (${meeraId}, ${orgId}, 'meera', 'Meera', ${ISO}, 'co_owner', 1),
+           (${priyaId}, ${orgId}, 'priya', 'Priya', ${ISO}, 'co_owner', 1)`;
   const zoya: PersonIdentity = { _tag: "person", orgId, personId: zoyaId };
   const work = <A, E, R extends Services>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.provideContext(services));
@@ -180,7 +188,64 @@ const seed = Effect.gen(function* () {
           AND m.principal_kind = 'agent' AND m.agent_id = ${agentId} AND m.left_at IS NULL) AS "agentIn"
       FROM kin_chats c JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
       WHERE c.org_id = ${orgId} AND r.key = ${key}`;
-  return { orgId, rhea, zoya, sql, chats, work, task, makePrivate, zoyaTurn, taskChats };
+  /** A turn the owner starts, in her own chat with the company agent: owner-only. */
+  const ownerTurn = Effect.gen(function* () {
+    const asked = yield* chats.send(rhea, {
+      chatId: ownerChat.chatId,
+      body: "Invented: tell the team.",
+      clientMessageId: "rhea-asks",
+    });
+    yield* startAgentWakeup({ orgId, agentId, threadId, message: asked });
+  });
+  /** A turn Meera (a co-owner) starts, in her own chat with the company agent. */
+  const meeraTurn = Effect.gen(function* () {
+    const meera: PersonIdentity = { _tag: "person", orgId, personId: meeraId };
+    const direct = yield* chats.createDirect(meera, { orgId, agentId });
+    const asked = yield* chats.send(meera, {
+      chatId: direct.chatId,
+      body: "Invented: post the update.",
+      clientMessageId: "meera-asks",
+    });
+    yield* startAgentWakeup({ orgId, agentId, threadId, message: asked });
+  });
+  /** Every hub event from now on, read up to a marker the owner posts in her own chat. */
+  let markers = 0;
+  const watch = Effect.gen(function* () {
+    const hub = Context.get(services, KinChatHub);
+    const events = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
+    return Effect.gen(function* () {
+      const marker = yield* chats.send(rhea, {
+        chatId: ownerChat.chatId,
+        body: "Invented: marker.",
+        clientMessageId: `marker-${++markers}`,
+      });
+      const seen: Array<KinChatHubEvent> = [];
+      while (true) {
+        const event = yield* Queue.take(events);
+        if (event.type === "message.posted" && event.message.messageId === marker.messageId)
+          return seen;
+        seen.push(event);
+      }
+    });
+  });
+  const messageCount = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_messages
+    WHERE org_id = ${orgId}`.pipe(Effect.map(([row]) => row?.n ?? 0));
+  return {
+    orgId,
+    rhea,
+    zoya,
+    sql,
+    chats,
+    work,
+    task,
+    makePrivate,
+    zoyaTurn,
+    ownerTurn,
+    meeraTurn,
+    watch,
+    messageCount,
+    taskChats,
+  };
 });
 
 it.effect(
@@ -308,4 +373,68 @@ it.effect(
       assert.isUndefined(answer(read));
       assert.include(JSON.stringify(read), "pack goes out Friday");
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "P4-2: a refused task post opens, joins, announces and sends nothing, on a shared turn and on an owner-only one",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ctx = yield* seed;
+        const post = (key: KinRecordKey) =>
+          call("kin_chat_post", { task: key, body: "Invented: noted.", intent: "evidence" });
+        const leftNothing = Effect.fn("leftNothing")(function* (
+          key: KinRecordKey,
+          before: number,
+          events: ReadonlyArray<KinChatHubEvent>,
+        ) {
+          assert.deepStrictEqual(yield* ctx.taskChats(key), []);
+          const [members] = yield* ctx.sql<{ n: number }>`SELECT COUNT(*) AS n
+            FROM kin_chat_members WHERE org_id = ${ctx.orgId} AND chat_id LIKE 'task-chat-%'`;
+          assert.strictEqual(members?.n, 0);
+          assert.deepStrictEqual(
+            events.map((event) => event.type),
+            [],
+          );
+          // Only the marker: no alert, so no unread and no push for anyone.
+          assert.strictEqual(yield* ctx.messageCount, before + 1);
+        });
+
+        // A: Zoya's shared turn, a task she and Arjun see, never discussed.
+        const shared = yield* ctx.task("Invented: vendor list", zoyaId, [arjunId]);
+        yield* ctx.zoyaTurn;
+        let before = yield* ctx.messageCount;
+        let drained = yield* ctx.watch;
+        assert.deepStrictEqual(answer(yield* post(shared.key)), {
+          _tag: "KinChatError",
+          reason: "not_allowed",
+          message: SHARED_ELSEWHERE,
+        });
+        yield* leftNothing(shared.key, before, yield* drained);
+
+        // B: the owner's own turn, a task she and Arjun see, never discussed.
+        const team = yield* ctx.task("Invented: stock count", arjunId);
+        yield* ctx.ownerTurn;
+        before = yield* ctx.messageCount;
+        drained = yield* ctx.watch;
+        assert.deepStrictEqual(answer(yield* post(team.key)), {
+          _tag: "KinChatError",
+          reason: "not_allowed",
+          message: PRIVATE_UNOPENED,
+        });
+        yield* leftNothing(team.key, before, yield* drained);
+
+        // Control: on the same turn, a task only owner-level people share opens and posts.
+        const owners = yield* ctx.task("Invented: board seats", meeraId);
+        drained = yield* ctx.watch;
+        assert.isUndefined(answer(yield* post(owners.key)));
+        assert.deepStrictEqual(yield* ctx.taskChats(owners.key), [
+          { chatId: (yield* ctx.taskChats(owners.key))[0]!.chatId, agentIn: 1 },
+        ]);
+        assert.includeMembers(
+          (yield* drained).map((event) => event.type),
+          ["chat.created", "member.updated", "message.posted"],
+        );
+      }),
+    ).pipe(Effect.provide(layer)),
 );

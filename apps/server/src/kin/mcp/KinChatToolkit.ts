@@ -27,7 +27,7 @@ import { KinServer } from "../KinServer.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import { resolveTaskChatForAgent } from "../work/taskDiscuss.ts";
+import { planTaskChatForAgent } from "../work/taskDiscuss.ts";
 
 export const enabled = McpToolAccess.threadBoundGate(() => {
   const fiber = Fiber.getCurrent();
@@ -168,23 +168,29 @@ export const handlers = McpToolAccess.toLayer(KinChatToolkit, {
         });
       }
       const { task, chatId: rawChatId, ...rest } = input;
-      const chatId =
+      // A task's chat is opened inside the gate's check, so a refused post leaves no chat behind.
+      const plan =
         task !== undefined
-          ? yield* resolveTaskChatForAgent(agent, task, "post").pipe(
+          ? yield* planTaskChatForAgent(agent, task, "post").pipe(
               Effect.provideContext(services),
               Effect.mapError(failure),
             )
-          : rawChatId!;
-      if (chatId === null)
+          : { chatId: rawChatId!, open: undefined };
+      if (plan === null)
         return yield* new KinChatError({
           reason: "not_found",
           message: "Avalon Flow record not found.",
         });
-      return yield* post(agent, {
-        ...rest,
-        chatId,
-        clientMessageId: input.clientMessageId ?? SecureRandom.uuidV4Unsafe(),
-      }).pipe(Effect.map(forAgent), Effect.mapError(failure));
+      return yield* post(
+        agent,
+        {
+          ...rest,
+          chatId: plan.chatId,
+          clientMessageId: input.clientMessageId ?? SecureRandom.uuidV4Unsafe(),
+        },
+        undefined,
+        plan.open?.pipe(Effect.provideContext(services)),
+      ).pipe(Effect.map(forAgent), Effect.mapError(failure));
     }),
   ),
   kin_chat_read: McpToolAccess.reads(
@@ -199,10 +205,10 @@ export const handlers = McpToolAccess.toLayer(KinChatToolkit, {
       const { task, chatId: rawChatId, ...rest } = input;
       const chatId =
         task !== undefined
-          ? yield* resolveTaskChatForAgent(agent, task, "read").pipe(
+          ? ((yield* planTaskChatForAgent(agent, task, "read").pipe(
               Effect.provideContext(services),
               Effect.mapError(failure),
-            )
+            ))?.chatId ?? null)
           : rawChatId!;
       if (chatId === null) return [];
       return yield* read(agent, { ...rest, chatId }).pipe(
