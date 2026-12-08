@@ -248,17 +248,29 @@ const INIT = String.raw`
       for (const entry of list.getEntries()) if (entry.name === "first-contentful-paint") marks.fcp = entry.startTime;
     }).observe({ type: "paint", buffered: true });
   } catch {}
-  const visible = (text) => {
+  const visible = (text) => !!rectOf(text);
+  const rectOf = (text) => {
     const pattern = text.startsWith("re:") ? new RegExp(text.slice(3)) : null;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const value = node.nodeValue && node.nodeValue.trim();
       if (value && (pattern ? pattern.test(value) : value === text)) {
         const rect = node.parentElement && node.parentElement.getBoundingClientRect();
-        if (rect && rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight) return true;
+        if (rect && rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight) return rect;
       }
     }
-    return false;
+    return null;
+  };
+  // Where the tapped title sits from the first frame on: a loading frame should not move it.
+  marks.title = { first: null, last: null, maxShift: 0 };
+  const sampleTitle = () => {
+    const rect = rectOf(openedTexts[0]);
+    if (!rect) return;
+    const now = { top: Math.round(rect.top), left: Math.round(rect.left), width: Math.round(rect.width), height: Math.round(rect.height) };
+    const first = marks.title.first ?? (marks.title.first = now);
+    marks.title.last = now;
+    const shift = Math.max(Math.abs(now.top - first.top), Math.abs(now.left - first.left), Math.abs(now.width - first.width), Math.abs(now.height - first.height));
+    marks.title.maxShift = Math.max(marks.title.maxShift, shift);
   };
   let scheduled = false;
   const check = () => {
@@ -272,8 +284,9 @@ const INIT = String.raw`
     if (openedTexts && marks.frameAt === null && marks.tappedAt !== null && openedWhere() && visible(openedTexts[0])) {
       requestAnimationFrame(() => { if (marks.frameAt === null) marks.frameAt = performance.now(); });
     }
+    if (openedTexts && marks.tappedAt !== null && marks.openedAt === null && openedWhere()) sampleTitle();
     if (openedTexts && marks.openedAt === null && openedWhere() && openedTexts.every(visible)) {
-      requestAnimationFrame(() => { if (marks.openedAt === null) marks.openedAt = performance.now(); observer.disconnect(); });
+      requestAnimationFrame(() => { if (marks.openedAt === null) { marks.openedAt = performance.now(); sampleTitle(); } observer.disconnect(); });
     }
   };
   const observer = new MutationObserver(() => {
@@ -557,7 +570,13 @@ async function measureE2e(
   const marks = (await page.evaluate(() => {
     const bench = (
       window as unknown as {
-        __bench: { visibleAt: number; openedAt: number; tappedAt: number; frameAt: number | null };
+        __bench: {
+          visibleAt: number;
+          openedAt: number;
+          tappedAt: number;
+          frameAt: number | null;
+          title: { first: unknown; last: unknown; maxShift: number };
+        };
       }
     ).__bench;
     const scripts = (performance.getEntriesByType("resource") as Array<PerformanceResourceTiming>)
@@ -574,6 +593,7 @@ async function measureE2e(
       openedAt: bench.openedAt,
       tappedAt: bench.tappedAt,
       frameAt: bench.frameAt ?? bench.openedAt,
+      title: bench.title,
       scripts,
     };
   })) as {
@@ -581,6 +601,7 @@ async function measureE2e(
     tappedAt: number;
     openedAt: number;
     frameAt: number;
+    title: { first: unknown; last: unknown; maxShift: number };
     scripts: { encoded: number; transfer: number };
   };
   if (shot !== undefined) await page.screenshot({ path: shot });
@@ -593,6 +614,8 @@ async function measureE2e(
     e2eTappedMs: marks.tappedAt,
     e2eFrameMs: marks.frameAt,
     e2eOpenedMs: marks.openedAt,
+    e2eTitleShiftPx: marks.title.maxShift,
+    e2eTitle: JSON.stringify(marks.title),
     e2eScriptEncodedB: marks.scripts.encoded,
     e2eScriptTransferB: marks.scripts.transfer,
   };
@@ -1025,7 +1048,7 @@ async function main() {
             );
             e2eSamples.push(cold, warm);
             log(
-              `run ${run + 1} ${screen} e2e: cold visible ${Number(cold.e2eVisibleMs).toFixed(0)} opened ${Number(cold.e2eOpenedMs).toFixed(0)} script ${cold.e2eScriptEncodedB} | warm visible ${Number(warm.e2eVisibleMs).toFixed(0)} opened ${Number(warm.e2eOpenedMs).toFixed(0)}`,
+              `run ${run + 1} ${screen} e2e: cold visible ${Number(cold.e2eVisibleMs).toFixed(0)} opened ${Number(cold.e2eOpenedMs).toFixed(0)} script ${cold.e2eScriptEncodedB} | warm visible ${Number(warm.e2eVisibleMs).toFixed(0)} opened ${Number(warm.e2eOpenedMs).toFixed(0)} | title shift cold ${cold.e2eTitleShiftPx}px warm ${warm.e2eTitleShiftPx}px`,
             );
           } finally {
             await context.close();
@@ -1071,6 +1094,7 @@ async function main() {
       "e2eTappedMs",
       "e2eFrameMs",
       "e2eOpenedMs",
+      "e2eTitleShiftPx",
       "e2eScriptEncodedB",
       "e2eScriptTransferB",
     ];

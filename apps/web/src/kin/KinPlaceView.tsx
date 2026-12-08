@@ -16,6 +16,7 @@ import {
   KIN_WORK_NEW,
   KIN_WORK_NO_DRAFT,
   kinUnavailableEntryLine,
+  kinWorkEntryKind,
   kinWorkItemState,
   kinWorkOffline,
   kinWorkOnlyOwner,
@@ -1155,7 +1156,14 @@ export function KinPlaceView({
                   {kinIsDealKey(openKey) ? null : (
                     <KinSectionOffNote line={offLine(kinSectionOf({ key: openKey }))} />
                   )}
-                  <KinLazy fallback={<KinTaskOpening itemKey={openKey} />}>
+                  <KinLazy
+                    fallback={
+                      <KinTaskOpening
+                        itemKey={openKey}
+                        noun={named(kinWorkEntryKind(openKey).noun)}
+                      />
+                    }
+                  >
                     {task(openKey, wide ? "pane" : "page", fromRecord, () => setOpenKey(null))}
                   </KinLazy>
                 </>

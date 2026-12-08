@@ -67,6 +67,7 @@ import {
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinHostAt, useKinInbox } from "./useKinHost";
+import { pressKinTask } from "./kinNextCode";
 import { kinListsOf, useKinLists, useKinMoneySummary } from "./useKinMoney";
 import type { useKinMyDueTasks } from "./useKinPlaces";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
@@ -393,7 +394,13 @@ function KinNeedsBlock(
       <li key={row.id}>
         <button
           type="button"
-          onClick={() => open(row.open)}
+          onPointerDown={() => {
+            if (row.open.type === "task") pressKinTask(row.open.key, row.title);
+          }}
+          onClick={() => {
+            if (row.open.type === "task") pressKinTask(row.open.key, row.title);
+            open(row.open);
+          }}
           className="flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
         >
           <Icon

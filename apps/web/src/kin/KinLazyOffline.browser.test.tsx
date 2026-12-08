@@ -76,7 +76,7 @@ import { KinSettingsModalHost } from "./settings/KinSettingsModalFrame";
 const FAILED = /This didn't load\./;
 // Inside a modal still settling into place, a pointer click waits for it; a press doesn't.
 const press = (name: string) =>
-  act(() => page.getByRole("button", { name, exact: true }).element().click());
+  act(() => (page.getByRole("button", { name, exact: true }).element() as HTMLElement).click());
 
 // Each area's code is fetched for the first time here, with the network to it cut, as after a
 // person's connection drops once the app has loaded; then the network comes back.
