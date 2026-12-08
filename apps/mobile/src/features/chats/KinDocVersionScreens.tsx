@@ -327,14 +327,6 @@ function KinDocHistory(props: KinWorkTarget & { readonly docKey: KinRecordKey })
                       <Text textRole="body" className="font-t3-medium text-foreground">
                         {view.label}
                       </Text>
-                      {view.afterReading === null ? null : (
-                        <Text
-                          textRole="footnote"
-                          className="font-t3-medium text-warning-foreground"
-                        >
-                          {m(KIN_FILES.fromOutside)}
-                        </Text>
-                      )}
                     </View>
                     {view.current ? (
                       <Text textRole="footnote" className="text-foreground-muted">

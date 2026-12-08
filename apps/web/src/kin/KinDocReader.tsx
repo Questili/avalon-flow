@@ -36,7 +36,6 @@ import { kinDocFileId, kinDocMarkdown } from "@t3tools/client-runtime/kin/kinCha
 import { useMessages } from "gt-react";
 import { KinMarkdown } from "./KinMarkdown";
 import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
   Menu,
@@ -463,11 +462,8 @@ export function KinDocReader(
               )}
             </p>
             {doc.version.afterReading === undefined ? null : (
-              <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Badge size="sm" variant="warning">
-                  {m(KIN_FILES.fromOutside)}
-                </Badge>
-                <span>{m(KIN_FILES.savedAfterReading(doc.version.afterReading))}</span>
+              <p className="text-xs text-muted-foreground">
+                {m(KIN_FILES.savedAfterReading(doc.version.afterReading))}
               </p>
             )}
             {old ? null : (

@@ -798,11 +798,6 @@ function KinDocHistory(
                           Current
                         </Badge>
                       ) : null}
-                      {view.afterReading === null ? null : (
-                        <Badge size="sm" variant="warning">
-                          {m(KIN_FILES.fromOutside)}
-                        </Badge>
-                      )}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {view.line.lead}

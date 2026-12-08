@@ -881,14 +881,9 @@ function KinDocBody(
               />
             )}
             {doc.version.afterReading === undefined ? null : (
-              <View className="flex-row flex-wrap items-center gap-2">
-                <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
-                  {m(KIN_FILES.fromOutside)}
-                </Text>
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {m(KIN_FILES.savedAfterReading(doc.version.afterReading))}
-                </Text>
-              </View>
+              <Text textRole="footnote" className="text-foreground-muted">
+                {m(KIN_FILES.savedAfterReading(doc.version.afterReading))}
+              </Text>
             )}
             {props.stale ? <Notice message="Offline. Showing the last copy read." /> : null}
             {restore.problem === null ? null : (

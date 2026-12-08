@@ -8,7 +8,6 @@ import { useMessages } from "gt-react";
 import { PencilIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Textarea } from "../components/ui/textarea";
 import { randomUUID } from "../lib/utils";
@@ -90,11 +89,8 @@ export function KinProjectNoteSection(
             {props.note?.body ?? KIN_PROJECT_NOTE.empty}
           </p>
           {props.note?.afterReading === undefined ? null : (
-            <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              <Badge size="sm" variant="warning">
-                {m(KIN_FILES.fromOutside)}
-              </Badge>
-              <span>{m(KIN_FILES.savedAfterReading(props.note.afterReading))}</span>
+            <p className="text-xs text-muted-foreground">
+              {m(KIN_FILES.savedAfterReading(props.note.afterReading))}
             </p>
           )}
           <p className="text-xs text-muted-foreground">{KIN_PROJECT_NOTE.hint}</p>

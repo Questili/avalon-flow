@@ -297,14 +297,9 @@ function KinMemoryItemDialog(
         <p className="whitespace-pre-wrap text-pretty text-sm text-foreground">{item.preview}</p>
       )}
       {item.afterReading === null ? null : (
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge size="sm" variant="warning">
-            {m(KIN_FILES.fromOutside)}
-          </Badge>
-          <span className="text-xs text-muted-foreground">
-            {m(KIN_FILES.savedAfterReading(item.afterReading))}
-          </span>
-        </div>
+        <p className="text-xs text-muted-foreground">
+          {m(KIN_FILES.savedAfterReading(item.afterReading))}
+        </p>
       )}
       {item.from === null ? null : <p className="text-xs text-muted-foreground">{item.from}</p>}
       {item.origin === null ? null : (

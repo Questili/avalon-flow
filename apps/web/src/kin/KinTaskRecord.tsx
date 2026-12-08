@@ -333,11 +333,8 @@ function KinProjectNoteRow(props: {
         </p>
         <p className="whitespace-pre-wrap wrap-break-word text-foreground">{line.body}</p>
         {line.afterReading === null ? null : (
-          <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            <Badge size="sm" variant="warning">
-              {m(KIN_FILES.fromOutside)}
-            </Badge>
-            <span>{m(KIN_FILES.savedAfterReading(line.afterReading))}</span>
+          <p className="text-xs text-muted-foreground">
+            {m(KIN_FILES.savedAfterReading(line.afterReading))}
           </p>
         )}
       </div>

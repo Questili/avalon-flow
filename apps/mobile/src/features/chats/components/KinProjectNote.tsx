@@ -92,14 +92,9 @@ export function KinProjectNoteSection(props: {
               {props.note?.body ?? KIN_PROJECT_NOTE.empty}
             </Text>
             {props.note?.afterReading === undefined ? null : (
-              <View className="flex-row flex-wrap items-center gap-1.5">
-                <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
-                  {m(KIN_FILES.fromOutside)}
-                </Text>
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {m(KIN_FILES.savedAfterReading(props.note.afterReading))}
-                </Text>
-              </View>
+              <Text textRole="footnote" className="text-foreground-muted">
+                {m(KIN_FILES.savedAfterReading(props.note.afterReading))}
+              </Text>
             )}
           </>
         ) : (
