@@ -690,6 +690,9 @@ export const replayOtherColumns = new Map([
     "workflow_runs",
     "detail ended_at engine_pruned_at engine_tag held idempotency_key input_json parent_run_id parent_wait pauses result_json run_id started_at status subject_json subject_key subject_kind subject_url tags_json title updated_at version workflow",
   ],
+  // Emptied on import: a replay runs no settle script and shows no workflow result.
+  ["pending_settle_scripts", "settled_at thread_id"],
+  ["workflow_run_result_previews", "preview_json run_id"],
   ["workflow_signals", "kept_until signal_id"],
   [
     "workflow_steps",
