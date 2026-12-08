@@ -188,7 +188,7 @@ import ReactionSource from "./migrations/K265_ReactionSource.ts";
 import PersonalScheduleBackfill from "./migrations/K264_PersonalScheduleBackfill.ts";
 import ChatOpensIn from "./migrations/K266_ChatOpensIn.ts";
 import GroupDefaultAnswerer from "./migrations/K267_GroupDefaultAnswerer.ts";
-import RunningWakeupScopes from "./migrations/K268_RunningWakeupScopes.ts";
+import RunningWakeupScopes from "./migrations/K269_RunningWakeupScopes.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -458,7 +458,7 @@ const migrations = {
   "265_ReactionSource": ReactionSource,
   "266_ChatOpensIn": ChatOpensIn,
   "267_GroupDefaultAnswerer": GroupDefaultAnswerer,
-  "268_RunningWakeupScopes": RunningWakeupScopes,
+  "269_RunningWakeupScopes": RunningWakeupScopes,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

@@ -3464,14 +3464,14 @@ describe("Kin migrations", () => {
   );
 
   it.effect(
-    "K268 backfills running reply chats and prevents simultaneous claims for a thread or chat",
+    "K269 backfills running reply chats and prevents simultaneous claims for a thread or chat",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const orgId = KinOrgId.make("fixture");
         const agentId = KinAgentId.make("lead");
         yield* runMigrations();
-        yield* migrateThrough(267);
+        yield* migrateThrough(268);
         yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "active" });
         yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "interrupted" });
         yield* ownerOnlyWakeup({ orgId, agentId: KinAgentId.make("other"), wakeupId: "other" });
@@ -3481,7 +3481,7 @@ describe("Kin migrations", () => {
         WHERE wakeup_id = 'active'`;
         yield* sql`UPDATE kin_wakeups SET status = 'interrupted', thread_id = 'busy-thread'
         WHERE wakeup_id = 'interrupted'`;
-        assert.deepStrictEqual(yield* migrateThrough(268), [[268, "RunningWakeupScopes"]]);
+        assert.deepStrictEqual(yield* migrateThrough(269), [[269, "RunningWakeupScopes"]]);
         assert.deepStrictEqual(
           yield* sql`SELECT wakeup_id, status, reply_chat_id FROM kin_wakeups ORDER BY wakeup_id`,
           [
