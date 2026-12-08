@@ -40,6 +40,7 @@ import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
 import * as OrchestratorHandlers from "../../../mcp/toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "../../../mcp/toolkits/orchestrator/tools.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
+import { RemoteDelegation } from "../../../peer/RemoteDelegation.ts";
 import { KinChatRepository } from "../../chat/KinChatRepository.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
@@ -294,6 +295,7 @@ it.effect(
           Layer.provide(Handoff.layer),
           Layer.provide(threadManagement),
           Layer.provide(orchestratorMcp),
+          Layer.provide(Layer.mock(RemoteDelegation)({})),
           Layer.provide(Layer.mock(LeadMemory)({})),
           Layer.provide(Layer.succeedContext(services)),
         ),
@@ -452,7 +454,7 @@ it.effect(
       );
       yield* taskWake.enqueue(threadRecords.messages[0]!);
       yield* TestClock.adjust(20_000);
-      const wake2Id = "wake-research-finished";
+      const wake2Id = KinWakeupId.make("wake-research-finished");
       const claimed = yield* Effect.scoped(
         queue.claim({ orgId, agentId, wakeupId: wake2Id, model: "claude-opus-5-5" }),
       );
@@ -632,7 +634,7 @@ it.effect(
             waitTimedOut: false,
           }),
         readThread: (_caller, input) => Effect.succeed(readResult(input.threadId, reportSummary)),
-        sendMessage: () => Effect.die("t3_thread_send must be refused after outside text"),
+        sendToThread: () => Effect.die("t3_thread_send must be refused after outside text"),
         cancelTask: () => Effect.die("task_cancel must be refused after outside text"),
       });
 
@@ -667,6 +669,7 @@ it.effect(
             }),
           ),
           Layer.provide(orchestratorMcp),
+          Layer.provide(Layer.mock(RemoteDelegation)({})),
           Layer.provide(Layer.mock(LeadMemory)({})),
           Layer.provide(Layer.succeedContext(services)),
         ),
