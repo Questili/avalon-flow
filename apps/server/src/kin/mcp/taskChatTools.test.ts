@@ -220,12 +220,13 @@ const seed = Effect.gen(function* () {
         clientMessageId: `marker-${++markers}`,
       });
       const seen: Array<KinChatHubEvent> = [];
-      while (true) {
+      for (let read = 0; read < 100; read++) {
         const event = yield* Queue.take(events);
         if (event.type === "message.posted" && event.message.messageId === marker.messageId)
           return seen;
         seen.push(event);
       }
+      return yield* Effect.die("the marker never arrived");
     });
   });
   const messageCount = sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_messages
