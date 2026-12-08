@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Real-process OS fence tests (Linux runner/Landlock/nft, macOS Seatbelt).
+// @effect-diagnostics nodeBuiltinImport:off - Real-process OS fence tests (powerless runner + sandbox-runtime private network).
 /**
  * Gated real-process OS fence checks (build plan v3 §D.6).
  * Run with `KIN_FENCE_REAL_TESTS=1 vp test run src/kin/fence/adversarial.real.test.ts` on CI/WSL once F1/F2/F4 land.
@@ -68,40 +68,37 @@ describe.skipIf(!REAL_TESTS_OPT_IN)(
         }).pipe(Effect.scoped),
     );
 
-    // Exact assertion for F2: a fenced subprocess cannot connect to an arbitrary 127.0.0.1 listener
-    // (blocked by nft `meta skuid "kin-agent"` on Linux, Seatbelt `network-outbound` on macOS)
-    // while still reaching the allowed MCP port.
-    it.live(
-      "real-3. fenced subprocess cannot connect to 127.0.0.1:<another listener> (F2)",
-      (ctx) =>
-        Effect.gen(function* () {
-          const probe = yield* fenceProbe;
-          if (!probe.ready) return ctx.skip(probe.reason);
-          const reached: Array<string> = [];
-          const listener = yield* Effect.acquireRelease(
-            Effect.callback<{ readonly port: number; readonly close: () => void }>((resume) => {
-              const server = NodeNet.createServer((socket) => {
-                reached.push("tcp");
-                socket.destroy();
-              });
-              server.listen(0, "127.0.0.1", () =>
-                resume(
-                  Effect.succeed({
-                    port: (server.address() as NodeNet.AddressInfo).port,
-                    close: () => {
-                      server.close();
-                    },
-                  }),
-                ),
-              );
-            }),
-            ({ close }) => Effect.sync(close),
-          );
-          assert.isAbove(listener.port, 0);
-          // Once F2 exports AgentFence.wrap, attempt TCP connect to 127.0.0.1:<listener.port>
-          // inside the fenced process and assert `reached` stays `[]`.
-          assert.fail("Wire AgentFence.wrap here when F2 lands");
-        }).pipe(Effect.scoped),
+    // Exact assertion for F2: a fenced run cannot reach an arbitrary 127.0.0.1 listener
+    // while still reaching the allowed MCP endpoint.
+    it.live("real-3. a fenced run cannot reach another local listener (F2)", (ctx) =>
+      Effect.gen(function* () {
+        const probe = yield* fenceProbe;
+        if (!probe.ready) return ctx.skip(probe.reason);
+        const reached: Array<string> = [];
+        const listener = yield* Effect.acquireRelease(
+          Effect.callback<{ readonly port: number; readonly close: () => void }>((resume) => {
+            const server = NodeNet.createServer((socket) => {
+              reached.push("tcp");
+              socket.destroy();
+            });
+            server.listen(0, "127.0.0.1", () =>
+              resume(
+                Effect.succeed({
+                  port: (server.address() as NodeNet.AddressInfo).port,
+                  close: () => {
+                    server.close();
+                  },
+                }),
+              ),
+            );
+          }),
+          ({ close }) => Effect.sync(close),
+        );
+        assert.isAbove(listener.port, 0);
+        // Once F2 exports AgentFence.wrap, attempt TCP connect to 127.0.0.1:<listener.port>
+        // inside the fenced process and assert `reached` stays `[]`.
+        assert.fail("Wire AgentFence.wrap here when F2 lands");
+      }).pipe(Effect.scoped),
     );
 
     // Exact assertion for F4: a delegated thread started after an outside read executes as `kin-agent`
