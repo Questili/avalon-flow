@@ -16,7 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { shortHash } from "../shortHash.ts";
-import { keySentSql } from "../chat/keySent.ts";
+import { typedSql } from "../chat/keySent.ts";
 import { effectiveAudience, turnChat } from "../lead/Audience.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import {
@@ -154,9 +154,7 @@ const ownWords = Effect.fn("KinUnconfirmed.ownWords")(function* (turn: Turn) {
     WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
       AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message'
       AND json_extract(e.json, '$.origin') IS NULL
-      AND m.author_kind = 'human' AND m.author_person_id IS NOT NULL AND m.origin_json IS NULL
-      AND COALESCE(m.client_message_id, '') NOT LIKE 'send:private:%'
-      AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+      AND m.author_person_id IS NOT NULL AND ${sql.literal(typedSql("m"))}
     ORDER BY e.event_id`;
   return rows.map((row) => ({ words: words(row.body), owner: row.owner === 1 }));
 });

@@ -230,6 +230,19 @@ describe("kinCardView", () => {
       known(),
     );
     expect(view).toEqual({ kind: "secret_request", item: asked });
+    // A host that deletes the value when the reply ends says so, and the card says it too.
+    expect(
+      kinCardView(
+        widget({ type: "secret_request", state: { ...asked, lifetime: "reply" } }),
+        HOST,
+        known(),
+      ),
+    ).toEqual({ kind: "secret_request", item: { ...asked, lifetime: "reply" } });
+    const key = { ...asked, use: { kind: "connection_key", label: "ShipBob" } } as const;
+    expect(kinCardView(widget({ type: "secret_request", state: key }), HOST, known())).toEqual({
+      kind: "secret_request",
+      item: key,
+    });
     expect(
       kinCardView(widget({ type: "secret_request", state: { ...asked, label: "" } }), HOST, known())
         .kind,

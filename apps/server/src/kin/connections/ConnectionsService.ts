@@ -241,6 +241,8 @@ import { ownerZone } from "../work/recordRows.ts";
 import { iso } from "../dayText.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
+import { secretAddressee } from "../lead/secretAddressee.ts";
+import { SECRET_REQUEST_REFUSAL } from "../lead/SharedTools.ts";
 
 export const SHARED_CONNECTIONS =
   "I don't use the company's connected services in chats with other people.";
@@ -537,6 +539,39 @@ export const KinConnectionNoteInput = Schema.Struct({
   note: Schema.String.check(Schema.isMaxLength(200)),
 });
 export const KinConnectionNoteResult = Schema.Struct({ note: Schema.String });
+export const KinConnectionKeyInput = Schema.Struct({
+  connection: Schema.String.check(Schema.isMaxLength(200)),
+  reason: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(300)),
+});
+export const KinConnectionKeyResult = Schema.Struct({
+  status: Schema.Literals(["saved", "declined", "cancelled", "timed_out"]),
+  connection: Schema.String,
+  note: Schema.optional(Schema.String),
+});
+
+/** Asks the person on T3's card and returns the value they typed, used once and never kept. */
+export type KinKeyAsk = (ask: {
+  readonly turn: {
+    readonly orgId: KinOrgId;
+    readonly agentId: KinAgentId;
+    readonly wakeupId: string;
+  };
+  readonly person: KinPersonId;
+  readonly label: string;
+  readonly connectionId: string;
+  readonly reason: string;
+}) => Effect.Effect<
+  | { readonly _tag: "value"; readonly key: Redacted.Redacted<string> }
+  | {
+      readonly _tag: "unsaved";
+      readonly status: "declined" | "cancelled" | "timed_out";
+      readonly note: string | undefined;
+    },
+  KinChatError
+>;
+
+export const KEY_FROM_TEAMMATE =
+  "Only the owner or a co-owner replaces a connection's key, in Settings → Connections. Tell them that; never ask for a key in chat.";
 
 type People = ReadonlyArray<PersonIdentity>;
 type SignInMode = "default" | "calendar";
@@ -1046,6 +1081,12 @@ export class KinConnections extends Context.Service<
     readonly call: Lead<typeof KinConnectionCallInput.Type, typeof KinConnectionCallResult.Type>;
     readonly offer: Lead<typeof KinConnectionOfferInput.Type, typeof KinConnectionOfferResult.Type>;
     readonly note: Lead<typeof KinConnectionNoteInput.Type, typeof KinConnectionNoteResult.Type>;
+    /** Replaces a key connection's key with one its person types on a secret card. */
+    readonly keyFromCard: (
+      scope: McpInvocationScope,
+      input: typeof KinConnectionKeyInput.Type,
+      ask: KinKeyAsk,
+    ) => Effect.Effect<typeof KinConnectionKeyResult.Type, KinChatError>;
     /** The owner's tap on an ask card, run in the tap's own transaction. */
     readonly answerAsk: (input: {
       readonly orgId: KinOrgId;
@@ -2161,82 +2202,86 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const setKey = ownerOp("setKey", (input: KinConnectionSetKeyInput, people) =>
-    Effect.gen(function* () {
-      const caller = people.find((person) => person.orgId === input.orgId)!;
-      const [callerRow] = yield* sql<{ displayName: string }>`SELECT display_name AS "displayName"
+  /** `via` names where the key came from: Settings (`rpc`) or its person's secret card. */
+  const replaceKey = Effect.fn("KinConnections.replaceKey")(function* (
+    input: KinConnectionSetKeyInput,
+    people: People,
+    via: "rpc" | "secret-card",
+  ) {
+    const caller = people.find((person) => person.orgId === input.orgId)!;
+    const [callerRow] = yield* sql<{ displayName: string }>`SELECT display_name AS "displayName"
         FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${caller.personId}`;
-      const row = yield* live(input.orgId, input.connectionId);
-      if (row.auth !== "key")
-        return yield* fail("invalid_state", "This connection doesn't use a key.");
-      // A new key may be another account's: cards drawn before it no longer send. Moved once
-      // the key is stored, so no card drawn before the move can bind to the new key's generation.
-      yield* secrets.set(
-        row.connectionId,
-        Redacted.make<ConnectionKey>({
-          header: row.authHeader ?? DEFAULT_KEY_HEADER,
-          key: Redacted.value(input.key),
-        }),
-      );
-      yield* sql`UPDATE kin_connections SET sign_in_gen = sign_in_gen + 1
+    const row = yield* live(input.orgId, input.connectionId);
+    if (row.auth !== "key")
+      return yield* fail("invalid_state", "This connection doesn't use a key.");
+    // A new key may be another account's: cards drawn before it no longer send. Moved once
+    // the key is stored, so no card drawn before the move can bind to the new key's generation.
+    yield* secrets.set(
+      row.connectionId,
+      Redacted.make<ConnectionKey>({
+        header: row.authHeader ?? DEFAULT_KEY_HEADER,
+        key: Redacted.value(input.key),
+      }),
+    );
+    yield* sql`UPDATE kin_connections SET sign_in_gen = sign_in_gen + 1
         WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}`;
-      // An Allowed was chosen for the old key's account: it lapses as on a vendor's change, and
-      // each tool follows its marks again. Off and Ask me only hold, so they stay.
-      const allowed = yield* sql<{
-        toolName: string;
-        marksJson: string | null;
-        pinDigest: string;
-      }>`SELECT tool_name AS "toolName", marks_json AS "marksJson", pin_digest AS "pinDigest"
+    // An Allowed was chosen for the old key's account: it lapses as on a vendor's change, and
+    // each tool follows its marks again. Off and Ask me only hold, so they stay.
+    const allowed = yield* sql<{
+      toolName: string;
+      marksJson: string | null;
+      pinDigest: string;
+    }>`SELECT tool_name AS "toolName", marks_json AS "marksJson", pin_digest AS "pinDigest"
         FROM kin_connection_tools
         WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
           AND removed_at IS NULL AND json_extract(owner_marks_json, '$.mode') = 'read'`;
-      const lapsed = [];
-      for (const tool of allowed) {
-        const marks =
-          tool.marksJson === null
-            ? undefined
-            : Option.getOrUndefined(decodeStoredMarks(tool.marksJson));
-        const nextMode =
-          marks === undefined
-            ? "ask"
-            : suggestedModeFromMarks(marks, alwaysAsk(row, tool.toolName));
-        const marksJson =
-          marks === undefined || nextMode !== "ask"
-            ? tool.marksJson
-            : encodeStoredMarks({ ...marks, lapsedFromAllowed: true });
-        yield* sql`UPDATE kin_connection_tools
+    const lapsed = [];
+    for (const tool of allowed) {
+      const marks =
+        tool.marksJson === null
+          ? undefined
+          : Option.getOrUndefined(decodeStoredMarks(tool.marksJson));
+      const nextMode =
+        marks === undefined ? "ask" : suggestedModeFromMarks(marks, alwaysAsk(row, tool.toolName));
+      const marksJson =
+        marks === undefined || nextMode !== "ask"
+          ? tool.marksJson
+          : encodeStoredMarks({ ...marks, lapsedFromAllowed: true });
+      yield* sql`UPDATE kin_connection_tools
           SET owner_marks_json = NULL, mode = ${nextMode}, marks_json = ${marksJson}
           WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
             AND tool_name = ${tool.toolName}`;
-        const hold =
-          toolHold({
-            mode: nextMode,
-            marksJson,
-            ownerMarksJson: null,
-            pinDigest: tool.pinDigest,
-            alwaysAsk: alwaysAsk(row, tool.toolName),
-          }) ?? null;
-        lapsed.push({ tool: tool.toolName, previousMode: "read", nextMode, hold });
-      }
-      // One record of who replaced the key, with each Allowed it lapsed.
-      yield* ops.run(
-        "connections.keyReplaced",
-        {
-          orgId: input.orgId,
-          actor: { kind: "person", personId: caller.personId },
-          via: "rpc",
-          rpcTag: "kin.connections.setKey",
-        },
-        {
-          target: row.connectionId,
-          args: { actorName: callerRow?.displayName ?? caller.personId, lapsed },
-          execute: () => Effect.void,
-        },
-      );
-      yield* gateway.invalidate(row.connectionId);
-      yield* relist(input.orgId, row).pipe(Effect.ignore);
-      return yield* detail(input.orgId, row.connectionId);
-    }),
+      const hold =
+        toolHold({
+          mode: nextMode,
+          marksJson,
+          ownerMarksJson: null,
+          pinDigest: tool.pinDigest,
+          alwaysAsk: alwaysAsk(row, tool.toolName),
+        }) ?? null;
+      lapsed.push({ tool: tool.toolName, previousMode: "read", nextMode, hold });
+    }
+    // One record of who replaced the key, with each Allowed it lapsed.
+    yield* ops.run(
+      "connections.keyReplaced",
+      {
+        orgId: input.orgId,
+        actor: { kind: "person", personId: caller.personId },
+        via,
+        ...(via === "rpc" ? { rpcTag: "kin.connections.setKey" } : {}),
+      },
+      {
+        target: row.connectionId,
+        args: { actorName: callerRow?.displayName ?? caller.personId, lapsed },
+        execute: () => Effect.void,
+      },
+    );
+    yield* gateway.invalidate(row.connectionId);
+    yield* relist(input.orgId, row).pipe(Effect.ignore);
+    return yield* detail(input.orgId, row.connectionId);
+  });
+  const setKey = ownerOp("setKey", (input: KinConnectionSetKeyInput, people) =>
+    replaceKey(input, people, "rpc"),
   );
 
   const refreshTools = ownerOp("refreshTools", (input: KinConnectionRef) =>
@@ -6839,6 +6884,68 @@ const make = Effect.gen(function* () {
     }),
   );
 
+  const keyFromCard = Effect.fn("KinConnections.keyFromCard")(function* (
+    scope: McpInvocationScope,
+    input: typeof KinConnectionKeyInput.Type,
+    ask: KinKeyAsk,
+  ) {
+    const { turn, ownerOnly } = yield* ownerTurn(scope);
+    const entry = {
+      connectionId: null,
+      toolName: "kin_connection_key",
+      mode: null,
+      mark: "changesAccess" as const,
+      args: { connection: input.connection },
+      reason: input.reason,
+    };
+    if (!ownerOnly) return yield* refuse(turn, entry, fail("not_allowed", KEY_FROM_TEAMMATE));
+    if (yield* outsideRead(turn).pipe(provideSql))
+      return yield* refuse(turn, entry, fail("not_allowed", OUTSIDE_REFUSAL));
+    const person = yield* secretAddressee(turn).pipe(provideSql);
+    if (person === undefined)
+      return yield* refuse(turn, entry, fail("not_allowed", SECRET_REQUEST_REFUSAL));
+    const found = yield* resolveConnection(turn.orgId, input.connection).pipe(provideSql);
+    if (found._tag !== "found" || found.row.personId != null)
+      return yield* refuse(
+        turn,
+        entry,
+        fail(
+          "not_found",
+          "Name one connection by its id or name; kin_connection_tools lists them.",
+        ),
+      );
+    if (found.row.auth !== "key")
+      return yield* refuse(
+        turn,
+        entry,
+        fail("invalid_state", "This connection signs in instead of using a key."),
+      );
+    const label = found.row.accountLabel ?? found.row.label;
+    const answer = yield* ask({
+      turn,
+      person,
+      label,
+      connectionId: found.row.connectionId,
+      reason: input.reason,
+    });
+    if (answer._tag === "unsaved") {
+      yield* record(turn, { ...entry, connectionId: null, status: "ok" });
+      return {
+        status: answer.status,
+        connection: label,
+        ...(answer.note === undefined ? {} : { note: answer.note }),
+      };
+    }
+    const people = [{ _tag: "person" as const, orgId: turn.orgId, personId: person }];
+    yield* owner(people, turn.orgId);
+    yield* replaceKey(
+      { orgId: turn.orgId, connectionId: found.row.connectionId, key: answer.key },
+      people,
+      "secret-card",
+    );
+    return { status: "saved" as const, connection: label };
+  }, settle);
+
   // A key whose add never committed, or whose removal failed half way, has no row: it goes. The
   // removed row is the durable record; this sweep, at start and daily, finishes what it says.
   const sweepKeys = Effect.gen(function* () {
@@ -6948,6 +7055,7 @@ const make = Effect.gen(function* () {
     call,
     offer,
     note,
+    keyFromCard,
     answerAsk,
     confirmed,
     sendEdited,
