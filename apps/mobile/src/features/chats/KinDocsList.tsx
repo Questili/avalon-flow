@@ -101,7 +101,7 @@ import {
   useKinWhatWeSell,
   useKinWhatWeSellStart,
 } from "./state/useKinDocs";
-import { useKinAskAgent, useKinLists } from "./state/useKinMoney";
+import { useKinAskAgent, useKinListNew, useKinLists } from "./state/useKinMoney";
 import { useKinShell } from "./state/useKinShell";
 import {
   kinWorkChoicesAtom,
@@ -552,7 +552,7 @@ export function KinDocsList(
   const [allLists, setAllLists] = useState(false);
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
   const canFile = useAtomValue(kinClient.docFile.permissionAtom(environmentId));
-  const canMakeList = useAtomValue(kinClient.workListDefine.permissionAtom(environmentId));
+  const canMakeList = useKinListNew(props).allowed;
   const m = useMessages();
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const deleting = useKinDocDelete(props);
