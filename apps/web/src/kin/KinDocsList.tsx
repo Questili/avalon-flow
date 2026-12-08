@@ -691,7 +691,8 @@ export function KinDocsList(
               </h2>
               {item.lists === true ? (
                 <div className="flex items-center gap-1">
-                  {onAsk === null ? null : (
+                  {/* Whoever may make a list makes it here; anyone else asks an agent to. */}
+                  {onAsk === null || canMakeList ? null : (
                     <Button size="xs" variant="ghost" onClick={() => onAsk(KIN_LISTS.askMessage)}>
                       <MessageSquareIcon />
                       {KIN_LISTS.ask}

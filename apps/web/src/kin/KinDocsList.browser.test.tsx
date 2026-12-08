@@ -101,7 +101,13 @@ function setup(options: {
   state.createList = options.createList ?? null;
 }
 
-const list = (lists: ReadonlyArray<never> | null = null, onOpenList = (_list: string) => {}) => (
+const ASK_LIST = "Ask an agent to start one";
+
+const list = (
+  lists: ReadonlyArray<never> | null = null,
+  onOpenList = (_list: string) => {},
+  onAsk: ((draft: string) => void) | null = null,
+) => (
   <AppAtomRegistryProvider>
     <KinDocsList
       environmentId={EnvironmentId.make("env-1")}
@@ -115,7 +121,7 @@ const list = (lists: ReadonlyArray<never> | null = null, onOpenList = (_list: st
       onOpen={() => {}}
       lists={lists}
       onOpenList={onOpenList}
-      onAsk={null}
+      onAsk={onAsk}
     />
   </AppAtomRegistryProvider>
 );
@@ -201,10 +207,24 @@ describe("Docs, New list", () => {
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("offers one way to start a list: New list to whoever may, an agent to anyone else", async () => {
+    const ask = vi.fn((_draft: string) => {});
+    setup({ rows: [], pinned: null, canMakeList: true });
+    {
+      await using _owner = await render(list([], undefined, ask));
+      await expect.element(page.getByRole("button", { name: "New list" })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: ASK_LIST })).not.toBeInTheDocument();
+    }
+    setup({ rows: [], pinned: null });
+    await using _member = await render(list([], undefined, ask));
+    await expect.element(page.getByRole("button", { name: ASK_LIST })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "New list" })).not.toBeInTheDocument();
+  });
+
   it("shows the host's refusal as it says it, and keeps the form", async () => {
     const createList = vi.fn(async (_input: unknown) => ({
       ok: false,
-      problem: "The key prefix LEA is taken. Propose the list with another prefix.",
+      problem: "There is already a list called Leads. Choose another name.",
     }));
     setup({ rows: [], pinned: null, canMakeList: true, createList });
     await using _screen = await render(list([]));
@@ -212,7 +232,7 @@ describe("Docs, New list", () => {
     await userEvent.fill(page.getByRole("textbox", { name: "Name" }), "Leads");
     await userEvent.click(page.getByRole("button", { name: "Create list" }));
     await expect
-      .element(page.getByText("The key prefix LEA is taken. Propose the list with another prefix."))
+      .element(page.getByText("There is already a list called Leads. Choose another name."))
       .toBeVisible();
     await expect.element(page.getByRole("dialog")).toBeVisible();
   });
