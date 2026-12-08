@@ -149,3 +149,10 @@ it.effect("refused for a message a key or coding agent sent as the owner", () =>
 it("a delegated task never gets T3's secret card", () => {
   assert.strictEqual(workerToolScope("request_secret"), "none");
 });
+
+it("a refusal says what is safe: never a question card, and the owner messages directly", () => {
+  // "Ask them there" sent agents to kin_ask, whose card shows the answer to the chat.
+  assert.include(SECRET_REQUEST_REFUSAL, "kin_ask card");
+  assert.include(SECRET_REQUEST_REFUSAL, "message you directly");
+  assert.notInclude(SECRET_REQUEST_REFUSAL, "Ask them there");
+});

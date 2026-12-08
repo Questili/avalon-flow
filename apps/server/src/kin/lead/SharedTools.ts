@@ -328,7 +328,7 @@ export const sharedToolAllowed = Effect.fn("KinSharedTools.allowed")(
  * the call run it again inside them.
  */
 export const SECRET_REQUEST_REFUSAL =
-  "A private value is asked only in the owner's own chat with you, where no one else reads it. Ask them there; don't ask for it here.";
+  "A private value is asked only right after the owner messages you in their own chat with you. Don't ask for it here, on a kin_ask card or in a message: tell them to message you directly, then ask again there.";
 
 export const SECRET_REF_REFUSAL =
   'In a company chat, ask with delivery: "file": no tool here takes a secretRef. Use the file only inside a command, as "$(cat <file>)", and never print it.';
