@@ -99,6 +99,10 @@ const harness = (renderer: Layer.Layer<never> = Layer.empty) => {
   const keys = new Map<string, Redacted.Redacted<string>>();
   // What runs before each key is stored, so a test can hold saves there.
   const keySave = { before: Effect.void as Effect.Effect<void> };
+  // Optional hook after each HTTP response so a test can interleave between provider cancel and DB update.
+  const afterFetch = {
+    run: undefined as ((request: Request, response: Response) => Promise<void> | void) | undefined,
+  };
   const secrets = Layer.mock(KinConnectionSecrets)({
     getSocialKey: (groupId) => Effect.succeed(Option.fromNullishOr(keys.get(groupId))),
     setSocialKey: (groupId, key) =>
@@ -118,11 +122,22 @@ const harness = (renderer: Layer.Layer<never> = Layer.empty) => {
         threadId: ThreadId.make("social-thread"),
       }),
   });
+  const fakeFetch = fake.handle(() =>
+    Promise.reject(new Error("Only the fake Zernio answers here.")),
+  );
   const http = FetchHttpClient.layer.pipe(
     Layer.provide(
       Layer.succeed(
         FetchHttpClient.Fetch,
-        fake.handle(() => Promise.reject(new Error("Only the fake Zernio answers here."))),
+        Object.assign(
+          async (input: string | URL | Request, init?: RequestInit) => {
+            const request = new Request(input, init);
+            const response = await fakeFetch(request);
+            if (afterFetch.run !== undefined) await afterFetch.run(request, response);
+            return response;
+          },
+          { preconnect() {} },
+        ) satisfies typeof globalThis.fetch,
       ),
     ),
   );
@@ -139,7 +154,7 @@ const harness = (renderer: Layer.Layer<never> = Layer.empty) => {
       yield* at(NOW);
       return yield* body.pipe(Effect.provide(layer));
     });
-  return { fake, run, keys, keySave };
+  return { fake, run, keys, keySave, afterFetch };
 };
 
 /** The time on Kin's clock and the fake service's, together. */
@@ -1308,6 +1323,84 @@ it.effect(
         assert.equal(cardAfterNotFound!.card.posts[0]!.caption, "Edited after provider gone");
         assert.equal(cardAfterNotFound!.card.posts[0]!.state, "proposed");
         assert.isNull(cardAfterNotFound!.card.confirmedAt);
+      }),
+    );
+  },
+);
+
+it.effect(
+  "reports post taken back without mutating the row when UPDATE matches nothing after cancel",
+  () => {
+    const { fake, run, afterFetch } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Before race",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        const [beforeRow] = yield* sql<{
+          caption: string;
+          state: string;
+          servicePostId: string | null;
+        }>`SELECT caption, state, service_post_id AS "servicePostId"
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.equal(beforeRow!.state, "scheduled");
+        assert.isNotNull(beforeRow!.servicePostId);
+
+        // Interleave right after DELETE succeeds at Zernio, before the guarded UPDATE runs.
+        let signalCancelDone!: () => void;
+        const cancelPromise = new Promise<void>((resolve) => {
+          signalCancelDone = resolve;
+        });
+        let allowContinue!: () => void;
+        const continuePromise = new Promise<void>((resolve) => {
+          allowContinue = resolve;
+        });
+        afterFetch.run = async (request) => {
+          if (request.method === "DELETE") {
+            afterFetch.run = undefined;
+            signalCancelDone();
+            await continuePromise;
+          }
+        };
+        const editFiber = yield* failure(
+          social.draft(scope, {
+            postId: made.postId,
+            caption: "Should not land",
+          }),
+        ).pipe(Effect.forkChild);
+        yield* Effect.promise(() => cancelPromise);
+        // Simulate a concurrent claim arriving between cancel and UPDATE.
+        yield* sql`UPDATE kin_social_posts SET polled_at = ${NOW}
+          WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        allowContinue();
+        const message = yield* Fiber.join(editFiber);
+        assert.match(message, /taken back from Zernio.*edit couldn't be saved.*Draft it again/i);
+        // Provider copy is gone, and the edit did not mutate the row.
+        assert.lengthOf(fake.load().posts, 0);
+        const [afterRow] = yield* sql<{
+          caption: string;
+          state: string;
+          servicePostId: string | null;
+        }>`SELECT caption, state, service_post_id AS "servicePostId"
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.deepStrictEqual(afterRow, beforeRow);
+        // Read-back pass later settles the scheduled row whose provider copy is gone as cancelled.
+        yield* at(NOW + DAY + 15 * 60_000);
+        yield* social.runDue;
+        [card] = yield* weekCard;
+        assert.equal(card!.card.posts[0]!.state, "cancelled");
+        assert.match(card!.card.posts[0]!.reason ?? "", /Removed at Zernio/);
       }),
     );
   },

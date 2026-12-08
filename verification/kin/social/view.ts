@@ -8,14 +8,13 @@ const entries = (vars: Vars, p: number) => list(of(vars, "svc", p)).map(String);
 export const title = "A week of posts, from the card to the account";
 
 export const guide =
-  "Each box is what the card says about the company's first post of the week, and whether the posting service holds it. Each arrow is something that happens: Social drafts or edits, you remove, note a client's OK, tap Confirm, Undo or Retry, Avalon Flow hands the post over, the service posts or fails, an account moves to another profile at the service, a key is widened, or Avalon Flow restarts. Red boxes are where a rule below breaks. The model has three posts (two of the company's, one client's) and at most two of these, once each: an answer lost, a restart, a service failure, an account moved, a key widened.";
+  "Each box is what the card says about the company's first post of the week, and whether the posting service holds it. Each arrow is something that happens: Social drafts or edits (including editing a scheduled post before it starts publishing, which takes it back and reopens Confirm), you remove, tap Confirm, Undo or Retry, Avalon Flow hands the post over, the service posts or fails, an account moves to another profile at the service, a key is widened, or Avalon Flow restarts. Red boxes are where a rule below breaks. The model has three posts (two of the company's, one client's) and at most two of these, once each: an answer lost, a restart, a service failure, an account moved, a key widened.";
 
 export const rules: Record<string, string> = {
   ConfirmCovers:
-    "Nothing reaches the service without your Confirm on that exact post; a post edited after the card was drawn needs a new card and a new Confirm.",
+    "Nothing goes out with content you did not confirm; a proposed post edited after the card was drawn needs a new card and a new Confirm, and a scheduled post edited before it starts publishing is taken back and reopens Confirm.",
   NeverOtherGroup: "A post goes only to an account in its own group: ours, or that one client's.",
   RemovedNeverScheduled: "A post you removed from the card is never scheduled.",
-  ClientNeedsOk: "A client's post is scheduled only after you noted the client's OK on its card.",
   AtMostOneEntry: "Restarts and lost answers never put one post at the service twice.",
   CancelledIsTrue: "When the card says Cancelled, nothing at the service can still go out.",
   LateIsTrue:
@@ -39,7 +38,7 @@ export const variants = [
   {
     name: "edit-after-confirm",
     breaks: "ConfirmCovers",
-    what: "Social may edit a post after Confirm",
+    what: "Social may edit a post that is publishing or already posted",
   },
   {
     name: "no-send-check",
@@ -50,11 +49,6 @@ export const variants = [
     name: "confirm-all-on-card",
     breaks: "RemovedNeverScheduled",
     what: "Confirm takes every post on the card, removed ones too",
-  },
-  {
-    name: "no-client-ok",
-    breaks: "ClientNeedsOk",
-    what: "Confirm on a client's card no longer needs the client's OK",
   },
   {
     name: "new-key-per-attempt",
@@ -108,7 +102,7 @@ const card: Record<string, string> = {
 /** What the card says about the company's first post, and what the service holds. */
 export const state = (vars: Vars) => {
   const st = String(of(vars, "st", 1));
-  const held = entries(vars, 1).filter((one) => one !== "none");
+  const held = entries(vars, 1).filter((one) => one !== "none" && one !== "cancelled");
   if (held.length > 1) return "At the service twice";
   const service = held[0];
   const why = String(of(vars, "reason", 1));
@@ -143,8 +137,6 @@ export const step = (action: string, from: Vars, to: Vars) => {
       return "Social puts the week on a card";
     case "OwnerRemoves":
       return "You remove the post";
-    case "ClientSaysOk":
-      return "You note the client's OK";
     case "OwnerConfirms":
       return "You tap Confirm";
     case "KinHandsOver":

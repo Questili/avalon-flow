@@ -232,8 +232,20 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
   const held = new Map<string, Held>();
   const single = yield* Semaphore.make(1);
 
-  const run = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
-    effect.pipe(Effect.provideService(HttpClient.HttpClient, http));
+  const run = <A>(effect: Effect.Effect<A, SocialProviderError, HttpClient.HttpClient>) =>
+    effect.pipe(
+      Effect.provideService(HttpClient.HttpClient, http),
+      Effect.timeoutOrElse({
+        duration: Duration.seconds(30),
+        orElse: () =>
+          Effect.fail(
+            new SocialProviderError({
+              kind: "unavailable",
+              message: `Avalon Flow couldn't reach ${provider.label} in time. Nothing is known to have changed there.`,
+            }),
+          ),
+      }),
+    );
 
   const ownerOf = Effect.fn("KinSocial.ownerOf")(function* (
     people: ReadonlyArray<PersonIdentity>,
@@ -914,12 +926,37 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
     if (existing?.state === "scheduled") {
       if (group.groupId !== existing.groupId)
         return yield* invalid("A scheduled post stays in its own group.");
-      const key = existing.servicePostId === null ? undefined : yield* keyOf(group);
-      const nextState = existing.cardId === null ? "draft" : "proposed";
+      // (a) Outside any transaction: re-read the row and refuse if already claimed or due.
+      const fresh = yield* postById(lead.orgId, postId);
+      const checkNow = yield* Clock.currentTimeMillis;
+      if (
+        fresh === undefined ||
+        fresh.state !== "scheduled" ||
+        fresh.polledAt !== null ||
+        fresh.atMs <= checkNow
+      )
+        return yield* invalid("That post is already publishing, so it can't be edited now.");
+      const servicePostId = fresh.servicePostId;
+      // (b) Outside any transaction: cancel the provider's copy first so SQLite's writer never waits on the network.
+      if (servicePostId !== null) {
+        const key = yield* keyOf(group);
+        yield* run(provider.cancel(key, servicePostId)).pipe(
+          Effect.catchIf(
+            (error) => error.kind === "not_found",
+            () => Effect.void,
+          ),
+          Effect.mapError(() =>
+            unavailable(
+              `Couldn't take the scheduled post back from ${provider.label} just now, so nothing changed. Try again in a minute.`,
+            ),
+          ),
+        );
+      }
+      // (c) One short transaction: guarded UPDATE matching the exact cancelled service_post_id plus card refresh.
+      const nextState = fresh.cardId === null ? "draft" : "proposed";
       const saved = yield* Effect.gen(function* () {
         if (!(yield* canManageDrafts(lead))) return yield* ownDraftChat;
         const currentNow = yield* Clock.currentTimeMillis;
-        // Guard against a concurrent publish/poll claim so an in-flight post is never mutated.
         const updated = yield* sql`UPDATE kin_social_posts SET account_id = ${account.accountId},
               caption = ${caption}, media_json = ${mediaJson}, at_ms = ${atMs},
               state = ${nextState}, digest = NULL, confirmed_at = NULL, confirmed_by = NULL,
@@ -927,25 +964,13 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
               updated_at = ${currentNow}
             WHERE org_id = ${lead.orgId} AND post_id = ${postId}
               AND state = 'scheduled' AND polled_at IS NULL AND at_ms > ${currentNow}
+              AND service_post_id IS ${servicePostId}
             RETURNING post_id`;
         if (updated.length === 0) return false;
-        // Cancel inside the transaction so any provider failure rolls back the edit and keeps the old service_post_id.
-        if (key !== undefined && existing.servicePostId !== null)
-          yield* run(provider.cancel(key, existing.servicePostId)).pipe(
-            Effect.catchIf(
-              (error) => error.kind === "not_found",
-              () => Effect.void,
-            ),
-            Effect.mapError(() =>
-              unavailable(
-                `Couldn't take the scheduled post back from ${provider.label} just now, so nothing changed. Try again in a minute.`,
-              ),
-            ),
-          );
-        if (existing.cardId !== null)
+        if (fresh.cardId !== null)
           yield* Cards.refreshEditedPostCard(
             lead.orgId,
-            existing.cardId,
+            fresh.cardId,
             input.media === undefined ? undefined : { postId, media },
           );
         return true;
@@ -958,7 +983,11 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         ),
       );
       if (!saved)
-        return yield* invalid("That post is already publishing, so it can't be edited now.");
+        return yield* invalid(
+          servicePostId !== null
+            ? `The scheduled post was taken back from ${provider.label}, but the edit couldn't be saved. Draft it again.`
+            : "That post is already publishing, so it can't be edited now.",
+        );
       return {
         postId,
         group: group.label,
