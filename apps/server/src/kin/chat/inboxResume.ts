@@ -1,9 +1,10 @@
-import type {
-  KinChatListEvent,
-  KinChatSummary,
-  KinInboxGroup,
-  KinWaitingId,
-  KinWaitingItem,
+import {
+  kinInboxGroupFaces,
+  type KinChatListEvent,
+  type KinChatSummary,
+  type KinInboxGroup,
+  type KinWaitingId,
+  type KinWaitingItem,
 } from "@t3tools/contracts";
 import * as HashMap from "effect/HashMap";
 import * as Option from "effect/Option";
@@ -19,11 +20,13 @@ const MAX_CHANGES = 64;
 const chatKey = ({ orgId, chatId }: Pick<KinChatSummary, "orgId" | "chatId">) =>
   `${orgId}:${chatId}`;
 const groupDigest = (
-  { orgId, personId, role, kind, since }: KinInboxGroup,
+  group: KinInboxGroup,
   [chatId, memberId, title, created, activity, ...rest]: KinInboxGroup["rows"][number],
-) =>
+  index: number,
+) => {
+  const { orgId, personId, role, kind, since } = group;
   // The wire's timestamp origin is shared; changing that origin doesn't change the row.
-  shortHash(
+  return shortHash(
     JSON.stringify([
       orgId,
       personId,
@@ -34,10 +37,12 @@ const groupDigest = (
       title,
       since + created,
       since + activity,
+      kinInboxGroupFaces(group, index) ?? null,
       ...rest,
     ]),
     32,
   );
+};
 const digest = (row: KinChatSummary | KinWaitingItem) => shortHash(JSON.stringify(row), 32);
 const chatGrant = ({ archivedAt, members }: KinChatSummary) =>
   shortHash(
@@ -84,8 +89,11 @@ export function makeInboxResume() {
     const compact = new Map(
       (sent.groups ?? []).flatMap((group) =>
         group.rows.map(
-          (row) =>
-            [chatKey({ orgId: group.orgId, chatId: row[0] }), groupDigest(group, row)] as const,
+          (row, index) =>
+            [
+              chatKey({ orgId: group.orgId, chatId: row[0] }),
+              groupDigest(group, row, index),
+            ] as const,
         ),
       ),
     );
@@ -133,10 +141,17 @@ export function makeInboxResume() {
         Option.getOrUndefined(HashMap.get(old.chats, key))?.digest;
       const chats = sent.chats.filter((chat) => changed(chatKey(chat)));
       const groups = (sent.groups ?? []).flatMap((group) => {
-        const rows = group.rows.filter(([chatId]) =>
-          changed(chatKey({ orgId: group.orgId, chatId })),
+        const kept = group.rows.flatMap((row, index) =>
+          changed(chatKey({ orgId: group.orgId, chatId: row[0] })) ? [{ row, index }] : [],
         );
-        return rows.length > 0 ? [{ ...group, rows }] : [];
+        if (kept.length === 0) return [];
+        const rows = kept.map(({ row }) => row);
+        const { faces } = group;
+        return [
+          faces === undefined
+            ? { ...group, rows }
+            : { ...group, rows, faces: kept.map(({ index }) => faces[index] ?? []) },
+        ];
       });
       const changedRows =
         chats.length + groups.reduce((count, group) => count + group.rows.length, 0);
