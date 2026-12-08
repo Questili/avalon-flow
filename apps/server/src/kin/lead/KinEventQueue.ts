@@ -393,9 +393,8 @@ export class KinEventQueue extends Context.Service<
 
 // Whether running wake-up `w` posted, carded or wrote anything; every subquery stays in its org.
 const DID_VISIBLE_WORK = `(
-  EXISTS (SELECT 1 FROM kin_messages m WHERE m.org_id = w.org_id AND m.author_kind = 'agent'
-    AND m.author_agent_id = w.agent_id AND m.author_thread_id = w.thread_id
-    AND m.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', w.started_at / 1000.0, 'unixepoch'))
+  EXISTS (SELECT 1 FROM kin_messages m WHERE m.org_id = w.org_id
+    AND m.posting_wakeup_id = w.wakeup_id)
   OR EXISTS (SELECT 1 FROM kin_lead_tool_calls c WHERE c.org_id = w.org_id
     AND c.wakeup_id = w.wakeup_id AND c.call_key != 'end')
   OR EXISTS (SELECT 1 FROM kin_pending_actions p WHERE p.org_id = w.org_id
