@@ -2689,6 +2689,53 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
+// A group's turns run on the group's own thread: its unfinished run keeps the group waiting
+// even after a teammate's turn moved the lead's last thread elsewhere.
+it.effect(
+  "with two turns allowed, a group message waits while the group's own thread still runs",
+  () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+      VALUES ('mate-dm', 'a', 'direct', 'mate:lead-a', 0, '2026-11-07T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+      VALUES ('group-1', 'a', 'team_group', 0, '2026-11-07T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+      VALUES ('group-1-agent', 'a', 'group-1', 'agent', 'lead-a', 'member', '2026-11-07T00:00:00.000Z')`;
+      for (const [thread, chat] of [
+        ["group-thread", "group-1"],
+        ["mate-thread", "mate-dm"],
+      ] as const)
+        yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
+        VALUES (${thread}, 'a', 'lead-a', 0, ${chat})`;
+      yield* sql`UPDATE kin_leads SET thread_id = 'mate-thread' WHERE agent_id = 'lead-a'`;
+      yield* sql`INSERT INTO orchestration_v2_projection_provider_turns (provider_turn_id, thread_id,
+        provider_thread_id, node_id, ordinal, status, started_at, payload_json)
+      VALUES ('turn-group', 'group-thread', 'provider-group', 'node', 1, 'running',
+        '2026-11-07T00:00:00.000Z', '{}')`;
+      yield* stored("group-ask", "group-1");
+      const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+      FROM kin_chat_members WHERE chat_id = 'group-1' AND person_id = 'person-lead-a'`;
+      yield* queue.enqueue({
+        ...(yield* event("group-ask", "chat.message")),
+        chatId: KinChatId.make("group-1"),
+        provenance: {
+          _tag: "human" as const,
+          personId: KinPersonId.make("person-lead-a"),
+          memberId: KinMemberId.make(member!.memberId),
+        },
+      });
+      yield* TestClock.adjust("20 seconds");
+      const claimed = yield* Effect.result(Effect.scoped(queue.claim(input("group-turn"))));
+      assert.isTrue(Result.isFailure(claimed) && claimed.failure._tag === "KinEventQueueBusy");
+    }).pipe(Effect.provide(layer), Effect.provideService(KinEventQueue.KinTurnOverlap, 2)),
+);
+
 it.effect.each([false, true])(
   "a budget-held message answers its own chat when limits = %s",
   (limited) =>

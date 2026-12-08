@@ -1031,8 +1031,7 @@ const make = Effect.gen(function* () {
     }
     const [busy] = yield* sql<{ threadId: string }>`
       WITH candidate AS (
-        SELECT c.chat_id FROM kin_chats c WHERE c.org_id = ${orgId} AND c.kind = 'direct'
-          AND c.chat_id = ${chatId}
+        SELECT c.chat_id FROM kin_chats c WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId}
       ), active_threads AS (
         SELECT t.org_id, t.agent_id, t.thread_id, t.started_at
         FROM kin_agent_threads t
