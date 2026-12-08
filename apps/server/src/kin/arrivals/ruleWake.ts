@@ -43,6 +43,7 @@ type WakeRule = {
   readonly agentId: KinAgentId;
   readonly chatId: KinChatId;
   readonly saidBy: KinPersonId;
+  readonly editedBy: KinPersonId | null;
   readonly state: string;
   readonly contentHash: string;
   readonly matchJson: string;
@@ -65,7 +66,7 @@ export type WakeMail = {
 
 const ruleColumns = `org_id AS "orgId", rule_id AS "ruleId",
   connection_id AS "connectionId", agent_id AS "agentId", chat_id AS "chatId",
-  said_by AS "saidBy", state, content_sha256 AS "contentHash",
+  said_by AS "saidBy", edited_by AS "editedBy", state, content_sha256 AS "contentHash",
   match_json AS "matchJson", what, month, fired, monthly_cap AS "monthlyCap",
   last_wake_at AS "lastWakeAt", activation, paused_why AS "pausedWhy"`;
 
@@ -124,6 +125,12 @@ const checked = Effect.fn("KinMailRules.checkWake")(function* (rule: WakeRule) {
   const setter = yield* ruleSetter(rule.orgId, rule.saidBy);
   if (setter === undefined) return held("setter_left");
   if (!setter.owner) return held("setter_demoted");
+  const author =
+    rule.editedBy === null || rule.editedBy === rule.saidBy
+      ? setter
+      : yield* ruleSetter(rule.orgId, rule.editedBy);
+  if (author === undefined) return held("setter_left");
+  if (!author.owner) return held("setter_demoted");
   const mailbox = yield* companyRuleMailbox(rule.orgId, rule.connectionId);
   if (mailbox === undefined) return held("mailbox_unavailable");
   if ((yield* directRuleLead(rule.orgId, rule.saidBy, rule.agentId, rule.chatId)) === undefined)
@@ -131,7 +138,7 @@ const checked = Effect.fn("KinMailRules.checkWake")(function* (rule: WakeRule) {
   const match = Option.getOrUndefined(decodeMatch(rule.matchJson));
   if (mailRuleContentHash(rule.matchJson, rule.what) !== rule.contentHash || match === undefined)
     return held("wording_changed");
-  return { mailbox, setterName: setter.name, match };
+  return { mailbox, setterName: author.name, match };
 });
 
 export const alreadyClaimedRuleMail = Effect.fn("KinMailRules.alreadyClaimedMail")(function* (
