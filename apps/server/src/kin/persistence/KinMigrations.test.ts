@@ -32,14 +32,12 @@ import BillCropsMigration from "./migrations/K236_BillCrops.ts";
 import { billPhotoPreviewId } from "../work/billPhotoForModel.ts";
 import CardTapDeliveries from "./migrations/K237_CardTapDeliveries.ts";
 
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
-
 import { assert, describe, it } from "@effect/vitest";
 import { KinAgentId, KinOrgId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -3517,11 +3515,9 @@ describe("Kin migrations", () => {
     "K034 still refuses a second running wake-up for one agent from another connection: another chat, no chat, or upkeep",
     () =>
       Effect.gen(function* () {
-        const dir = yield* Effect.acquireRelease(
-          Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-k034-"))),
-          (path) => Effect.sync(() => NodeFS.rmSync(path, { recursive: true, force: true })),
-        );
-        const database = NodeSqliteClient.layer({ filename: NodePath.join(dir, "statev2.sqlite") });
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "kin-k034-" });
+        const database = NodeSqliteClient.layer({ filename: `${dir}/statev2.sqlite` });
         const orgId = KinOrgId.make("fixture");
         const agentId = KinAgentId.make("lead");
         yield* Effect.gen(function* () {
@@ -3553,7 +3549,7 @@ describe("Kin migrations", () => {
             "UNIQUE constraint failed: kin_wakeups.org_id, kin_wakeups.agent_id",
           );
         assert.deepStrictEqual(outcomes.running, [{ wakeup_id: "owner-turn" }]);
-      }).pipe(Effect.scoped),
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("registers the K264 personal schedule backfill without changing the Kin schema", () =>
