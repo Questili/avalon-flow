@@ -1,7 +1,6 @@
 import type { HookCallback, HookCallbackMatcher, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -56,7 +55,7 @@ const CONFINED_SEARCH = "WebSearch";
 
 /**
  * Built-ins an owner turn can't use: they wait for someone at the screen, or Kin does the job
- * itself (kin_ask, kin_defer, kin_schedule). A delegated task keeps them for T3 to answer.
+ * itself (kin_ask, kin_defer, kin_schedule). A delegated task keeps only those T3 answers.
  */
 export const OWNER_SEAT_OFF = [
   "AskUserQuestion",
@@ -71,6 +70,13 @@ export const OWNER_SEAT_OFF = [
   "PushNotification",
   "RemoteTrigger",
 ];
+
+/** A delegated task's questions and plans go to T3, which answers them for its lead. */
+const T3_ANSWERS: ReadonlySet<string> = new Set([
+  "AskUserQuestion",
+  "EnterPlanMode",
+  "ExitPlanMode",
+]);
 
 export const OWNER_SEAT_NATIVE_TOOLS = ["Bash", "Read", "Edit", "Write", "WebSearch"] as const;
 
@@ -200,7 +206,16 @@ const apply = (
   },
 ): Options => {
   // Narrow, never widen: a dream's `[]` stays `[]` whichever wrapper runs first.
-  if (plan.seat === "dream") return { ...options, settingSources: [] };
+  const t3Server =
+    options.mcpServers === undefined
+      ? {}
+      : {
+          mcpServers: Object.fromEntries(
+            Object.entries(options.mcpServers).filter(([name]) => name === "t3-code"),
+          ),
+        };
+  if (plan.seat === "dream")
+    return { ...options, ...t3Server, settingSources: [], strictMcpConfig: true };
   const { settings, env } = options;
   const environment = sessionEnvironment(env ?? session.environment);
   const tools = nativeTools(plan);
@@ -237,24 +252,16 @@ const apply = (
             ]),
           ],
         }
-      : owner
-        ? {
-            disallowedTools: [
-              ...new Set([
-                ...(options.disallowedTools ?? []),
-                ...OWNER_SEAT_OFF,
-                ...OWNER_SEAT_NO_SUBAGENTS,
-              ]),
-            ],
-          }
-        : {}),
-    ...(plan.seat !== "delegated" && options.mcpServers !== undefined
-      ? {
-          mcpServers: Object.fromEntries(
-            Object.entries(options.mcpServers).filter(([name]) => name === "t3-code"),
-          ),
-        }
-      : {}),
+      : {
+          disallowedTools: [
+            ...new Set([
+              ...(options.disallowedTools ?? []),
+              ...(owner ? OWNER_SEAT_OFF : OWNER_SEAT_OFF.filter((name) => !T3_ANSWERS.has(name))),
+              ...OWNER_SEAT_NO_SUBAGENTS,
+            ]),
+          ],
+        }),
+    ...t3Server,
     // The user's own MCP servers and plugins could hand a lead a shell again.
     strictMcpConfig: true,
     ...(hooks === undefined
@@ -279,9 +286,9 @@ const apply = (
             ...session.auth,
             ...settings,
             ...(confined ? {} : NO_PROVIDER_FOOTER),
-            ...(owner
-              ? { disableBundledSkills: true, disableWorkflows: true, disableAgentView: true }
-              : {}),
+            ...(confined
+              ? {}
+              : { disableBundledSkills: true, disableWorkflows: true, disableAgentView: true }),
             // Its folder is named after the host's account: a lead never sees it (G07).
             autoMemoryEnabled: false,
             autoDreamEnabled: false,
@@ -371,12 +378,12 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
   ],
 });
 
-const isEndedThread = Schema.is(KinEndedThread);
-
 /** Kin wouldn't open the session: its own words, not the SDK's generic failure. */
 class ClaudeKinSessionRefused extends ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError {
   override get message() {
-    return isEndedThread(this.cause) ? ENDED_THREAD_MESSAGE : GITHUB_GUARD_UNAVAILABLE_MESSAGE;
+    return Predicate.isTagged(this.cause, "KinEndedThread")
+      ? ENDED_THREAD_MESSAGE
+      : GITHUB_GUARD_UNAVAILABLE_MESSAGE;
   }
 }
 

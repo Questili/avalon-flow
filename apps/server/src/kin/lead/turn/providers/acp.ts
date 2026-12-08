@@ -19,6 +19,22 @@ import type { KinProvider } from "./provider.ts";
 
 type Runtime = AcpSessionRuntime.AcpSessionRuntime["Service"];
 
+/** T3's own MCP server; T3's Tools settings add the user's after it on every list. */
+const isT3Server = (server: object) => "name" in server && server.name === "t3-code";
+
+export const OTHER_SERVER_REFUSAL = "Only Avalon Flow's own tools run in company work.";
+
+/**
+ * An Antigravity ask to run a tool from another MCP server: agy also loads the user's own
+ * `mcp_config.json`, which a company seat can't unload, so its calls are refused here.
+ */
+const otherServerTool = (request: AcpSchema.RequestPermissionRequest) => {
+  const title = request.toolCall.title?.trim() ?? "";
+  const input = Predicate.isObject(request.toolCall.rawInput) ? request.toolCall.rawInput : {};
+  if (/^MCP Tool /.test(title) || "ServerName" in input) return input.ServerName !== "t3-code";
+  return /^Run mcp_/.test(title) && !title.startsWith("Run mcp_t3-code_");
+};
+
 /** T3's orchestration block ahead of the user's text; Kin's instructions take its place. */
 const T3_INSTRUCTIONS =
   /^<t3_code_(?:orchestration_)?instructions>[\s\S]*?<\/t3_code_(?:orchestration_)?instructions>\n\n/;
@@ -150,12 +166,16 @@ const shaped = (
           allow !== undefined && typeof command === "string"
             ? shellOutsideRead(command)
             : undefined;
-        return check(() =>
-          allow === undefined
-            ? undefined
-            : (shellRead ??
-              (toolCall.kind === "fetch" ? { host: webHost(input?.url) } : undefined)),
-        ).pipe(
+        const refused =
+          antigravity && otherServerTool(request)
+            ? Effect.succeed<string | undefined>(OTHER_SERVER_REFUSAL)
+            : check(() =>
+                allow === undefined
+                  ? undefined
+                  : (shellRead ??
+                    (toolCall.kind === "fetch" ? { host: webHost(input?.url) } : undefined)),
+              );
+        return refused.pipe(
           Effect.tap((why) =>
             why === undefined ? Effect.void : recordDenial("session/request_permission", why),
           ),
@@ -242,10 +262,21 @@ const install = <E, R>(base: Layer.Layer<never, E, R>) =>
                         }),
                       ),
                     );
-            if (plan === undefined || plan.seat === "dream") return yield* make(input);
+            if (plan === undefined) return yield* make(input);
+            const servers = {
+              mcpServers: input.mcpServers.filter(isT3Server),
+              ...(input.acpMcpServers === undefined
+                ? {}
+                : { acpMcpServers: input.acpMcpServers.filter(isT3Server) }),
+              ...(input.httpMcpServers === undefined
+                ? {}
+                : { httpMcpServers: input.httpMcpServers.filter(isT3Server) }),
+            };
+            if (plan.seat === "dream") return yield* make({ ...input, ...servers });
             const confined = plan.seat === "confined";
             const runtime = yield* make({
               ...input,
+              ...servers,
               ...(isAntigravity && plan.instructions !== undefined
                 ? { sessionSystemPromptAppend: plan.instructions.text }
                 : {}),

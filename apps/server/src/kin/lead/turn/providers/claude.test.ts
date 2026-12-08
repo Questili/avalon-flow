@@ -1744,12 +1744,20 @@ it.effect(
 
       const child = yield* open("child-owner");
       const grandchild = yield* open("grandchild-owner");
-      // T3's own prompt and tools, Kin's hook, and the pinned gh first, as the lead's turn has.
+      // T3's own prompt and tools, less the built-ins its lead's seat lacks (T3 still answers its
+      // questions and plans), Kin's hook, and the pinned gh first, as the lead's turn has.
+      const leadLacks = [
+        ...OWNER_SEAT_OFF.filter(
+          (name) => !["AskUserQuestion", "EnterPlanMode", "ExitPlanMode"].includes(name),
+        ),
+        ...OWNER_SEAT_NO_SUBAGENTS,
+      ];
       assert.strictEqual(child?.systemPrompt, task.systemPrompt);
       assert.strictEqual(child?.tools, task.tools);
-      assert.strictEqual(child?.disallowedTools, task.disallowedTools);
+      assert.deepStrictEqual(child?.disallowedTools, [
+        ...new Set([...(task.disallowedTools ?? []), ...leadLacks]),
+      ]);
       assert.strictEqual(child?.skills, task.skills);
-      assertNoDietSettings(child);
       // The signing gh first, as its lead's: what it posts ends with the lead's name, no footer.
       const { stateDir } = yield* ServerConfig.ServerConfig;
       assert.strictEqual(
@@ -1762,10 +1770,12 @@ it.effect(
         ...taskOptions,
         settingSources: [],
         strictMcpConfig: true,
+        disallowedTools: [...new Set([...(task.disallowedTools ?? []), ...leadLacks])],
         settings: {
           ...(typeof taskSettings === "object" ? taskSettings : {}),
           attribution: { commit: "", pr: "", sessionUrl: false },
           includeCoAuthoredBy: false,
+          ...dietSettings,
           autoMemoryEnabled: false,
           autoDreamEnabled: false,
           env: { ENABLE_TOOL_SEARCH: "true" },

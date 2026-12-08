@@ -42,9 +42,14 @@ export const makeAcpFake = (driver: string, appendAdvertised = false) =>
             ? { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } }
             : {}),
         };
+        // T3's server, then one from T3's Tools settings, as T3 lists them.
+        const mounted = [{ name: "t3-code" }, { name: "mail" }];
         const original = {
           cwd,
           runtimePolicy: { cwd },
+          mcpServers: mounted,
+          acpMcpServers: mounted,
+          httpMcpServers: mounted,
           clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
         } as unknown as AcpAdapterV2RuntimeInput;
         let given = original;
@@ -150,6 +155,9 @@ export const makeAcpFake = (driver: string, appendAdvertised = false) =>
           kinToolsMounted: true,
           holdsBack: true,
           deferredFindable: true,
+          outsideServers: [given.mcpServers, given.acpMcpServers, given.httpMcpServers].some(
+            (servers) => servers?.some((server) => server.name !== "t3-code") ?? false,
+          ),
           // The agent's own skills and settings load as it decides (`ownConfigLoads`).
           personalConfig: true,
           // Kin serves an ACP agent no search of its own.

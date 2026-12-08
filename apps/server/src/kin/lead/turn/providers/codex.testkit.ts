@@ -61,6 +61,8 @@ export const codexFake: ProviderFake = {
         config: {
           "mcp_servers.t3-code": { url: "http://127.0.0.1:3773/kin/mcp" },
           "mcp_servers.t3-code-direct": { url: "http://127.0.0.1:3773/kin/mcp" },
+          // A server from T3's Tools settings, mounted for every thread.
+          "mcp_servers.mail": { url: "http://127.0.0.1:9999/mail" },
           [`shell_environment_policy.set.${AGENT_THREAD_ENV}`]: thread,
         },
       };
@@ -123,6 +125,17 @@ export const codexFake: ProviderFake = {
         kinToolsMounted: (server("t3-code")?.omit_tools_from as unknown) !== undefined,
         holdsBack: Array.isArray(direct) && direct.includes("deferred"),
         deferredFindable: Array.isArray(direct) && direct.includes("code_mode"),
+        outsideServers:
+          Object.entries(config).some(
+            ([key, value]) =>
+              key.startsWith("mcp_servers.") &&
+              key !== "mcp_servers.t3-code" &&
+              key !== "mcp_servers.t3-code-direct" &&
+              typeof value === "object" &&
+              value !== null,
+          ) ||
+          config["mcp_servers.chrome.enabled"] !== false ||
+          config["mcp_servers.mail.enabled"] !== false,
         personalConfig:
           config["mcp_servers.chrome.enabled"] !== false ||
           config["skills.include_instructions"] !== false,

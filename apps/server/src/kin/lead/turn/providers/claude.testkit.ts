@@ -44,9 +44,13 @@ export const captureClaudeOptions = (
       cwd,
       attachmentsDir: "/attachments",
       environment,
-      ...(toolLookup
-        ? { mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1:3773/kin/mcp" } } }
-        : {}),
+      // T3's own server, and one from T3's Tools settings.
+      mcpServers: {
+        ...(toolLookup
+          ? { "t3-code": { type: "http" as const, url: "http://127.0.0.1:3773/kin/mcp" } }
+          : {}),
+        mail: { type: "http" as const, url: "http://127.0.0.1:9999/mail" },
+      },
     });
     const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput> = [];
     const offered: SDKUserMessage[] = [];
@@ -141,7 +145,6 @@ export const claudeFake: ProviderFake = {
       const proxy =
         options.env?.ENABLE_TOOL_SEARCH === "false" &&
         options.mcpServers?.["t3-code"] !== undefined;
-      const servers = Object.values(options.mcpServers ?? {});
       const prompt = options.systemPrompt;
       return {
         changed: options !== original,
@@ -150,9 +153,12 @@ export const claudeFake: ProviderFake = {
           (typeof prompt === "object" && !Array.isArray(prompt) && prompt.type === "custom"
             ? String(prompt.prompt)
             : undefined),
-        kinToolsMounted: servers.length > 0,
+        kinToolsMounted: options.mcpServers?.["t3-code"] !== undefined,
         holdsBack: proxy,
         deferredFindable: proxy,
+        outsideServers:
+          Object.keys(options.mcpServers ?? {}).some((name) => name !== "t3-code") ||
+          options.strictMcpConfig !== true,
         personalConfig: !(
           options.settingSources?.length === 0 &&
           options.strictMcpConfig === true &&

@@ -38,6 +38,7 @@ import { KinAgentSessionPolicy } from "../sessionPolicy.ts";
 import type { Answer, Observed, ProviderFake } from "./conformance.testkit.ts";
 import { kinProviders } from "./providers.ts";
 import { acpFake, antigravityFake, makeAcpFake } from "./providers/acp.testkit.ts";
+import { OTHER_SERVER_REFUSAL } from "./providers/acp.ts";
 import { claudeFake } from "./providers/claude.testkit.ts";
 import { claude } from "./providers/claude.ts";
 import { codexFake } from "./providers/codex.testkit.ts";
@@ -490,6 +491,39 @@ it.effect.each([
   }).pipe(Effect.provide(layer("kin-acp-outside-read-"))),
 );
 
+it.effect(
+  "antigravity: a company seat's ask to run a tool from another MCP server (the person's own mcp_config.json) is refused; T3's own runs",
+  () =>
+    Effect.gen(function* () {
+      const recorded: Array<string | undefined> = [];
+      for (const thread of ["kin:tech", "kin-shared:tech", "task-from-lead"]) {
+        const session = yield* open(makeAcpFake("antigravity"), thread, {
+          record: (_thread, _attempted, why) => Effect.sync(() => void recorded.push(why)),
+        });
+        const ask = (title: string, rawInput: object) =>
+          session.permission({ toolCall: { toolCallId: "tool-fixture", title, rawInput } });
+        const refused = { outcome: { outcome: "selected", optionId: "fixture-reject" } };
+        assert.deepStrictEqual(yield* ask("Run mcp_mail_send", { to: "x" }), refused, thread);
+        assert.deepStrictEqual(
+          yield* ask("MCP Tool send", { ServerName: "mail", ToolName: "send", Arguments: {} }),
+          refused,
+          thread,
+        );
+        // A shared seat refuses every ask on its own rule; the others run T3's tools.
+        if (thread !== "kin-shared:tech")
+          assert.deepStrictEqual(
+            yield* ask("Run mcp_t3-code_t3_thread_read", {}),
+            { outcome: { outcome: "selected", optionId: "fixture-allow" } },
+            thread,
+          );
+      }
+      assert.lengthOf(
+        recorded.filter((why) => why === OTHER_SERVER_REFUSAL),
+        6,
+      );
+    }).pipe(Effect.provide(layer("kin-antigravity-servers-"))),
+);
+
 const limited = (driver: string, limit: KinProviderLimit) =>
   kinProviderFacts(driver)?.limits.includes(limit) ?? false;
 
@@ -753,6 +787,26 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
   );
 
   it.effect(
+    "no seat Kin opens mounts a tool server other than T3's (lead, shared, delegated task, dream), from T3's Tools settings or the person's own config; a person's own thread keeps its servers",
+    () =>
+      Effect.gen(function* () {
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        for (const [thread, cwd] of [
+          ["kin:tech", undefined],
+          ["kin-shared:tech", undefined],
+          ["task-from-lead", () => `${stateDir}/scratch`],
+          ["kin-dream:dream_20261208_abc:extract", undefined],
+        ] as const) {
+          const session = yield* open(fake, thread, cwd === undefined ? {} : { cwd });
+          assert.isFalse(session.outsideServers, thread);
+        }
+        const own = yield* open(fake, "rhea-coding-thread", { cwd: () => "/work/project" });
+        assert.isFalse(own.changed);
+        assert.isTrue(own.outsideServers);
+      }).pipe(Effect.provide(layer(`kin-conformance-servers-${driver}-`))),
+  );
+
+  it.effect(
     "a live lead's thread handed off out of Kin's folder keeps its seat: the plan follows the thread, not its folder",
     () =>
       Effect.gen(function* () {
@@ -771,6 +825,7 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
           const moved = yield* open(fake, thread, { cwd, work });
           assert.isTrue(moved.changed, cwd());
           assert.strictEqual(moved.instructions, kinInstructions("owner", driver).text, cwd());
+          assert.isFalse(moved.outsideServers, cwd());
         }
       }).pipe(
         Effect.provide(

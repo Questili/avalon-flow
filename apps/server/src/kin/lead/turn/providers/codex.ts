@@ -72,7 +72,42 @@ type Server = Readonly<Record<string, Json>>;
 const isServer = (value: Json | undefined): value is Server =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** T3's MCP servers, calls approved (Kin's gate checks each); the user's own servers off by name. */
+/** T3's own mounts: its endpoint, and the direct one a delegated task's tool lookup uses. */
+const T3_SERVERS: ReadonlySet<string> = new Set([KIN_SERVER, "t3-code-direct"]);
+
+/**
+ * Only T3's own MCP servers (`keep`): every other one T3's Tools settings mount is dropped, and
+ * those and the user's own Codex servers are switched off by name.
+ */
+const onlyT3Server = (
+  config: Readonly<Record<string, Json>> | null | undefined,
+  userServers: ReadonlyArray<string>,
+  keep: ReadonlySet<string> = T3_SERVERS,
+) => {
+  const kept: Record<string, Json> = { ...config };
+  const off = new Set(userServers);
+  const nested = kept.mcp_servers;
+  if (isServer(nested)) {
+    for (const name of Object.keys(nested)) off.add(name);
+    kept.mcp_servers = Object.fromEntries(
+      Object.entries(nested).filter(([name]) => keep.has(name)),
+    );
+  }
+  for (const key of Object.keys(kept)) {
+    if (!key.startsWith("mcp_servers.")) continue;
+    const name = key.slice("mcp_servers.".length);
+    if ([...keep].some((own) => name === own || name.startsWith(`${own}.`))) continue;
+    delete kept[key];
+    if (isServer(config?.[key])) off.add(name);
+  }
+  for (const own of keep) off.delete(own);
+  return {
+    ...kept,
+    ...Object.fromEntries([...off].map((name) => [`mcp_servers.${name}.enabled`, false])),
+  };
+};
+
+/** T3's MCP server, calls approved (Kin's gate checks each); every other server off. */
 const kinServersOnly = (params: Params, userServers: ReadonlyArray<string>) => {
   const config = { ...(params.config as Readonly<Record<string, Json>> | null | undefined) };
   // Codex defers per mount. Keep the MCP endpoint's fixed proxy toolbox available as direct calls,
@@ -85,10 +120,20 @@ const kinServersOnly = (params: Params, userServers: ReadonlyArray<string>) => {
       default_tools_approval_mode: "approve",
     };
   delete config["mcp_servers.t3-code-direct"];
-  const disabled = [...new Set([...userServers, "t3-code-direct"])]
-    .filter((name) => name !== KIN_SERVER)
-    .map((name) => [`mcp_servers.${name}.enabled`, false] as const);
-  return { ...config, ...Object.fromEntries(disabled) };
+  return onlyT3Server(config, [...userServers, "t3-code-direct"], new Set([KIN_SERVER]));
+};
+
+/** What a lead's seat already lacks, off for its tasks too: none outlasts the lead it serves. */
+const DELEGATED_OFF: Readonly<Record<string, Json>> = {
+  "features.unified_exec": false,
+  "features.apps": false,
+  "features.plugins": false,
+  "features.hooks": false,
+  "features.browser_use": false,
+  "features.computer_use": false,
+  "features.sleep_tool": false,
+  "features.goals": false,
+  "features.memories": false,
 };
 
 type UserConfig = {
@@ -136,13 +181,18 @@ const ASKING = { approvalPolicy: "untrusted", approvalsReviewer: "user" } as con
  */
 const threadParams = (params: Params, plan: KinSessionPlan, user: UserConfig) => {
   const config = params.config as Readonly<Record<string, Json>> | null | undefined;
-  if (plan.seat === "dream") return params;
-  // T3's own sandbox stays: Kin only adds its per-command check and the signing shell.
+  if (plan.seat === "dream") return { ...params, config: onlyT3Server(config, user.servers) };
+  // T3's own sandbox stays: Kin adds its per-command check and the signing shell, and takes away
+  // what the lead's own seat lacks.
   if (plan.seat === "delegated")
     return {
       ...params,
       ...ASKING,
-      config: { ...config, ...(plan.shell === undefined ? {} : shellEnvironment(plan.shell)) },
+      config: {
+        ...onlyT3Server(config, user.servers),
+        ...DELEGATED_OFF,
+        ...(plan.shell === undefined ? {} : shellEnvironment(plan.shell)),
+      },
     };
   const kin = {
     ...params,
@@ -385,16 +435,19 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
         open: Effect.fn("KinCodex.open")(function* (input) {
           const client = yield* factory.open(input);
           const userConfigs = new Map<string, UserConfig>();
-          const userConfig = Effect.fn("KinCodex.userConfig")(function* (cwd: string) {
-            const known = userConfigs.get(cwd);
+          const userConfig = Effect.fn("KinCodex.userConfig")(function* (cwd: string | undefined) {
+            const known = userConfigs.get(cwd ?? "");
             if (known !== undefined) return known;
-            const answer = yield* client.raw.request("config/read", { cwd });
+            const answer = yield* client.raw.request(
+              "config/read",
+              cwd === undefined ? {} : { cwd },
+            );
             const read = yield* decodeConfigRead(answer).pipe(Effect.orDie);
             const found: UserConfig = {
               servers: Object.keys(read.config.mcp_servers ?? {}),
               provider: read.config.model_provider ?? undefined,
             };
-            userConfigs.set(cwd, found);
+            userConfigs.set(cwd ?? "", found);
             return found;
           });
           const seats = new Map<string, KinSessionPlan>();
@@ -453,13 +506,12 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
                     }),
                 ),
               );
-            if (plan === undefined || plan.seat === "dream") return null;
-            starting.set(thread, plan);
-            if (typeof params.threadId === "string") seats.set(params.threadId, plan);
-            const user =
-              plan.seat === "delegated" || cwd == null
-                ? { servers: [], provider: undefined }
-                : yield* userConfig(cwd);
+            if (plan === undefined) return null;
+            if (plan.seat !== "dream") {
+              starting.set(thread, plan);
+              if (typeof params.threadId === "string") seats.set(params.threadId, plan);
+            }
+            const user = yield* userConfig(cwd ?? undefined);
             return threadParams(params, plan, user);
           });
           const asked = answering(
