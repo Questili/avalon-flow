@@ -80,6 +80,21 @@ jobs:
           fi
           printf '%s\n' "$models" | xargs -r -n 1 -P 2 node scripts/kin-model.ts
 
+  host-setup:
+    name: Host fence setup
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Ensure nftables is installed
+        run: command -v nft >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends nftables; }
+
+      - name: Verify setup.sh agent fence on throwaway users
+        run: sudo bash scripts/kin-host-setup.test.sh
+
   models-nightly:
     name: Kin models, every broken variant
     if: github.event_name == 'schedule'

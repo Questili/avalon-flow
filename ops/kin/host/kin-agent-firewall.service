@@ -1,0 +1,18 @@
+# Per-user loopback firewall for fenced Avalon Flow agent runs.
+# Installed by setup.sh into /etc/systemd/system/. Leaves /etc/nftables.conf untouched.
+[Unit]
+Description=Avalon Flow agent firewall
+Documentation=https://github.com/Questili/avalon-flow/tree/main/ops/kin/host
+DefaultDependencies=no
+After=local-fs.target network-pre.target
+Before=kin-agent.socket network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/kin-agent/firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/kin-agent/firewall.nft
+ExecStop=-/usr/sbin/nft delete table inet kin_agent
+
+[Install]
+WantedBy=multi-user.target

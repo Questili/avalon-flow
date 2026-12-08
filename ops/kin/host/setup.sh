@@ -2,27 +2,34 @@
 # Prepares a Linux machine to be the Kin host. Run as root (sudo) from the root-owned clone
 # /root/kin-ops only (README, "Install"): root runs what it installs from here.
 # Idempotent: re-running changes nothing that is already in place and never restarts a
-# running server. Only the `kin` user's home is touched, never the invoking user's ~/.t3.
+# running server. Creates both the `kin` service user and the powerless `kin-agent` user
+# with its folders, socket-activated runner units and per-user loopback firewall.
+# Only the `kin` user's home and `/var/lib/kin-agent` are touched, never the invoking user's ~/.t3.
 #
-#   sudo /root/kin-ops/ops/kin/host/setup.sh [--dry-run] [--user kin] [--checkout /home/kin/t3code]
+#   sudo /root/kin-ops/ops/kin/host/setup.sh [--dry-run] [--user kin] [--agent-user kin-agent] [--checkout /home/kin/t3code]
 #
 # --checkout is kin's source clone. Builds live in ~kin/kin-builds; update.sh makes them.
 set -euo pipefail
 
 KIN_USER=kin
+AGENT_USER=kin-agent
+AGENT_HOME=/var/lib/kin-agent
+AGENT_CONFIG_DIR=/etc/kin-agent
+SYSTEM_UNIT_DIR=/etc/systemd/system
 CHECKOUT=""
 DRY_RUN=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ORIG_ARGS=("$@")
 
 usage() {
-  sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --user) KIN_USER="${2:?--user needs a name}"; shift ;;
+    --agent-user) AGENT_USER="${2:?--agent-user needs a name}"; shift ;;
     --checkout) CHECKOUT="${2:?--checkout needs a path}"; shift ;;
     -h | --help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -66,35 +73,68 @@ elif [ "$(uname -s)" != Linux ]; then
 fi
 
 user_exists() { id -u "$KIN_USER" >/dev/null 2>&1; }
+agent_exists() { id -u "$AGENT_USER" >/dev/null 2>&1; }
 home_of() {
   if command -v getent >/dev/null; then getent passwd "$1" | cut -d: -f6; fi
 }
+valid_username() {
+  [[ "$1" =~ ^[a-z_][a-z0-9_-]*$ ]]
+}
+refuse_denied_groups() {
+  local account="$1" group
+  for group in $(id -nG "$account"); do
+    case "$group" in
+      sudo | wheel | admin | root | docker | lxd | libvirt | disk) refuse "$account is in the $group group." ;;
+    esac
+  done
+}
 
 # Guards run before anything is created: a refused run leaves no account behind.
-# This script manages a dedicated, unprivileged kin account only.
+# This script manages dedicated, unprivileged kin and agent accounts only.
+valid_username "$KIN_USER" || refuse "--user '$KIN_USER' is not a valid Linux username."
+valid_username "$AGENT_USER" || refuse "--agent-user '$AGENT_USER' is not a valid Linux username."
 KIN_HOME="/home/$KIN_USER"
 if user_exists; then KIN_HOME="$(home_of "$KIN_USER")"; fi
+case "$KIN_HOME" in
+  *"|"*) refuse "$KIN_USER's home ($KIN_HOME) contains '|'." ;;
+esac
 CHECKOUT="${CHECKOUT:-$KIN_HOME/t3code}"
 CURRENT="$KIN_HOME/kin-current"
 [ "$KIN_USER" != root ] || refuse "$KIN_USER is root. Use a dedicated user."
+[ "$AGENT_USER" != root ] || refuse "$AGENT_USER is root. Use a dedicated agent user."
+[ "$AGENT_USER" != "$KIN_USER" ] || refuse "--agent-user ($AGENT_USER) must be different from --user ($KIN_USER)."
 [ "$KIN_HOME" != "${HOME:-}" ] || refuse "$KIN_USER's home ($KIN_HOME) is this shell's \$HOME."
 for invoker in "${SUDO_USER:-}" "$(id -un)"; do
   if [ -z "$invoker" ] || [ "$invoker" = root ]; then continue; fi
   [ "$KIN_HOME" != "$(home_of "$invoker")" ] || refuse "$KIN_USER's home ($KIN_HOME) is $invoker's home."
+  [ "$AGENT_USER" != "$invoker" ] || refuse "$AGENT_USER is the invoking user."
 done
 login_uid="$(cat /proc/self/loginuid 2>/dev/null || true)"
 if [ -n "$login_uid" ] && [ "$login_uid" != 4294967295 ] && command -v getent >/dev/null; then
-  login_home="$(getent passwd "$login_uid" | cut -d: -f6)"
+  login_entry="$(getent passwd "$login_uid" || true)"
+  login_name="$(printf '%s\n' "$login_entry" | cut -d: -f1)"
+  login_home="$(printf '%s\n' "$login_entry" | cut -d: -f6)"
   [ "$KIN_HOME" != "$login_home" ] || refuse "$KIN_USER's home ($KIN_HOME) is the logged-in user's home."
+  [ "$AGENT_USER" != "$login_name" ] || refuse "$AGENT_USER is the logged-in user."
 fi
 if user_exists; then
   existing_uid="$(id -u "$KIN_USER")"
   [ "$existing_uid" -ge 1000 ] || refuse "$KIN_USER has uid $existing_uid, a system account."
-  for group in $(id -nG "$KIN_USER"); do
-    case "$group" in
-      sudo | wheel | admin | root | docker | lxd | libvirt | disk) refuse "$KIN_USER is in the $group group." ;;
-    esac
+  refuse_denied_groups "$KIN_USER"
+fi
+if agent_exists; then
+  existing_agent_uid="$(id -u "$AGENT_USER")"
+  [ "$existing_agent_uid" -ne 0 ] || refuse "$AGENT_USER has uid 0."
+  if user_exists && [ "$existing_agent_uid" -eq "$(id -u "$KIN_USER")" ]; then
+    refuse "$AGENT_USER shares uid $existing_agent_uid with $KIN_USER."
+  fi
+  refuse_denied_groups "$AGENT_USER"
+  for group in $(id -nG "$AGENT_USER"); do
+    [ "$group" != "$KIN_USER" ] || refuse "$AGENT_USER is in $KIN_USER's group."
   done
+  existing_agent_home="$(home_of "$AGENT_USER")"
+  [ "$existing_agent_home" != "${HOME:-}" ] || refuse "$AGENT_USER's home ($existing_agent_home) is this shell's \$HOME."
+  [ "$existing_agent_home" != "$KIN_HOME" ] || refuse "$AGENT_USER's home ($existing_agent_home) is $KIN_USER's home."
 fi
 case "$CHECKOUT" in
   "$KIN_HOME"/*) ;;
@@ -110,7 +150,135 @@ if user_exists; then
 else
   run useradd --create-home --home-dir "$KIN_HOME" --shell /bin/bash "$KIN_USER"
 fi
+if [ -d "$KIN_HOME" ] && [ "$(uname -s)" = Linux ] && [ $((8#$(stat -c %a "$KIN_HOME") & 8#007)) -ne 0 ]; then
+  run chmod o-rwx "$KIN_HOME"
+fi
 KIN_UID="$(id -u "$KIN_USER" 2>/dev/null || echo '<uid>')"
+
+# 1b. The powerless agent user, its folders, runner units and per-user loopback firewall.
+NOLOGIN=/usr/sbin/nologin
+if [ ! -x "$NOLOGIN" ] && [ -x /sbin/nologin ]; then NOLOGIN=/sbin/nologin; fi
+if agent_exists; then
+  say "Agent user $AGENT_USER exists."
+else
+  run useradd --system --no-create-home --home-dir "$AGENT_HOME" --shell "$NOLOGIN" "$AGENT_USER"
+fi
+if [ "$DRY_RUN" -eq 0 ] && [ "$(id -u "$AGENT_USER")" -eq "$KIN_UID" ]; then
+  refuse "$AGENT_USER shares uid $KIN_UID with $KIN_USER."
+fi
+
+AGENT_DIRS_CHANGED=0
+ensure_owned_dir() {
+  local mode="$1" owner="$2" group="$3" dir="$4"
+  if [ -d "$dir" ] && [ "$(uname -s)" = Linux ] && [ "$(stat -c '%U:%G:%a' "$dir")" = "$owner:$group:${mode#0}" ]; then
+    return
+  fi
+  run install -d -m "$mode" -o "$owner" -g "$group" "$dir"
+  AGENT_DIRS_CHANGED=1
+}
+ensure_owned_dir 0755 root root "$AGENT_HOME"
+ensure_owned_dir 0700 "$AGENT_USER" "$AGENT_USER" "$AGENT_HOME/work"
+ensure_owned_dir 0700 "$AGENT_USER" "$AGENT_USER" "$AGENT_HOME/homes"
+ensure_owned_dir 2750 "$KIN_USER" "$AGENT_USER" "$AGENT_HOME/in"
+if [ "$AGENT_DIRS_CHANGED" -eq 0 ]; then
+  say "Agent folders at $AGENT_HOME are current."
+fi
+if [ ! -d "$AGENT_CONFIG_DIR" ] || [ "$(uname -s)" != Linux ] || [ "$(stat -c '%U:%G:%a' "$AGENT_CONFIG_DIR")" != "root:root:755" ]; then
+  run install -d -m 0755 -o root -g root "$AGENT_CONFIG_DIR"
+fi
+
+# Read the server port from service.env (default 3773), matching update.sh.
+KIN_PORT=""
+if [ -f "$KIN_HOME/.t3/service.env" ]; then
+  KIN_PORT="$(sed -n 's/^ *\(export \)\{0,1\}T3CODE_PORT=["'\'']\{0,1\}\([0-9]*\).*/\2/p' "$KIN_HOME/.t3/service.env" | tail -n1)"
+fi
+KIN_PORT="${KIN_PORT:-3773}"
+if ! [[ "$KIN_PORT" =~ ^[0-9]+$ ]] || [ "$KIN_PORT" -lt 1 ] || [ "$KIN_PORT" -gt 65535 ]; then
+  refuse "T3CODE_PORT '$KIN_PORT' in $KIN_HOME/.t3/service.env is not a valid TCP port."
+fi
+
+render_fence_template() {
+  sed \
+    -e "s|@KIN_USER@|$KIN_USER|g" \
+    -e "s|@KIN_HOME@|$KIN_HOME|g" \
+    -e "s|@KIN_TOOLS@|$KIN_HOME/.t3/kin-tools|g" \
+    -e "s|@AGENT_USER@|$AGENT_USER|g" \
+    -e "s|@T3CODE_PORT@|$KIN_PORT|g" \
+    "$1"
+}
+
+FENCE_UNIT_CHANGED=0
+FIREWALL_CHANGED=0
+SOCKET_CHANGED=0
+install_fence_file() {
+  local src="$1" dst="$2" kind="$3" tmp
+  tmp="$(mktemp)"
+  render_fence_template "$src" >"$tmp"
+  if [ -f "$dst" ] && cmp -s "$tmp" "$dst" && { [ "$(uname -s)" != Linux ] || [ "$(stat -c '%U:%G:%a' "$dst")" = "root:root:644" ]; }; then
+    say "$dst is current."
+    rm -f "$tmp"
+    return 0
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '+ install -m 0644 -o root -g root %s %s\n' "$src" "$dst"
+  else
+    printf '+ install -m 0644 -o root -g root %s %s\n' "$src" "$dst"
+    install -m 0644 -o root -g root "$tmp" "$dst"
+  fi
+  rm -f "$tmp"
+  case "$kind" in
+    firewall-cfg) FIREWALL_CHANGED=1 ;;
+    firewall-unit) FENCE_UNIT_CHANGED=1; FIREWALL_CHANGED=1 ;;
+    socket-unit) FENCE_UNIT_CHANGED=1; SOCKET_CHANGED=1 ;;
+    service-unit) FENCE_UNIT_CHANGED=1 ;;
+  esac
+}
+
+install_fence_file "$SCRIPT_DIR/kin-agent.nft" "$AGENT_CONFIG_DIR/firewall.nft" firewall-cfg
+install_fence_file "$SCRIPT_DIR/fence-version" "$AGENT_CONFIG_DIR/version" version
+install_fence_file "$SCRIPT_DIR/kin-agent-firewall.service" "$SYSTEM_UNIT_DIR/kin-agent-firewall.service" firewall-unit
+install_fence_file "$SCRIPT_DIR/kin-agent.socket" "$SYSTEM_UNIT_DIR/kin-agent.socket" socket-unit
+install_fence_file "$SCRIPT_DIR/kin-agent@.service" "$SYSTEM_UNIT_DIR/kin-agent@.service" service-unit
+
+NFT_BIN="$(command -v nft 2>/dev/null || { [ -x /usr/sbin/nft ] && echo /usr/sbin/nft; } || true)"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  if [ "$FENCE_UNIT_CHANGED" -eq 1 ]; then
+    run systemctl daemon-reload
+  fi
+  if [ "$FENCE_UNIT_CHANGED" -eq 1 ] || [ "$FIREWALL_CHANGED" -eq 1 ] || [ "$SOCKET_CHANGED" -eq 1 ] ||
+    ! { [ "$(uname -s)" = Linux ] && systemctl is-active --quiet kin-agent-firewall.service 2>/dev/null && systemctl is-active --quiet kin-agent.socket 2>/dev/null; }; then
+    run systemctl enable --now kin-agent-firewall.service kin-agent.socket
+  fi
+else
+  if [ "$FENCE_UNIT_CHANGED" -eq 1 ]; then
+    run systemctl daemon-reload
+  fi
+  if [ -n "$NFT_BIN" ]; then
+    if ! systemctl is-enabled --quiet kin-agent-firewall.service 2>/dev/null || ! systemctl is-active --quiet kin-agent-firewall.service 2>/dev/null; then
+      run systemctl enable --now kin-agent-firewall.service
+    elif [ "$FIREWALL_CHANGED" -eq 1 ]; then
+      run systemctl restart kin-agent-firewall.service
+    else
+      say "kin-agent-firewall.service is current and active."
+    fi
+    if ! systemctl is-enabled --quiet kin-agent.socket 2>/dev/null || ! systemctl is-active --quiet kin-agent.socket 2>/dev/null; then
+      run systemctl enable --now kin-agent.socket
+    elif [ "$SOCKET_CHANGED" -eq 1 ]; then
+      run systemctl restart kin-agent.socket
+    else
+      say "kin-agent.socket is current and active."
+    fi
+  else
+    if ! systemctl is-enabled --quiet kin-agent-firewall.service 2>/dev/null; then
+      run systemctl enable kin-agent-firewall.service
+    fi
+    if ! systemctl is-enabled --quiet kin-agent.socket 2>/dev/null; then
+      run systemctl enable kin-agent.socket
+    fi
+    say "nft not found: install nftables, then re-run setup.sh to load the agent firewall and start the runner socket."
+  fi
+fi
 
 as_kin() {
   sudo -u "$KIN_USER" -H env \
@@ -268,6 +436,243 @@ check "hourly temp clean enabled" as_kin systemctl --user is-enabled kin-temp-cl
 check "temp folder on the main disk ($KIN_TMP)" test -d "$KIN_TMP"
 check "backup destination set (~/.config/kin/backup.env)" test -f "$CONFIG_DIR/backup.env"
 check "T3 policy installed ($POLICY_FILE)" cmp -s "$SCRIPT_DIR/policy.json" "$POLICY_FILE"
+
+check_agent_user() {
+  local uid shell groups home
+  uid="$(id -u "$AGENT_USER" 2>/dev/null)" || return 1
+  [ "$uid" -ne 0 ] && [ "$uid" -ne "$KIN_UID" ] || return 1
+  shell="$(getent passwd "$AGENT_USER" | cut -d: -f7)"
+  case "$shell" in
+    /usr/sbin/nologin | /sbin/nologin | /bin/false) ;;
+    *) return 1 ;;
+  esac
+  home="$(getent passwd "$AGENT_USER" | cut -d: -f6)"
+  [ "$home" = "$AGENT_HOME" ] || return 1
+  groups="$(id -nG "$AGENT_USER")"
+  [ "$groups" = "$AGENT_USER" ] || return 1
+}
+
+check_agent_folders() {
+  [ "$(stat -c '%U:%G:%a' "$AGENT_HOME" 2>/dev/null)" = "root:root:755" ] &&
+    [ "$(stat -c '%U:%G:%a' "$AGENT_HOME/work" 2>/dev/null)" = "$AGENT_USER:$AGENT_USER:700" ] &&
+    [ "$(stat -c '%U:%G:%a' "$AGENT_HOME/homes" 2>/dev/null)" = "$AGENT_USER:$AGENT_USER:700" ] &&
+    [ "$(stat -c '%U:%G:%a' "$AGENT_HOME/in" 2>/dev/null)" = "$KIN_USER:$AGENT_USER:2750" ] &&
+    cmp -s "$SCRIPT_DIR/fence-version" "$AGENT_CONFIG_DIR/version"
+}
+
+check_agent_socket() {
+  systemctl is-active --quiet kin-agent.socket &&
+    [ -S /run/kin-agent/runner.sock ] &&
+    [ "$(stat -c '%U:%a' /run/kin-agent/runner.sock 2>/dev/null)" = "$KIN_USER:600" ]
+}
+
+check_agent_firewall() {
+  local agent_uid rules
+  [ -n "$NFT_BIN" ] || return 1
+  systemctl is-active --quiet kin-agent-firewall.service || return 1
+  agent_uid="$(id -u "$AGENT_USER" 2>/dev/null)" || return 1
+  rules="$("$NFT_BIN" -n list table inet kin_agent 2>/dev/null)" || return 1
+  printf '%s\n' "$rules" | grep -q 'chain out {' &&
+    printf '%s\n' "$rules" | grep -q 'chain internet {' &&
+    printf '%s\n' "$rules" | grep -q "meta skuid $agent_uid ip daddr 127\\.0\\.0\\.1 tcp dport $KIN_PORT accept" &&
+    printf '%s\n' "$rules" | grep -q "meta skuid $agent_uid ip daddr 127\\.0\\.0\\.0/8 reject" &&
+    printf '%s\n' "$rules" | grep -q "meta skuid $agent_uid ip6 daddr ::1 reject" &&
+    printf '%s\n' "$rules" | grep -q "meta skuid $agent_uid jump internet"
+}
+
+SETPRIV_HAS_LANDLOCK=0
+if [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null && setpriv --help 2>&1 | grep -q -- --landlock-access; then
+  SETPRIV_HAS_LANDLOCK=1
+fi
+
+check_landlock() {
+  local probe inside outside rc=1 p
+  probe="$(mktemp -d)" || return 1
+  inside="$probe/inside"
+  outside="$probe/outside"
+  mkdir -p "$inside" "$outside"
+  printf 'inside\n' >"$inside/ok"
+  printf 'outside\n' >"$outside/secret"
+  if [ "$SETPRIV_HAS_LANDLOCK" -eq 1 ]; then
+    local args=(--no-new-privs --landlock-access fs)
+    for p in /usr /lib /lib64 /bin; do
+      [ -e "$p" ] && args+=(--landlock-rule "path-beneath:execute,read-file,read-dir:$p")
+    done
+    for p in /etc /proc /sys; do
+      [ -e "$p" ] && args+=(--landlock-rule "path-beneath:read-file,read-dir:$p")
+    done
+    args+=(--landlock-rule "path-beneath:read-file,read-dir:$inside")
+    if setpriv "${args[@]}" -- /bin/sh -c 'cat "$1" >/dev/null && ! cat "$2" 2>/dev/null' sh "$inside/ok" "$outside/secret"; then
+      rc=0
+    fi
+  elif [ -x /usr/bin/python3 ]; then
+    if /usr/bin/python3 -c '
+import ctypes, os, struct, sys
+inside, in_file, out_file = sys.argv[1], sys.argv[2], sys.argv[3]
+libc = ctypes.CDLL("libc.so.6", use_errno=True)
+if libc.syscall(444, 0, 0, 1) < 1: sys.exit(1)
+if libc.prctl(38, 1, 0, 0, 0) != 0: sys.exit(1)
+access = (1 << 2) | (1 << 3)
+attr = struct.pack("<Q", access)
+rfd = libc.syscall(444, ctypes.c_char_p(attr), len(attr), 0)
+if rfd < 0: sys.exit(1)
+dfd = os.open(inside, 0o10000000)
+rule = struct.pack("<Qi", access, dfd)
+rc = libc.syscall(445, rfd, 1, ctypes.c_char_p(rule), 0)
+os.close(dfd)
+if rc != 0: os.close(rfd); sys.exit(1)
+rc = libc.syscall(446, rfd, 0)
+os.close(rfd)
+if rc != 0: sys.exit(1)
+if open(in_file).read().strip() != "inside": sys.exit(1)
+try:
+    open(out_file).close()
+    sys.exit(2)
+except PermissionError:
+    sys.exit(0)
+' "$inside" "$inside/ok" "$outside/secret"; then
+      rc=0
+    fi
+  fi
+  rm -rf "$probe"
+  return "$rc"
+}
+
+check_fence_selftest() {
+  [ -x /usr/bin/python3 ] || return 1
+  [ -d "$AGENT_HOME/work" ] || return 1
+  local work_probe="" listener_pid="" port_file="" port="" canary_created=0 t3_dir="$KIN_HOME/.t3" target_file="" rc=1 i
+  cleanup_selftest() {
+    if [ -n "$listener_pid" ]; then kill "$listener_pid" 2>/dev/null || true; wait "$listener_pid" 2>/dev/null || true; fi
+    if [ -n "$port_file" ]; then rm -f "$port_file"; fi
+    if [ -n "$work_probe" ]; then rm -rf "$work_probe"; fi
+    if [ "$canary_created" -eq 1 ]; then rm -f "$t3_dir/.kin-fence-selftest"; rmdir "$t3_dir" 2>/dev/null || true; fi
+  }
+
+  work_probe="$(mktemp -d "$AGENT_HOME/work/.selftest-XXXXXX")" || return 1
+  chown "$AGENT_USER:$AGENT_USER" "$work_probe"
+  chmod 0700 "$work_probe"
+
+  target_file="$t3_dir"
+  if [ ! -e "$t3_dir" ]; then
+    install -d -m 0700 -o "$KIN_USER" -g "$KIN_USER" "$t3_dir"
+    install -m 0600 -o "$KIN_USER" -g "$KIN_USER" /dev/null "$t3_dir/.kin-fence-selftest"
+    canary_created=1
+    target_file="$t3_dir/.kin-fence-selftest"
+  fi
+
+  port_file="$(mktemp)"
+  /usr/bin/python3 -c '
+import os, socket, sys
+port_file, forbidden = sys.argv[1], int(sys.argv[2])
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+while True:
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    if port != forbidden: break
+    s.close()
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.listen(4)
+tmp = port_file + ".tmp"
+open(tmp, "w").write(str(port))
+os.replace(tmp, port_file)
+s.settimeout(10)
+try:
+    while True:
+        conn, _ = s.accept()
+        conn.sendall(b"ok")
+        conn.close()
+except Exception:
+    pass
+' "$port_file" "$KIN_PORT" &
+  listener_pid=$!
+
+  for i in $(seq 1 50); do
+    if [ -s "$port_file" ]; then
+      port="$(cat "$port_file")"
+      break
+    fi
+    sleep 0.05
+  done
+  if [ -z "$port" ]; then
+    cleanup_selftest
+    return 1
+  fi
+
+  # Verify the listener answers as the service user so a refused agent connection is not a blind canary.
+  if ! runuser -u "$KIN_USER" -- /usr/bin/python3 -c '
+import socket, sys
+s = socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=2)
+data = s.recv(2)
+s.close()
+sys.exit(0 if data == b"ok" else 1)
+' "$port"; then
+    cleanup_selftest
+    return 1
+  fi
+
+  # Verify filesystem permissions alone also prevent the agent user from reading the service user home.
+  if runuser -u "$AGENT_USER" -- /bin/sh -c 'ls "$1" >/dev/null 2>&1 || cat "$2" >/dev/null 2>&1' sh "$KIN_HOME" "$target_file"; then
+    cleanup_selftest
+    return 1
+  fi
+
+  # Run under the same systemd mount and privilege walls as kin-agent@.service.
+  if systemd-run --quiet --pipe --wait \
+    -p "User=$AGENT_USER" \
+    -p "Group=$AGENT_USER" \
+    -p "WorkingDirectory=$work_probe" \
+    -p ProtectHome=tmpfs \
+    -p ProtectSystem=strict \
+    -p "ReadWritePaths=$AGENT_HOME/work $AGENT_HOME/homes" \
+    -p PrivateTmp=yes \
+    -p PrivateDevices=yes \
+    -p NoNewPrivileges=yes \
+    -p RestrictSUIDSGID=yes \
+    -p "InaccessiblePaths=-/mnt -/media -/run/WSL" \
+    -- /usr/bin/python3 -c '
+import os, socket, sys
+t3_target, port, work_dir = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+if os.path.exists(t3_target):
+    try:
+        if os.path.isdir(t3_target): os.listdir(t3_target)
+        else: open(t3_target, "rb").close()
+        sys.exit(10)
+    except PermissionError:
+        pass
+try:
+    s = socket.create_connection(("127.0.0.1", port), timeout=2)
+    s.close()
+    sys.exit(11)
+except OSError:
+    pass
+probe_file = os.path.join(work_dir, "ok")
+open(probe_file, "w").write("ok\n")
+if open(probe_file).read() != "ok\n": sys.exit(12)
+sys.exit(0)
+' "$target_file" "$port" "$work_probe"; then
+    rc=0
+  fi
+
+  cleanup_selftest
+  return "$rc"
+}
+
+check "agent user $AGENT_USER exists, no login, no extra groups" check_agent_user
+check "agent folders owned correctly ($AGENT_HOME)" check_agent_folders
+check "agent runner socket listening (/run/kin-agent/runner.sock, $KIN_USER only)" check_agent_socket
+check "agent firewall loaded (agents reach only port $KIN_PORT on this computer)" check_agent_firewall
+if [ "$SETPRIV_HAS_LANDLOCK" -eq 1 ] || [ "$(uname -s)" != Linux ]; then
+  check "Landlock on (setpriv can fence a folder)" check_landlock
+else
+  check "Landlock on (kernel can fence a folder; setpriv lacks --landlock-access)" check_landlock
+fi
+if [ "$DRY_RUN" -eq 1 ]; then
+  printf '  ? fence self-test: an agent run can'\''t read ~%s/.t3, can'\''t reach 127.0.0.1:<other port>, can write its own folder (would check: check_fence_selftest)\n' "$KIN_USER"
+else
+  check "fence self-test: an agent run can't read ~$KIN_USER/.t3, can't reach 127.0.0.1:<other port>, can write its own folder" check_fence_selftest
+fi
 
 if [ "$UNIT_CHANGED" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && as_kin systemctl --user is-active --quiet kin-server.service; then
   say ""
