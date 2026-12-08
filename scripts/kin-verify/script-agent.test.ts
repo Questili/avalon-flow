@@ -17,10 +17,12 @@ const session = (permission?: "allow" | "reject") => {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const pending = new Map<number, (message: { result?: unknown; error?: unknown }) => void>();
+  const updates: Array<Record<string, unknown>> = [];
   NodeReadline.createInterface({ input: agent.stdout }).on("line", (line) => {
     const message = JSON.parse(line) as {
       id?: number | string;
       method?: string;
+      params?: Record<string, unknown>;
       result?: unknown;
       error?: unknown;
     };
@@ -33,6 +35,8 @@ const session = (permission?: "allow" | "reject") => {
         })}
 `,
       );
+    } else if (message.method === "session/update" && message.params !== undefined) {
+      updates.push(message.params);
     } else if (typeof message.id === "number") {
       const resolve = pending.get(message.id);
       pending.delete(message.id);
@@ -46,9 +50,14 @@ const session = (permission?: "allow" | "reject") => {
       pending.set(id, resolve);
       agent.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     });
+  const notify = (method: string, params: unknown) => {
+    agent.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+  };
   return {
     dir,
+    updates,
     request,
+    notify,
     [Symbol.dispose]: () => {
       agent.kill();
       NodeFS.rmSync(dir, { recursive: true, force: true });
@@ -141,4 +150,59 @@ it("never runs a refused shell or file step over a real stdio session", async ()
     JSON.parse(NodeFS.readFileSync(NodePath.join(turns, "prices.result.json"), "utf8")),
     { results: ["shell", "file_write", "file_read"].map((name) => ({ name, error: refused })) },
   );
+});
+
+it("stops output and ends the turn as cancelled when session/cancel arrives", async () => {
+  using agent = session("allow");
+  const { result } = await agent.request("session/new", { cwd: agent.dir, mcpServers: [] });
+  const { sessionId } = result as { sessionId: string };
+  const turns = NodePath.join(agent.dir, "turns");
+  NodeFS.mkdirSync(turns);
+  const afterCancel = NodePath.join(agent.dir, "after-cancel.txt");
+  const promptFile = NodePath.join(turns, "holdcancel.prompt.txt");
+  NodeFS.writeFileSync(
+    NodePath.join(turns, "holdcancel.json"),
+    JSON.stringify({
+      calls: [
+        { name: "sleep", arguments: { ms: 1500 } },
+        { name: "file_write", arguments: { path: afterCancel, text: "should not run" } },
+      ],
+      holdMs: 1500,
+      reply: "Should not be sent.",
+    }),
+  );
+
+  const started = new Promise<void>((resolve) => {
+    const watcher = NodeFS.watch(turns, (_, filename) => {
+      if (filename === "holdcancel.prompt.txt" || NodeFS.existsSync(promptFile)) {
+        watcher.close();
+        resolve();
+      }
+    });
+    if (NodeFS.existsSync(promptFile)) {
+      watcher.close();
+      resolve();
+    }
+  });
+
+  const turnPromise = agent.request("session/prompt", {
+    sessionId,
+    prompt: [{ type: "text", text: "[kv:holdcancel]" }],
+  });
+  await started;
+  agent.notify("session/cancel", { sessionId });
+
+  const turn = await turnPromise;
+  assert.deepStrictEqual(turn.result, { stopReason: "cancelled" });
+  assert.isFalse(NodeFS.existsSync(afterCancel));
+  assert.isFalse(NodeFS.existsSync(NodePath.join(turns, "holdcancel.result.json")));
+  assert.deepStrictEqual(agent.updates, []);
+
+  // A subsequent turn on the same session still completes normally.
+  const followUp = await agent.request("session/prompt", {
+    sessionId,
+    prompt: [{ type: "text", text: "Follow up after cancel" }],
+  });
+  assert.deepStrictEqual(followUp.result, { stopReason: "end_turn" });
+  assert.strictEqual(agent.updates.length, 1);
 });
