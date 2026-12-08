@@ -4,6 +4,7 @@ import type {
   KinBankSendersResult,
   KinBillSendersResult,
   KinCompanyProfile,
+  KinListDefineInput,
   KinListDefinition,
   KinListId,
   KinListTotals,
@@ -17,6 +18,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { mFallback, type M } from "gt-i18n";
 import { useEffect, useState } from "react";
 
 import type { KinBillSenderAction } from "../kinBillSenders.ts";
@@ -36,6 +38,7 @@ import {
   type KinListContext,
   type KinListFilter,
 } from "../kinLists.ts";
+import { KIN_LIST_NEW } from "../kinListNew.ts";
 import { kinListBeside, kinListBesideFor, type KinListBeside } from "../kinMoneyLists.ts";
 import type { KinMoneyUse, KinScreenTarget } from "../kinScreenReads.ts";
 import { kinWorkAgent, type KinWorkPlace } from "../kinWorkHome.ts";
@@ -517,6 +520,29 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     };
   }
 
+  /**
+   * New list, for the owner level: `allowed` hides the button where the host would refuse. The
+   * made list comes back so the screen can open it; a refusal is the host's own sentence.
+   */
+  function useKinListNew(target: KinScreenTarget) {
+    const { environmentId } = target;
+    const allowed = useAtomValue(kinClient.workListDefine.permissionAtom(environmentId));
+    const define = useAtomCommand(kinClient.workListDefine, { reportFailure: false });
+    return {
+      allowed,
+      create: async (input: KinListDefineInput, resolve: M = mFallback) => {
+        const outcome = await kinListSend({
+          online: () => kinHostConnected(environmentId),
+          send: () => define({ environmentId, input }),
+        });
+        kinReads.refreshLists(target);
+        return outcome.ok
+          ? { ok: true as const, list: outcome.value }
+          : { ok: false as const, problem: outcome.problem || resolve(KIN_LIST_NEW.failed) };
+      },
+    };
+  }
+
   /** Opens the chat with the agent a place hands over to, with a message ready to send. */
   function useKinAskAgent(
     { environmentId, orgId }: KinScreenTarget,
@@ -803,6 +829,7 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     useKinEntryChanges,
     useKinWorkFiles,
     useKinListChanges,
+    useKinListNew,
     useKinAskAgent,
     useKinCompanyProfile,
     useKinBankSenders,

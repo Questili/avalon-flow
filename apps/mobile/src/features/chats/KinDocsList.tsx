@@ -6,6 +6,8 @@ import { useKinViewerScope } from "./state/kinChatOnly";
 import { KIN_MORE_FAILED, KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
+import { KIN_LIST_NEW } from "@t3tools/client-runtime/kin/kinListNew";
+import { useMessages } from "gt-react-native";
 import {
   KIN_DOCS,
   KIN_DOCS_ALL,
@@ -550,6 +552,8 @@ export function KinDocsList(
   const [allLists, setAllLists] = useState(false);
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
   const canFile = useAtomValue(kinClient.docFile.permissionAtom(environmentId));
+  const canMakeList = useAtomValue(kinClient.workListDefine.permissionAtom(environmentId));
+  const m = useMessages();
   const ownerLevel = useKinIsOwnerLevel(environmentId);
   const deleting = useKinDocDelete(props);
   const leftDeleted = useAtomValue(kinDocLeftDeletedAtom);
@@ -692,9 +696,8 @@ export function KinDocsList(
       <AppBar
         title={KIN_WORK_HOME.places.docs}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
-        actions={kinTabActions(
-          tab,
-          agent === null
+        actions={kinTabActions(tab, [
+          ...(agent === null
             ? []
             : [
                 {
@@ -702,14 +705,28 @@ export function KinDocsList(
                   icon: "bubble.left" as const,
                   onPress: () => agent.ask(kinWorkAskDraft("docs")),
                 },
+              ]),
+          // Whoever may make a list makes it here; anyone else asks an agent to.
+          ...(canMakeList
+            ? [
                 {
-                  accessibilityLabel: KIN_LISTS.ask,
+                  accessibilityLabel: m(KIN_LIST_NEW.newList),
                   icon: "plus" as const,
                   primary: true,
-                  onPress: () => agent.ask(KIN_LISTS.askMessage),
+                  onPress: () => navigation.navigate("KinListNew", { environmentId, orgId }),
                 },
-              ],
-        )}
+              ]
+            : agent === null
+              ? []
+              : [
+                  {
+                    accessibilityLabel: KIN_LISTS.ask,
+                    icon: "plus" as const,
+                    primary: true,
+                    onPress: () => agent.ask(KIN_LISTS.askMessage),
+                  },
+                ]),
+        ])}
         {...(refused
           ? {}
           : {

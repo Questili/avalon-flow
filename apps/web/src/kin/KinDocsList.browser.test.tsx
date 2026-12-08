@@ -13,6 +13,16 @@ const state = vi.hoisted(() => ({
   rows: [] as Array<unknown>,
   pinned: null as unknown,
   start: null as null | ((draft: string) => Promise<boolean>),
+  canMakeList: false,
+  createList: null as null | ((input: unknown) => Promise<unknown>),
+}));
+
+vi.mock(import("./useKinMoney"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useKinListNew: (() => ({
+    allowed: state.canMakeList,
+    create: (input: unknown) => state.createList!(input),
+  })) as never,
 }));
 
 vi.mock(import("./useKinDocs"), async (importOriginal) => {
@@ -81,13 +91,17 @@ function setup(options: {
   readonly rows: ReadonlyArray<KinDocListRow>;
   readonly pinned: KinDocListRow | null;
   readonly start?: (draft: string) => Promise<boolean>;
+  readonly canMakeList?: boolean;
+  readonly createList?: (input: unknown) => Promise<unknown>;
 }) {
   state.rows = [...options.rows];
   state.pinned = options.pinned;
   state.start = options.start ?? null;
+  state.canMakeList = options.canMakeList ?? false;
+  state.createList = options.createList ?? null;
 }
 
-const list = () => (
+const list = (lists: ReadonlyArray<never> | null = null, onOpenList = (_list: string) => {}) => (
   <AppAtomRegistryProvider>
     <KinDocsList
       environmentId={EnvironmentId.make("env-1")}
@@ -99,8 +113,8 @@ const list = () => (
       }
       stale={false}
       onOpen={() => {}}
-      lists={null}
-      onOpenList={() => {}}
+      lists={lists}
+      onOpenList={onOpenList}
       onAsk={null}
     />
   </AppAtomRegistryProvider>
@@ -154,5 +168,52 @@ describe("Docs, Company", () => {
     await using _screen = await render(list());
     await expect.element(page.getByRole("button", { name: /^Brand notes\./ })).toBeVisible();
     await expect.element(page.getByText("Tell Avalon Flow what you sell")).not.toBeInTheDocument();
+  });
+});
+
+describe("Docs, New list", () => {
+  it("makes a list without chat for whoever may, and opens it; anyone else sees no button", async () => {
+    setup({ rows: [doc("D-2", "Brand notes")], pinned: null });
+    {
+      await using _member = await render(list([]));
+      await expect.element(page.getByRole("button", { name: /^Brand notes\./ })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: "New list" })).not.toBeInTheDocument();
+    }
+    const createList = vi.fn(async (_input: unknown) => ({
+      ok: true,
+      list: { list: "leave_requests" },
+    }));
+    const opened = vi.fn((_list: string) => {});
+    setup({ rows: [], pinned: null, canMakeList: true, createList });
+    await using _screen = await render(list([], opened));
+    await userEvent.click(page.getByRole("button", { name: "New list" }));
+    await userEvent.fill(page.getByRole("textbox", { name: "Name" }), "Leave requests");
+    await userEvent.click(page.getByRole("button", { name: "Add field" }));
+    await userEvent.fill(page.getByRole("textbox", { name: "Field name" }), "Starts");
+    await userEvent.click(page.getByRole("button", { name: "Create list" }));
+    expect(createList).toHaveBeenCalledWith({
+      orgId: "org-1",
+      name: "Leave requests",
+      fields: [{ label: "Starts", type: "text" }],
+      accept: ["number", "yesno", "remindOn", "check"],
+    });
+    expect(opened).toHaveBeenCalledWith("leave_requests");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("shows the host's refusal as it says it, and keeps the form", async () => {
+    const createList = vi.fn(async (_input: unknown) => ({
+      ok: false,
+      problem: "The key prefix LEA is taken. Propose the list with another prefix.",
+    }));
+    setup({ rows: [], pinned: null, canMakeList: true, createList });
+    await using _screen = await render(list([]));
+    await userEvent.click(page.getByRole("button", { name: "New list" }));
+    await userEvent.fill(page.getByRole("textbox", { name: "Name" }), "Leads");
+    await userEvent.click(page.getByRole("button", { name: "Create list" }));
+    await expect
+      .element(page.getByText("The key prefix LEA is taken. Propose the list with another prefix."))
+      .toBeVisible();
+    await expect.element(page.getByRole("dialog")).toBeVisible();
   });
 });

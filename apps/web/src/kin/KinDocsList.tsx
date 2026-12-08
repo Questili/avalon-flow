@@ -74,6 +74,8 @@ import {
   KinWorkStaleLine,
 } from "./KinWorkParts";
 import { KinDocFileDialog } from "./KinDocFileDialog";
+import { KinListNewButton } from "./KinListNew";
+import { useKinListNew } from "./useKinMoney";
 import { kinClient } from "./kinClient";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinHostAt } from "./useKinHost";
@@ -373,6 +375,7 @@ export function KinDocsList(
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
   const [filing, setFiling] = useState<KinDocListRow | null>(null);
   const canFile = useAtomValue(kinClient.docFile.permissionAtom(props.environmentId));
+  const canMakeList = useKinListNew(props).allowed;
   const ownerLevel = useKinOwnerLevel(props.environmentId);
   const deleting = useKinDocDelete(props);
   const scope = useKinViewerScope(props.environmentId);
@@ -389,7 +392,9 @@ export function KinDocsList(
   const shownLists = allLists ? lists : lists.slice(0, LISTS_FOLDED);
   // Lists sit beside every doc, not inside a narrowed view of them.
   const listItems: ReadonlyArray<Item> =
-    !everything || props.lists === null || (lists.length === 0 && (onAsk === null || searching))
+    !everything ||
+    props.lists === null ||
+    (lists.length === 0 && ((onAsk === null && !canMakeList) || searching))
       ? []
       : [
           {
@@ -684,11 +689,20 @@ export function KinDocsList(
               <h2 className="text-xs font-medium text-muted-foreground">
                 {item.title} · {item.count}
               </h2>
-              {item.lists === true && onAsk !== null ? (
-                <Button size="xs" variant="ghost" onClick={() => onAsk(KIN_LISTS.askMessage)}>
-                  <MessageSquareIcon />
-                  {KIN_LISTS.ask}
-                </Button>
+              {item.lists === true ? (
+                <div className="flex items-center gap-1">
+                  {onAsk === null ? null : (
+                    <Button size="xs" variant="ghost" onClick={() => onAsk(KIN_LISTS.askMessage)}>
+                      <MessageSquareIcon />
+                      {KIN_LISTS.ask}
+                    </Button>
+                  )}
+                  <KinListNewButton
+                    environmentId={props.environmentId}
+                    orgId={props.orgId}
+                    onMade={props.onOpenList}
+                  />
+                </div>
               ) : item.unfiled === true && onAsk !== null && ownerLevel && canFile ? (
                 <Button
                   size="xs"

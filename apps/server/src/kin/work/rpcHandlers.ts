@@ -348,6 +348,9 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       "kin.work.updateList": Effect.fn("KinWork.rpc.updateList")(function* (input) {
         return yield* call((people) => Money.updateList(people, input));
       }),
+      "kin.work.defineList": Effect.fn("KinWork.rpc.defineList")(function* (input) {
+        return yield* call((people) => Money.defineList(people, input));
+      }),
       "kin.work.dates": Effect.fn("KinWork.rpc.dates")(function* (input) {
         return yield* call((people) => Money.dates(people, input));
       }),
