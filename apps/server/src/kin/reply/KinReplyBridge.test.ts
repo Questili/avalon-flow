@@ -60,6 +60,7 @@ import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import type { ProjectionRecordFilter } from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinGroups } from "../chat/KinGroups.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
 import {
@@ -2867,6 +2868,85 @@ it.effect("keeps one posted failure line when the same request exhausts retries"
       [{ status: "dismissed" }],
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a bare try again under a failed reply is its Retry: that request runs again, and no new ask wakes anyone",
+  () =>
+    Effect.gen(function* () {
+      const { bridge, chats, owner, chatId, wakeupId, sql, services } = yield* setup({
+        lane: "shared-group",
+        ask: "Check the sample report",
+      });
+      const { orgId } = owner;
+      const mate = { _tag: "person", orgId, personId: KinPersonId.make("mate") } as const;
+      const queue = Context.get(services, KinEventQueue.KinEventQueue);
+      const lane = { chatId, leadName: "Lead", mode: "reply", voice: "text", owed: true } as const;
+      const ending = yield* queue.finish({ orgId, wakeupId, status: "failed", final: true });
+      const [eventId] = ending.failedEventIds;
+      yield* bridge.failed({ orgId, wakeupId, lane, outcome: "gave_up" });
+      const events = sql`SELECT event_id, state FROM kin_events WHERE org_id = ${orgId}
+        ORDER BY received_at, event_id`;
+      // Words that say more are a new ask, as is someone else's "try again": the asker's own Retry.
+      yield* chats.send(mate, { chatId, body: "Try again", clientMessageId: "mate-again" });
+      const mates = yield* events;
+      assert.lengthOf(mates, 2);
+      assert.deepStrictEqual(mates[0], { event_id: eventId, state: "failed" });
+      yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND event_id <> ${eventId!}`;
+      yield* chats.send(owner, { chatId, body: "Try again please!", clientMessageId: "again" });
+      assert.deepStrictEqual(yield* events, [{ event_id: eventId, state: "queued" }]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT status FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}
+          AND message_id LIKE 'kin-failed:subject:%'`,
+        [{ status: "dismissed" }],
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a bare try again in the chat holding an open outage card runs the turns it holds, not this chat's agent",
+  () =>
+    Effect.gen(function* () {
+      const { chats, owner, chatId, wakeupId, sql, services } = yield* setup({
+        lane: "own-group",
+        ask: "Check the sample report",
+      });
+      const { orgId } = owner;
+      const queue = Context.get(services, KinEventQueue.KinEventQueue);
+      const repo = Context.get(services, KinChatRepository);
+      const ending = yield* queue.finish({ orgId, wakeupId, status: "failed", final: true });
+      const [eventId] = ending.failedEventIds;
+      const troubleId = "trouble-unreachable-1";
+      yield* chats.notice({
+        messageId: KinMessageId.make(troubleId),
+        orgId,
+        chatId,
+        audience: "chat",
+        body: "Avalon Flow couldn't reach the AI provider, so Lead couldn't work.",
+      });
+      yield* repo.insertWidget({
+        orgId,
+        chatId,
+        messageId: KinMessageId.make(troubleId),
+        widgetId: KinWidgetId.make(troubleId),
+        widgetClass: "native",
+        type: "host_trouble",
+        state: { cause: "unreachable", agents: [], count: 1, openedAt: "1970-01-01T00:00:00.000Z" },
+        source: null,
+        feed: null,
+        awaiting: [],
+        pinnedAt: null,
+        closedAt: null,
+        updatedAt: "1970-01-01T00:00:00.000Z",
+        audience: "owner",
+      });
+      yield* sql`UPDATE kin_events SET held_by = ${troubleId} WHERE event_id = ${eventId!}`;
+      yield* chats.send(owner, { chatId, body: "try again", clientMessageId: "again" });
+      assert.deepStrictEqual(
+        yield* sql`SELECT event_id, state FROM kin_events WHERE org_id = ${orgId}`,
+        [{ event_id: eventId, state: "queued" }],
+      );
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
