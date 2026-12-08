@@ -30,6 +30,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { captureChatCursor } from "../lead/sessionChanges.ts";
 import * as Tracer from "effect/Tracer";
 import * as Repository from "./KinChatRepository.ts";
 
@@ -232,6 +233,45 @@ describe("KinChatRepository", () => {
           assert.include(posted.body, "\nSecond\n");
           assert.isTrue(Option.isNone(yield* repo.attachmentChat("kin-chat-first-html")));
         }
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a host post naming its turn is that turn's even when written after the turn ended",
+    () =>
+      Effect.gen(function* () {
+        const repo = yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const wakeupId = KinWakeupId.make("ended-turn");
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${agentId}, ${orgId}, 'Lead', 0, '{}', '[]', ${chatId})`;
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, ended_at, status, event_ids)
+        VALUES (${wakeupId}, ${orgId}, ${agentId}, ${threadId}, 'test', 0, 1, 'completed', '[]')`;
+        const posted = yield* repo.insertMessage({
+          ...message("late-card", {
+            body: "Invented question for the asking turn's chat.",
+            author: {
+              _tag: "agent",
+              agentId,
+              memberId: agentMemberId,
+              ownerPersonId: personId,
+              threadId,
+            },
+          }),
+          // As `KinAsks` posts an ask in the asking turn's own chat: the host's, naming the turn.
+          serverPosted: true,
+          wakeupId,
+        });
+        assert.deepStrictEqual(
+          yield* sql`SELECT posting_wakeup_id AS turn FROM kin_messages WHERE message_id = ${posted.messageId}`,
+          [{ turn: wakeupId }],
+        );
+        // The turn's session holds its own post back from the changes it is told about next.
+        const cursor = yield* captureChatCursor(
+          { orgId, agentId, wakeupId },
+          { chatId, chatSeq: 0, chatChangeSeq: 0 },
+        );
+        assert.strictEqual(cursor.chatSeq, posted.seq);
       }).pipe(Effect.provide(layer)),
   );
 

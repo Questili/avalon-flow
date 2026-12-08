@@ -2930,7 +2930,8 @@ const make = Effect.gen(function* () {
                       input.recordWakeup === true)
                   ? (input.wakeupId ?? null)
                   : null;
-            // The turn that posted it: the one named, else the one whose tool call this write runs in.
+            // The turn that posted it: the one named (this agent's, whether or not it still runs,
+            // as K274 recorded old messages), else the running one whose tool call this write runs in.
             const posted =
               input.wakeupId ??
               (input.serverPosted === undefined ? undefined : input.sourceWakeupId);
@@ -2941,7 +2942,7 @@ const make = Effect.gen(function* () {
                 : posted !== undefined
                   ? ((yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
                       FROM kin_wakeups WHERE org_id = ${input.orgId} AND agent_id = ${author.agentId}
-                        AND wakeup_id = ${posted} AND status = 'running'`)[0]?.wakeupId ?? null)
+                        AND wakeup_id = ${posted}`)[0]?.wakeupId ?? null)
                   : called === undefined
                     ? null
                     : ((yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
