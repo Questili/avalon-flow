@@ -487,7 +487,7 @@ export interface ProjectionRecordFilter {
   readonly runIds?: ReadonlyArray<RunId>;
   /** Stop keeps the live queue, latest runs, and older runs with work it still owns. */
   readonly stopRunIds?: ReadonlyArray<RunId>;
-  /** For each run in `runIds`, follows its earliest restart continuation at each hop. */
+  /** For each run in `runIds`, follows its earliest restart and usage-limit continuations at each hop. */
   readonly includeRestartContinuations?: true;
   /** Keeps only the run referenced by this message's current `run_id`. */
   readonly runForMessageId?: MessageId;
@@ -4421,6 +4421,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               INDEXED BY orchestration_v2_projection_runs_restart_continuation_idx
             WHERE continuation.thread_id = ${threadId} AND json_valid(continuation.payload_json)
               AND json_extract(continuation.payload_json, '$.restartContinuationOfRunId') = +run_chain.run_id
+            ORDER BY continuation.ordinal ASC LIMIT 1
+          ) FROM run_chain WHERE run_chain.run_id IS NOT NULL
+          UNION
+          -- Usage-limit recovery continues a run too; its continuation comes later on the thread.
+          SELECT (
+            SELECT continuation.run_id
+            FROM orchestration_v2_projection_runs AS continuation
+              INDEXED BY orchestration_v2_projection_runs_thread_ordinal_idx
+            WHERE continuation.thread_id = ${threadId} AND continuation.ordinal > (
+                SELECT cut.ordinal FROM orchestration_v2_projection_runs AS cut
+                WHERE cut.run_id = +run_chain.run_id
+              ) AND json_valid(continuation.payload_json)
+              AND json_extract(continuation.payload_json, '$.usageLimitContinuationOfRunId') = +run_chain.run_id
             ORDER BY continuation.ordinal ASC LIMIT 1
           ) FROM run_chain WHERE run_chain.run_id IS NOT NULL
         )

@@ -1204,8 +1204,9 @@ const make = Effect.gen(function* () {
             })).messages;
       const dropped = new Set<RunId>();
       for (const run of laterRuns) {
-        if (run.restartContinuationOfRunId !== undefined) {
-          if (dropped.has(run.restartContinuationOfRunId)) dropped.add(run.id);
+        const continues = run.restartContinuationOfRunId ?? run.usageLimitContinuationOfRunId;
+        if (continues !== undefined) {
+          if (dropped.has(continues)) dropped.add(run.id);
           continue;
         }
         const own = laterMessages.filter((message) => message.runId === run.id);
