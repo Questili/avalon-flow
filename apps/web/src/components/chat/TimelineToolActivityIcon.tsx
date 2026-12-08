@@ -159,6 +159,7 @@ function NativeAppToolActivityIcon(props: {
       key={cacheKey}
       cacheKey={cacheKey}
       src={asset.url}
+      own
       fallbackName={props.fallbackName}
       className={props.className}
       muted={props.muted}
@@ -171,6 +172,7 @@ const loadedToolActivityIconSrcs = new Map<string, string>();
 function ToolActivityImageIcon(props: {
   cacheKey: string;
   src: string;
+  own?: true;
   fallbackName: WorkEntryIconName;
   className: string;
   muted: boolean;
@@ -185,7 +187,7 @@ function ToolActivityImageIcon(props: {
     }
     setDisplayedSrc((currentSrc) => (currentSrc === failedSrc ? null : currentSrc));
   };
-  if (useKinBlocksAddress(props.src))
+  if (useKinBlocksAddress(props.src) && !props.own)
     return (
       <WorkEntryIcon
         name={props.fallbackName}

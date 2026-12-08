@@ -8,7 +8,8 @@ import type {
 } from "../../../native/SelectableMarkdownText.types";
 import { PullRequestMediaContext } from "../../pull-requests/PullRequestMedia";
 import { ThreadMarkdownImageView } from "../../threads/ThreadMarkdownImage";
-import { KinOutsideCard, kinOutsideAddress, kinWaitsForTap } from "./KinOutsideCard";
+import { KinOutsideCard, kinOutsideAddress } from "./KinOutsideCard";
+import { kinWaitsForTap } from "../kinWaitsForTap";
 
 // An empty source keeps the renderer's placeholder and requests nothing.
 const NO_REQUEST = { uri: "" };

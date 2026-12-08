@@ -168,6 +168,20 @@ describe("outside pictures on the phone", () => {
     expect(markdownRequests).toEqual(["/api/assets/ab12", "docs/diagram.png"]);
   });
 
+  it("a picture the environment's server signs loads from its own origin, a remote one included", async () => {
+    // The phone reaches every environment over http(s): the address the app mints is its own.
+    const signed = "https://remote-env.ambermill-invented.ts.net/api/assets/file?token=t";
+    using _screen = await draw(
+      <SelectableMarkdownText
+        markdown={"![Diagram](docs/diagram.png)\n\nSee ![inline](docs/inline.png) here."}
+        textStyle={{} as never}
+        resolveImageSource={() => ({ uri: signed })}
+      />,
+    );
+    await act(async () => {});
+    expect(markdownRequests).toEqual([signed, signed]);
+  });
+
   it("a math block an agent closes early can't slip a picture past the gate", async () => {
     phone.mathRenderingEnabled = true;
     try {

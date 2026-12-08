@@ -1,22 +1,11 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { kinLoadsFromOutside, kinResolvedAddress } from "@t3tools/shared/kinOutsideAddress";
+import { kinResolvedAddress } from "@t3tools/shared/kinOutsideAddress";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
-
-/**
- * Whether a picture or video at this address waits for a tap: it loads from outside the app, and
- * isn't a pull request's own media that the host fetches.
- */
-export function kinWaitsForTap(address: string, viaHost: boolean) {
-  return (
-    kinLoadsFromOutside(address, null) &&
-    !(viaHost && sourceControlClients.mediaUrl(address) !== null)
-  );
-}
+import { kinWaitsForTap } from "../kinWaitsForTap";
 
 /** The address the phone would fetch, as it would read it; the written text when it is none. */
 export function kinOutsideAddress(address: string) {
