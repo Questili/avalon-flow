@@ -16,18 +16,15 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as Chat from "../../chat/KinChatServiceKey.ts";
 import { iso } from "../../dayText.ts";
 import * as MemoryCache from "../../memory/MemoryCache.ts";
-import { readGithubLinks } from "../../triggers/deferralGithub.ts";
 import {
   DeferralSnapshot,
-  HEADS_UP_MS,
   ownerDateTime,
-  snapshotChanges,
   askCopy,
   decisionActions,
   deferralFingerprint,
   deferralLead,
-  deferredSectionOff,
-  startsAtLevel,
+  deferralOpen,
+  memoryCloseReason,
   makeDeferralCards,
   makeDeferralStarter,
 } from "../../triggers/deferrals.ts";
@@ -54,24 +51,18 @@ function dueForFire(
   run: Effect.Success<ReturnType<Effect.Success<typeof makeDeferralReads>["readRun"]>>,
   phase: "heads_up" | "due",
   fireAt: number,
-  now: number,
 ): number | undefined {
   if (run === undefined || run.dueAt === null) return undefined;
-  const dueAt = run.dueAt;
-  if (phase === "heads_up")
-    return run.onDue === "start" &&
-      run.state === "armed" &&
-      fireAt === dueAt - HEADS_UP_MS &&
-      now < dueAt
-      ? dueAt
-      : undefined;
-  return fireAt === dueAt && run.state === "armed" ? dueAt : undefined;
+  // Pre-deployment heads_up fires are no-ops; any run left in heads_up still starts at dueAt.
+  if (phase === "heads_up") return undefined;
+  return fireAt === run.dueAt && (run.state === "armed" || run.state === "heads_up")
+    ? run.dueAt
+    : undefined;
 }
 
 const decodeOnDue = Schema.decodeUnknownEffect(KinDeferralCard.fields.onDue);
 const decodeSnapshot = Schema.decodeUnknownEffect(Schema.fromJsonString(DeferralSnapshot));
 const encodeSnapshot = Schema.encodeEffect(Schema.fromJsonString(DeferralSnapshot));
-const START_LATE_MS = 30 * 60_000;
 const skipped = { outcome: "skipped", countsAsFailure: true } as const;
 // Decision history settles at the durable hand-off, not the eventual agent or ping delivery.
 const handedOff = { outcome: "queued", settledOnHandoff: true } as const;
@@ -121,15 +112,8 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
     );
     const onDue = yield* decodeOnDue(run.onDue);
     const clock = yield* clockFor(orgId);
-    const gates: Array<string> = [];
-    if (skippedRecord === undefined && onDue === "start") {
-      const github = yield* readGithubLinks(orgId, item?.links ?? snapshot.links);
-      gates.push(...snapshotChanges(snapshot, item, github));
-      gates.push("Avalon Flow asks before every start for now");
-    }
-    // No memory or GitHub I/O inside the handler's write transaction.
+    // No memory I/O inside the handler's write transaction.
     return Effect.gen(function* () {
-      const reasons = [...gates];
       const current = yield* readRun(orgId, itemId);
       // Moved or handled since the reads above: classify again on the next tick.
       if (
@@ -140,12 +124,6 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
       )
         return;
       const title = item?.title ?? itemId;
-      if (
-        yield* deferredSectionOff(orgId, title, item?.links).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        )
-      )
-        return { outcome: "skipped", code: "section_off", chatId: item?.chat, hold: true } as const;
       if (skippedRecord !== undefined) {
         yield* skipSetAside(orgId, itemId, run, snapshot, skippedRecord, now);
         return {
@@ -238,10 +216,23 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
       }
 
       if (onDue === "start") {
-        if (lead === undefined) reasons.push("there is no active agent");
-        else if (!startsAtLevel(lead.level)) reasons.push("starting work isn't open to me here");
-        if (now - dueAt > START_LATE_MS) reasons.push("it's more than 30 minutes late");
-        return yield* ask(reasons);
+        if (item === undefined || !deferralOpen(item)) {
+          yield* cards.close({ orgId, itemId, now, closed: memoryCloseReason(item) });
+          return skipped;
+        }
+        if (lead === undefined) return yield* ask(["there is no active agent"]);
+        const started = yield* start({
+          orgId,
+          itemId,
+          dueAt,
+          card: card("started", ""),
+          provenance: { _tag: "system" },
+          at: Date.parse(fire.firedAt),
+          now,
+          from: run.state,
+          item,
+        });
+        return started ? handedOff : skipped;
       } else if (onDue === "ask") {
         // A promise to ask someone else: its lead asks them itself. Asking the asker is a card.
         const started =
@@ -286,7 +277,7 @@ export const makeDeferral = Effect.fn("KinHandler.makeDeferral")(function* () {
     const { itemId, phase } = payload.subject;
     const run = yield* readRun(orgId, itemId).pipe(NodeSqliteClient.readOnly);
     if (run?.onDue === "remind") return;
-    const dueAt = dueForFire(run, phase, Date.parse(fire.dueAt), now);
+    const dueAt = dueForFire(run, phase, Date.parse(fire.dueAt));
     if (run === undefined || dueAt === undefined)
       return { act: Effect.succeed(skipped), obsolete: true } as const;
     const committed = yield* readCommitted(orgId, itemId);

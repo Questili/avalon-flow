@@ -124,8 +124,6 @@ const fakeGithub = (states: Map<string, Omit<GithubLinkState, "link">>) => ({
       ),
     ),
 });
-const withGithub = (states: Map<string, Omit<GithubLinkState, "link">>) =>
-  Effect.provideService(KinDeferralGithubReader, fakeGithub(states));
 
 const setup = Effect.fn("test.deferralFlowSetup")(function* (level = "L2") {
   yield* seed();
@@ -239,13 +237,15 @@ const triggersOf = Effect.fn("test.deferralTriggers")(function* () {
     WHERE org_id = ${orgId} ORDER BY trigger_id`;
 });
 
-it.effect("the confirm card offers Undo alone, and says Kin will ask before it starts", () =>
+const askDeferral = makeDeferral("def-1", { on_due: "ask" });
+
+it.effect("the confirm card offers Undo alone, and says Kin will start it when due", () =>
   Effect.gen(function* () {
     yield* setup();
     yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
     const card = yield* cardOf("def-1");
     assert.deepStrictEqual(card.actions, ["undo"]);
-    assert.equal(card.text, "Deferred to Fri, 13 Nov, 9:00 am. I'll ask you to start it then.");
+    assert.equal(card.text, "Deferred to Fri, 13 Nov, 9:00 am. I'll start it then.");
     // What the card no longer offers reads as a card that changed, and changes nothing.
     for (const action of ["change", "remind", "start_now", "monday", "cancel"])
       assert.equal(outcome(yield* tap(action)), "widget_changed");
@@ -254,10 +254,7 @@ it.effect("the confirm card offers Undo alone, and says Kin will ask before it s
   }).pipe(Effect.provide(layerFor([deferral]))),
 );
 
-it.effect("the heads-up asks once, even after replay, without touching another company", () => {
-  const github = new Map([
-    ["acme/api#12", { state: "open" as const, assignees: ["bob"], linkedPrs: [] }],
-  ]);
+it.effect("a due start runs once, even after replay, without touching another company", () => {
   const linked = makeDeferral("def-1", { links: [issue], said_by: "owner-a" });
   const foreign = makeDeferral("def-b", { orgId: otherOrg, chat: KinChatId.make("chat-b") });
   return Effect.gen(function* () {
@@ -276,135 +273,74 @@ it.effect("the heads-up asks once, even after replay, without touching another c
     const foreignBefore = yield* foreignState();
 
     yield* tick(headsUpAt);
-    assert.equal((yield* runOf("def-1"))?.state, "asked");
-    const asked = yield* cardOf("def-1");
-    assert.equal(asked.phase, "asked");
-    assert.include(asked.text, "Avalon Flow asks before every start for now");
-    assert.notInclude(asked.text, "changed:");
-    yield* tick(dueAt);
-    assert.deepStrictEqual(yield* cardOf("def-1"), asked);
+    assert.equal((yield* runOf("def-1"))?.state, "armed");
     assert.isEmpty(yield* starts());
+
+    yield* tick(dueAt);
+    assert.equal((yield* runOf("def-1"))?.state, "started");
+    const startedCard = yield* cardOf("def-1");
+    assert.equal(startedCard.phase, "started");
+    assert.equal(startedCard.closed, "started");
+    assert.lengthOf(yield* starts(), 1);
     assert.isEmpty(yield* pendingFires());
 
     yield* sql`UPDATE kin_trigger_inbox SET consumed_at = NULL WHERE org_id = ${orgId}`;
     yield* tick(dueAt + 5 * 60_000);
-    assert.deepStrictEqual(yield* cardOf("def-1"), asked);
-    assert.isEmpty(yield* starts());
+    assert.deepStrictEqual(yield* cardOf("def-1"), startedCard);
+    assert.lengthOf(yield* starts(), 1);
     assert.isEmpty(yield* pendingFires());
 
-    assert.isEmpty(yield* readRuns(sql, orgId, scheduledId("once", linked.id), 5));
-    assert.isEmpty(
+    assert.deepStrictEqual(yield* readRuns(sql, orgId, scheduledId("once", linked.id), 5), [
+      { at: DateTime.formatIso(DateTime.makeUnsafe(dueAt)), outcome: "posted" },
+    ]);
+    assert.deepStrictEqual(
       yield* sql`SELECT fire_id FROM kin_scheduled_admissions
       WHERE org_id = ${orgId} ORDER BY fire_id`,
+      [{ fire_id: `deferral:def-1:due:${dueAt}` }],
     );
 
     // Org a's ticks never touch org b's run, card or fires.
     assert.deepStrictEqual(yield* foreignState(), foreignBefore);
     const foreignFires = yield* sql`SELECT fire_id FROM kin_trigger_inbox
       WHERE org_id = ${otherOrg} AND consumed_at IS NULL ORDER BY fire_id`;
-    assert.lengthOf(foreignFires, 2);
-  }).pipe(withGithub(github), Effect.provide(layerFor([linked, foreign])));
+    assert.lengthOf(foreignFires, 1);
+  }).pipe(Effect.provide(layerFor([linked, foreign])));
 });
 
-it.effect("the due ask names changed links when the heads-up was missed", () => {
-  const github = new Map<string, Omit<GithubLinkState, "link">>([
-    ["acme/api#12", { state: "open", assignees: [], linkedPrs: [] }],
-  ]);
-  const linked = makeDeferral("def-1", { links: [issue] });
+it.effect("a deferral asked for in a chat starts directly at dueAt and keeps askedIn", () => {
+  const asked = makeDeferral("def-1", { source_event: KinEventId.make("asked") });
   return Effect.gen(function* () {
     yield* setup();
-    yield* (yield* TriggerService.KinTriggerService).syncItem(linked);
-    github.set("acme/api#12", { state: "closed", assignees: [], linkedPrs: [41] });
-    yield* tick(dueAt);
-    assert.equal((yield* runOf("def-1"))?.state, "asked");
-    const asked = yield* cardOf("def-1");
-    assert.equal(asked.phase, "asked");
-    assert.include(asked.text, "acme/api#12 is closed");
-    assert.include(asked.text, "PR #41 was linked to acme/api#12");
-    assert.lengthOf(yield* starts(), 0);
-  }).pipe(withGithub(github), Effect.provide(layerFor([linked])));
-});
-
-it.effect("asks exactly at heads-up by default and never starts on its own", () => {
-  const stopped = makeDeferral("def-1");
-  const linked = makeDeferral("def-2", {
-    links: [issue],
-    due: "2026-11-13T10:00+05:30",
-  });
-  return Effect.gen(function* () {
-    yield* setup("L0");
-    const service = yield* TriggerService.KinTriggerService;
-    yield* service.syncItem(stopped);
-    yield* tick(headsUpAt - 1);
-    assert.equal((yield* runOf("def-1"))?.state, "armed");
-    yield* tick(headsUpAt);
-    assert.equal((yield* runOf("def-1"))?.state, "asked");
-    const atHeadsUp = yield* cardOf("def-1");
-    assert.include(atHeadsUp.text, "Avalon Flow asks before every start for now");
-    assert.deepStrictEqual(atHeadsUp.actions, ["start_now", "monday", "cancel"]);
-    assert.isEmpty(yield* starts());
-    yield* tick(dueAt);
-    assert.deepStrictEqual(yield* cardOf("def-1"), atHeadsUp);
-
-    // No stop switch, GitHub reader or L2 yet: every gate asks.
-    yield* service
-      .syncItem(linked)
-      .pipe(Effect.provideService(KinDeferralGithubReader, KinDeferralGithubReader.defaultValue()));
-    yield* tick(dueAt + 30 * 60_000);
-    yield* tick(dueAt + 60 * 60_000);
-    assert.equal((yield* runOf("def-2"))?.state, "asked");
-    const text = (yield* cardOf("def-2")).text;
-    for (const reason of [
-      "couldn't verify GitHub",
-      "Avalon Flow asks before every start for now",
-      "starting work isn't open to me here",
-    ])
-      assert.include(text, reason);
-    assert.lengthOf(yield* starts(), 0);
-  }).pipe(Effect.provide(layerFor([stopped, linked])));
-});
-
-it.effect(
-  "a deferral asked for in a chat that can't start work asks, and the owner's [Start now] starts it",
-  () => {
-    const asked = makeDeferral("def-1", { source_event: KinEventId.make("asked") });
-    return Effect.gen(function* () {
-      yield* setup();
-      const sql = yield* SqlClient.SqlClient;
-      const lead = `lead-${orgId}`;
-      // kin_defer's source event came from a group whose cap is below L2.
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+    const sql = yield* SqlClient.SqlClient;
+    const lead = `lead-${orgId}`;
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
       VALUES ('team', ${orgId}, 'team_group', 0, '1970-01-01T00:00:00.000Z')`;
-      yield* sql`INSERT INTO kin_chat_levels (org_id, agent_id, chat_id, level, level_since)
+    yield* sql`INSERT INTO kin_chat_levels (org_id, agent_id, chat_id, level, level_since)
       VALUES (${orgId}, ${lead}, 'team', 'L1', 0)`;
-      const event = {
-        _tag: "chat.message",
-        orgId,
-        agentId: lead,
-        eventId: "asked",
-        receivedAt: "1970-01-01T00:00:00.000Z",
-        dedupeKey: null,
-        provenance: { _tag: "human", personId: `owner-${orgId}`, memberId: "member" },
-        chatId: "team",
-        messageId: "message",
-      };
-      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
+    const event = {
+      _tag: "chat.message",
+      orgId,
+      agentId: lead,
+      eventId: "asked",
+      receivedAt: "1970-01-01T00:00:00.000Z",
+      dedupeKey: null,
+      provenance: { _tag: "human", personId: `owner-${orgId}`, memberId: "member" },
+      chatId: "team",
+      messageId: "message",
+    };
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
       VALUES ('set-turn', ${orgId}, ${lead}, 'model', 0, 'completed', '["asked"]')`;
-      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
       VALUES ('asked', ${orgId}, ${lead}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0, 'done', 'set-turn')`;
-      yield* (yield* TriggerService.KinTriggerService).syncItem(asked);
-      yield* tick(headsUpAt);
-      assert.equal((yield* runOf("def-1"))?.state, "asked");
-      assert.include((yield* cardOf("def-1")).text, "starting work isn't open to me here");
-      assert.equal(outcome(yield* tap("start_now")), "ok");
-      yield* tick(dueAt);
-      const [started, ...more] = yield* starts();
-      assert.lengthOf(more, 0);
-      // The turn that set it up: what the lead does now answers whoever asked there.
-      assert.deepStrictEqual(JSON.parse(started!.json).askedIn, ["set-turn"]);
-    }).pipe(Effect.provide(layerFor([asked])));
-  },
-);
+    yield* (yield* TriggerService.KinTriggerService).syncItem(asked);
+    yield* tick(dueAt);
+    assert.equal((yield* runOf("def-1"))?.state, "started");
+    const [started, ...more] = yield* starts();
+    assert.lengthOf(more, 0);
+    // The turn that set it up: what the lead does now answers whoever asked there.
+    assert.deepStrictEqual(JSON.parse(started!.json).askedIn, ["set-turn"]);
+  }).pipe(Effect.provide(layerFor([asked])));
+});
 
 // Each action on the asked card, for each person in the owner's chat with the lead.
 it.effect.each([
@@ -420,15 +356,14 @@ it.effect.each([
 ] as const)("the asked card's %s taps %s: %s", ([role, action, expected, state]) =>
   Effect.gen(function* () {
     yield* setup();
-    yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-    // Production's stop switch: every due start asks.
-    yield* tick(headsUpAt);
+    yield* (yield* TriggerService.KinTriggerService).syncItem(askDeferral);
+    yield* tick(dueAt);
     const asked = yield* cardOf("def-1");
     assert.equal(asked.phase, "asked");
     assert.deepStrictEqual(asked.actions, ["start_now", "monday", "cancel"]);
     assert.equal(
       asked.text,
-      "Due at 9:00 am. Tap Start now to start it, Monday to move it, or Cancel. I won't start it on my own: Avalon Flow asks before every start for now.",
+      "Due at 9:00 am. Tap Start now to start it, Monday to move it, or Cancel.",
     );
     if (role !== "owner") yield* joinChat(role, role === "co-owner" ? "co_owner" : "member");
     const person = role === "owner" ? `owner-${orgId}` : role;
@@ -453,7 +388,7 @@ it.effect.each([
     const woke = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${orgId}
       AND tag = 'widget.action'`;
     assert.lengthOf(woke, 0);
-  }).pipe(Effect.provide(layerFor([deferral]))),
+  }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
 
 // A lost answer's retry: the same tap again gets the first answer; a second tap is refused.
@@ -462,8 +397,8 @@ it.effect.each(["start_now", "monday", "cancel"] as const)(
   (action) =>
     Effect.gen(function* () {
       yield* setup();
-      yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-      yield* tick(headsUpAt);
+      yield* (yield* TriggerService.KinTriggerService).syncItem(askDeferral);
+      yield* tick(dueAt);
       const chat = yield* Chat.KinChatService;
       const drawn = yield* cardOf("def-1");
       const send = (clientActionId: string) =>
@@ -490,19 +425,19 @@ it.effect.each(["start_now", "monday", "cancel"] as const)(
       assert.equal(outcome(yield* send("tap-2")), "widget_changed");
       assert.deepStrictEqual({ run: yield* runOf("def-1"), card: yield* cardOf("def-1") }, after);
       assert.lengthOf(yield* starts(), action === "start_now" ? 1 : 0);
-    }).pipe(Effect.provide(layerFor([deferral]))),
+    }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
 
 it.effect(
   "[Monday] moves the run until memory moves it and asks again then; [Cancel] holds the same way",
   () => {
-    const cancelled = makeDeferral("def-2");
-    const items = [deferral, cancelled];
+    const cancelled = makeDeferral("def-2", { on_due: "ask" });
+    const items = [askDeferral, cancelled];
     return Effect.gen(function* () {
       yield* setup();
       const service = yield* TriggerService.KinTriggerService;
       for (const entry of items) yield* service.syncItem(entry);
-      yield* tick(headsUpAt);
+      yield* tick(dueAt);
 
       assert.equal(outcome(yield* tap("monday")), "ok");
       assert.deepStrictEqual(yield* runOf("def-1"), { state: "armed", dueAt: nextMonday });
@@ -511,7 +446,7 @@ it.effect(
       assert.deepInclude(moved, {
         dueAt: DateTime.formatIso(DateTime.makeUnsafe(nextMonday)),
         actions: ["undo"],
-        text: "Deferred to Mon, 16 Nov, 9:00 am. I'll ask you to start it then.",
+        text: "Deferred to Mon, 16 Nov, 9:00 am. I'll ask you then.",
       });
       assert.equal(outcome(yield* tap("cancel", `owner-${orgId}`, "def-2")), "ok");
       assert.isNotNull(
@@ -524,18 +459,16 @@ it.effect(
       );
       assert.deepStrictEqual(yield* triggersOf(), [
         { id: "deferral:def-1:due", enabled: 1, nextRunAt: nextMonday },
-        { id: "deferral:def-1:heads_up", enabled: 1, nextRunAt: nextMonday - 30 * 60_000 },
         { id: "deferral:def-2:due", enabled: 0, nextRunAt: null },
-        { id: "deferral:def-2:heads_up", enabled: 0, nextRunAt: null },
       ]);
       // Memory still holds Friday: the next syncs keep the move and the cancel.
       for (const entry of items) assert.equal(yield* service.syncItem(entry), "unchanged");
-      yield* tick(dueAt);
+      yield* tick(dueAt + 60_000);
       assert.lengthOf(yield* starts(), 0);
       assert.equal((yield* runOf("def-2"))?.state, "undone");
 
-      // Monday's heads-up asks again, for Monday.
-      yield* tick(nextMonday - 30 * 60_000);
+      // Monday's due fire asks again, for Monday.
+      yield* tick(nextMonday);
       const again = yield* cardOf("def-1");
       assert.equal(again.phase, "asked");
       assert.equal(again.dueAt, DateTime.formatIso(DateTime.makeUnsafe(nextMonday)));
@@ -544,7 +477,7 @@ it.effect(
       assert.equal(started?.dedupeKey, `deferral:def-1:due:${nextMonday}`);
 
       // Once memory moves it, memory's time arms again.
-      const later = makeDeferral("def-1", { due: "2026-11-20T09:00+05:30" });
+      const later = makeDeferral("def-1", { on_due: "ask", due: "2026-11-20T09:00+05:30" });
       assert.equal(yield* service.syncItem(later), "armed");
       assert.deepStrictEqual(yield* runOf("def-1"), {
         state: "armed",
@@ -556,14 +489,9 @@ it.effect(
 
 it.effect.each([
   [
-    true,
-    "start",
-    "Tap Start now to start it, Monday to move it, or Cancel. I won't start it on my own: Avalon Flow asks before every start for now.",
-  ],
-  [
     false,
     "start",
-    "Tap Monday to move it, or Cancel. I can't start it now: Avalon Flow asks before every start for now; there is no active agent.",
+    "Tap Monday to move it, or Cancel. I can't start it now: there is no active agent.",
   ],
   [true, "ask", "Tap Start now to start it, Monday to move it, or Cancel."],
   [false, "ask", "Tap Monday to move it, or Cancel."],
@@ -578,19 +506,19 @@ it.effect.each([
         const sql = yield* SqlClient.SqlClient;
         yield* sql`UPDATE kin_agents SET retired_at = 1 WHERE org_id = ${orgId}`;
       }
-      yield* tick(mode === "start" ? headsUpAt : dueAt);
+      yield* tick(dueAt);
       assert.deepInclude(yield* cardOf("def-1"), { text: `Due at 9:00 am. ${note}`, note });
     }).pipe(Effect.provide(layerFor([scheduled])));
   },
 );
 
 it.effect("a Monday tap records the GitHub state of the newly armed run", () => {
-  const linked = makeDeferral("def-1", { links: [issue] });
+  const linked = makeDeferral("def-1", { on_due: "ask", links: [issue] });
   const github = new Map<string, Omit<GithubLinkState, "link">>();
   return Effect.gen(function* () {
     yield* setup();
     yield* (yield* TriggerService.KinTriggerService).syncItem(linked);
-    yield* tick(headsUpAt);
+    yield* tick(dueAt);
     const state = { state: "open", assignees: [], linkedPrs: [] } as const;
     github.set("acme/api#12", state);
     assert.equal(outcome(yield* tap("monday")), "ok");
@@ -599,7 +527,7 @@ it.effect("a Monday tap records the GitHub state of the newly armed run", () => 
       FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = 'def-1'`;
     assert.deepInclude(JSON.parse(row!.snapshot), { github: [{ link: issue, ...state }] });
     yield* tick(nextMonday);
-    assert.notInclude((yield* cardOf("def-1")).text, "couldn't verify GitHub when it was deferred");
+    assert.equal((yield* runOf("def-1"))?.state, "asked");
   }).pipe(
     Effect.provideService(KinDeferralGithubReader, fakeGithub(github)),
     Effect.provide(layerFor([linked])),
@@ -642,11 +570,11 @@ it.effect.each([
 });
 
 it.effect("a Monday tap waits on GitHub only briefly, then moves it without GitHub's state", () => {
-  const linked = makeDeferral("def-1", { links: [issue] });
+  const linked = makeDeferral("def-1", { on_due: "ask", links: [issue] });
   return Effect.gen(function* () {
     yield* setup();
     yield* (yield* TriggerService.KinTriggerService).syncItem(linked);
-    yield* tick(headsUpAt);
+    yield* tick(dueAt);
     const reading = yield* Deferred.make<void>();
     const never = {
       readRepo: () => Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never)),
@@ -670,11 +598,11 @@ it.effect("a Monday tap waits on GitHub only briefly, then moves it without GitH
 it.effect.each(["owner", "member", "stale", "closed"] as const)(
   "a Monday tap reads GitHub only from an owner-level person on the open card: %s",
   (who) => {
-    const linked = makeDeferral("def-1", { links: [issue] });
+    const linked = makeDeferral("def-1", { on_due: "ask", links: [issue] });
     return Effect.gen(function* () {
       yield* setup();
       yield* (yield* TriggerService.KinTriggerService).syncItem(linked);
-      yield* tick(headsUpAt);
+      yield* tick(dueAt);
       if (who === "member") yield* joinChat("zoya", "member");
       if (who === "closed") assert.equal(outcome(yield* tap("cancel")), "ok");
       let reads = 0;
@@ -710,12 +638,12 @@ it.effect.each(["owner", "member", "stale", "closed"] as const)(
 );
 
 it.effect("two Monday taps at once: one moves it, with the GitHub state that tap read", () => {
-  const linked = makeDeferral("def-1", { links: [issue] });
+  const linked = makeDeferral("def-1", { on_due: "ask", links: [issue] });
   return Effect.gen(function* () {
     yield* setup();
     yield* joinChat("meera", "co_owner");
     yield* (yield* TriggerService.KinTriggerService).syncItem(linked);
-    yield* tick(headsUpAt);
+    yield* tick(dueAt);
     const go = yield* Deferred.make<void>();
     const gated = (state: "open" | "closed", reading: Deferred.Deferred<void>) => ({
       readRepo: () =>
@@ -763,10 +691,13 @@ it.effect.each([
   Effect.gen(function* () {
     yield* setup();
     const service = yield* TriggerService.KinTriggerService;
-    yield* service.syncItem(deferral);
-    yield* tick(headsUpAt);
+    yield* service.syncItem(askDeferral);
+    yield* tick(dueAt);
     assert.equal((yield* cardOf("def-1")).phase, "asked");
-    yield* service.syncOrg(orgId, head === undefined ? [] : [makeDeferral("def-1", head)]);
+    yield* service.syncOrg(
+      orgId,
+      head === undefined ? [] : [makeDeferral("def-1", { on_due: "ask", ...head })],
+    );
     const repo = yield* Repository.KinChatRepository;
     const widget = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
     assert.isNotNull(widget.closedAt);
@@ -843,7 +774,7 @@ it.effect("a card in Rhea's chat names Meera when Meera asked", () => {
       });
     });
     yield* check();
-    yield* tick(headsUpAt);
+    yield* tick(dueAt);
     yield* check();
   }).pipe(Effect.provide(layerFor([deferral, meera])));
 });
@@ -863,14 +794,18 @@ const sectionOff = Effect.fn("test.deferralSectionOff")(function* (section: stri
 it.effect(
   "a tap on a card drawn before its work changed is refused, and the card is drawn again",
   () => {
-    const items = [deferral];
+    const items = [askDeferral];
     return Effect.gen(function* () {
       yield* setup();
-      yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-      yield* tick(headsUpAt);
+      yield* (yield* TriggerService.KinTriggerService).syncItem(askDeferral);
+      yield* tick(dueAt);
       const drawn = yield* cardOf("def-1");
       // Edited in memory with the same due and mode: different work.
-      items[0] = makeDeferral("def-1", { title: "Rewrite the importer", what: "Something else" });
+      items[0] = makeDeferral("def-1", {
+        on_due: "ask",
+        title: "Rewrite the importer",
+        what: "Something else",
+      });
       assert.equal(outcome(yield* tap("start_now")), "widget_changed");
       const redrawn = yield* cardOf("def-1");
       assert.isAbove(redrawn.revision, drawn.revision);
@@ -895,12 +830,12 @@ it.effect.each([
   [{ invalid_at: "2026-11-12T00:00:00Z" }, undefined],
   [{ superseded_by: KinMemoryItemId.make("def-2") }, undefined],
 ] as const)("a tap on an item closed in memory is refused: %j", ([head, closed]) => {
-  const items = [deferral];
+  const items = [askDeferral];
   return Effect.gen(function* () {
     yield* setup();
-    yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-    yield* tick(headsUpAt);
-    items[0] = makeDeferral("def-1", head);
+    yield* (yield* TriggerService.KinTriggerService).syncItem(askDeferral);
+    yield* tick(dueAt);
+    items[0] = makeDeferral("def-1", { on_due: "ask", ...head });
     assert.equal(outcome(yield* tap("monday")), "widget_changed");
     const repo = yield* Repository.KinChatRepository;
     const widget = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
@@ -912,36 +847,11 @@ it.effect.each([
   }).pipe(Effect.provide(layerFor(items)));
 });
 
-it.effect(
-  "a link into a section that is off, added after the draw or turned off since, starts nothing",
-  () => {
-    const items = [makeDeferral("def-1", { links: ["C-1"] }), makeDeferral("def-2")];
-    return Effect.gen(function* () {
-      yield* setup();
-      const service = yield* TriggerService.KinTriggerService;
-      for (const entry of items) yield* service.syncItem(entry);
-      yield* tick(headsUpAt);
-      yield* sectionOff("clients");
-      // def-1 was drawn linked to a client; Clients is off now.
-      assert.equal(outcome(yield* tap("start_now")), "invalid_state");
-      // def-2 is linked to a client after its card was drawn.
-      items[1] = makeDeferral("def-2", { links: ["C-1"] });
-      assert.equal(outcome(yield* tap("start_now", `owner-${orgId}`, "def-2")), "widget_changed");
-      assert.equal(outcome(yield* tap("start_now", `owner-${orgId}`, "def-2")), "invalid_state");
-      assert.lengthOf(yield* starts(), 0);
-      assert.deepStrictEqual(
-        [(yield* runOf("def-1"))?.state, (yield* runOf("def-2"))?.state],
-        ["asked", "asked"],
-      );
-    }).pipe(Effect.provide(layerFor(items)));
-  },
-);
-
 it.effect("a paused agent is not started: refused at the tap, and held at the claim", () =>
   Effect.gen(function* () {
     yield* setup();
-    yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-    yield* tick(headsUpAt);
+    yield* (yield* TriggerService.KinTriggerService).syncItem(askDeferral);
+    yield* tick(dueAt);
     assert.equal((yield* cardOf("def-1")).agent, "Lead");
     const sql = yield* SqlClient.SqlClient;
     const pause = (at: number | null) =>
@@ -973,7 +883,7 @@ it.effect("a paused agent is not started: refused at the tap, and held at the cl
       WHERE org_id = ${orgId} AND tag = 'deferral.due' ORDER BY event_id`;
     assert.equal(queued?.state, "queued");
     yield* Fiber.interrupt(claim);
-  }).pipe(Effect.provide(layerFor([deferral]))),
+  }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
 
 // A card the earlier build drew: no taps listed, no source kept with its run.
@@ -982,8 +892,8 @@ it.effect.each(["start_now", "monday", "cancel"] as const)(
   (action) =>
     Effect.gen(function* () {
       yield* setup();
-      yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-      yield* tick(headsUpAt);
+      yield* (yield* TriggerService.KinTriggerService).syncItem(askDeferral);
+      yield* tick(dueAt);
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_deferral_runs SET snapshot_json =
           json_remove(snapshot_json, '$.drawn', '$.source')
@@ -995,7 +905,7 @@ it.effect.each(["start_now", "monday", "cancel"] as const)(
       assert.isUndefined(old.actions);
       assert.equal(outcome(yield* tap(action)), "widget_changed");
       // The deferral tick draws it again from its committed item.
-      yield* tick(headsUpAt + 60_000);
+      yield* tick(dueAt + 60_000);
       const redrawn = yield* cardOf("def-1");
       assert.isAbove(redrawn.revision, old.revision);
       assert.deepInclude(redrawn, { phase: "asked", actions: DECIDE, agent: "Lead" });
@@ -1019,7 +929,7 @@ it.effect.each(["start_now", "monday", "cancel"] as const)(
         (yield* runOf("def-1"))?.state,
         action === "start_now" ? "started" : action === "monday" ? "armed" : "undone",
       );
-    }).pipe(Effect.provide(layerFor([deferral]))),
+    }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
 
 it.effect("a card with no agent to start it lists Monday and Cancel, and says so", () =>
@@ -1028,7 +938,7 @@ it.effect("a card with no agent to start it lists Monday and Cancel, and says so
     yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_agents SET retired_at = 1 WHERE org_id = ${orgId}`;
-    yield* tick(headsUpAt);
+    yield* tick(dueAt);
     const asked = yield* cardOf("def-1");
     assert.deepStrictEqual(asked.actions, ["monday", "cancel"]);
     assert.include(asked.text, "Tap Monday to move it, or Cancel. I can't start it now:");
@@ -1040,8 +950,8 @@ it.effect("a card with no agent to start it lists Monday and Cancel, and says so
 it.effect("a retired agent's card starts with a live fallback, and refuses without one", () =>
   Effect.gen(function* () {
     yield* setup();
-    yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-    yield* tick(headsUpAt);
+    yield* (yield* TriggerService.KinTriggerService).syncItem(askDeferral);
+    yield* tick(dueAt);
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_agents SET retired_at = 1 WHERE org_id = ${orgId}
       AND agent_id = ${`lead-${orgId}`}`;
@@ -1051,17 +961,21 @@ it.effect("a retired agent's card starts with a live fallback, and refuses witho
     assert.equal(outcome(yield* tap("start_now")), "ok");
     const [started] = yield* starts();
     assert.equal(JSON.parse(started!.json).agentId, "lead-fallback");
-  }).pipe(Effect.provide(layerFor([deferral]))),
+  }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
 
 it.effect("taps that aren't this card's are refused and change nothing", () => {
-  const foreign = makeDeferral("def-b", { orgId: otherOrg, chat: KinChatId.make("chat-b") });
+  const foreign = makeDeferral("def-b", {
+    on_due: "ask",
+    orgId: otherOrg,
+    chat: KinChatId.make("chat-b"),
+  });
   return Effect.gen(function* () {
     yield* setup();
     const service = yield* TriggerService.KinTriggerService;
-    yield* service.syncItem(deferral);
+    yield* service.syncItem(askDeferral);
     yield* service.syncItem(foreign);
-    yield* tick(headsUpAt);
+    yield* tick(dueAt);
     const sql = yield* SqlClient.SqlClient;
     const before = { run: yield* runOf("def-1"), card: yield* cardOf("def-1") };
     // Another item's id on this card.
@@ -1095,18 +1009,18 @@ it.effect("taps that aren't this card's are refused and change nothing", () => {
       assert.notEqual(outcome(yield* tap("cancel", person)), "ok", person);
     assert.deepStrictEqual({ run: yield* runOf("def-1"), card: yield* cardOf("def-1") }, before);
     assert.lengthOf(yield* starts(), 0);
-  }).pipe(Effect.provide(layerFor([deferral, foreign])));
+  }).pipe(Effect.provide(layerFor([askDeferral, foreign])));
 });
 
 it.effect("once only: the owner starts it, and a due fire or stale tap cannot start it again", () =>
   Effect.gen(function* () {
     yield* setup();
-    yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-    yield* tick(headsUpAt);
+    yield* (yield* TriggerService.KinTriggerService).syncItem(askDeferral);
+    yield* tick(dueAt);
     const asked = yield* cardOf("def-1");
     assert.equal(asked.phase, "asked");
     assert.equal(outcome(yield* tap("start_now")), "ok");
-    yield* tick(dueAt);
+    yield* tick(dueAt + 60_000);
     assert.equal((yield* runOf("def-1"))?.state, "started");
     const chat = yield* Chat.KinChatService;
     const stale = yield* chat
@@ -1123,15 +1037,15 @@ it.effect("once only: the owner starts it, and a due fire or stale tap cannot st
       .pipe(Effect.result);
     assert.equal(outcome(stale), "widget_changed");
     assert.lengthOf(yield* starts(), 1);
-  }).pipe(Effect.provide(layerFor([deferral]))),
+  }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
 
 it.effect("the owner check leaves out a deferral a tap cancelled", () => {
-  const reviewed = makeDeferral("def-1", { review_by: "2026-11-01" });
+  const reviewed = makeDeferral("def-1", { on_due: "ask", review_by: "2026-11-01" });
   return Effect.gen(function* () {
     yield* setup();
     yield* (yield* TriggerService.KinTriggerService).syncItem(reviewed);
-    yield* tick(headsUpAt);
+    yield* tick(dueAt);
     const check = yield* OwnerCheck.OwnerCheck;
     assert.deepStrictEqual(
       (yield* check.select(orgId)).map((selection) => selection.itemId),
@@ -1143,12 +1057,12 @@ it.effect("the owner check leaves out a deferral a tap cancelled", () => {
 });
 
 it.effect("Monday twice moves once; Cancel then Start now starts nothing", () => {
-  const items = [deferral, makeDeferral("def-2")];
+  const items = [askDeferral, makeDeferral("def-2", { on_due: "ask" })];
   return Effect.gen(function* () {
     yield* setup();
     const service = yield* TriggerService.KinTriggerService;
     for (const entry of items) yield* service.syncItem(entry);
-    yield* tick(headsUpAt);
+    yield* tick(dueAt);
     assert.equal(outcome(yield* tap("monday")), "ok");
     assert.equal(outcome(yield* tap("monday")), "widget_changed");
     assert.deepStrictEqual(yield* runOf("def-1"), { state: "armed", dueAt: nextMonday });
@@ -1165,43 +1079,45 @@ it.effect(
     Effect.gen(function* () {
       yield* setup();
       const service = yield* TriggerService.KinTriggerService;
-      yield* service.syncItem(deferral);
-      yield* tick(headsUpAt);
-      assert.equal(outcome(yield* tap("monday")), "ok");
-      assert.equal(yield* service.syncItem(deferral), "unchanged");
-      // Memory now asks instead of starting, at the same Friday time.
-      const asking = makeDeferral("def-1", { on_due: "ask" });
-      assert.equal(yield* service.syncItem(asking), "armed");
-      assert.deepStrictEqual(yield* runOf("def-1"), { state: "armed", dueAt });
-      assert.deepStrictEqual(yield* triggersOf(), [
-        { id: "deferral:def-1:due", enabled: 1, nextRunAt: dueAt },
-        { id: "deferral:def-1:heads_up", enabled: 0, nextRunAt: null },
-      ]);
+      yield* service.syncItem(askDeferral);
       yield* tick(dueAt);
-      assert.equal((yield* runOf("def-1"))?.state, "asked");
+      assert.equal(outcome(yield* tap("monday")), "ok");
+      assert.equal(yield* service.syncItem(askDeferral), "unchanged");
+      // Memory now starts instead of asking, at a new Friday time.
+      const revised = Date.parse("2026-11-13T03:45:00.000Z");
+      const starting = makeDeferral("def-1", { on_due: "start", due: "2026-11-13T09:15+05:30" });
+      assert.equal(yield* service.syncItem(starting), "armed");
+      assert.deepStrictEqual(yield* runOf("def-1"), { state: "armed", dueAt: revised });
+      assert.deepStrictEqual(yield* triggersOf(), [
+        { id: "deferral:def-1:due", enabled: 1, nextRunAt: revised },
+      ]);
+      yield* tick(revised);
+      assert.equal((yield* runOf("def-1"))?.state, "started");
       // Nothing is left pointing at Monday.
       yield* tick(nextMonday);
-      assert.deepStrictEqual(yield* runOf("def-1"), { state: "asked", dueAt });
+      assert.deepStrictEqual(yield* runOf("def-1"), { state: "started", dueAt: revised });
     }).pipe(Effect.provide(layerFor([deferral]))),
 );
 
 it.effect("a cancelled run stays cancelled while its item is away and when it comes back", () => {
-  const items = [deferral];
+  const items = [askDeferral];
   return Effect.gen(function* () {
     yield* setup();
     const service = yield* TriggerService.KinTriggerService;
-    yield* service.syncItem(deferral);
-    yield* tick(headsUpAt);
+    yield* service.syncItem(askDeferral);
+    yield* tick(dueAt);
     assert.equal(outcome(yield* tap("cancel")), "ok");
     yield* service.syncOrg(orgId, []);
     assert.equal((yield* runOf("def-1"))?.state, "undone");
     yield* service.syncOrg(orgId, items);
     assert.equal((yield* runOf("def-1"))?.state, "undone");
-    yield* tick(dueAt);
+    yield* tick(dueAt + 60_000);
     assert.lengthOf(yield* starts(), 0);
     assert.equal((yield* runOf("def-1"))?.state, "undone");
     // Only a new due arms it again.
-    yield* service.syncOrg(orgId, [makeDeferral("def-1", { due: "2026-11-20T09:00+05:30" })]);
+    yield* service.syncOrg(orgId, [
+      makeDeferral("def-1", { on_due: "ask", due: "2026-11-20T09:00+05:30" }),
+    ]);
     assert.equal((yield* runOf("def-1"))?.state, "armed");
   }).pipe(Effect.provide(layerFor(items)));
 });
@@ -1210,8 +1126,8 @@ it.effect("an Undo after [Monday] holds; a tap on a card drawn before a change i
   Effect.gen(function* () {
     yield* setup();
     const service = yield* TriggerService.KinTriggerService;
-    yield* service.syncItem(deferral);
-    yield* tick(headsUpAt);
+    yield* service.syncItem(askDeferral);
+    yield* tick(dueAt);
     const asked = yield* cardOf("def-1");
     assert.equal(outcome(yield* tap("monday")), "ok");
     // The screen still shows the asked card: its taps say the card changed.
@@ -1232,23 +1148,23 @@ it.effect("an Undo after [Monday] holds; a tap on a card drawn before a change i
     assert.equal(outcome(yield* tap("undo")), "ok");
     assert.deepInclude(yield* cardOf("def-1"), { closed: "undone" });
     assert.equal((yield* runOf("def-1"))?.state, "undone");
-    assert.equal(yield* service.syncItem(deferral), "unchanged");
+    assert.equal(yield* service.syncItem(askDeferral), "unchanged");
     yield* tick(nextMonday);
     assert.lengthOf(yield* starts(), 0);
-  }).pipe(Effect.provide(layerFor([deferral]))),
+  }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
 
 it.effect("the owner's Start now starts at L1", () =>
   Effect.gen(function* () {
     yield* setup("L1");
-    yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-    yield* tick(headsUpAt);
+    yield* (yield* TriggerService.KinTriggerService).syncItem(askDeferral);
+    yield* tick(dueAt);
     assert.equal((yield* runOf("def-1"))?.state, "asked");
     assert.equal(outcome(yield* tap("start_now")), "ok");
     assert.equal((yield* runOf("def-1"))?.state, "started");
     const [started] = yield* starts();
     assert.include(started!.json, '"_tag":"human"');
-  }).pipe(Effect.provide(layerFor([deferral]))),
+  }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
 
 // The agent's owner in its chat, but a teammate in the company: owning the chat grants nothing.
@@ -1258,15 +1174,15 @@ it.effect("a teammate who owns the chat can't Start now, Monday or Cancel", () =
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = ${orgId}
       AND person_id = ${`owner-${orgId}`}`;
-    yield* (yield* TriggerService.KinTriggerService).syncItem(deferral);
-    yield* tick(headsUpAt);
+    yield* (yield* TriggerService.KinTriggerService).syncItem(askDeferral);
+    yield* tick(dueAt);
     const before = { run: yield* runOf("def-1"), triggers: yield* triggersOf() };
     for (const action of ["start_now", "monday", "cancel"])
       assert.equal(outcome(yield* tap(action)), "not_allowed", action);
     assert.deepStrictEqual({ run: yield* runOf("def-1"), triggers: yield* triggersOf() }, before);
     assert.equal(before.run?.state, "asked");
     assert.lengthOf(yield* starts(), 0);
-  }).pipe(Effect.provide(layerFor([deferral]))),
+  }).pipe(Effect.provide(layerFor([askDeferral]))),
 );
 
 it.effect("a co-owner demoted to member can't Undo the card they set", () =>
@@ -1282,7 +1198,7 @@ it.effect("a co-owner demoted to member can't Undo the card they set", () =>
   }).pipe(Effect.provide(layerFor([deferral]))),
 );
 
-it.effect("late due fires ask immediately with the right reason on each side of 30 minutes", () => {
+it.effect("late due starts run immediately and carry lateByMs", () => {
   const late = makeDeferral("def-1");
   const lessLate = makeDeferral("def-2", { due: "2026-11-13T10:00+05:30", said_by: "owner-a" });
   const lessLateDue = Date.parse("2026-11-13T04:30:00.000Z");
@@ -1297,29 +1213,23 @@ it.effect("late due fires ask immediately with the right reason on each side of 
 
     const wake = lessLateDue + 15 * 60_000;
     yield* tick(wake);
-    assert.equal((yield* runOf("def-1"))?.state, "asked");
-    const asked = (yield* cardOf("def-1")).text;
-    assert.include(asked, "it's more than 30 minutes late");
-    assert.include(asked, "This was due at 9:00 am.");
-    assert.deepInclude(yield* cardOf("def-1"), {
-      lateSince: DateTime.formatIso(DateTime.makeUnsafe(dueAt)),
-      note: asked.replace(/^Due at .*?\. /, "").replace(/ This was due at .*\.$/, ""),
-    });
-
-    assert.equal((yield* runOf("def-2"))?.state, "asked");
-    const second = yield* cardOf("def-2");
-    assert.equal(second.phase, "asked");
-    assert.include(second.text, "Avalon Flow asks before every start for now");
-    assert.include(second.text, "This was due at 10:00 am.");
-    assert.notInclude(second.text, "it's more than 30 minutes late");
-    assert.equal(second.lateSince, DateTime.formatIso(DateTime.makeUnsafe(lessLateDue)));
-    assert.isEmpty(yield* starts());
+    assert.equal((yield* runOf("def-1"))?.state, "started");
+    assert.equal((yield* runOf("def-2"))?.state, "started");
+    assert.deepInclude(yield* cardOf("def-1"), { phase: "started", closed: "started" });
+    assert.deepInclude(yield* cardOf("def-2"), { phase: "started", closed: "started" });
+    const started = yield* starts();
+    assert.lengthOf(started, 2);
+    assert.deepStrictEqual(
+      started.map((row) => {
+        const parsed = JSON.parse(row.json);
+        return [parsed.subject.itemId, parsed.lateByMs];
+      }),
+      [
+        ["def-1", wake - dueAt],
+        ["def-2", wake - lessLateDue],
+      ],
+    );
     assert.isEmpty(yield* pendingFires());
-
-    yield* tick(wake + 30 * 60_000);
-    assert.deepStrictEqual(yield* cardOf("def-2"), second);
-    assert.isEmpty(yield* starts());
-    assert.equal((yield* runOf("def-1"))?.state, "asked");
   }).pipe(Effect.provide(layerFor([late, lessLate])));
 });
 
@@ -1336,7 +1246,7 @@ it.effect("drops queued fires for disarmed or moved deferrals", () => {
     for (const entry of items) yield* service.syncItem(entry);
     yield* TestClock.setTime(dueAt);
     yield* scheduler.runDue();
-    assert.lengthOf(yield* pendingFires(), 4);
+    assert.lengthOf(yield* pendingFires(), 3);
 
     // def-3's 9:00 due fire is still queued when due moves to 8:50, already past.
     items[2] = makeDeferral("def-3", { due: "2026-11-13T08:50+05:30" });
@@ -1354,13 +1264,10 @@ it.effect("drops queued fires for disarmed or moved deferrals", () => {
     assert.lengthOf(yield* pendingFires(), 0);
     assert.equal((yield* runOf("def-1"))?.state, "disarmed");
     assert.equal((yield* runOf("def-2"))?.state, "armed");
-    assert.equal((yield* runOf("def-3"))?.state, "asked");
-    const movedAsk = yield* cardOf("def-3");
-    assert.include(movedAsk.text, "Due at 8:50 am.");
-    assert.isEmpty(yield* starts());
+    assert.equal((yield* runOf("def-3"))?.state, "started");
+    assert.lengthOf(yield* starts(), 1);
     yield* tick(dueAt + 30 * 60_000);
-    assert.deepStrictEqual(yield* cardOf("def-3"), movedAsk);
-    assert.isEmpty(yield* starts());
+    assert.lengthOf(yield* starts(), 1);
     assert.lengthOf(yield* handedReminders(), 0);
 
     yield* tick(Date.parse("2026-11-14T03:30:00.000Z"));
@@ -1441,11 +1348,11 @@ it.effect(
       yield* tick(dueAt);
       assert.lengthOf(yield* handedReminders(), 0);
       assert.lengthOf(yield* pendingFires(), 0);
-      assert.equal((yield* runOf("def-l"))?.state, "asked");
+      assert.equal((yield* runOf("def-l"))?.state, "started");
       assert.isFalse(yield* cancel("def-l-missing"));
 
       assert.equal(reason(yield* undo("owner-a", "def-l")), "invalid_state");
-      assert.equal((yield* runOf("def-l"))?.state, "asked");
+      assert.equal((yield* runOf("def-l"))?.state, "started");
       // Once memory records the cancel, the run disarms and stays quiet.
       assert.equal(yield* service.syncItem({ ...cancelled, status: "cancelled" }), "disarmed");
       yield* tick(dueAt + 60 * 60_000);
@@ -1453,60 +1360,6 @@ it.effect(
     }).pipe(Effect.provide(layerFor(items)));
   },
 );
-
-it.effect("held invoice reminders stay queued without blocking later reminders", () => {
-  const held = Array.from({ length: 150 }, (_, i) =>
-    makeDeferral(`def-r-${i}`, { title: "Follow up on INV-1", on_due: "remind" }),
-  );
-  const live = makeDeferral("def-z", {
-    title: "Check the samples",
-    on_due: "remind",
-    due: "2026-11-13T09:01+05:30",
-  });
-  const items = [...held, live];
-  return Effect.gen(function* () {
-    yield* setup();
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0)`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-      VALUES (${orgId}, 'invoice', 'invoices', 'INV-1', 'Invented invoice', 'person',
-        'owner', 'person', 'invoice', 0, 0, '{}')`;
-    const service = yield* TriggerService.KinTriggerService;
-    for (const item of items) yield* service.syncItem(item);
-    yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
-      VALUES (${orgId}, '[{"id":"money","on":false}]', 1, 'owner', 0)`;
-    const threeDays = 3 * 24 * 60 * 60_000;
-    yield* tick(dueAt);
-    yield* tick(dueAt + 60_000);
-    assert.deepStrictEqual(yield* handedReminders(), [{ itemId: live.id, lateByMs: 0 }]);
-    yield* tick(dueAt + threeDays);
-    assert.lengthOf(yield* handedReminders(), 1);
-    assert.lengthOf(yield* pendingFires(), 150);
-    assert.deepStrictEqual(
-      yield* sql`SELECT COUNT(*) AS n FROM kin_trigger_inbox WHERE org_id = ${orgId}
-        AND consumed_at IS NULL AND json_extract(outcome_json, '$.outcome') = 'skipped'
-        AND json_extract(outcome_json, '$.code') = 'section_off'`,
-      [{ n: 150 }],
-    );
-    yield* sql`UPDATE kin_company_shell SET shell_json = '[]', rev = 2 WHERE org_id = ${orgId}`;
-    yield* tick(dueAt + threeDays + 60_000);
-    yield* tick(dueAt + threeDays + 120_000);
-    yield* tick(dueAt + threeDays + 180_000);
-    const delivered = yield* handedReminders();
-    assert.deepStrictEqual(
-      delivered.map(({ itemId }) => itemId).toSorted(),
-      items.map(({ id }) => id).toSorted(),
-    );
-    assert.isTrue(
-      delivered
-        .filter(({ itemId }) => itemId !== live.id)
-        .every(({ lateByMs }) => lateByMs > threeDays),
-    );
-    assert.lengthOf(yield* pendingFires(), 0);
-  }).pipe(Effect.provide(layerFor(items)));
-});
 
 const seedInvoice = Effect.fn("test.deferralInvoice")(function* (
   invoiceDueAt = dueAt - 20 * 24 * 60 * 60_000,
@@ -1605,7 +1458,7 @@ it.effect(
   },
 );
 
-it.effect("a record a person set aside skips an agent's own start at heads-up", () => {
+it.effect("a record a person set aside skips an agent's own start at due", () => {
   const start = makeDeferral("def-held", { trust: "agent", links: ["TF/26/012"] });
   const closed = makeDeferral("def-already-closed", { trust: "agent", links: ["INV-12"] });
   return Effect.gen(function* () {
@@ -1638,12 +1491,12 @@ it.effect("a record a person set aside skips an agent's own start at heads-up", 
       note: null,
       holding: { _tag: "may", forPersonId: null, onWordOf: null },
     });
-    yield* tick(headsUpAt);
+    yield* tick(dueAt);
     assert.equal((yield* runOf(start.id))?.state, "undone");
     const widget = Option.getOrThrow(
       yield* repo.getWidget({ orgId, widgetId: widgetFor(start.id) }),
     );
-    assert.equal(widget.closedAt, DateTime.formatIso(DateTime.makeUnsafe(headsUpAt)));
+    assert.equal(widget.closedAt, DateTime.formatIso(DateTime.makeUnsafe(dueAt)));
     const card = decodeCard(encodeJson(widget.state));
     assert.isEmpty(card.actions ?? []);
     assert.equal((yield* runOf(closed.id))?.state, "undone");
@@ -1653,13 +1506,9 @@ it.effect("a record a person set aside skips an agent's own start at heads-up", 
     );
     assert.deepStrictEqual(
       (yield* triggersOf()).filter(({ id }) => id.includes(start.id)),
-      [
-        { id: Deferrals.deferralTriggerId(start.id, "due"), enabled: 0, nextRunAt: null },
-        { id: Deferrals.deferralTriggerId(start.id, "heads_up"), enabled: 0, nextRunAt: null },
-      ],
+      [{ id: Deferrals.deferralTriggerId(start.id, "due"), enabled: 0, nextRunAt: null }],
     );
     assert.isEmpty(yield* pendingFires());
-    yield* tick(dueAt);
     assert.isEmpty(yield* starts());
   }).pipe(Effect.provide(layerFor([start, closed])));
 });
@@ -2492,8 +2341,7 @@ it.effect.each([
   "cancel while reconcile holds the lock",
   "sync lost after commit",
   "undo cancel",
-  "owner restore with GitHub",
-  "owner restore while GitHub never answers",
+  "owner restore",
   "legacy schedule",
 ] as const)("committed memory arms or disarms immediately: %s", (scenario) =>
   Effect.gen(function* () {
@@ -2522,8 +2370,7 @@ it.effect.each([
     const seeded = scenario !== "set two" && scenario !== "legacy schedule";
     yield* git(source, ["init", "-b", "main"]);
     yield* fs.writeFileString(`${source}/rules.md`, "Invented rules.\n");
-    const hung = scenario === "owner restore while GitHub never answers";
-    const restore = scenario === "owner restore with GitHub" || hung;
+    const restore = scenario === "owner restore";
     if (seeded)
       yield* fs.writeFileString(
         `${source}/${path}`,
@@ -2571,19 +2418,11 @@ it.effect.each([
       Layer.provide(Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void })),
       Layer.provide(config),
     );
-    const reading = yield* Deferred.make<void>();
-    const github = hung
-      ? { readRepo: () => Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never)) }
-      : fakeGithub(new Map([["acme/api#12", { state: "open", assignees: [], linkedPrs: [] }]]));
     const runtime = Layer.merge(writerLayer, Watchdogs.layer).pipe(
       Layer.provideMerge(Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void })),
       Layer.provideMerge(
         layerFor([], {
-          memory: memoryLayer.pipe(
-            Layer.provide(config),
-            Layer.provide(nodeGit),
-            Layer.provide(Layer.succeed(KinDeferralGithubReader, github)),
-          ),
+          memory: memoryLayer.pipe(Layer.provide(config), Layer.provide(nodeGit)),
         }),
       ),
     );
@@ -2605,21 +2444,6 @@ it.effect.each([
         return row;
       });
 
-      if (hung) {
-        // A person waits on this restore: GitHub gets a few seconds, then it arms without its state.
-        const restoring = yield* writer
-          .restore(orgId, { itemId: KinMemoryItemId.make("def-written") })
-          .pipe(Effect.forkChild);
-        yield* Deferred.await(reading);
-        yield* TestClock.adjust("3 seconds");
-        assert.deepInclude(yield* Fiber.join(restoring), { restored: true });
-        const [row] = yield* sql<{ state: string; snapshot: string }>`SELECT state,
-            snapshot_json AS snapshot
-          FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = 'def-written'`;
-        assert.equal(row?.state, "armed");
-        assert.deepInclude(JSON.parse(row!.snapshot), { github: null });
-        return;
-      }
       if (restore) {
         assert.isUndefined(yield* runOf("def-written"));
         assert.deepInclude(
@@ -2628,16 +2452,10 @@ it.effect.each([
             restored: true,
           },
         );
-        const [row] = yield* sql<{ snapshot: string }>`SELECT snapshot_json AS snapshot
-          FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = 'def-written'`;
-        assert.deepInclude(JSON.parse(row!.snapshot), {
-          github: [{ link: issue, state: "open", assignees: [], linkedPrs: [] }],
-        });
-        yield* tick(dueAt).pipe(Effect.provideService(KinDeferralGithubReader, github));
-        assert.notInclude(
-          (yield* cardOf("def-written")).text,
-          "couldn't verify GitHub when it was deferred",
-        );
+        assert.equal((yield* runOf("def-written"))?.state, "armed");
+        yield* tick(dueAt);
+        assert.equal((yield* runOf("def-written"))?.state, "started");
+        assert.lengthOf(yield* starts(), 1);
         return;
       }
 
@@ -2685,7 +2503,7 @@ it.effect.each([
         const rows = sql`SELECT * FROM kin_triggers WHERE org_id = ${orgId} ORDER BY trigger_id`;
         const runs = sql`SELECT * FROM kin_deferral_runs WHERE org_id = ${orgId} ORDER BY item_id`;
         const before = { triggers: yield* rows, runs: yield* runs };
-        assert.lengthOf(before.triggers, 3);
+        assert.lengthOf(before.triggers, 2);
         assert.lengthOf(before.runs, 2);
         yield* TestClock.adjust("1 minute");
         yield* memory.items(orgId);
@@ -3223,4 +3041,71 @@ it.effect("a teammate's direct-chat check-back self-wakes only in that same chat
         AND widget_id IN (${widgetFor("def-self-wake")}, ${widgetFor("def-self-archived")})`,
     );
   }).pipe(Effect.provide(layerFor([checkBack, archivedCheck])));
+});
+
+it.effect(
+  "onDue: start auto-starts directly at dueAt with no heads_up and drops orphaned heads_up fires",
+  () => {
+    const start = makeDeferral("def-auto", { links: [issue] });
+    return Effect.gen(function* () {
+      yield* setup("L0");
+      const sql = yield* SqlClient.SqlClient;
+      const service = yield* TriggerService.KinTriggerService;
+      yield* service.syncItem(start);
+      // Only a due trigger is armed; no heads_up phase.
+      assert.deepStrictEqual(yield* triggersOf(), [
+        { id: "deferral:def-auto:due", enabled: 1, nextRunAt: dueAt },
+      ]);
+      // An orphaned pre-deployment heads_up fire is dropped cleanly as a no-op.
+      yield* sql`INSERT INTO kin_triggers (trigger_id, org_id, subject_json, schedule_json, time_zone,
+          enabled, next_run_at, last_fire_id, created_at, updated_at)
+        VALUES ('deferral:def-auto:heads_up', ${orgId},
+          ${JSON.stringify({ type: "deferral", itemId: "def-auto", phase: "heads_up" })},
+          ${JSON.stringify({ type: "once", runAt: DateTime.formatIso(DateTime.makeUnsafe(headsUpAt)) })},
+          'Asia/Kolkata', 1, ${headsUpAt}, NULL, 0, 0)`;
+      yield* tick(headsUpAt);
+      assert.equal((yield* runOf("def-auto"))?.state, "armed");
+      assert.isEmpty(yield* starts());
+      assert.isEmpty(yield* pendingFires());
+      // At dueAt, it wakes the lead directly without asking.
+      yield* tick(dueAt);
+      assert.equal((yield* runOf("def-auto"))?.state, "started");
+      assert.lengthOf(yield* starts(), 1);
+      assert.deepInclude(yield* cardOf("def-auto"), {
+        phase: "started",
+        closed: "started",
+        actions: [],
+      });
+    }).pipe(Effect.provide(layerFor([start])));
+  },
+);
+
+it.effect("hidden sidebar sections do not block due reminders or deferred starts", () => {
+  const reminder = makeDeferral("def-rem-sec", {
+    title: "Follow up on INV-1",
+    on_due: "remind",
+  });
+  const start = makeDeferral("def-start-sec", {
+    title: "Start work on INV-1",
+    links: ["INV-1"],
+    on_due: "start",
+  });
+  return Effect.gen(function* () {
+    yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
+      VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0)`;
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+      owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
+      VALUES (${orgId}, 'invoice', 'invoices', 'INV-1', 'Invented invoice', 'person',
+        'owner', 'person', 'invoice', 0, 0, '{}')`;
+    const service = yield* TriggerService.KinTriggerService;
+    yield* service.syncItem(reminder);
+    yield* service.syncItem(start);
+    yield* sectionOff("money");
+    yield* tick(dueAt);
+    assert.deepStrictEqual(yield* handedReminders(), [{ itemId: reminder.id, lateByMs: 0 }]);
+    assert.equal((yield* runOf(start.id))?.state, "started");
+    assert.lengthOf(yield* starts(), 1);
+  }).pipe(Effect.provide(layerFor([reminder, start])));
 });

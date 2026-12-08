@@ -1,5 +1,4 @@
 import { sha256Hex } from "../shortHash.ts";
-import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { reminderLateNoteMs } from "../handler/stale.ts";
 import {
   KinAgentId,
@@ -20,8 +19,7 @@ import {
   formatKinWhen,
   kinWhenParts,
 } from "@t3tools/contracts";
-import * as KinShell from "../shell/KinShell.ts";
-import { looksLikeRecordReference, resolveSections } from "../shell/sections.ts";
+import { looksLikeRecordReference } from "../shell/sections.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -39,10 +37,8 @@ import { type DeferralSource, askerOf, firingOrigin } from "./deferralOrigin.ts"
 import { settleStandingReminder } from "./standingReminder.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { memoryDateMillis } from "../memory/frontMatter.ts";
-import { GithubLinkState, githubRef } from "./deferralGithub.ts";
+import { GithubLinkState } from "./deferralGithub.ts";
 import { iso } from "../dayText.ts";
-
-export const HEADS_UP_MS = 30 * 60_000;
 
 export type OnDue = KinDeferralCard["onDue"];
 export type DeferralPhase = "heads_up" | "due";
@@ -77,14 +73,8 @@ export function planDeferral(
     item.superseded_by === null &&
     item.duplicate !== true &&
     dueAt !== null;
-  if (!armed || dueAt === null) return { armed: false, dueAt, onDue, phases: [] };
-  const dueFire = { phase: "due" as const, runAt: dueAt };
-  const phases: DeferralPlan["phases"] =
-    onDue === "start" && !(item.trust === "member" && item.for_chat !== true)
-      ? [{ phase: "heads_up", runAt: dueAt - HEADS_UP_MS }, dueFire]
-      : [dueFire];
-  if (phases.some(({ runAt }) => runAt < 0)) return { armed: false, dueAt, onDue, phases: [] };
-  return { armed, dueAt, onDue, phases };
+  if (!armed || dueAt === null || dueAt < 0) return { armed: false, dueAt, onDue, phases: [] };
+  return { armed, dueAt, onDue, phases: [{ phase: "due", runAt: dueAt }] };
 }
 
 /** The recheck baseline. `github` is null when GitHub couldn't be read at arm time. */
@@ -147,51 +137,8 @@ export const deferralSnapshot = (
   github,
 });
 
-const label = (link: string) => {
-  const ref = githubRef(link);
-  return ref === undefined ? link : `${ref.repo}#${ref.number}`;
-};
-
-/** What changed since arm time; empty means unchanged. */
-export function snapshotChanges(
-  before: DeferralSnapshot,
-  item: MemoryItemHead | undefined,
-  github: ReadonlyArray<GithubLinkState> | null,
-): ReadonlyArray<string> {
-  if (item === undefined) return ["the item is gone"];
-  const changes: Array<string> = [];
-  if (item.status !== "open") changes.push(`the item is ${item.status}`);
-  if (item.invalid_at !== null) changes.push("the item was invalidated");
-  if (item.superseded_by !== before.supersededBy)
-    changes.push(`the item was superseded by ${item.superseded_by}`);
-  if (item.recorded_at !== before.recordedAt) changes.push("the item was edited");
-  const sameLinks =
-    item.links.length === before.links.length &&
-    item.links.every((link) => before.links.includes(link));
-  if (!sameLinks) changes.push("its links changed");
-  if (before.github === undefined || before.github === null)
-    changes.push("changed: couldn't verify GitHub when it was deferred");
-  else if (github === null) changes.push("changed: couldn't verify GitHub");
-  else
-    for (const previous of before.github) {
-      const current = github.find((entry) => entry.link === previous.link);
-      const name = label(previous.link);
-      if (current === undefined) continue;
-      if (current.state !== previous.state) changes.push(`${name} is ${current.state}`);
-      for (const person of current.assignees)
-        if (!previous.assignees.includes(person)) changes.push(`${person} was assigned to ${name}`);
-      for (const person of previous.assignees)
-        if (!current.assignees.includes(person))
-          changes.push(`${person} was unassigned from ${name}`);
-      for (const pr of current.linkedPrs)
-        if (!previous.linkedPrs.includes(pr)) changes.push(`PR #${pr} was linked to ${name}`);
-    }
-  return changes;
-}
-
-// A due start always asks first.
 const then: Record<OnDue, string> = {
-  start: "I'll ask you to start it then.",
+  start: "I'll start it then.",
   remind: "I'll remind you then.",
   ask: "I'll ask you then.",
   chase: "I'll chase it then.",
@@ -238,9 +185,6 @@ export const KinDeferralStopSwitch = Context.Reference<{
 }>("t3/kin/triggers/deferrals/KinDeferralStopSwitch", {
   defaultValue: () => ({ isStopped: () => Effect.succeed(true) }),
 });
-
-/** The lead level work may start at by itself; an owner-level person's own [Start now] needs none. */
-export const startsAtLevel = (level: string) => level === "L2" || level === "L3";
 
 /** What a deferral's due work is traced back by: the chat it names and the event it came from. */
 
@@ -461,22 +405,6 @@ export function deferralRecordReferences(title: string, links: ReadonlyArray<str
   ]);
 }
 
-export const deferredSectionOff = Effect.fn("Deferrals.sectionOff")(function* (
-  orgId: KinOrgId,
-  title: string,
-  links: ReadonlyArray<string> = [],
-) {
-  const references = deferralRecordReferences(title, links);
-  if (references.size === 0) return false;
-  const shell = yield* KinShell.get(orgId);
-  if (KinShell.builtInsOn(shell)) return false;
-  const sectionOfReference = yield* resolveSections(orgId, references, KIN_OWNER_LEVEL);
-  return [...references].some((reference) => {
-    const section = sectionOfReference(reference);
-    return section !== null && !KinShell.sectionOn(shell, section);
-  });
-});
-
 export const makeDeferralStarter = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const queue = yield* KinEventQueue.KinEventQueue;
@@ -509,12 +437,6 @@ export const makeDeferralStarter = Effect.gen(function* () {
     readonly silent?: boolean;
   }) {
     const { orgId, itemId, dueAt, at, now } = input;
-    if (
-      yield* deferredSectionOff(orgId, input.card.title, input.item?.links).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      )
-    )
-      return false;
     const lead = yield* promiserLead(sql, orgId, input.item);
     if (lead === undefined) return false;
     const origin = yield* firingOrigin(sql, orgId, input.item, lead);

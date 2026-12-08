@@ -22,7 +22,6 @@ import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import {
   DeferralSnapshot,
-  HEADS_UP_MS,
   agentPaused,
   confirmText,
   deferralFingerprint,
@@ -202,9 +201,6 @@ export const applyDeferralTap = Effect.fn("KinDeferralCard.apply")(function* (
         WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = ${run.state}`;
       const fires: ReadonlyArray<readonly [string, number]> = [
         [deferralTriggerId(itemId, "due"), monday],
-        ...(card.onDue === "start"
-          ? [[deferralTriggerId(itemId, "heads_up"), monday - HEADS_UP_MS] as const]
-          : []),
       ];
       // Both columns carry the new instant, so a later replan from memory rewrites them whole.
       for (const [triggerId, at] of fires) {
