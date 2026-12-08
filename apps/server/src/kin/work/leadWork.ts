@@ -96,6 +96,7 @@ import { FieldInputs, RawRecordFields, turnFiles, typedFields } from "./leadFiel
 import * as KinShell from "../shell/KinShell.ts";
 import { sectionOfKey } from "../shell/sections.ts";
 import * as Deals from "./deals.ts";
+import { dealValueSeen, dealValuesSeen } from "./dealValues.ts";
 import { stagesOf } from "./dealStages.ts";
 import {
   CreateFrom,
@@ -2917,6 +2918,10 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
           },
         };
   const whole = team !== undefined && (yield* viewWhole(lead, team, row));
+  const valued =
+    team === undefined ||
+    row.registerId !== "deals" ||
+    dealValueSeen(yield* dealValuesSeen(lead.orgId, viewer), row);
   const deals = yield* withPromises(
     lead,
     team,
@@ -3094,7 +3099,12 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
               (field) => field.field === "record" && field.to !== null && dealLinks.has(field.to),
             ),
         )
-      : detail.changes.filter((change) => change.kind !== "linked")
+      : detail.changes.flatMap((change) => {
+          if (change.kind === "linked") return [];
+          if (valued) return [change];
+          const fields = change.fields.filter((field) => field.field !== "value");
+          return change.kind === "updated" && fields.length === 0 ? [] : [{ ...change, fields }];
+        })
     ).map((change) => ({
       at: change.at,
       by: actor(change.by),

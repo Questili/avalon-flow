@@ -24,7 +24,8 @@ const Label = KinTrimmedText.check(Schema.isMaxLength(60));
 export const KIN_SPACE_LIMITS = {
   pages: 8,
   partsPerPlace: 24,
-  shows: 12,
+  /** Every field a list can have (20 of its own and the built-in ones), in one table. */
+  shows: 40,
   where: 8,
   actions: 4,
   opsPerChange: 40,
@@ -33,7 +34,10 @@ export const KIN_SPACE_LIMITS = {
   depth: 4,
   bodyBytes: 32_768,
   paramChars: 80,
+  /** A filter's or an action's value: a long name or a note, never a document. */
+  valueChars: 1_000,
 } as const;
+const Value = KinTrimmedText.check(Schema.isMaxLength(KIN_SPACE_LIMITS.valueChars));
 
 /** The lists a source may read; each is read and written by its own governed code on the host. */
 export const KIN_SPACE_LISTS = ["clients", "deals"] as const;
@@ -77,7 +81,7 @@ export const KIN_SPACE_OPS = ["is", "not", "in", "has", "empty", "set", "before"
 export const KinSpaceWhere = Schema.Struct({
   field: KinSpaceFieldName,
   op: Schema.Literals(KIN_SPACE_OPS),
-  value: Schema.optional(Schema.Union([Label, Schema.Array(Label).check(Schema.isMaxLength(20))])),
+  value: Schema.optional(Schema.Union([Value, Schema.Array(Value).check(Schema.isMaxLength(20))])),
 });
 export type KinSpaceWhere = typeof KinSpaceWhere.Type;
 
@@ -199,7 +203,7 @@ export const KinSpaceActions = Schema.Struct({
       /** Fields asked for before it runs; the first is required. */
       ask: Fields,
       /** Values it always sets, such as a client's kind. */
-      set: Schema.optional(Schema.Record(KinSpaceFieldName, Label)),
+      set: Schema.optional(Schema.Record(KinSpaceFieldName, Value)),
     }),
   ).check(Schema.isMinLength(1), Schema.isMaxLength(KIN_SPACE_LIMITS.actions)),
 });
@@ -533,6 +537,7 @@ export const KinSpaceCatalogue = Schema.Struct({
     pages: Schema.Number,
     partsPerPlace: Schema.Number,
     shows: Schema.Number,
+    valueChars: Schema.Number,
     where: Schema.Number,
     actions: Schema.Number,
     opsPerChange: Schema.Number,

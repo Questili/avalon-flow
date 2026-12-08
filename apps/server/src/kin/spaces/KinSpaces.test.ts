@@ -26,6 +26,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as KinRefreshHub from "../chat/KinRefreshHub.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
+import * as KinShell from "../shell/KinShell.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Deals from "../work/deals.ts";
@@ -58,7 +59,13 @@ const identity = Layer.mock(KinIdentity)({
 const gate = Layer.mock(KinLevelGate)({
   ask: () => Effect.fail(new KinChatError({ reason: "unavailable", message: "No chat here." })),
 });
-const layer = Layer.mergeAll(KinRecords.layer, identity, gate, KinRefreshHub.layer).pipe(
+const layer = Layer.mergeAll(
+  KinRecords.layer,
+  identity,
+  gate,
+  KinRefreshHub.layer,
+  KinShell.layer,
+).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -449,6 +456,32 @@ describe("the access review's probes", () => {
     }).pipe(Effect.provide(layer)),
   );
 });
+
+it.effect("a space shows nothing of a section the company switched off, and stays open", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const shell = yield* KinShell.KinShell;
+    const lists = (name: string) =>
+      KinSpaces.view(who(name), { orgId, space: "prospects" }).pipe(
+        Effect.map((view) => view.lists.map((one) => one.list)),
+      );
+    assert.deepStrictEqual(yield* lists("rhea"), ["clients", "deals"]);
+    for (const [off, left] of [
+      ["deals", ["clients"]],
+      ["clients", []],
+    ] as const) {
+      const { rev } = yield* shell.get(orgId);
+      yield* shell.set(orgId, id("rhea"), rev, [{ id: off, on: false }]);
+      for (const name of ["rhea", "zoya"]) {
+        assert.deepStrictEqual(yield* lists(name), [...left], `${name} without ${off}`);
+        assert.deepStrictEqual(
+          (yield* KinSpaces.catalogue(who(name), orgId)).sources.map((one) => one.list),
+          [...left],
+        );
+      }
+    }
+  }).pipe(Effect.provide(layer)),
+);
 
 describe("one rule for deal values", () => {
   it.effect(
