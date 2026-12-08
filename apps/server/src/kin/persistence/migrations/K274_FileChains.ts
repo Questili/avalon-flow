@@ -28,21 +28,24 @@ export default Effect.gen(function* () {
       WHERE org_id = NEW.org_id AND file_id = NEW.file_id;
   END`;
   // Moved: its own chain anew, then each row below it keeps what was under it, after the new one.
-  yield* sql`CREATE TRIGGER IF NOT EXISTS kin_files_chain_moved AFTER UPDATE OF parent_id ON kin_files
+  // A parent with no chain (missing, or never written) leaves none below it: no chain opens nothing.
+  yield* sql`DROP TRIGGER IF EXISTS kin_files_chain_moved`;
+  yield* sql`CREATE TRIGGER kin_files_chain_moved AFTER UPDATE OF parent_id ON kin_files
     WHEN NEW.parent_id IS NOT OLD.parent_id BEGIN
     UPDATE kin_files SET chain_json = CASE WHEN NEW.parent_id IS NULL THEN '[]'
         ELSE (SELECT json_insert(p.chain_json, '$[#]', p.file_id) FROM kin_files p
           WHERE p.org_id = NEW.org_id AND p.file_id = NEW.parent_id) END
       WHERE org_id = NEW.org_id AND file_id = NEW.file_id;
-    UPDATE kin_files SET chain_json = (SELECT json_group_array(id) FROM (
-        SELECT j.value AS id, 0 AS part, j.key AS at FROM kin_files m, json_each(m.chain_json) j
-          WHERE m.org_id = NEW.org_id AND m.file_id = NEW.file_id
-        UNION ALL SELECT NEW.file_id, 1, 0
-        UNION ALL SELECT d.value, 2, d.key FROM json_each(kin_files.chain_json) d
-          WHERE d.key > (SELECT x.key FROM json_each(kin_files.chain_json) x
-            WHERE x.value = NEW.file_id)
-        ORDER BY part, at))
-      WHERE org_id = NEW.org_id AND EXISTS (SELECT 1 FROM json_each(kin_files.chain_json) e
-        WHERE e.value = NEW.file_id);
+    UPDATE kin_files SET chain_json = CASE WHEN (SELECT m.chain_json FROM kin_files m
+          WHERE m.org_id = NEW.org_id AND m.file_id = NEW.file_id) IS NULL THEN NULL
+        ELSE (SELECT json_group_array(id ORDER BY part, at) FROM (
+          SELECT j.value AS id, 0 AS part, j.key AS at FROM kin_files m, json_each(m.chain_json) j
+            WHERE m.org_id = NEW.org_id AND m.file_id = NEW.file_id
+          UNION ALL SELECT NEW.file_id, 1, 0
+          UNION ALL SELECT d.value, 2, d.key FROM json_each(kin_files.chain_json) d
+            WHERE d.key > (SELECT x.key FROM json_each(kin_files.chain_json) x
+              WHERE x.value = NEW.file_id))) END
+      WHERE org_id = NEW.org_id AND file_id <> NEW.file_id
+        AND EXISTS (SELECT 1 FROM json_each(kin_files.chain_json) e WHERE e.value = NEW.file_id);
   END`;
 });

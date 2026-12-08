@@ -823,11 +823,12 @@ describe("kin_picture", () => {
         const share = (on: 0 | 1) =>
           sql`UPDATE kin_records SET team_shared = ${on} WHERE org_id = ${orgId} AND key = ${own.doc}`;
         yield* share(1);
+        // Shared with the team, every teammate reads it: Files is everyone's, no switch needed.
         assert.deepStrictEqual(
           [yield* reads(dev), yield* reads(meera)],
           [
             [true, true, true],
-            [false, false, false],
+            [true, true, true],
           ],
         );
         // A label still hides it.

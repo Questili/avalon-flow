@@ -587,14 +587,23 @@ it.effect("a restore is a new version that brings the old text back, and is undo
       [diff.additions, diff.deletions, diff.changedSections],
       [1, 1, ["timeline"]],
     );
-    // Only the owner reads or restores.
+    // A teammate reads it, unlabelled; only the owner level restores.
     assert.strictEqual(
+      (yield* OwnerDocs.get([{ _tag: "person", orgId, personId: mateId }], { orgId, key })).key,
+      key,
+    );
+    assert.notStrictEqual(
       reasonOf(
         yield* Effect.flip(
-          OwnerDocs.get([{ _tag: "person", orgId, personId: mateId }], { orgId, key }),
+          OwnerDocs.restore([{ _tag: "person", orgId, personId: mateId }], {
+            orgId,
+            key,
+            version: 1,
+            latest: 4,
+          }),
         ),
       ),
-      "not_allowed",
+      undefined,
     );
     assert.strictEqual((yield* Docs.versionOf(orgId, recordId))!.version, 4);
   }).pipe(Effect.provide(layer)),
@@ -715,6 +724,9 @@ it.effect("a turn others read reaches only docs they all see, and restores none"
   Effect.gen(function* () {
     yield* seed;
     const created = yield* newDoc();
+    // Labelled private: a doc the teammate behind the turn may not see.
+    yield* (yield* SqlClient.SqlClient)`UPDATE kin_records SET sensitive = 1,
+      marked_by_person_id = ${ownerId} WHERE record_id = ${created.row.recordId}`;
     yield* turn("mate", "shared");
     const shared = { orgId, agentId: lead, wakeupId: "wake" };
     const tools = Object.keys(KinDocsToolkit.tools);
@@ -938,6 +950,9 @@ it.effect(
         sensitive: false,
       });
       assert.isFalse(lowered.sensitive);
+      // Unlabelled it is still company money: theirs to read only with Money.
+      assert.isFalse(yield* seen(proposal.key));
+      yield* sql`UPDATE kin_people SET sees_money = 1 WHERE person_id = ${mateId}`;
       assert.isTrue(yield* seen(proposal.key));
       yield* OwnerDocs.label([owner], { orgId, key: proposal.key, sensitive: true });
       assert.isFalse(yield* seen(proposal.key));
@@ -965,10 +980,10 @@ it.effect(
           WHERE project_id = ${project.row.recordId} AND register_id = 'docs' ORDER BY key`,
         [prd.key, made.key, filed[0]!.key, filed[1]!.key].toSorted().map((key) => ({ key })),
       );
-      // Off the project, its docs go with it.
+      // Off the project, its unlabelled docs stay theirs to read, as everyone's.
       yield* sql`UPDATE kin_records SET fields_json = json_remove(fields_json, '$.members')
         WHERE record_id = ${project.row.recordId}`;
-      assert.isFalse(yield* seen(prd.key));
+      assert.isTrue(yield* seen(prd.key));
 
       // The owner lowers a label, and a later agent write leaves his call.
       assert.isFalse(
@@ -1096,11 +1111,11 @@ it.effect(
       assert.strictEqual(read.version, 2);
       assert.include(read.body, "Starter costs 12 invented credits.");
       const request = { orgId, key, version: 1, latest: 2 };
-      // Arjun holds a task in it, without Files: to him it is no doc at all.
+      // Arjun holds a task in it: he reads it, and may not restore it.
       assert.propertyVal(
         yield* OwnerDocs.restore(as(ids.arjun), request).pipe(Effect.flip),
         "reason",
-        "not_found",
+        "not_allowed",
       );
       const restored = yield* OwnerDocs.restore(as(ids.dev), request);
       assert.strictEqual(restored.body, plan);
@@ -1163,11 +1178,8 @@ it.effect("a lead files their own unfiled docs and docs in their own projects on
         allowed,
         row.title,
       );
-    // Holding a task in Zoya's project is no way to its docs: they open only to its people.
-    assert.strictEqual(
-      reasonOf(yield* Effect.flip(OwnerDocs.get(filingLead, { orgId, key: siteDoc.key }))),
-      "not_found",
-    );
+    // Zoya's project's doc is everyone's to read, Dev's too; filing it is its lead's.
+    assert.isUndefined((yield* OwnerDocs.get(filingLead, { orgId, key: siteDoc.key })).fileable);
     for (const row of [other, companyDoc, policy])
       assert.include(yield* file(row).pipe(Effect.flip), refusal);
     assert.include(yield* file(own, site).pipe(Effect.flip), refusal);
@@ -1194,12 +1206,8 @@ it.effect("a lead files their own unfiled docs and docs in their own projects on
     yield* records.update(orgId, agentWriter(lead), app.key, {
       owner: { _tag: "person", personId: ids.zoya },
     });
-    // No longer its lead or one of its people, Dev no longer opens the project's folder, nor what
-    // he filed there.
-    assert.strictEqual(
-      reasonOf(yield* Effect.flip(OwnerDocs.get(filingLead, { orgId, key: own.key }))),
-      "not_found",
-    );
+    // No longer its lead, Dev still reads what he filed there, and may no longer file it.
+    assert.isUndefined((yield* OwnerDocs.get(filingLead, { orgId, key: own.key })).fileable);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1335,10 +1343,10 @@ it.effect(
         yield* refusal(edit(ids.dev, companyDoc.key, "Starter is free.")),
         notAllowed,
       );
-      // A doc they can't read is no doc at all: Dev only holds a task in Zoya's project.
+      // Dev only holds a task in Zoya's project: he reads its doc, and may not change it.
       assert.strictEqual(
         (yield* refusal(edit(ids.dev, siteDoc.key, "Starter is free.")))[0],
-        "not_found",
+        "not_allowed",
       );
       // Arjun, without Files, opens no doc: holding a task in a project is no way in.
       for (const key of [appDoc.key, siteDoc.key])
@@ -1540,7 +1548,7 @@ it.effect(
         [ids.arjun, kept.row.key],
         [ids.dev, siteDoc.key],
       ] as const)
-        assert.strictEqual((yield* refusal(remove(personId, key)))[0], "not_found");
+        assert.strictEqual((yield* refusal(remove(personId, key)))[0], "not_allowed");
       // The owner deletes it: gone from Docs and its search, kept in Deleted with who and when.
       const before = yield* OwnerDocs.get([owner], { orgId, key: appDoc.key });
       assert.isTrue(before.deletable);
@@ -1565,7 +1573,7 @@ it.effect(
       assert.notInclude(hits, appDoc.key);
       // Its project's lead sees it there and may bring it back; Arjun may not.
       assert.include(yield* listed(ids.dev, true), appDoc.key);
-      assert.strictEqual((yield* refusal(remove(ids.arjun, appDoc.key, false)))[0], "not_found");
+      assert.strictEqual((yield* refusal(remove(ids.arjun, appDoc.key, false)))[0], "not_allowed");
       // Deleting it again changes nothing.
       const [rev] = yield* sql<{
         rev: number;
@@ -2123,6 +2131,8 @@ it.effect("an exact identifier takes the last slot over a memory word hit", () =
 it.effect("an unreadable identifier is indistinguishable from a missing one", () =>
   Effect.gen(function* () {
     yield* seedKeySearch();
+    // Kept from her by its label: a doc's identifier then finds nothing, as a missing one.
+    yield* (yield* SqlClient.SqlClient)`UPDATE kin_records SET sensitive = 1 WHERE key = 'D-18'`;
     const zoya = { _tag: "person" as const, orgId, personId: mateId };
     const find = (text: string, who = zoya) =>
       OwnerDocs.search([who], { orgId, everything: true, text });
@@ -2257,7 +2267,7 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
     fields: { members: ["person:mate"] },
     notes: "Price 9000 credits, net 30 terms",
   });
-  yield* row("docs", "D-19", "Rhea's own memo");
+  yield* row("docs", "D-19", "Rhea's own memo", { sensitive: 1 });
   yield* row("docs", "D-21", "Shared yard rules", { shared: 1 });
   for (const key of ["D-18", "D-19", "D-21"])
     yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body, title, kind,
@@ -2355,6 +2365,7 @@ it.effect("an identifier finds a record only for the people who open it by going
         "Arjun": [
           "C-6",
           "CT-7",
+          "D-18",
           "D-21",
           "DL-20",
           "EXP-27",
@@ -2441,6 +2452,8 @@ it.effect("an identifier finds a record only for the people who open it by going
         "Zoya": [
           "C-6",
           "CT-7",
+          "D-18",
+          "D-21",
           "DL-20",
           "EXP2-5",
           "LN-1",
@@ -2650,7 +2663,8 @@ it.effect(
         ],
         (key) => agentKeys(key).pipe(Effect.map((found) => [key, found.includes(key)] as const)),
       );
-      expect.soft(zoyaSees.filter(([, found]) => found)).toEqual([]);
+      // Docs are everyone's but what is labelled: the shared yard rules, not Rhea's memo.
+      expect.soft(zoyaSees.filter(([, found]) => found)).toEqual([["D-21", true]]);
       expect.soft((yield* agentKeys("YM-1"))[0]).toBe("YM-1");
       expect.soft((yield* agentKeys("P-9"))[0]).toBe("P-9");
       // An identifier that matches no word still widens to any word, as a missing one does.
@@ -3628,15 +3642,15 @@ it.effect(
         }),
       );
       assert.strictEqual(reasonOf(notTheirs), "not_allowed");
-      // Nor does an older doc merely attributed to their ask show to them: only one filed as theirs.
+      // An older doc merely attributed to their ask reads as any unlabelled doc, never as theirs.
       const attributed = yield* newDoc(plan, {
         title: "Invented owner notes",
         originKey: "test:owner-notes",
       });
       yield* sql`UPDATE kin_records SET asked_by_person_id = ${mateId}
         WHERE org_id = ${orgId} AND record_id = ${attributed.row.recordId}`;
-      const unseen = yield* Effect.flip(OwnerDocs.get([mate], { orgId, key: attributed.row.key }));
-      assert.strictEqual(reasonOf(unseen), "not_found");
+      const notTheirsToSet = yield* OwnerDocs.get([mate], { orgId, key: attributed.row.key });
+      assert.notProperty(notTheirsToSet, "readers");
       // Filed under a project of theirs whose client they can't see: no client, and none shown.
       for (const [list, name, prefix] of [
         ["clients", "Clients", "C"],
@@ -3665,8 +3679,7 @@ it.effect(
         WHERE org_id = ${orgId} AND key = ${onProject.key}`;
       assert.deepStrictEqual(filedOn, { party: null, project: "rec-fitout" });
       assert.notProperty(onProject, "client");
-      // The owner's doc on that project is filed in its client's folder, which she can't open:
-      // she doesn't see it at all, and nothing she reads names the client.
+      // The owner's doc on that project is filed in its client's folder, unlabelled: she reads it.
       const ownersOnProject = yield* newDoc(plan, {
         title: "Invented fit-out budget",
         projectId: "rec-fitout",
@@ -3674,14 +3687,8 @@ it.effect(
       });
       assert.strictEqual(ownersOnProject.row.partyId, "rec-acme");
       assert.strictEqual(
-        reasonOf(
-          yield* Effect.flip(OwnerDocs.get([mate], { orgId, key: ownersOnProject.row.key })),
-        ),
-        "not_found",
-      );
-      assert.notInclude(
-        JSON.stringify((yield* OwnerDocs.list([mate], { orgId })).docs),
-        "Invented Acme",
+        (yield* OwnerDocs.get([mate], { orgId, key: ownersOnProject.row.key })).key,
+        ownersOnProject.row.key,
       );
       const companyDraft = {
         sourceEventId: "ask-event",
@@ -4232,17 +4239,17 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       message: "Only the person writing this doc, or an owner, can change who reads it.",
     });
     yield* projectMembers([`person:${zoya.personId}`]);
-    assert.isFalse(yield* reads(arjun, key));
-    // Shared with the team, it stays in the project's folder: off the project, Arjun still can't.
+    // Filed in a project, it is everyone's to read, Arjun's off the project too.
+    assert.isTrue(yield* reads(arjun, key));
     const team = yield* set(zoya, "team", arjunRead.rev);
     assert.strictEqual(team.readers, "team");
-    assert.isFalse(yield* reads(arjun, key));
+    assert.isTrue(yield* reads(arjun, key));
     assert.deepStrictEqual(yield* set(zoya, "team", arjunRead.rev), team);
     assert.strictEqual(
       reasonOf(yield* Effect.flip(set(zoya, "owners", arjunRead.rev))),
       "conflict",
     );
-    assert.isFalse(yield* reads(arjun, key));
+    assert.isTrue(yield* reads(arjun, key));
     assert.strictEqual((yield* set(zoya, "draft", team.rev)).readers, "draft");
     const [mark] = yield* sql<{ by: string; shared: number }>`SELECT
         marked_by_person_id AS "by", team_shared AS shared FROM kin_records
@@ -4261,9 +4268,9 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
 
     assert.strictEqual((yield* set(rhea, "team")).readers, "team");
     assert.strictEqual(reasonOf(yield* Effect.flip(set(zoya, "draft", team.rev))), "conflict");
-    assert.isFalse(yield* reads(arjun, key), "still not on the project");
+    assert.isTrue(yield* reads(arjun, key), "a project's doc, not on the project");
     assert.strictEqual((yield* set(meera, "owners")).readers, "owners");
-    assert.isFalse(yield* reads(arjun, key));
+    assert.isTrue(yield* reads(arjun, key), "filed in a project, unlabelled");
     const keptToOwners = yield* OwnerDocs.label([rhea], { orgId, key, sensitive: true });
     assert.notProperty(keptToOwners, "readers");
     assert.notProperty(keptToOwners, "readersCan");

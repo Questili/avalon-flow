@@ -71,7 +71,6 @@ import {
   openProject,
   readDoc,
   readsClients,
-  readsDocs,
   readsMemory,
   readsMoney,
   searchMemory,
@@ -1371,7 +1370,6 @@ const GATED: Partial<
   list_deals: readsClients,
   create_deal: readsClients,
   update_deal: readsClients,
-  write_doc: readsDocs,
 };
 
 const OWNER_LISTED = new Set([

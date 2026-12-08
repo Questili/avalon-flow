@@ -4390,7 +4390,6 @@ describe("KinChatService", () => {
             "owner level",
           ],
           [places(1, 0, 0), places(0, 0, 0), "Clients"],
-          [places(0, 1, 0), places(0, 0, 0), "Docs"],
           [places(0, 0, 1), places(0, 0, 0), "Money"],
           [sectionSwitch("clients", false), sectionSwitch("clients", true), "Clients section"],
           [sectionSwitch("deals", false), sectionSwitch("deals", true), "Deals section"],

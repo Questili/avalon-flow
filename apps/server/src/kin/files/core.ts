@@ -112,6 +112,11 @@ export const ownersRole = (role: string) =>
 export const OWNERS_ALWAYS = "Money and From mail stay the owners' only, wherever they are.";
 // A doc's own changes go through its doc (`docItems.ts`); these refusals keep any other way out.
 const DOC_IN_DOCS = "Rename, delete or bring back a doc on its own.";
+const DOCS_INSIDE =
+  "A folder with docs in it moves only within where they are filed. Move the docs on their own first.";
+/** The role a node is filed under: the nearest folder above it that Kin files by. */
+const filedUnder = (chain: ReadonlyArray<Row>) =>
+  chain.slice(0, -1).findLast((node) => filingRole(node.role) !== null)?.role ?? null;
 /** A doc's changes Undo reverses through the doc itself (`docItems.ts`); its versions are History's. */
 export const DOC_UNDOABLE: ReadonlySet<string> = new Set(["rename", "move", "trash", "restore"]);
 const TOP = "The top of Files can't be changed.";
@@ -1062,9 +1067,10 @@ export function build(
     const team = yield* sql<{
       personId: KinPersonId;
       name: string;
+      money: number;
     }>`SELECT p.person_id AS "personId",
-        p.display_name AS name FROM kin_people p
-      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND COALESCE(p.sees_docs, 0) = 1
+        p.display_name AS name, COALESCE(p.sees_money, 0) AS money FROM kin_people p
+      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
         AND NOT (${sql.literal(isOwnerLevelSql("p"))})
       ORDER BY p.display_name, p.person_id`;
     const all = [...rows];
@@ -1075,7 +1081,7 @@ export function build(
     for (const person of team) {
       const viewer: Viewer = {
         all: false,
-        people: [{ personId: person.personId, owner: false, files: true }],
+        people: [{ personId: person.personId, owner: false, money: person.money === 1 }],
       };
       each.push({ viewer, seen: yield* recordsSeen(orgId, viewer, all) });
     }
@@ -1088,7 +1094,9 @@ export function build(
     const gains = (before: ReadonlyArray<Row>, after: ReadonlyArray<Row>) => {
       const had = readers(before);
       const has = readers(after);
-      return team.filter((person) => has.has(person.personId) && !had.has(person.personId));
+      return team
+        .filter((person) => has.has(person.personId) && !had.has(person.personId))
+        .map(({ personId, name }) => ({ personId, name }));
     };
     return { gains };
   });
@@ -1417,15 +1425,13 @@ export function build(
     return false;
   });
   const nameTaken = invalid(diskMessage({ _tag: "DiskFailure", code: "EEXIST" }));
-  const agentDraftName = (name: string) =>
-    suffixed(name.lastIndexOf(".") === 0 ? `Untitled${name}` : name, "agent draft");
 
   const freeNames = Effect.fn("KinFiles.freeNames")(function* (
     draft: Draft,
     parent: ReadonlyArray<Row>,
     name: string,
     fileId: string,
-    mode: "change" | "role" | "found" | "numbered" | "agent-save" = "change",
+    mode: "change" | "role" | "found" | "numbered" = "change",
   ) {
     const parentId = parent.at(-1)!.fileId;
     const stored = yield* rowsBy(sql`f.org_id = ${draft.orgId} AND f.parent_id = ${parentId}
@@ -1469,12 +1475,7 @@ export function build(
     });
 
     let shownName = name;
-    const savesBeside = mode === "agent-save" && (yield* visibleClash(nameKey(name)));
-    if (savesBeside) {
-      const stem = name.slice(0, name.lastIndexOf("."));
-      if (!nameKey(stem).endsWith(" (agent draft)")) shownName = agentDraftName(name);
-    }
-    if (mode === "numbered" || savesBeside) {
+    if (mode === "numbered") {
       const preferred = shownName;
       for (let n = 2; yield* visibleClash(nameKey(shownName)); n += 1)
         shownName = numbered(preferred, n);
@@ -1558,7 +1559,7 @@ export function build(
     fields: Omit<NewRow, "parentId" | "diskName" | "fileId" | "sha256" | "bytes" | "identity">,
     op: "make" | "copy" | "upload",
     source?: Source,
-    nameMode: "change" | "numbered" | "agent-save" = "change",
+    nameMode: "change" | "numbered" = "change",
   ) {
     const { orgId } = draft;
     const parentId = parent.at(-1)!.fileId;
@@ -1930,7 +1931,13 @@ export function build(
               50,
               (chain) => !trashedIn(chain),
             );
-      return { path: [], items: chains.map((chain) => itemOf(chain, now)) };
+      // A view of one client's or project's folder holds what is under it alone.
+      return {
+        path: [],
+        items: chains
+          .filter((chain) => filed === undefined || chain.some((node) => node.fileId === filed))
+          .map((chain) => itemOf(chain, now)),
+      };
     }
     const folderChain = yield* seen(orgId, viewer, filed ?? input.folderId ?? root.fileId);
     const folder = folderChain.at(-1)!;
@@ -2059,7 +2066,7 @@ export function build(
       name: row.name,
       revision: sha,
       ...body,
-      ...(reach.owners || reach.gates.some((gate) => gate.includes("@"))
+      ...(reach.owners || reach.money === true || reach.gates.some((gate) => gate.includes("@"))
         ? { sensitive: true as const }
         : {}),
       ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
@@ -2448,6 +2455,17 @@ export function build(
               plan: whenWider === "widen" ? plan : undefined,
             },
           };
+          // A doc inside a moved folder files where its doc says (`docItems.ts`), never elsewhere.
+          if (
+            op === "move" &&
+            owner.some(
+              (node, n) =>
+                node.parent >= 0 &&
+                node.source.at(-1)!.recordId !== null &&
+                filedUnder(node.source) !== filedUnder(outcomes[n]!.after),
+            )
+          )
+            return yield* invalid(DOCS_INSIDE);
           const verdict = yield* checkChange(proposal);
           if (verdict._tag === "wider") return verdict satisfies KinFilesChangeResult;
           // Kept narrow: a copied node to the owners; a moved item at its top, which covers all below.
@@ -3708,32 +3726,30 @@ export function build(
       return yield* refused("Change the source document instead of replacing this file.");
     if (!chain.some((node) => roleRecord(node.role) !== undefined))
       return yield* refused("Save this file in a client or project folder.");
-    if (!reachOf(chain).owners && (yield* turnSensitive(orgId, actor.wakeupId)))
+    // A file of that name already there, which this turn sees, is the one it saves over.
+    const named =
+      "id" in target
+        ? undefined
+        : (yield* rowsBy(sql`f.org_id = ${orgId} AND f.parent_id = ${row.fileId}
+            AND f.trashed_at IS NULL AND f.kind = 'file' AND f.record_id IS NULL
+            AND f.source_key IS NULL ORDER BY f.serial`)).find(
+            (one) => nameKey(one.name) === nameKey(target.name),
+          );
+    const over =
+      named === undefined
+        ? undefined
+        : (yield* visible(orgId, viewer, [named.fileId])).get(named.fileId);
+    const reach = reachOf(over ?? chain);
+    if (!reach.owners && reach.money !== true && (yield* turnSensitive(orgId, actor.wakeupId)))
       return yield* refused("This turn saw private information and can't save a file here.");
-    const namesFile = "id" in target;
-    const originalName = namesFile ? row.name : yield* nameOrFail(target.name);
-    const mimeType = saveMimeType(originalName);
+    const replace = "id" in target || over !== undefined;
+    const name =
+      "id" in target ? row.name : (over?.at(-1)?.name ?? (yield* nameOrFail(target.name)));
+    const mimeType = saveMimeType(name);
     if (mimeType === undefined) return yield* invalid("Choose a .txt, .md or .pdf file.");
-    // Last change is not provenance: people can rename and label files after they're created.
-    const [first] = namesFile
-      ? yield* sql<{
-          op: string;
-          kind: string;
-          forPerson: string | null;
-        }>`SELECT op, actor_kind AS kind,
-          for_person_id AS "forPerson" FROM kin_file_changes
-        WHERE org_id = ${orgId} AND file_id = ${row.fileId} ORDER BY seq LIMIT 1`
-      : [];
-    const replace =
-      first?.op === "make" &&
-      first.kind === "agent" &&
-      actor.forPerson !== undefined &&
-      first.forPerson === actor.forPerson;
-    if (replace && row.mimeType !== mimeType)
+    if (replace && (over?.at(-1) ?? row).mimeType !== mimeType)
       return yield* invalid("Choose a .txt, .md or .pdf file.");
-    const separate = namesFile && !replace;
-    const name = separate ? agentDraftName(originalName) : originalName;
-    return { chain, row, viewer, name, mimeType, replace, separate };
+    return { chain: over ?? chain, row: over?.at(-1) ?? row, viewer, name, mimeType, replace };
   });
 
   const saveForAgent = Effect.fn("KinFiles.saveForAgent")(function* <E, R, E2, R2>(
@@ -3758,12 +3774,8 @@ export function build(
       name,
       revision,
       ...(requestedName !== null && createdName !== requestedName
-        ? {
-            message: `A file named “${requestedName}” already existed. Saved a separate agent draft as “${name}” in the same folder. The original file was not changed.`,
-          }
-        : "id" in target && id !== target.id
-          ? { message: "Saved a separate agent draft. The original file was not changed." }
-          : {}),
+        ? { message: `Saved as “${name}”: a folder or doc there is named “${requestedName}”.` }
+        : {}),
     });
     const replay = Effect.fn("KinFiles.replayedSave")(function* (current: Agent) {
       const [entry] = yield* sql<{
@@ -3836,22 +3848,11 @@ export function build(
               draft,
               current,
               batchId,
-              place.separate ? place.chain.slice(0, -1) : place.chain,
-              {
-                kind: "file",
-                name: place.name,
-                mimeType: place.mimeType,
-                ...(place.separate
-                  ? {
-                      audience: place.row.audience,
-                      ownersOnly: place.row.ownersOnly === 1,
-                      untrusted: place.row.untrusted === 1,
-                    }
-                  : {}),
-              },
+              place.chain,
+              { kind: "file", name: place.name, mimeType: place.mimeType },
               "make",
               { path: staged, name: place.name, linkable: false },
-              requestedName !== null ? "agent-save" : "numbered",
+              "numbered",
             );
             yield* runGuarded(draft.steps, recheck);
             return saved(made.fileId, made.name, contents);
@@ -3879,6 +3880,7 @@ export function build(
     const viewer = yield* viewerOf(orgId, actor);
     yield* rootOf(orgId);
     if (input.folderId !== undefined) yield* seen(orgId, viewer, input.folderId, "either");
+    if (input.fileId !== undefined) yield* seen(orgId, viewer, input.fileId, "either");
     const limit = input.limit ?? 50;
     let before = Number.MAX_SAFE_INTEGER;
     if (input.before !== undefined) {
@@ -3905,6 +3907,7 @@ export function build(
         WHERE org_id = ${orgId} AND seq < ${before}
           AND ${input.who === "agents" ? sql`(actor_kind = 'agent' OR coding_agent_key IS NOT NULL)` : input.who === "people" ? sql`actor_kind = 'person' AND coding_agent_key IS NULL` : sql`1 = 1`}
           AND ${input.folderId === undefined ? sql`1 = 1` : sql`(from_parent = ${input.folderId} OR to_parent = ${input.folderId})`}
+          AND ${input.fileId === undefined ? sql`1 = 1` : sql`file_id = ${input.fileId}`}
         ORDER BY seq DESC LIMIT ${PAGE}`;
       if (rows.length === 0) break;
       before = rows.at(-1)!.seq;

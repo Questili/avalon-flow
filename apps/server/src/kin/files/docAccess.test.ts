@@ -45,26 +45,32 @@ const MAIN: Record<Persona, ReadonlyArray<DocKey>> = {
   owner: DOC_KEYS,
   coOwner: DOC_KEYS,
   lead: keys(1, 2, 3, 4, 8, 9, 10, 11),
-  member: keys(1, 2, 3, 4, 7, 8, 9, 10, 11),
+  member: keys(1, 2, 3, 4, 7, 8, 9, 10, 11, 15),
   memberNoClients: keys(1, 2, 3, 4, 5, 8, 9, 10, 11),
   memberNoFiles: keys(4, 6),
   projectPerson: keys(1, 2, 3, 4, 8, 9, 10, 11),
   teammate: keys(1, 2, 3, 8, 9, 10, 11),
 };
-/** What each reads once every doc is a Files item, by Files' rule alone. */
+/**
+ * What each reads now, by the one rule: every doc but what is labelled (D-12, D-13, each draft its
+ * own, D-7 Meera's priced draft), money without Money (D-8 opens to Tara alone), and mail from a
+ * mailbox not theirs (D-9 the company's, D-15 Meera's own).
+ */
 const NOW: Record<Persona, ReadonlyArray<DocKey>> = {
   owner: DOC_KEYS,
   coOwner: DOC_KEYS,
-  lead: keys(1, 2, 3, 4, 10, 11),
-  member: keys(1, 2, 3, 4, 7, 10, 11),
-  memberNoClients: keys(1, 2, 5, 10, 11),
-  memberNoFiles: [],
-  projectPerson: keys(1, 2, 3, 10, 11),
-  teammate: keys(1, 2, 10, 11),
+  lead: keys(1, 2, 3, 4, 10, 11, 14),
+  member: keys(1, 2, 3, 4, 7, 10, 11, 14, 15),
+  memberNoClients: keys(1, 2, 3, 4, 5, 10, 11, 14),
+  memberNoFiles: keys(1, 2, 3, 4, 6, 10, 11, 14),
+  projectPerson: keys(1, 2, 3, 4, 10, 11, 14),
+  teammate: keys(1, 2, 3, 4, 8, 10, 11, 14),
 };
+/** Never opened below the owner level by the one rule: labelled, or the company's mail. */
+const OWNERS_ONLY: ReadonlyArray<DocKey> = keys(9, 12, 13);
 
 describe("Files is the one rule for docs", () => {
-  test("each role reads the same docs before and after the move, less only where Files is stricter", () =>
+  test("each role reads every doc but labelled ones, money without Money and others' mail, before and after the move", () =>
     Effect.gen(function* () {
       const t = yield* setup;
       yield* seedCompany(`${t.stateDir}/attachments`);
@@ -86,11 +92,13 @@ describe("Files is the one rule for docs", () => {
         const now = yield* docsSeen(persona, "now");
         assert.deepStrictEqual(sorted(was), sorted(MAIN[persona]), `${persona} on main`);
         assert.deepStrictEqual(sorted(now), sorted(NOW[persona]), `${persona} now`);
-        // Nobody gains: every doc read now was read on main.
+        // Nothing labelled, and no company mail, opens to anyone below the owner level.
         assert.deepStrictEqual(
-          sorted([...now].filter((key) => !was.has(key))),
+          sorted(
+            OWNERS_ONLY.filter((key) => now.has(key) && !["owner", "coOwner"].includes(persona)),
+          ),
           [],
-          `${persona} gains nothing`,
+          `${persona} opens nothing kept to the owners`,
         );
         // Files' own tree answers as the doc rule does; an agent's character is no Files item.
         const files = yield* inFiles(persona);

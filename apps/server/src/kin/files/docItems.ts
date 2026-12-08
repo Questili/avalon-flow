@@ -6,13 +6,14 @@ import {
   type KinPersonId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as Docs from "../work/docs.ts";
 import { DOC_UNDOABLE } from "./core.ts";
 import { KinDocMirror } from "./docMirror.ts";
 import { KinFiles } from "./KinFiles.ts";
-import { type FilesActor, filingRole, roleRecord } from "./visibility.ts";
+import { type FilesActor, filingRole, roleRecord, viewerOf, visible } from "./visibility.ts";
 
 /**
  * A doc in Files is changed through its doc: renamed as a new version, filed by where it goes,
@@ -34,16 +35,31 @@ const PERSON_ONLY = new KinChatError({
   message: "A person changes a doc in Files; an agent uses its doc tools.",
 });
 const KEPT = invalid("Bring back an earlier version from the doc's History instead.");
+const LATE = new KinChatError({
+  reason: "unavailable",
+  message: "The doc changed, but Files couldn't place its file yet. It will shortly.",
+});
+const NOT_FOUND = new KinChatError({
+  reason: "not_found",
+  message: "Avalon Flow couldn't find that file.",
+});
+const CHANGED = invalid("That doc changed since. Look again before undoing.");
 // Files places the file itself, as this person's change, once the doc's write commits.
 const unmirrored = { written: () => Effect.void };
 
 const docItem = Effect.fn("KinFiles.docs.item")(function* (
   orgId: KinOrgId,
+  actor: FilesActor,
   ids: ReadonlyArray<string>,
 ) {
   const files = yield* KinFiles;
   const { sql, rowsBy } = files.own;
   const unique = [...new Set(ids)];
+  // Whether an id is a doc is said only to someone who sees every id asked about.
+  const shown = yield* visible(orgId, yield* viewerOf(orgId, actor), unique).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
+  if (shown.size < unique.length) return yield* NOT_FOUND;
   const [doc] = yield* rowsBy(
     sql`f.org_id = ${orgId} AND f.file_id IN ${sql.in(unique)} AND f.record_id IS NOT NULL`,
   );
@@ -70,7 +86,8 @@ const throughDoc = Effect.fn("KinFiles.docs.change")(function* <E, R>(
   yield* doc.files.get(orgId, actor, { id: doc.fileId });
   const { owner } = yield* KinIdentity;
   yield* change(personId, owner).pipe(Effect.provideService(KinDocMirror, unmirrored));
-  yield* doc.files.syncDoc(orgId, doc.recordId, { actor, batchId });
+  // The doc's change is kept; its file catches up on the next sweep if this one fails.
+  if (!(yield* doc.files.syncDoc(orgId, doc.recordId, { actor, batchId }))) return yield* LATE;
   const { item } = yield* doc.files.get(orgId, actor, { id: doc.fileId });
   return { _tag: "changed", batchId, items: [item] } satisfies KinFilesChangeResult;
 });
@@ -81,9 +98,12 @@ export const rename = Effect.fn("KinFiles.docs.rename")(function* (
   id: string,
   name: string,
 ) {
-  const doc = yield* docItem(orgId, [id]);
+  const doc = yield* docItem(orgId, actor, [id]);
   if (doc === undefined) return yield* (yield* KinFiles).rename(orgId, actor, id, name);
   const title = name.replace(/\.md$/i, "").trim() || name;
+  // The version it renames, so naming it back and forth is a new rename each time.
+  const [at] = yield* doc.files.own.sql<{ version: number }>`SELECT MAX(version) AS version
+    FROM kin_doc_versions WHERE org_id = ${orgId} AND record_id = ${doc.recordId}`;
   return yield* throughDoc(orgId, actor, doc, (personId, owner) =>
     Docs.retitleByHand(
       orgId,
@@ -92,7 +112,7 @@ export const rename = Effect.fn("KinFiles.docs.rename")(function* (
       { key: doc.key },
       {
         title,
-        originKey: `files-rename:${personId}:${doc.recordId}:${title}`,
+        originKey: `files-rename:${personId}:${doc.recordId}:${at?.version ?? 0}:${title}`,
       },
     ),
   );
@@ -104,7 +124,7 @@ const deleted = (wanted: boolean) =>
     actor: FilesActor,
     ids: ReadonlyArray<string>,
   ) {
-    const doc = yield* docItem(orgId, ids);
+    const doc = yield* docItem(orgId, actor, ids);
     const files = yield* KinFiles;
     if (doc === undefined)
       return yield* wanted ? files.trash(orgId, actor, ids) : files.restore(orgId, actor, ids);
@@ -127,7 +147,7 @@ export const move = Effect.fn("KinFiles.docs.move")(function* (
   whenWider?: KinFilesWhenWider,
   plan?: string,
 ) {
-  const doc = yield* docItem(orgId, ids);
+  const doc = yield* docItem(orgId, actor, ids);
   const files = yield* KinFiles;
   if (doc === undefined) return yield* files.move(orgId, actor, ids, toId, whenWider, plan);
   const personId = yield* personOf(actor);
@@ -166,7 +186,20 @@ export const move = Effect.fn("KinFiles.docs.move")(function* (
   const { owner } = yield* KinIdentity;
   const refused = yield* Docs.fileRefusal(orgId, personId, owner, { key: doc.key }, filing);
   if (refused !== undefined) return yield* refused;
-  // Files' own check first (who would gain, a person's own tap to widen), then the doc follows.
+  // Written in an owner-only turn, or someone's private draft, kept from the team where it is:
+  // where Company or a project would open it, its file is kept to the owners first, so the move
+  // opens nothing (`teamView.ts` `ownerTurnKept`, `othersDraft`).
+  const [turn] = yield* files.own.sql<{ kept: number }>`SELECT (r.team_shared = 0
+      AND r.project_id IS NULL AND json_extract(r.fields_json, '$.home') IS NOT 'company'
+      AND (json_extract(r.fields_json, '$.draftFor') IS NOT NULL
+        OR EXISTS (SELECT 1 FROM kin_doc_versions ov WHERE ov.org_id = r.org_id
+          AND ov.record_id = r.record_id AND ov.audience = 'owner_only'))) AS kept
+    FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${doc.recordId}`;
+  if (turn?.kept === 1 && (filing._tag === "company" || filing._tag === "project")) {
+    const labelled = yield* files.label(orgId, actor, doc.fileId, "owners");
+    if (labelled._tag !== "changed") return labelled;
+  }
+  // Files' own check next (who would gain, a person's own tap to widen), then the doc follows.
   const moved = yield* files.move(orgId, actor, ids, toId, whenWider, plan);
   if (moved._tag !== "changed") return moved;
   return yield* throughDoc(
@@ -191,14 +224,15 @@ export const undo = Effect.fn("KinFiles.docs.undo")(function* (
   const files = yield* KinFiles;
   const { sql } = files.own;
   const steps = yield* sql<{
+    seq: number;
     fileId: string;
     op: string;
     fromParent: string | null;
     fromName: string | null;
     undoneIn: string | null;
     doc: number;
-  }>`SELECT h.file_id AS "fileId", h.op, h.from_parent AS "fromParent", h.from_name AS "fromName",
-      h.undone_in AS "undoneIn",
+  }>`SELECT h.seq, h.file_id AS "fileId", h.op, h.from_parent AS "fromParent",
+      h.from_name AS "fromName", h.undone_in AS "undoneIn",
       EXISTS (SELECT 1 FROM kin_files f WHERE f.org_id = h.org_id AND f.file_id = h.file_id
         AND f.record_id IS NOT NULL) AS doc
     FROM kin_file_changes h WHERE h.org_id = ${orgId} AND h.batch_id = ${batchId}
@@ -210,6 +244,11 @@ export const undo = Effect.fn("KinFiles.docs.undo")(function* (
   // Said only to someone who sees the doc, as Files' own Undo does.
   yield* files.get(orgId, actor, { id: step.fileId });
   if (steps.some((one) => one.undoneIn !== null)) return yield* invalid("That was undone already.");
+  // Changed since by anyone (a later move, rename or version): Undo would undo that too.
+  const [later] = yield* sql`SELECT 1 FROM kin_file_changes WHERE org_id = ${orgId}
+    AND file_id = ${step.fileId} AND batch_id <> ${batchId}
+    AND seq > ${Math.max(...steps.map((one) => one.seq))} LIMIT 1`;
+  if (later !== undefined) return yield* CHANGED;
   const undone =
     step.op === "trash"
       ? yield* restore(orgId, actor, [step.fileId])

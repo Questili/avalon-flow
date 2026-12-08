@@ -72,7 +72,7 @@ describe("Files, the re-check's fix round", () => {
       const { files, roleOf, upload, sql } = yield* setup;
       const company = yield* roleOf("company");
       // Nobody below the owner level has Files today: no one would gain, and it is still widening.
-      yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE person_id = ${meera}`;
+      yield* sql`UPDATE kin_people SET removed_at = '2026-11-03T00:00:00Z' WHERE person_id = ${meera}`;
       const q4 = itemOf(yield* files.makeFolder(orgId, owner, company, "Q4"));
       itemOf(yield* files.setAudience(orgId, owner, q4.id, "owners"));
       const pay = yield* upload(owner, q4.id, "Pay.txt", "pay");
@@ -520,7 +520,7 @@ describe("Files, the second adversarial pass", () => {
         _tag: "wider",
         gains: [{ personId: meera, name: "Meera" }],
       });
-      yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${kai}`;
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${kai}`;
       // The plan showed Meera only; Kai would gain too, so nothing moves and a new plan comes back.
       const tapped = yield* files.move(orgId, owner, [pay.id], company, "widen", planOf(asked));
       assert.deepStrictEqual(shown(tapped), { _tag: "wider", gains: both });
@@ -544,7 +544,7 @@ describe("Files, the third adversarial pass", () => {
       itemOf(yield* files.setAudience(orgId, owner, q4.id, "owners"));
       const pay = yield* upload(owner, q4.id, "Pay.txt", "pay");
       const meeraOnly = yield* files.setAudience(orgId, owner, q4.id, "team");
-      yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${kai}`;
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${kai}`;
       // No plan, or one that showed only Meera: nothing changes and a new plan comes back.
       assert.deepStrictEqual(shown(yield* files.setAudience(orgId, owner, q4.id, "team")), {
         _tag: "wider",
@@ -574,7 +574,7 @@ describe("Files, the third adversarial pass", () => {
       const pay = yield* upload(owner, company, "Pay.txt", "pay");
       const narrowed = batchOf(yield* files.move(orgId, owner, [pay.id], q4.id));
       const meeraOnly = yield* files.undo(orgId, owner, narrowed);
-      yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${kai}`;
+      yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = ${kai}`;
       const asked = yield* files.undo(orgId, owner, narrowed, planOf(meeraOnly));
       assert.deepStrictEqual(shown(asked), { _tag: "wider", gains: both });
       assert.strictEqual((yield* files.get(orgId, owner, { id: pay.id })).item.parentId, q4.id);

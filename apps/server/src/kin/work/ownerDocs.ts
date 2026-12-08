@@ -108,15 +108,14 @@ const noDocs = new KinChatError({
   reason: "not_allowed",
   message: "Only the owner or a co-owner can open Files for you.",
 });
-/** The caller, and who they are if not owner-level: only with the Docs place or a project they lead. */
+/** The caller, and who they are if not owner-level. */
 const readerOf = Effect.fn("KinDocs.reader")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
 ) {
-  const { viewer, refused } = yield* placeRefusals(people, orgId);
+  const { viewer } = yield* placeRefusals(people, orgId);
   const { personId } = viewer.person;
   if (!viewer.teammate) return { personId, team: undefined };
-  if (refused.docs) return yield* noDocs;
   return { personId, team: personId };
 });
 const decodeDocCard = Schema.decodeUnknownOption(Schema.fromJsonString(KinDocCardState));
@@ -927,8 +926,7 @@ export const setReaders = Effect.fn("KinDocs.setReaders")(
     const sql = yield* SqlClient.SqlClient;
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const { viewer, refused } = yield* placeRefusals(people, orgId);
-        if (refused.docs) return yield* Docs.docNotFound(key);
+        const { viewer } = yield* placeRefusals(people, orgId);
         const { person, teammate } = viewer;
         const view = teammate ? viewerOfPeople([person.personId]) : KIN_OWNER_LEVEL;
         const ref = { key };

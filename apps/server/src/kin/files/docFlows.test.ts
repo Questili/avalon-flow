@@ -139,55 +139,62 @@ describe("The one-time move", () => {
 });
 
 describe("A written doc's versions through Files", () => {
-  flowTest("a project's lead edits, reads its history and restores; who lost sight can't", () =>
-    Effect.gen(function* () {
-      const { files } = yield* seedFlow;
-      yield* files.syncDocs(orgId);
-      const lead = asPerson(people.lead);
-      const doc = yield* OwnerDocs.get(lead, { orgId, key: key("D-4") });
-      const section = doc.outline[0]!;
-      yield* OwnerDocs.editSection(lead, {
-        orgId,
-        key: key("D-4"),
-        section: section.id,
-        hash: section.hash,
-        text: "# project doc\n\nMeasured twice.\n",
-        clientRequestId: "edit-1" as never,
-      });
-      assert.strictEqual((yield* itemOf("D-4")).docVersion, 2);
-      const read = yield* files.bytesFor(orgId, tap(people.lead), (yield* itemOf("D-4")).fileId);
-      assert.include(
-        read?._tag === "bytes" ? NodeFS.readFileSync(read.path, "utf8") : "",
-        "Measured twice.",
-      );
-      const history = yield* OwnerDocs.history(lead, { orgId, key: key("D-4") });
-      assert.deepStrictEqual(
-        history.versions.map((one) => one.version),
-        [2, 1],
-      );
-      const restored = yield* OwnerDocs.restore(lead, {
-        orgId,
-        key: key("D-4"),
-        version: 1 as never,
-        latest: 2 as never,
-      });
-      assert.strictEqual(restored.version.version, 3);
-      assert.strictEqual((yield* itemOf("D-4")).docVersion, 3);
-      const back = yield* files.bytesFor(orgId, tap(people.lead), (yield* itemOf("D-4")).fileId);
-      assert.notInclude(
-        back?._tag === "bytes" ? NodeFS.readFileSync(back.path, "utf8") : "Measured twice.",
-        "Measured twice.",
-      );
-      const nora = asPerson(people.memberNoClients);
-      assert.strictEqual(
-        (yield* failure(OwnerDocs.get(nora, { orgId, key: key("D-4") }))).reason,
-        "not_found",
-      );
-      assert.strictEqual(
-        (yield* failure(OwnerDocs.history(nora, { orgId, key: key("D-4") }))).reason,
-        "not_found",
-      );
-    }),
+  flowTest(
+    "a project's lead edits, reads its history and restores; once kept to the owners, none can",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        yield* files.syncDocs(orgId);
+        const lead = asPerson(people.lead);
+        const doc = yield* OwnerDocs.get(lead, { orgId, key: key("D-4") });
+        const section = doc.outline[0]!;
+        yield* OwnerDocs.editSection(lead, {
+          orgId,
+          key: key("D-4"),
+          section: section.id,
+          hash: section.hash,
+          text: "# project doc\n\nMeasured twice.\n",
+          clientRequestId: "edit-1" as never,
+        });
+        assert.strictEqual((yield* itemOf("D-4")).docVersion, 2);
+        const read = yield* files.bytesFor(orgId, tap(people.lead), (yield* itemOf("D-4")).fileId);
+        assert.include(
+          read?._tag === "bytes" ? NodeFS.readFileSync(read.path, "utf8") : "",
+          "Measured twice.",
+        );
+        const history = yield* OwnerDocs.history(lead, { orgId, key: key("D-4") });
+        assert.deepStrictEqual(
+          history.versions.map((one) => one.version),
+          [2, 1],
+        );
+        const restored = yield* OwnerDocs.restore(lead, {
+          orgId,
+          key: key("D-4"),
+          version: 1 as never,
+          latest: 2 as never,
+        });
+        assert.strictEqual(restored.version.version, 3);
+        assert.strictEqual((yield* itemOf("D-4")).docVersion, 3);
+        const back = yield* files.bytesFor(orgId, tap(people.lead), (yield* itemOf("D-4")).fileId);
+        assert.notInclude(
+          back?._tag === "bytes" ? NodeFS.readFileSync(back.path, "utf8") : "Measured twice.",
+          "Measured twice.",
+        );
+        // Everyone reads a project's doc now, Nora too, until the owner keeps it to the owners.
+        const nora = asPerson(people.memberNoClients);
+        assert.strictEqual((yield* OwnerDocs.get(nora, { orgId, key: key("D-4") })).key, "D-4");
+        yield* files.label(orgId, owner, (yield* itemOf("D-4")).fileId, "owners");
+        for (const who of [nora, lead]) {
+          assert.strictEqual(
+            (yield* failure(OwnerDocs.get(who, { orgId, key: key("D-4") }))).reason,
+            "not_found",
+          );
+          assert.strictEqual(
+            (yield* failure(OwnerDocs.history(who, { orgId, key: key("D-4") }))).reason,
+            "not_found",
+          );
+        }
+      }),
   );
 });
 
@@ -286,12 +293,14 @@ describe("Agents read and write docs by Files' rule", () => {
     Effect.gen(function* () {
       const { files } = yield* seedFlow;
       yield* files.syncDocs(orgId);
-      const docRow = (...ids: ReadonlyArray<KinPersonId>) =>
-        Docs.docRow(orgId, { key: "D-4" }, viewerOfPeople(ids));
-      assert.strictEqual((yield* docRow(people.lead)).key, "D-4");
-      assert.strictEqual((yield* failure(docRow(people.memberNoClients))).reason, "not_found");
+      const docRow = (doc: string, ...ids: ReadonlyArray<KinPersonId>) =>
+        Docs.docRow(orgId, { key: doc }, viewerOfPeople(ids));
+      assert.strictEqual((yield* docRow("D-4", people.lead)).key, "D-4");
+      // Nora's own draft: hers, never the lead's, nor a turn the lead is behind with her.
+      assert.strictEqual((yield* docRow("D-5", people.memberNoClients)).key, "D-5");
+      assert.strictEqual((yield* failure(docRow("D-5", people.lead))).reason, "not_found");
       assert.strictEqual(
-        (yield* failure(docRow(people.lead, people.memberNoFiles))).reason,
+        (yield* failure(docRow("D-5", people.memberNoClients, people.lead))).reason,
         "not_found",
       );
       const d4 = (yield* itemOf("D-4")).fileId;
@@ -299,8 +308,9 @@ describe("Agents read and write docs by Files' rule", () => {
       assert.include(JSON.stringify(read), "project doc");
 
       assert.strictEqual(
-        (yield* failure(files.readForAgent(orgId, agentOn("memberNoClients"), { id: d4 }, 0)))
-          .reason,
+        (yield* failure(
+          files.readForAgent(orgId, agentOn("lead"), { id: (yield* itemOf("D-5")).fileId }, 0),
+        )).reason,
         "not_found",
       );
 

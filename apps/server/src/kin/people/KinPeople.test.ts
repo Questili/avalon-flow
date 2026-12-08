@@ -1455,11 +1455,11 @@ it.effect(
         orgId,
         personId: ravi.person.personId,
         money: true,
-        docs: false,
       });
-      assert.deepInclude(switched, { clients: true, docs: false, money: true, leads: [] });
-      assert.deepEqual(yield* placesOf(raviSession), { clients: true, docs: false, money: true });
-      yield* alike(raviSession, { money: false, docs: true });
+      // Files is everyone's: no switch closes it, and older apps still read it as on.
+      assert.deepInclude(switched, { clients: true, docs: true, money: true, leads: [] });
+      assert.deepEqual(yield* placesOf(raviSession), { clients: true, docs: true, money: true });
+      yield* alike(raviSession, { money: false, docs: false });
       // Every kind is told the host's public address for the links it makes, and nothing while it has none.
       const coOwner = yield* service.setAccess(ownerSession, {
         orgId,
@@ -3356,7 +3356,8 @@ it.effect(
           "reason",
           "not_allowed",
         );
-      assert.deepStrictEqual((yield* joined(again.secret)).places, quiet);
+      // Files is everyone's: the joined person reads Docs whatever the invite chose.
+      assert.deepStrictEqual((yield* joined(again.secret)).places, { ...quiet, docs: true });
 
       // Another company's invite looks unknown, to make and to open.
       const elsewhere = KinOrgId.make("another-company");

@@ -264,8 +264,8 @@ it.effect("each read gives a key what its person's own screen read gives them, n
       project.myOpenTasks.map((task) => task.key),
       [seeded.hall.key],
     );
-    // Holding a task in it is no way to its docs: in Files they open to its people.
-    assert.deepStrictEqual(project.docs, []);
+    // A project's unlabelled docs are everyone's, a task holder's too.
+    assert.lengthOf(project.docs ?? [], 1);
     // Free text arrives marked as material, as a task's brief does.
     assert.strictEqual((yield* openClient(seeded.rhea.key, lanterns.key)).material, MATERIAL);
     assert.strictEqual((yield* readDoc(seeded.dev.key, { key: spec.key })).material, MATERIAL);

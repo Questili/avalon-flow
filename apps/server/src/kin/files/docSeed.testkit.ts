@@ -26,7 +26,7 @@ export const people = {
   memberNoFiles: KinPersonId.make("kai"),
   /** Holds a task in P1, not on it; Files and Clients on. */
   projectPerson: KinPersonId.make("tomas"),
-  /** On no project; Files on. */
+  /** On no project; Files and Money on. */
   teammate: KinPersonId.make("tara"),
 } as const;
 export type Persona = keyof typeof people;
@@ -54,6 +54,7 @@ const DOCS = {
   "D-12": "an agent's character",
   "D-13": "company doc the owner labelled private",
   "D-14": "project doc for the second project",
+  "D-15": "doc Meera saved from her own mailbox",
 } as const;
 export type DocKey = keyof typeof DOCS;
 export const DOC_KEYS = Object.keys(DOCS) as ReadonlyArray<DocKey>;
@@ -63,17 +64,17 @@ export const seedCompany = (attachmentsDir: string) =>
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE org_id = ${orgId}`;
     yield* sql`DELETE FROM kin_people WHERE org_id = ${orgId} AND access = 'member'`;
-    const member = (id: string, docs: number, clients: number) =>
+    const member = (id: string, docs: number, clients: number, money = 0) =>
       sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
-          sees_docs, sees_clients)
+          sees_docs, sees_clients, sees_money)
         VALUES (${id}, ${orgId}, ${id}, ${id[0]!.toUpperCase() + id.slice(1)},
-          '2026-11-01T00:00:00Z', 'member', ${docs}, ${clients})`;
+          '2026-11-01T00:00:00Z', 'member', ${docs}, ${clients}, ${money})`;
     yield* member(people.lead, 1, 0);
     yield* member(people.member, 1, 1);
     yield* member(people.memberNoClients, 1, 0);
     yield* member(people.memberNoFiles, 0, 1);
     yield* member(people.projectPerson, 1, 1);
-    yield* member(people.teammate, 1, 0);
+    yield* member(people.teammate, 1, 0, 1);
     for (const [id, name, prefix] of [
       ["docs", "Docs", "D"],
       ["clients", "Clients", "C"],
@@ -165,9 +166,17 @@ export const seedCompany = (attachmentsDir: string) =>
         yield* record({ ...row, id, register: "docs", key });
         yield* version(id, 1, row.by ?? rhea, body, file);
       });
-    const madeFile = (name: string, number: string | null, mail = false) => ({
+    const madeFile = (name: string, number: string | null, mail = false, privateTo?: string) => ({
       ...(mail
-        ? { source: { kind: "mail", from: "ops@invented.example", date: null, untrusted: true } }
+        ? {
+            source: {
+              kind: "mail",
+              from: "ops@invented.example",
+              date: null,
+              untrusted: true,
+              ...(privateTo === undefined ? {} : { privateTo }),
+            },
+          }
         : {}),
       name,
       mimeType: "application/pdf",
@@ -222,6 +231,12 @@ export const seedCompany = (attachmentsDir: string) =>
     });
     yield* doc("D-13", { title: "Pay review", fields: { home: "company" }, sensitive: 1 });
     yield* doc("D-14", { title: "Lights spec", project: "p2" });
+    yield* doc(
+      "D-15",
+      { title: "Berth booking", owner: people.member, fields: { draftFor: people.member } },
+      "",
+      { n: 15, ext: "pdf", json: madeFile("Berth booking.pdf", null, true, people.member) },
+    );
   });
 
 /** The doc keys a person reads, by the rule Docs used on main (`legacySeenBy`) or now (`seenBy`). */

@@ -169,23 +169,31 @@ const pictureVersionReader = (
 
 /**
  * Version `pv` of picture doc `r`, for someone below the owner level: unlabelled, and its reply
- * read or the doc shared with the team (`sees_docs`). The one rule its doc, history, file, image
- * and `doc_read` follow, with `pictureReader` for the doc itself.
+ * read or the doc shared with the team. The one rule its doc, history, file, image and `doc_read`
+ * follow, with `pictureReader` for the doc itself.
  */
 export const pictureVersionSeen = (
   sql: SqlClient.SqlClient,
   personId: KinPersonId | Statement.Fragment,
+  main = false,
 ) =>
-  sql`(NOT ${sensitiveNow(sql)} AND (${pictureVersionReader(sql, personId)}
-    OR (r.team_shared = 1 AND ${placeOn(sql, personId, "sees_docs")})))`;
+  sql`(NOT ${sensitiveNow(sql)} AND (${pictureVersionReader(sql, personId)} OR (r.team_shared = 1
+    AND ${main ? placeOn(sql, personId, "sees_docs") : sql`1 = 1`})))`;
 
-/** `r` is a picture whose latest version this person reads; a later owner-only one takes it back. */
-const pictureReader = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+/**
+ * `r` is a picture whose latest version this person reads; a later owner-only one takes it back.
+ * `main` is the rule main kept, "Can see Docs" included, for `legacyPersonSees` alone.
+ */
+const pictureReader = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  main = false,
+) =>
   sql`(${pictureOrigin(sql)} AND EXISTS (SELECT 1 FROM kin_doc_versions pv
     WHERE pv.org_id = r.org_id AND pv.record_id = r.record_id
       AND pv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
         WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-      AND ${pictureVersionSeen(sql, personId)}))`;
+      AND ${pictureVersionSeen(sql, personId, main)}))`;
 
 /** Version `pv` of picture doc `r`, its file and its chat image: its doc and that version seen. */
 export const pictureFileReader = (
@@ -322,7 +330,7 @@ export const ownMoneyDraft = (
  * Never NULL: callers negate it to find what a person can't see, and `NOT NULL` would skip the row.
  */
 const legacyPersonSees = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
-  sql`COALESCE((CASE WHEN ${isPicture(sql)} THEN ${pictureReader(sql, personId)}
+  sql`COALESCE((CASE WHEN ${isPicture(sql)} THEN ${pictureReader(sql, personId, true)}
   WHEN r.register_id = 'goals' AND ${targetless(sql)}
     THEN json_type(r.fields_json, '$.spec') IS NULL AND ${teamListRow(sql, personId)}
   ELSE ((r.register_id = 'work' AND NOT ${inheritedSensitive(sql)}
@@ -353,24 +361,26 @@ const legacyPersonSees = (sql: SqlClient.SqlClient, personId: KinPersonId | Stat
 const folderRole = (sql: SqlClient.SqlClient) =>
   sql`(CASE WHEN instr(n.role, '~') > 0 THEN substr(n.role, 1, instr(n.role, '~') - 1) ELSE n.role END)`;
 /**
- * A client or project behind a folder, or a gate kept in Trash, this person sees: `personSees`
- * for those two lists, written out so a doc's check stays small enough for SQLite to plan.
+ * A client or project behind a folder, or a gate kept in Trash, open to everyone: it exists and
+ * nobody labelled it, its client or its project's client (`files/visibility.ts` `gatesOpen`).
  */
-const gateRecordSeen = (
-  sql: SqlClient.SqlClient,
-  personId: KinPersonId | Statement.Fragment,
-  recordId: Statement.Fragment,
-) =>
+const gateOpen = (sql: SqlClient.SqlClient, recordId: Statement.Fragment) =>
   sql`EXISTS (SELECT 1 FROM kin_records gr WHERE gr.org_id = r.org_id AND gr.record_id = ${recordId}
-    AND (SELECT (${ownLabelOff(sql)} AND NOT ${bankRow(sql)} AND ${inLedProject(sql, personId)})
-      OR (NOT ${sensitiveNow(sql)} AND ((r.register_id = 'projects'
-          AND ${onProject(sql, personId, sql`r.record_id`)})
-        OR (r.register_id IN ('clients', 'contacts') AND ${placeOn(sql, personId, "sees_clients")})))
-      FROM kin_records r WHERE r.org_id = gr.org_id AND r.record_id = gr.record_id))`;
+    AND (SELECT NOT ${sensitiveNow(sql)} FROM kin_records r
+      WHERE r.org_id = gr.org_id AND r.record_id = gr.record_id))`;
+/**
+ * File `s` sits under Money and came from no mailbox, and this person has Money: Kin's own
+ * owners-only mark there (`owners_only`) opens to them (`files/visibility.ts` `reachOf`).
+ */
+const moneyOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(s.untrusted = 0 AND ${placeOn(sql, personId, "sees_money")}
+    AND EXISTS (SELECT 1 FROM kin_files mn WHERE mn.org_id = s.org_id AND mn.role = 'money'
+      AND mn.file_id IN (SELECT value FROM json_each(s.chain_json))))`;
 /**
  * File `s` and every folder above it (`kin_files.chain_json`, kept by the database) open to this
- * person (`files/visibility.ts` `sees`): none kept to the owners, each client's or project's
- * folder one whose record they see, nothing in Trash wider than when it went, the chain whole.
+ * person (`files/visibility.ts` `sees`): none marked owners-only (Money's own mark opens with
+ * Money), each client's or project's folder unlabelled, nothing in Trash wider than when it went,
+ * the chain whole.
  */
 const chainOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
   sql`(s.chain_json IS NOT NULL AND json_array_length(s.chain_json) = (SELECT COUNT(*)
@@ -378,63 +388,142 @@ const chainOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.F
         AND z.file_id IN (SELECT value FROM json_each(s.chain_json)))
     AND NOT EXISTS (SELECT 1 FROM kin_files n WHERE n.org_id = s.org_id
       AND (n.file_id = s.file_id OR n.file_id IN (SELECT value FROM json_each(s.chain_json)))
-      AND (n.audience = 'owners' OR n.owners_only = 1
+      AND ((n.audience = 'owners' AND n.owners_only = 0)
+        OR (n.owners_only = 1 AND NOT ${moneyOpen(sql, personId)})
         OR ((${folderRole(sql)} LIKE 'client:%' OR ${folderRole(sql)} LIKE 'project:%')
-          AND NOT ${gateRecordSeen(sql, personId, sql`substr(${folderRole(sql)}, instr(${folderRole(sql)}, ':') + 1)`)})
+          AND NOT ${gateOpen(sql, sql`substr(${folderRole(sql)}, instr(${folderRole(sql)}, ':') + 1)`)})
         OR (n.trashed_reach_json IS NOT NULL AND (NOT json_valid(n.trashed_reach_json)
           OR json_extract(n.trashed_reach_json, '$.owners') IS NOT 0
+          OR (json_extract(n.trashed_reach_json, '$.money') = 1
+            AND NOT ${placeOn(sql, personId, "sees_money")})
           OR EXISTS (SELECT 1 FROM json_each(n.trashed_reach_json, '$.gates') g
             WHERE CASE WHEN instr(g.value, '@') > 0
               THEN g.value IS NOT r.record_id || '@' || (SELECT MAX(lv.version)
                 FROM kin_doc_versions lv WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-              ELSE NOT ${gateRecordSeen(sql, personId, sql`g.value`)} END))))))`;
+              ELSE NOT ${gateOpen(sql, sql`g.value`)} END))))))`;
 /** The live folder that holds `role` (`files/core.ts` `roleRow`), or NULL. */
 const roleFolder = (sql: SqlClient.SqlClient, role: Statement.Fragment) =>
   sql`(SELECT rf.file_id FROM kin_files rf WHERE rf.org_id = r.org_id AND rf.role = ${role}
-    AND rf.trashed_at IS NULL ORDER BY rf.serial LIMIT 1)`;
+    AND rf.trashed_at IS NULL AND NOT EXISTS (SELECT 1 FROM kin_files ta
+      WHERE ta.org_id = rf.org_id AND ta.trashed_at IS NOT NULL
+        AND ta.file_id IN (SELECT value FROM json_each(rf.chain_json)))
+    ORDER BY rf.serial LIMIT 1)`;
+/** A version of doc `r` is a made file of this kind (`files/upkeep.ts` `homeOf`). */
+const fileVersion = (sql: SqlClient.SqlClient, kind: Statement.Fragment) =>
+  sql`EXISTS (SELECT 1 FROM kin_doc_versions fv WHERE fv.org_id = r.org_id
+    AND fv.record_id = r.record_id AND fv.body_kind = 'file' AND ${kind})`;
+/** Doc `r` holds company money: a quote or proposal, an invoice's file, or one made from a money entry. */
+const moneyDoc = (sql: SqlClient.SqlClient) =>
+  sql`(COALESCE(r.category IN ${sql.in(MONEY_DOC_KINDS)}, 0) OR COALESCE(${moneyKind(sql)}, 0)
+    OR ${fileVersion(sql, sql`json_valid(fv.file_json) AND json_extract(fv.file_json, '$.number') IS NOT NULL`)})`;
+/** Doc `r` came from the company's mailbox or someone else's, or holds a file Kin can't read. */
+const othersMail = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  fileVersion(
+    sql,
+    sql`(NOT json_valid(fv.file_json) OR (json_extract(fv.file_json, '$.source.kind') = 'mail'
+      AND json_extract(fv.file_json, '$.source.privateTo') IS NOT ${personId}))`,
+  );
 /**
- * Doc `r` as Files opens it to this person, the one rule for every doc (`files/visibility.ts`
- * `sees`): "Can see Docs" on and its file's folders open. One not filed yet (made in this write)
- * opens as its home folder will (`files/upkeep.ts` `homeOf`); Money and From mail never.
+ * Doc `r` was written in an owner-only turn and kept where main kept it from this person: not
+ * shared with the team, not in a project or Company, not their own draft. A source the one rule
+ * doesn't name, kept as it was.
  */
-const openInFiles = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) => {
+const ownerTurnKept = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(r.team_shared = 0 AND r.project_id IS NULL
+    AND json_extract(r.fields_json, '$.home') IS NOT 'company'
+    AND json_extract(r.fields_json, '$.draftFor') IS NOT ${personId}
+    AND EXISTS (SELECT 1 FROM kin_doc_versions ov WHERE ov.org_id = r.org_id
+      AND ov.record_id = r.record_id AND ov.audience = 'owner_only'))`;
+/**
+ * Doc `r` is another person's draft they keep to themselves and the owners: not shared with the
+ * team, not in a project or Company (`ownerDocs.ts` readers "owners" and "draft").
+ */
+const othersDraft = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(json_extract(r.fields_json, '$.draftFor') IS NOT NULL
+    AND json_extract(r.fields_json, '$.draftFor') IS NOT ${personId}
+    AND r.team_shared = 0 AND r.project_id IS NULL
+    AND json_extract(r.fields_json, '$.home') IS NOT 'company')`;
+/**
+ * Doc `r` by what it is, whatever its folder: hidden only when labelled by anyone but this person
+ * (a kind's own label too), someone else's private draft, money they lack Money for, mail from
+ * anyone's mailbox but theirs, or kept from an owner-only turn. Their own priced draft is theirs.
+ */
+const docOwnOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(CASE WHEN ${isPicture(sql)} THEN ${pictureReader(sql, personId)}
+    WHEN ${ownMoneyDraft(sql, personId)} THEN 1
+    ELSE NOT ${ownerTurnKept(sql, personId)} AND NOT ${othersDraft(sql, personId)}
+      AND NOT ${othersMail(sql, personId)}
+      AND (NOT ${moneyDoc(sql)} OR ${placeOn(sql, personId, "sees_money")})
+      AND (r.sensitive = 0 OR COALESCE(r.marked_by_person_id = ${personId}, 0))
+  END)`;
+/**
+ * Doc `r`'s place in Files open to this person (`files/visibility.ts` `sees`). One not filed yet
+ * (made in this write) opens as its home folder will (`files/upkeep.ts` `homeOf`): Money with
+ * Money; never the company's mail, a client or project gone or labelled; nor, once deleted for
+ * good from Files, ever again.
+ */
+const placeOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) => {
   // A home folder not made yet is made at its default, open to the team (`files/core.ts` STARTING).
   const folderOpen = (start: Statement.Fragment) =>
     sql`COALESCE((SELECT ${chainOpen(sql, personId)} FROM kin_files s
       WHERE s.org_id = r.org_id AND s.file_id = ${start}), 1)`;
-  return sql`(${placeOn(sql, personId, "sees_docs")} AND COALESCE(
+  return sql`COALESCE(
     (SELECT ${chainOpen(sql, personId)} FROM kin_files s
       WHERE s.org_id = r.org_id AND s.record_id = r.record_id),
-    CASE WHEN EXISTS (SELECT 1 FROM kin_doc_versions hv WHERE hv.org_id = r.org_id
-        AND hv.record_id = r.record_id AND hv.body_kind = 'file' AND json_valid(hv.file_json)
+    CASE WHEN EXISTS (SELECT 1 FROM kin_file_changes fh WHERE fh.org_id = r.org_id
+        AND fh.source_key = 'doc:' || r.record_id) THEN 0
+      WHEN EXISTS (SELECT 1 FROM kin_doc_versions hv WHERE hv.org_id = r.org_id
+        AND hv.record_id = r.record_id AND hv.body_kind = 'file'
         AND hv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
           WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-        AND (json_extract(hv.file_json, '$.source.kind') = 'mail' OR r.category = 'quote'
-          OR json_extract(hv.file_json, '$.number') IS NOT NULL)) THEN 0
-      WHEN r.project_id IS NOT NULL THEN COALESCE((SELECT ${gateRecordSeen(sql, personId, sql`hp.record_id`)}
-          AND (hp.party_id IS NULL OR ${gateRecordSeen(sql, personId, sql`hp.party_id`)})
-          AND ${folderOpen(sql`COALESCE(${roleFolder(sql, sql`'project:' || hp.record_id`)},
+        AND (NOT json_valid(hv.file_json)
+          OR (json_extract(hv.file_json, '$.source.kind') = 'mail'
+            AND json_extract(hv.file_json, '$.source.privateTo') IS NULL))) THEN 0
+      WHEN EXISTS (SELECT 1 FROM kin_doc_versions hv WHERE hv.org_id = r.org_id
+        AND hv.record_id = r.record_id AND hv.body_kind = 'file'
+        AND hv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
+          WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
+        AND (r.category = 'quote' OR json_extract(hv.file_json, '$.number') IS NOT NULL))
+        THEN ${placeOn(sql, personId, "sees_money")}
+      WHEN ${inheritedSensitive(sql)} THEN 0
+      WHEN r.project_id IS NOT NULL THEN COALESCE((SELECT ${folderOpen(sql`COALESCE(${roleFolder(sql, sql`'project:' || hp.record_id`)},
             ${roleFolder(sql, sql`'client:' || hp.party_id`)}, ${roleFolder(sql, sql`'clients'`)})`)}
         FROM kin_records hp WHERE hp.org_id = r.org_id AND hp.record_id = r.project_id), 0)
-      WHEN r.party_id IS NOT NULL THEN ${gateRecordSeen(sql, personId, sql`r.party_id`)}
+      WHEN r.party_id IS NOT NULL THEN EXISTS (SELECT 1 FROM kin_records hc
+          WHERE hc.org_id = r.org_id AND hc.record_id = r.party_id)
         AND ${folderOpen(sql`COALESCE(${roleFolder(sql, sql`'client:' || r.party_id`)}, ${roleFolder(sql, sql`'clients'`)})`)}
       ELSE ${folderOpen(roleFolder(sql, sql`CASE WHEN json_extract(r.fields_json, '$.home') = 'company' THEN 'company' ELSE 'unfiled' END`))}
-    END))`;
+    END)`;
 };
 
 /**
+ * Doc `r` itself at version `pv`, whatever its place: the half of the one rule Files' own tree
+ * adds its folders to (`files/visibility.ts` `recordsSeen`), so who a move lets in is read whole.
+ */
+export const docOwnSeen = (sql: SqlClient.SqlClient, personId: KinPersonId) =>
+  sql`(COALESCE(${docOwnOpen(sql, personId)}, 0)
+    AND (NOT ${isPicture(sql)} OR ${pictureVersionSeen(sql, personId)}))`;
+
+/**
+ * The one rule for a doc, the same in Files and everywhere a doc is read: its place in Files open
+ * and the doc itself not kept from this person. "Can see Docs" no longer decides anything.
+ */
+const docOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(${docOwnOpen(sql, personId)} AND ${placeOpen(sql, personId)})`;
+
+/**
  * A team list adds its unlabelled entries from its opening on; it takes nothing the older rule
- * gives. A doc is seen only where Files opens it too (`openInFiles`).
+ * gives. A doc is seen by the one rule for docs (`docOpen`).
  */
 export const personSees = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
-  sql`(COALESCE(CASE WHEN ${onTeamList(sql)} THEN
+  sql`(CASE WHEN r.register_id = 'docs' THEN COALESCE(${docOpen(sql, personId)}, 0)
+  ELSE COALESCE(CASE WHEN ${onTeamList(sql)} THEN
     (SELECT CASE WHEN ${teamSectionOff(sql)} THEN 0
         WHEN r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
           AND (r.created_at >= json_extract(g.definition_json, '$.teamSince')
             OR (r.created_by_kind = 'person' AND r.created_by_id = ${personId})) THEN 1 END
       FROM kin_registers g WHERE g.org_id = r.org_id AND g.register_id = r.register_id)
-  END, ${legacyPersonSees(sql, personId)})
-  AND (r.register_id <> 'docs' OR ${openInFiles(sql, personId)}))`;
+  END, ${legacyPersonSees(sql, personId)}) END)`;
 
 /** Version `pv` of doc `r` as this person reads it: the doc, and a picture's version by its own rule. */
 export const docVersionSeen = (
@@ -576,23 +665,18 @@ export const placesOf = Effect.fn("KinTeamView.placesOf")(function* (
   personId: KinPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ clients: number; docs: number; money: number }>`SELECT
-      sees_clients AS clients, sees_docs AS docs, sees_money AS money
+  const [row] = yield* sql<{ clients: number; money: number }>`SELECT
+      sees_clients AS clients, sees_money AS money
     FROM kin_people WHERE org_id = ${orgId} AND person_id = ${personId}`;
   const leads = yield* ledProjects(orgId, personId);
   const lead = leads.length > 0;
   return {
     clients: row?.clients === 1,
-    docs: row?.docs === 1,
     money: row?.money === 1,
     leads,
-    /**
-     * Whether they have the place at all: switched on, or leading a project that has one. Files
-     * opens nothing without its switch (`openInFiles`), so it is the switch alone.
-     */
+    /** Whether they have the place at all: switched on, or leading a project that has one. */
     reaches: {
       clients: row?.clients === 1 || lead,
-      docs: row?.docs === 1,
       money: row?.money === 1 || lead,
     },
   };

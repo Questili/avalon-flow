@@ -109,6 +109,8 @@ export const withUpkeep = (core: FilesCore) => {
     readonly actorKind: string;
     readonly actorId: string | null;
     readonly wakeupId: string | null;
+    /** Its client or project is named but gone. */
+    readonly gone: number;
   };
   const docOf = (orgId: KinOrgId, recordId: string) =>
     sql<DocRow>`SELECT r.record_id AS "recordId", r.title, r.state, r.party_id AS "partyId",
@@ -116,7 +118,10 @@ export const withUpkeep = (core: FilesCore) => {
         r.origin_key AS "originKey",
         v.version, v.body_kind AS "bodyKind", v.body, v.file_json AS "fileJson",
         v.created_at AS "versionAt", v.actor_kind AS "actorKind", v.actor_id AS "actorId",
-        v.wakeup_id AS "wakeupId"
+        v.wakeup_id AS "wakeupId", (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
+          WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id))
+        OR (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
+          WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id)) AS gone
       FROM kin_records r JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
         AND v.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
           WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
@@ -135,10 +140,15 @@ export const withUpkeep = (core: FilesCore) => {
           ? { _tag: "agent", agentId: doc.actorId, people: [], wakeupId: doc.wakeupId ?? "" }
           : { _tag: "system" },
   });
-  /** Where Kin files a doc by role: mail, money by month, its project, client, company, Unfiled. */
+  /**
+   * Where Kin files a doc by role: the company's mail, money by month, its project, client,
+   * company, Unfiled. Mail saved from a person's own mailbox files as any doc of theirs would;
+   * one whose client or project is gone files in Unfiled.
+   */
   const homeOf = (doc: DocRow, file: KinDocFile | undefined) => {
     const month = iso(doc.versionAt).slice(0, 7);
-    if (file?.source?.kind === "mail") return "mail";
+    if (file?.source?.kind === "mail" && file.source.privateTo === undefined) return "mail";
+    if (doc.gone === 1) return "unfiled";
     if (file !== undefined && doc.category === "quote") return `money.quotes:${month}`;
     if (file !== undefined && file.number !== null) return `money.invoices:${month}`;
     if (doc.projectId !== null) return `project:${doc.projectId}`;
@@ -198,6 +208,13 @@ export const withUpkeep = (core: FilesCore) => {
     yield* rootOf(orgId);
     const file =
       doc.fileJson === null ? undefined : Option.getOrUndefined(decodeDocFile(doc.fileJson));
+    // A file Kin can't read, or a client or project gone: never filed wider than the owners.
+    const odd = (doc.fileJson !== null && file === undefined) || doc.gone === 1;
+    if (odd)
+      yield* Effect.logWarning("Kin kept a doc to the owners in Files: part of it can't be read.", {
+        recordId,
+        reason: doc.gone === 1 ? "its client or project is gone" : "its file can't be read",
+      });
     const sourceKey = `doc:${recordId}`;
     const dropped = doc.state === "dropped";
     const actor = by?.actor ?? versionActor(doc);
@@ -229,7 +246,9 @@ export const withUpkeep = (core: FilesCore) => {
                 docVersion: doc.version,
                 ...(ownersRole(home.split(":")[0]!)
                   ? { audience: "owners", ownersOnly: true }
-                  : {}),
+                  : odd
+                    ? { audience: "owners" }
+                    : {}),
                 untrusted: file?.source?.untrusted === true,
               },
             ),
@@ -260,7 +279,8 @@ export const withUpkeep = (core: FilesCore) => {
         // to the owners where the home would let in anyone its place kept out.
         const stays = placedAt(chain, home);
         const homeId = stays ? placed.parentId : yield* folderFor(orgId, home);
-        if (placed.name === name && homeId === placed.parentId) return true;
+        const keep = odd && placed.audience !== "owners";
+        if (placed.name === name && homeId === placed.parentId && !keep) return true;
         const draft = draftOf(orgId);
         chain = yield* chainNow(draft, held.fileId);
         const row = chain.at(-1)!;
@@ -281,7 +301,7 @@ export const withUpkeep = (core: FilesCore) => {
         yield* planMove(draft, stays ? actor : mover, batch(), chain, to, {
           op: stays ? "rename" : "move",
           name,
-          audience: narrow ? "owners" : row.audience,
+          audience: narrow || keep ? "owners" : row.audience,
         });
         yield* run(draft.steps);
         return true;
@@ -315,7 +335,10 @@ export const withUpkeep = (core: FilesCore) => {
         r.project_id AS "projectId", json_extract(r.fields_json, '$.home') AS home, r.category,
         r.origin_key AS "originKey", v.version, v.body_kind AS "bodyKind", '' AS body,
         v.file_json AS "fileJson", v.created_at AS "versionAt", v.actor_kind AS "actorKind",
-        v.actor_id AS "actorId", v.wakeup_id AS "wakeupId"
+        v.actor_id AS "actorId", v.wakeup_id AS "wakeupId", (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
+          WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id))
+        OR (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
+          WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id)) AS gone
       FROM kin_files f
       JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
       JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id

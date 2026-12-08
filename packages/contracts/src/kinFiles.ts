@@ -294,6 +294,11 @@ export const KinFilesActivityInput = Schema.Struct({
   orgId: KinOrgId,
   /** Only changes to this folder's own items. */
   folderId: Schema.optional(KinFileId),
+  /**
+   * Only this file's own lines: its versions are its `make` and `write` lines, newest first, each
+   * with who made it (`by`: the person, or the agent and the person it worked for) and when.
+   */
+  fileId: Schema.optional(KinFileId),
   who: Schema.optional(Schema.Literals(["everyone", "agents", "people"])),
   /** Older than the line with this id, for the next page. */
   before: Schema.optional(KinTrimmedText),

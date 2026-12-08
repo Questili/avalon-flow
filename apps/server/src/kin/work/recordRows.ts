@@ -254,6 +254,17 @@ export const labelledNow = (sql: SqlClient.SqlClient) =>
   sql`(r.sensitive = 1 OR ${inheritedSensitive(sql, false)})`;
 
 /**
+ * Doc `r`'s file in Files, or a folder above it, is kept to the owners (`files/visibility.ts`
+ * `reachOf`): it reads as labelled to an agent's turn and a coding-agent key, as Docs' own label does.
+ */
+export const filesKeptToOwners = (sql: SqlClient.SqlClient) =>
+  sql`(r.register_id = 'docs' AND EXISTS (SELECT 1 FROM kin_files kf JOIN kin_files kn
+    ON kn.org_id = kf.org_id AND (kn.file_id = kf.file_id
+      OR kn.file_id IN (SELECT value FROM json_each(kf.chain_json)))
+    WHERE kf.org_id = r.org_id AND kf.record_id = r.record_id
+      AND (kn.audience = 'owners' OR kn.owners_only = 1)))`;
+
+/**
  * What a coding-agent key never reaches: `r`'s own label, or its client's, project's or project's
  * client's, tasks included. Screens and Kin's own agents keep `sensitiveNow`.
  */
@@ -276,8 +287,9 @@ const chosenLabel = (sql: SqlClient.SqlClient, alias: string) =>
  * A list's own default label is no person's choice; Money's permission gates those lists.
  */
 export const keyWithheld = (sql: SqlClient.SqlClient) =>
-  sql`(${chosenLabel(sql, "r")} OR ${parentLabelled(sql)} OR EXISTS (SELECT 1 FROM kin_records f
-    WHERE f.org_id = r.org_id AND f.record_id = ${madeFrom(sql)} AND ${chosenLabel(sql, "f")}))`;
+  sql`(${chosenLabel(sql, "r")} OR ${parentLabelled(sql)} OR ${filesKeptToOwners(sql)}
+    OR EXISTS (SELECT 1 FROM kin_records f
+      WHERE f.org_id = r.org_id AND f.record_id = ${madeFrom(sql)} AND ${chosenLabel(sql, "f")}))`;
 
 /**
  * Whether an entry is sensitive now: its own label, or its client's, project's or project's
@@ -507,7 +519,7 @@ export const selectRecords = (sql: SqlClient.SqlClient, extra = sql``, shell = t
     pa.key AS "partyKey", pa.title AS "partyTitle", pa.category AS "partyCategory",
     pj.key AS "projectKey",
     pj.title AS "projectTitle",
-    ${inheritedSensitive(sql, shell)} AS "inheritedSensitive",
+    (${inheritedSensitive(sql, shell)} OR ${filesKeptToOwners(sql)}) AS "inheritedSensitive",
     EXISTS (SELECT 1 FROM kin_record_links l JOIN kin_workers k
         ON k.org_id = l.org_id AND k.worker_id = l.target
       WHERE l.org_id = r.org_id AND l.record_id = r.record_id AND l.kind = 'worker'
