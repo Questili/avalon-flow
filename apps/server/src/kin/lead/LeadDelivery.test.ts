@@ -231,10 +231,10 @@ it.effect.each(deliveryCases)(
         const key = index === 0 ? baseKey : `${baseKey}~b${index + 1}`;
         yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
           author_owner_person_id, author_member_id, author_thread_id, author_role, kind, body,
-          mentions_json, status, created_at, source_wakeup_id, silent, client_message_id)
+          mentions_json, status, created_at, source_wakeup_id, posting_wakeup_id, silent, client_message_id)
           VALUES (${`bubble-${index + 1}`}, ${orgId}, ${chatId}, ${index + 1}, 'agent', ${agentId},
             'owner', 'lead-member', 'thread', 'member', 'text', ${body}, '[]', 'posted', ${at}, 'wake',
-            ${index === 0 ? 0 : 1}, ${key})`;
+            'wake', ${index === 0 ? 0 : 1}, ${key})`;
       }
       const state =
         kind === "reminder"
@@ -277,6 +277,93 @@ it.effect.each(deliveryCases)(
           yield* sql`SELECT json_extract(state_json, '$.lastRun.note') AS note FROM kin_widgets
             WHERE org_id = ${orgId} AND widget_id = ${widgetId}`,
           [{ note: "The answer." }],
+        );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["reminder", "scheduled_task"] as const)(
+  "a %s whose turn posted nothing takes no line another turn posted beside it",
+  (kind) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const delivery = yield* Delivery.KinLeadDelivery;
+      const at = "1970-01-01T00:00:00.000Z";
+      const orgId = KinOrgId.make("company");
+      const chatId = KinChatId.make("chat");
+      const eventId = KinEventId.make("event");
+      const agentId = KinAgentId.make("lead");
+      const widgetId = KinWidgetId.make("report");
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Tidewater Freight', ${at})`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('owner', ${orgId}, 'rhea', 'Rhea', ${at})`;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${agentId}, ${orgId}, 'Lead', 'lead', 'owner', ${at})`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at, direct_key)
+        VALUES (${chatId}, ${orgId}, 'direct', 1, ${at}, 'owner:lead')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('owner-member', ${orgId}, ${chatId}, 'person', 'owner', NULL, 'owner', ${at}),
+          ('lead-member', ${orgId}, ${chatId}, 'agent', NULL, ${agentId}, 'member', ${at})`;
+      yield* sql`INSERT INTO kin_leads (org_id, agent_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${orgId}, ${agentId}, 'Lead', 0, '{}', '[]', ${chatId})`;
+      // The reminder's turn ran 0 to 10 s and said nothing; a teammate's turn ran beside it.
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, ended_at, status, event_ids)
+        VALUES ('wake', ${orgId}, ${agentId}, 'thread', 'test', 0, 10000, 'completed', '["event"]'),
+          ('mate', ${orgId}, ${agentId}, 'mate-thread', 'test', 0, NULL, 'running', '[]')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        VALUES (${eventId}, ${orgId}, ${agentId}, 'deferral.due', 'P1', '{}', 0, 0, 'done', 'wake')`;
+      // That turn's relay landed here at 5 s.
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
+          author_owner_person_id, author_member_id, author_thread_id, author_role, kind, body,
+          mentions_json, status, created_at, posting_wakeup_id)
+        VALUES ('relay', ${orgId}, ${chatId}, 1, 'agent', ${agentId}, 'owner', 'lead-member',
+          'mate-thread', 'member', 'text', 'Zoya asks: can I take Friday off?', '[]', 'posted',
+          '1970-01-01T00:00:05.000Z', 'mate')`;
+      const state =
+        kind === "reminder"
+          ? { itemId: "report", title: "Daily report", dueAt: at, status: "due" }
+          : {
+              itemId: "report",
+              title: "Daily report",
+              every: { at: "09:00", days: [1, 2, 3, 4, 5] },
+              timeZone: "UTC",
+              status: "active",
+              nextRunAt: null,
+              lastRun: null,
+            };
+      if (kind === "scheduled_task") {
+        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_role, kind, body, mentions_json, status, created_at)
+          VALUES ('schedule-card', ${orgId}, ${chatId}, 2, 'system', 'member', 'system', '', '[]', 'posted', ${at})`;
+        yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+          revision, state_json, awaiting_json, updated_at)
+          VALUES (${widgetId}, ${orgId}, ${chatId}, 'schedule-card', 'native', 'scheduled_task', 1,
+            ${JSON.stringify(state)}, '[]', ${at})`;
+        yield* sql`UPDATE kin_chats SET last_seq = 2 WHERE chat_id = ${chatId}`;
+      }
+      yield* delivery.track({
+        orgId,
+        eventId,
+        kind,
+        agentId,
+        chatId,
+        widget: { widgetId, type: kind === "reminder" ? "kin_reminder" : kind, state },
+        fallbackBody: "The report is due.",
+        deadlineAt: 60_000,
+      });
+      yield* delivery.settle(orgId);
+      assert.deepStrictEqual(
+        yield* sql`SELECT status, message_id AS id FROM kin_lead_deliveries WHERE event_id = ${eventId}`,
+        [{ status: kind === "reminder" ? "fallback" : "delivered", id: null }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT widget_id AS "widgetId" FROM kin_messages WHERE message_id = 'relay'`,
+        [{ widgetId: null }],
+      );
+      if (kind === "scheduled_task")
+        assert.deepStrictEqual(
+          yield* sql`SELECT json_extract(state_json, '$.lastRun.status') AS status FROM kin_widgets
+            WHERE org_id = ${orgId} AND widget_id = ${widgetId}`,
+          [{ status: "skipped" }],
         );
     }).pipe(Effect.provide(layer)),
 );
