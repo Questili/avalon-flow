@@ -19,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../../config.ts";
 import { ServerSettingsService } from "../../../serverSettings.ts";
+import { TOOL_CALL } from "../../../mcp/McpToolExposure.ts";
 import { agentShellScripts, GH_APP_FOLDER } from "../../github/ghSign.ts";
 import { KinEnabled, layer as kinEnabledLayer } from "../../KinEnabled.ts";
 import { KinServer } from "../../KinServer.ts";
@@ -35,6 +36,8 @@ import { TOOL_DISCOVERY_NOTE, withCatalog } from "../toolCatalog.ts";
 import { instructionVersion, renderInstructions } from "../instructions.ts";
 import { instructionPlacement, type InstructionPlacement } from "./providers/provider.ts";
 import { KinAgentSessionPolicy, workOfId } from "../sessionPolicy.ts";
+import { isLeadTool } from "../SharedTools.ts";
+import { isT3Tool } from "../t3Calls.ts";
 
 /** Where an agent's `gh`, `git` and `kin-as-owner` (`ghSign.ts`) live under Kin's state folder. */
 const GH_SIGN_FOLDER = "gh-sign";
@@ -175,6 +178,18 @@ class GitHubGuardUnavailable extends Schema.TaggedError<
  * (start, load, resume, fork): T3's own. Not T3's Tools settings, nor the person's own config.
  */
 export const COMPANY_SEAT_SERVERS: ReadonlySet<string> = new Set(["t3-code", "t3-code-direct"]);
+
+/**
+ * Whether a provider's name for a tool (`<prefix><server><separator><tool>`) calls T3's own
+ * server: one of COMPANY_SEAT_SERVERS by its exact name, and a tool that server serves. agy joins
+ * with "_", which a server's own name may carry, so `mcp_t3-code_evil_x` is another server's.
+ */
+export const isT3ServerTool = (name: string, prefix: string, separator: string) =>
+  [...COMPANY_SEAT_SERVERS].some((server) => {
+    const head = `${prefix}${server}${separator}`;
+    const tool = name.slice(head.length);
+    return name.startsWith(head) && (isLeadTool(tool) || isT3Tool(tool) || tool === TOOL_CALL);
+  });
 
 /** What a company seat reads when it asks to run another server's tool. */
 export const OTHER_SERVER_REFUSAL = "Only Avalon Flow's own tools run in company work.";

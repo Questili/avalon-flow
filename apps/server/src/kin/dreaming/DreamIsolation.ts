@@ -7,6 +7,7 @@ import * as ClaudeAdapterV2 from "../../orchestration-v2/Adapters/ClaudeAdapterV
 import { DREAM_THREAD_PREFIX } from "../lead/sessionPolicy.ts";
 import {
   type AuthSettings,
+  MODEL_SETTINGS,
   makeConfiner,
   sessionEnvironment,
   withConfinementHook,
@@ -17,14 +18,6 @@ export const dreamTools = ["Read", "Edit", "Write", "Glob", "Grep"];
 const blockedTools = ["Bash", "WebFetch", "WebSearch"];
 /** Flags that change who approves a tool call; a dream refuses an instance launched with one. */
 export const permissionFlag = /permission|dangerously|^allowed-?tools$/i;
-// Flag settings load whatever settingSources says, so only model-selection keys survive.
-const keptSettings = new Set([
-  "alwaysThinkingEnabled",
-  "fastMode",
-  "ultracode",
-  "showThinkingSummaries",
-  "autoCompactWindow",
-]);
 
 // Modes that already ask at least as often as acceptEdits; anything wider is narrowed to it.
 const narrowModes = new Set<string>(["default", "plan", "dontAsk", "acceptEdits"]);
@@ -71,7 +64,7 @@ const isolateClaudeDream = (
   } = options;
   const kept: Record<string, unknown> = {
     ...(typeof settings === "object" && settings !== null
-      ? Object.fromEntries(Object.entries(settings).filter(([key]) => keptSettings.has(key)))
+      ? Object.fromEntries(Object.entries(settings).filter(([key]) => MODEL_SETTINGS.has(key)))
       : {}),
     ...auth,
   };

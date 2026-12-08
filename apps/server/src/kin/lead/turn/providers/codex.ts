@@ -437,10 +437,8 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
       return CodexAdapterV2.CodexAppServerClientFactory.of({
         open: Effect.fn("KinCodex.open")(function* (input) {
           const client = yield* factory.open(input);
-          const userConfigs = new Map<string, UserConfig>();
+          // Codex reads config.toml again for each thread, so a server added later is seen.
           const userConfig = Effect.fn("KinCodex.userConfig")(function* (cwd: string | undefined) {
-            const known = userConfigs.get(cwd ?? "");
-            if (known !== undefined) return known;
             const answer = yield* client.raw.request(
               "config/read",
               cwd === undefined ? {} : { cwd },
@@ -450,7 +448,6 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
               servers: Object.keys(read.config.mcp_servers ?? {}),
               provider: read.config.model_provider ?? undefined,
             };
-            userConfigs.set(cwd ?? "", found);
             return found;
           });
           const seats = new Map<string, KinSessionPlan>();
@@ -489,7 +486,7 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
             const id = settings?.[`shell_environment_policy.set.${AGENT_THREAD_ENV}`];
             return typeof id === "string" ? ThreadId.make(id) : input.threadId;
           };
-          const placed = Effect.fn("KinCodex.place")(function* (params: Params) {
+          const placed = Effect.fn("KinCodex.place")(function* (method: string, params: Params) {
             const thread = t3Thread(params);
             const cwd = typeof params.cwd === "string" ? params.cwd : input.runtimePolicy.cwd;
             const plan = yield* sessions
@@ -511,7 +508,9 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
             if (plan === undefined) return null;
             if (plan.seat !== "dream") {
               starting.set(thread, plan);
-              if (typeof params.threadId === "string") seats.set(params.threadId, plan);
+              // A fork's `threadId` is the thread it copies; its own id comes in the answer.
+              if (method === "thread/resume" && typeof params.threadId === "string")
+                seats.set(params.threadId, plan);
             }
             const user = yield* userConfig(cwd ?? undefined);
             return threadParams(params, plan, user);
@@ -536,7 +535,7 @@ const install = <E, R>(base: Layer.Layer<CodexAdapterV2.CodexAppServerClientFact
                     ? null
                     : withoutT3Guidance(params),
                 );
-              return THREAD_METHODS.has(method) ? placed(params) : Effect.succeed(null);
+              return THREAD_METHODS.has(method) ? placed(method, params) : Effect.succeed(null);
             },
             (method, params, answer) => {
               const native = (answer as { thread?: { id?: unknown } } | null)?.thread?.id;

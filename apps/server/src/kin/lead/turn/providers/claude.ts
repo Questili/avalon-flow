@@ -11,6 +11,7 @@ import { ServerSettingsService } from "../../../../serverSettings.ts";
 import {
   type AuthSettings,
   makeConfiner,
+  modelSettingsOnly,
   sessionEnvironment,
   withConfinementHook,
 } from "../../../claudeConfinement.ts";
@@ -20,6 +21,7 @@ import { cacheSessionsOf } from "../../../host/cacheSessions.ts";
 import { KinServer } from "../../../KinServer.ts";
 import {
   COMPANY_SEAT_SERVERS,
+  isT3ServerTool,
   ENDED_THREAD_MESSAGE,
   OTHER_SERVER_REFUSAL,
   GITHUB_GUARD_UNAVAILABLE_MESSAGE,
@@ -191,8 +193,9 @@ const sessionContextHooks = (
 
 /**
  * What any company seat loads of the options T3 made: only T3's own servers (narrow, never widen:
- * a dream's `[]` stays `[]`), no plugin, no settings file, and of the launch arguments only the
- * thinking display. A plugin, `--mcp-config` or `--plugin-dir` would bring the person's servers.
+ * a dream's `[]` stays `[]`), no plugin, no settings file, of `--settings` only the model's keys,
+ * and of the launch arguments only the thinking display. Each of the rest can mount the person's
+ * servers, plugins, hooks or env.
  */
 const companySeat = (options: Options): Options => {
   const thinking = options.extraArgs?.["thinking-display"];
@@ -213,13 +216,14 @@ const companySeat = (options: Options): Options => {
     ...(options.extraArgs === undefined
       ? {}
       : { extraArgs: thinking === undefined ? {} : { "thinking-display": thinking } }),
+    ...(options.settings === undefined
+      ? {}
+      : { settings: modelSettingsOnly(options.settings) as NonNullable<Options["settings"]> }),
   };
   return seat;
 };
 
-/** A tool T3's own server serves, by its exact server name; any other `mcp__` server's is not. */
-const t3ServerTool = (tool: string) =>
-  [...COMPANY_SEAT_SERVERS].some((server) => tool.startsWith(`mcp__${server}__`));
+const t3ServerTool = (tool: string) => isT3ServerTool(tool, "mcp__", "__");
 
 /**
  * One Kin session on Claude: no settings file (memory might carry a `CLAUDE.md`, `.mcp.json` or
@@ -241,7 +245,8 @@ const apply = (
 ): Options => {
   const seat = companySeat(options);
   if (plan.seat === "dream") return { ...seat, settingSources: [], strictMcpConfig: true };
-  const { settings, env } = options;
+  const settings = modelSettingsOnly(seat.settings);
+  const { env } = options;
   const environment = sessionEnvironment(env ?? session.environment);
   const tools = nativeTools(plan);
   // Claude's native search can change the advertised toolbox after lookup; Kin's HTTP
@@ -302,24 +307,19 @@ const apply = (
                 )
               : hooks,
         }),
-    // A settings file path can't take keys.
-    ...(typeof settings === "string"
-      ? {}
-      : {
-          settings: {
-            ...session.auth,
-            ...settings,
-            ...(confined ? {} : NO_PROVIDER_FOOTER),
-            ...(confined
-              ? {}
-              : { disableBundledSkills: true, disableWorkflows: true, disableAgentView: true }),
-            // Its folder is named after the host's account: a lead never sees it (G07).
-            autoMemoryEnabled: false,
-            autoDreamEnabled: false,
-            ...(plan.seat === "owner" ? { idleCompaction: false } : {}),
-            env: { ...session.auth.env, ...settings?.env, ...kinSearch },
-          },
-        }),
+    settings: {
+      ...session.auth,
+      ...settings,
+      ...(confined ? {} : NO_PROVIDER_FOOTER),
+      ...(confined
+        ? {}
+        : { disableBundledSkills: true, disableWorkflows: true, disableAgentView: true }),
+      // Its folder is named after the host's account: a lead never sees it (G07).
+      autoMemoryEnabled: false,
+      autoDreamEnabled: false,
+      ...(plan.seat === "owner" ? { idleCompaction: false } : {}),
+      env: { ...session.auth.env, ...(settings.env as object | undefined), ...kinSearch },
+    },
     env: {
       ...environment,
       ...(plan.shell === undefined

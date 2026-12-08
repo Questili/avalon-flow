@@ -16,6 +16,7 @@ import type * as AcpSchema from "effect-acp/compat";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type { Answer, ProviderFake } from "../conformance.testkit.ts";
+import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
 import { antigravitySessionMeta } from "../../../../provider/acp/AntigravityAcpSupport.ts";
 import { acp, antigravity } from "./acp.ts";
 
@@ -34,7 +35,15 @@ const T3_PREAMBLE =
  * An ACP agent process as T3 starts it: the fake records the input Kin hands it, the prompt it is
  * sent, and the handlers registered for its asks and for T3's own file and terminal service.
  */
-export const makeAcpFake = (driver: string, appendAdvertised = false) =>
+export const makeAcpFake = (
+  driver: string,
+  appendAdvertised = false,
+  // The modes agy offers and how it advertises its mode option (agy: id "mode", category "mode").
+  agent: {
+    readonly modes?: ReadonlyArray<string>;
+    readonly option?: { readonly id: string; readonly category?: string };
+  } = {},
+) =>
   ({
     driver,
     // The agent picks its own model; Kin names none.
@@ -68,10 +77,13 @@ export const makeAcpFake = (driver: string, appendAdvertised = false) =>
               activations.push(options);
               return { sessionId: kind, modelConfigId: undefined };
             });
-        const agentModes = ["default", "accept-edits", "auto", "plan"].map((id) => ({
-          id,
-          name: id,
-        }));
+        const modeOption = agent.option ?? { id: "mode", category: "mode" };
+        const agentModes = (agent.modes ?? ["default", "accept-edits", "auto", "plan"]).map(
+          (id) => ({
+            id,
+            name: id,
+          }),
+        );
         const prompts: Array<string> = [];
         let drivePrompt = Effect.void;
         const handlers = new Map<string, Handler>();
@@ -94,11 +106,11 @@ export const makeAcpFake = (driver: string, appendAdvertised = false) =>
           resumeSession: activate("resume"),
           forkSession: activate("fork"),
           getModeState: Effect.succeed({ currentModeId: "default", availableModes: agentModes }),
+          start: () => Effect.succeed({ sessionId: "new", modelConfigId: undefined }),
           getConfigOptions: Effect.succeed([
             {
-              id: "mode",
+              ...modeOption,
               name: "Mode",
-              category: "mode",
               type: "select",
               currentValue: "default",
               options: agentModes.map(({ id }) => ({ value: id, name: id })),
@@ -209,12 +221,33 @@ export const makeAcpFake = (driver: string, appendAdvertised = false) =>
             }
             return reached;
           }).pipe(Effect.orDie),
-          /** The mode the agent ends up in when T3 asks for its own Auto, by mode and by option. */
+          /**
+           * The mode the agent ends up in when T3 asks for its own Auto: by mode, by the option the
+           * agent advertises, and by T3's own mode option (`ACP_SESSION_MODE_OPTION_ID`).
+           */
           autoMode: Effect.gen(function* () {
             yield* runtime.setMode("auto");
-            yield* runtime.setConfigOption("mode", "auto");
-            return { mode: modes.at(-1), option: configs.at(-1) };
+            yield* runtime.setConfigOption(modeOption.id, "auto");
+            const option = configs.at(-1);
+            yield* runtime.setConfigOption(ACP_SESSION_MODE_OPTION_ID, "auto");
+            return { mode: modes.at(-1), option, t3Option: configs.at(-1) };
           }).pipe(Effect.orDie),
+          /** Whether the session starts, and loads, resumes or forks, or what refused it. */
+          started: Effect.forEach(
+            [
+              () => runtime.start(),
+              () => runtime.loadSession("session-1"),
+              () => runtime.resumeSession("session-1"),
+              () => runtime.forkSession("session-1"),
+            ],
+            (step) =>
+              step().pipe(
+                Effect.as(true as const),
+                Effect.catch((error) =>
+                  Effect.succeed((error as { errorMessage?: string }).errorMessage),
+                ),
+              ),
+          ),
           // The agent's own skills and settings load as it decides (`ownConfigLoads`).
           personalConfig: true,
           // Kin serves an ACP agent no search of its own.

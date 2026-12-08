@@ -256,6 +256,29 @@ export const sessionEnvironment = (environment: NodeJS.ProcessEnv): NodeJS.Proce
 // How Claude reaches its model (a gateway, Bedrock, Vertex). Read from the owner's user settings
 // only, never a Kin checkout's project settings.
 const authEnv = /^(ANTHROPIC_|CLAUDE_CODE_USE_|CLOUD_ML_REGION$|AWS_|VERTEX_REGION)/;
+// Flag settings (`--settings`) outrank `settingSources: []`, so only model-selection keys survive.
+export const MODEL_SETTINGS = new Set([
+  "alwaysThinkingEnabled",
+  "fastMode",
+  "ultracode",
+  "showThinkingSummaries",
+  "autoCompactWindow",
+]);
+
+/** `--settings` as a company seat takes it: how Claude picks and reaches its model, nothing else. */
+export const modelSettingsOnly = (settings: unknown): Record<string, unknown> => {
+  if (typeof settings !== "object" || settings === null) return {};
+  const kept = Object.entries(settings).filter(([key]) => MODEL_SETTINGS.has(key));
+  const env = (settings as { env?: unknown }).env;
+  const auth =
+    typeof env === "object" && env !== null
+      ? Object.entries(env).filter(([key]) => authEnv.test(key))
+      : [];
+  return {
+    ...Object.fromEntries(kept),
+    ...(auth.length === 0 ? {} : { env: Object.fromEntries(auth) }),
+  };
+};
 const AuthFields = Schema.Struct({
   apiKeyHelper: Schema.optional(Schema.String),
   env: Schema.optional(Schema.Record(Schema.String, Schema.String)),

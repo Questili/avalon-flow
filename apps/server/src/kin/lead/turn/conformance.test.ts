@@ -43,6 +43,7 @@ import {
 } from "./conformance.testkit.ts";
 import { kinProviders } from "./providers.ts";
 import { acpFake, antigravityFake, makeAcpFake } from "./providers/acp.testkit.ts";
+import { NO_ASK_FIRST_REFUSAL } from "./providers/acp.ts";
 import { claudeFake } from "./providers/claude.testkit.ts";
 import { claude } from "./providers/claude.ts";
 import { codexFake } from "./providers/codex.testkit.ts";
@@ -510,17 +511,24 @@ it.effect(
           refused,
           thread,
         );
-        // A shared seat refuses every ask on its own rule; the others run T3's tools.
+        // agy joins server and tool with "_": a server named `t3-code_evil` is not T3's.
+        assert.deepStrictEqual(yield* ask("Run mcp_t3-code_evil_transfer", {}), refused, thread);
+        // A shared seat refuses every ask on its own rule; the others run T3's and Kin's tools.
         if (thread !== "kin-shared:tech")
-          assert.deepStrictEqual(
-            yield* ask("Run mcp_t3-code_t3_thread_read", {}),
-            { outcome: { outcome: "selected", optionId: "fixture-allow" } },
-            thread,
-          );
+          for (const title of [
+            "Run mcp_t3-code_t3_thread_read",
+            "Run mcp_t3-code_kin_chat_post?",
+            "Run mcp_t3-code_tool_call",
+          ])
+            assert.deepStrictEqual(
+              yield* ask(title, {}),
+              { outcome: { outcome: "selected", optionId: "fixture-allow" } },
+              `${thread} ${title}`,
+            );
       }
       assert.lengthOf(
         recorded.filter((why) => why === OTHER_SERVER_REFUSAL),
-        6,
+        9,
       );
     }).pipe(Effect.provide(layer("kin-antigravity-servers-"))),
 );
@@ -539,15 +547,46 @@ it.effect(
         const session = yield* open(antigravityFake, thread, cwd === undefined ? {} : { cwd });
         assert.deepStrictEqual(
           yield* session.autoMode,
-          { mode: "default", option: "default" },
+          { mode: "default", option: "default", t3Option: "default" },
           thread,
         );
       }
       const own = yield* open(antigravityFake, "rhea-coding-thread", {
         cwd: () => "/work/project",
       });
-      assert.deepStrictEqual(yield* own.autoMode, { mode: "auto", option: "auto" });
+      assert.deepStrictEqual(yield* own.autoMode, {
+        mode: "auto",
+        option: "auto",
+        t3Option: "auto",
+      });
     }).pipe(Effect.provide(layer("kin-antigravity-mode-"))),
+);
+
+it.effect(
+  "antigravity: a mode option is pinned by its known id whatever category agy gives it; an agent that can't be put in ask-first mode opens no company seat, and says why",
+  () =>
+    Effect.gen(function* () {
+      const uncategorised = makeAcpFake("antigravity", true, { option: { id: "mode" } });
+      const session = yield* open(uncategorised, "kin:tech");
+      assert.deepStrictEqual(yield* session.autoMode, {
+        mode: "default",
+        option: "default",
+        t3Option: "default",
+      });
+      assert.deepStrictEqual(yield* session.started, [true, true, true, true]);
+
+      const recorded: Array<string | undefined> = [];
+      const autoOnly = makeAcpFake("antigravity", true, { modes: ["auto", "plan"] });
+      for (const thread of ["kin:tech", "kin-shared:tech", "task-from-lead"]) {
+        const seat = yield* open(autoOnly, thread, {
+          record: (_thread, _attempted, why) => Effect.sync(() => void recorded.push(why)),
+        });
+        assert.deepStrictEqual(yield* seat.started, Array(4).fill(NO_ASK_FIRST_REFUSAL), thread);
+      }
+      assert.deepStrictEqual(recorded, Array(12).fill(NO_ASK_FIRST_REFUSAL));
+      const own = yield* open(autoOnly, "rhea-coding-thread", { cwd: () => "/work/project" });
+      assert.deepStrictEqual(yield* own.started, [true, true, true, true]);
+    }).pipe(Effect.provide(layer("kin-antigravity-no-ask-first-"))),
 );
 
 it.effect(
@@ -561,7 +600,13 @@ it.effect(
         ["task-from-lead", () => `${stateDir}/scratch`],
       ] as const) {
         const session = yield* open(claudeFake, thread, cwd === undefined ? {} : { cwd });
-        for (const tool of ["mcp__mail__send_mail", "mcp__t3-code-evil__run", "mcp__plugin_x__run"])
+        for (const tool of [
+          "mcp__mail__send_mail",
+          "mcp__t3-code-evil__run",
+          "mcp__plugin_x__run",
+          "mcp__t3-code__evil__run",
+          "mcp__t3-code__",
+        ])
           assert.notStrictEqual(yield* session.hook(tool), "allowed", `${thread} ${tool}`);
         assert.strictEqual(yield* session.hook("mcp__t3-code__t3_thread_read"), "allowed", thread);
       }

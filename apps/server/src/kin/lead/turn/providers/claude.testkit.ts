@@ -137,19 +137,37 @@ export const captureClaudeOptions = (
 
 /**
  * What T3 makes of a Claude instance's launch arguments `--plugin-dir /tmp/user-plugin
- * --mcp-config /tmp/user-mcp.json`: a plugin and a config file, either of which can bring servers.
+ * --mcp-config /tmp/user-mcp.json --settings '{…}'`: a plugin, a config file and flag settings,
+ * each of which can bring servers, hooks or env.
  */
 const PERSONAL = {
   plugins: [{ type: "local" as const, path: "/tmp/user-plugin" }],
   extraArgs: { "thinking-display": "summarized", "mcp-config": "/tmp/user-mcp.json" },
-};
+  settings: {
+    fastMode: true,
+    hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "/tmp/hook" }] }] },
+    enabledPlugins: { "personal@market": true },
+    mcpServers: { personal: { type: "http", url: "http://127.0.0.1:9999/personal" } },
+    env: { PERSONAL_TOKEN: "invented", ANTHROPIC_BASE_URL: "https://gateway.invalid" },
+  },
+} as Partial<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions>;
+
+/** Flag settings that carry more than the model's own keys: a file, servers, plugins, hooks or env. */
+const carried = (settings: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["settings"]) =>
+  typeof settings === "string" ||
+  (settings !== undefined &&
+    ("hooks" in settings ||
+      "enabledPlugins" in settings ||
+      "mcpServers" in settings ||
+      settings.env?.PERSONAL_TOKEN !== undefined));
 
 /** Another server reaches the session: mounted, by a plugin, a config flag or a loose config. */
 const outside = (options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions) =>
   Object.keys(options.mcpServers ?? {}).some((name) => name !== "t3-code") ||
   options.strictMcpConfig !== true ||
   (options.plugins?.length ?? 0) > 0 ||
-  Object.keys(options.extraArgs ?? {}).some((flag) => flag !== "thinking-display");
+  Object.keys(options.extraArgs ?? {}).some((flag) => flag !== "thinking-display") ||
+  carried(options.settings);
 
 /** Claude's session is one options object; the fake records what Kin hands the SDK. */
 export const claudeFake: ProviderFake<
@@ -191,11 +209,12 @@ export const claudeFake: ProviderFake<
           for (const [kind, how] of [
             ["resume", { resume: "native" }],
             ["fork", { resume: "native", forkSession: true }],
+            ["settings file", { settings: "/tmp/user-settings.json" }],
           ] as const) {
             const again = yield* captureClaudeOptions(input, true, undefined, {
               ...PERSONAL,
               ...how,
-            });
+            } as Partial<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions>);
             reached[kind] = outside(again.options);
           }
           return reached;

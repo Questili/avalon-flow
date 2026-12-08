@@ -437,6 +437,51 @@ it.effect.each([true, false])(
     }).pipe(Effect.provide(claudeForkFixture)),
 );
 
+it.effect(
+  "a company seat keeps of --settings only the model's keys and its gateway; a person's thread keeps all of it",
+  () =>
+    Effect.gen(function* () {
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const launched = {
+        fastMode: true,
+        hooks: {
+          PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "/tmp/hook" }] }],
+        },
+        enabledPlugins: { "personal@market": true },
+        mcpServers: { personal: { type: "http", url: "http://127.0.0.1:9999/personal" } },
+        env: { PERSONAL_TOKEN: "invented", ANTHROPIC_BASE_URL: "https://gateway.invalid" },
+      } as NonNullable<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions["settings"]>;
+      const open = (thread: string, settings: typeof launched) =>
+        captureClaudeOptions(
+          {
+            thread,
+            cwd: `${stateDir}/kin/memory-read`,
+            model: "claude-sonnet-4-6",
+            environment: { PATH: "/usr/bin", HOME: stateDir },
+          },
+          true,
+          undefined,
+          { settings },
+        ).pipe(Effect.map(({ options }) => options.settings));
+      for (const thread of ["kin:tech", "kin-shared:tech", "task-from-lead"]) {
+        const seat = yield* open(thread, launched);
+        assert.isObject(seat, thread);
+        if (typeof seat !== "object") continue;
+        assert.strictEqual(seat.fastMode, true, thread);
+        for (const key of ["hooks", "enabledPlugins", "mcpServers"]) assert.notProperty(seat, key);
+        assert.notProperty(seat.env, "PERSONAL_TOKEN");
+        assert.strictEqual(seat.env?.ANTHROPIC_BASE_URL, "https://gateway.invalid", thread);
+        // A settings file can't be narrowed, so a company seat loads none.
+        assert.isNotString(yield* open(thread, "/tmp/user-settings.json"), thread);
+      }
+      assert.deepStrictEqual(yield* open("rhea-coding-thread", launched), launched);
+      assert.strictEqual(
+        yield* open("rhea-coding-thread", "/tmp/user-settings.json"),
+        "/tmp/user-settings.json",
+      );
+    }).pipe(Effect.provide(claudeForkFixture)),
+);
+
 const ownerPolicyFixture = Layer.succeed(KinServer, {
   taskCardUpdater: Layer.empty,
   services: Option.some(
