@@ -8,6 +8,7 @@ import type * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import * as ChatRepository from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinRetention from "../persistence/KinRetention.ts";
@@ -575,12 +576,25 @@ describe("Kin watches", () => {
                  (${orgId}, 'w-priv', 'task_out', 'person', 'r-W-2', 'r-W-2', 'W-2',
             'Invented secret watch', 'When W-2 closes', 'chief', 'owner', 'Asked', 'person', ${zoyaId},
             ${zoyaId}, ${T0}, ${45 * MINUTE}, 'open', ${T0}, ${T0})`;
-        // Member who can see the team watch (Meera, NOT the setter Zoya) can stop it.
+        // Member who can see the team watch (Meera, NOT the setter Zoya) can stop it, and Zoya is told in a plain system line.
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('chat-zoya', ${orgId}, 'direct', ${`${zoyaId}:chief`}, 0, ${stamp})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES ('cz-zoya', ${orgId}, 'chat-zoya', 'person', ${zoyaId}, 'member', ${stamp})`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+          VALUES ('cz-chief', ${orgId}, 'chat-zoya', 'agent', 'chief', 'member', ${stamp})`;
         const byMember = yield* KinWatches.stop(orgId, member, "w-team");
         assert.deepInclude(byMember.watch, {
           state: "stopped",
           closedBy: { kind: "person", name: "Meera", you: true },
         });
+        const told = yield* sql<{ kind: string; authorKind: string; body: string }>`
+          SELECT kind, author_kind AS "authorKind", body FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = 'chat-zoya' AND kind = 'system' ORDER BY seq`;
+        assert.lengthOf(told, 1);
+        assert.strictEqual(told[0]?.authorKind, "system");
+        assert.include(told[0]!.body, "Meera");
+        assert.include(told[0]!.body, "Invented team watch");
         yield* KinWatches.again(orgId, member, "w-team");
         // Co-owner and owner can stop watches too.
         assert.strictEqual(
@@ -595,9 +609,16 @@ describe("Kin watches", () => {
           reason: "not_found",
           message: "Avalon Flow isn't watching that.",
         });
-        // Zoya (who sees W-2) can still stop her private watch.
+        // Zoya (who sees W-2) can still stop her private watch; stopping her own posts no extra notice.
+        const beforeSelf = (yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId}
+          AND chat_id = 'chat-zoya' AND kind = 'system'`).length;
         assert.strictEqual((yield* KinWatches.stop(orgId, zoya, "w-priv")).watch.state, "stopped");
-      }).pipe(Effect.provide(layer)),
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${orgId}
+            AND chat_id = 'chat-zoya' AND kind = 'system'`,
+          beforeSelf,
+        );
+      }).pipe(Effect.provide(Layer.provideMerge(ChatRepository.layer, layer))),
   );
 
   it.effect(
