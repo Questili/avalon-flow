@@ -114,8 +114,8 @@ export function kinStopDialogCopy(resolve: M = mFallback) {
     close: resolve(msg({ context: "button, closes the dialog" })`Close`),
     failedOne: (name: string) => resolve(msg`Couldn't stop ${{ name }}.`),
     failedSome: resolve(msg("Couldn't stop them.")),
-    refusedHere: resolve(msg("Only the owner or this group's creator can stop agents here.")),
-    cardStopOnly: resolve(msg("Only the owner or this group's creator can stop it.")),
+    refusedHere: resolve(msg("Only an owner here or whoever manages this group can stop agents.")),
+    cardStopOnly: resolve(msg("Only an owner here or whoever manages this group can stop it.")),
   };
 }
 

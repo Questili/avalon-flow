@@ -1,6 +1,7 @@
 import { canManageGroup } from "./sharing.ts";
 import { kinStopRule } from "../lead/groupStop.ts";
 import { actorCanSeeChat } from "./memberAccess.ts";
+import { passGroupOwner } from "./groupOwner.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -781,15 +782,30 @@ const make = Effect.gen(function* () {
             message: "They hold this task, so they stay in its chat. Hand the task over first.",
           });
       }
-      if (member.value.role === "owner")
+      if (member.value.role === "owner" && chat.task !== undefined)
         return yield* new KinChatError({
           reason: "not_allowed",
-          message:
-            chat.task === undefined
-              ? "The owner can't be removed. Delete the group instead."
-              : "The owner stays in a task's chat.",
+          message: "The owner stays in a task's chat.",
         });
       yield* dismiss(chat, member.value);
+      // A group's owner leaving hands the role on, so someone in it can still stop its agents.
+      if (member.value.role === "owner") {
+        const at = yield* now;
+        const passed = yield* query("KinGroups.passOwner")(
+          passGroupOwner(chat.orgId, chat.chatId, at).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(Repository.KinChatRepository, repo),
+          ),
+        );
+        if (Option.isSome(passed)) {
+          yield* changed(passed.value.member);
+          yield* hub.publish({
+            type: "message.posted",
+            orgId: chat.orgId,
+            message: passed.value.line,
+          });
+        }
+      }
       // Those who stay hear it as a change by an active member: a departed one reads as their own exit.
       yield* changed(ownerMember);
     }, transaction),

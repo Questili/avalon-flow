@@ -1434,7 +1434,7 @@ describe("a stalled run's card", () => {
     await using _screen = await render(view(stalled("group-member")));
     await expect.element(page.getByRole("button", { name: "Keep going" })).toBeVisible();
     await expect
-      .element(page.getByText("Only the owner or this group's creator can stop it."))
+      .element(page.getByText("Only an owner here or whoever manages this group can stop it."))
       .toBeVisible();
     expect(page.getByRole("button", { name: "Stop", exact: true }).query()).toBeNull();
     expect(page.getByText("It stops; what it had done so far stays").query()).toBeNull();
@@ -1445,7 +1445,7 @@ describe("a stalled run's card", () => {
     await using _screen = await render(view(stalled("group-owner")));
     await expect.element(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
     expect(
-      page.getByText("Only the owner or this group's creator can stop it.").query(),
+      page.getByText("Only an owner here or whoever manages this group can stop it.").query(),
     ).toBeNull();
   });
 

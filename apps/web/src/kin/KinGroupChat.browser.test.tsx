@@ -136,7 +136,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       Cause.fail({
         _tag: "KinChatError",
         reason: "not_allowed",
-        message: "Only the owner or this group's creator can stop agents here.",
+        message: "Only an owner here or whoever manages this group can stop agents.",
       }),
     );
   const { emptyKinChat } = await import("@t3tools/client-runtime/kin/kinInboxModel");
@@ -491,7 +491,7 @@ describe("naming with @", () => {
   });
 });
 
-const refusalSentence = "Only the owner or this group's creator can stop agents here.";
+const refusalSentence = "Only an owner here or whoever manages this group can stop agents.";
 
 describe("Stop in a group", () => {
   const dialog = page.getByRole("alertdialog");

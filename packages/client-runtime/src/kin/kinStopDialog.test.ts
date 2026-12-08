@@ -94,7 +94,7 @@ describe("kinStopDialogCopy", () => {
 
 describe("kinStopRefusal", () => {
   it("reads the host's not_allowed as a refusal with its sentence, and nothing else as one", () => {
-    const sentence = "Only the owner or this group's creator can stop agents here.";
+    const sentence = "Only an owner here or whoever manages this group can stop agents.";
     expect(
       kinStopRefusal(AsyncResult.failure(Cause.fail({ reason: "not_allowed", message: sentence }))),
     ).toEqual({ refused: sentence });
