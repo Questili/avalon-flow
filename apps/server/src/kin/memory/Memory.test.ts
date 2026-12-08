@@ -1453,90 +1453,87 @@ it.live(
     ),
 );
 
-it.live(
-  "two chats' running turns each read their own checkout, never one rebuilt under the other",
-  () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const sql = yield* SqlClient.SqlClient;
-      const { root, source, commit } = yield* fixtureRepository();
-      const lead = KinAgentId.make("lead-a");
-      yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "first" });
-      yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "second" });
-      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
-      yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = 'one' WHERE wakeup_id = 'first'`;
-      yield* Effect.gen(function* () {
-        const memory = yield* Memory.Memory;
-        const note = "deferrals/def-001.md";
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const first = yield* memory.prepareWakeup(
-              orgA,
-              "first",
-              { lead, chat: "one" },
-              { scope: yield* Effect.scope },
-            );
-            const cwd = (yield* fs.stat(first.read)).ino;
-            const old = yield* fs.readFileString(`${first.read}/${note}`);
-            // What an owner's full-access turn might leave in its own folder.
-            yield* fs.writeFileString(`${first.read}/owner-private.md`, "Owner-private notes.\n");
-            yield* fs.writeFileString(`${source}/${note}`, `${old}\nSecond version.\n`);
-            yield* fs.writeFileString(`${source}/rules.md`, "Second rules.\n");
-            const head = yield* commit(source);
-            yield* memory.syncCheckout(orgA);
-            yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = 'two'
+it.live("pins two running wake-ups without replacing their shared working directory", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const sql = yield* SqlClient.SqlClient;
+    const { root, source, commit } = yield* fixtureRepository();
+    const lead = KinAgentId.make("lead-a");
+    yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "first" });
+    yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "second" });
+    yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+    yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = 'one' WHERE wakeup_id = 'first'`;
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* memory.prepareWakeup(
+            orgA,
+            "first",
+            { lead },
+            { scope: yield* Effect.scope, files: true },
+          );
+          const cwd = (yield* fs.stat(first.read)).ino;
+          const note = "deferrals/def-001.md";
+          const old = yield* fs.readFileString(`${first.read}/${note}`);
+          const prompt = yield* memory.readPromptSnapshot(orgA, first.head, {
+            lead,
+            wakeup: "first",
+          });
+          yield* fs.writeFileString(`${source}/${note}`, `${old}\nSecond version.\n`);
+          yield* fs.writeFileString(`${source}/rules.md`, "Second rules.\n");
+          const head = yield* commit(source);
+          yield* memory.syncCheckout(orgA);
+          yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = 'two'
             WHERE wakeup_id = 'second'`;
-            yield* Effect.scoped(
-              Effect.gen(function* () {
-                const second = yield* memory.prepareWakeup(
-                  orgA,
-                  "second",
-                  { lead, chat: "two" },
-                  { scope: yield* Effect.scope },
-                );
-                expect(second.head).toBe(head);
-                expect(second.read).not.toBe(first.read);
-                expect(yield* fs.exists(`${second.read}/owner-private.md`)).toBe(false);
-                expect(yield* fs.readFileString(`${second.read}/${note}`)).toContain(
-                  "Second version.",
-                );
-                expect(yield* fs.readFileString(`${second.read}/rules.md`)).toBe("Second rules.\n");
-                // The first turn's folder is as it was: same directory, its own commit, its file.
-                expect((yield* fs.stat(first.read)).ino).toEqual(cwd);
-                expect(yield* fs.readFileString(`${first.read}/${note}`)).toBe(old);
-                expect(yield* fs.exists(`${first.read}/owner-private.md`)).toBe(true);
-                expect(
-                  (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "first" })).body,
-                ).not.toContain("Second version.");
-                expect(
-                  (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "second" })).body,
-                ).toContain("Second version.");
-              }),
-            );
-          }),
-        );
-        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgA}`;
-        // The chat's next turn gets its folder rebuilt whole: what the last one left is gone.
-        const next = yield* memory.prepareWakeup(orgA, "third", { lead, chat: "one" });
-        expect(yield* fs.readFileString(`${next.read}/rules.md`)).toBe("Second rules.\n");
-        expect(yield* fs.exists(`${next.read}/owner-private.md`)).toBe(false);
-      }).pipe(
-        Effect.provide(
-          memoryTestLayer.pipe(
-            Layer.provide(configLayer(`${root}/state`, source)),
-            Layer.provide(gitLayer),
-            Layer.provide(NodeServices.layer),
-          ),
-        ),
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              // A shared second turn has no file tools: the first turn's files stay as they were.
+              const second = yield* memory.prepareWakeup(
+                orgA,
+                "second",
+                { lead },
+                { scope: yield* Effect.scope, files: false },
+              );
+              expect(second.head).toBe(head);
+              expect(second.read).toBe(first.read);
+              expect((yield* fs.stat(first.read)).ino).toEqual(cwd);
+              expect(yield* fs.readFileString(`${first.read}/${note}`)).toBe(old);
+              expect(yield* fs.readFileString(`${first.read}/rules.md`)).toBe(prompt.rules);
+              expect(
+                (yield* memory.readPromptSnapshot(orgA, first.head, { lead, wakeup: "first" }))
+                  .rules,
+              ).toBe(prompt.rules);
+              expect(
+                (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "first" })).body,
+              ).not.toContain("Second version.");
+              expect(
+                (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "second" })).body,
+              ).toContain("Second version.");
+            }),
+          );
+        }),
       );
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgA}`;
+      const next = yield* memory.prepareWakeup(orgA, "third", { lead });
+      expect(yield* fs.readFileString(`${next.read}/rules.md`)).toBe("Second rules.\n");
     }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
-    ),
+      Effect.provide(
+        memoryTestLayer.pipe(
+          Layer.provide(configLayer(`${root}/state`, source)),
+          Layer.provide(gitLayer),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
 );
 
 it.live.each(["cold", "warm"] as const)(
-  "beside another chat's running turn, a turn's folder holds its own commit (%s checkout)",
+  "gives a second turn with file tools its own commit in place (%s checkout)",
   (start) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1548,7 +1545,7 @@ it.live.each(["cold", "warm"] as const)(
       yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
       // Both are claimed before either prepares, as two turns started together are.
       yield* sql`UPDATE kin_wakeups SET status = 'running',
-        reply_chat_id = CASE wakeup_id WHEN 'shared' THEN 'mate-dm' ELSE 'owner-dm' END`;
+        reply_chat_id = CASE wakeup_id WHEN 'shared' THEN 'one' ELSE 'two' END`;
       yield* Effect.gen(function* () {
         const memory = yield* Memory.Memory;
         if (start === "warm") yield* memory.prepareWakeup(orgA, undefined, { lead });
@@ -1557,8 +1554,8 @@ it.live.each(["cold", "warm"] as const)(
             const shared = yield* memory.prepareWakeup(
               orgA,
               "shared",
-              { lead, chat: "mate-dm" },
-              { scope: yield* Effect.scope },
+              { lead },
+              { scope: yield* Effect.scope, files: false },
             );
             const cwd = (yield* fs.stat(shared.read)).ino;
             const note = "deferrals/def-001.md";
@@ -1567,21 +1564,17 @@ it.live.each(["cold", "warm"] as const)(
             yield* fs.writeFileString(`${source}/rules.md`, "Second rules.\n");
             const head = yield* commit(source);
             yield* memory.syncCheckout(orgA);
-            // The owner's chat reads the lead's own checkout, the project's root.
             const owner = yield* memory.prepareWakeup(
               orgA,
               "owner",
               { lead },
-              { scope: yield* Effect.scope },
+              { scope: yield* Effect.scope, files: true },
             );
             expect(owner.head).toBe(head);
-            expect(owner.root).toBeUndefined();
-            expect(shared.root).toBe(owner.read);
-            expect(owner.read).not.toBe(shared.read);
+            expect(owner.read).toBe(shared.read);
+            expect((yield* fs.stat(owner.read)).ino).toEqual(cwd);
             expect(yield* fs.readFileString(`${owner.read}/${note}`)).toContain("Second version.");
             expect(yield* fs.readFileString(`${owner.read}/rules.md`)).toBe("Second rules.\n");
-            expect((yield* fs.stat(shared.read)).ino).toEqual(cwd);
-            expect(yield* fs.readFileString(`${shared.read}/${note}`)).toBe(old);
             expect(
               (yield* memory.readItemQuietly(orgA, itemId, { lead, wakeup: "shared" })).body,
             ).not.toContain("Second version.");
@@ -1672,6 +1665,185 @@ it.live("gives each lead its own read checkout, swapped in whole on prepare", ()
     Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
     Effect.scoped,
   ),
+);
+
+it.live("gives a shared turn its chat's own folder, made fresh and holding no memory", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { root, source } = yield* fixtureRepository();
+    const filesIn = (folder: string) =>
+      fs
+        .readDirectory(folder, { recursive: true })
+        .pipe(
+          Effect.map((all) =>
+            all.filter((file) => file !== ".git" && !file.startsWith(".git/")).toSorted(),
+          ),
+        );
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      const lead = KinAgentId.make("lead-a");
+      const own = yield* memory.prepareWakeup(orgA, "owner", { lead });
+      expect(yield* filesIn(own.read)).toContain("deferrals/def-001.md");
+      const member = yield* memory.chatCheckout(orgA, lead, "teammate-direct");
+      const group = yield* memory.chatCheckout(orgA, lead, "team-room");
+      expect(member.startsWith(`${own.read}-c`)).toBe(true);
+      expect(group.startsWith(`${own.read}-c`)).toBe(true);
+      expect(member).not.toBe(group);
+      for (const folder of [member, group]) {
+        expect(yield* filesIn(folder)).toEqual([]);
+        expect(yield* fs.exists(`${folder}/.git`)).toBe(true);
+      }
+      // Whatever a turn left is gone at the chat's next turn; the other chat's stays its own.
+      yield* fs.writeFileString(`${member}/left.md`, "Invented leftover");
+      const before = (yield* fs.stat(member)).ino;
+      expect(yield* memory.chatCheckout(orgA, lead, "teammate-direct")).toBe(member);
+      expect((yield* fs.stat(member)).ino).not.toEqual(before);
+      expect(yield* filesIn(member)).toEqual([]);
+      expect(yield* filesIn(group)).toEqual([]);
+      expect(
+        (yield* fs.readDirectory(`${root}/state/a`)).filter((entry) =>
+          entry.startsWith("memory-read.next-"),
+        ),
+      ).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        memoryTestLayer.pipe(
+          Layer.provide(configLayer(`${root}/state`, source)),
+          Layer.provide(gitLayer),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+    Effect.scoped,
+  ),
+);
+
+it.live.each(["lead", "chat"] as const)(
+  "rebuilds a %s folder a turn left a read-only folder in, leaving nothing staged",
+  (kind) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { root, source } = yield* fixtureRepository();
+      yield* Effect.gen(function* () {
+        const memory = yield* Memory.Memory;
+        const lead = KinAgentId.make("lead-a");
+        let turns = 0;
+        const build = () =>
+          kind === "lead"
+            ? memory
+                .prepareWakeup(orgA, `owner-${++turns}`, { lead })
+                .pipe(Effect.map(({ read }) => read))
+            : memory.chatCheckout(orgA, lead, "team-room");
+        const folder = yield* build();
+        yield* fs.makeDirectory(`${folder}/locked`);
+        yield* fs.writeFileString(`${folder}/locked/kept.md`, "Invented leftover");
+        yield* fs.chmod(`${folder}/locked`, 0o555);
+        expect(yield* build()).toBe(folder);
+        expect(yield* fs.exists(`${folder}/locked`)).toBe(false);
+        expect(
+          (yield* fs.readDirectory(`${root}/state/a`)).filter((entry) =>
+            entry.startsWith("memory-read.next-"),
+          ),
+        ).toEqual([]);
+      }).pipe(
+        Effect.provide(
+          memoryTestLayer.pipe(
+            Layer.provide(configLayer(`${root}/state`, source)),
+            Layer.provide(gitLayer),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      );
+    }).pipe(
+      Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+      Effect.scoped,
+    ),
+);
+
+it.live("a prepare no turn reads leaves a running turn's folder where it is", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { root, source } = yield* fixtureRepository();
+    const lead = KinAgentId.make("lead-a");
+    yield* ownerOnlyWakeup({ orgId: orgA, agentId: lead, wakeupId: "owner" });
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const turn = yield* memory.prepareWakeup(
+            orgA,
+            "owner",
+            { lead },
+            { scope: yield* Effect.scope, files: true },
+          );
+          const cwd = (yield* fs.stat(turn.read)).ino;
+          yield* fs.writeFileString(`${turn.read}/working.md`, "Invented work in progress");
+          // As a lead's project is made before its first turn (`KinScheduledTasks`).
+          const project = yield* memory.prepareWakeup(orgA, undefined, { lead });
+          expect(project.read).toBe(turn.read);
+          expect((yield* fs.stat(turn.read)).ino).toEqual(cwd);
+          expect(yield* fs.readFileString(`${turn.read}/working.md`)).toBe(
+            "Invented work in progress",
+          );
+        }),
+      );
+    }).pipe(
+      Effect.provide(
+        memoryTestLayer.pipe(
+          Layer.provide(configLayer(`${root}/state`, source)),
+          Layer.provide(gitLayer),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+    Effect.scoped,
+  ),
+);
+
+it.live.each(["no turn", "a shared turn"] as const)(
+  "a prepare for %s keeps the lead's folder rather than rebuilding it",
+  (who) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { root, source } = yield* fixtureRepository();
+      const lead = KinAgentId.make("lead-a");
+      yield* Effect.gen(function* () {
+        const memory = yield* Memory.Memory;
+        const own = yield* memory.prepareWakeup(orgA, "owner", { lead });
+        const cwd = (yield* fs.stat(own.read)).ino;
+        yield* fs.writeFileString(`${own.read}/working.md`, "Invented owner work");
+        const next = yield* Effect.scoped(
+          Effect.gen(function* () {
+            return who === "no turn"
+              ? yield* memory.prepareWakeup(orgA, undefined, { lead })
+              : yield* memory.prepareWakeup(
+                  orgA,
+                  "member",
+                  { lead },
+                  { scope: yield* Effect.scope, files: false },
+                );
+          }),
+        );
+        expect(next.read).toBe(own.read);
+        expect((yield* fs.stat(own.read)).ino).toEqual(cwd);
+        expect(yield* fs.readFileString(`${own.read}/working.md`)).toBe("Invented owner work");
+      }).pipe(
+        Effect.provide(
+          memoryTestLayer.pipe(
+            Layer.provide(configLayer(`${root}/state`, source)),
+            Layer.provide(gitLayer),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      );
+    }).pipe(
+      Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+      Effect.scoped,
+    ),
 );
 
 it.effect.each(["missing", "dangling", "unfinished"] as const)(

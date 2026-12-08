@@ -278,6 +278,7 @@ type HarnessOptions = {
   readonly cacheWrites?: ReadonlyMap<number, number>;
   readonly compactsOn?: number;
   readonly prepare?: Memory.Memory["Service"]["prepareWakeup"];
+  readonly chatCheckout?: Memory.Memory["Service"]["chatCheckout"];
   readonly memoryChanges?: Pick<Memory.Memory["Service"], "changedItems" | "standingChange">;
   /** Reads a memory item; by default no item exists. */
   readonly readItem?: Memory.Memory["Service"]["readItemQuietly"];
@@ -1043,6 +1044,7 @@ Tidewater Freight`
             indexAsOf: DateTime.makeUnsafe(timestamp),
             read: "/private/tmp",
           })),
+      chatCheckout: options.chatCheckout ?? (() => Effect.succeed("/private/tmp")),
       checkoutPaths: () => Effect.succeed({ writer: "/private/tmp", read: "/private/tmp" }),
       ensureCheckouts: () => Effect.succeed({ writer: "/private/tmp", read: "/private/tmp" }),
       rememberPublished: () => Effect.die("Unused"),

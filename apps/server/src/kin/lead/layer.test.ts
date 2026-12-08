@@ -132,6 +132,7 @@ vi.mock("../memory/Memory.ts", async (importOriginal) => {
                 read: "/private/tmp",
               };
             }),
+          chatCheckout: () => Effect.succeed("/private/tmp"),
           items: () => Effect.die("Unused"),
           snapshotItems: () => Effect.die("Unused"),
           standingChange: () => Effect.die("Unused"),

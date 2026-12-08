@@ -2461,17 +2461,14 @@ const make = Effect.gen(function* () {
                 lane,
                 startedAt: row.startedAt,
               });
-            // Another chat's turn gets a checkout of its own, which no turn but that chat's reads.
-            const [keyed] = yield* sql<{ chatId: string | null }>`SELECT w.reply_chat_id AS "chatId"
-              FROM kin_wakeups w JOIN kin_leads l ON l.org_id = w.org_id AND l.agent_id = w.agent_id
-              WHERE w.org_id = ${orgId} AND w.wakeup_id = ${wakeupId}
-                AND w.reply_chat_id IS NOT l.owner_chat_id`;
+            // A shared turn has no file tools, so only another turn's checkout refresh is for it.
+            const fileTools = (yield* turnAudience(row).pipe(provideSql)) !== "shared";
             const pinned = yield* memory
               .prepareWakeup(
                 orgId,
                 wakeupId,
-                { lead: agentId, chat: keyed?.chatId ?? undefined },
-                { scope: yield* Effect.scope },
+                { lead: agentId },
+                { scope: yield* Effect.scope, files: fileTools },
               )
               .pipe(
                 Effect.tapError((error) =>
@@ -2787,15 +2784,24 @@ const make = Effect.gen(function* () {
                     offersBillsAdd: canAddBills,
                   })
                 : undefined;
-            // A project per lead, rooted at its own checkout, where the owner's chat runs.
+            // A project per lead, since its root is the provider's cwd: the lead's own checkout.
             const { project } = yield* bootstrapLeadProject(projects, {
               orgId,
               agentId,
-              workspaceRoot: pinned.root ?? pinned.read,
+              workspaceRoot: pinned.read,
               orgName: record.orgName,
               name: record.name,
             });
             const chatId = turnChatId;
+            // The lead's checkout holds the owner's memory, so a shared turn works in its chat's
+            // own folder, which holds none: what it reads of memory passes `reaches`.
+            const [reply] = shared
+              ? yield* sql<{ chatId: string | null }>`SELECT reply_chat_id AS "chatId"
+                  FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`
+              : [];
+            const folder = shared
+              ? yield* memory.chatCheckout(orgId, agentId, reply?.chatId ?? "")
+              : null;
             const ownerScoped = !shared && ownerAtBuild !== undefined;
             const mixed = !shared && ownerReaders !== undefined && !ownerScoped;
             // A stranger's pull request is reviewed, and bills are read, on a thread that lists
@@ -2861,7 +2867,6 @@ const make = Effect.gen(function* () {
                 .getThreadRecords(existingThreadId, [])
                 .pipe(Effect.option);
               // A thread keeps its cwd: one from another project or folder ends so this launches its own.
-              const folder = pinned.root === undefined ? null : pinned.read;
               if (
                 Option.isSome(existing) &&
                 (existing.value.thread.projectId !== project.id ||
@@ -3407,9 +3412,9 @@ const make = Effect.gen(function* () {
                       runtimeMode: "full-access",
                       interactionMode: "default",
                       workspaceStrategy:
-                        pinned.root === undefined
+                        folder === null
                           ? { type: "root" }
-                          : { type: "existing_worktree", worktreePath: pinned.read },
+                          : { type: "existing_worktree", worktreePath: folder },
                       initialMessage: { messageId, text, attachments },
                       createdBy: "system",
                       creationSource: "server",
