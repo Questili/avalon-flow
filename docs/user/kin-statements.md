@@ -79,7 +79,7 @@ the new reading spells them, and only rows not yet in Bank transactions are offe
 recorded before isn't in the new reading, the card names it and ticks nothing, so you decide.
 Until you confirm again, **Undo** on the new card takes back what the earlier confirm recorded.
 You can also ask your agent to read it again, or run
-`t3 kin statement reread --statement <id> --apply` (the command keeps the product's earlier name, Kin) on the computer running Avalon Flow. Without `--apply`
+`kin statement reread --statement <id> --apply` (the command keeps the product's earlier name, Kin) on the computer running Avalon Flow. Without `--apply`
 the command only reports where the statement stands and changes nothing.
 
 ## Undoing a statement

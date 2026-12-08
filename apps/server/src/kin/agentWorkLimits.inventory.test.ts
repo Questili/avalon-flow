@@ -78,7 +78,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/seat.ts": "PEOPLE_CAP LISTED_CAP",
   "lead/sessionCarry.ts": "FORK_MAX_CONTEXT_TOKENS FINGERPRINT_ROWS_LIMIT SESSION_HISTORY_LIMIT",
   "lead/sessionChanges.ts": "CHANGE_ROWS_LIMIT OVERFLOW_GROUPS_LIMIT CHAT_CURSOR_LIMIT",
-  "lead/startedSection.ts": "TASKS_CAP HANDOFFS_CAP ASSIGNED_CAP",
+  "lead/startedSection.ts": "TASKS_CAP HANDOFFS_CAP ASSIGNED_CAP RELAYS_CAP",
   "lead/toolCatalog.ts": "SUMMARY_MAX_CHARS",
   "lead/turn/shellOutsideRead.ts": "MAX_NESTED_SHELLS",
   "mcp/KinToolGate.ts": "TASK_LIMIT_REFUSAL",

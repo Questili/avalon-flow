@@ -262,9 +262,6 @@ text:
   - files: [apps/server/src/policy/policyTemplates.ts]
     from: 'Run "t3 policy check" on a policy file with the same object to validate it first.'
     to: "Ask the server owner to validate the policy file before applying it."
-  - files: [apps/server/src/kin/work/exportBundle.ts]
-    from: "Restore it on the computer running Avalon Flow with: t3 kin import --file kin.jsonl --apply"
-    to: "Restore it as the server owner on the host with: node ~/kin-current/apps/server/dist/bin.mjs kin import --file kin.jsonl --apply"
   - files: [apps/server/src/preview/PreviewBrowserHost.ts]
     from: "T3 server is running as root; Chrome's sandbox cannot start. Run T3 as a nonroot user. Otherwise set `T3CODE_SERVER_BROWSER_SANDBOX=0` in the T3 server's environment and restart the server; this disables Chrome's sandbox. Manual: `T3CODE_SERVER_BROWSER_SANDBOX=0 t3 serve`. Systemd: add `Environment=T3CODE_SERVER_BROWSER_SANDBOX=0` under `[Service]`, reload systemd, then restart the service. `t3 browser setup` cannot fix root sandboxing."
     to: "The server is running as root, so Chrome cannot start its sandbox. Ask the server owner to run Avalon Flow as an unprivileged user."
@@ -348,6 +345,24 @@ text:
     from: "#FFFFFF"
     to: "#FF8A2A"
     exact: true
+  # The development and preview builds wear the same icon on the same ground: their background
+  # images in branding/assets are that ground, and their colours follow it.
+  - files: [apps/mobile/app.config.ts]
+    from: "#347FF8"
+    to: "#2A1810"
+    exact: true
+  - files: [apps/mobile/app.config.ts]
+    from: "#111533"
+    to: "#2A1810"
+    exact: true
+  - files: [apps/mobile/app.config.ts]
+    from: "#00639B"
+    to: "#FF8A2A"
+    exact: true
+  - files: [apps/mobile/app.config.ts]
+    from: "#7565C7"
+    to: "#FF8A2A"
+    exact: true
   # The dev client opens the scheme it is started with, so it must match the branded app.
   # Longer schemes first: the last rule only sees the plain one.
   - files: [apps/mobile/package.json]
@@ -381,6 +396,7 @@ text:
       - apps/mobile/src/lib/appLinking.ts
       - packages/shared/src/remote.ts
       - packages/shared/src/promptLinks.ts
+    fullBrandOnly: true
     from: "^t3code("
     to: "^kin("
   - files: [apps/mobile/src/features/connection/pairing.ts]
@@ -432,6 +448,7 @@ text:
 
   # Shared: pairing, sign-in and prompt links on the app's own schemes.
   - files: [packages/shared/src/remote.ts]
+    fullBrandOnly: true
     from: "t3code://pair"
     to: "kin://pair"
   - files: [packages/shared/src/providerAuthReturnUrl.ts, packages/shared/src/codexAuthHandoff.ts]
@@ -446,12 +463,10 @@ text:
     exact: true
   # One Avalon Flow hosted app for both release lines.
   - files: [packages/shared/src/connectAuth.ts]
-    fullBrandOnly: true
     from: "https://app.t3.codes"
     to: "https://app.avalonflow.app"
     exact: true
   - files: [apps/server/src/cloud/publicConfig.ts]
-    fullBrandOnly: true
     from: "https://nightly.app.t3.codes"
     to: "https://app.avalonflow.app"
     exact: true
@@ -472,20 +487,24 @@ text:
     from: "https://app.t3.codes/threads/"
     to: "https://app.avalonflow.app/threads/"
   - files: [packages/shared/src/codexAuthHandoff.ts, packages/shared/src/promptLinks.ts]
+    fullBrandOnly: true
     from: t3code
     to: kin
     exact: true
   - files: [packages/shared/src/codexAuthHandoff.ts]
+    fullBrandOnly: true
     from: t3code-dev
     to: kin-dev
     exact: true
 
   # Server: the desktop renderer origins it trusts, its data home, and its boot service.
   - files: [apps/server/src/httpCors.ts]
+    fullBrandOnly: true
     from: "t3code://app"
     to: "kin://app"
     exact: true
   - files: [apps/server/src/httpCors.ts]
+    fullBrandOnly: true
     from: "t3code-dev://app"
     to: "kin-dev://app"
     exact: true
@@ -496,6 +515,7 @@ text:
       - scripts/dev-runner.ts
       - apps/server/scripts/migrate-dev-db.ts
       - apps/server/scripts/t3-sqlite-state.ts
+    fullBrandOnly: true
     from: .t3
     to: .kin
     exact: true
@@ -505,6 +525,7 @@ text:
         apps/server/scripts/migrate-dev-db.ts,
         apps/server/scripts/t3-sqlite-state.ts,
       ]
+    fullBrandOnly: true
     from: "~/.t3"
     to: "~/.kin"
   - files: [apps/server/src/cloud/bootService.ts]
@@ -524,10 +545,12 @@ text:
   # The service launcher reads the Windows task file where bootService writes Kin's (above), and
   # names the task Kin's own, so it never ends or re-registers T3 Code's task.
   - files: [apps/server/src/serviceLauncher.ts]
+    fullBrandOnly: true
     from: t3code
     to: kin
   # The integrated terminal tells the tools inside it they run in Kin.
   - files: [apps/server/src/terminal/Manager.ts]
+    fullBrandOnly: true
     from: t3code
     to: kin
     exact: true
@@ -539,6 +562,7 @@ text:
     exact: true
   # Its own V8 compile cache, so the two apps never read each other's.
   - files: [apps/server/src/cliCompileCache.ts, apps/desktop/src/compileCache.ts]
+    fullBrandOnly: true
     from: t3code
     to: kin
     exact: true
@@ -574,7 +598,6 @@ text:
         apps/server/src/vcs/GitVcsDriver.ts,
         apps/server/src/peer/handoff/HandoffGit.ts,
       ]
-    fullBrandOnly: true
     from: T3 Code
     to: Avalon Flow
     exact: true
@@ -589,14 +612,17 @@ text:
   # Its own systemd slices for agent processes, so memory pressure in one app never throttles the
   # other's agents.
   - files: [apps/server/src/process/agentScope.ts]
+    fullBrandOnly: true
     from: app-t3code.slice
     to: app-kin.slice
     exact: true
   - files: [apps/server/src/process/agentScope.ts]
+    fullBrandOnly: true
     from: app-t3code-agents
     to: app-kin-agents
   # Its own backup ref when refreshing a checked-out branch, so it never overwrites T3 Code's.
   - files: [apps/server/src/vcs/GitVcsDriverCore.ts]
+    fullBrandOnly: true
     from: refs/t3code/pre-refresh
     to: refs/kin/pre-refresh
     exact: true
@@ -611,6 +637,7 @@ text:
     from: "$HOME/.t3/device"
     to: "$HOME/.kin/device"
   - files: [apps/server/src/device/sshDeviceScript.ts]
+    fullBrandOnly: true
     from: "'.t3', 'device'"
     to: "'.kin', 'device'"
 
@@ -1207,6 +1234,86 @@ text:
     from: T3 Code
     to: Avalon Flow
 
+  # What the server says to people: errors and statuses the apps show, its pages, the host's
+  # journal and the CLI help a host owner reads. Not its agent instructions or tool text (see
+  # ignore), and not `t3 update`, which really installs T3 Code's releases (guarded off).
+  - files:
+      - apps/server/src/cli/app.ts
+      - apps/server/src/cli/automaticPort.ts
+      - apps/server/src/cli/config.ts
+      - apps/server/src/cli/doctor.ts
+      - apps/server/src/cli/environment.ts
+      - apps/server/src/cli/managedChatGptToken.ts
+      - apps/server/src/cli/pair.ts
+      - apps/server/src/cli/server.ts
+      - apps/server/src/cli/theme.ts
+      - apps/server/src/cloud/cliAuthHtml.ts
+      - apps/server/src/cloud/relayResponse.ts
+      - apps/server/src/cloud/selfUpdate.ts
+      - apps/server/src/desktopUpdate/DesktopAppUpdate.ts
+      - apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts
+      - apps/server/src/orchestration-v2/Orchestrator.ts
+      - apps/server/src/orchestration-v2/RestartContinuation.ts
+      - apps/server/src/orchestration-v2/UserFacingErrors.ts
+      - apps/server/src/persistence/DatabaseMaintenance.ts
+      - apps/server/src/persistence/DatabaseStorage.ts
+      - apps/server/src/provider/AntigravityProvider.ts
+      - apps/server/src/provider/ClaudeProvider.ts
+      - apps/server/src/provider/CodexInstallation.ts
+      - apps/server/src/provider/CodexProvider.ts
+      - apps/server/src/provider/ProviderAuthService.ts
+      - apps/server/src/provider/providerCompatibility.ts
+      - apps/server/src/serverOwnership.ts
+      - apps/server/src/serverRuntimeStartup.ts
+      - apps/server/src/textGeneration/textGeneratorDrivers.ts
+      - packages/provider-acp/src/server/adapter.ts
+      - packages/provider-acp-registry/src/server/driver.ts
+      - packages/provider-core/src/server/maintenanceResolver.ts
+      - packages/provider-fx/src/server/status.ts
+      - packages/provider-kiro/src/server/status.ts
+      - packages/provider-muse/src/server/status.ts
+      - packages/provider-opencode/src/server/status.ts
+      - packages/provider-opencode/src/settings.ts
+      - packages/provider-pi/src/server/mcpInjection.ts
+      - packages/source-control-forgejo/src/server/ForgejoPullRequestProvider.ts
+      - packages/source-control-gitcafe/src/server/GitCafePullRequestProvider.ts
+      - packages/contracts/src/agentTools.ts
+      - packages/contracts/src/browserImport.ts
+      - packages/contracts/src/managedPolicy.ts
+      - packages/contracts/src/preview.ts
+      - packages/shared/src/codexAuthCallback.ts
+      - packages/shared/src/codexAuthHandoff.ts
+      - packages/shared/src/otelEnvironment.ts
+      - packages/shared/src/promptLinks.ts
+      - packages/shared/src/promptLinksCopy.ts
+      - packages/shared/src/relayClient.ts
+      - packages/shared/src/usageLimits.ts
+    from: T3 Code
+    to: Avalon Flow
+
+  # Translations. Catalogs are keyed by a hash of the English sentence, so a sentence a rule
+  # rewrites shows in English; this rule names the product in what every language still looks
+  # up (a message whose product is a variable keeps its translation).
+  - files:
+      - apps/web/src/i18n/translations/*.json
+      - apps/mobile/src/i18n/translations/*.json
+      - apps/desktop/src/i18n/translations/*.json
+    from: T3 Code
+    to: Avalon Flow
+
+  # One product name on every screen: whatever the rules above leave of "T3 Code" in the web app,
+  # the phone app (its JavaScript and its native modules) and the client runtime both share. Text
+  # that must keep T3's name is protected in ignore, each with its reason.
+  - files:
+      - apps/web/index.html
+      - apps/web/src/**
+      - apps/mobile/src/**
+      - apps/mobile/modules/**/*.kt
+      - apps/mobile/modules/**/*.swift
+      - packages/client-runtime/src/**
+    from: T3 Code
+    to: Avalon Flow
+
 ignore:
   - reason: >-
       Upstream's trial React Nitro phone app. Avalon Flow neither builds nor ships it; its phone
@@ -1244,6 +1351,16 @@ ignore:
       - apps/server/src/mcp/WorktreeMcpService.ts
 
   - reason: >-
+      The device names T3 Code's apps stored when they paired, which this pattern finds so they
+      show as Avalon Flow's (kinShownClientLabel); it is never shown itself.
+    files: [packages/shared/src/kinProduct.ts]
+    text: "^\\^T3 Code \\(Web\\|Mobile\\|Desktop\\)"
+  - reason: >-
+      The GitHub star prompt asks for a star on T3 Code's repository, so it names T3 Code. Only
+      T3's coding composer shows it, which Avalon Flow's apps leave out.
+    files: [apps/web/src/components/GitHubStarPrompt.tsx]
+    text: "T3 Code"
+  - reason: >-
       Kin's mobile app has no coding threads, so where a task links to one it names the T3 Code
       app as the place that thread opens.
     files: [apps/mobile/src/features/chats/kinOnlyCopy.ts]
@@ -1264,15 +1381,6 @@ ignore:
       configured for T3 Code works in Kin.
     files: [apps/server/src/vcs/VcsProjectConfig.ts]
     text: "^\\.t3code$"
-
-  - reason: >-
-      Catalogs are keyed by a hash of the English sentence. A sentence rewritten by a rule
-      no longer matches its catalog entry and shows in English; the entries left behind are
-      never looked up.
-    files:
-      - apps/web/src/i18n/translations/*.json
-      - apps/mobile/src/i18n/translations/*.json
-      - apps/desktop/src/i18n/translations/*.json
 
   # Whole areas Kin doesn't ship or brand.
   - reason: Upstream's marketing site, relay and CI, docs, evals, packaging and vendored references.
@@ -1325,6 +1433,14 @@ ignore:
     files: [scripts/kin-brand.ts, scripts/lib/kinBrand*, branding/**]
 
 remove:
+  - reason: >-
+      Layers of T3's development and nightly Icon Composer icons. The branded bundles draw the
+      Avalon Flow mark from text.svg and star.svg (branding/assets), and name no other layer.
+    files:
+      - assets/dev/app-icon.icon/Assets/annotations.svg
+      - assets/dev/app-icon.icon/Assets/background.svg
+      - assets/nightly/app-icon.icon/Assets/background.svg
+      - assets/nightly/app-icon.icon/Assets/cloud-*.svg
   - reason: Upstream's mobile app-link test assumes T3's signing identities and iOS entitlements.
     files: [apps/mobile/app.config.test.ts]
   - reason: >-
@@ -1335,76 +1451,53 @@ remove:
 scopes:
   web:
     reason: >-
-      The Kin server's own web app (ops/kin/host/update.sh brands its build worktree in place):
-      its name, title, install manifest, icons and marks, and its switch that keeps out T3 Code's
-      coding screens. Apply the host scope alongside this one on source-built hosts.
+      The web app the Avalon Flow host serves (ops/kin/host/update.sh brands its build worktree in
+      place), and the shared packages it is built from: every text rule the hosted app gets, its
+      name, title, install manifest, icons and marks, and its switch that keeps out T3 Code's
+      coding screens. Rules that move an identity (schemes, data homes, service and app ids) are
+      fullBrandOnly, so the host keeps them. Apply the host scope alongside this one.
     files:
-      - apps/web/index.html
-      - apps/web/vite.config.ts
-      - apps/web/public/manifest.webmanifest
-      - apps/web/public/favicon.ico
-      - apps/web/public/favicon-*.png
-      - apps/web/public/apple-touch-icon.png
-      - apps/web/public/icon-*.png
-      - apps/web/src/branding.ts
-      - apps/web/src/routes/__root.tsx
-      - apps/web/src/lib/bootError.ts
-      - apps/web/src/connection/clientMetadata.ts
-      - apps/web/src/components/CommandPalette.tsx
-      - apps/web/src/components/sidebar/SidebarHostPressureWarning.tsx
-      - apps/web/src/components/settings/ChatGptWelcomeCoordinator.tsx
-      - apps/web/src/components/settings/CodexSetupSection.tsx
-      - apps/web/src/components/settings/KeybindingsSettings.tsx
-      - apps/web/src/components/settings/MultipleAccountsNote.tsx
-      - apps/web/src/components/settings/providerStatus.ts
-      - apps/web/src/components/settings/ThemeImportDialog.tsx
-      - apps/web/src/components/settings/ThemePreviewCircles.tsx
-      - apps/web/src/components/settings/AboutVersionTitle.tsx
-      - apps/web/src/components/settings/ConnectionDiagnosisDetails.tsx
-      - apps/web/src/components/settings/EnvironmentsMapDetails.tsx
-      - apps/web/src/branding.logic.ts
-      - apps/web/src/components/T3Wordmark.tsx
-      - apps/web/src/components/sidebar/SidebarChrome.tsx
-      - apps/web/src/components/ui/standalone-page.tsx
-      - apps/web/src/components/mcp/UseInAnotherAppDialog.tsx
-      - apps/web/src/components/settings/DatabaseStorageNotice.tsx
-      - apps/web/src/components/settings/SettingsPanels.tsx
-      - apps/web/src/components/settings/settingsSearch.ts
-      - apps/web/src/components/settings/ConnectionsSettings.tsx
-      - apps/web/src/components/settings/SecretsSettings.tsx
-      - apps/web/src/components/settings/LinkedEnvironmentsSettings.tsx
-      - apps/web/src/kin/kinWebOnly.ts
-      - packages/shared/src/themePalettes.ts
+      - apps/web/**
+      - packages/*/src/**
       # The server build copies these over the client's icons (applyDevelopmentIconOverrides).
       - assets/dev/blueprint-web-*
+    allowLeaks:
+      - reason: >-
+          The host keeps upstream's app schemes and bundle ids: its pairing, sign-in and prompt
+          links open the apps that are paired with it today (the identity rules are fullBrandOnly).
+        leak: scheme-link
+        files: [packages/*/src/**, apps/web/**]
+      - reason: The same schemes, named alone or as a pattern.
+        leak: scheme-name
+        files: [packages/*/src/**, apps/web/**]
+      - reason: The same app ids.
+        leak: bundle-id
+        files: [packages/*/src/**, apps/web/**]
+      - reason: The host runs on ~/.t3 (KIN.md), and the shared packages name it.
+        leak: t3-home
+        files: [packages/*/src/**, apps/web/**]
 
   host:
     reason: >-
-      Source-built host startup grace, recovery guidance and opt-in usage statistics. Keep the upstream hosted sign-in and approval URLs and runtime identities.
+      The Avalon Flow host's server: every text rule the full brand applies to its messages, CLI
+      help and pages, its startup grace and recovery guidance, opt-in usage statistics, and
+      Avalon Flow's hosted app for links. It keeps ~/.t3, the upstream schemes, service names and
+      runtime ids (the rules that move them are fullBrandOnly).
     files:
-      - apps/server/src/cloud/CliTokenManager.ts
-      - apps/server/src/cloud/CloudLink.ts
-      - apps/server/src/cloud/ConnectReachability.ts
-      - apps/server/src/cloud/relayResponse.ts
-      - apps/server/src/cloud/selfUpdate.ts
-      - apps/server/src/cloud/servicePreflight.ts
-      - apps/server/src/kin/work/exportBundle.ts
-      - apps/server/src/persistence/DatabaseMaintenance.ts
-      - apps/server/src/provider/CodexAuthCallbackPage.ts
-      - apps/server/src/serverOwnership.ts
-      - apps/server/src/startupAccess.ts
-      - apps/server/src/telemetry/AnalyticsService.ts
-      - apps/web/src/browser/ServerBrowserSurface.tsx
-      - apps/web/src/components/HostedEmptyState.tsx
-      - apps/web/src/components/InstallT3Commands.tsx
-      - apps/web/src/components/ServerUpdateAction.tsx
-      - apps/web/src/components/auth/ConnectAgentSurface.tsx
-      - apps/web/src/components/cloud/ConnectCliAuthSurface.tsx
-      - apps/web/src/components/settings/AddEnvironmentDialog.tsx
-      - apps/web/src/components/settings/SavedEnvironmentRows.tsx
-      - apps/web/src/components/sidebar/updateEverything.logic.ts
-      - packages/client-runtime/src/connection/diagnosis.ts
-      - packages/client-runtime/src/state/server.ts
+      - apps/server/src/**
+    allowLeaks:
+      - reason: The host keeps upstream's app schemes (see the web scope).
+        leak: scheme-link
+        files: [apps/server/src/**]
+      - reason: The same schemes, named alone or as a pattern.
+        leak: scheme-name
+        files: [apps/server/src/**]
+      - reason: The same app ids, and the systemd and launchd service names.
+        leak: bundle-id
+        files: [apps/server/src/**]
+      - reason: The host runs on ~/.t3 (KIN.md, ops/kin/host).
+        leak: t3-home
+        files: [apps/server/src/**]
 
 # New files in branding/assets that upstream has no path for.
 addAssets:
@@ -1413,6 +1506,8 @@ addAssets:
   - apps/mobile/src/lib/kinMobileReleaseVersion.ts
   # The iPhone icon's star is its own layer so each colour can follow light and dark mode.
   - assets/prod/app-icon.icon/Assets/star.svg
+  - assets/dev/app-icon.icon/Assets/star.svg
+  - assets/nightly/app-icon.icon/Assets/star.svg
 
 sourceAssets:
   apps/web/public/.well-known/apple-app-site-association.json: 13aa375093c768ea5710facdebf41aefb2a91ab894e8a39f0cbbf61c4d8cfd68

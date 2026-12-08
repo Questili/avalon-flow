@@ -425,13 +425,45 @@ function jsonLiterals(value: unknown, out: Array<Literal>, set: (next: unknown) 
 
 // In files the engine can't parse, a quoted string on one line is a literal.
 const RAW_STRING = /"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'/g;
-// Plus XML element text, such as <string>t3code</string>, for the leak scan only.
+// Plus XML element text, such as <string>t3code</string>: a literal in phone resources, and read
+// by the leak scan everywhere.
 const XML_TEXT = />([^<>\n]+)</g;
 
-function rawLiterals(source: string, edits: Array<RawEdit>): ReadonlyArray<Literal> {
+/**
+ * The phone's native text a person can read: Kotlin, Java, Swift and Objective-C strings, and
+ * string resources and plists. It counts in the drift list like parsed source.
+ */
+const NATIVE_TEXT = /^apps\/mobile\/.*\.(kt|java|swift|m|mm|h|strings|stringsdict|plist|xml)$/;
+export const isNativeText = (file: string) => NATIVE_TEXT.test(file);
+const MARKUP = /\.(xml|plist|stringsdict)$/;
+
+function rawLiterals(
+  source: string,
+  edits: Array<RawEdit>,
+  markup: boolean,
+): ReadonlyArray<Literal> {
   const literals: Array<Literal> = [];
   let lineStart = 0;
   source.split("\n").forEach((lineText, index) => {
+    if (markup) {
+      for (const match of lineText.matchAll(XML_TEXT)) {
+        const raw = match[1]!;
+        const text = raw.trim();
+        if (!text) continue;
+        const start = lineStart + match.index + 1 + raw.indexOf(text);
+        literals.push({
+          text,
+          line: index + 1,
+          whole: true,
+          replace: (next) => {
+            if (/[<>&]/.test(next)) {
+              throw new Error(`rewritten XML text ${JSON.stringify(next)} would change the markup`);
+            }
+            edits.push({ start, end: start + text.length, text: next });
+          },
+        });
+      }
+    }
     for (const match of lineText.matchAll(RAW_STRING)) {
       const quote = match[0][0]!;
       const start = lineStart + match.index + 1;
@@ -512,7 +544,7 @@ export function brandSource(rules: BrandRules, file: string, source: string): Fi
     root = parse(Lang.Html, source).root();
     literals = htmlLiterals(root, edits);
   } else if (kind === undefined) {
-    literals = rawLiterals(source, rawEdits);
+    literals = rawLiterals(source, rawEdits, isNativeText(file) && MARKUP.test(file));
   } else {
     const holder = { value: JSON.parse(source) as unknown };
     const out: Array<Literal> = [];
@@ -525,6 +557,8 @@ export function brandSource(rules: BrandRules, file: string, source: string): Fi
 
   const uncovered: Array<Finding> = [];
   const leaks: Array<Finding & { leak: string }> = [];
+  // Other unparsed files (shell, tooling) feed the leak scan, not the drift list.
+  const countsDrift = kind !== undefined || isNativeText(file);
   let changed = false;
   for (const literal of literals) {
     const isProtected = literal.code || isProtectedText(rules, file, literal.text);
@@ -540,8 +574,7 @@ export function brandSource(rules: BrandRules, file: string, source: string): Fi
         literal.replace(text);
         changed = true;
       }
-      // Unparsed files feed the leak scan, not the drift list.
-      if (kind && DRIFT_PATTERN.test(text)) uncovered.push({ line: literal.line, text });
+      if (countsDrift && DRIFT_PATTERN.test(text)) uncovered.push({ line: literal.line, text });
     }
     if (!kind) continue;
     for (const { id, pattern } of LEAK_PATTERNS) {

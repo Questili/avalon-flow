@@ -120,4 +120,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       expect(Option.isNone(yield* sessions.getActive(client.sessionId))).toBe(true);
     }).pipe(Effect.provide(layerSessionStore())),
   );
+
+  it.effect("shows devices that paired as T3 Code's apps under Avalon Flow's names", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      for (const [label, deviceType] of [
+        ["T3 Code Web", "desktop"],
+        ["T3 Code Mobile", "mobile"],
+        ["T3 Code Desktop", "desktop"],
+        ["Invented laptop", "desktop"],
+      ] as const) {
+        yield* sessions.issue({ subject: "browser", client: { label, deviceType } });
+      }
+      expect((yield* sessions.listActive()).map((session) => session.client.label).sort()).toEqual([
+        "Avalon Flow Desktop",
+        "Avalon Flow Mobile",
+        "Avalon Flow Web",
+        "Invented laptop",
+      ]);
+    }).pipe(Effect.provide(layerSessionStore())),
+  );
 });

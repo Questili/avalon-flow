@@ -2719,7 +2719,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner pairs devices through T3 Code's Sharing & access, so a link is a teammate's. Removing a device signs out every device linked from it; the owner removes a teammate's devices from the teammate's sheet.",
+    "note": "The owner pairs devices through Avalon Flow's Sharing & access, so a link is a teammate's. Removing a device signs out every device linked from it; the owner removes a teammate's devices from the teammate's sheet.",
     "form": true
   },
   {
@@ -2743,7 +2743,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "On the host computer, T3 Code creates pairing links and revokes paired sessions under Authorized clients.",
+    "note": "On the host computer, Avalon Flow creates pairing links and revokes paired sessions under Authorized clients.",
     "form": false
   },
   {
