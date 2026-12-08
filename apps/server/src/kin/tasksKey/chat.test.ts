@@ -21,7 +21,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as ChatService from "../chat/KinChatService.ts";
-import { isKeySent, KEY_SENT_STORED } from "../chat/keySent.ts";
+import { isKeySent, KEY_SENT_STORED, takenPrivateClientId } from "../chat/keySent.ts";
 import { storedClientId } from "../chat/KinChatRepository.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
@@ -242,6 +242,16 @@ it.effect(
         ownMessages: ["April"],
         wokenByTheirWords: true,
       });
+      yield* queue.finish({ ...mixed.claim, status: "completed" });
+
+      // Kin's "take private" copy of her group words is posted as hers, but she didn't type it here.
+      yield* chats.send(me, {
+        chatId,
+        clientMessageId: takenPrivateClientId("group-words"),
+        body: "May",
+      });
+      const copied = yield* turn();
+      assert.isFalse((yield* consumers(copied.wakeupId)).startedBy);
     }).pipe(Effect.scoped, Effect.provide(withChat)),
 );
 
@@ -254,15 +264,13 @@ it("every other check that a person said it themselves leaves out what a key sen
     ["work/registers.ts", 1],
     ["lead/LeadMemory.ts", 2],
     ["lead/awaySet.ts", 1],
-    ["sales/read.ts", 1],
-    ["work/leadStatements.ts", 3],
+    ["work/leadStatements.ts", 2],
     ["triggers/pings.ts", 1],
     ["team/KinTeam.ts", 1],
     ["pictures/picture.ts", 1],
     ["work/teamView.ts", 1],
     ["questions/answerFromWords.ts", 1],
     ["questions/askPerson.ts", 1],
-    ["connections/privateTurn.ts", 1],
   ] as const)
     assert.lengthOf(
       read(file).match(/keySentSql\((?:"m\.client_message_id"|`\$\{m\}\.client_message_id`)\)/g) ??
@@ -270,6 +278,16 @@ it("every other check that a person said it themselves leaves out what a key sen
       uses,
       file,
     );
+  // Where a person's own words unlock something (a secret, a private turn, a password, an address,
+  // a task handed back), whether they typed it in that chat is asked one way: `typedBy`.
+  for (const [file, uses] of [
+    ["lead/secretAddressee.ts", 1],
+    ["connections/privateTurn.ts", 1],
+    ["work/leadStatements.ts", 2],
+    ["work/recordRows.ts", 1],
+    ["sales/read.ts", 1],
+  ] as const)
+    assert.lengthOf(read(file).match(/\btypedBy\(sql, "m"/g) ?? [], uses, file);
   for (const file of ["people/KinAccess.ts", "work/dismissedHold.ts", "work/leadWork.ts"])
     assert.notInclude(read(file), "'key:%'", file);
 });

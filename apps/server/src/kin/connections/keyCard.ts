@@ -22,14 +22,15 @@ const UNTIED =
   "The key wasn't used: it couldn't be tied to the card asked in this chat in this reply. Ask again.";
 
 /**
- * Spends a one-use secret ref from a key card, only for the card asked in this turn, in this
- * person's own chat, for this connection. T3's store gives the value once; a second use fails.
+ * Spends a one-use secret ref from a key card, only for the card asked in this turn while it still
+ * runs, in this person's own direct chat, for this connection. T3's store gives the value once.
  */
 export const spendKeyRef = Effect.fn("KinKeyCard.spend")(function* (input: {
   readonly turn: { readonly orgId: KinOrgId; readonly wakeupId: string };
   readonly person: KinPersonId;
   readonly threadId: ThreadId;
   readonly label: string;
+  readonly connectionId: string;
   readonly ref: string;
 }) {
   const sql = yield* SqlClient.SqlClient;
@@ -38,10 +39,15 @@ export const spendKeyRef = Effect.fn("KinKeyCard.spend")(function* (input: {
   const cards = yield* sql<{ itemId: string }>`
     SELECT json_extract(g.state_json, '$.id') AS "itemId" FROM kin_widgets g
     JOIN kin_messages m ON m.org_id = g.org_id AND m.message_id = g.widget_id
+    JOIN kin_chats c ON c.org_id = g.org_id AND c.chat_id = g.chat_id AND c.kind = 'direct'
+    JOIN kin_wakeups w ON w.org_id = g.org_id AND w.wakeup_id = m.source_wakeup_id
+      AND w.status = 'running' AND w.aborted_at IS NULL
     WHERE g.org_id = ${input.turn.orgId} AND g.type = ${KIN_SECRET_REQUEST_CARD}
       AND m.source_wakeup_id = ${input.turn.wakeupId}
       AND json_extract(g.state_json, '$.threadId') = ${input.threadId}
+      AND json_extract(g.state_json, '$.use.kind') = 'connection_key'
       AND json_extract(g.state_json, '$.use.label') = ${input.label}
+      AND json_extract(g.state_json, '$.use.connectionId') = ${input.connectionId}
       AND (SELECT COUNT(*) FROM kin_chat_members p WHERE p.org_id = g.org_id
         AND p.chat_id = g.chat_id AND p.principal_kind = 'person' AND p.left_at IS NULL) = 1
       AND EXISTS (SELECT 1 FROM kin_chat_members p WHERE p.org_id = g.org_id
@@ -79,24 +85,27 @@ export const askKeyOnCard = Effect.fn("KinKeyCard.ask")(
     const release = markAsked(
       thread.threadId,
       label,
-      { kind: "connection_key", label: input.label },
+      { kind: "connection_key", label: input.label, connectionId: input.connectionId },
       input.person,
     );
-    const result = yield* orchestrator.requestSecret(scope, { label, reason: input.reason }).pipe(
-      Effect.ensuring(Effect.sync(release)),
-      Effect.mapError((error) => unusable(error.message)),
-    );
-    if (result.status !== "saved")
-      return { _tag: "unsaved" as const, status: result.status, note: result.note };
-    if (!("secretRef" in result)) return yield* unusable(UNTIED);
-    const value = yield* spendKeyRef({
-      turn: input.turn,
-      person: input.person,
-      threadId: thread.threadId,
-      label: input.label,
-      ref: result.secretRef,
-    });
-    return { _tag: "value" as const, key: value };
+    // Held until the ref is spent, so the answered card the bridge draws still names its use.
+    return yield* Effect.gen(function* () {
+      const result = yield* orchestrator
+        .requestSecret(scope, { label, reason: input.reason })
+        .pipe(Effect.mapError((error) => unusable(error.message)));
+      if (result.status !== "saved")
+        return { _tag: "unsaved" as const, status: result.status, note: result.note };
+      if (!("secretRef" in result)) return yield* unusable(UNTIED);
+      const value = yield* spendKeyRef({
+        turn: input.turn,
+        person: input.person,
+        threadId: thread.threadId,
+        label: input.label,
+        connectionId: input.connectionId,
+        ref: result.secretRef,
+      });
+      return { _tag: "value" as const, key: value };
+    }).pipe(Effect.ensuring(Effect.sync(release)));
   },
   Effect.catchTags({ SqlError: () => Effect.fail(unusable(UNTIED)) }),
 );

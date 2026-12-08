@@ -554,6 +554,7 @@ export type KinKeyAsk = (ask: {
   };
   readonly person: KinPersonId;
   readonly label: string;
+  readonly connectionId: string;
   readonly reason: string;
 }) => Effect.Effect<
   | { readonly _tag: "value"; readonly key: Redacted.Redacted<string> }
@@ -7120,7 +7121,13 @@ const make = Effect.gen(function* () {
         fail("invalid_state", "This connection signs in instead of using a key."),
       );
     const label = row.accountLabel ?? row.label;
-    const answer = yield* ask({ turn, person, label, reason: input.reason });
+    const answer = yield* ask({
+      turn,
+      person,
+      label,
+      connectionId: row.connectionId,
+      reason: input.reason,
+    });
     if (answer._tag === "unsaved") {
       yield* record(turn, { ...entry, connectionId: null, status: "ok" });
       return {

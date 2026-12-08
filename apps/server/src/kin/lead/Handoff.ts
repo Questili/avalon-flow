@@ -32,6 +32,7 @@ import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { takenPrivateClientId } from "../chat/keySent.ts";
 import {
   SHARED_REFUSAL,
   aborted,
@@ -852,7 +853,7 @@ const make = Effect.gen(function* () {
         ? agents.find((entry) => entry.agentId === ctx.agentId)
         : yield* pick(agents, input.agent);
     if (target === undefined) return yield* missing();
-    const key = `private:${ask.message.messageId}`;
+    const key = takenPrivateClientId(ask.message.messageId);
     const claimed = yield* sql`INSERT INTO kin_handoffs
         (org_id, message_id, from_agent_id, to_agent_id, event_id, created_at)
       VALUES (${ctx.orgId}, ${key}, ${ctx.agentId}, ${target.agentId}, ${key},

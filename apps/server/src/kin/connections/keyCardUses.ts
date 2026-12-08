@@ -1,6 +1,10 @@
 import type { KinPersonId } from "@t3tools/contracts";
 
-export type KeyUse = { readonly kind: "connection_key"; readonly label: string };
+export type KeyUse = {
+  readonly kind: "connection_key";
+  readonly label: string;
+  readonly connectionId: string;
+};
 type Asked = { readonly use: KeyUse; readonly person: KinPersonId };
 
 // The card is drawn from T3's stream (`KinReplyBridge.secretCard`), which knows only its thread
@@ -11,9 +15,12 @@ const askedKey = (threadId: string, label: string) => `${threadId}\u0000${label}
 
 export const askedFor = (threadId: string, label: string) => asked.get(askedKey(threadId, label));
 
-/** Marks the card `label` on `threadId` as `person`'s, for `use`, until `release` runs. */
+/** Marks the card `label` on `threadId` as `person`'s, for `use`, until `release` runs, unless marked again since. */
 export const markAsked = (threadId: string, label: string, use: KeyUse, person: KinPersonId) => {
   const key = askedKey(threadId, label);
-  asked.set(key, { use, person });
-  return () => void asked.delete(key);
+  const entry: Asked = { use, person };
+  asked.set(key, entry);
+  return () => {
+    if (asked.get(key) === entry) asked.delete(key);
+  };
 };

@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { takenPrivateClientId } from "../chat/keySent.ts";
 import {
   askTurn,
   agentId,
@@ -171,7 +172,7 @@ it.effect("a group's words Kin copied into the owner's own chat don't start a se
   Effect.gen(function* () {
     const { direct } = yield* seed();
     // `KinHandoff.takePrivate` posts the group message as theirs with this client id.
-    const turn = yield* askTurn("private:group-message", direct.chatId, rhea);
+    const turn = yield* askTurn(takenPrivateClientId("group-message"), direct.chatId, rhea);
     assert.strictEqual(yield* toolRefusal(turn, "request_secret", ask), SECRET_REQUEST_REFUSAL);
     assert.isUndefined(yield* secretAddressee(turn));
   }).pipe(Effect.provide(layer)),

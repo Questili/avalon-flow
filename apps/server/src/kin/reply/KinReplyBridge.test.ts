@@ -5666,10 +5666,15 @@ describe("T3's secret request in a company chat", () => {
         });
         fake.items = [text("a", 3, "Saved.", runId)];
         const theirs = secretItem(runId, "pending");
+        const use = {
+          kind: "connection_key" as const,
+          label: "ShipBob",
+          connectionId: "conn-mate-shipbob",
+        };
         const release = markAsked(
           theirs.threadId,
           "GST portal password",
-          { kind: "connection_key", label: "ShipBob" },
+          use,
           KinPersonId.make("mate"),
         );
         const opened = yield* settled(Context.get(services, KinChatHub), false);
@@ -5678,16 +5683,20 @@ describe("T3's secret request in a company chat", () => {
         release();
         const [card] = yield* cardOf(sql);
         assert.deepStrictEqual(JSON.parse(card!.awaiting), ["mate"]);
-        assert.deepStrictEqual(JSON.parse(card!.state).use, {
-          kind: "connection_key",
-          label: "ShipBob",
-        });
+        assert.deepStrictEqual(JSON.parse(card!.state).use, use);
+        // T3's saved event can land after kin_connection_key let go: it is still their answer.
+        const answered = yield* settled(Context.get(services, KinChatHub), true);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
+        yield* Fiber.join(answered);
+        const [saved] = yield* cardOf(sql);
+        assert.strictEqual(JSON.parse(saved!.state).secretStatus, "saved");
+        assert.deepStrictEqual(JSON.parse(saved!.state).use, use);
         // Marked as the owner's while only the teammate is in this chat: nothing is drawn.
         const owners = { ...secretItem(runId, "pending"), id: "secret-2" };
         const releaseOwner = markAsked(
           owners.threadId,
           "GST portal password",
-          { kind: "connection_key", label: "Stripe" },
+          { kind: "connection_key", label: "Stripe", connectionId: "conn-stripe" },
           owner.personId,
         );
         yield* Queue.offer(fake.live, itemEvent(owners as OrchestrationV2TurnItem));
@@ -5706,20 +5715,27 @@ describe("T3's secret request in a company chat", () => {
         });
         fake.items = [text("a", 3, "Done.", runId)];
         const keyItem = secretItem(runId, "pending");
-        const release = markAsked(
-          keyItem.threadId,
-          "GST portal password",
-          { kind: "connection_key", label: "Ledgerline" },
-          owner.personId,
-        );
+        const use = {
+          kind: "connection_key" as const,
+          label: "Ledgerline",
+          connectionId: "conn-ledgerline",
+        };
+        const release = markAsked(keyItem.threadId, "GST portal password", use, owner.personId);
         const opened = yield* settled(Context.get(services, KinChatHub), false);
         yield* Queue.offer(fake.live, itemEvent(keyItem));
         yield* Fiber.join(opened);
         release();
         const [card] = yield* cardOf(sql);
         const state = JSON.parse(card!.state);
-        assert.deepStrictEqual(state.use, { kind: "connection_key", label: "Ledgerline" });
+        assert.deepStrictEqual(state.use, use);
         assert.notProperty(state, "lifetime");
+        // T3's saved event can land after kin_connection_key let go: the answer keeps its use.
+        const answered = yield* settled(Context.get(services, KinChatHub), true);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
+        yield* Fiber.join(answered);
+        const [saved] = yield* cardOf(sql);
+        assert.strictEqual(JSON.parse(saved!.state).secretStatus, "saved");
+        assert.deepStrictEqual(JSON.parse(saved!.state).use, use);
         const fileItem = {
           ...secretItem(runId, "pending"),
           id: "secret-2",

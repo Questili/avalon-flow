@@ -35,7 +35,9 @@ import CardTapDeliveries from "./migrations/K237_CardTapDeliveries.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { KinAgentId, KinOrgId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -532,7 +534,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_waiting_open_widget_person" },
           { name: "idx_kin_waiting_person_resolved_at" },
           { name: "idx_kin_wakeups_cache_part" },
-          { name: "idx_kin_wakeups_running_chat" },
+          { name: "idx_kin_wakeups_running_chat_key" },
           { name: "idx_kin_wakeups_running_lead" },
           { name: "idx_kin_wakeups_running_thread" },
           { name: "idx_kin_wakeups_started" },
@@ -709,7 +711,7 @@ describe("Kin migrations", () => {
       yield* sql`ALTER TABLE kin_events DROP COLUMN replied_at`;
       yield* sql`ALTER TABLE kin_events DROP COLUMN budget_deferred`;
       yield* sql`DROP INDEX idx_kin_wakeups_cache_part`;
-      yield* sql`DROP INDEX idx_kin_wakeups_running_chat`;
+      yield* sql`DROP INDEX idx_kin_wakeups_running_chat_key`;
       yield* sql`DROP INDEX idx_kin_wakeups_running_thread`;
       yield* sql`DROP TABLE kin_session_seen`;
       yield* sql`DROP TABLE kin_cache_parts`;
@@ -1142,7 +1144,7 @@ describe("Kin migrations", () => {
       assert.deepStrictEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE type = 'index' AND name GLOB 'idx_kin_wakeups_running*' ORDER BY name`,
         [
-          { name: "idx_kin_wakeups_running_chat" },
+          { name: "idx_kin_wakeups_running_chat_key" },
           { name: "idx_kin_wakeups_running_lead" },
           { name: "idx_kin_wakeups_running_thread" },
         ],
@@ -3514,6 +3516,55 @@ describe("Kin migrations", () => {
         SET status = 'running', thread_id = 'other-thread', reply_chat_id = 'different-chat'
         WHERE wakeup_id = 'interrupted'`;
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  // K034 keeps the agent to one turn; K271's chat key is the rule that stays once K034 goes.
+  it.effect.each([
+    { k034: "kept", refused: ["same-chat", "mate-turn", "no-chat-turn", "upkeep"], running: [] },
+    { k034: "dropped", refused: ["same-chat", "upkeep"], running: ["mate-turn", "no-chat-turn"] },
+  ])(
+    "with K034 $k034, the database refuses a second running turn from another connection in one chat, or a second with no chat",
+    ({ k034, refused, running }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "kin-chat-key-" });
+        const database = NodeSqliteClient.layer({ filename: `${dir}/statev2.sqlite` });
+        const orgId = KinOrgId.make("fixture");
+        const agentId = KinAgentId.make("lead");
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* runMigrations();
+          yield* runKinMigrations();
+          if (k034 === "dropped") yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+          yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "owner-turn" });
+          yield* sql`UPDATE kin_wakeups SET status = 'running', reply_chat_id = 'owner-dm'
+            WHERE wakeup_id = 'owner-turn'`;
+        }).pipe(Effect.provide(database));
+        const outcomes = yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const tries = [
+            ["same-chat", "owner-dm", "turn"],
+            ["mate-turn", "mate-dm", "turn"],
+            ["no-chat-turn", null, "turn"],
+            ["upkeep", null, "upkeep"],
+          ] as const;
+          const failed: Array<string> = [];
+          for (const [wakeupId, chatId, kind] of tries) {
+            const exit = yield* Effect.exit(sql`INSERT INTO kin_wakeups
+              (org_id, wakeup_id, agent_id, reply_chat_id, model, started_at, status, event_ids, kind)
+              VALUES (${orgId}, ${wakeupId}, ${agentId}, ${chatId}, 'model', 1, 'running', '[]', ${kind})`);
+            if (Exit.isFailure(exit)) {
+              assert.include(String(exit), "UNIQUE constraint failed");
+              failed.push(wakeupId);
+            }
+          }
+          const rows = yield* sql<{ wakeup_id: string }>`SELECT wakeup_id FROM kin_wakeups
+            WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'
+              AND wakeup_id <> 'owner-turn' ORDER BY wakeup_id`;
+          return { failed, running: rows.map(({ wakeup_id }) => wakeup_id) };
+        }).pipe(Effect.provide(database));
+        assert.deepStrictEqual(outcomes, { failed: refused, running });
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("registers the K264 personal schedule backfill without changing the Kin schema", () =>

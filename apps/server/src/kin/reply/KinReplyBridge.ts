@@ -7,7 +7,7 @@ import {
   KIN_DOC_CARD,
   KIN_SECRET_REQUEST_CARD,
   type KinSecretRequestCardState,
-  type KinWidgetId,
+  KinWidgetId,
   KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_REPLY_BUBBLES_MAX,
   KIN_REPLY_FAILURE_KIND,
@@ -494,7 +494,11 @@ type Wake = {
   // for: closed if the wake-up ends first.
   readonly secrets: Map<
     KinWidgetId,
-    { readonly state: KinSecretRequestCardState; readonly audience: WriteAudience }
+    {
+      readonly state: KinSecretRequestCardState;
+      readonly audience: WriteAudience;
+      readonly to: KinPersonId;
+    }
   >;
   // Every secret request this wake-up asked: its value is deleted when the wake-up ends.
   readonly secretItems: Map<string, ThreadId>;
@@ -1714,8 +1718,12 @@ const make = Effect.gen(function* () {
    */
   const secretCard = Effect.fn("KinReplyBridge.secretCard")(
     function* (wake: Wake, item: Extract<OrchestrationV2TurnItem, { type: "secret_request" }>) {
+      const cardId = KinWidgetId.make(`kin-secret-request:${item.id}`);
+      // A drawn card keeps its use and its person on its answer, whenever `kin_connection_key`
+      // lets go of it.
+      const pending = wake.secrets.get(cardId);
       const asked = item.delivery === undefined ? askedFor(item.threadId, item.label) : undefined;
-      const use = asked?.use;
+      const use = asked?.use ?? pending?.state.use;
       const state: KinSecretRequestCardState = {
         type: "secret_request",
         threadId: item.threadId,
@@ -1732,11 +1740,13 @@ const make = Effect.gen(function* () {
       };
       wake.secretItems.set(item.id, item.threadId);
       const to =
-        asked === undefined
-          ? yield* secretAddressee(wake)
-          : (yield* secretAsker(wake))?.personId === asked.person
-            ? asked.person
-            : undefined;
+        pending !== undefined
+          ? pending.to
+          : asked === undefined
+            ? yield* secretAddressee(wake)
+            : (yield* secretAsker(wake))?.personId === asked.person
+              ? asked.person
+              : undefined;
       if (to === undefined) return;
       const audience: WriteAudience =
         to === (yield* ownerOf(wake.orgId, wake.agentId)) ? "owner" : "chat";
@@ -1744,7 +1754,7 @@ const make = Effect.gen(function* () {
         orgId: wake.orgId,
         chatId: wake.lane.chatId,
         agentId: wake.agentId,
-        widgetId: `kin-secret-request:${item.id}`,
+        widgetId: cardId,
         type: KIN_SECRET_REQUEST_CARD,
         text: `Asked for: ${item.label}`,
         state,
@@ -1752,7 +1762,7 @@ const make = Effect.gen(function* () {
         sourceWakeupId: wake.wakeupId,
       });
       if (item.secretStatus === "pending") {
-        wake.secrets.set(widgetId, { state, audience });
+        wake.secrets.set(widgetId, { state, audience, to });
         wake.lastOutputAt = yield* Clock.currentTimeMillis;
         yield* show(wake, "working", PHASE_LABELS.secret);
         return;
