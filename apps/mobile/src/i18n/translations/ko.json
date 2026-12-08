@@ -7131,15 +7131,13 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
-  "9d28d58651b90271": "읽지 않음으로 표시",
   "2b7ebfc4e4112798": "아래에 더 있음",
   "de3f2fa2c1500ee8": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " item"],
-        "other": [["count"], " items"]
+        "other": ["항목 ", ["count"], "개"]
       }
     ]
   ],
