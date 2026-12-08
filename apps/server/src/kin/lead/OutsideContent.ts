@@ -893,6 +893,62 @@ const pagesSeen = new Map<string, Set<string>>();
 const turnKey = (turn: Pick<Turn, "orgId" | "wakeupId">) => `${turn.orgId} ${turn.wakeupId}`;
 const pageKey = normalizeWebAddress;
 
+const PAGE_CONTINUES_PER_TURN = 200;
+type StoredPageContinue = {
+  readonly pages: ReadonlySet<string>;
+  readonly position: string;
+};
+/** Per wake-up, server-issued `web_page` continuation tokens bound to their exact page address. */
+const pageContinues = new Map<string, Map<string, StoredPageContinue>>();
+
+const mintPageContinueToken = () => {
+  const bytes = new Uint8Array(6);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+};
+
+/** Stores a server-issued continuation position for `addresses` in `turn` and returns its opaque token. */
+export const issuePageContinue = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  addresses: ReadonlyArray<string>,
+  position: string,
+) =>
+  Effect.sync(() => {
+    const key = turnKey(turn);
+    const tokens = pageContinues.get(key) ?? new Map<string, StoredPageContinue>();
+    pageContinues.delete(key);
+    pageContinues.set(key, tokens);
+    const pages = new Set<string>();
+    for (const address of addresses) {
+      const normalized = pageKey(stripWebFragment(address.trim()));
+      if (normalized !== undefined) pages.add(normalized);
+    }
+    const token = mintPageContinueToken();
+    tokens.set(token, { pages, position });
+    for (const oldToken of tokens.keys()) {
+      if (tokens.size <= PAGE_CONTINUES_PER_TURN) break;
+      tokens.delete(oldToken);
+    }
+    for (const oldTurn of pageContinues.keys()) {
+      if (pageContinues.size <= PAGES_TURNS) break;
+      pageContinues.delete(oldTurn);
+    }
+    return token;
+  });
+
+/** Looks up a server-issued continuation token for `address` in `turn`; undefined if unknown or foreign. */
+export const resolvePageContinue = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  address: string,
+  token: string,
+) =>
+  Effect.sync(() => {
+    const normalized = pageKey(stripWebFragment(address.trim()));
+    if (normalized === undefined) return undefined;
+    const entry = pageContinues.get(turnKey(turn))?.get(token.trim());
+    return entry !== undefined && entry.pages.has(normalized) ? entry.position : undefined;
+  });
+
 /** Pages the turn read, and the links they gave, which it may open after outside text. */
 export const rememberPages = (
   turn: Pick<Turn, "orgId" | "wakeupId">,

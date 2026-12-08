@@ -18,6 +18,7 @@ import {
   PAGE_REFUSED,
   PAGE_SELF,
   PAGE_TOO_MANY_REDIRECTS,
+  PAGE_UNSUPPORTED_ENCODING,
   pageLine,
   pageStatus,
   pageTooSlow,
@@ -349,6 +350,21 @@ it.effect(
     }).pipe(Effect.provide(site.layer));
   },
 );
+
+it.effect("reports unknown content-encoding plainly instead of unreachable", () => {
+  const site = web({
+    "https://corran.example/zstd": {
+      headers: { "content-encoding": "zstd" },
+      body: new Uint8Array([0x28, 0xb5, 0x2f, 0xfd]),
+    },
+  });
+  return Effect.gen(function* () {
+    assert.strictEqual(
+      yield* refusedWith("https://corran.example/zstd"),
+      PAGE_UNSUPPORTED_ENCODING,
+    );
+  }).pipe(Effect.provide(site.layer));
+});
 
 it.effect("releases every response it is done with, whichever way the hop ended", () => {
   const site = web({

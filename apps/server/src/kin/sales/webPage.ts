@@ -25,15 +25,18 @@ import {
   PAGE_SELF,
   PAGE_TOO_MANY_REDIRECTS,
   PAGE_UNREACHABLE,
+  PAGE_UNSUPPORTED_ENCODING,
   pageStatus,
   pageTooSlow,
 } from "./text.ts";
 import { createPageTextReader, createPlainTextReader } from "./pageText.ts";
 
-/** One call returns up to this many readable characters; longer pages continue via `offset`. */
+/** One call returns up to this many readable characters; longer pages continue via `continueFrom`. */
 export const PAGE_TEXT_CHARS = 40_000;
 /** Per-call decompressed and wire scan safeguard so a zero-text bomb stops cleanly without refusing. */
 const CALL_WORK_BYTES = 16 * 1024 * 1024;
+/** Hard upper bound on wire bytes skipped to reach a continuation point in one call. */
+const MAX_SKIP_WIRE_BYTES = 64 * 1024 * 1024;
 const PAGE_SECONDS = 20;
 const REDIRECTS_MAX = 5;
 const TITLE_MAX = 200;
@@ -62,16 +65,32 @@ type ParsedContinue = {
   readonly charOffset: number;
 };
 
+const boundedNonNegative = (raw: string, max: number) => {
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= 0 ? Math.min(value, max) : 0;
+};
+
 const parseContinue = (raw: string | undefined): ParsedContinue => {
   if (raw === undefined) return { startByte: 0, charOffset: 0 };
   const trimmed = raw.trim();
   const byteAndChar = /^b:(\d+):(\d+)$/.exec(trimmed);
   if (byteAndChar !== null)
-    return { startByte: Number(byteAndChar[1]), charOffset: Number(byteAndChar[2]) };
+    return {
+      startByte: boundedNonNegative(byteAndChar[1]!, MAX_SKIP_WIRE_BYTES),
+      charOffset: boundedNonNegative(byteAndChar[2]!, MAX_SKIP_WIRE_BYTES),
+    };
   const byteOnly = /^b:(\d+)$/.exec(trimmed);
-  if (byteOnly !== null) return { startByte: Number(byteOnly[1]), charOffset: 0 };
+  if (byteOnly !== null)
+    return {
+      startByte: boundedNonNegative(byteOnly[1]!, MAX_SKIP_WIRE_BYTES),
+      charOffset: 0,
+    };
   const charOnly = /^(?:c:)?(\d+)$/.exec(trimmed);
-  if (charOnly !== null) return { startByte: 0, charOffset: Number(charOnly[1]) };
+  if (charOnly !== null)
+    return {
+      startByte: 0,
+      charOffset: boundedNonNegative(charOnly[1]!, MAX_SKIP_WIRE_BYTES),
+    };
   return { startByte: 0, charOffset: 0 };
 };
 
@@ -167,7 +186,7 @@ const make = Effect.gen(function* () {
     const type = response.headers["content-type"] ?? "text/html";
     if (!TEXT_TYPES.test(type)) return yield* notRead(PAGE_NOT_TEXT);
     const encodings = parseEncodings(response.headers["content-encoding"]);
-    if (encodings === undefined) return yield* notRead(PAGE_UNREACHABLE);
+    if (encodings === undefined) return yield* notRead(PAGE_UNSUPPORTED_ENCODING);
 
     const { startByte, charOffset } = resume;
     const reader = /^text\/plain\b/i.test(type)
@@ -185,7 +204,10 @@ const make = Effect.gen(function* () {
     let workDecompressedBytes = 0;
     let hitWorkBound = false;
     let filled = false;
-    const maxSkipWireBytes = Math.max(CALL_WORK_BYTES, startByte * 2);
+    const maxSkipWireBytes = Math.min(
+      MAX_SKIP_WIRE_BYTES,
+      Math.max(CALL_WORK_BYTES, startByte * 2),
+    );
 
     const wireBounded = response.stream.pipe(
       Stream.mapError(() => notRead(PAGE_UNREACHABLE)),

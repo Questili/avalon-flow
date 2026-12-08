@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { McpSchema } from "effect/ai";
 import {
   KIN_BLOCK_NO_TURN_GATES,
   OrchestratorMcpTarget,
@@ -63,7 +64,13 @@ import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import * as ReadTools from "./readTools.ts";
 import { isT3Tool, t3CallArguments } from "../lead/t3Calls.ts";
-import { actsOutsideWork, outsideWork, outsideWorkRefusal } from "../lead/outsideWork.ts";
+import {
+  actsOutsideWork,
+  markChildResult,
+  mayReturnChildText,
+  outsideWork,
+  outsideWorkRefusal,
+} from "../lead/outsideWork.ts";
 
 type Check = (
   turn: Parameters<typeof toolAdmitted>[0],
@@ -516,6 +523,56 @@ const kinChecks = [
 ] as const;
 
 /**
+ * Shared post-call middleware for `/kin/mcp` leads and `/mcp` delegated workers: marks the calling
+ * turn before any tool result carrying a marked child's text is handed back. Fails closed if the
+ * mark cannot be written so unmarked child text never reaches the caller.
+ */
+const childResultMarkMiddleware = (sqlOf: Effect.Effect<SqlClient.SqlClient | undefined>) =>
+  McpToolPolicy.toolCallAround((effect, { target, payload }) => {
+    if (!mayReturnChildText(target)) return effect;
+    const args = t3CallArguments(
+      target,
+      Predicate.hasProperty(payload, "arguments") ? payload.arguments : undefined,
+    );
+    return effect.pipe(
+      Effect.tap((result) =>
+        Effect.gen(function* () {
+          const caller = Option.getOrUndefined(yield* Effect.serviceOption(McpInvocationContext));
+          if (caller?.thread === undefined) return;
+          const sql = yield* sqlOf;
+          if (sql === undefined) return;
+          yield* markChildResult(caller.thread.threadId, target, args, result).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin child-result outside mark failed", { tool: target, cause }).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  new McpSchema.InternalError({
+                    message: "Avalon Flow couldn't record outside text from this task.",
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  });
+
+const leadChildResultMarks = childResultMarkMiddleware(
+  Effect.map(Effect.serviceOption(KinServer), (kin) =>
+    Option.getOrUndefined(
+      Option.map(
+        Option.flatMap(kin, (one) => one.services),
+        (services) => Context.get(services, SqlClient.SqlClient),
+      ),
+    ),
+  ),
+);
+
+/**
  * Kin's policy for T3's own endpoint. Company work (`companyWork`) lists, finds and may call only
  * its lead's T3 tools, never on another machine, each through the checks a call from the turn
  * that asked for it passes, as its shell follows. Every other thread's list and calls are T3's.
@@ -568,6 +625,7 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
       Effect.map(asking, ({ work }) =>
         work === "none" ? providers : kinHelperProviders(settings, providers),
       ),
+    around: childResultMarkMiddleware(Effect.succeed(sql)),
     refusal: Effect.fn("KinToolGate.workerRefusal")(
       function* (name: string, input: unknown) {
         const { work, turn, taskRoot, agent } = yield* asking;
@@ -679,6 +737,7 @@ export const layer = ReadTools.layer.pipe(
     Layer.mergeAll(
       // First, so innermost: a confined turn's own refusal answers before this one.
       leadCallRefusal(Effect.succeed(outsideWorkGate), recordTool("tool.outside_work")),
+      leadChildResultMarks,
       callCounts,
       turnEvents,
       McpToolPolicy.toolCallGate(

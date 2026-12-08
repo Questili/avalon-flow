@@ -70,5 +70,9 @@ export const pageTooSlow = (seconds: number) =>
 export const pageStatus = (status: number) => `Not read: the site answered ${status}.`;
 export const PAGE_NOT_TEXT =
   "Not read: that address isn't a web page Avalon Flow can read as text.";
+export const PAGE_UNSUPPORTED_ENCODING =
+  "Not read: the site sent a content encoding Avalon Flow doesn't support.";
+export const PAGE_CONTINUE_UNKNOWN =
+  "That continueFrom value isn't for this page in this turn. Call web_page with the address and without continueFrom to open the page from the start.";
 export const PAGE_TOO_MANY_REDIRECTS = "Not read: the page redirected too many times.";
 export const PAGE_UNREACHABLE = "Not read: Avalon Flow couldn't reach that site.";
