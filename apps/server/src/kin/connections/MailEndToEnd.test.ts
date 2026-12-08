@@ -1280,36 +1280,40 @@ it.effect("one read keeps 300 matches and emits 25 sender-and-date lines plus 27
   ),
 );
 
-it.effect("matches wait through the ten-minute window and the next feed tick sends the batch", () =>
-  setUp((fake) =>
-    Effect.gen(function* () {
-      const mailbox = yield* connect(fake, "google", ACCOUNTS);
-      yield* readMail(mailbox);
-      yield* turnOnRule(mailbox);
-      ruleMail(fake, ACCOUNTS, NOW, 1);
-      yield* readMail(mailbox);
-      yield* TestClock.adjust("9 minutes");
-      ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, 2);
-      ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, 3);
-      yield* readMail(mailbox);
-      assert.lengthOf(yield* storedRuleEvents, 1);
-      assert.deepStrictEqual(
-        (yield* storedRuleMail).map((row) => row.state),
-        ["woke", "batched", "batched"],
-      );
-      yield* TestClock.adjust("1 minute");
-      assert.deepStrictEqual((yield* readMail(mailbox)).recorded, []);
-      const events = yield* storedRuleEvents;
-      assert.lengthOf(events, 2);
-      const event = events[1]?.event;
-      assert.isTrue(event?._tag === "pulse");
-      if (event?._tag === "pulse") assert.lengthOf(event.outside ?? [], 2);
-      assert.strictEqual(
-        (yield* storedRuleMail).filter((row) => row.eventId === event?.eventId).length,
-        2,
-      );
-    }),
-  ),
+it.effect(
+  "matches wake on the next feed tick with no ten-minute wait, while mail in the same poll batches",
+  () =>
+    setUp((fake) =>
+      Effect.gen(function* () {
+        const mailbox = yield* connect(fake, "google", ACCOUNTS);
+        yield* readMail(mailbox);
+        yield* turnOnRule(mailbox);
+        ruleMail(fake, ACCOUNTS, NOW, 1);
+        yield* readMail(mailbox);
+        assert.lengthOf(yield* storedRuleEvents, 1);
+        assert.deepStrictEqual(
+          (yield* storedRuleMail).map((row) => row.state),
+          ["woke"],
+        );
+        yield* TestClock.adjust("1 minute");
+        ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, 2);
+        ruleMail(fake, ACCOUNTS, yield* Clock.currentTimeMillis, 3);
+        yield* readMail(mailbox);
+        const events = yield* storedRuleEvents;
+        assert.lengthOf(events, 2);
+        assert.deepStrictEqual(
+          (yield* storedRuleMail).map((row) => row.state),
+          ["woke", "woke", "batched"],
+        );
+        const event = events[1]?.event;
+        assert.isTrue(event?._tag === "pulse");
+        if (event?._tag === "pulse") assert.lengthOf(event.outside ?? [], 2);
+        assert.strictEqual(
+          (yield* storedRuleMail).filter((row) => row.eventId === event?.eventId).length,
+          2,
+        );
+      }),
+    ),
 );
 
 const setRuleClock = (zone: string, quiet: string) =>
