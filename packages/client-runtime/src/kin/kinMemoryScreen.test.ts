@@ -369,11 +369,13 @@ describe("what the owner's leads remember", () => {
       afterReading: "mail from Lena Rao <lena@brightwell.example>: Launch terms",
     };
     const plain = item("plain", "only_owner");
-    const view = kinMemoryView(listOf([labelled, plain]), KIN_MEMORY_NO_EDITS, "lena@brightwell", {
-      people: [],
-      agents: [],
-      now: new Date("2026-11-11T00:00:00Z"),
-    });
+    const view = kinMemoryView(
+      listOf([labelled, plain]),
+      KIN_MEMORY_NO_EDITS,
+      "lena@brightwell",
+      { people: [], agents: [] },
+      new Date("2026-11-11T00:00:00Z"),
+    );
     const rows = view.rows.filter((row) => row.type === "item");
     expect(rows).toHaveLength(1);
     expect(rows[0]?.item.itemId).toBe("ext");

@@ -351,6 +351,46 @@ export const retireLabels = Effect.fn("KinSensitivity.retireLabels")(function* (
 });
 
 /**
+ * Stamps or clears `outside_source` on committed memory items (`MemoryWriter.commitWakeup`).
+ * `string`: stamp it; `null`: clear on a clean person-typed edit; `undefined`: inherit from
+ * `supersedes` if replacing an outside-sourced item.
+ */
+export const recordOutsideLabels = Effect.fn("KinSensitivity.recordOutsideLabels")(function* (
+  orgId: KinOrgId,
+  items: ReadonlyArray<{
+    readonly itemId: string;
+    readonly outsideSource: string | null | undefined;
+    readonly supersedes?: string;
+  }>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  let touched = false;
+  for (const { itemId, outsideSource, supersedes } of items) {
+    if (typeof outsideSource === "string") {
+      yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+        VALUES (${orgId}, ${itemId}, ${outsideSource})
+        ON CONFLICT (org_id, item_id) DO UPDATE SET outside_source = excluded.outside_source`;
+      touched = true;
+    } else if (outsideSource === null) {
+      yield* sql`UPDATE kin_memory_labels SET outside_source = NULL
+        WHERE org_id = ${orgId} AND item_id = ${itemId}`;
+      touched = true;
+    } else if (supersedes !== undefined) {
+      const [prior] = yield* sql<{ outsideSource: string | null }>`
+        SELECT outside_source AS "outsideSource" FROM kin_memory_labels
+        WHERE org_id = ${orgId} AND item_id = ${supersedes} AND outside_source IS NOT NULL`;
+      if (prior?.outsideSource != null) {
+        yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+          VALUES (${orgId}, ${itemId}, ${prior.outsideSource})
+          ON CONFLICT (org_id, item_id) DO UPDATE SET outside_source = excluded.outside_source`;
+        touched = true;
+      }
+    }
+  }
+  if (touched) yield* (yield* KinRefreshObserver).touch(orgId, "memory");
+});
+
+/**
  * Something other than the owner said the team could know `content`: the owner is asked, and
  * until they confirm it stays theirs alone. Nothing to ask when the team already knows it.
  */

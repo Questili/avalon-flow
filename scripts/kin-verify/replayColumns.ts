@@ -92,7 +92,7 @@ export const replayColumns = new Map([
   ],
   [
     "kin_doc_versions",
-    "actor_id actor_kind answered_author_id answered_author_kind answered_message_id audience base_version body body_kind chat_id created_at file_attachment_id file_json kind operations_json org_id origin_key record_id restored_from summary title version via wakeup_id worker_id",
+    "actor_id actor_kind answered_author_id answered_author_kind answered_message_id audience base_version body body_kind chat_id created_at file_attachment_id file_json kind operations_json org_id origin_key outside_source record_id restored_from summary title version via wakeup_id worker_id",
   ],
   ["kin_dream_charges", "day org_id thread_id tokens_json units"],
   [
@@ -190,7 +190,7 @@ export const replayColumns = new Map([
   ["kin_memory_heads", "branch head org_id"],
   [
     "kin_memory_labels",
-    "classified held_at item_id org_id shared_at shared_content shared_how suggested_at suggested_content",
+    "classified held_at item_id org_id outside_source shared_at shared_content shared_how suggested_at suggested_content",
   ],
   ["kin_memory_reads", "item_id last_read_at org_id"],
   ["kin_memory_shared_writes", "bytes item_id org_id person_id wakeup_id written_at"],
@@ -304,7 +304,7 @@ export const replayColumns = new Map([
   ["kin_record_comment_files", "attachment_id comment_id org_id"],
   [
     "kin_record_comments",
-    "asked_by_person_id author_id author_kind body coding_agent_key comment_id created_at files_json org_id record_id removed_at removed_by_id removed_by_kind request_hash seq",
+    "asked_by_person_id author_id author_kind body coding_agent_key comment_id created_at files_json org_id outside_source record_id removed_at removed_by_id removed_by_kind request_hash seq",
   ],
   ["kin_record_cursors", "agent_id chat_id org_id pending_msg_seq pending_seq seq"],
   ["kin_record_links", "chat_id created_at kind label org_id record_id relation target"],
@@ -314,7 +314,7 @@ export const replayColumns = new Map([
   ],
   [
     "kin_records",
-    "amount_minor asked_by_person_id assigned_at assigned_by_agent_id assigned_by_person_id category closed_at confirmed created_at created_by_id created_by_kind currency date_all_day date_at due_all_day due_at end_at fields_json handed_back_at handed_back_id handed_back_kind key marked_by_person_id notes notes_by org_id origin_key owner_id owner_kind party_id project_id record_id register_id repeat_json repo request_hash rev sensitive side source_chat_id source_message_id state steps_json team_shared title title_by updated_at urgent waiting_on_id waiting_on_kind",
+    "amount_minor asked_by_person_id assigned_at assigned_by_agent_id assigned_by_person_id category closed_at confirmed created_at created_by_id created_by_kind currency date_all_day date_at due_all_day due_at end_at fields_json handed_back_at handed_back_id handed_back_kind key marked_by_person_id notes notes_by org_id origin_key outside_cleared_seq owner_id owner_kind party_id project_id record_id register_id repeat_json repo request_hash rev sensitive side source_chat_id source_message_id state steps_json team_shared title title_by updated_at urgent waiting_on_id waiting_on_kind",
   ],
   [
     "kin_reference_rate_status",

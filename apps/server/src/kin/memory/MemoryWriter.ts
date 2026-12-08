@@ -63,7 +63,7 @@ import { QUOTE_MISSING, quoteRefusal } from "./keeping.ts";
 import { kinShapeFailure } from "./lint.ts";
 import { KinSecretScan, KinSecretScanError } from "./secretScan.ts";
 import { deletedQuotes } from "./quoteAccess.ts";
-import { retireLabels } from "./sensitivity.ts";
+import { recordOutsideLabels as persistOutsideLabels, retireLabels } from "./sensitivity.ts";
 import * as MemoryLander from "./MemoryLander.ts";
 import { MemoryPullRequests } from "./MemoryPullRequests.ts";
 import { asPersonWaits } from "../triggers/deferralGithub.ts";
@@ -377,42 +377,19 @@ const make = Effect.gen(function* () {
       Effect.provideService(KinRefreshObserver, refresh),
       Effect.mapError(toPersistenceSqlError("MemoryWriter.endSharing")),
     );
-  const recordOutsideLabels = Effect.fn("MemoryWriter.recordOutsideLabels")(
-    function* (
-      orgId: KinOrgId,
-      items: ReadonlyArray<{
-        readonly itemId: string;
-        readonly outsideSource: string | null | undefined;
-        readonly supersedes?: string;
-      }>,
-    ) {
-      let touched = false;
-      for (const { itemId, outsideSource, supersedes } of items) {
-        if (typeof outsideSource === "string") {
-          yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
-            VALUES (${orgId}, ${itemId}, ${outsideSource})
-            ON CONFLICT (org_id, item_id) DO UPDATE SET outside_source = excluded.outside_source`;
-          touched = true;
-        } else if (outsideSource === null) {
-          yield* sql`UPDATE kin_memory_labels SET outside_source = NULL
-            WHERE org_id = ${orgId} AND item_id = ${itemId}`;
-          touched = true;
-        } else if (supersedes !== undefined) {
-          const [prior] = yield* sql<{ outsideSource: string | null }>`
-            SELECT outside_source AS "outsideSource" FROM kin_memory_labels
-            WHERE org_id = ${orgId} AND item_id = ${supersedes} AND outside_source IS NOT NULL`;
-          if (prior?.outsideSource != null) {
-            yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
-              VALUES (${orgId}, ${itemId}, ${prior.outsideSource})
-              ON CONFLICT (org_id, item_id) DO UPDATE SET outside_source = excluded.outside_source`;
-            touched = true;
-          }
-        }
-      }
-      if (touched) yield* refresh.touch(orgId, "memory");
-    },
-    Effect.mapError(toPersistenceSqlError("MemoryWriter.recordOutsideLabels")),
-  );
+  const recordOutsideLabels = (
+    orgId: KinOrgId,
+    items: ReadonlyArray<{
+      readonly itemId: string;
+      readonly outsideSource: string | null | undefined;
+      readonly supersedes?: string;
+    }>,
+  ) =>
+    persistOutsideLabels(orgId, items).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(KinRefreshObserver, refresh),
+      Effect.mapError(toPersistenceSqlError("MemoryWriter.recordOutsideLabels")),
+    );
   // The default-branch head `reconcileSharing` last swept, so an unchanged branch costs one read.
   const reconciledHeads = new Map<KinOrgId, string>();
   // Each branch head `stripQuotes` found clean, with how many clears had run by then.
