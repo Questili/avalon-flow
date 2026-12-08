@@ -776,6 +776,38 @@ export const pruneTaskChatsForLostAccess = Effect.fn("KinTaskDiscuss.pruneLostAc
   ),
 );
 
+/**
+ * Tasks taken away for good (an import undone) take their chats with them, the way a group is
+ * deleted: archived, everyone out. Inside the caller's transaction, before the records go.
+ */
+export const closeTaskChatsOf = Effect.fn("KinTaskDiscuss.closeForRemoved")(function* (
+  orgId: KinOrgId,
+  recordIds: ReadonlyArray<string>,
+) {
+  const repoOpt = yield* Effect.serviceOption(KinChatRepository);
+  const hubOpt = yield* Effect.serviceOption(KinChatHub);
+  if (Option.isNone(repoOpt) || Option.isNone(hubOpt) || recordIds.length === 0) return;
+  const repo = repoOpt.value;
+  const hub = hubOpt.value;
+  const sql = yield* SqlClient.SqlClient;
+  const chats = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_chats
+    WHERE org_id = ${orgId} AND task_record_id IN ${sql.in(recordIds)} AND archived_at IS NULL`;
+  if (chats.length === 0) return;
+  const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+  for (const row of chats) {
+    const chatId = KinChatId.make(row.chatId);
+    yield* repo.updateChat({ orgId, chatId, archivedAt: at });
+    for (const member of yield* repo.listMembers({ orgId, chatId })) {
+      if (member.leftAt !== null) continue;
+      for (const item of yield* repo.leaveChat({ ...member, leftAt: at }))
+        yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId, item }));
+      yield* sql.afterCommit(
+        hub.publish({ type: "member.removed", orgId, member: { ...member, leftAt: at } }),
+      );
+    }
+  }
+});
+
 /** SQL predicate matching KinChatRepository's unread count (excluding closed status cards/notices). */
 const notStatusLineSql = (sql: SqlClient.SqlClient) =>
   sql`NOT (kin_messages.body = '' AND EXISTS (SELECT 1 FROM kin_widgets w

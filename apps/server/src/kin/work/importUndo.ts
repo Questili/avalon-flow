@@ -146,6 +146,9 @@ const removeChunk = Effect.fn("KinImport.removeChunk")(function* (
       WHERE org_id = ${orgId} AND record_id IN ${these})`;
   yield* sql`DELETE FROM kin_record_comments WHERE org_id = ${orgId} AND record_id IN ${these}`;
   yield* sql`DELETE FROM kin_record_changes WHERE org_id = ${orgId} AND record_id IN ${these}`;
+  // Loaded late: the chat stack imports this module's neighbours.
+  const { closeTaskChatsOf } = yield* Effect.promise(() => import("./taskDiscuss.ts"));
+  yield* closeTaskChatsOf(orgId, chunk);
   yield* sql`DELETE FROM kin_records WHERE org_id = ${orgId} AND record_id IN ${these}`;
 });
 

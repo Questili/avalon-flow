@@ -73,6 +73,8 @@ import {
   storedCategoryLabels,
   typedText,
 } from "./registers.ts";
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import {
   IMPORT_BUSY,
@@ -263,6 +265,16 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   // The command line has no session: deals, whose rules are a person's, come in from the screen.
   const identity = yield* Effect.serviceOption(KinIdentity);
+  // An undo that takes a discussed task away closes its chat too.
+  const chatRepo = yield* Effect.serviceOption(KinChatRepository);
+  const chatHub = yield* Effect.serviceOption(KinChatHub);
+  const withChats = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Option.isSome(chatRepo) && Option.isSome(chatHub)
+      ? effect.pipe(
+          Effect.provideService(KinChatRepository, chatRepo.value),
+          Effect.provideService(KinChatHub, chatHub.value),
+        )
+      : effect;
   const scope = yield* Scope.Scope;
   const live = new Map<KinOrgId, Set<ImportLive>>();
 
@@ -1776,6 +1788,7 @@ const make = Effect.gen(function* () {
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(KinRecords, records),
           Effect.provideService(KinRefreshObserver, refreshes),
+          withChats,
         );
         // An undo deletes entries outright, so no logged change tells anyone it happened.
         if (undone.applied) {

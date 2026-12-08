@@ -68,6 +68,7 @@ import { KinShell } from "../shell/KinShell.ts";
 import { readableSources } from "../memory/quoteAccess.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import { dealLink } from "./promises.ts";
+import { KinImport } from "./KinImport.ts";
 import { KinRecords, type Tick } from "./KinRecords.ts";
 import { discuss, resolveTaskChatForAgent } from "./taskDiscuss.ts";
 import { makeWorkStream } from "./workStream.ts";
@@ -2929,6 +2930,67 @@ it.effect("REVIEW 2-3: a task chat's roles follow the task, not who opened it", 
         ctx.groups.removeMember([ctx.rhea], { chatId, memberId: yield* memberOf(arjunId) }),
       );
       assert.include(newHolder.message, "They hold this task");
+    }),
+  ),
+);
+
+it.effect("REVIEW 2-4: undoing an import takes a discussed task's chat with it", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const { row } = yield* ctx.records.create(
+        ctx.orgId,
+        { actor: { _tag: "person", personId: ctx.rhea.personId }, via: "import" },
+        {
+          list: "work",
+          title: "Invented: imported glaze order",
+          owner: { _tag: "person", personId: zoyaId },
+          originKey: "import:r24:task:glaze",
+        },
+      );
+      const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: row.key });
+      if (opened._tag !== "chat") return assert.fail("expected chat");
+      const chatId = opened.chat.chatId;
+      yield* ctx.chats.send(ctx.zoya, {
+        chatId,
+        body: "Invented: glaze is mixed",
+        clientMessageId: "r24-m1",
+      });
+      const events = yield* Stream.toQueue(
+        ctx.chats.subscribeChats([ctx.zoya], { orgId: ctx.orgId }),
+        { capacity: "unbounded" },
+      );
+      assert.strictEqual((yield* Queue.take(events))._tag, "snapshot");
+
+      const imports = yield* KinImport;
+      const undone = yield* imports.undo(ctx.orgId, ctx.rhea.personId, "r24", {
+        apply: true,
+        includeChanged: false,
+      });
+      assert.strictEqual(undone.applied, true);
+      assert.isUndefined(yield* ctx.records.get(ctx.orgId, row.key));
+      // Archived, nobody left in it, and Zoya's list hears it go.
+      const [chat] = yield* ctx.sql<{ archivedAt: string | null }>`SELECT archived_at AS
+        "archivedAt" FROM kin_chats WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`;
+      assert.isNotNull(chat?.archivedAt ?? null);
+      assert.lengthOf(
+        yield* ctx.sql`SELECT 1 FROM kin_chat_members WHERE org_id = ${ctx.orgId}
+          AND chat_id = ${chatId} AND left_at IS NULL`,
+        0,
+      );
+      let gone = false;
+      while (!gone) {
+        const event = yield* Queue.take(events);
+        gone =
+          event._tag === "chat" &&
+          event.chat.chatId === chatId &&
+          event.chat.members.every((member) => member.leftAt !== null);
+      }
+      for (const who of [ctx.rhea, ctx.zoya]) {
+        const snap = yield* ctx.chats
+          .subscribeChats([who], { orgId: ctx.orgId })
+          .pipe(Stream.take(1), Stream.runCollect);
+        assert.notInclude(JSON.stringify(snap), chatId);
+      }
     }),
   ),
 );
