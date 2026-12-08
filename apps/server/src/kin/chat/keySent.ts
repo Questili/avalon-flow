@@ -36,19 +36,23 @@ export const takenPrivateClientId = (messageId: string) => `private:${messageId}
 const TAKEN_PRIVATE_STORED = "send:private:";
 
 /**
- * Message `m` (a trusted alias) is words `person` typed in chat `chat` themselves: not Kin's
- * "take private" copy of their group words, not sent through a key, not carried from elsewhere.
- * Whatever trusts a person's own words in a chat (a secret, a private turn, a password) asks this.
+ * SQL over a trusted alias, for `sql.literal`: message `m` is words its author typed where it
+ * stands, not Kin's "take private" copy, not sent through a key, not carried from elsewhere. The
+ * one test of a person's own word; `ownWords.guard.test.ts` keeps every reader on it.
  */
+export const typedSql = (m: string) =>
+  `(${m}.author_kind = 'human' AND ${m}.origin_json IS NULL
+    AND substr(COALESCE(${m}.client_message_id, ''), 1, ${TAKEN_PRIVATE_STORED.length}) <> '${TAKEN_PRIVATE_STORED}'
+    AND NOT ${keySentSql(`${m}.client_message_id`)})`;
+
+/** `typedSql`, by `person` in chat `chat`: whatever trusts their own words in a chat asks this. */
 export const typedBy = (
   sql: SqlClient.SqlClient,
   m: string,
   person: Fragment | string,
   chat: Fragment | string,
 ) =>
-  sql`(${sql.literal(`${m}.author_kind = 'human' AND ${m}.origin_json IS NULL
-    AND substr(COALESCE(${m}.client_message_id, ''), 1, ${TAKEN_PRIVATE_STORED.length}) <> '${TAKEN_PRIVATE_STORED}'
-    AND NOT ${keySentSql(`${m}.client_message_id`)}`)}
+  sql`(${sql.literal(typedSql(m))}
     AND ${sql.literal(`${m}.author_person_id`)} = ${person} AND ${sql.literal(`${m}.chat_id`)} = ${chat})`;
 
 /**
