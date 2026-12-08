@@ -1,5 +1,6 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
+import * as SchemaAST from "effect/SchemaAST";
 
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
@@ -18,6 +19,16 @@ export type KinSpaceId = typeof KinSpaceId.Type;
 const PartId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/));
 export const KinSpaceFieldName = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/));
 const Label = KinTrimmedText.check(Schema.isMaxLength(60));
+
+/** The sizes a definition keeps to, so a page stays readable on a phone; the catalogue lists them. */
+export const KIN_SPACE_LIMITS = {
+  pages: 8,
+  partsPerPlace: 24,
+  shows: 12,
+  where: 8,
+  actions: 4,
+  opsPerChange: 40,
+} as const;
 
 /** The lists a source may read; each is read and written by its own governed code on the host. */
 export const KIN_SPACE_LISTS = ["clients", "deals"] as const;
@@ -46,6 +57,10 @@ export const KinSpaceField = Schema.Struct({
   to: Schema.optional(KinSpaceList),
   /** Whether a block may change it: drag on a board, an editor in a record. */
   writes: Schema.Boolean,
+  /** Text that runs to several lines, such as notes. */
+  multiline: Schema.optional(Schema.Literal(true)),
+  /** What a reader should know about its values, such as only some rows carrying one. */
+  note: Schema.optional(Schema.String),
 });
 export type KinSpaceField = typeof KinSpaceField.Type;
 
@@ -62,9 +77,24 @@ export const KinSpaceWhere = Schema.Struct({
 export type KinSpaceWhere = typeof KinSpaceWhere.Type;
 
 /** Which records a data block is given: a list read as the reader may, filtered and sorted. */
+/**
+ * What a source may later be asked for besides its rows: changes since a moment, the state as of
+ * one, a what-if scenario, or the records around one anchor. Accepted and kept; not used yet.
+ */
+export const KinSpaceSourceParams = Schema.Struct({
+  since: Schema.optional(Schema.String),
+  asOf: Schema.optional(Schema.String),
+  scenario: Schema.optional(Schema.String),
+  anchor: Schema.optional(Schema.String),
+});
+export type KinSpaceSourceParams = typeof KinSpaceSourceParams.Type;
+
 export const KinSpaceSource = Schema.Struct({
   list: KinSpaceList,
-  where: Schema.optional(Schema.Array(KinSpaceWhere).check(Schema.isMaxLength(8))),
+  params: Schema.optional(KinSpaceSourceParams),
+  where: Schema.optional(
+    Schema.Array(KinSpaceWhere).check(Schema.isMaxLength(KIN_SPACE_LIMITS.where)),
+  ),
   sort: Schema.optional(
     Schema.Struct({
       field: KinSpaceFieldName,
@@ -81,7 +111,10 @@ const outer = {
   /** Beside the main column on a wide screen; in order on a narrow one. */
   column: Schema.optional(Schema.Literals(["main", "side"])),
 };
-const Fields = Schema.Array(KinSpaceFieldName).check(Schema.isMinLength(1), Schema.isMaxLength(12));
+const Fields = Schema.Array(KinSpaceFieldName).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(KIN_SPACE_LIMITS.shows),
+);
 const PageId = PartId;
 
 /** How a list draws its records; `views` are the ones a reader may pick for themselves. */
@@ -162,7 +195,7 @@ export const KinSpaceActions = Schema.Struct({
       /** Values it always sets, such as a client's kind. */
       set: Schema.optional(Schema.Record(KinSpaceFieldName, Label)),
     }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(KIN_SPACE_LIMITS.actions)),
 });
 export type KinSpaceActions = typeof KinSpaceActions.Type;
 
@@ -202,19 +235,19 @@ export type KinSpaceBlock =
   | KinSpaceRecordBlock
   | KinSpaceSlot;
 
-const Blocks = Schema.Array(
-  Schema.suspend((): Schema.Codec<KinSpaceBlock> =>
-    Schema.Union([
-      KinSpaceContainer,
-      KinSpaceListBlock,
-      KinSpaceFigure,
-      KinSpaceChart,
-      KinSpaceActions,
-      KinSpaceRecordBlock,
-      KinSpaceSlot,
-    ]),
-  ),
-).check(Schema.isMaxLength(24));
+/** Any one part, a container with what it holds. */
+export const KinSpacePart = Schema.suspend((): Schema.Codec<KinSpaceBlock> =>
+  Schema.Union([
+    KinSpaceContainer,
+    KinSpaceListBlock,
+    KinSpaceFigure,
+    KinSpaceChart,
+    KinSpaceActions,
+    KinSpaceRecordBlock,
+    KinSpaceSlot,
+  ]),
+);
+const Blocks = Schema.Array(KinSpacePart).check(Schema.isMaxLength(KIN_SPACE_LIMITS.partsPerPlace));
 
 export const KinSpaceContainer = Schema.Struct({
   ...outer,
@@ -235,7 +268,12 @@ export type KinSpacePage = typeof KinSpacePage.Type;
 export const KinSpaceBody = Schema.Struct({
   name: Label,
   version: Schema.Literal(1),
-  pages: Schema.Array(KinSpacePage).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+  pages: Schema.Array(KinSpacePage).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(KIN_SPACE_LIMITS.pages),
+  ),
+  /** Left out of the dock; it still opens by its address, and `dock` true brings it back. */
+  dock: Schema.optional(Schema.Literal(false)),
 });
 export type KinSpaceBody = typeof KinSpaceBody.Type;
 
@@ -262,6 +300,19 @@ export const KinSpaceRow = Schema.Struct({
 });
 export type KinSpaceRow = typeof KinSpaceRow.Type;
 
+/** One change to a person's definition, as its history and receipt show it. */
+export const KinSpaceChangeNote = Schema.Struct({
+  rev: NonNegativeInt,
+  /** "you", or the agent that made it for them, by name. */
+  by: Schema.String,
+  agent: Schema.Boolean,
+  /** Where it came from: screen, chat, key or schedule. */
+  via: Schema.String,
+  why: Schema.NullOr(Schema.String),
+  at: Schema.String,
+});
+export type KinSpaceChangeNote = typeof KinSpaceChangeNote.Type;
+
 export const KinSpaceView = Schema.Struct({
   space: KinSpaceId,
   /** This person's definition: their own copy, or the starter one until they change it. */
@@ -269,6 +320,8 @@ export const KinSpaceView = Schema.Struct({
   from: Schema.Literals(["mine", "starter"]),
   /** Their copy's revision; 0 is none yet. A change is written over the revision read. */
   rev: NonNegativeInt,
+  /** Their last changes, newest first: who, from where, and why. */
+  history: Schema.Array(KinSpaceChangeNote),
   /** The lists this person may add to from a space. */
   can: Schema.Struct({ add: Schema.Array(KinSpaceList) }),
   /** The reader, as a person field holds them. */
@@ -291,7 +344,16 @@ export const KinSpaceInput = Schema.Struct({ orgId: KinOrgId, space: KinSpaceId 
 export type KinSpaceInput = typeof KinSpaceInput.Type;
 
 export const KinSpaceListResult = Schema.Struct({
-  spaces: Schema.Array(Schema.Struct({ id: KinSpaceId, name: Schema.String })),
+  spaces: Schema.Array(
+    Schema.Struct({
+      id: KinSpaceId,
+      name: Schema.String,
+      rev: NonNegativeInt,
+      /** Whether it is their own copy, rather than the starter one. */
+      mine: Schema.Boolean,
+      dock: Schema.Boolean,
+    }),
+  ),
 });
 
 export const KinSpaceChange = Schema.Union([
@@ -316,23 +378,128 @@ export const KinSpaceChangeInput = Schema.Struct({
 });
 export type KinSpaceChangeInput = typeof KinSpaceChangeInput.Type;
 
-export const KinSpaceShapeChange = Schema.Union([
-  Schema.TaggedStruct("set", {
-    body: KinSpaceBody,
-    why: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(200))),
+const Ref = Schema.String.annotate({
+  description: "A page's or part's id, as space_read gives it.",
+});
+const After = Schema.optional(Schema.String).annotate({
+  description: 'The sibling it goes after, or "start"; left out, it goes last.',
+});
+const Props = Schema.Record(Schema.String, Schema.Unknown);
+/**
+ * One small change to a definition, addressed by id. `set` replaces only the props it names, and
+ * null clears one; a part's `source` changes only when named. None of them touches a record.
+ */
+export const KinSpaceOp = Schema.Union([
+  Schema.Struct({ op: Schema.Literal("name"), name: Label }),
+  Schema.Struct({ op: Schema.Literal("dock"), show: Schema.Boolean }),
+  Schema.Struct({
+    op: Schema.Literal("page.add"),
+    page: Schema.Struct({
+      id: PageId,
+      title: Schema.optional(Label),
+      param: Schema.optional(Schema.Literal("key")),
+    }),
+    after: After,
   }),
-  /** Back to the definition before the last change. */
-  Schema.TaggedStruct("undo", {}),
-  /** Back to the starter one; Undo brings theirs back. */
-  Schema.TaggedStruct("reset", {}),
+  Schema.Struct({
+    op: Schema.Literal("page.set"),
+    page: Ref,
+    title: Schema.optional(Schema.NullOr(Label)),
+    param: Schema.optional(Schema.NullOr(Schema.Literal("key"))),
+  }),
+  Schema.Struct({ op: Schema.Literal("page.move"), page: Ref, after: Schema.String }),
+  Schema.Struct({ op: Schema.Literal("page.remove"), page: Ref }),
+  Schema.Struct({ op: Schema.Literal("add"), into: Ref, after: After, part: Props }),
+  Schema.Struct({ op: Schema.Literal("set"), part: Ref, props: Props }),
+  Schema.Struct({ op: Schema.Literal("move"), part: Ref, into: Ref, after: After }),
+  Schema.Struct({ op: Schema.Literal("remove"), part: Ref }),
+  Schema.Struct({ op: Schema.Literal("record.set"), page: Ref, fields: Fields }),
 ]);
-export type KinSpaceShapeChange = typeof KinSpaceShapeChange.Type;
+export type KinSpaceOp = typeof KinSpaceOp.Type;
+export const KIN_SPACE_OP_NAMES = KinSpaceOp.members.map((member) => member.fields.op.literal);
+/** As sent: a known op, or any other, which the host answers with what it doesn't know. */
+export const KinSpaceOpInput = Schema.Union([
+  KinSpaceOp,
+  Schema.StructWithRest(Schema.Struct({ op: Schema.String }), [Props]),
+]);
+export type KinSpaceOpInput = typeof KinSpaceOpInput.Type;
+
 export const KinSpaceShapeInput = Schema.Struct({
   ...KinSpaceInput.fields,
-  rev: NonNegativeInt,
-  change: KinSpaceShapeChange,
+  /** The revision the change was made over; left out, the latest. */
+  rev: Schema.optional(NonNegativeInt),
+  ops: Schema.optional(
+    Schema.Array(KinSpaceOpInput).check(Schema.isMaxLength(KIN_SPACE_LIMITS.opsPerChange)),
+  ),
+  /** Back to before the last change. */
+  undo: Schema.optional(Schema.Literal(true)),
+  /** Back to an earlier revision; 0 is the starter layout. */
+  restore: Schema.optional(NonNegativeInt),
+  why: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(200))),
 });
 export type KinSpaceShapeInput = typeof KinSpaceShapeInput.Type;
+
+export const KIN_SPACE_PROBLEMS = [
+  "unknown_part",
+  "duplicate_id",
+  "unknown_field",
+  "unknown_source",
+  "socket_mismatch",
+  "bad_value",
+  "limit",
+  "stale",
+  "not_a_space_change",
+  "unknown_op",
+] as const;
+/** One thing that doesn't fit, with where, what would, and a ready change when only one would. */
+export const KinSpaceProblem = Schema.Struct({
+  code: Schema.Literals(KIN_SPACE_PROBLEMS),
+  message: Schema.String,
+  /** Which change of the batch, such as `ops[1]`. */
+  at: Schema.optional(Schema.String),
+  part: Schema.optional(Schema.String),
+  allowed: Schema.optional(Schema.Array(Schema.String)),
+  /** An op, or ops, to send back as they are. */
+  fix: Schema.optional(Schema.Unknown),
+});
+export type KinSpaceProblem = typeof KinSpaceProblem.Type;
+
+export const KinSpaceShapeResult = Schema.Union([
+  Schema.Struct({
+    ok: Schema.Literal(true),
+    rev: NonNegativeInt,
+    /** Set when the change was made over an older revision and still fit the latest. */
+    rebasedFrom: Schema.optional(NonNegativeInt),
+    receipt: Schema.String,
+  }),
+  Schema.Struct({
+    ok: Schema.Literal(false),
+    rev: NonNegativeInt,
+    errors: Schema.Array(KinSpaceProblem),
+  }),
+]);
+export type KinSpaceShapeResult = typeof KinSpaceShapeResult.Type;
+
+/**
+ * What one person can build a space from: the block kinds (the same for everyone), the lists
+ * they may read with their fields, what they may run from a block, the slots, and the sizes.
+ */
+export const KinSpaceCatalogue = Schema.Struct({
+  spaces: KinSpaceListResult.fields.spaces,
+  blocks: Schema.Array(Schema.Struct({ type: Schema.String, takes: Schema.String })),
+  sources: Schema.Array(Schema.Struct({ list: KinSpaceList, fields: Schema.Array(KinSpaceField) })),
+  ops: Schema.Array(Schema.Struct({ id: Schema.String, list: KinSpaceList, what: Schema.String })),
+  slots: Schema.Array(Schema.Struct({ id: Schema.String, what: Schema.String })),
+  limits: Schema.Struct({
+    pages: Schema.Number,
+    partsPerPlace: Schema.Number,
+    shows: Schema.Number,
+    where: Schema.Number,
+    actions: Schema.Number,
+    opsPerChange: Schema.Number,
+  }),
+});
+export type KinSpaceCatalogue = typeof KinSpaceCatalogue.Type;
 
 const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
 export const KinSpaceRpcs = [
@@ -354,7 +521,12 @@ export const KinSpaceRpcs = [
   }),
   Rpc.make("kin.spaces.shape", {
     payload: KinSpaceShapeInput,
-    success: Schema.Struct({ rev: NonNegativeInt }),
+    success: KinSpaceShapeResult,
+    error,
+  }),
+  Rpc.make("kin.spaces.catalogue", {
+    payload: Schema.Struct({ orgId: KinOrgId }),
+    success: KinSpaceCatalogue,
     error,
   }),
 ] as const;
@@ -364,6 +536,7 @@ export const KIN_SPACE_RPC_SCOPES = {
   "kin.spaces.subscribe": AuthKinChatScope,
   "kin.spaces.change": AuthKinChatScope,
   "kin.spaces.shape": AuthKinChatScope,
+  "kin.spaces.catalogue": AuthKinChatScope,
 } as const;
 
 /** Every block of a definition, depth first, page by page. */
@@ -422,76 +595,188 @@ export const kinSpaceLayoutsFor = (fields: ReadonlyArray<KinSpaceField>) =>
       (layout !== "calendar" || fields.some(kinSpaceFits.date)),
   );
 
+const BLOCK_SCHEMAS = {
+  container: [KinSpaceContainer],
+  list: KinSpaceListBlock.members,
+  figure: [KinSpaceFigure],
+  chart: [KinSpaceChart],
+  actions: [KinSpaceActions],
+  record: [KinSpaceRecordBlock],
+  slot: [KinSpaceSlot],
+} as const;
+export type KinSpaceBlockType = keyof typeof BLOCK_SCHEMAS;
+export const KIN_SPACE_BLOCK_TYPES = Object.keys(BLOCK_SCHEMAS) as ReadonlyArray<KinSpaceBlockType>;
+
+/** The props a block of this type takes, read from its schema; `?` marks the ones it may leave out. */
+export function kinSpacePropsOf(type: KinSpaceBlockType): ReadonlyArray<string> {
+  const members = BLOCK_SCHEMAS[type];
+  const names = [...new Set(members.flatMap((member) => Object.keys(member.fields)))];
+  // Required only where every shape of the block requires it, as a board's groupBy is not.
+  return names.map((name) =>
+    members.every((member) => {
+      const field = (member.fields as Record<string, Schema.Top | undefined>)[name];
+      return field !== undefined && !SchemaAST.isOptional(field.ast);
+    })
+      ? name
+      : `${name}?`,
+  );
+}
+
+/** What each block kind needs beyond its props: the fit rules above, in words. */
+const BLOCK_NEEDS: Record<KinSpaceBlockType, string> = {
+  container: `holds parts side by side (direction "row") or stacked; column "side" sits beside the main column on a wide screen`,
+  list: `layout is ${KIN_SPACE_LAYOUTS.join(", ")}; a board needs groupBy, a choice or person field; a calendar needs dateField, a date field; total is a number or money field; opens is a page with param "key"`,
+  figure: `agg is {"op":"count"} or {"op":"sum","field":<a number or money field>}; groupBy, a choice or person field, gives one line per value`,
+  chart: `chart is bar or line; axis is a choice, person or date field; agg as a figure's`,
+  actions: `items: [{id, label, op: ${KIN_SPACE_ACTIONS.join(" | ")}, list, ask: fields asked for, set?: values it always sets}]`,
+  record: `the page's own record (a page with param "key"): fields to show, changeable where the list lets the person`,
+  slot: `slot is ${KIN_SPACE_SLOTS.join(", ")}: a piece the app draws itself`,
+};
+
 /**
- * What doesn't fit in a definition, in plain words: a field its list doesn't offer, a group, sum,
- * axis or date on a field that can't feed it, a condition its field can't answer, two blocks with
- * one id, a page opened that isn't there. The host refuses a definition with any; editors and
- * agents are offered only what fits.
+ * Every block kind with what it takes, built from the schemas, so what an agent is told and what
+ * the host accepts can't drift. Every data block takes the same `source`.
+ */
+export const kinSpaceBlockKit = () => [
+  ...KIN_SPACE_BLOCK_TYPES.map((type) => ({
+    type,
+    takes: `{${kinSpacePropsOf(type).join(", ")}}: ${BLOCK_NEEDS[type]}`,
+  })),
+  {
+    type: "source",
+    takes: `{list, where?: [{field, op, value}], sort?: {field, dir}}: op is ${KIN_SPACE_OPS.join(", ")}; value may be "me", "today", "today+7" or "$param.key"`,
+  },
+];
+
+/**
+ * What doesn't fit in a definition: a list the person can't read (`fieldsOf` gives undefined), a
+ * field its list doesn't offer, a group, sum, axis or date on a field that can't feed it, a
+ * condition its field can't answer, two blocks with one id, a page opened that isn't there.
+ * Every problem at once, each with the values that would fit.
  */
 export function kinSpaceMisfits(
   body: KinSpaceBody,
-  fieldsOf: (list: KinSpaceList) => ReadonlyArray<KinSpaceField>,
-): ReadonlyArray<string> {
-  const out: Array<string> = [];
+  fieldsOf: (list: KinSpaceList) => ReadonlyArray<KinSpaceField> | undefined,
+): ReadonlyArray<KinSpaceProblem> {
+  const out: Array<KinSpaceProblem> = [];
   const ids = new Set<string>();
-  const pages = new Set(body.pages.map((page) => page.id));
-  if (pages.size !== body.pages.length) out.push("Two pages share an id.");
+  const pages = body.pages.map((page) => page.id);
+  if (new Set(pages).size !== pages.length)
+    out.push({ code: "duplicate_id", message: "Two pages share an id." });
+  const readable = KIN_SPACE_LISTS.filter((list) => fieldsOf(list) !== undefined);
   for (const block of kinSpaceBlocks(body)) {
-    if (ids.has(block.id)) out.push(`Two blocks are called ${block.id}.`);
-    ids.add(block.id);
-    const named = block.title ?? block.id;
+    const part = block.id;
+    if (ids.has(part))
+      out.push({
+        code: "duplicate_id",
+        part,
+        message: `Two blocks are called ${part}.`,
+        allowed: [`${part}-2`],
+      });
+    ids.add(part);
     const list = kinSpaceListOf(block);
     if (list === null) continue;
-    const fields = new Map(fieldsOf(list).map((field) => [field.name, field]));
+    const offered = fieldsOf(list);
+    if (offered === undefined) {
+      out.push({
+        code: "unknown_source",
+        part,
+        message: `${block.title ?? part} reads ${list}, which isn't a list you can use.`,
+        allowed: readable,
+      });
+      continue;
+    }
+    const fields = new Map(offered.map((field) => [field.name, field]));
     const known = (name: string) => {
       const field = fields.get(name);
       if (field === undefined)
-        out.push(
-          `${named} uses ${name}, which ${list} doesn't have. It has ${[...fields.keys()].join(", ")}.`,
-        );
+        out.push({
+          code: "unknown_field",
+          part,
+          message: `${name} isn't a field on ${list} you can use.`,
+          allowed: [...fields.keys()],
+        });
       return field;
     };
     const fit = (
       name: string | undefined,
+      prop: string,
       ok: (field: KinSpaceField) => boolean,
       words: string,
     ) => {
       if (name === undefined) return;
       const field = known(name);
-      if (field !== undefined && !ok(field)) out.push(`${named}: ${field.label} ${words}`);
+      if (field === undefined || ok(field)) return;
+      const allowed = offered.filter(ok).map((one) => one.name);
+      out.push({
+        code: "socket_mismatch",
+        part,
+        message: `${words}; ${field.label} is ${field.kind}.`,
+        allowed,
+        ...(allowed.length === 1
+          ? {
+              fix: {
+                op: "set",
+                part,
+                props:
+                  prop === "agg"
+                    ? { agg: { op: "sum", field: allowed[0] } }
+                    : { [prop]: allowed[0] },
+              },
+            }
+          : {}),
+      });
     };
     if ("source" in block) {
       for (const where of block.source.where ?? []) {
         const field = known(where.field);
         if (field !== undefined && !kinSpaceFits.op(field, where.op))
-          out.push(
-            `${named} asks whether ${field.label} is ${where.op}, which a ${field.kind} can't answer.`,
-          );
+          out.push({
+            code: "bad_value",
+            part,
+            message: `A ${field.kind} like ${field.label} can't be asked "${where.op}".`,
+            allowed: KIN_SPACE_OPS.filter((op) => kinSpaceFits.op(field, op)),
+          });
       }
       if (block.source.sort !== undefined) known(block.source.sort.field);
     }
     switch (block.type) {
       case "list":
         for (const name of block.columns) known(name);
-        fit(block.groupBy, kinSpaceFits.group, "can't group: only a choice or a person groups.");
-        fit(block.total, kinSpaceFits.sum, "can't be totalled: only a number or money adds up.");
+        fit(
+          block.groupBy,
+          "groupBy",
+          kinSpaceFits.group,
+          "Groups and board columns come from a choice or a person",
+        );
+        fit(block.total, "total", kinSpaceFits.sum, "A total adds up a number or money");
         if (block.layout === "calendar")
-          fit(block.dateField, kinSpaceFits.date, "isn't a date, so it can't place a calendar.");
-        if (block.opens !== undefined && !pages.has(block.opens))
-          out.push(`${named} opens a page ${block.opens} that isn't there.`);
+          fit(
+            block.dateField,
+            "dateField",
+            kinSpaceFits.date,
+            "A calendar places records on a date",
+          );
+        if (block.opens !== undefined && !pages.includes(block.opens))
+          out.push({
+            code: "unknown_part",
+            part,
+            message: `There is no page ${block.opens} to open.`,
+            allowed: pages,
+          });
         break;
       case "figure":
       case "chart":
         if (block.agg.op === "sum")
-          fit(
-            block.agg.field,
-            kinSpaceFits.sum,
-            "can't be summed: only a number or money adds up.",
-          );
+          fit(block.agg.field, "agg", kinSpaceFits.sum, "A sum adds up a number or money");
         if (block.type === "figure")
-          fit(block.groupBy, kinSpaceFits.group, "can't group: only a choice or a person groups.");
-        else
-          fit(block.axis, kinSpaceFits.axis, "can't be an axis: a choice, a person or a date can.");
+          fit(
+            block.groupBy,
+            "groupBy",
+            kinSpaceFits.group,
+            "Groups come from a choice or a person",
+          );
+        else fit(block.axis, "axis", kinSpaceFits.axis, "An axis is a choice, a person or a date");
         break;
       case "record":
         for (const name of block.fields) known(name);

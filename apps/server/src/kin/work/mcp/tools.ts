@@ -35,7 +35,7 @@ import * as Comments from "../workComments.ts";
 import { numberRecordTool, numbersReadTool } from "../../numbers/mcp.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { companySections } from "../../shell/mcp.ts";
-import { spaceChangeTool, spaceReadTool, spaceShapeTool } from "../../spaces/mcp.ts";
+import { spaceCatalogueTool, spaceReadTool, spaceShapeTool } from "../../spaces/mcp.ts";
 import { numbersWatchTool } from "../../numbers/watch.ts";
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
@@ -323,5 +323,5 @@ suggested true only on an expense, quote or invoice you inferred or couldn't rea
   numbersWatchTool,
   spaceReadTool,
   spaceShapeTool,
-  spaceChangeTool,
+  spaceCatalogueTool,
 );

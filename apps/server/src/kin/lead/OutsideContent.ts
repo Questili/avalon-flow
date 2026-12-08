@@ -221,7 +221,7 @@ export const OUTSIDE_TOOLS = {
   // How the asker's own space looks; recorded and undone like any change, and grants nothing.
   space_read: "allowed",
   space_shape: "allowed",
-  space_change: "allowed",
+  space_catalogue: "allowed",
   // A feed it proposes would fetch from a source outside text named, on a schedule.
   numbers_watch: "refused",
   statement_read: "allowed",

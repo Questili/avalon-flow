@@ -1,10 +1,12 @@
 import {
   formatKinMoney,
+  kinSpaceBlocks,
   kinSpaceFits,
   kinSpaceLayoutsFor,
   type KinSpaceBlock,
   type KinSpaceBody,
   type KinSpaceContainer,
+  type KinSpaceOp,
   type KinSpaceField,
   type KinSpaceInput,
   type KinSpaceLayout,
@@ -21,7 +23,7 @@ import { resubscribeWhenKinReturns, retryWhileKinUnavailable } from "./kinStream
 /**
  * A space on a client: the host sends the definition with, per list, the fields offered and the
  * rows the reader may read; blocks are drawn with the pure helpers in contracts, the same ones the
- * host's agent tools use. Changing the definition edits a copy here and sends the whole of it back.
+ * host's agent tools use. A screen changes the definition with the same small ops an agent sends.
  */
 
 export const KIN_SPACE_LABEL = "kin:space";
@@ -40,7 +42,6 @@ export const KIN_SPACE_COPY = {
   loadFailed: msg("Couldn't load this space"),
   gone: msg("This space isn't here any more"),
   goneDetail: msg("Open another from the sidebar."),
-  name: msg("Name"),
   cancel: msg("Cancel"),
   close: msg("Close"),
   remove: msg("Remove"),
@@ -106,19 +107,6 @@ export function kinSpaceValueText(
   return value;
 }
 
-const mapBlocks = (
-  body: KinSpaceBody,
-  change: (block: KinSpaceBlock) => KinSpaceBlock,
-): KinSpaceBody => {
-  const walk = (block: KinSpaceBlock): KinSpaceBlock => {
-    const changed = change(block);
-    return changed.type === "container"
-      ? { ...changed, blocks: changed.blocks.map(walk) }
-      : changed;
-  };
-  return { ...body, pages: body.pages.map((page) => ({ ...page, blocks: page.blocks.map(walk) })) };
-};
-
 /** The shapes a data block may turn into with the fields its list offers; it keeps its source. */
 export type KinSpaceMorph = KinSpaceLayout | "figure";
 export const kinSpaceMorphs = (
@@ -129,52 +117,49 @@ export const kinSpaceMorphs = (
 ];
 
 /**
- * A data block turned into another shape, keeping its source, and its grouping and total where
- * the new shape takes them. A board takes the first field that groups when it had none.
+ * The op that turns a data block into another shape, keeping its source, and its grouping and
+ * total where the new shape takes them; null when it can't. A board takes the first field that
+ * groups when it had none.
  */
 export function kinSpaceMorph(
   body: KinSpaceBody,
   id: string,
   to: KinSpaceMorph,
   fields: ReadonlyArray<KinSpaceField>,
-): KinSpaceBody {
-  return mapBlocks(body, (block): KinSpaceBlock => {
-    if (block.id !== id || (block.type !== "list" && block.type !== "figure")) return block;
-    const outer = {
-      id: block.id,
-      ...(block.title === undefined ? {} : { title: block.title }),
-      ...(block.column === undefined ? {} : { column: block.column }),
-    };
-    const total =
-      block.type === "list" ? block.total : block.agg.op === "sum" ? block.agg.field : undefined;
-    const groupBy = block.groupBy;
-    if (to === "figure")
-      return {
-        ...outer,
+): KinSpaceOp | null {
+  const block = kinSpaceBlocks(body).find((one) => one.id === id);
+  if (block === undefined || (block.type !== "list" && block.type !== "figure")) return null;
+  const total =
+    block.type === "list" ? block.total : block.agg.op === "sum" ? block.agg.field : undefined;
+  const groupBy = block.groupBy ?? null;
+  if (to === "figure")
+    return {
+      op: "set",
+      part: id,
+      props: {
         type: "figure",
-        source: block.source,
         agg: total === undefined ? { op: "count" } : { op: "sum", field: total },
-        ...(groupBy === undefined ? {} : { groupBy }),
-      };
-    const base = {
-      ...outer,
-      type: "list" as const,
-      source: block.source,
-      columns:
-        block.type === "list"
-          ? block.columns
-          : [fields[0]?.name ?? "title", ...(total === undefined ? [] : [total])],
-      ...(block.type === "list" && block.views !== undefined ? { views: block.views } : {}),
-      ...(block.type === "list" && block.opens !== undefined ? { opens: block.opens } : {}),
-      ...(total === undefined ? {} : { total }),
+        groupBy,
+      },
     };
-    if (to === "board") {
-      const group = groupBy ?? fields.find(kinSpaceFits.group)?.name;
-      return group === undefined ? block : { ...base, layout: "board", groupBy: group };
-    }
-    if (to === "calendar") return block;
-    return { ...base, layout: to, ...(groupBy === undefined ? {} : { groupBy }) };
-  });
+  if (to === "calendar") return null;
+  const group = to === "board" ? (groupBy ?? fields.find(kinSpaceFits.group)?.name) : groupBy;
+  if (group === undefined) return null;
+  return {
+    op: "set",
+    part: id,
+    props: {
+      type: "list",
+      layout: to,
+      groupBy: group,
+      ...(block.type === "list"
+        ? {}
+        : {
+            columns: [fields[0]?.name ?? "title", ...(total === undefined ? [] : [total])],
+            ...(total === undefined ? {} : { total }),
+          }),
+    },
+  };
 }
 
 /** A block's title, or its id when it has none. */

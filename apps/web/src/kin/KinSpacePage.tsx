@@ -11,7 +11,7 @@ import {
 import {
   formatKinWhen,
   kinSpaceAggregate,
-  type KinSpaceBody,
+  type KinSpaceOp,
   kinSpaceFits,
   kinSpaceGroups,
   kinSpaceSourceRows,
@@ -33,7 +33,7 @@ import {
 } from "@t3tools/contracts";
 import { useLocale, useMessages } from "gt-react";
 import { EllipsisIcon, LayoutPanelTopIcon, PlusIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
@@ -94,7 +94,7 @@ interface Kit {
   readonly param: string | undefined;
   /** The definition is being saved; changing it waits for it to come back. */
   readonly settling: boolean;
-  readonly reshape: (next: KinSpaceBody) => void;
+  readonly reshape: (op: KinSpaceOp | null) => void;
   readonly edit: (list: KinSpaceList, row: KinSpaceRow, values: KinSpaceValues) => Promise<boolean>;
   readonly send: Send;
   readonly openKey: KinRecordKey | null;
@@ -182,10 +182,12 @@ function useKit(
     text: (field, value) => kinSpaceValueText(view, field, value, { day, locale }),
     amount: (amount, currency) => kinSpaceAmount(amount, currency, locale),
     settling: sentRev > view.rev,
-    reshape: (next) => {
-      void send.shape(Math.max(view.rev, sentRev), { _tag: "set", body: next }).then((out) => {
-        if (!out.ok) {
-          toastKinDone("", out.problem);
+    reshape: (op) => {
+      if (op === null) return;
+      void send.shape({ rev: Math.max(view.rev, sentRev), ops: [op] }).then((out) => {
+        const problem = shapeProblem(out);
+        if (problem !== null || !out.ok || !out.value.ok) {
+          toastKinDone("", problem);
           return;
         }
         setSentRev(out.value.rev);
@@ -194,9 +196,9 @@ function useKit(
           timeout: UNDO_FOR,
           undone: m(KIN_SPACE_COPY.undone),
           undo: async () => {
-            const back = await send.shape(out.value.rev, { _tag: "undo" });
-            if (back.ok) setSentRev(back.value.rev);
-            return back.ok ? null : back.problem;
+            const back = await send.shape({ undo: true });
+            if (back.ok && back.value.ok) setSentRev(back.value.rev);
+            return shapeProblem(back);
           },
         });
       });
@@ -211,24 +213,47 @@ function useKit(
   };
 }
 
+type ShapeSent = Awaited<ReturnType<Send["shape"]>>;
+/** Why a layout change didn't save, in the host's words, or null when it did. */
+const shapeProblem = (out: ShapeSent) =>
+  !out.ok ? out.problem : out.value.ok ? null : (out.value.errors[0]?.message ?? null);
+
+/** Says what this person's agent just changed in their layout, with Undo, once per change. */
+function useAgentReceipt(view: KinSpaceView, send: Send) {
+  const m = useMessages();
+  const seen = useRef(view.rev);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a toast is outside React, and it says a change that arrived on the host's stream
+  useEffect(() => {
+    const last = view.history[0];
+    if (view.rev <= seen.current) return;
+    seen.current = view.rev;
+    if (last === undefined || !last.agent || last.rev !== view.rev) return;
+    toastKinUndo({
+      title: `${last.by}: ${last.why ?? m(KIN_SPACE_COPY.changed)}`,
+      timeout: UNDO_FOR,
+      undone: m(KIN_SPACE_COPY.undone),
+      undo: async () => shapeProblem(await send.shape({ undo: true })),
+    });
+  }, [view.rev, view.history, m, send]);
+}
+
 /** This person's layout: Undo of their last change, and back to the starter one. */
 function SpaceLayoutMenu(props: { readonly view: KinSpaceView; readonly send: Send }) {
   const m = useMessages();
   const { view, send } = props;
-  const shape = (change: Parameters<Send["shape"]>[1]) =>
-    void send.shape(view.rev, change).then((out) => {
-      if (!out.ok) {
-        toastKinDone("", out.problem);
+  useAgentReceipt(view, send);
+  const shape = (change: { readonly undo: true } | { readonly restore: 0 }) =>
+    void send.shape(change).then((out) => {
+      const problem = shapeProblem(out);
+      if (problem !== null || !out.ok || !out.value.ok) {
+        toastKinDone("", problem);
         return;
       }
       toastKinUndo({
-        title: m(change._tag === "reset" ? KIN_SPACE_COPY.backToStarter : KIN_SPACE_COPY.undone),
+        title: m("restore" in change ? KIN_SPACE_COPY.backToStarter : KIN_SPACE_COPY.undone),
         timeout: UNDO_FOR,
         undone: m(KIN_SPACE_COPY.undone),
-        undo: async () => {
-          const back = await send.shape(out.value.rev, { _tag: "undo" });
-          return back.ok ? null : back.problem;
-        },
+        undo: async () => shapeProblem(await send.shape({ undo: true })),
       });
     });
   return (
@@ -245,10 +270,10 @@ function SpaceLayoutMenu(props: { readonly view: KinSpaceView; readonly send: Se
           }
         />
         <MenuPopup align="end">
-          <MenuItem disabled={view.rev === 0} onClick={() => shape({ _tag: "undo" })}>
+          <MenuItem disabled={view.rev === 0} onClick={() => shape({ undo: true })}>
             {m(KIN_SPACE_COPY.undoLayout)}
           </MenuItem>
-          <MenuItem disabled={view.from === "starter"} onClick={() => shape({ _tag: "reset" })}>
+          <MenuItem disabled={view.from === "starter"} onClick={() => shape({ restore: 0 })}>
             {m(KIN_SPACE_COPY.reset)}
           </MenuItem>
           <MenuSeparator />
@@ -363,7 +388,7 @@ function ContainerBlock(props: { readonly block: KinSpaceContainer; readonly kit
       <div className={cn("flex min-w-0 gap-3", row ? "flex-row flex-wrap" : "flex-col gap-6")}>
         {block.blocks.map((child) =>
           child.hidden === true ? null : (
-            <div key={child.id} className={cn("min-w-0", row && "min-w-40 flex-1")}>
+            <div key={child.id} className={cn("min-w-0", row && "min-w-40 flex-1 sm:max-w-sm")}>
               <Block block={child} kit={kit} />
             </div>
           ),
@@ -561,13 +586,13 @@ function Rows(props: Drawn) {
                 const inner = (
                   <>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-                      <span className="flex min-w-0 items-center gap-1.5 sm:w-64 sm:shrink-0">
+                      <span className="flex min-w-0 items-center gap-1.5 sm:flex-1 sm:max-w-64">
                         <span className="truncate text-sm text-foreground">
                           {nameOf(props, row)}
                         </span>
                         {row.sensitive === true ? <KinWorkPrivateMark /> : null}
                       </span>
-                      <span className="flex min-w-0 gap-4 text-xs text-muted-foreground sm:text-sm">
+                      <span className="flex min-w-0 shrink-0 gap-4 text-xs text-muted-foreground sm:text-sm">
                         {restOf(props, row).map((one) => (
                           <span key={one.name} className="truncate">
                             {one.text}
@@ -861,32 +886,25 @@ function FigureBlock(props: { readonly block: KinSpaceFigure; readonly kit: Kit 
       data-kin-layout="figure"
     >
       <BlockHeader block={block} kit={kit} />
-      <div className="flex flex-wrap gap-3">
-        <div className="flex min-w-36 flex-col gap-0.5 rounded-lg border border-border bg-card px-4 py-3">
-          {big(kept).map((line) => (
-            <span key={line} className="text-2xl font-semibold tabular-nums text-foreground">
-              {line}
-            </span>
-          ))}
-          <span className="text-xs text-muted-foreground">{label}</span>
-        </div>
-        {block.groupBy === undefined
-          ? null
-          : groups.map((group) => (
-              <div
-                key={group.value ?? ""}
-                className="flex min-w-28 flex-col gap-0.5 rounded-lg bg-muted/50 px-4 py-3"
-              >
-                {big(group.rows).map((line) => (
-                  <span key={line} className="text-lg font-medium tabular-nums text-foreground">
-                    {line}
-                  </span>
-                ))}
-                <span className="truncate text-xs text-muted-foreground">
+      <div className="flex flex-col gap-0.5 rounded-lg border border-border bg-card px-4 py-3">
+        {big(kept).map((line) => (
+          <span key={line} className="text-2xl font-semibold tabular-nums text-foreground">
+            {line}
+          </span>
+        ))}
+        <span className="text-xs text-muted-foreground">{label}</span>
+        {block.groupBy === undefined ? null : (
+          <dl className="mt-2 flex flex-col gap-1 border-t border-border pt-2 text-sm">
+            {groups.map((group) => (
+              <div key={group.value ?? ""} className="flex items-baseline gap-3">
+                <dt className="min-w-0 flex-1 truncate text-muted-foreground">
                   {groupName(kit, groupField, group.value)}
-                </span>
+                </dt>
+                <dd className="tabular-nums text-foreground">{big(group.rows).join(" + ")}</dd>
               </div>
             ))}
+          </dl>
+        )}
       </div>
     </section>
   );
@@ -1099,7 +1117,15 @@ function FieldEditor(props: {
       </Select>
     );
   }
-  return <TextEditor id={props.id} label={field.label} value={value} onSave={save} />;
+  return (
+    <TextEditor
+      id={props.id}
+      label={field.label}
+      value={value}
+      multiline={field.multiline === true}
+      onSave={save}
+    />
+  );
 }
 
 /** Saved when it loses focus, if it changed; Escape puts it back. */
@@ -1107,24 +1133,37 @@ function TextEditor(props: {
   readonly id: string;
   readonly label: string;
   readonly value: string;
+  readonly multiline?: boolean;
   readonly onSave: (next: string) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
-  return (
+  const shared = {
+    id: props.id,
+    "aria-label": props.label,
+    value: draft ?? props.value,
+    onBlur: () => {
+      if (draft === null || draft === props.value) {
+        setDraft(null);
+        return;
+      }
+      void props.onSave(draft).then(() => setDraft(null));
+    },
+  };
+  return props.multiline === true ? (
     <Textarea
-      id={props.id}
-      aria-label={props.label}
-      value={draft ?? props.value}
+      {...shared}
       onChange={(event) => setDraft(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === "Escape") setDraft(null);
       }}
-      onBlur={() => {
-        if (draft === null || draft === props.value) {
-          setDraft(null);
-          return;
-        }
-        void props.onSave(draft).then(() => setDraft(null));
+    />
+  ) : (
+    <Input
+      {...shared}
+      onChange={(event) => setDraft(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setDraft(null);
+        if (event.key === "Enter") event.currentTarget.blur();
       }}
     />
   );

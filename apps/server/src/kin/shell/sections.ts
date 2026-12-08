@@ -96,7 +96,7 @@ export const SECTIONS = {
     // Prospects is a space over Clients.
     space_read: "clients",
     space_shape: "clients",
-    space_change: "clients",
+    space_catalogue: "clients",
     numbers_watch: null,
     statement_read: "money",
     statement_rows: "money",

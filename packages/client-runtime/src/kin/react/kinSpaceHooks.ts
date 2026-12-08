@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { KinSpaceChange, KinSpaceShapeChange, KinSpaceView } from "@t3tools/contracts";
+import type { KinSpaceChange, KinSpaceShapeInput, KinSpaceView } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 
@@ -44,10 +44,10 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
           online,
           send: () => change({ environmentId, input: { orgId, space, change: one } }),
         }),
-      shape: (rev: number, one: KinSpaceShapeChange) =>
+      shape: (one: Omit<KinSpaceShapeInput, "orgId" | "space">) =>
         kinListSend({
           online,
-          send: () => shape({ environmentId, input: { orgId, space, rev, change: one } }),
+          send: () => shape({ environmentId, input: { orgId, space, ...one } }),
         }),
     };
   }

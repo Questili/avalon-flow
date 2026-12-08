@@ -1,0 +1,271 @@
+import { kinSpaceBlocks, type KinSpaceField, type KinSpaceList } from "@t3tools/contracts";
+import { describe, expect, it } from "@effect/vitest";
+
+import { applyOps, describeOps } from "./patch.ts";
+import { KIN_SPACE_PRESETS } from "./presets.ts";
+
+const starter = KIN_SPACE_PRESETS.prospects!;
+const CLIENTS: ReadonlyArray<KinSpaceField> = [
+  { name: "title", label: "Name", kind: "text", writes: true },
+  {
+    name: "kind",
+    label: "Kind",
+    kind: "choice",
+    options: [{ id: "prospect", name: "Prospect" }],
+    writes: false,
+  },
+  { name: "source", label: "Came from", kind: "text", writes: true },
+  { name: "owner", label: "Looks after", kind: "person", writes: true },
+  { name: "notes", label: "Notes", kind: "text", writes: true },
+  { name: "updated", label: "Last changed", kind: "date", writes: false },
+];
+const DEALS: ReadonlyArray<KinSpaceField> = [
+  { name: "title", label: "Deal", kind: "text", writes: false },
+  { name: "party", label: "With", kind: "link", to: "clients", writes: false },
+  {
+    name: "stage",
+    label: "Stage",
+    kind: "choice",
+    options: [{ id: "new", name: "New" }],
+    writes: true,
+  },
+  { name: "value", label: "Value", kind: "money", writes: false },
+  { name: "owner", label: "Looks after", kind: "person", writes: false },
+  { name: "expected", label: "Expected", kind: "date", writes: false },
+];
+const both = (list: KinSpaceList) => (list === "clients" ? CLIENTS : DEALS);
+const clientsOnly = (list: KinSpaceList) => (list === "clients" ? CLIENTS : undefined);
+const block = (body: typeof starter, id: string) =>
+  kinSpaceBlocks(body).find((one) => one.id === id);
+
+describe("applyOps", () => {
+  it("morphs a board into a table by owner with a count, keeping its source", () => {
+    const out = applyOps(
+      starter,
+      [
+        { op: "set", part: "pipeline", props: { layout: "table", groupBy: "owner" } },
+        { op: "set", part: "open-value", props: { agg: { op: "count" } } },
+      ],
+      both,
+    );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    const pipeline = block(out.body, "pipeline");
+    expect(pipeline).toMatchObject({ type: "list", layout: "table", groupBy: "owner" });
+    expect(pipeline).toHaveProperty("source", { list: "deals", sort: { field: "expected" } });
+    expect(block(out.body, "open-value")).toMatchObject({ type: "figure", agg: { op: "count" } });
+  });
+
+  it("turns a list into a figure, dropping what a figure doesn't take", () => {
+    const out = applyOps(
+      starter,
+      [{ op: "set", part: "prospects", props: { type: "figure", agg: { op: "count" } } }],
+      both,
+    );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    const figure = block(out.body, "prospects");
+    expect(figure).toMatchObject({ type: "figure", agg: { op: "count" } });
+    expect(figure).not.toHaveProperty("columns");
+    expect(figure).not.toHaveProperty("layout");
+  });
+
+  it("adds, moves and removes by id, and leaves the starter untouched", () => {
+    const out = applyOps(
+      starter,
+      [
+        {
+          op: "add",
+          into: "home",
+          after: "start",
+          part: {
+            id: "mine",
+            type: "list",
+            title: "Mine",
+            layout: "rows",
+            source: { list: "clients", where: [{ field: "owner", op: "is", value: "me" }] },
+            columns: ["title"],
+          },
+        },
+        { op: "move", part: "prospect-count", into: "home", after: "mine" },
+        { op: "remove", part: "add" },
+        { op: "page.set", page: "home", title: "My prospects" },
+        { op: "name", name: "Leads" },
+        { op: "dock", show: false },
+      ],
+      both,
+    );
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    const home = out.body.pages[0]!;
+    expect(home.blocks.map((one) => one.id)).toEqual([
+      "mine",
+      "prospect-count",
+      "figures",
+      "pipeline",
+      "prospects",
+    ]);
+    expect(home.title).toBe("My prospects");
+    expect(out.body.name).toBe("Leads");
+    expect(out.body.dock).toBe(false);
+    expect(starter.pages[0]!.blocks[0]!.id).toBe("add");
+  });
+
+  it("reports every problem in a batch at once, each with where, what fits and a fix", () => {
+    const out = applyOps(
+      starter,
+      [
+        { op: "set", part: "pipeline", props: { groupBy: "title" } },
+        { op: "set", part: "nope", props: { title: "x" } },
+        { op: "set", part: "prospects", props: { group: "owner" } },
+        { op: "share", with: "Zoya" },
+        { op: "set", part: "pipeline", props: { sensitive: true } },
+        { op: "record.add", list: "clients" },
+        { op: "frobnicate" },
+        {
+          op: "add",
+          into: "home",
+          part: { id: "pipeline", type: "figure", source: { list: "deals" }, agg: { op: "count" } },
+        },
+      ],
+      both,
+    );
+    expect(out.ok).toBe(false);
+    if (out.ok) return;
+    expect(out.errors.map((one) => [one.at, one.code])).toEqual([
+      ["ops[1]", "unknown_part"],
+      ["ops[2]", "bad_value"],
+      ["ops[3]", "not_a_space_change"],
+      ["ops[4]", "not_a_space_change"],
+      ["ops[5]", "not_a_space_change"],
+      ["ops[6]", "unknown_op"],
+      ["ops[7]", "duplicate_id"],
+    ]);
+    expect(out.errors[1]).toMatchObject({
+      fix: { op: "set", part: "prospects", props: { groupBy: "owner" } },
+    });
+    expect(out.errors[2]!.message).toContain("Settings → Team");
+    expect(out.errors[6]).toMatchObject({ allowed: ["pipeline-2"] });
+  });
+
+  it("refuses a group a field can't feed, naming the ones that can", () => {
+    const out = applyOps(
+      starter,
+      [{ op: "set", part: "pipeline", props: { groupBy: "title" } }],
+      both,
+    );
+    expect(out.ok).toBe(false);
+    if (out.ok) return;
+    expect(out.errors).toEqual([
+      expect.objectContaining({
+        at: "ops[0]",
+        part: "pipeline",
+        code: "socket_mismatch",
+        allowed: ["stage", "owner"],
+      }),
+    ]);
+  });
+
+  it("gives the one fitting value as a fix when only one fits", () => {
+    const out = applyOps(
+      starter,
+      [{ op: "set", part: "pipeline", props: { total: "title" } }],
+      both,
+    );
+    expect(out.ok).toBe(false);
+    if (out.ok) return;
+    expect(out.errors[0]).toMatchObject({
+      code: "socket_mismatch",
+      allowed: ["value"],
+      fix: { op: "set", part: "pipeline", props: { total: "value" } },
+    });
+  });
+
+  it("treats a field or list this person can't read as not there", () => {
+    const field = applyOps(
+      starter,
+      [{ op: "set", part: "prospects", props: { columns: ["title", "budget"] } }],
+      both,
+    );
+    expect(field.ok).toBe(false);
+    if (field.ok) return;
+    expect(field.errors[0]).toMatchObject({ code: "unknown_field", part: "prospects" });
+    expect(field.errors[0]!.message).not.toMatch(/can't see|not allowed|private/);
+
+    const list = applyOps(
+      starter,
+      [
+        {
+          op: "add",
+          into: "home",
+          part: { id: "money", type: "figure", source: { list: "deals" }, agg: { op: "count" } },
+        },
+      ],
+      clientsOnly,
+    );
+    expect(list.ok).toBe(false);
+    if (list.ok) return;
+    expect(list.errors[0]).toMatchObject({ code: "unknown_source", allowed: ["clients"] });
+  });
+
+  it("lets someone who can't read deals still change the parts they can", () => {
+    const out = applyOps(
+      starter,
+      [{ op: "set", part: "prospects", props: { layout: "table" } }],
+      clientsOnly,
+    );
+    expect(out.ok).toBe(true);
+  });
+
+  it("names what a part is missing and keeps to the sizes", () => {
+    const missing = applyOps(
+      starter,
+      [{ op: "add", into: "home", part: { id: "x", type: "list", layout: "rows" } }],
+      both,
+    );
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.errors[0]!.message).toBe("x needs source, columns.");
+
+    const wide = applyOps(
+      starter,
+      [
+        {
+          op: "set",
+          part: "prospects",
+          props: { columns: Array.from({ length: 13 }, () => "title") },
+        },
+      ],
+      both,
+    );
+    expect(wide.ok).toBe(false);
+    if (!wide.ok) expect(wide.errors[0]!.code).toBe("limit");
+
+    const last = applyOps(
+      { ...starter, pages: [starter.pages[0]!] },
+      [{ op: "page.remove", page: "home" }],
+      both,
+    );
+    expect(last.ok).toBe(false);
+    if (!last.ok) expect(last.errors[0]!.code).toBe("limit");
+  });
+
+  it("sets an open record's fields by its page", () => {
+    const out = applyOps(
+      starter,
+      [{ op: "record.set", page: "prospect", fields: ["title", "notes"] }],
+      both,
+    );
+    expect(out.ok).toBe(true);
+    if (out.ok)
+      expect(block(out.body, "prospect-record")).toMatchObject({ fields: ["title", "notes"] });
+  });
+
+  it("writes a receipt from the ops when no reason is given", () => {
+    expect(
+      describeOps(starter, [
+        { op: "set", part: "pipeline", props: { layout: "table" } },
+        { op: "remove", part: "add" },
+      ]),
+    ).toBe("Pipeline as table; add removed");
+  });
+});

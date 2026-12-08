@@ -41,6 +41,10 @@ export const makeKinSpaceHandlers = Effect.fn("makeKinSpaceHandlers")(function* 
       const { context, people } = yield* services;
       return yield* KinSpaces.list(people, input.orgId).pipe(Effect.provideContext(context));
     }),
+    "kin.spaces.catalogue": Effect.fn("KinSpaces.rpc.catalogue")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* KinSpaces.catalogue(people, input.orgId).pipe(Effect.provideContext(context));
+    }),
     "kin.spaces.subscribe": (input) =>
       Stream.unwrap(
         Effect.map(services, ({ context, people }) =>
