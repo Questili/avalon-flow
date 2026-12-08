@@ -550,6 +550,35 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
                 body: "Arjun Rao will be notified at 10:00 am their time (Tue 17 Nov).",
               },
             ]);
+            // A hold without a sourceChatId (e.g. from Tasks) or in a chat where the sender did
+            // not speak last never drops a lone "will be notified" line into an unrelated chat.
+            const { tellWhenNotified } = yield* Effect.promise(
+              () => import("../push/personPost.ts"),
+            );
+            const futureAt = Date.UTC(2026, 10, 18, 4, 30);
+            yield* tellWhenNotified(
+              { orgId, personId: arjun.personId, senderId: owner.personId },
+              { at: futureAt, zone: "Asia/Kolkata" },
+              chats,
+            );
+            yield* tellWhenNotified(
+              {
+                orgId,
+                personId: arjun.personId,
+                senderId: owner.personId,
+                sourceChatId: zoyasChat,
+              },
+              { at: futureAt + 60_000, zone: "Asia/Kolkata" },
+              chats,
+            );
+            const after = (yield* rowsIn(sql, orgId, ownerChat)).filter(
+              (row) => row.author === "system" && row.body.startsWith("Arjun Rao will be notified"),
+            );
+            assert.lengthOf(after, 1);
+            const inZoyas = (yield* rowsIn(sql, orgId, zoyasChat)).filter(
+              (row) => row.author === "system" && row.body.startsWith("Arjun Rao will be notified"),
+            );
+            assert.lengthOf(inZoyas, 1);
             yield* expectAtOpening(bodies);
           }
           return [];

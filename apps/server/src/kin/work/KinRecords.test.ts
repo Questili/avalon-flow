@@ -7819,8 +7819,38 @@ it.effect("a task given after an outside read tells its holder so, as much as th
     const [told] = yield* sql<{ body: string }>`SELECT body FROM kin_messages
       WHERE chat_id = 'mate-chat' ORDER BY seq DESC LIMIT 1`;
     assert.include(told?.body ?? "", "W-1 Invented: update the vendor's bank details");
-    assert.include(told?.body ?? "", "Made after reading: a mail");
+    assert.include(told?.body ?? "", "From an email");
+    assert.notInclude(told?.body ?? "", "Made after reading");
     assert.notInclude(told?.body ?? "", "Lena");
+
+    // When a task comes from the recipient's own request, the notice adds no provenance line.
+    yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId} AND wakeup_id = 'wake'`;
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, event_ids, started_at, status)
+      VALUES ('mate-wake', ${orgId}, 'lead', 'test', '["mate-ask"]', 1, 'running')`;
+    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+        received_at, queued_at, state, wakeup_id)
+      VALUES ('mate-ask', ${orgId}, 'lead', 'pulse', 'P0', ${JSON.stringify({
+        _tag: "pulse",
+        orgId,
+        agentId: "lead",
+        eventId: "mate-ask",
+        receivedAt: "2026-11-16T00:00:00.000Z",
+        dedupeKey: null,
+        provenance: { _tag: "system" },
+        factKeys: [],
+        origin: { agentId: "lead", chatId: "mate-chat", personId: "mate" },
+      })}, 1, 1, 'claimed', 'mate-wake')`;
+    const row = yield* (yield* KinRecords.KinRecords).get(orgId, "W-1");
+    assert.isDefined(row);
+    const { tellHolding } = yield* Effect.promise(() => import("./assignNotices.ts"));
+    yield* tellHolding({ orgId, agentId: KinAgentId.make("lead"), wakeupId: "mate-wake" }, [
+      { personId: KinPersonId.make("mate"), kind: "given", row: row!, why: null },
+    ]);
+    const [ownTold] = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+      WHERE chat_id = 'mate-chat' ORDER BY seq DESC LIMIT 1`;
+    assert.include(ownTold?.body ?? "", "W-1 Invented: update the vendor's bank details");
+    assert.notInclude(ownTold?.body ?? "", "From an email");
+    assert.notInclude(ownTold?.body ?? "", "Made after reading");
   }).pipe(Effect.provide(Layer.provideMerge(ChatRepository.layer, layer))),
 );
 
