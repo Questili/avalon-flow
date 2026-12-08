@@ -50,6 +50,8 @@ export const MOVES_WORK: ReadonlySet<string> = new Set([
   "t3_thread_transfer",
   "t3_thread_launch",
   "create_threads",
+  "t3_thread_import",
+  "t3_workflow",
 ]);
 
 /** Each changes what runs later, outside any company turn: scripts, servers, schedules, links. */
@@ -62,6 +64,7 @@ export const CHANGES_CONFIG: ReadonlySet<string> = new Set([
   "t3_environment_unlink",
   "t3_thread_configure",
   "t3_thread_update",
+  "t3_thread_organize",
   "t3_theme_set",
   "schedule_task",
   "delete_scheduled_task",
