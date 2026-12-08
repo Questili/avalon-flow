@@ -1,6 +1,6 @@
 import { type KinMoneySubscribeInput, kinMoneyApply } from "@t3tools/contracts";
 
-import { subscribeDynamic } from "../rpc/index.ts";
+import { subscribeKinDynamic } from "./kinSubscription.ts";
 import { kinHashedLive } from "./kinHashedLive.ts";
 
 export const KIN_MONEY_LIVE_LABEL = "kin:money:live";
@@ -14,7 +14,7 @@ export const KIN_MONEY_PAGE = ["cash", "outlook", "budgets", "receipts", "goals"
  * what moved. Only for the owner level, on a host whose refreshes list `money` in `streams`.
  */
 export const kinMoneyLiveStream = (input: KinMoneySubscribeInput) =>
-  kinHashedLive(input, (held) => subscribeDynamic("kin.money.subscribe", held), {
+  kinHashedLive(input, (held) => subscribeKinDynamic("kin.money.subscribe", held), {
     snapshot: (event) => event.live,
     apply: kinMoneyApply,
   });

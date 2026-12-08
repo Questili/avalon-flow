@@ -3047,3 +3047,48 @@ it.effect(
       }),
     ),
 );
+
+it.effect(
+  "in a task's chat an owner in it stops agents; with none in it, the holder; nobody outside it",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const stop = yield* KinStop;
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: stall float",
+          owner: { _tag: "person", personId: zoyaId },
+          clientRequestId: "stop-task-1",
+        });
+        yield* OwnerWork.update([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: task.key,
+          rev: task.rev,
+          alsoOn: [{ _tag: "person", personId: arjunId }],
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const chatId = opened.chat.chatId;
+        const may = (who: PersonIdentity) =>
+          ctx.groups.members([who], { chatId }).pipe(Effect.map((read) => read.canStopAgents));
+        const refusedBy = (who: PersonIdentity) =>
+          stop.stopAll([who], { chatId }).pipe(
+            Effect.flip,
+            Effect.map((error) => (error as { readonly reason?: string }).reason),
+          );
+        assert.isTrue(yield* may(ctx.rhea));
+        assert.isFalse(yield* may(ctx.zoya));
+        assert.strictEqual(yield* refusedBy(ctx.zoya), "not_allowed");
+        // Meera, a co-owner who isn't in it, is told nothing about it.
+        assert.strictEqual(yield* refusedBy(ctx.meera), "not_found");
+
+        // With no owner or co-owner left in it, the task's holder stops; the one also on it can't.
+        yield* ctx.sql`UPDATE kin_chat_members SET left_at = ${ISO}
+          WHERE chat_id = ${chatId} AND person_id = ${ctx.rhea.personId}`;
+        assert.isTrue(yield* may(ctx.zoya));
+        assert.isFalse(yield* may(ctx.arjun));
+        assert.strictEqual(yield* refusedBy(ctx.arjun), "not_allowed");
+        assert.strictEqual(yield* refusedBy(ctx.rhea), "not_found");
+      }),
+    ),
+);

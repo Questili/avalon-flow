@@ -21,6 +21,8 @@ import * as Seal from "./sealed.ts";
 
 export { analytics, providerInstances, usageSources } from "./hostServices.ts";
 export { offlineInstallers } from "./providerInstallers.ts";
+export { companyGateway } from "../mcp/companyGateway.ts";
+export { recordRoutes } from "../http/routeTable.ts";
 export { layerRoutes } from "../layer.ts";
 
 export const proofKeySessions = ProofKeySessions.layer;
