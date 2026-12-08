@@ -22,7 +22,7 @@ import { withLinks } from "../chat/messageLinks.ts";
 import { memberReads, readableBy } from "../chat/sharing.ts";
 import { factsStand } from "../pulse/factState.ts";
 import { aboutOf, noteAbout } from "./pushAbout.ts";
-import { canHearRecord } from "../work/recordComments.ts";
+import { canHearRecord } from "../work/recordSight.ts";
 
 export const chatTopic = (chatId: KinChatId) => `c:${chatId}` as KinPushTopic;
 export const cardTopic = (widgetId: KinWidgetId) => `w:${widgetId}` as KinPushTopic;

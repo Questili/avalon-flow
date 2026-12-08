@@ -896,6 +896,8 @@ const make = Effect.gen(function* () {
             // Only in a plan's rollback: restore the earlier chunks' already validated values.
             yield* sql`UPDATE kin_records SET fields_json = ${projected.fieldsJson}, notes = ${projected.notes}
             WHERE org_id = ${orgId} AND record_id = ${had.recordId}`;
+            // The restore can take people off a task: its chat drops whoever no longer sees it.
+            if (had.registerId === "work") yield* records.pruneTaskChats(orgId);
           }
           const before = projected?.recordId === had.recordId ? projected : had;
           const stored = parseFields(before.fieldsJson);

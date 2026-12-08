@@ -85,6 +85,11 @@ export type AgentIdentity = {
   // Absent on the reply bridge's identity, whose authority is `wakeupId`'s running row instead.
   readonly caller?: McpThreadCaller;
   readonly wakeupId?: KinWakeupId;
+  /**
+   * The turn a tool call belongs to, found by the server from the caller's own run, never from
+   * tool input. Task-chat sight acts for this turn's people; a call with no turn acts for no one.
+   */
+  readonly turnWakeupId?: KinWakeupId;
   /** Kin itself posts for the agent outside a turn, as when a failed send's mail comes back. */
   readonly hostPosted?: true;
   readonly _tag: "agent";
@@ -239,7 +244,8 @@ export class KinIdentity extends Context.Service<
         }),
         resolveAgent: Effect.fn("KinIdentity.resolveAgent")(function* (scope) {
           const { caller, thread, agent } = yield* activeAgent(scope);
-          if (!(yield* repository.hasRunningWakeup({ ...thread, caller })))
+          const turn = yield* repository.runningWakeupOf({ ...thread, caller });
+          if (Option.isNone(turn))
             return yield* new KinChatError({
               reason: "not_allowed",
               message: "Avalon Flow wake-up is not running.",
@@ -247,6 +253,7 @@ export class KinIdentity extends Context.Service<
           return {
             _tag: "agent",
             caller,
+            turnWakeupId: turn.value,
             orgId: thread.orgId,
             agentId: agent.agentId,
             ownerPersonId: agent.ownerPersonId,

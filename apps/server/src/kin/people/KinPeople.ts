@@ -103,6 +103,7 @@ import { closeHeldQuestions } from "../questions/openQuestions.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
 import { staleAsksStranded } from "../connections/strandedAsks.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
+import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import { personConnections, revokeMailboxes } from "../connections/ConnectionRows.ts";
 import { KinConnections, MAILBOX_GONE } from "../connections/ConnectionsService.ts";
 
@@ -1332,6 +1333,11 @@ export const make = Effect.gen(function* () {
               Effect.provideService(KinChatHub, hub),
               Effect.mapError(sqlError("KinPeople.removeAccessChatOwn")),
             );
+            yield* pruneTaskChatsForLostAccess(input.orgId, [input.personId]).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(KinChatRepository, repo),
+              Effect.provideService(KinChatHub, hub),
+            );
           }
           // An unused link would let them straight back in.
           yield* sql`UPDATE kin_people_invites SET revoked_at = ${now}
@@ -1646,10 +1652,16 @@ export const make = Effect.gen(function* () {
             }
           // A member writes only to the leads they were let message; after the aborts, so
           // what those turns held is dropped too, not queued again.
-          if (before === "co_owner" && input.access === "member")
+          if (before === "co_owner" && input.access === "member") {
             yield* closeUngranted({ repo, hub, presence }, input.orgId, input.personId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
             );
+            yield* pruneTaskChatsForLostAccess(input.orgId, [input.personId]).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.provideService(KinChatRepository, repo),
+              Effect.provideService(KinChatHub, hub),
+            );
+          }
           if (turns.length > 0 && Option.isSome(stop))
             yield* sql.afterCommit(
               stop.value.abortTurns(

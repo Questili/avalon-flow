@@ -281,7 +281,7 @@ export function KinWorkItemSheet(
   const result = useAtomValue(itemAtom);
   const canChange = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const canGive = useAtomValue(kinClient.workAssign.permissionAtom(environmentId));
-  const canComment = useAtomValue(kinClient.workComment.permissionAtom(environmentId));
+  const canComment = useAtomValue(kinClient.workDiscuss.permissionAtom(environmentId));
   const place = useKinWorkPlace(environmentId);
   const shell = useKinShell(environmentId);
   const ownerLevel = useKinOwnerLevel(environmentId);

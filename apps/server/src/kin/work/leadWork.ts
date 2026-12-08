@@ -34,6 +34,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
 import * as SchemaIssue from "effect/SchemaIssue";
@@ -129,7 +130,8 @@ import {
   largestIn,
   parseAmount,
 } from "./money.ts";
-import { latestComments, projectNoteOf } from "./recordComments.ts";
+import { KEY_SENT_STORED, isKeySent } from "../chat/keySent.ts";
+import { projectNoteOf } from "./recordComments.ts";
 import {
   endOfDay,
   byNumber,
@@ -2808,7 +2810,64 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
       change.fields.flatMap((field) => (field.field === "source" ? [field.to] : [])),
     ),
   );
-  const said = yield* latestComments(lead.orgId, row.recordId, COMMENTS_SHOWN);
+  const said = yield* Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const decodeFiles = Schema.decodeUnknownOption(
+      Schema.fromJsonString(Schema.Array(Schema.Struct({ name: Schema.String }))),
+    );
+    const [chat] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM kin_chats
+      WHERE org_id = ${lead.orgId} AND task_record_id = ${row.recordId} LIMIT 1`;
+    if (chat === undefined) return { comments: [], older: 0 };
+    const totalRow = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_messages
+      WHERE org_id = ${lead.orgId} AND chat_id = ${chat.chatId}
+        AND status = 'posted' AND kind = 'text'`;
+    const total = totalRow[0]?.count ?? 0;
+    const rows = yield* sql<{
+      createdAt: string;
+      authorKind: string;
+      authorPersonId: string | null;
+      authorAgentId: string | null;
+      body: string;
+      attachmentsJson: string | null;
+      clientMessageId: string | null;
+      keyLabel: string | null;
+    }>`SELECT m.created_at AS "createdAt", m.author_kind AS "authorKind",
+        m.author_person_id AS "authorPersonId", m.author_agent_id AS "authorAgentId",
+        m.body, m.attachments_json AS "attachmentsJson",
+        m.client_message_id AS "clientMessageId",
+        (SELECT k.label FROM kin_tasks_keys k
+          WHERE k.org_id = m.org_id AND m.client_message_id LIKE ${`${KEY_SENT_STORED}%`}
+            AND k.session_id = substr(
+              m.client_message_id,
+              ${KEY_SENT_STORED.length + 1},
+              instr(substr(m.client_message_id, ${KEY_SENT_STORED.length + 1}), ':') - 1
+            )
+          LIMIT 1) AS "keyLabel"
+      FROM kin_messages m
+      WHERE m.org_id = ${lead.orgId} AND m.chat_id = ${chat.chatId}
+        AND m.status = 'posted' AND m.kind = 'text'
+      ORDER BY m.seq DESC LIMIT ${COMMENTS_SHOWN}`;
+    const items = rows.toReversed().map((msg) => {
+      const by: KinWorkPrincipal =
+        msg.authorKind === "agent" && msg.authorAgentId !== null
+          ? { _tag: "agent", agentId: KinAgentId.make(msg.authorAgentId) }
+          : { _tag: "person", personId: KinPersonId.make(msg.authorPersonId ?? "") };
+      const parsedFiles =
+        msg.attachmentsJson === null ? Option.none() : decodeFiles(msg.attachmentsJson);
+      const files = Option.isSome(parsedFiles) ? parsedFiles.value : [];
+      const codingAgent = isKeySent(msg.clientMessageId)
+        ? msg.keyLabel?.trim() || "Coding agent"
+        : undefined;
+      return {
+        at: msg.createdAt,
+        by,
+        body: msg.body,
+        files,
+        ...(codingAgent === undefined ? {} : { codingAgent }),
+      };
+    });
+    return { comments: items, older: Math.max(0, total - items.length) };
+  });
   const keyed = [...said.comments, ...detail.changes].find((one) => one.codingAgent !== undefined);
   if (keyed?.codingAgent !== undefined)
     yield* codingAgentTextShown(lead, codingAgentSource(keyed.codingAgent));
@@ -4252,7 +4311,7 @@ const explainedHonestly = Effect.fn("KinWorkTools.explainedHonestly")(function* 
 });
 /** `record_update`'s answer when the notes it gave would have replaced a person's. */
 export const NOTES_KEPT =
-  "Its notes are a person's, so they stay as they are; your text went on its activity as a note.";
+  "Its notes are a person's, so they stay as they are; use kin_chat_post with task to post an update in its discussion chat instead.";
 /** The same, for blank notes: nothing goes on its activity. */
 export const NOTES_KEPT_BLANK = "Its notes are a person's, so they stay as they are.";
 type Change = Omit<typeof UpdateInput.Type, "key" | "keys">;

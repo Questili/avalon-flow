@@ -112,9 +112,10 @@ const itemAtomOf = (target: TaskTarget) =>
     input: { orgId: target.orgId, key: target.itemKey },
   });
 
-/** Posts a note, or posts it again under the same id after a failure, so it lands once. */
+/** Stopgap: posts via `kin.work.discuss` + `kin.messages.send` until the web Discuss UI lands. */
 function useKinTaskNotePost(target: TaskTarget) {
-  const comment = useAtomCommand(kinClient.workComment, { reportFailure: false });
+  const discuss = useAtomCommand(kinClient.workDiscuss, { reportFailure: false });
+  const send = useAtomCommand(kinClient.send, { reportFailure: false });
   return async (note: KinNoteSend) => {
     const sending = { ...note, status: "sending" as const, problem: null, retry: false };
     updateNotes(target, (notes) => ({
@@ -123,12 +124,29 @@ function useKinTaskNotePost(target: TaskTarget) {
         ? notes.sending.map((one) => (one.clientRequestId === note.clientRequestId ? sending : one))
         : [...notes.sending, sending],
     }));
-    const outcome = await comment({
+    const opened = await discuss({
+      environmentId: target.environmentId,
+      input: { orgId: target.orgId, key: target.itemKey },
+    });
+    if (AsyncResult.isFailure(opened) || opened.value._tag !== "chat") {
+      const failure = AsyncResult.isFailure(opened)
+        ? kinFailure(squashAtomCommandFailure(opened), KIN_TASK_NOTE_COPY.notAdded)
+        : { text: KIN_TASK_NOTE_COPY.soloDiscuss, retry: false };
+      updateNotes(target, (notes) => ({
+        ...notes,
+        sending: notes.sending.map((one) =>
+          one.clientRequestId === note.clientRequestId
+            ? { ...one, status: "failed", problem: failure.text, retry: failure.retry }
+            : one,
+        ),
+      }));
+      return;
+    }
+    const outcome = await send({
       environmentId: target.environmentId,
       input: {
-        orgId: target.orgId,
-        key: target.itemKey,
-        clientRequestId: note.clientRequestId,
+        chatId: opened.value.chat.chatId,
+        clientMessageId: note.clientRequestId,
         body: note.body,
         ...(note.attachments.length === 0 ? {} : { attachments: note.attachments }),
       },
@@ -148,7 +166,6 @@ function useKinTaskNotePost(target: TaskTarget) {
     updateNotes(target, (notes) => ({
       ...notes,
       sending: notes.sending.filter((one) => one.clientRequestId !== note.clientRequestId),
-      posted: [...notes.posted, outcome.value.comment],
     }));
     appAtomRegistry.refresh(itemAtomOf(target));
   };
@@ -286,8 +303,7 @@ export function KinTaskActivity(
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-  const readOlder = useAtomCommand(kinClient.workComments, { reportFailure: false });
-  const remove = useAtomCommand(kinClient.workCommentRemove, { reportFailure: false });
+  const readOlder = useAtomCommand(kinClient.workGet, { reportFailure: false });
   const post = useKinTaskNotePost(props);
   const host = useKinHostAt(environmentId);
   const connected = host._tag === "host" && host.connected;
@@ -310,39 +326,44 @@ export function KinTaskActivity(
   const previewKey = `kin-task:${environmentId}:${itemKey}`;
   const me = names.me === null ? null : ({ _tag: "person", personId: names.me } as const);
 
-  // One page back of both its notes and its changes, so neither is left out of the thread.
+  // Stopgap: pages older task history via `kin.work.get` (`changesBeforeSeq`) until web Discuss UI lands.
   const loadOlder = async () => {
     setLoadingOlder(true);
     setProblem(null);
+    const req = pages.read(thread.comments);
     const outcome = await readOlder({
       environmentId,
-      input: { orgId, key: itemKey, ...pages.read(thread.comments) },
+      input: {
+        orgId,
+        key: itemKey,
+        ...(req.changesBeforeSeq === undefined ? {} : { changesBeforeSeq: req.changesBeforeSeq }),
+      },
     });
     setLoadingOlder(false);
     if (AsyncResult.isFailure(outcome))
       return setProblem(
         kinFailureText(squashAtomCommandFailure(outcome), KIN_TASK_NOTE_COPY.olderFailed),
       );
-    setEarlier(pages.next(thread.comments, outcome.value));
+    setEarlier(
+      pages.next(thread.comments, {
+        comments: [],
+        older: false,
+        olderCount: 0,
+        changes: outcome.value.changes,
+        ...(outcome.value.olderChanges === undefined
+          ? {}
+          : { olderChanges: outcome.value.olderChanges }),
+      }),
+    );
   };
   const showEarlier = () => {
     if (fold.earlier?.loads === true) void loadOlder();
     setOpen(true);
   };
 
-  const confirmRemove = async (commentId: string) => {
+  const confirmRemove = async (_commentId: string) => {
     setRemoving(null);
     setProblem(null);
-    const outcome = await remove({ environmentId, input: { orgId, key: itemKey, commentId } });
-    if (AsyncResult.isFailure(outcome))
-      return setProblem(
-        kinFailureText(squashAtomCommandFailure(outcome), KIN_TASK_NOTE_COPY.notRemoved),
-      );
-    updateNotes(props, (notes) => ({
-      ...notes,
-      answers: [...notes.answers, outcome.value.comment],
-    }));
-    appAtomRegistry.refresh(itemAtomOf(props));
   };
 
   return (
@@ -536,7 +557,9 @@ export function KinTaskActivity(
             <AlertDialogDescription>{KIN_TASK_RECORD.removeDetail}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {KIN_TASK_NOTE_COPY.discard}
+            </AlertDialogClose>
             <Button
               variant="destructive"
               onClick={() => {

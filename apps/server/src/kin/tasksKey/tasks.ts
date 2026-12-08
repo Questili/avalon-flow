@@ -38,11 +38,10 @@ import {
   updateAndGive,
   type Viewer,
 } from "../work/ownerWork.ts";
-import { personSeesRecord, requestHashOf } from "../work/recordComments.ts";
+import { personSeesRecord } from "../work/recordSight.ts";
 import { notFound, type RecordRow, storedPrincipal, workFailure } from "../work/recordRows.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
-import { comment } from "../work/workComments.ts";
-import { commentResult, MATERIAL, taskRows, taskSheet } from "../you/projection.ts";
+import { MATERIAL, taskRows, taskSheet } from "../you/projection.ts";
 import { whoNamed } from "./people.ts";
 import type { LiveTasksKey, TasksKeyHolder } from "./TasksKeys.ts";
 
@@ -151,30 +150,13 @@ export const getMine = Effect.fn("KinTasksKey.get")(function* (
   );
 });
 
-/**
- * As the person, through this key, by the app's own comment path, so the same people are told.
- * The same words again from this key are the same comment.
- */
-export const commentMine = Effect.fn("KinTasksKey.comment")(function* (
-  holder: LiveTasksKey,
-  input: { readonly key: string; readonly text: string },
-) {
-  const { connection } = asPerson(holder);
-  const written = yield* taskWrite(holder, input.key, (people) =>
-    comment(
-      people,
-      {
-        orgId: holder.orgId,
-        key: input.key,
-        body: input.text,
-        clientRequestId: `key:${holder.sessionId}:${requestHashOf(input.text, [])}`,
-      },
-      undefined,
-      connection,
-    ),
+export const commentRemoved = (key: string) =>
+  Effect.fail(
+    new KinChatError({
+      reason: "invalid_state",
+      message: `Task comments are gone. Use send_message with task: "${key}" (and optional files) instead.`,
+    }),
   );
-  return commentResult(input.key, written.created);
-});
 
 /** Starts, finishes or reopens a task the person holds, as them, through this key. */
 export const setStateMine = Effect.fn("KinTasksKey.setState")(function* (

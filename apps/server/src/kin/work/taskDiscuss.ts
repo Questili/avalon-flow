@@ -1,0 +1,1044 @@
+import {
+  KIN_CODING_AGENT_UNNAMED,
+  KIN_TASK_DISCUSSION_DETAIL_PREVIEW_MAX,
+  KIN_TASK_DISCUSSION_PREVIEW_MAX,
+  KinAgentId,
+  KinChatError,
+  KinChatId,
+  type KinChat,
+  KinMemberId,
+  type KinOrgId,
+  KinPersonId,
+  type KinTaskDiscussion,
+  type KinTaskDiscussionMember,
+  type KinWorkActor,
+  type KinWorkDiscussInput,
+  type KinWorkDiscussResult,
+  type KinWorkPrincipal,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { KinChatHub } from "../chat/KinChatHub.ts";
+import { KinChatRepository } from "../chat/KinChatRepository.ts";
+import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
+import { isKeySent } from "../chat/keySent.ts";
+import { actingPeopleForAgent } from "../chat/memberAccess.ts";
+import { readableFrom } from "../chat/sharing.ts";
+import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
+import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
+import { migrateTaskCommentsForRecord } from "../persistence/migrations/K268_TaskDiscussChats.ts";
+import { shortHash } from "../shortHash.ts";
+import { alsoOnPeople } from "./assignNotices.ts";
+import { KinRecords } from "./KinRecords.ts";
+import { fieldList, parseFields } from "./lists.ts";
+import { viewerOf, writerOf } from "./ownerWork.ts";
+import { principalText } from "./projectSpine.ts";
+import { canHearRecord, personSeesRecord } from "./recordSight.ts";
+import { notFound, type RecordRow, unavailable, workFailure } from "./recordRows.ts";
+
+const isKinChatError = Schema.is(KinChatError);
+
+const taskChatIdFor = (orgId: KinOrgId, recordId: string) =>
+  KinChatId.make(`task-chat-${shortHash(`${orgId}:${recordId}`, 24)}`);
+
+const taskMemberIdFor = (orgId: KinOrgId, chatId: KinChatId, personId: KinPersonId) =>
+  KinMemberId.make(`tcm-${shortHash(`${orgId}:${chatId}:p:${personId}`, 24)}`);
+
+const chatTitleOf = (row: Pick<RecordRow, "title" | "key">) =>
+  row.title.trim().slice(0, 120) || row.key;
+
+/** Active people who belong to a task: holder, asker, alsoOn, plus any extra people requested. */
+const taskPeopleIds = Effect.fn("KinTaskDiscuss.taskPeopleIds")(function* (
+  orgId: KinOrgId,
+  row: RecordRow,
+  extra: ReadonlyArray<KinPersonId> = [],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [asked] = yield* sql<{ askedBy: string | null }>`SELECT COALESCE(r.asked_by_person_id,
+      CASE WHEN r.created_by_kind = 'person' THEN r.created_by_id END,
+      r.assigned_by_person_id) AS "askedBy"
+    FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${row.recordId}`.pipe(
+    workFailure,
+  );
+  const candidates = new Set<KinPersonId>();
+  if (row.ownerKind === "person") candidates.add(KinPersonId.make(row.ownerId));
+  if (asked?.askedBy != null) candidates.add(KinPersonId.make(asked.askedBy));
+  for (const personId of alsoOnPeople(row)) candidates.add(personId);
+  for (const personId of extra) candidates.add(personId);
+  if (candidates.size === 0)
+    return [] as ReadonlyArray<{
+      readonly personId: KinPersonId;
+      readonly displayName: string;
+      readonly ownerLevel: boolean;
+    }>;
+  const active = yield* sql<{
+    personId: string;
+    displayName: string;
+    ownerLevel: number;
+  }>`SELECT person_id AS "personId", display_name AS "displayName",
+      CASE WHEN ${sql.literal(isOwnerLevelSql("kin_people"))} THEN 1 ELSE 0 END AS "ownerLevel"
+    FROM kin_people
+    WHERE org_id = ${orgId} AND removed_at IS NULL
+      AND person_id IN ${sql.in([...candidates])}
+    ORDER BY display_name, person_id`.pipe(workFailure);
+  const visible: Array<{
+    readonly personId: KinPersonId;
+    readonly displayName: string;
+    readonly ownerLevel: boolean;
+  }> = [];
+  for (const person of active) {
+    const pid = KinPersonId.make(person.personId);
+    const sees =
+      person.ownerLevel === 1 ||
+      (yield* personSeesRecord(orgId, pid, row.recordId).pipe(workFailure));
+    if (sees) {
+      visible.push({
+        personId: pid,
+        displayName: person.displayName,
+        ownerLevel: person.ownerLevel === 1,
+      });
+    }
+  }
+  return visible;
+});
+
+const personAgentChat = Effect.fn("KinTaskDiscuss.personAgentChat")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    chatId: string;
+    agentId: string;
+    domain: string | null;
+  }>`SELECT c.chat_id AS "chatId", am.agent_id AS "agentId", l.domain
+    FROM kin_chats c
+    JOIN kin_chat_members pm ON pm.org_id = c.org_id AND pm.chat_id = c.chat_id
+      AND pm.principal_kind = 'person' AND pm.person_id = ${personId} AND pm.left_at IS NULL
+    JOIN kin_chat_members am ON am.org_id = c.org_id AND am.chat_id = c.chat_id
+      AND am.principal_kind = 'agent' AND am.left_at IS NULL
+    JOIN kin_agents a ON a.org_id = am.org_id AND a.agent_id = am.agent_id
+      AND a.retired_at IS NULL
+    LEFT JOIN kin_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
+    WHERE c.org_id = ${orgId} AND c.kind = 'direct' AND c.archived_at IS NULL
+    ORDER BY CASE WHEN l.domain = ${CHIEF_OF_STAFF_DOMAIN} THEN 0 ELSE 1 END,
+      c.last_message_at DESC, c.created_at ASC
+    LIMIT 1`.pipe(workFailure);
+  const first = rows[0];
+  return {
+    agentChatId: first === undefined ? null : KinChatId.make(first.chatId),
+    agentId: first === undefined ? null : KinAgentId.make(first.agentId),
+  };
+});
+
+/**
+ * Ensures `personId` is an active member of `chat` with `preserveHistory: true` (seeing earlier
+ * messages). Returns the member row if newly added or rejoined, else undefined.
+ */
+const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* (
+  repo: KinChatRepository["Service"],
+  chat: KinChat,
+  personId: KinPersonId,
+  role: "owner" | "member",
+  joinedAt: string,
+) {
+  const existing = (yield* repo.listMembers(chat)).find(
+    (m) => m.principal._tag === "person" && m.principal.personId === personId,
+  );
+  if (existing !== undefined && existing.leftAt === null) return undefined;
+  const member = yield* repo.addMember({
+    orgId: chat.orgId,
+    chatId: chat.chatId,
+    memberId: existing?.memberId ?? taskMemberIdFor(chat.orgId, chat.chatId, personId),
+    principal: { _tag: "person", personId },
+    role: existing?.role === "owner" ? "owner" : role,
+    joinedAt,
+    leftAt: null,
+    mutedUntil: existing?.mutedUntil ?? null,
+    preserveHistory: true,
+  });
+  return member;
+});
+
+/**
+ * Puts someone who can't see a task on it (`alsoOn`), as whoever adds them, so they see it: how
+ * Discuss's teammate picker and adding someone to a task's chat both let them in. The change is
+ * an ordinary task change. Refused, with what to do, only where a private task stays shut to them.
+ */
+export const putOnTask = Effect.fn("KinTaskDiscuss.putOnTask")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+  row: RecordRow,
+  personId: KinPersonId,
+) {
+  const records = yield* KinRecords;
+  const sql = yield* SqlClient.SqlClient;
+  const viewer = yield* viewerOf(people, orgId);
+  const privateTask = row.sensitive === 1 || row.inheritedSensitive === 1;
+  const holderName =
+    row.ownerKind === "person" && row.ownerId !== viewer.person.personId
+      ? (yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
+          WHERE org_id = ${orgId} AND person_id = ${row.ownerId} AND removed_at IS NULL
+          LIMIT 1`.pipe(workFailure))[0]?.name
+      : undefined;
+  const shut = new KinChatError({
+    reason: "not_allowed",
+    message:
+      row.inheritedSensitive === 1
+        ? "This task is a promise on a private deal, so they can't see it or its chat."
+        : `This task is private. Ask ${holderName ?? "the owner or a co-owner"} to add them.`,
+  });
+  // A promise on a private deal stays hidden from them however the task's people change.
+  if (row.inheritedSensitive === 1) return yield* shut;
+  const currentAlsoOn = fieldList(parseFields(row.fieldsJson), "alsoOn");
+  const tag = principalText({ _tag: "person", personId });
+  const updated =
+    row.ownerKind === "person" && row.ownerId === personId
+      ? row
+      : yield* records
+          .update(
+            orgId,
+            writerOf(viewer),
+            row.key,
+            { fields: { alsoOn: [...new Set([...currentAlsoOn, tag])] } },
+            row.rev,
+          )
+          .pipe(
+            Effect.catchIf(
+              (err) => privateTask && err._tag === "KinChatError" && err.reason === "not_allowed",
+              () => Effect.fail(shut),
+            ),
+          );
+  if (!(yield* personSeesRecord(orgId, personId, updated.recordId).pipe(workFailure)))
+    return yield* privateTask
+      ? shut
+      : new KinChatError({
+          reason: "not_allowed",
+          message: "They still can't see this task, so they can't join its chat.",
+        });
+  return updated;
+});
+
+/**
+ * Open or lazily create the discussion chat for a task.
+ * A task with only one person never creates a one-member group; it returns `solo` with the
+ * caller's existing agent chat so the client can open that or let them pick a teammate.
+ */
+export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: KinWorkDiscussInput,
+) {
+  const viewer = yield* viewerOf(people, input.orgId);
+  const { orgId } = input;
+  const me = viewer.person.personId;
+  const records = yield* KinRecords;
+  const repo = yield* KinChatRepository;
+  const hub = yield* KinChatHub;
+  const sql = yield* SqlClient.SqlClient;
+
+  let row = yield* records.get(orgId, input.key);
+  if (row === undefined || row.registerId !== "work") return yield* notFound(input.key);
+  if (viewer.teammate && !(yield* personSeesRecord(orgId, me, row.recordId).pipe(workFailure)))
+    return yield* notFound(input.key);
+
+  const withPersonId = input.withPersonId;
+  if (withPersonId !== undefined) {
+    if (withPersonId === me)
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message: "Pick a teammate other than yourself to discuss this task with.",
+      });
+    const [target] = yield* sql<{ personId: string; ownerLevel: number }>`SELECT
+        person_id AS "personId",
+        CASE WHEN ${sql.literal(isOwnerLevelSql("kin_people"))} THEN 1 ELSE 0 END AS "ownerLevel"
+      FROM kin_people
+      WHERE org_id = ${orgId} AND person_id = ${withPersonId} AND removed_at IS NULL
+      LIMIT 1`.pipe(workFailure);
+    if (target === undefined)
+      return yield* new KinChatError({
+        reason: "not_found",
+        message: "That teammate isn't on the team any more.",
+      });
+    const alreadySees =
+      target.ownerLevel === 1 ||
+      (yield* personSeesRecord(orgId, withPersonId, row.recordId).pipe(workFailure));
+    if (!alreadySees) row = yield* putOnTask(people, orgId, row, withPersonId);
+    else {
+      // Someone who already sees it still goes on it, so the pinned task card names them.
+      const isHolder = row.ownerKind === "person" && row.ownerId === withPersonId;
+      const currentAlsoOn = fieldList(parseFields(row.fieldsJson), "alsoOn");
+      const tag = principalText({ _tag: "person", personId: withPersonId });
+      if (!isHolder && !currentAlsoOn.includes(tag) && row.ownerKind === "person") {
+        const before = row;
+        row = yield* records
+          .update(
+            orgId,
+            writerOf(viewer),
+            row.key,
+            { fields: { alsoOn: [...currentAlsoOn, tag] } },
+            row.rev,
+          )
+          .pipe(
+            Effect.catchIf(
+              (err) => err._tag === "KinChatError" && err.reason === "not_allowed",
+              () => Effect.succeed(before),
+            ),
+          );
+      }
+    }
+  }
+
+  const nowMs = yield* Clock.currentTimeMillis;
+  const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
+  const extraPeople = withPersonId === undefined ? [me] : [me, withPersonId];
+
+  const existing = yield* repo
+    .getChatByTask({ orgId, taskRecordId: row.recordId })
+    .pipe(Effect.mapError(() => unavailable));
+
+  if (Option.isSome(existing)) {
+    const wasArchived = existing.value.archivedAt !== null;
+    const reopenMembers = wasArchived ? yield* taskPeopleIds(orgId, row, extraPeople) : [];
+    const reopenOwnerId = reopenMembers.find((m) => m.ownerLevel)?.personId ?? me;
+    const joined: Array<Effect.Success<ReturnType<typeof ensureTaskChatMember>>> = [];
+    const current = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const chat = existing.value;
+          if (wasArchived) {
+            yield* sql`UPDATE kin_chats SET archived_at = NULL
+              WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
+            const currentMembers = yield* repo.listMembers(chat);
+            const hasOwner = currentMembers.some((m) => m.leftAt === null && m.role === "owner");
+            for (const person of reopenMembers) {
+              const role = !hasOwner && person.personId === reopenOwnerId ? "owner" : "member";
+              const added = yield* ensureTaskChatMember(repo, chat, person.personId, role, nowIso);
+              if (added !== undefined) joined.push(added);
+            }
+          } else {
+            for (const pid of extraPeople) {
+              const added = yield* ensureTaskChatMember(repo, chat, pid, "member", nowIso);
+              if (added !== undefined) joined.push(added);
+            }
+          }
+          const latest = yield* repo.getChat({ orgId, chatId: chat.chatId });
+          return Option.getOrElse(latest, () => chat);
+        }),
+      )
+      .pipe(Effect.mapError((err) => (err._tag === "KinChatError" ? err : unavailable)));
+    if (wasArchived) {
+      yield* hub.publish({ type: "chat.created", orgId, chat: current });
+    }
+    for (const member of joined) {
+      if (member !== undefined) {
+        yield* hub.publish({
+          type: "member.updated",
+          orgId,
+          chatId: current.chatId,
+          member,
+        });
+      }
+    }
+    return { _tag: "chat" as const, chat: current, created: false } satisfies KinWorkDiscussResult;
+  }
+
+  const members = yield* taskPeopleIds(orgId, row, extraPeople);
+  if (members.length <= 1) {
+    const agent = yield* personAgentChat(orgId, me);
+    const task = yield* repo
+      .taskRef({ orgId, recordId: row.recordId })
+      .pipe(Effect.mapError(() => unavailable));
+    if (Option.isNone(task)) return yield* notFound(row.key);
+    return {
+      _tag: "solo" as const,
+      agentChatId: agent.agentChatId,
+      agentId: agent.agentId,
+      task: task.value,
+    } satisfies KinWorkDiscussResult;
+  }
+
+  const chatOwnerId = members.find((m) => m.ownerLevel)?.personId ?? me;
+  const candidateChatId = taskChatIdFor(orgId, row.recordId);
+
+  const result = yield* sql
+    .withTransaction(
+      Effect.gen(function* () {
+        const before = yield* repo.getChatByTask({ orgId, taskRecordId: row.recordId });
+        const chat = Option.isSome(before)
+          ? before.value
+          : yield* repo.createChat({
+              orgId,
+              chatId: candidateChatId,
+              kind: "team_group",
+              title: chatTitleOf(row),
+              teamId: null,
+              directKey: null,
+              lastMessageAt: null,
+              createdAt: nowIso,
+              archivedAt: null,
+              leadAgentId: null,
+              defaultAnswerer: false,
+              taskRecordId: row.recordId,
+            });
+        const created = Option.isNone(before);
+        const addedMembers: Array<
+          NonNullable<Effect.Success<ReturnType<typeof ensureTaskChatMember>>>
+        > = [];
+        for (const person of members) {
+          const role = created && person.personId === chatOwnerId ? "owner" : "member";
+          const added = yield* ensureTaskChatMember(repo, chat, person.personId, role, nowIso);
+          if (added !== undefined) addedMembers.push(added);
+        }
+        // Mark the task chat as shared from seq 1 so any later joins keep full earlier history.
+        yield* sql`UPDATE kin_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
+            shared_from_seq = COALESCE(shared_from_seq, 1)
+          WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
+        if (created) {
+          yield* migrateTaskCommentsForRecord(orgId, row.recordId, chat.chatId);
+        }
+        const hydrated = Option.getOrElse(
+          yield* repo.getChat({ orgId, chatId: chat.chatId }),
+          () => chat,
+        );
+        return { chat: hydrated, created, addedMembers };
+      }),
+    )
+    .pipe(Effect.mapError((err) => (err._tag === "KinChatError" ? err : unavailable)));
+
+  if (result.created) {
+    yield* hub.publish({ type: "chat.created", orgId, chat: result.chat });
+    yield* records.announce(orgId, [row.recordId]).pipe(Effect.ignore);
+  } else {
+    for (const member of result.addedMembers) {
+      yield* hub.publish({
+        type: "member.updated",
+        orgId,
+        chatId: result.chat.chatId,
+        member,
+      });
+    }
+  }
+  return {
+    _tag: "chat" as const,
+    chat: result.chat,
+    created: result.created,
+  } satisfies KinWorkDiscussResult;
+});
+
+/**
+ * Resolves or lazily creates a task's discussion chat for a coding-agent send.
+ * Never creates a one-member group for a solo task.
+ */
+export const ensureTaskChatForKey = Effect.fn("KinTaskDiscuss.ensureForKey")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+  key: KinWorkDiscussInput["key"],
+) {
+  const result = yield* discuss(people, { orgId, key });
+  if (result._tag === "solo") {
+    return yield* new KinChatError({
+      reason: "invalid_state",
+      message: `Task ${key} only has one person on it, so it has no group chat yet. Add a teammate to the task (or open Discuss in Avalon Flow and pick someone), or use ask_agent to talk with your agent about it.`,
+    });
+  }
+  return result.chat;
+});
+
+/**
+ * Resolves a task's discussion chat for a company agent (`kin_chat_read` / `kin_chat_post`).
+ * Checks that every person the agent's turn acts for can see the task; missing, hidden, and solo
+ * tasks all return the same `not_found` error. Posting returns `open`, which (re)opens the chat and
+ * joins the agent: run it in the post's gate transaction, so a refusal rolls it back unannounced.
+ */
+export const planTaskChatForAgent = Effect.fn("KinTaskDiscuss.planForAgent")(function* (
+  agent: AgentIdentity,
+  key: KinWorkDiscussInput["key"],
+  mode: "read" | "post",
+  options?: { readonly actingFor?: ReadonlyArray<KinPersonId> },
+) {
+  const { orgId } = agent;
+  const records = yield* KinRecords;
+  const repo = yield* KinChatRepository;
+  const hub = yield* KinChatHub;
+  const sql = yield* SqlClient.SqlClient;
+
+  const row = yield* records.get(orgId, key);
+  if (row === undefined || row.registerId !== "work") return yield* notFound(key);
+
+  const actingPeople = yield* actingPeopleForAgent(agent, options?.actingFor).pipe(
+    Effect.mapError(() => unavailable),
+  );
+  if (actingPeople === null || actingPeople.length === 0) return yield* notFound(key);
+  for (const pid of actingPeople) {
+    if (!(yield* canHearRecord(orgId, pid, row.recordId).pipe(workFailure))) {
+      return yield* notFound(key);
+    }
+  }
+
+  const existing = yield* repo
+    .getChatByTask({ orgId, taskRecordId: row.recordId })
+    .pipe(Effect.mapError(() => unavailable));
+  const active = Option.isSome(existing) && existing.value.archivedAt === null;
+
+  if (mode === "read") {
+    if (active) return { chatId: existing.value.chatId, open: Effect.void };
+    // A one-person task has no chat to read; it answers as a missing or hidden one does.
+    if ((yield* taskPeopleIds(orgId, row)).length <= 1) return yield* notFound(key);
+    return null;
+  }
+
+  if (!active && (yield* taskPeopleIds(orgId, row)).length <= 1) return yield* notFound(key);
+  const chatId = Option.isSome(existing)
+    ? existing.value.chatId
+    : taskChatIdFor(orgId, row.recordId);
+
+  const open = Effect.gen(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
+    const before = yield* repo.getChatByTask({ orgId, taskRecordId: row.recordId });
+    let chat: KinChat;
+    if (Option.isSome(before) && before.value.archivedAt === null) {
+      chat = before.value;
+    } else if (Option.isSome(before)) {
+      const reopenMembers = yield* taskPeopleIds(orgId, row);
+      const reopenOwnerId =
+        reopenMembers.find((m) => m.ownerLevel)?.personId ?? reopenMembers[0]?.personId;
+      yield* sql`UPDATE kin_chats SET archived_at = NULL
+        WHERE org_id = ${orgId} AND chat_id = ${before.value.chatId}`;
+      const currentMembers = yield* repo.listMembers(before.value);
+      const hasOwner = currentMembers.some((m) => m.leftAt === null && m.role === "owner");
+      for (const person of reopenMembers) {
+        const role = !hasOwner && person.personId === reopenOwnerId ? "owner" : "member";
+        yield* ensureTaskChatMember(repo, before.value, person.personId, role, nowIso);
+      }
+      chat = Option.getOrElse(
+        yield* repo.getChat({ orgId, chatId: before.value.chatId }),
+        () => before.value,
+      );
+      yield* sql.afterCommit(hub.publish({ type: "chat.created", orgId, chat }));
+    } else {
+      const members = yield* taskPeopleIds(orgId, row);
+      if (members.length <= 1) return yield* notFound(key);
+      const chatOwnerId = members.find((m) => m.ownerLevel)?.personId ?? members[0]!.personId;
+      const target = yield* repo.createChat({
+        orgId,
+        chatId,
+        kind: "team_group",
+        title: chatTitleOf(row),
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: nowIso,
+        archivedAt: null,
+        leadAgentId: null,
+        defaultAnswerer: false,
+        taskRecordId: row.recordId,
+      });
+      for (const person of members) {
+        const role = person.personId === chatOwnerId ? "owner" : "member";
+        yield* ensureTaskChatMember(repo, target, person.personId, role, nowIso);
+      }
+      yield* sql`UPDATE kin_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
+          shared_from_seq = COALESCE(shared_from_seq, 1)
+        WHERE org_id = ${orgId} AND chat_id = ${target.chatId}`;
+      yield* migrateTaskCommentsForRecord(orgId, row.recordId, target.chatId);
+      chat = Option.getOrElse(yield* repo.getChat({ orgId, chatId: target.chatId }), () => target);
+      yield* sql.afterCommit(hub.publish({ type: "chat.created", orgId, chat }));
+      yield* sql.afterCommit(records.announce(orgId, [row.recordId]).pipe(Effect.ignore));
+    }
+
+    // The agent joins so it can post, without becoming the chat's lead.
+    const currentMembers = yield* repo.listMembers(chat);
+    const joined = currentMembers.some(
+      (m) =>
+        m.leftAt === null && m.principal._tag === "agent" && m.principal.agentId === agent.agentId,
+    );
+    if (!joined) {
+      const earlier = currentMembers.find(
+        (m) => m.principal._tag === "agent" && m.principal.agentId === agent.agentId,
+      );
+      const member = yield* repo.addMember({
+        orgId,
+        chatId: chat.chatId,
+        memberId:
+          earlier?.memberId ??
+          KinMemberId.make(`tcm-${shortHash(`${orgId}:${chat.chatId}:a:${agent.agentId}`, 24)}`),
+        principal: { _tag: "agent", agentId: agent.agentId },
+        role: "member",
+        joinedAt: nowIso,
+        leftAt: null,
+        mutedUntil: null,
+        preserveHistory: true,
+      });
+      yield* sql.afterCommit(
+        hub.publish({ type: "member.updated", orgId, chatId: chat.chatId, member }),
+      );
+    }
+  }).pipe(Effect.mapError((err) => (isKinChatError(err) ? err : unavailable)));
+  return { chatId, open };
+});
+
+/** {@link planTaskChatForAgent}, opening the chat at once: for callers past their own checks. */
+export const resolveTaskChatForAgent = Effect.fn("KinTaskDiscuss.resolveForAgent")(function* (
+  agent: AgentIdentity,
+  key: KinWorkDiscussInput["key"],
+  mode: "read" | "post",
+  options?: { readonly actingFor?: ReadonlyArray<KinPersonId> },
+) {
+  const plan = yield* planTaskChatForAgent(agent, key, mode, options);
+  if (plan === null || mode === "read") return plan?.chatId ?? null;
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql
+    .withTransaction(plan.open)
+    .pipe(Effect.mapError((err) => (isKinChatError(err) ? err : unavailable)));
+  return plan.chatId;
+});
+
+/** Syncs a task's linked chat after a record mutation (title, new people, access pruning, live event). */
+export const syncTaskChatAfterRecordChange = Effect.fn("KinTaskDiscuss.syncAfterRecordChange")(
+  function* (orgId: KinOrgId, before: RecordRow | undefined, after: RecordRow | undefined) {
+    if (after === undefined || after.registerId !== "work") return;
+    const repoOpt = yield* Effect.serviceOption(KinChatRepository);
+    const hubOpt = yield* Effect.serviceOption(KinChatHub);
+    if (Option.isNone(repoOpt) || Option.isNone(hubOpt)) return;
+    const repo = repoOpt.value;
+    const hub = hubOpt.value;
+    const sql = yield* SqlClient.SqlClient;
+
+    const found = yield* repo.getChatByTask({ orgId, taskRecordId: after.recordId });
+    if (Option.isNone(found)) return;
+
+    const chat = found.value;
+    const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+    const addedMembers: Array<
+      NonNullable<Effect.Success<ReturnType<typeof ensureTaskChatMember>>>
+    > = [];
+    const removedMembers: Array<Effect.Success<ReturnType<typeof repo.getMember>>> = [];
+    const resolvedWaiting: Array<Effect.Success<ReturnType<typeof repo.leaveChat>>[number]> = [];
+
+    const updatedChat = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        if (before?.title !== after.title) {
+          yield* repo.updateChat({ orgId, chatId: chat.chatId, title: chatTitleOf(after) });
+        }
+
+        // Join new holder and any new alsoOn people automatically, with full earlier history.
+        const joinCandidates = new Set<KinPersonId>();
+        if (after.ownerKind === "person") joinCandidates.add(KinPersonId.make(after.ownerId));
+        for (const pid of alsoOnPeople(after)) joinCandidates.add(pid);
+
+        if (joinCandidates.size > 0) {
+          const active = yield* sql<{ personId: string; ownerLevel: number }>`SELECT
+              person_id AS "personId",
+              CASE WHEN ${sql.literal(isOwnerLevelSql("kin_people"))} THEN 1 ELSE 0 END AS "ownerLevel"
+            FROM kin_people
+            WHERE org_id = ${orgId} AND removed_at IS NULL
+              AND person_id IN ${sql.in([...joinCandidates])}`;
+          for (const person of active) {
+            const pid = KinPersonId.make(person.personId);
+            const sees =
+              person.ownerLevel === 1 || (yield* personSeesRecord(orgId, pid, after.recordId));
+            if (!sees) continue;
+            const added = yield* ensureTaskChatMember(repo, chat, pid, "member", nowIso);
+            if (added !== undefined) addedMembers.push(added);
+          }
+        }
+
+        // Re-check every current active member (people and member-owned agents) on every edit:
+        // losing sight of the task removes them from the task chat immediately.
+        const activeMembers = (yield* repo.listMembers(chat)).filter((m) => m.leftAt === null);
+        for (const member of activeMembers) {
+          let lostSight = false;
+          if (member.principal._tag === "person") {
+            const pid = member.principal.personId;
+            if (!(yield* ownerLevel(orgId, pid))) {
+              lostSight = !(yield* personSeesRecord(orgId, pid, after.recordId));
+            }
+          } else {
+            const [agentRow] = yield* sql<{ owner: string }>`SELECT owner_person_id AS owner
+              FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${member.principal.agentId} LIMIT 1`;
+            if (agentRow === undefined) {
+              lostSight = true;
+            } else {
+              const ownerId = KinPersonId.make(agentRow.owner);
+              if (!(yield* ownerLevel(orgId, ownerId))) {
+                lostSight = !(yield* canHearRecord(orgId, ownerId, after.recordId));
+              }
+            }
+          }
+          if (lostSight) {
+            const items = yield* repo.leaveChat({
+              orgId,
+              chatId: chat.chatId,
+              memberId: member.memberId,
+              leftAt: nowIso,
+            });
+            resolvedWaiting.push(...items);
+            removedMembers.push(yield* repo.getMember(member));
+          }
+        }
+
+        return Option.getOrElse(yield* repo.getChat({ orgId, chatId: chat.chatId }), () => chat);
+      }),
+    );
+
+    for (const member of addedMembers) {
+      yield* sql.afterCommit(
+        hub.publish({ type: "member.updated", orgId, chatId: chat.chatId, member }),
+      );
+    }
+    for (const item of resolvedWaiting) {
+      yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId, item }));
+    }
+    for (const removed of removedMembers) {
+      if (Option.isSome(removed)) {
+        yield* sql.afterCommit(
+          hub.publish({ type: "member.removed", orgId, member: removed.value }),
+        );
+      }
+    }
+    yield* sql.afterCommit(
+      hub.publish({
+        type: "chat.updated",
+        orgId,
+        chatId: updatedChat.chatId,
+        ...(updatedChat.task === undefined ? {} : { task: updatedChat.task }),
+      }),
+    );
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Kin couldn't sync task chat after task change", cause),
+  ),
+);
+
+/**
+ * Removes people from any task chat whose task they can no longer see (called when someone is
+ * removed from a project, removed from the company, or a project/client becomes private).
+ */
+export const pruneTaskChatsForLostAccess = Effect.fn("KinTaskDiscuss.pruneLostAccess")(
+  function* (orgId: KinOrgId, personIds?: ReadonlyArray<KinPersonId>) {
+    const repoOpt = yield* Effect.serviceOption(KinChatRepository);
+    const hubOpt = yield* Effect.serviceOption(KinChatHub);
+    if (Option.isNone(repoOpt) || Option.isNone(hubOpt)) return;
+    if (personIds !== undefined && personIds.length === 0) return;
+    const repo = repoOpt.value;
+    const hub = hubOpt.value;
+    const sql = yield* SqlClient.SqlClient;
+
+    const memberships = yield* sql<{
+      chatId: string;
+      memberId: string;
+      personId: string;
+      taskRecordId: string;
+      removedAt: unknown;
+      ownerLevel: number;
+    }>`SELECT m.chat_id AS "chatId", m.member_id AS "memberId",
+        COALESCE(m.person_id, a.owner_person_id) AS "personId",
+        c.task_record_id AS "taskRecordId", p.removed_at AS "removedAt",
+        CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 1 ELSE 0 END AS "ownerLevel"
+      FROM kin_chat_members m
+      JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+      LEFT JOIN kin_agents a ON m.principal_kind = 'agent'
+        AND a.org_id = m.org_id AND a.agent_id = m.agent_id
+      JOIN kin_people p ON p.org_id = m.org_id
+        AND p.person_id = COALESCE(m.person_id, a.owner_person_id)
+      WHERE m.org_id = ${orgId} AND m.left_at IS NULL
+        AND c.task_record_id IS NOT NULL
+        ${
+          personIds === undefined
+            ? sql``
+            : sql`AND COALESCE(m.person_id, a.owner_person_id) IN ${sql.in(personIds)}`
+        }`;
+
+    if (memberships.length === 0) return;
+    const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+    for (const row of memberships) {
+      const pid = KinPersonId.make(row.personId);
+      const lostAccess =
+        row.removedAt !== null ||
+        (row.ownerLevel !== 1 && !(yield* personSeesRecord(orgId, pid, row.taskRecordId)));
+      if (!lostAccess) continue;
+      const chatId = KinChatId.make(row.chatId);
+      const memberId = KinMemberId.make(row.memberId);
+      const items = yield* repo.leaveChat({ orgId, chatId, memberId, leftAt: nowIso });
+      for (const item of items) {
+        yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId, item }));
+      }
+      const removed = yield* repo.getMember({ orgId, memberId });
+      if (Option.isSome(removed)) {
+        yield* sql.afterCommit(
+          hub.publish({ type: "member.removed", orgId, member: removed.value }),
+        );
+      }
+    }
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Kin couldn't prune task chats after access change", cause),
+  ),
+);
+
+/** SQL predicate matching KinChatRepository's unread count (excluding closed status cards/notices). */
+const notStatusLineSql = (sql: SqlClient.SqlClient) =>
+  sql`NOT (kin_messages.body = '' AND EXISTS (SELECT 1 FROM kin_widgets w
+    WHERE w.org_id = kin_messages.org_id AND w.message_id = kin_messages.message_id
+      AND w.closed_at IS NOT NULL))
+    AND NOT (kin_messages.author_kind = 'system' AND EXISTS (SELECT 1 FROM kin_waiting n
+      WHERE n.org_id = kin_messages.org_id AND n.message_id = kin_messages.message_id
+        AND n.widget_id IS NULL AND n.resolved_at IS NOT NULL))`;
+
+/**
+ * Returns the set of task `recordId`s whose linked task chat has at least one unread message from
+ * someone else for `personId` (using the exact same read state as Chats).
+ */
+export const unreadTaskChats = Effect.fn("KinTaskDiscuss.unreadTaskChats")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  recordIds: ReadonlyArray<string>,
+) {
+  if (recordIds.length === 0) return new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ recordId: string }>`SELECT DISTINCT c.task_record_id AS "recordId"
+    FROM kin_chats c
+    JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+      AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
+    JOIN kin_messages ON kin_messages.org_id = c.org_id AND kin_messages.chat_id = c.chat_id
+      AND kin_messages.status = 'posted' AND kin_messages.silent = 0
+      AND ${notStatusLineSql(sql)}
+      AND (kin_messages.author_member_id IS NULL OR kin_messages.author_member_id != m.member_id)
+      AND ${readableFrom(sql, orgId, sql`COALESCE(m.joined_seq, 0)`)}
+      AND kin_messages.seq > COALESCE((
+        SELECT r.last_read_seq FROM kin_read_state r
+        WHERE r.org_id = m.org_id AND r.chat_id = m.chat_id AND r.member_id = m.member_id
+      ), 0)
+    WHERE c.org_id = ${orgId} AND c.task_record_id IN ${sql.in(recordIds)}
+      AND c.archived_at IS NULL`;
+  return new Set(rows.map((r) => r.recordId));
+});
+
+/** Latest non-deleted message body sent by each task's holder in the task's linked chat. */
+export const lastHolderMessageByTask = Effect.fn("KinTaskDiscuss.lastHolderMessageByTask")(
+  function* (orgId: KinOrgId, recordIds: ReadonlyArray<string>) {
+    const saidBy = new Map<string, string>();
+    if (recordIds.length === 0) return saidBy;
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ recordId: string; body: string }>`SELECT
+        c.task_record_id AS "recordId", m.body
+      FROM kin_chats c
+      JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
+      JOIN kin_messages m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+      WHERE c.org_id = ${orgId} AND c.task_record_id IN ${sql.in(recordIds)}
+        AND c.archived_at IS NULL
+        AND m.status = 'posted' AND m.kind = 'text' AND m.body <> ''
+        AND (
+          (r.owner_kind = 'person' AND m.author_kind = 'human' AND m.author_person_id = r.owner_id)
+          OR (r.owner_kind = 'agent' AND m.author_kind = 'agent' AND m.author_agent_id = r.owner_id)
+        )
+      ORDER BY m.seq DESC`;
+    for (const row of rows) if (!saidBy.has(row.recordId)) saidBy.set(row.recordId, row.body);
+    return saidBy;
+  },
+);
+
+const previewLine = (body: string, maxLen: number): string => {
+  const flat = body.replaceAll(/\s+/g, " ").trim();
+  if (flat.length <= maxLen) return flat;
+  return `${flat.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
+};
+
+/**
+ * Batch-builds `KinTaskDiscussion` summaries (`includeEmpty: false` omits `members` and caps
+ * `lastMessage.body` to 140 chars for list rows; `true` includes `members` for task detail).
+ */
+export const taskDiscussionSummaries = Effect.fn("KinTaskDiscuss.summaries")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  rows: ReadonlyArray<RecordRow>,
+  options: { readonly includeEmpty: boolean },
+) {
+  const result = new Map<string, KinTaskDiscussion>();
+  const taskRows = rows.filter((r) => r.registerId === "work");
+  if (taskRows.length === 0) return result;
+  const sql = yield* SqlClient.SqlClient;
+  const recordIds = taskRows.map((r) => r.recordId);
+
+  const chats = yield* sql<{
+    chatId: string;
+    recordId: string;
+  }>`SELECT chat_id AS "chatId", task_record_id AS "recordId"
+    FROM kin_chats
+    WHERE org_id = ${orgId} AND task_record_id IN ${sql.in(recordIds)}
+      AND archived_at IS NULL`;
+
+  const chatByRecord = new Map(chats.map((c) => [c.recordId, KinChatId.make(c.chatId)]));
+  const chatIds = chats.map((c) => c.chatId);
+
+  const unreadByChat = new Map<string, number>();
+  const lastByChat = new Map<string, NonNullable<KinTaskDiscussion["lastMessage"]>>();
+  const membersByChat = new Map<string, Array<KinTaskDiscussionMember>>();
+  const maxPreviewLen = options.includeEmpty
+    ? KIN_TASK_DISCUSSION_DETAIL_PREVIEW_MAX
+    : KIN_TASK_DISCUSSION_PREVIEW_MAX;
+
+  if (chatIds.length > 0) {
+    // 1. Viewer's unread count per task chat.
+    const unreads = yield* sql<{ chatId: string; count: number }>`SELECT m.chat_id AS "chatId",
+        COUNT(kin_messages.message_id) AS count
+      FROM kin_chat_members m
+      LEFT JOIN kin_messages ON kin_messages.org_id = m.org_id AND kin_messages.chat_id = m.chat_id
+        AND kin_messages.status = 'posted' AND kin_messages.silent = 0
+        AND ${notStatusLineSql(sql)}
+        AND (kin_messages.author_member_id IS NULL OR kin_messages.author_member_id != m.member_id)
+        AND ${readableFrom(sql, orgId, sql`COALESCE(m.joined_seq, 0)`)}
+        AND kin_messages.seq > COALESCE((
+          SELECT r.last_read_seq FROM kin_read_state r
+          WHERE r.org_id = m.org_id AND r.chat_id = m.chat_id AND r.member_id = m.member_id
+        ), 0)
+      WHERE m.org_id = ${orgId} AND m.person_id = ${personId} AND m.principal_kind = 'person'
+        AND m.left_at IS NULL AND m.chat_id IN ${sql.in(chatIds)}
+      GROUP BY m.chat_id`;
+    for (const u of unreads) unreadByChat.set(u.chatId, u.count);
+
+    // 2. Active members per task chat (only loaded for the task detail screen, never list rows).
+    if (options.includeEmpty) {
+      const memberRows = yield* sql<{
+        chatId: string;
+        principalKind: "person" | "agent";
+        personId: string | null;
+        agentId: string | null;
+        name: string | null;
+      }>`SELECT m.chat_id AS "chatId", m.principal_kind AS "principalKind",
+          m.person_id AS "personId", m.agent_id AS "agentId",
+          COALESCE(p.display_name, a.display_name) AS name
+        FROM kin_chat_members m
+        LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.person_id
+        LEFT JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.agent_id
+        WHERE m.org_id = ${orgId} AND m.chat_id IN ${sql.in(chatIds)} AND m.left_at IS NULL
+        ORDER BY m.joined_at ASC, m.member_id ASC`;
+      for (const m of memberRows) {
+        const principal: KinWorkPrincipal | null =
+          m.principalKind === "person" && m.personId !== null
+            ? { _tag: "person", personId: KinPersonId.make(m.personId) }
+            : m.principalKind === "agent" && m.agentId !== null
+              ? { _tag: "agent", agentId: KinAgentId.make(m.agentId) }
+              : null;
+        if (principal === null) continue;
+        const list = membersByChat.get(m.chatId) ?? [];
+        list.push({
+          principal,
+          name: (m.name?.trim() ||
+            (m.principalKind === "agent"
+              ? "Agent"
+              : "Teammate")) as KinTaskDiscussionMember["name"],
+        });
+        membersByChat.set(m.chatId, list);
+      }
+    }
+
+    // 3. Latest posted message per task chat.
+    const latestRows = yield* sql<{
+      chatId: string;
+      body: string;
+      authorKind: "human" | "agent" | "system";
+      authorPersonId: string | null;
+      authorAgentId: string | null;
+      authorName: string | null;
+      createdAt: string;
+      attachmentsJson: string | null;
+      clientMessageId: string | null;
+      keyLabel: string | null;
+    }>`SELECT m.chat_id AS "chatId", m.body, m.author_kind AS "authorKind",
+        m.author_person_id AS "authorPersonId", m.author_agent_id AS "authorAgentId",
+        COALESCE(p.display_name, a.display_name, 'Avalon Flow') AS "authorName",
+        m.created_at AS "createdAt", m.attachments_json AS "attachmentsJson",
+        m.client_message_id AS "clientMessageId",
+        (SELECT k.label FROM kin_tasks_keys k
+          WHERE k.org_id = m.org_id
+            AND m.client_message_id LIKE 'send:key:' || k.session_id || ':%'
+          LIMIT 1) AS "keyLabel"
+      FROM kin_messages m
+      LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
+      LEFT JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = m.author_agent_id
+      WHERE m.org_id = ${orgId} AND m.chat_id IN ${sql.in(chatIds)}
+        AND m.status = 'posted' AND m.kind = 'text'
+        AND m.seq = (
+          SELECT MAX(m2.seq) FROM kin_messages m2
+          WHERE m2.org_id = m.org_id AND m2.chat_id = m.chat_id
+            AND m2.status = 'posted' AND m2.kind = 'text'
+        )`;
+    const decodeAttachmentNames = Schema.decodeUnknownOption(
+      Schema.fromJsonString(Schema.Array(Schema.Struct({ name: Schema.optional(Schema.String) }))),
+    );
+    for (const msg of latestRows) {
+      let attachmentCount = 0;
+      let attachmentName: string | undefined;
+      if (msg.attachmentsJson !== null) {
+        const parsed = decodeAttachmentNames(msg.attachmentsJson);
+        if (Option.isSome(parsed)) {
+          attachmentCount = parsed.value.length;
+          const firstName = parsed.value[0]?.name?.trim();
+          if (firstName !== undefined && firstName.length > 0) {
+            attachmentName = firstName;
+          }
+        }
+      }
+      const author: KinWorkActor =
+        msg.authorKind === "human" && msg.authorPersonId !== null
+          ? { _tag: "person", personId: KinPersonId.make(msg.authorPersonId) }
+          : msg.authorKind === "agent" && msg.authorAgentId !== null
+            ? { _tag: "agent", agentId: KinAgentId.make(msg.authorAgentId) }
+            : { _tag: "system" };
+      const codingAgent = isKeySent(msg.clientMessageId)
+        ? msg.authorPersonId === personId
+          ? msg.keyLabel?.trim() || "Coding agent"
+          : KIN_CODING_AGENT_UNNAMED
+        : undefined;
+      lastByChat.set(msg.chatId, {
+        body: previewLine(msg.body, maxPreviewLen),
+        author,
+        authorName: (msg.authorName?.trim() || "Avalon Flow") as NonNullable<
+          KinTaskDiscussion["lastMessage"]
+        >["authorName"],
+        at: msg.createdAt as NonNullable<KinTaskDiscussion["lastMessage"]>["at"],
+        attachmentCount,
+        ...(attachmentName === undefined
+          ? {}
+          : {
+              attachmentName: attachmentName as NonNullable<
+                NonNullable<KinTaskDiscussion["lastMessage"]>["attachmentName"]
+              >,
+            }),
+        ...(codingAgent === undefined ? {} : { codingAgent }),
+      });
+    }
+  }
+
+  for (const row of taskRows) {
+    const chatId = chatByRecord.get(row.recordId) ?? null;
+    if (chatId === null) {
+      if (!options.includeEmpty) continue;
+      const people = yield* taskPeopleIds(orgId, row);
+      result.set(row.recordId, {
+        chatId: null,
+        unread: 0,
+        lastMessage: null,
+        members: people.map((p) => ({
+          principal: { _tag: "person" as const, personId: p.personId },
+          name: p.displayName as KinTaskDiscussionMember["name"],
+        })),
+      });
+      continue;
+    }
+    result.set(row.recordId, {
+      chatId,
+      unread: unreadByChat.get(chatId) ?? 0,
+      lastMessage: lastByChat.get(chatId) ?? null,
+      ...(options.includeEmpty ? { members: membersByChat.get(chatId) ?? [] } : {}),
+    });
+  }
+  return result;
+});

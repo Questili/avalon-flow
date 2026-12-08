@@ -34,6 +34,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "node:crypto";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
+import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinChatService, type ServiceError } from "../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
@@ -1180,6 +1181,13 @@ const make = Effect.gen(function* () {
     for (const person of caller) {
       const [row] = yield* byId(person.orgId, askId);
       if (row === undefined || !(yield* mayAnswer(row, person.personId))) continue;
+      // A row left in a task's chat after its person lost sight of the task opens nothing.
+      if (
+        !(yield* actorCanSeeChat(person, { chatId: row.chatId, teamId: null }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        continue;
       if (row.recipient === "person") {
         const directPerson = yield* personOfChat(row.orgId, row.chatId);
         if (

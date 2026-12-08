@@ -10,7 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import { Memory } from "../memory/Memory.ts";
 import { accessSql } from "../people/KinAccess.ts";
-import { commentIdFor } from "../work/recordComments.ts";
+import { sha256Hex } from "../shortHash.ts";
 import { turnChat } from "./Audience.ts";
 import { parseChanges, sensitiveNow } from "../work/recordRows.ts";
 import { PRESETS } from "../work/registers.ts";
@@ -424,16 +424,11 @@ const commentChanges = Effect.fn("KinSessionChanges.comments")(function* (input:
     let chat: string | null | undefined;
     if (row.actorKind === "agent" && row.actorId === agentId) {
       chat = null;
-      // The comment id includes its wake-up and request hash but the row has no chat id.
+      // Historical comment id format from kin_record_comments.
       if (
         row.wakeupId !== null &&
         row.commentId ===
-          commentIdFor(
-            orgId,
-            row.recordId,
-            { _tag: "agent", agentId, askedBy: null },
-            `${row.wakeupId}:${row.requestHash}`,
-          )
+          `cmt_${sha256Hex([orgId, row.recordId, "agent", agentId, `${row.wakeupId}:${row.requestHash}`].join("\n")).slice(0, 24)}`
       ) {
         if (!titles.has(row.wakeupId)) {
           const origin = yield* turnChat({ orgId, agentId, wakeupId: row.wakeupId });
