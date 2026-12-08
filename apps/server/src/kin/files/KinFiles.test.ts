@@ -737,13 +737,13 @@ describe("KinFiles", () => {
           ["write", { _tag: "agent", agentId: finance }],
         ],
       );
-      // A Kin document is renamed and deleted in Docs for now, never by its file.
+      // A Kin document is renamed and deleted through its doc (`docItems.ts`), never by its file alone.
       const id = shared.item.id;
       for (const refused of [
         yield* failure(files.rename(orgId, owner, id, "Other.md")),
         yield* failure(files.trash(orgId, owner, [id])),
       ])
-        assert.match(refused.message, /in Docs/);
+        assert.match(refused.message, /on its own/);
       // A folder holding one goes to Trash without it: the doc's file stays out, a level up.
       const archive = itemOf(
         yield* files.makeFolder(orgId, owner, shared.item.parentId!, "Archive"),

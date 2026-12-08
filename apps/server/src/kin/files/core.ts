@@ -110,7 +110,10 @@ const OWNERS_ONLY = "Only the owner or a co-owner can do that, from their own Av
 export const ownersRole = (role: string) =>
   role === "found" || role === "money" || role.startsWith("money.") || role === "mail";
 export const OWNERS_ALWAYS = "Money and From mail stay the owners' only, wherever they are.";
-const DOC_IN_DOCS = "Rename, delete or bring back an Avalon Flow document in Docs for now.";
+// A doc's own changes go through its doc (`docItems.ts`); these refusals keep any other way out.
+const DOC_IN_DOCS = "Rename, delete or bring back a doc on its own.";
+/** A doc's changes Undo reverses through the doc itself (`docItems.ts`); its versions are History's. */
+export const DOC_UNDOABLE: ReadonlySet<string> = new Set(["rename", "move", "trash", "restore"]);
 const TOP = "The top of Files can't be changed.";
 
 // A key's own name is its person's to read; Files names it for no one, so nothing leaks it.
@@ -288,7 +291,14 @@ export function build(
         ? { narrower: true as const }
         : {}),
       ...(filingRole(row.role) === null ? {} : { role: row.role! }),
-      ...(row.docKey === null ? {} : { doc: { key: row.docKey } }),
+      ...(row.docKey === null
+        ? {}
+        : {
+            doc: {
+              key: row.docKey,
+              ...(row.whatWeSell === 1 ? { whatWeSell: true as const } : {}),
+            },
+          }),
       ...(row.kind === "file" && row.bytes !== null ? { bytes: row.bytes } : {}),
       ...(row.kind === "file" && row.mimeType !== null ? { mimeType: row.mimeType } : {}),
       ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
@@ -1500,6 +1510,7 @@ export function build(
     role: null,
     recordId: null,
     docKey: null,
+    whatWeSell: 0,
     sourceKey: null,
     docVersion: null,
     sha256: null,
@@ -1867,6 +1878,15 @@ export function build(
     }
     return out;
   });
+  /** The live folder Kin files a client's or project's work in, by the record's key. */
+  const filedFolder = Effect.fn("KinFiles.filedFolder")(function* (orgId: KinOrgId, key: string) {
+    const [record] = yield* sql<{ recordId: string; registerId: string }>`SELECT
+        record_id AS "recordId", register_id AS "registerId" FROM kin_records
+      WHERE org_id = ${orgId} AND key = ${key} AND register_id IN ('clients', 'projects')`;
+    if (record === undefined) return undefined;
+    const role = `${record.registerId === "clients" ? "client" : "project"}:${record.recordId}`;
+    return (yield* roleRow(orgId, role))?.fileId;
+  });
   const listedTrash = Effect.fn("KinFiles.listedTrash")((orgId: KinOrgId, viewer: Viewer) =>
     firstVisible(
       orgId,
@@ -1884,10 +1904,18 @@ export function build(
     input: {
       readonly folderId?: string | undefined;
       readonly view?: "trash" | "recent" | undefined;
+      readonly filedUnder?: string | undefined;
     },
   ) {
     const viewer = yield* viewerOf(orgId, actor);
     const root = yield* rootOf(orgId);
+    const filed =
+      input.filedUnder === undefined ? undefined : yield* filedFolder(orgId, input.filedUnder);
+    if (
+      input.filedUnder !== undefined &&
+      (filed === undefined || !(yield* visible(orgId, viewer, [filed])).has(filed))
+    )
+      return { path: [], items: [] };
     const now = yield* Clock.currentTimeMillis;
     if (input.view !== undefined) {
       const chains =
@@ -1904,7 +1932,7 @@ export function build(
             );
       return { path: [], items: chains.map((chain) => itemOf(chain, now)) };
     }
-    const folderChain = yield* seen(orgId, viewer, input.folderId ?? root.fileId);
+    const folderChain = yield* seen(orgId, viewer, filed ?? input.folderId ?? root.fileId);
     const folder = folderChain.at(-1)!;
     if (folder.kind !== "folder") return yield* notFound;
     const children = yield* rowsBy(
@@ -2211,6 +2239,7 @@ export function build(
     role: null,
     recordId: null,
     docKey: null,
+    whatWeSell: 0,
     audience,
   });
   type CopyNode = {
@@ -3932,7 +3961,9 @@ export function build(
         ...(from === undefined ? {} : { from }),
         ...(to === undefined ? {} : { to }),
         ...(row.undoneIn === null ? {} : { undoneBy: row.undoneIn }),
-        ...(row.undoneIn === null && row.op !== "purge" && item.recordId === null
+        ...(row.undoneIn === null &&
+        row.op !== "purge" &&
+        (item.recordId === null || DOC_UNDOABLE.has(row.op))
           ? { undoable: true as const }
           : {}),
       });

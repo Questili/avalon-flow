@@ -21,6 +21,7 @@ import {
   teamVisible,
   viewerOfPeople,
 } from "../work/teamView.ts";
+import { OFFERINGS_ORIGIN } from "../work/offerings.ts";
 import { MAX_CHAIN, MAX_DEPTH } from "./names.ts";
 
 // Who may open each folder and file, from stored rows alone: Files, a mention in chat and the
@@ -66,6 +67,8 @@ export type Row = {
   readonly role: string | null;
   readonly recordId: string | null;
   readonly docKey: string | null;
+  /** The doc is the company's What we sell. */
+  readonly whatWeSell: number;
   readonly sourceKey: string | null;
   readonly docVersion: number | null;
   readonly sha256: string | null;
@@ -88,6 +91,8 @@ const ROW = `f.file_id AS "fileId", f.serial, f.kind, f.parent_id AS "parentId",
   f.disk_name AS "diskName", f.device, f.inode, f.trashed_reach_json AS "trashedReach",
   f.audience, f.owners_only AS "ownersOnly", f.role, f.record_id AS "recordId",
   (SELECT d.key FROM kin_records d WHERE d.org_id = f.org_id AND d.record_id = f.record_id) AS "docKey",
+  EXISTS (SELECT 1 FROM kin_records d WHERE d.org_id = f.org_id AND d.record_id = f.record_id
+    AND d.origin_key = '${OFFERINGS_ORIGIN}') AS "whatWeSell",
   f.source_key AS "sourceKey", f.doc_version AS "docVersion", f.sha256, f.bytes, f.mime_type AS "mimeType", f.untrusted,
   f.changed_at AS "changedAt", f.changed_by_kind AS "changedByKind", f.changed_by_id AS "changedById",
   f.changed_by_key AS "changedByKey", f.trashed_at AS "trashedAt",
@@ -339,7 +344,7 @@ export const chips = Effect.fn("KinFiles.chips")(function* (
         id,
         name: row.name,
         daysLeft: Math.max(0, Math.ceil((at + TRASH_MS - now) / DAY_MS)),
-        restorable: row.trashedAt !== null && row.recordId === null,
+        restorable: row.trashedAt !== null,
       };
     }
     return { _tag: "open", id, name: row.name || "Files", path: pathText(chain), kind: row.kind };

@@ -54,7 +54,7 @@ import { personHoldNow } from "../triggers/quietHold.ts";
 import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyProfile.ts";
 import * as Records from "../work/KinRecords.ts";
 import { money as moneySummary } from "../work/ownerMoney.ts";
-import { makeDocsStream } from "../work/ownerDocs.ts";
+import { list as docsList } from "../work/ownerDocs.ts";
 import { KinPushSender, type KinPushNotification } from "../push/KinPushSender.ts";
 import * as TasksKeys from "../tasksKey/TasksKeys.ts";
 import * as People from "./KinPeople.ts";
@@ -1426,7 +1426,7 @@ it.effect(
         service.accessMe(session, { orgId }).pipe(Effect.map((me) => me.places));
       assert.deepEqual(yield* placesOf(raviSession), { clients: true, docs: true, money: false });
       assert.deepEqual(yield* placesOf(ownerSession), { clients: true, docs: true, money: true });
-      // What `me` says is refused, Money's summary and Docs' stream refuse alike; the owner, neither.
+      // What `me` says is refused, Money's summary and the doc reads refuse alike; the owner, neither.
       const refusals = (session: Parameters<typeof service.accessMe>[0]) =>
         Effect.gen(function* () {
           const people = yield* identity.resolve(session);
@@ -1436,7 +1436,7 @@ it.effect(
             me: (yield* service.accessMe(session, { orgId })).refused,
             host: {
               money: yield* refusedBy(moneySummary(people, { orgId, upcomingRows: false })),
-              docs: yield* refusedBy(makeDocsStream(people, { orgId })),
+              docs: yield* refusedBy(docsList(people, { orgId })),
             },
           };
         });

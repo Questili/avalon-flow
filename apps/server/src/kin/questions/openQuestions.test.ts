@@ -3215,7 +3215,7 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
             owner_id, created_by_kind, origin_key, created_at, updated_at)
           VALUES (${orgId}, ${id}, 'clients', ${key}, ${title}, 'person', ${team.owner.personId},
             'person', ${origin}, 0, 0)`;
-      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id = 'zoya'`;
+      yield* sql`UPDATE kin_people SET sees_clients = 1, sees_docs = 1 WHERE person_id = 'zoya'`;
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('s-zoya', ${orgId}, 'zoya', 0)`;
       // Our own Instagram works; Harbourline's group has none, so its posts can't go out yet.
@@ -3736,8 +3736,8 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
           owner_id, created_by_kind, origin_key, created_at, updated_at)
         VALUES (${orgId}, 'rec_harbourline', 'clients', 'C-7', 'Harbourline Hotels', 'person',
           ${owner.personId}, 'person', 'harbourline', 0, 0)`;
-      // Zoya sees clients but has no Docs place.
-      yield* sql`UPDATE kin_people SET sees_clients = 1, sees_docs = 0 WHERE person_id = 'zoya'`;
+      // Zoya sees clients and Files: a draft is a doc, opened by Files' rule alone.
+      yield* sql`UPDATE kin_people SET sees_clients = 1, sees_docs = 1 WHERE person_id = 'zoya'`;
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('s-zoya', ${orgId}, 'zoya', 0)`;
       const zoyaChat = yield* chiefChat("zoya");
@@ -3865,7 +3865,7 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
       );
       assert.isBelow(JSON.stringify(card).length, WHOLE.length / 2);
 
-      // Without the Docs place, Zoya reads the version her card holds, through that card only.
+      // A long draft is a doc: with Files, Zoya reads the version her card holds as any doc.
       const readAsZoya = (key: string, version: number, card?: string) =>
         OwnerDocs.get([person("zoya")], {
           orgId,
@@ -3874,13 +3874,8 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
           ...(card === undefined ? {} : { card: KinWidgetId.make(card) }),
         });
       const proposalCard = (yield* cardOf(proposal.key)).widgetId;
-      assert.strictEqual((yield* Effect.flip(readAsZoya(proposal.key, 1))).reason, "not_allowed");
+      assert.strictEqual((yield* readAsZoya(proposal.key, 1)).body.trim(), WHOLE);
       assert.strictEqual((yield* readAsZoya(proposal.key, 1, proposalCard)).body.trim(), WHOLE);
-      assert.strictEqual(
-        (yield* Effect.flip(readAsZoya(proposal.key, 1, (yield* cardOf(short.key)).widgetId)))
-          .reason,
-        "not_allowed",
-      );
 
       // Filed as a proposal, a money kind, it keeps its label and goes up as any long draft:
       // of the team only Zoya reads it, through her own card, which shows it to her whole.
@@ -3937,9 +3932,7 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
         OwnerDocs.search([person(who)], { orgId, text: "priced proposal", everything: true }).pipe(
           Effect.map((page) => page.hits.map((hit) => hit.key)),
         );
-      yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = 'zoya'`;
       assert.include(yield* found("zoya"), priced.key);
-      yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE person_id = 'zoya'`;
       assert.notInclude(
         (yield* OwnerDocs.list(arjun, { orgId })).docs.map((doc) => doc.key),
         priced.key,
@@ -4166,8 +4159,7 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
         const now = (yield* cardOf(redrafted.key)).state.draft;
         assert.strictEqual(now.text, zoyasCard.text);
         assert.deepStrictEqual(now.whole, zoyasCard.whole);
-        // Not as a doc, with the Docs place or without, nor in the history of the one she sent.
-        yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = 'zoya'`;
+        // Not as a doc, nor in the history of the one she sent.
         assert.isTrue(
           Exit.isFailure(
             yield* Effect.exit(
@@ -4180,7 +4172,6 @@ it.effect("a long draft goes up as its opening and is approved only at the versi
           key: KinRecordKey.make(redrafted.key),
         });
         assert.lengthOf(history.versions, 2);
-        yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE person_id = 'zoya'`;
       });
       yield* untouched();
       yield* tap(owner, redone.questionId, "option-1", "rhea-approve-redraft");
@@ -4394,7 +4385,7 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
           owner_id, created_by_kind, origin_key, created_at, updated_at, amount_minor, currency)
         VALUES (${orgId}, 'rec_inv', 'invoices', 'INV-4', 'Bramble shoot', 'person',
           ${owner.personId}, 'person', 'rec_inv', 0, 0, 4500000, 'INR')`;
-      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE person_id IN ('zoya', 'arjun')`;
+      yield* sql`UPDATE kin_people SET sees_clients = 1, sees_docs = 1 WHERE person_id IN ('zoya', 'arjun')`;
       yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('s-zoya', ${orgId}, 'zoya', 0)`;
       const zoyaChat = yield* chiefChat("zoya");

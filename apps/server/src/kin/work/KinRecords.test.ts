@@ -2464,8 +2464,9 @@ it.effect("a non-holder on a private project task can only read, comment or leav
     );
     assert.include(yield* Effect.flip(OwnerWork.get([mate], input)), { reason: "not_found" });
 
+    // Holding a task in a project is no way to its docs: in Files they open to its people.
     yield* OwnerWork.assign([owner], { orgId, key: task.key, to: person(mateId) });
-    assert.strictEqual((yield* OwnerDocs.get([mate], docInput)).key, doc.key);
+    assert.include(yield* Effect.flip(OwnerDocs.get([mate], docInput)), { reason: "not_found" });
   }).pipe(
     Effect.provide(
       Layer.provideMerge(ChatHub.layer, Layer.provideMerge(ChatRepository.layer, layer)),
@@ -6562,7 +6563,9 @@ const gatedWorkSearch = (indexed: boolean, text: string) =>
     Effect.gen(function* () {
       yield* bookingList();
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE kin_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      // Clients and Files on: her project's client, and the doc filed under it, are hers to find.
+      yield* sql`UPDATE kin_people SET sees_clients = 1, sees_docs = 1
+        WHERE org_id = ${orgId} AND person_id = ${mateId}`;
       const client = yield* ownerTask("Juniper Cold Chain", {
         list: "clients",
         notes: "Copper almanac",

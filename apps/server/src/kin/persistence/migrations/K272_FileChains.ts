@@ -1,0 +1,48 @@
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+/**
+ * Each item's folders from the top down, as JSON ids, kept by the database on every insert and
+ * every change of parent: who may open a doc is decided in the queries that read it, and a walk up
+ * the tree there is more than SQLite plans in a statement that big. Nothing reads the column alone.
+ */
+export default Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const [column] =
+    yield* sql`SELECT 1 FROM pragma_table_info('kin_files') WHERE name = 'chain_json'`;
+  if (column === undefined) yield* sql`ALTER TABLE kin_files ADD COLUMN chain_json TEXT`;
+  yield* sql`WITH RECURSIVE down(org_id, file_id, chain, depth) AS (
+      SELECT org_id, file_id, '[]', 0 FROM kin_files WHERE parent_id IS NULL
+      UNION ALL SELECT k.org_id, k.file_id, json_insert(down.chain, '$[#]', down.file_id),
+        down.depth + 1
+      FROM kin_files k JOIN down ON k.org_id = down.org_id AND k.parent_id = down.file_id
+      WHERE down.depth < 64
+    )
+    UPDATE kin_files SET chain_json = (SELECT down.chain FROM down
+      WHERE down.org_id = kin_files.org_id AND down.file_id = kin_files.file_id)`;
+  // The new row's parent already holds its own chain: the parent's, then the parent.
+  yield* sql`CREATE TRIGGER IF NOT EXISTS kin_files_chain_made AFTER INSERT ON kin_files BEGIN
+    UPDATE kin_files SET chain_json = CASE WHEN NEW.parent_id IS NULL THEN '[]'
+        ELSE (SELECT json_insert(p.chain_json, '$[#]', p.file_id) FROM kin_files p
+          WHERE p.org_id = NEW.org_id AND p.file_id = NEW.parent_id) END
+      WHERE org_id = NEW.org_id AND file_id = NEW.file_id;
+  END`;
+  // Moved: its own chain anew, then each row below it keeps what was under it, after the new one.
+  yield* sql`CREATE TRIGGER IF NOT EXISTS kin_files_chain_moved AFTER UPDATE OF parent_id ON kin_files
+    WHEN NEW.parent_id IS NOT OLD.parent_id BEGIN
+    UPDATE kin_files SET chain_json = CASE WHEN NEW.parent_id IS NULL THEN '[]'
+        ELSE (SELECT json_insert(p.chain_json, '$[#]', p.file_id) FROM kin_files p
+          WHERE p.org_id = NEW.org_id AND p.file_id = NEW.parent_id) END
+      WHERE org_id = NEW.org_id AND file_id = NEW.file_id;
+    UPDATE kin_files SET chain_json = (SELECT json_group_array(id) FROM (
+        SELECT j.value AS id, 0 AS part, j.key AS at FROM kin_files m, json_each(m.chain_json) j
+          WHERE m.org_id = NEW.org_id AND m.file_id = NEW.file_id
+        UNION ALL SELECT NEW.file_id, 1, 0
+        UNION ALL SELECT d.value, 2, d.key FROM json_each(kin_files.chain_json) d
+          WHERE d.key > (SELECT x.key FROM json_each(kin_files.chain_json) x
+            WHERE x.value = NEW.file_id)
+        ORDER BY part, at))
+      WHERE org_id = NEW.org_id AND EXISTS (SELECT 1 FROM json_each(kin_files.chain_json) e
+        WHERE e.value = NEW.file_id);
+  END`;
+});

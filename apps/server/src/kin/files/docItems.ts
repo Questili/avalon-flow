@@ -1,0 +1,234 @@
+import {
+  KinChatError,
+  type KinFilesChangeResult,
+  type KinFilesWhenWider,
+  type KinOrgId,
+  type KinPersonId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+
+import { KinIdentity } from "../chat/KinIdentity.ts";
+import * as Docs from "../work/docs.ts";
+import { DOC_UNDOABLE } from "./core.ts";
+import { KinDocMirror } from "./docMirror.ts";
+import { KinFiles } from "./KinFiles.ts";
+import { type FilesActor, filingRole, roleRecord } from "./visibility.ts";
+
+/**
+ * A doc in Files is changed through its doc: renamed as a new version, filed by where it goes,
+ * deleted and brought back as the doc is, each by the doc's own rule and then Files' own. Files
+ * then places its file, recorded as the person's change in one batch that Undo reverses the same
+ * way. Anything that isn't a doc is Files' alone.
+ */
+
+const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
+const ONE_DOC = invalid("Move, rename, delete or bring back a doc on its own.");
+const NOT_A_HOME = invalid(
+  "A doc goes in Company, Unfiled, or a client's or project's folder, so nothing moved.",
+);
+const STAYS = invalid(
+  "An invoice, quote or mail stays under Money or From mail, so nothing moved.",
+);
+const PERSON_ONLY = new KinChatError({
+  reason: "not_allowed",
+  message: "A person changes a doc in Files; an agent uses its doc tools.",
+});
+const KEPT = invalid("Bring back an earlier version from the doc's History instead.");
+// Files places the file itself, as this person's change, once the doc's write commits.
+const unmirrored = { written: () => Effect.void };
+
+const docItem = Effect.fn("KinFiles.docs.item")(function* (
+  orgId: KinOrgId,
+  ids: ReadonlyArray<string>,
+) {
+  const files = yield* KinFiles;
+  const { sql, rowsBy } = files.own;
+  const unique = [...new Set(ids)];
+  const [doc] = yield* rowsBy(
+    sql`f.org_id = ${orgId} AND f.file_id IN ${sql.in(unique)} AND f.record_id IS NOT NULL`,
+  );
+  if (doc === undefined) return undefined;
+  if (unique.length > 1) return yield* ONE_DOC;
+  return { files, fileId: doc.fileId, recordId: doc.recordId!, key: doc.docKey! };
+});
+const personOf = (actor: FilesActor): Effect.Effect<KinPersonId, KinChatError> =>
+  actor._tag === "person" ? Effect.succeed(actor.personId) : Effect.fail(PERSON_ONLY);
+
+/** The doc's change, then its file placed as this person's, in one new batch. */
+const throughDoc = Effect.fn("KinFiles.docs.change")(function* <E, R>(
+  orgId: KinOrgId,
+  actor: FilesActor,
+  doc: NonNullable<Effect.Success<ReturnType<typeof docItem>>>,
+  change: (
+    personId: KinPersonId,
+    owner: { readonly personId: string },
+  ) => Effect.Effect<unknown, E, R>,
+  batchId = doc.files.own.newBatch(),
+) {
+  const personId = yield* personOf(actor);
+  // Seen in Files first: a doc nobody may see there is no doc to change.
+  yield* doc.files.get(orgId, actor, { id: doc.fileId });
+  const { owner } = yield* KinIdentity;
+  yield* change(personId, owner).pipe(Effect.provideService(KinDocMirror, unmirrored));
+  yield* doc.files.syncDoc(orgId, doc.recordId, { actor, batchId });
+  const { item } = yield* doc.files.get(orgId, actor, { id: doc.fileId });
+  return { _tag: "changed", batchId, items: [item] } satisfies KinFilesChangeResult;
+});
+
+export const rename = Effect.fn("KinFiles.docs.rename")(function* (
+  orgId: KinOrgId,
+  actor: FilesActor,
+  id: string,
+  name: string,
+) {
+  const doc = yield* docItem(orgId, [id]);
+  if (doc === undefined) return yield* (yield* KinFiles).rename(orgId, actor, id, name);
+  const title = name.replace(/\.md$/i, "").trim() || name;
+  return yield* throughDoc(orgId, actor, doc, (personId, owner) =>
+    Docs.retitleByHand(
+      orgId,
+      personId,
+      owner,
+      { key: doc.key },
+      {
+        title,
+        originKey: `files-rename:${personId}:${doc.recordId}:${title}`,
+      },
+    ),
+  );
+});
+
+const deleted = (wanted: boolean) =>
+  Effect.fn(`KinFiles.docs.${wanted ? "trash" : "restore"}`)(function* (
+    orgId: KinOrgId,
+    actor: FilesActor,
+    ids: ReadonlyArray<string>,
+  ) {
+    const doc = yield* docItem(orgId, ids);
+    const files = yield* KinFiles;
+    if (doc === undefined)
+      return yield* wanted ? files.trash(orgId, actor, ids) : files.restore(orgId, actor, ids);
+    return yield* throughDoc(orgId, actor, doc, (personId, owner) =>
+      Docs.deleteByHand(orgId, personId, owner, { key: doc.key }, wanted),
+    );
+  });
+export const trash = deleted(true);
+export const restore = deleted(false);
+
+/** Money's and mail's own folders, which a doc's content files it under, not where it is put. */
+const contentHome = (role: string) => role === "mail" || role.startsWith("money.");
+const family = (role: string) => /^(money\.(?:invoices|quotes)|mail)/.exec(role)?.[1];
+
+export const move = Effect.fn("KinFiles.docs.move")(function* (
+  orgId: KinOrgId,
+  actor: FilesActor,
+  ids: ReadonlyArray<string>,
+  toId: string,
+  whenWider?: KinFilesWhenWider,
+  plan?: string,
+) {
+  const doc = yield* docItem(orgId, ids);
+  const files = yield* KinFiles;
+  if (doc === undefined) return yield* files.move(orgId, actor, ids, toId, whenWider, plan);
+  const personId = yield* personOf(actor);
+  yield* files.get(orgId, actor, { id: doc.fileId });
+  const to = yield* files.get(orgId, actor, { id: toId });
+  if (to.item.kind !== "folder" || to.item.trashed !== undefined) return yield* NOT_A_HOME;
+  const role = (yield* files.own.chainOf(orgId, toId)).findLast(
+    (node) => filingRole(node.role) !== null,
+  )?.role;
+  const home = yield* files.homeRoleOf(orgId, doc.recordId);
+  if (role == null || home === undefined) return yield* NOT_A_HOME;
+  if (contentHome(home)) {
+    if (family(role) !== family(home)) return yield* STAYS;
+    return yield* files.move(orgId, actor, ids, toId, whenWider, plan);
+  }
+  const record = roleRecord(role);
+  const filing: Docs.Filing | undefined =
+    role === "company"
+      ? { _tag: "company" }
+      : role === "unfiled"
+        ? { _tag: "unfiled" }
+        : role.startsWith("client:") && record !== undefined
+          ? { _tag: "client", partyId: record }
+          : role.startsWith("project:") && record !== undefined
+            ? {
+                _tag: "project",
+                projectId: record,
+                partyId:
+                  (yield* files.own.sql<{ partyId: string | null }>`SELECT party_id AS "partyId"
+                    FROM kin_records WHERE org_id = ${orgId} AND record_id = ${record}`)[0]
+                    ?.partyId ?? null,
+              }
+            : undefined;
+  if (filing === undefined) return yield* NOT_A_HOME;
+  if (role === home) return yield* files.move(orgId, actor, ids, toId, whenWider, plan);
+  const { owner } = yield* KinIdentity;
+  const refused = yield* Docs.fileRefusal(orgId, personId, owner, { key: doc.key }, filing);
+  if (refused !== undefined) return yield* refused;
+  // Files' own check first (who would gain, a person's own tap to widen), then the doc follows.
+  const moved = yield* files.move(orgId, actor, ids, toId, whenWider, plan);
+  if (moved._tag !== "changed") return moved;
+  return yield* throughDoc(
+    orgId,
+    actor,
+    doc,
+    (by, ownerNow) => Docs.fileByHand(orgId, by, ownerNow, { key: doc.key }, filing),
+    moved.batchId,
+  );
+});
+
+/**
+ * Undo of a doc's own change reverses it through the doc, as the person: back from Trash, into
+ * Trash, its old name, its old folder. Anything else, folders' batches included, is Files' Undo.
+ */
+export const undo = Effect.fn("KinFiles.docs.undo")(function* (
+  orgId: KinOrgId,
+  actor: FilesActor,
+  batchId: string,
+  plan?: string,
+) {
+  const files = yield* KinFiles;
+  const { sql } = files.own;
+  const steps = yield* sql<{
+    fileId: string;
+    op: string;
+    fromParent: string | null;
+    fromName: string | null;
+    undoneIn: string | null;
+    doc: number;
+  }>`SELECT h.file_id AS "fileId", h.op, h.from_parent AS "fromParent", h.from_name AS "fromName",
+      h.undone_in AS "undoneIn",
+      EXISTS (SELECT 1 FROM kin_files f WHERE f.org_id = h.org_id AND f.file_id = h.file_id
+        AND f.record_id IS NOT NULL) AS doc
+    FROM kin_file_changes h WHERE h.org_id = ${orgId} AND h.batch_id = ${batchId}
+    ORDER BY h.seq`;
+  // A doc's own change, beside the new bytes and label its file took with it.
+  const step = steps.find((one) => DOC_UNDOABLE.has(one.op));
+  if (step === undefined || steps.some((one) => one.doc !== 1 || one.fileId !== step.fileId))
+    return yield* files.undo(orgId, actor, batchId, plan);
+  // Said only to someone who sees the doc, as Files' own Undo does.
+  yield* files.get(orgId, actor, { id: step.fileId });
+  if (steps.some((one) => one.undoneIn !== null)) return yield* invalid("That was undone already.");
+  const undone =
+    step.op === "trash"
+      ? yield* restore(orgId, actor, [step.fileId])
+      : step.op === "restore"
+        ? yield* trash(orgId, actor, [step.fileId])
+        : step.op === "rename" && step.fromName !== null
+          ? yield* rename(orgId, actor, step.fileId, step.fromName)
+          : step.op === "move" && step.fromParent !== null
+            ? yield* move(
+                orgId,
+                actor,
+                [step.fileId],
+                step.fromParent,
+                plan === undefined ? undefined : "widen",
+                plan,
+              )
+            : yield* KEPT;
+  if (undone._tag === "changed")
+    yield* sql`UPDATE kin_file_changes SET undone_in = ${undone.batchId}
+      WHERE org_id = ${orgId} AND batch_id = ${batchId}`;
+  return undone;
+});

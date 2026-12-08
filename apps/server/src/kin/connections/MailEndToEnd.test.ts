@@ -6894,7 +6894,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               AND r.origin_key LIKE 'mail-attachment:%'`.pipe(
             Effect.map((rows) => rows.map((row) => row.seen)),
           );
-        assert.deepStrictEqual(yield* seen(member), [1]);
+        // Files keeps From mail to the owners, so it is kept from her too (Files' rule).
+        assert.deepStrictEqual(yield* seen(member), [0]);
         assert.deepStrictEqual(yield* seen("zoya"), [0]);
       }),
     ),

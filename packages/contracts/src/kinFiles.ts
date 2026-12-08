@@ -70,7 +70,13 @@ export const KinFileItem = Schema.Struct({
   /** A folder Kin made and files into by role; a person may still rename or move it. */
   role: Schema.optional(KinTrimmedText),
   /** A Kin document: it opens in the doc reader, with its history. */
-  doc: Schema.optional(Schema.Struct({ key: KinRecordKey })),
+  doc: Schema.optional(
+    Schema.Struct({
+      key: KinRecordKey,
+      /** The company's What we sell, which Files › Company pins. */
+      whatWeSell: Schema.optional(Schema.Literal(true)),
+    }),
+  ),
   bytes: Schema.optional(NonNegativeInt),
   mimeType: Schema.optional(KinTrimmedText),
   /** Came from outside the company, such as a mail attachment. */
@@ -94,6 +100,11 @@ export const KinFilesListInput = Schema.Struct({
   folderId: Schema.optional(KinFileId),
   /** Trash, or the most recently changed files, instead of a folder. */
   view: Schema.optional(Schema.Literals(["trash", "recent"])),
+  /**
+   * Instead of `folderId`, the folder a client's or project's files are filed in, by its key:
+   * none (an empty list) until one is filed there, or when this reader can't open it.
+   */
+  filedUnder: Schema.optional(KinRecordKey),
 });
 export type KinFilesListInput = typeof KinFilesListInput.Type;
 export const KinFilesListResult = Schema.Struct({

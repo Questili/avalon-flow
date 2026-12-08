@@ -218,9 +218,10 @@ const seed = Effect.gen(function* () {
   fake.control.mode = "ok";
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Ambermill', ${at})`;
-  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
-    VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', ${at}), (${meera}, ${orgId}, 'meera', 'Meera', ${at}),
-      (${dev}, ${orgId}, 'dev', 'Dev', ${at})`;
+  // Meera and Dev can see Files: a picture's doc opens by Files' rule and the picture's own.
+  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, sees_docs)
+    VALUES (${ownerId}, ${orgId}, 'rhea', 'Rhea', ${at}, 1), (${meera}, ${orgId}, 'meera', 'Meera', ${at}, 1),
+      (${dev}, ${orgId}, 'dev', 'Dev', ${at}, 1)`;
   for (const mate of [meera, dev])
     yield* sql`INSERT INTO kin_session_bindings (session_id, org_id, person_id, bound_at)
       VALUES (${`session-${mate}`}, ${orgId}, ${mate}, 0)`;
@@ -377,8 +378,8 @@ describe("kin_picture", () => {
         );
         assert.deepStrictEqual(placed.at(-1)!.doc, { key: "D-1", version: 2 });
 
-        // Deleted from Docs, it isn't changed out of sight: the change is a new doc.
-        yield* OwnerDocs.remove([person(ownerId)], { orgId, key: "D-1", deleted: true });
+        // Deleted, it isn't changed out of sight: the change is a new doc.
+        yield* Docs.deleteByHand(orgId, ownerId, { personId: ownerId }, { key: "D-1" }, true);
         yield* turn(3);
         const afterDelete = yield* makePicture(scope, post("60px", { doc: "D-1" }));
         assert.deepInclude(afterDelete, { doc: "D-2", version: 1 });
@@ -472,7 +473,7 @@ describe("kin_picture", () => {
             Effect.map((page) => page.docs.some((doc) => doc.key === made.doc)),
             Effect.orElseSucceed(() => false),
           );
-        // Meera asked without the Docs place, and still opens what was made for her.
+        // Meera opens what was made for her; Dev, who doesn't read the chat, doesn't.
         assert.deepStrictEqual(
           [yield* opens(ownerId), yield* opens(meera), yield* opens(dev)],
           [true, true, false],
@@ -624,10 +625,11 @@ describe("kin_picture", () => {
         const arjun = KinPersonId.make("arjun");
         const kabir = KinPersonId.make("kabir");
         // Zoya is a co-owner in no chat; Arjun a member in none; Kabir was in the team's chat.
-        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-          VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', ${at}, 'co_owner'),
-            (${arjun}, ${orgId}, 'arjun', 'Arjun', ${at}, 'member'),
-            (${kabir}, ${orgId}, 'kabir', 'Kabir', ${at}, 'member')`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access,
+            sees_docs)
+          VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', ${at}, 'co_owner', 0),
+            (${arjun}, ${orgId}, 'arjun', 'Arjun', ${at}, 'member', 0),
+            (${kabir}, ${orgId}, 'kabir', 'Kabir', ${at}, 'member', 1)`;
         yield* sql`UPDATE kin_people SET access = 'owner' WHERE person_id = ${ownerId}`;
         yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
           VALUES ('team-chat-kabir', ${orgId}, 'team-chat', 'person', ${kabir}, 'member', ${at})`;
@@ -791,6 +793,7 @@ describe("kin_picture", () => {
         const sql = yield* SqlClient.SqlClient;
         const chats = yield* ChatService.KinChatService;
         yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${dev}`;
+        yield* sql`UPDATE kin_people SET sees_docs = 0 WHERE person_id = ${meera}`;
         yield* turn(1);
         const own = yield* makePicture(scope, post("48px"));
         const file = (yield* versions(own.doc))[0]!.file!.attachmentId;

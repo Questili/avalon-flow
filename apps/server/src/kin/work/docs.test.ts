@@ -25,7 +25,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
@@ -41,6 +40,10 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { keyHidden } from "./codingAgent.ts";
 import { KinDocMirror } from "../files/docMirror.ts";
+import * as DocItems from "../files/docItems.ts";
+import * as KinFiles from "../files/KinFiles.ts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as ServerConfig from "../../config.ts";
 import { KinDocsToolkit } from "./mcp/docTools.ts";
 import { sectionsOf } from "./docBody.ts";
 import * as Docs from "./docs.ts";
@@ -117,11 +120,20 @@ const docWidget = (chatId: KinChatId, state: unknown) => ({
 const gate = Layer.mock(KinLevelGate)({
   showCard: (_, input) => Effect.succeed(docWidget(input.chatId, input.state)),
 });
-const layer = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
+const engine = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
   Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true }))),
+);
+// Files is the one way to a doc: its layer files each doc as it is written, as a host does.
+const layer = KinFiles.layer.pipe(
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "kin-docs-test-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
+  ),
+  Layer.provideMerge(engine),
 );
 
 const seed = Effect.gen(function* () {
@@ -475,7 +487,7 @@ it.effect.each([
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["restore", "label", "file", "start What we sell"] as const)(
+it.effect.each(["restore", "label", "start What we sell"] as const)(
   "refuses a co-owner demoted before Docs can %s",
   (save) =>
     Effect.gen(function* () {
@@ -484,12 +496,11 @@ it.effect.each(["restore", "label", "file", "start What we sell"] as const)(
       const people = [{ ...owner, personId: mateId }];
       yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = ${orgId} AND person_id = ${mateId}`;
       const {
-        row: { key, rev },
+        row: { key },
       } = yield* newDoc();
       const write = {
         restore: OwnerDocs.restore(people, { orgId, key, version: 1, latest: 1 }),
         label: OwnerDocs.label(people, { orgId, key, sensitive: true }),
-        file: OwnerDocs.file(people, { orgId, key, rev, company: true }),
         "start What we sell": OwnerDocs.startWhatWeSell(people, { orgId }),
       }[save];
       using _beforeSave = demoteBeforeSave(sql, orgId, mateId);
@@ -881,8 +892,8 @@ it.effect(
       });
       assert.deepStrictEqual([yield* label(quote.key), yield* label(made.key)], [1, 1]);
 
-      // Filed under a project, the PRD is read by whoever holds work in it, without the Docs
-      // place; the private note filed there too is not.
+      // Filed under a project, the PRD is read by its people who can see Files; the private note
+      // filed there too is not.
       const records = yield* KinRecords.KinRecords;
       const project = yield* records.create(orgId, agentWriter(lead), {
         list: "projects",
@@ -896,8 +907,13 @@ it.effect(
         projectId: project.row.recordId,
         originKey: "test:task",
       });
+      yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.members',
+          json_array('person:' || ${mateId})) WHERE record_id = ${project.row.recordId}`;
+      yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE person_id = ${mateId}`;
+      const files = yield* KinFiles.KinFiles;
       yield* sql`UPDATE kin_records SET project_id = ${project.row.recordId}
         WHERE key IN (${prd.key}, ${made.key})`;
+      yield* files.syncDocs(orgId);
       const seen = (key: string) =>
         Docs.docRow(orgId, { key }, viewerOfPeople([mateId])).pipe(
           Effect.as(true),
@@ -916,6 +932,7 @@ it.effect(
       });
       yield* sql`UPDATE kin_records SET project_id = ${project.row.recordId}
         WHERE key = ${proposal.key}`;
+      yield* files.syncDocs(orgId);
       assert.isFalse(yield* seen(proposal.key));
       const lowered = yield* OwnerDocs.label([owner], {
         orgId,
@@ -950,8 +967,9 @@ it.effect(
           WHERE project_id = ${project.row.recordId} AND register_id = 'docs' ORDER BY key`,
         [prd.key, made.key, filed[0]!.key, filed[1]!.key].toSorted().map((key) => ({ key })),
       );
-      yield* sql`UPDATE kin_records SET owner_kind = 'agent', owner_id = ${lead}
-        WHERE key = ${task.row.key}`;
+      // Off the project, its docs go with it.
+      yield* sql`UPDATE kin_records SET fields_json = json_remove(fields_json, '$.members')
+        WHERE record_id = ${project.row.recordId}`;
       assert.isFalse(yield* seen(prd.key));
 
       // The owner lowers a label, and a later agent write leaves his call.
@@ -1080,10 +1098,11 @@ it.effect(
       assert.strictEqual(read.version, 2);
       assert.include(read.body, "Starter costs 12 invented credits.");
       const request = { orgId, key, version: 1, latest: 2 };
+      // Arjun holds a task in it, without Files: to him it is no doc at all.
       assert.propertyVal(
         yield* OwnerDocs.restore(as(ids.arjun), request).pipe(Effect.flip),
         "reason",
-        "not_allowed",
+        "not_found",
       );
       const restored = yield* OwnerDocs.restore(as(ids.dev), request);
       assert.strictEqual(restored.body, plan);
@@ -1115,55 +1134,52 @@ it.effect("a lead files their own unfiled docs and docs in their own projects on
     const other = yield* make(ids.zoya, "Invented teammate document");
     const policy = yield* make(ids.dev, "Invented policy", "policy");
     const filingLead = as(ids.dev);
-    const file = (row: typeof own, project = app.key, people = filingLead) =>
-      OwnerDocs.file(people, { orgId, key: row.key, rev: row.rev, project });
+    // As Files files a doc it is moved into a project's folder (`files/docItems.ts`).
+    const file = (row: typeof own, project = app, personId = ids.dev) =>
+      Docs.fileByHand(
+        orgId,
+        personId,
+        owner,
+        { key: row.key },
+        { _tag: "project", projectId: project.recordId, partyId: project.partyId },
+      );
+    const projectOf = (row: typeof own) =>
+      Docs.docRow(orgId, { key: row.key }, KIN_OWNER_LEVEL).pipe(
+        Effect.map((doc) => doc.projectId),
+      );
     const refusal = {
       reason: "not_allowed",
       message: "Only the owner can file this document",
     } as const;
 
-    // Visible in the list is not the same as eligible to file.
-    const list = yield* OwnerDocs.list(filingLead, { orgId, acceptSlimLatest: true });
+    // Visible is not the same as eligible to file.
     for (const [row, allowed] of [
       [own, true],
       [appDoc, true],
       [other, undefined],
       [companyDoc, undefined],
       [policy, undefined],
-      [siteDoc, undefined],
-    ] as const) {
-      const listed = list.docs.find((doc) => doc.key === row.key);
-      assert.isDefined(listed, row.title);
-      assert.strictEqual(listed?.fileable, allowed, row.title);
+    ] as const)
       assert.strictEqual(
         (yield* OwnerDocs.get(filingLead, { orgId, key: row.key })).fileable,
         allowed,
         row.title,
       );
-    }
-    for (const row of [other, companyDoc, policy, siteDoc])
+    // Holding a task in Zoya's project is no way to its docs: they open only to its people.
+    assert.strictEqual(
+      reasonOf(yield* Effect.flip(OwnerDocs.get(filingLead, { orgId, key: siteDoc.key }))),
+      "not_found",
+    );
+    for (const row of [other, companyDoc, policy])
       assert.include(yield* file(row).pipe(Effect.flip), refusal);
-    assert.include(yield* file(own, site.key).pipe(Effect.flip), refusal);
+    assert.include(yield* file(own, site).pipe(Effect.flip), refusal);
 
-    const pull = yield* Stream.toPull(records.changes(orgId));
-    yield* pull;
-    const stream = yield* OwnerDocs.makeDocsStream(filingLead, { orgId, acceptRows: true });
-    const filed = yield* file(own);
-    assert.strictEqual(filed.project?.key, app.key);
-    assert.isTrue(filed.fileable);
-    const events = yield* stream.burst(yield* pull);
-    assert.isTrue(events.find((event) => event.key === own.key)?.row?.fileable);
-    const edited = yield* records.update(orgId, agentWriter(lead), other.key, {
-      title: "Edited teammate doc",
-    });
-    const updatedOther = (yield* stream.burst(yield* pull)).find(
-      (event) => event.key === edited.key,
-    )?.row;
-    assert.isDefined(updatedOther);
-    assert.isUndefined(updatedOther?.fileable);
+    yield* file(own);
+    assert.strictEqual(yield* projectOf(own), app.recordId);
+    assert.isTrue((yield* OwnerDocs.get(filingLead, { orgId, key: own.key })).fileable);
 
     yield* turn("mate", "shared");
-    for (const row of [other, companyDoc, policy, siteDoc]) {
+    for (const row of [other, companyDoc, policy]) {
       assert.include(
         yield* LeadDocs.move(scopeOf(lead), {
           key: row.key,
@@ -1173,18 +1189,19 @@ it.effect("a lead files their own unfiled docs and docs in their own projects on
         refusal,
       );
     }
-    assert.strictEqual((yield* file(companyDoc, app.key, [owner])).project?.key, app.key);
-    yield* pull;
-    assert.strictEqual((yield* file(policy, app.key, as(ids.meera))).project?.key, app.key);
-    yield* pull;
+    yield* file(companyDoc, app, ownerId);
+    assert.strictEqual(yield* projectOf(companyDoc), app.recordId);
+    yield* file(policy, app, ids.meera);
+    assert.strictEqual(yield* projectOf(policy), app.recordId);
     yield* records.update(orgId, agentWriter(lead), app.key, {
       owner: { _tag: "person", personId: ids.zoya },
     });
-    const leadChanged = yield* stream.burst(yield* pull);
-    assert.lengthOf(leadChanged, 1);
-    assert.isUndefined(leadChanged[0]?.key);
-    assert.isUndefined(leadChanged[0]?.row);
-    assert.isUndefined((yield* OwnerDocs.get(filingLead, { orgId, key: own.key })).fileable);
+    // No longer its lead or one of its people, Dev no longer opens the project's folder, nor what
+    // he filed there.
+    assert.strictEqual(
+      reasonOf(yield* Effect.flip(OwnerDocs.get(filingLead, { orgId, key: own.key }))),
+      "not_found",
+    );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1241,7 +1258,6 @@ it.effect("a lead files an agent-written unfiled doc they asked for, and no othe
     const company = yield* written("Invented company handbook", ids.dev, { company: true });
     const policy = yield* written("Invented leave policy", ids.dev, { kind: "policy" });
 
-    const list = yield* OwnerDocs.list(filingLead, { orgId, acceptSlimLatest: true });
     for (const [row, allowed] of [
       [askedInTurn, true],
       [askedByLead, true],
@@ -1251,11 +1267,6 @@ it.effect("a lead files an agent-written unfiled doc they asked for, and no othe
       [policy, undefined],
     ] as const) {
       assert.strictEqual(
-        list.docs.find((doc) => doc.key === row.key)?.fileable,
-        allowed,
-        row.title,
-      );
-      assert.strictEqual(
         (yield* OwnerDocs.get(filingLead, { orgId, key: row.key })).fileable,
         allowed,
         row.title,
@@ -1263,12 +1274,13 @@ it.effect("a lead files an agent-written unfiled doc they asked for, and no othe
     }
     for (const row of [askedByZoya, nobodyAsked, company, policy]) {
       assert.include(
-        yield* OwnerDocs.file(filingLead, {
+        yield* Docs.fileByHand(
           orgId,
-          key: row.key,
-          rev: row.rev,
-          project: app.key,
-        }).pipe(Effect.flip),
+          ids.dev,
+          owner,
+          { key: row.key },
+          { _tag: "project", projectId: app.recordId, partyId: app.partyId },
+        ).pipe(Effect.flip),
         refusal,
         row.title,
       );
@@ -1282,13 +1294,17 @@ it.effect("a lead files an agent-written unfiled doc they asked for, and no othe
         row.title,
       );
     }
-    const filed = yield* OwnerDocs.file(filingLead, {
+    yield* Docs.fileByHand(
       orgId,
-      key: askedByLead.key,
-      rev: askedByLead.rev,
-      project: app.key,
-    });
-    assert.strictEqual(filed.project?.key, app.key);
+      ids.dev,
+      owner,
+      { key: askedByLead.key },
+      { _tag: "project", projectId: app.recordId, partyId: app.partyId },
+    );
+    assert.strictEqual(
+      (yield* Docs.docRow(orgId, { key: askedByLead.key }, KIN_OWNER_LEVEL)).projectId,
+      app.recordId,
+    );
     yield* LeadDocs.move(scopeOf(lead), {
       key: made.key,
       sourceEventId: "ask-event",
@@ -1313,20 +1329,25 @@ it.effect(
         "not_allowed",
         "Only the owner, a co-owner or the project's lead can change this doc by hand. Suggest a change instead; nothing was changed.",
       ] as const;
-      // Each reads the doc, and none may change it.
-      for (const [personId, key] of [
-        [ids.arjun, appDoc.key],
-        [ids.dev, siteDoc.key],
-        [ids.dev, companyDoc.key],
-      ] as const) {
-        assert.isUndefined((yield* OwnerDocs.get(as(personId), { orgId, key })).editable);
-        assert.deepStrictEqual(yield* refusal(edit(personId, key, "Starter is free.")), notAllowed);
-      }
-      // A doc they can't read is no doc at all.
+      // Dev reads the company's doc, and may not change it.
+      assert.isUndefined(
+        (yield* OwnerDocs.get(as(ids.dev), { orgId, key: companyDoc.key })).editable,
+      );
+      assert.deepStrictEqual(
+        yield* refusal(edit(ids.dev, companyDoc.key, "Starter is free.")),
+        notAllowed,
+      );
+      // A doc they can't read is no doc at all: Dev only holds a task in Zoya's project.
       assert.strictEqual(
-        (yield* refusal(edit(ids.arjun, siteDoc.key, "Starter is free.")))[0],
+        (yield* refusal(edit(ids.dev, siteDoc.key, "Starter is free.")))[0],
         "not_found",
       );
+      // Arjun, without Files, opens no doc: holding a task in a project is no way in.
+      for (const key of [appDoc.key, siteDoc.key])
+        assert.strictEqual(
+          (yield* refusal(edit(ids.arjun, key, "Starter is free.")))[0],
+          "not_allowed",
+        );
       // An agent's character is changed on its page, by anyone.
       yield* seedCharacters(orgId);
       const [seeded] = yield* characters(orgId);
@@ -1478,10 +1499,25 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const { ids, as, appDoc, siteDoc, companyDoc } = yield* handSeed();
+      // Deleted and brought back as Files does it: Trash and Restore on the doc's file.
       const remove = (personId: KinPersonId, key: string, deleted = true) =>
-        OwnerDocs.remove(as(personId), { orgId, key: KinRecordKey.make(key), deleted });
-      const refusal = <A, R>(effect: Effect.Effect<A, KinChatError, R>) =>
-        Effect.flip(effect).pipe(Effect.map((error) => [error.reason, error.message] as const));
+        Effect.gen(function* () {
+          const [item] = yield* sql<{
+            fileId: string;
+          }>`SELECT f.file_id AS "fileId" FROM kin_files f
+            JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+            WHERE r.org_id = ${orgId} AND r.key = ${key}`;
+          const actor = { _tag: "person" as const, personId, ownTap: true };
+          yield* (deleted ? DocItems.trash : DocItems.restore)(orgId, actor, [item!.fileId]);
+          return yield* OwnerDocs.get([owner], { orgId, key: KinRecordKey.make(key) });
+        });
+      const refusal = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.flip(effect).pipe(
+          Effect.map((error) => {
+            const refused = error as unknown as KinChatError;
+            return [refused.reason, refused.message] as const;
+          }),
+        );
       const notAllowed = [
         "not_allowed",
         "Only the owner, a co-owner or the project's lead can delete this doc or bring it back. Nothing was changed.",
@@ -1490,21 +1526,23 @@ it.effect(
         OwnerDocs.list(as(personId), { orgId, archived }).pipe(
           Effect.map((page) => page.docs.map((doc) => doc.key)),
         );
-      // Arjun reads the app doc, Dev the site doc and the company's: none of them may delete it.
+      // Dev reads the company's doc and may not delete it. Arjun and Dev hold tasks in projects
+      // they aren't on: those docs aren't theirs to open in Files at all, so nothing is deleted.
       const kept = yield* newDoc(plan, {
         title: "Invented notes Arjun keeps",
         projectId: appDoc.projectId,
         owner: { _tag: "person", personId: ids.arjun },
       });
+      assert.isUndefined(
+        (yield* OwnerDocs.get(as(ids.dev), { orgId, key: companyDoc.key })).deletable,
+      );
+      assert.deepStrictEqual(yield* refusal(remove(ids.dev, companyDoc.key)), notAllowed);
       for (const [personId, key] of [
         [ids.arjun, appDoc.key],
         [ids.arjun, kept.row.key],
         [ids.dev, siteDoc.key],
-        [ids.dev, companyDoc.key],
-      ] as const) {
-        assert.isUndefined((yield* OwnerDocs.get(as(personId), { orgId, key })).deletable);
-        assert.deepStrictEqual(yield* refusal(remove(personId, key)), notAllowed);
-      }
+      ] as const)
+        assert.strictEqual((yield* refusal(remove(personId, key)))[0], "not_found");
       // The owner deletes it: gone from Docs and its search, kept in Deleted with who and when.
       const before = yield* OwnerDocs.get([owner], { orgId, key: appDoc.key });
       assert.isTrue(before.deletable);
@@ -1527,9 +1565,9 @@ it.effect(
         scope: KIN_OWNER_LEVEL,
       })).hits.map((hit) => hit.key);
       assert.notInclude(hits, appDoc.key);
-      // Its project's lead sees it there and may bring it back; Arjun, who reads it, may not.
+      // Its project's lead sees it there and may bring it back; Arjun may not.
       assert.include(yield* listed(ids.dev, true), appDoc.key);
-      assert.deepStrictEqual(yield* refusal(remove(ids.arjun, appDoc.key, false)), notAllowed);
+      assert.strictEqual((yield* refusal(remove(ids.arjun, appDoc.key, false)))[0], "not_found");
       // Deleting it again changes nothing.
       const [rev] = yield* sql<{
         rev: number;
@@ -1574,12 +1612,15 @@ it.effect(
         assert.isUndefined(
           (yield* OwnerDocs.get([owner], { orgId, key: KinRecordKey.make(key) })).deletable,
         );
-        assert.strictEqual((yield* refusal(remove(ownerId, key)))[0], "invalid_state");
+        assert.strictEqual(
+          (yield* refusal(Docs.deleteByHand(orgId, ownerId, owner, { key }, true)))[0],
+          "invalid_state",
+        );
       }
       // Another org's owner finds no such doc.
       assert.strictEqual(
         (yield* refusal(
-          OwnerDocs.remove([owner], { orgId: elsewhere, key: companyDoc.key, deleted: true }),
+          Docs.deleteByHand(elsewhere, ownerId, owner, { key: companyDoc.key }, true),
         ))[0],
         "not_found",
       );
@@ -2256,6 +2297,8 @@ const seedWhoSees = Effect.fn("KinDocsTest.seedWhoSees")(function* () {
         owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at)
       VALUES (${elsewhere}, ${`other-${key}`}, 'expenses', ${key}, 'Other Co ledger line',
         'person', ${ownerId}, 'person', ${ownerId}, ${`other-${key}`}, 0, 0)`;
+  // Written straight to the tables, as a host before Files kept them: the start's move files them.
+  yield* (yield* KinFiles.KinFiles).syncDocs(orgId);
 });
 
 /** Whether this person opens the record by going to it: Docs for a doc, else Work. */
@@ -2880,32 +2923,27 @@ it.effect(
         (yield* listed({ home: "unfiled" })).map(([title]) => title).toSorted(),
         ["Invented loose notes", "Invented report"],
       );
-      // The owner files it under a client: it leaves Unfiled, keeps no company mark, takes a kind.
-      const filed = yield* OwnerDocs.file([owner], {
+      // Filed under a client (moved into its folder in Files) and given a kind by its agent: it
+      // leaves Unfiled and keeps no company mark.
+      yield* Docs.fileByHand(
         orgId,
-        key: loose.row.key,
-        rev: loose.row.rev,
-        kind: "notes",
-        party: client.row.key,
-      });
+        ownerId,
+        owner,
+        { key: loose.row.key },
+        {
+          _tag: "client",
+          partyId: client.row.recordId,
+        },
+      );
+      yield* Docs.move(orgId, agentWriter(lead), { key: loose.row.key }, { kind: "notes" });
+      const filed = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
       assert.deepStrictEqual(
         [filed.kind, filed.party?.key, filed.company],
         ["notes", client.row.key, undefined],
       );
-      // A stale revision is refused; the company home clears the client.
-      const stale = yield* OwnerDocs.file([owner], {
-        orgId,
-        key: loose.row.key,
-        rev: loose.row.rev,
-        company: true,
-      }).pipe(Effect.flip);
-      assert.strictEqual(reasonOf(stale), "conflict");
-      const moved = yield* OwnerDocs.file([owner], {
-        orgId,
-        key: loose.row.key,
-        rev: filed.rev,
-        company: true,
-      });
+      // The company home clears the client.
+      yield* Docs.fileByHand(orgId, ownerId, owner, { key: loose.row.key }, { _tag: "company" });
+      const moved = yield* OwnerDocs.get([owner], { orgId, key: loose.row.key });
       assert.deepStrictEqual([moved.party, moved.company], [undefined, true]);
       // An agent's move to a client takes the company mark off the playbook.
       yield* Docs.move(
@@ -2919,13 +2957,15 @@ it.effect(
         ["Invented loose notes"],
       );
       // Only the owner files docs.
-      const mate = { _tag: "person" as const, orgId, personId: mateId };
-      const refused = yield* OwnerDocs.file([mate], {
+      const refused = yield* Docs.fileByHand(
         orgId,
-        key: loose.row.key,
-        rev: moved.rev,
-        kind: "spec",
-      }).pipe(Effect.flip);
+        mateId,
+        owner,
+        { key: loose.row.key },
+        {
+          _tag: "unfiled",
+        },
+      ).pipe(Effect.flip);
       assert.notStrictEqual(reasonOf(refused), undefined);
     }).pipe(Effect.provide(layer)),
 );
@@ -3627,15 +3667,20 @@ it.effect(
         WHERE org_id = ${orgId} AND key = ${onProject.key}`;
       assert.deepStrictEqual(filedOn, { party: null, project: "rec-fitout" });
       assert.notProperty(onProject, "client");
-      // The owner's own doc on that project names its client to them, never to her.
+      // The owner's doc on that project is filed in its client's folder, which she can't open:
+      // she doesn't see it at all, and nothing she reads names the client.
       const ownersOnProject = yield* newDoc(plan, {
         title: "Invented fit-out budget",
         projectId: "rec-fitout",
         originKey: "test:fitout-budget",
       });
       assert.strictEqual(ownersOnProject.row.partyId, "rec-acme");
-      const asShown = yield* OwnerDocs.get([mate], { orgId, key: ownersOnProject.row.key });
-      assert.notProperty(asShown, "party");
+      assert.strictEqual(
+        reasonOf(
+          yield* Effect.flip(OwnerDocs.get([mate], { orgId, key: ownersOnProject.row.key })),
+        ),
+        "not_found",
+      );
       assert.notInclude(
         JSON.stringify((yield* OwnerDocs.list([mate], { orgId })).docs),
         "Invented Acme",
@@ -4126,7 +4171,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     assert.strictEqual(freshOwners.readers, "owners");
     assert.isFalse(yield* reads(arjun, fresh.key));
 
-    yield* OwnerDocs.file([rhea], { orgId, key: fresh.key, rev: freshOwners.rev, company: true });
+    yield* Docs.fileByHand(orgId, rhea.personId, owner, { key: fresh.key }, { _tag: "company" });
     const companyPage = yield* readAsZoya(fresh.key);
     assert.isTrue(companyPage.company);
     assert.isTrue(yield* reads(arjun, fresh.key));
@@ -4140,7 +4185,8 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.members',
           json(${JSON.stringify(members)}))
         WHERE org_id = ${orgId} AND record_id = ${project.row.recordId}`;
-    yield* projectMembers([`person:${arjun.personId}`]);
+    // Zoya is on the project too: in Files, a doc filed under a project opens only to its people.
+    yield* projectMembers([`person:${arjun.personId}`, `person:${zoya.personId}`]);
     const { row: planRow } = yield* newDoc(plan, {
       title: "Invented project draft",
       projectId: project.row.recordId,
@@ -4187,17 +4233,18 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
       reason: "not_allowed",
       message: "Only the person writing this doc, or an owner, can change who reads it.",
     });
-    yield* projectMembers([]);
+    yield* projectMembers([`person:${zoya.personId}`]);
     assert.isFalse(yield* reads(arjun, key));
+    // Shared with the team, it stays in the project's folder: off the project, Arjun still can't.
     const team = yield* set(zoya, "team", arjunRead.rev);
     assert.strictEqual(team.readers, "team");
-    assert.isTrue(yield* reads(arjun, key));
+    assert.isFalse(yield* reads(arjun, key));
     assert.deepStrictEqual(yield* set(zoya, "team", arjunRead.rev), team);
     assert.strictEqual(
       reasonOf(yield* Effect.flip(set(zoya, "owners", arjunRead.rev))),
       "conflict",
     );
-    assert.isTrue(yield* reads(arjun, key));
+    assert.isFalse(yield* reads(arjun, key));
     assert.strictEqual((yield* set(zoya, "draft", team.rev)).readers, "draft");
     const [mark] = yield* sql<{ by: string; shared: number }>`SELECT
         marked_by_person_id AS "by", team_shared AS shared FROM kin_records
@@ -4216,7 +4263,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
 
     assert.strictEqual((yield* set(rhea, "team")).readers, "team");
     assert.strictEqual(reasonOf(yield* Effect.flip(set(zoya, "draft", team.rev))), "conflict");
-    assert.isTrue(yield* reads(arjun, key));
+    assert.isFalse(yield* reads(arjun, key), "still not on the project");
     assert.strictEqual((yield* set(meera, "owners")).readers, "owners");
     assert.isFalse(yield* reads(arjun, key));
     const keptToOwners = yield* OwnerDocs.label([rhea], { orgId, key, sensitive: true });
