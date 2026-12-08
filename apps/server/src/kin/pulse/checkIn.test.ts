@@ -1549,7 +1549,7 @@ describe("pulse check-ins", () => {
   );
 
   it.effect(
-    "one nudge per person per working day, held until their hours, none while unanswered",
+    "one nudge per person per working day, held until their hours, with no multi-day unanswered backoff",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -1604,26 +1604,9 @@ describe("pulse check-ins", () => {
           yield* send(MONDAY + 10 * HOUR, factKey, "Meena Rao"),
           "No one called Meena Rao",
         );
+        // Same-day dedupe still holds.
         assert.include(yield* send(MONDAY + 10 * HOUR, factKey), "already nudged today");
-        assert.include(yield* send(MONDAY + DAY + 10 * HOUR, factKey), "hasn't answered");
-        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
-        VALUES ('chat-mate', ${orgId}, 'direct', ${`${mate}:${chief}`}, 0, ${stamp})`;
-        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
-          role, joined_at)
-        VALUES ('m-mate', ${orgId}, 'chat-mate', 'person', ${mate}, 'member', ${stamp})`;
-        // A request of theirs Kin passed on into this chat is no answer to the nudge.
-        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
-          author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
-          created_at, origin_json)
-        VALUES ('copy', ${orgId}, 'chat-mate', 1, 'human', ${mate}, 'm-mate', 'member', 'text',
-          'Can Finance send it?', '[]', 'posted', '2026-11-16T11:00:00.000Z',
-          '{"messageId":"asked","chatId":"chat-elsewhere"}')`;
-        assert.include(yield* send(MONDAY + DAY + 10 * HOUR, factKey), "hasn't answered");
-        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
-          author_person_id, author_member_id, author_role, kind, body, mentions_json, status,
-          created_at)
-        VALUES ('reply', ${orgId}, 'chat-mate', 2, 'human', ${mate}, 'm-mate', 'member', 'text',
-          'On it', '[]', 'posted', '2026-11-16T12:00:00.000Z')`;
+        // Next working day sends even when yesterday's nudge went unanswered (no 7-day backoff).
         assert.strictEqual(yield* send(MONDAY + DAY + 10 * HOUR, factKey), "sent");
         assert.deepStrictEqual(posted.slice(1), [["pulse-nudge:mate:2026-11-17", undefined]]);
         assert.strictEqual(posted[0]![0], "pulse-nudge:mate:2026-11-16");

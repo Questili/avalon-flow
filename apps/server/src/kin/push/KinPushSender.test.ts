@@ -297,10 +297,25 @@ const postWidget = (
       body === undefined ? {} : { body },
     );
     const widgetId = KinWidgetId.make(`w_${messageId}`);
+    const stored =
+      type === "choice" && "question" in state
+        ? {
+            detail: null,
+            answer: null,
+            ...state,
+            options:
+              "options" in state && Array.isArray(state.options) && state.options.length >= 2
+                ? state.options
+                : [
+                    { optionId: "yes", label: "Yes" },
+                    { optionId: "no", label: "No" },
+                  ],
+          }
+        : state;
     yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
         revision, state_json, awaiting_json, updated_at)
       VALUES (${widgetId}, 'org_01', 'chat_team', ${messageId}, 'native', ${type}, 3,
-        ${JSON.stringify(state)}, ${JSON.stringify(awaiting)}, ${T})`;
+        ${JSON.stringify(stored)}, ${JSON.stringify(awaiting)}, ${T})`;
     return widgetId;
   });
 
@@ -588,7 +603,7 @@ describe("KinPushSender", () => {
       assert.isUndefined(apns.sent[0]?.collapseId, choice);
       // Three answers, Kin's own Confirm (no open question), an answer that acts or sends, a
       // sent-up draft (approved where it is read, R12): a plain notice whose tap opens the card.
-      for (const [expectedBody, state, open, draft] of [
+      for (const [expectedBody, state, open] of [
         ["Is the Harbourline NDA signed?", question(["Signed", "Not yet", "Lost it"]), true],
         ["Quick one on W-8.", question(["Confirm", "Cancel"]), false],
         [
@@ -601,6 +616,15 @@ describe("KinPushSender", () => {
           }),
           true,
         ],
+      ] as const) {
+        assert.isTrue(isChoiceCard(state));
+        yield* ask(state, open);
+        assert.deepStrictEqual(categories(apns.sent), ["kin.message"], JSON.stringify(state));
+        assert.deepStrictEqual(alerts(apns.sent), [{ title: "Payments team", body: expectedBody }]);
+      }
+      // Company mail Confirm and priced retainer draft cards are owner-level: verify category on a co-owner.
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE org_id = 'org_01' AND person_id = ${member}`;
+      for (const [expectedBody, state, open, draft] of [
         [
           "Quick one on W-8.",
           question(["Confirm", "Cancel"], {
@@ -632,6 +656,7 @@ describe("KinPushSender", () => {
         assert.deepStrictEqual(categories(apns.sent), ["kin.message"], JSON.stringify(state));
         assert.deepStrictEqual(alerts(apns.sent), [{ title: "Payments team", body: expectedBody }]);
       }
+      yield* sql`UPDATE kin_people SET access = 'member' WHERE org_id = 'org_01' AND person_id = ${member}`;
 
       // Kin's own unprompted card (a recommendation) waits on them without ringing: a badge only.
       apns.sent.length = 0;
@@ -4642,6 +4667,39 @@ it.effect(
       yield* notify({ _tag: "message", orgId, messageId: mutedMention });
       assert.lengthOf(memberRings(), 0);
       assert.deepStrictEqual(yield* Queue.clear(browserNotices), []);
+    }).pipe(Effect.provide(build(apns)));
+  },
+);
+
+it.effect(
+  "a priced or corrupt legacy choice card with no ask row never pushes to a non-owner",
+  () => {
+    const apns = makeApns();
+    return Effect.gen(function* () {
+      const { notify, sql } = yield* seed;
+      yield* sql`UPDATE kin_people SET access = CASE person_id WHEN ${owner} THEN 'owner' ELSE 'member' END
+      WHERE org_id = 'org_01'`;
+      apns.sent.length = 0;
+      const priced = yield* postWidget(
+        sql,
+        "choice",
+        { question: "Approve quote for Juniper ($44,000)?", options: [], answer: null },
+        [owner, member],
+        "",
+      );
+      yield* notify({ _tag: "widget", orgId, widgetId: priced });
+      assert.deepStrictEqual(
+        apns.sent.map((push) => push.token).toSorted(),
+        [ownerPhone, ownerTablet].toSorted(),
+      );
+
+      apns.sent.length = 0;
+      const corrupt = yield* postWidget(sql, "choice", { broken: true }, [owner, member], "");
+      yield* notify({ _tag: "widget", orgId, widgetId: corrupt });
+      assert.deepStrictEqual(
+        apns.sent.map((push) => push.token).toSorted(),
+        [ownerPhone, ownerTablet].toSorted(),
+      );
     }).pipe(Effect.provide(build(apns)));
   },
 );

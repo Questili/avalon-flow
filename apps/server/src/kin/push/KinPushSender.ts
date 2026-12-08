@@ -56,6 +56,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { withLinks } from "../chat/messageLinks.ts";
+import { canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { memberReads, visibleToPeople } from "../chat/sharing.ts";
 import { MemoryCache } from "../memory/MemoryCache.ts";
 import { isHolderNotice } from "../pulse/holderNotice.ts";
@@ -1043,6 +1044,14 @@ const make = Effect.gen(function* () {
     for (const person of people) {
       if (person.joinedSeq > row.seq || !awaiting.has(person.personId)) continue;
       if (releasedFor !== undefined && releasedFor !== person.personId) continue;
+      if (
+        row.type === "choice" &&
+        !(yield* canPersonReadChoiceWidget(orgId, person.personId, widgetId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.orElseSucceed(() => false),
+        ))
+      )
+        continue;
       const mode =
         releasedFor === undefined
           ? yield* personPushMode(orgId, person.personId, row.message_id).pipe(

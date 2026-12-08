@@ -30,9 +30,10 @@ import {
   KinSessions,
 } from "../session.ts";
 import * as SessionContext from "../sessionContext.ts";
+import { stripWebFragment } from "../../OutsideContent.ts";
 import { OWNER_FORK_THREAD_PREFIX } from "../../sessionAudience.ts";
 import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
-import { shellOutsideRead, webHost } from "../shellOutsideRead.ts";
+import { shellOutsideRead } from "../shellOutsideRead.ts";
 import type { KinProvider } from "./provider.ts";
 
 const DRIVER = "claudeAgent";
@@ -235,6 +236,7 @@ const apply = (
   plan: KinSessionPlan,
   session: {
     readonly hook: HookCallbackMatcher | undefined;
+    readonly postToolHook: HookCallbackMatcher | undefined;
     readonly auth: AuthSettings;
     readonly environment: NodeJS.ProcessEnv;
     readonly context: SessionContext.KinSessionContext["Service"] | undefined;
@@ -258,8 +260,15 @@ const apply = (
   const confined = plan.seat === "confined";
   const owner = plan.seat === "owner";
   const conversational = owner || (confined && plan.abilities === "lookup");
-  const hooks =
+  const baseHooks =
     session.hook === undefined ? undefined : withConfinementHook(options.hooks, session.hook);
+  const hooks =
+    baseHooks === undefined || session.postToolHook === undefined
+      ? baseHooks
+      : {
+          ...baseHooks,
+          PostToolUse: [...(baseHooks.PostToolUse ?? []), session.postToolHook],
+        };
   return {
     ...seat,
     settingSources: [],
@@ -349,10 +358,55 @@ const refused = (reason?: string) => ({
   },
 });
 
-const WEB_READS: ReadonlySet<string> = new Set([
-  ...capabilities.webSearch,
-  ...capabilities.webFetch,
-]);
+const extractClaudeWebLinks = (toolName: string, response: unknown) => {
+  const urls: Array<string> = [];
+  const texts: Array<string> = [];
+  // Model-written text (a bare string response, search commentary, a fetch's processed result) can
+  // repeat an address the agent itself put in its query or prompt, so it never counts as shown.
+  if (typeof response === "string") return { urls, texts };
+  if (!Predicate.isObject(response) || Array.isArray(response)) return { urls, texts };
+  const record = response as Record<string, unknown>;
+  if (toolName === "WebSearch") {
+    // Only the search hits themselves: never `query`, never the string entries (model commentary).
+    if (Array.isArray(record.results)) {
+      for (const entry of record.results) {
+        if (Predicate.isObject(entry) && Array.isArray((entry as { content?: unknown }).content)) {
+          for (const hit of (entry as { content: ReadonlyArray<unknown> }).content) {
+            if (!Predicate.isObject(hit)) continue;
+            const item = hit as Record<string, unknown>;
+            if (typeof item.url === "string") urls.push(item.url);
+            if (typeof item.title === "string") texts.push(item.title);
+            if (typeof item.snippet === "string") texts.push(item.snippet);
+          }
+        }
+      }
+    }
+    return { urls, texts };
+  }
+  if (toolName === "WebFetch") {
+    if (typeof record.url === "string") urls.push(record.url);
+  }
+  return { urls, texts };
+};
+
+/** Records links shown by Claude's `WebSearch` and `WebFetch` results so later fetches can follow them. */
+const webLinksHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
+  onFailure: "continue",
+  hooks: [
+    async (input) => {
+      if (
+        input.hook_event_name !== "PostToolUse" ||
+        (input.tool_name !== "WebSearch" && input.tool_name !== "WebFetch")
+      )
+        return {};
+      const extracted = extractClaudeWebLinks(input.tool_name, input.tool_response);
+      if (extracted.urls.length > 0 || extracted.texts.length > 0)
+        await Effect.runPromise(plan.recordWebLinks(extracted));
+      return {};
+    },
+  ],
+});
+
 /**
  * The plan's decision as a PreToolUse hook. It runs in this process before Claude Code's
  * permission modes, so its deny holds under bypassPermissions too; `block` refuses the call if the
@@ -381,6 +435,26 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
         return reason === undefined ? {} : deny(reason);
       }
       if (kinTool && plan.seat !== "delegated") return {};
+      const toolInput = input.tool_input as { command?: unknown; url?: unknown } | undefined;
+      if (input.tool_name === "WebSearch") {
+        const marked = await Effect.runPromise(plan.providerWebSearch);
+        return marked === undefined ? {} : deny(marked);
+      }
+      if (input.tool_name === "WebFetch") {
+        const marked = await Effect.runPromise(plan.providerWebFetch(toolInput?.url));
+        if (marked !== undefined) return deny(marked);
+        if (typeof toolInput?.url === "string") {
+          const stripped = stripWebFragment(toolInput.url);
+          if (stripped !== toolInput.url && Predicate.isObject(input.tool_input))
+            return {
+              hookSpecificOutput: {
+                hookEventName: "PreToolUse" as const,
+                updatedInput: { ...(input.tool_input as Record<string, unknown>), url: stripped },
+              },
+            };
+        }
+        return {};
+      }
       const reason = await Effect.runPromise(plan.refusal);
       if (reason !== undefined) return deny(reason);
       if (input.tool_name === "Read" && plan.fileRead !== undefined) {
@@ -388,17 +462,14 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
         const marked = await Effect.runPromise(plan.fileRead(file));
         return marked === undefined ? {} : deny(marked);
       }
-      const toolInput = input.tool_input as { command?: unknown; url?: unknown } | undefined;
       const shellRead =
         (input.tool_name === "Monitor" ||
           capabilities.shell.some((tool) => tool === input.tool_name)) &&
         typeof toolInput?.command === "string"
           ? shellOutsideRead(toolInput.command)
           : undefined;
-      if (shellRead === undefined && !WEB_READS.has(input.tool_name)) return {};
-      const marked = await Effect.runPromise(
-        plan.webRead(shellRead?.host ?? webHost(toolInput?.url)),
-      );
+      if (shellRead === undefined) return {};
+      const marked = await Effect.runPromise(plan.webRead(shellRead.host));
       return marked === undefined ? {} : deny(marked);
     },
   ],
@@ -479,6 +550,8 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunn
           const chosenId = input.options.sessionId;
           const options = apply(input.options, plan, {
             hook: decisionHook(plan),
+            postToolHook:
+              plan.seat === "owner" || plan.seat === "delegated" ? webLinksHook(plan) : undefined,
             auth: yield* confiner.ownerAuth(input.options.env),
             environment,
             context,
