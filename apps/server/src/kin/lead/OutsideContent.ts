@@ -253,6 +253,12 @@ export const OUTSIDE_TOOLS = {
     (typeof LEAD_T3_TOOLS)[number],
     "refused"
   >),
+  // An outside page it opened marks the turn (`outsideWork`); reading that page stays open.
+  preview_status: "allowed",
+  preview_snapshot: "allowed",
+  preview_wait_for: "allowed",
+  t3_preview_list: "allowed",
+  t3_preview_close: "allowed",
 } satisfies Record<string, OutsideToolPolicy>;
 
 // A stamp is its key (what cards and checks read), then a tab and its reads as JSON (`{"r":[…]}`):

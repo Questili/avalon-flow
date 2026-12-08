@@ -1,7 +1,15 @@
-import type { KinBlockDetail, ThreadId } from "@t3tools/contracts";
+import {
+  INCOGNITO_BROWSER_PROFILE_ID,
+  type KinBlockDetail,
+  kinIsLocalOnlyHost,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import { companyWork } from "./AgentSession.ts";
+import { markOutside } from "./OutsideContent.ts";
 
 /** What a company turn reads when a T3 tool would act outside its own work. */
 export const OUTSIDE_WORK_REFUSAL = {
@@ -44,6 +52,22 @@ export const MOVES_WORK: ReadonlySet<string> = new Set([
   "create_threads",
 ]);
 
+/** Each changes what runs later, outside any company turn: scripts, servers, schedules, links. */
+export const CHANGES_CONFIG: ReadonlySet<string> = new Set([
+  "t3_project_update",
+  "t3_project_delete",
+  "t3_mcp_server_update",
+  "t3_environment_preferences_update",
+  "t3_environment_link",
+  "t3_environment_unlink",
+  "t3_thread_configure",
+  "t3_thread_update",
+  "t3_theme_set",
+  "schedule_task",
+  "delete_scheduled_task",
+  "run_scheduled_task_now",
+]);
+
 /** Every value a call gives for a thread, at any depth of its arguments. */
 const namedThreads = (args: unknown) => {
   const named: Array<unknown> = [];
@@ -61,9 +85,46 @@ const namedThreads = (args: unknown) => {
   return named;
 };
 
-/** Whether a call lists threads, names one, or moves work. */
+const field = (args: unknown, key: string) =>
+  Predicate.isReadonlyObject(args) ? (args as Record<string, unknown>)[key] : undefined;
+
+/** A project made with setup scripts runs them later, in threads outside company work. */
+const plantsScripts = (tool: string, args: unknown) =>
+  tool === "t3_project_create" && field(args, "scripts") !== undefined;
+
+/** A saved profile carries the person's logins; only the incognito one is clean. */
+const usesProfile = (tool: string, args: unknown) => {
+  if (tool !== "preview_open") return false;
+  const profile = field(args, "profileId");
+  return (
+    typeof profile !== "string" || profile.trim().toLowerCase() !== INCOGNITO_BROWSER_PROFILE_ID
+  );
+};
+
+/** The host of a page a call opens, unless it is this machine's own. */
+const outsidePage = (tool: string, args: unknown) => {
+  if (tool !== "preview_open" && tool !== "preview_navigate") return undefined;
+  const url = field(args, "url");
+  if (typeof url !== "string") return undefined;
+  const host = (() => {
+    try {
+      return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `https://${url}`).hostname;
+    } catch {
+      return url;
+    }
+  })().toLowerCase();
+  return kinIsLocalOnlyHost(host) ? undefined : host.slice(0, 120);
+};
+
+/** Whether a call lists threads, names one, moves work, changes configuration or browses. */
 export const actsOutsideWork = (tool: string, args: unknown) =>
-  LISTS_THREADS.has(tool) || MOVES_WORK.has(tool) || namedThreads(args).length > 0;
+  LISTS_THREADS.has(tool) ||
+  MOVES_WORK.has(tool) ||
+  CHANGES_CONFIG.has(tool) ||
+  plantsScripts(tool, args) ||
+  tool === "preview_open" ||
+  tool === "preview_navigate" ||
+  namedThreads(args).length > 0;
 
 /** The caller's own thread, or a task it delegated at any depth (`app_owned` links). */
 const inOwnWork = Effect.fnUntraced(function* (caller: ThreadId, target: string) {
@@ -84,17 +145,26 @@ const inOwnWork = Effect.fnUntraced(function* (caller: ThreadId, target: string)
 
 /**
  * Why a company turn's T3 tool call may not run: it reaches a thread that is not its own or one of
- * its tasks, or moves a thread or checkout out of the company's work.
+ * its tasks, moves work out of the company, changes configuration that runs later, or uses a
+ * person's browser profile. A page it may open from elsewhere marks its turn as outside text.
  */
 export const outsideWorkRefusal = Effect.fn("KinOutsideWork.refusal")(
   function* (caller: ThreadId | undefined, tool: string, args: unknown) {
     if (MOVES_WORK.has(tool)) return outsideWork("move");
+    if (CHANGES_CONFIG.has(tool) || plantsScripts(tool, args)) return outsideWork("config");
+    if (usesProfile(tool, args)) return outsideWork("browser_profile");
     if (LISTS_THREADS.has(tool)) return outsideWork("thread");
     const named = namedThreads(args);
     if (named.length > 0 && caller === undefined) return outsideWork("thread");
     for (const target of named)
       if (typeof target !== "string" || !(yield* inOwnWork(caller!, target)))
         return outsideWork("thread");
+    const host = outsidePage(tool, args);
+    if (host !== undefined) {
+      // With no turn, the shared and no-turn gates have already refused it.
+      const turn = caller === undefined ? undefined : (yield* companyWork(caller)).turn;
+      if (turn !== undefined) yield* markOutside(turn, `web:${host}`);
+    }
     return undefined;
   },
   Effect.catchCause((cause) =>
