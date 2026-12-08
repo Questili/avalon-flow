@@ -920,54 +920,59 @@ function DealsBoard(props: {
       aria-label={KIN_DEALS.title}
     >
       {props.columns.map((column, at) => (
-        <section
+        <div
           key={column.id}
           role="listitem"
           aria-label={`${column.name}, ${column.count}`}
-          className={cn(
-            "flex min-h-0 w-64 shrink-0 flex-col self-start rounded-xl border border-border/60 p-1.5 transition-[background-color,border-color] duration-150 motion-reduce:transition-none dark:border-foreground/[0.06]",
-            SPACE_WELL,
-            "data-over:border-primary/50 data-over:bg-primary/[0.07] dark:data-over:border-primary/60 dark:data-over:bg-primary/[0.14]",
-          )}
+          className="flex min-h-0 w-64 shrink-0 flex-col"
           {...zone(column.id)}
         >
-          <h2 className="flex min-h-8 items-center gap-2 px-2 pb-1 text-sm">
-            <ToneDot tone={stageTone(at, props.columns.length)} />
-            <span className="truncate font-semibold text-foreground">{column.name}</span>
-            <span className="text-xs tabular-nums text-foreground/70">{column.count}</span>
-            {column.total === "" ? null : (
-              <Amount
-                text={column.total}
-                className="ms-auto text-xs font-semibold text-foreground"
-              />
+          <section
+            data-over={over === column.id ? true : undefined}
+            className={cn(
+              "flex max-h-full min-h-0 flex-col rounded-xl border border-border/60 p-1.5 transition-[background-color,border-color] duration-150 motion-reduce:transition-none dark:border-foreground/[0.06]",
+              SPACE_WELL,
+              "data-over:border-primary/50 data-over:bg-primary/[0.07] dark:data-over:border-primary/60 dark:data-over:bg-primary/[0.14]",
             )}
-          </h2>
-          <ul className="flex min-h-12 flex-col gap-1.5 overflow-y-auto">
-            {column.deals.map((deal, index) => {
-              const row = column.rows[index];
-              if (row === undefined) return null;
-              return (
-                <li key={deal.key}>
-                  <DealCard
-                    deal={deal}
-                    row={row}
-                    stages={props.stages}
-                    busy={props.busy}
-                    pending={props.pending?.key === deal.key}
-                    selected={props.selected === deal.key}
-                    onOpen={() => props.onOpen(deal.key)}
-                    onMove={(to) => props.onMove(deal, to)}
-                    onLost={() => props.onLost(deal)}
-                    onDrag={(start) => {
-                      setDragging(start ? deal : null);
-                      if (!start) setOver(null);
-                    }}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+          >
+            <h2 className="flex min-h-8 items-center gap-2 px-2 pb-1 text-sm">
+              <ToneDot tone={stageTone(at, props.columns.length)} />
+              <span className="truncate font-semibold text-foreground">{column.name}</span>
+              <span className="text-xs tabular-nums text-foreground/70">{column.count}</span>
+              {column.total === "" ? null : (
+                <Amount
+                  text={column.total}
+                  className="ms-auto text-xs font-semibold text-foreground"
+                />
+              )}
+            </h2>
+            <ul className="flex min-h-12 flex-col gap-1.5 overflow-y-auto">
+              {column.deals.map((deal, index) => {
+                const row = column.rows[index];
+                if (row === undefined) return null;
+                return (
+                  <li key={deal.key}>
+                    <DealCard
+                      deal={deal}
+                      row={row}
+                      stages={props.stages}
+                      busy={props.busy}
+                      pending={props.pending?.key === deal.key}
+                      selected={props.selected === deal.key}
+                      onOpen={() => props.onOpen(deal.key)}
+                      onMove={(to) => props.onMove(deal, to)}
+                      onLost={() => props.onLost(deal)}
+                      onDrag={(start) => {
+                        setDragging(start ? deal : null);
+                        if (!start) setOver(null);
+                      }}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
       ))}
       <div className="flex w-40 shrink-0 flex-col gap-3">
         <div

@@ -239,10 +239,10 @@ function useKinUnavailableLink(
   return input.invalidLink === null ? null : { kind: input.invalidLink, hides: "none" };
 }
 
-/** The layout over Tasks, Money, Clients and Docs: one view, so moving between them keeps it. */
 /** Places drawn in the space kit's look: its canvas, raised groups and quiet people. */
 const SPACED_PLACES: ReadonlySet<KinPlace> = new Set<KinPlace>(["tasks", "money", "clients"]);
 
+/** The layout over Tasks, Money, Clients and Docs: one view, so moving between them keeps it. */
 export function KinPlacesRoute() {
   const { environmentId, orgId } = useParams({ from: PLACES_ROUTE });
   const search = useSearch({ from: PLACES_ROUTE });
