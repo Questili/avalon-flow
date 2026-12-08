@@ -698,6 +698,12 @@ const triageHistory = Effect.fn("KinGitHubWatch.triageHistory")(function* (
   };
 });
 
+const escapeDiffControls = (text: string) =>
+  text.replace(
+    /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g,
+    (ch) => `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`,
+  );
+
 /**
  * A PR's diff as GitHub gives it, from `base` (a commit, so every read compares the same) to that
  * head; `partial` when GitHub's answer ran past what Kin keeps of it.
@@ -711,7 +717,9 @@ export const wholeDiff = (
     Accept: "application/vnd.github.diff",
   }).pipe(
     Effect.map((answer) =>
-      answer.status === 200 ? { text: answer.text, partial: answer.truncated === true } : undefined,
+      answer.status === 200
+        ? { text: escapeDiffControls(answer.text), partial: answer.truncated === true }
+        : undefined,
     ),
   );
 

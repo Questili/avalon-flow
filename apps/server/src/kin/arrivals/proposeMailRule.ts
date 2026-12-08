@@ -17,7 +17,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { keySentSql } from "../chat/keySent.ts";
+import { typedSql } from "../chat/keySent.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { effectiveAudience, SHARED_THREAD_PREFIX, turnChat } from "../lead/Audience.ts";
 import { agentsNamed, describeAgents } from "../lead/Handoff.ts";
@@ -78,12 +78,10 @@ const sourceOf = Effect.fn("KinMailRules.proposalSource")(function* (
       AND m.message_id = json_extract(e.json, '$.messageId')
     WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId} AND e.wakeup_id = ${turn.wakeupId}
       AND e.event_id = ${sourceEventId} AND e.tag = 'chat.message' AND e.state = 'claimed'
-      AND json_extract(e.json, '$.origin') IS NULL AND m.origin_json IS NULL
+      AND json_extract(e.json, '$.origin') IS NULL
       AND json_extract(e.json, '$.provenance._tag') = 'human'
       AND json_extract(e.json, '$.provenance.personId') = m.author_person_id
-      AND m.author_kind = 'human' AND m.kind = 'text' AND m.status = 'posted'
-      AND COALESCE(m.client_message_id, '') NOT LIKE 'send:private:%'
-      AND NOT ${sql.literal(keySentSql("m.client_message_id"))}`;
+      AND ${sql.literal(typedSql("m"))} AND m.kind = 'text' AND m.status = 'posted'`;
   if (source === undefined || (yield* turnChat(turn))?.chatId !== source.chatId)
     return yield* ownMessage;
   yield* checkMailRuleOwner(turn.orgId, source.personId);

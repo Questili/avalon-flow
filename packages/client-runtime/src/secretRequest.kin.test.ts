@@ -48,3 +48,38 @@ describe("a secret request waiting for its answer", () => {
     for (const line of words) expect(line).not.toMatch(/secur|privat/i);
   });
 });
+
+describe("a company chat's secret request", () => {
+  it("names the one use of a key it saves itself, before and after the answer", () => {
+    const key = { use: { kind: "connection_key", label: "ShipBob" } } as const;
+    const words = "Used once to replace ShipBob's key. Not stored in chat.";
+    expect(secretRequestPrivacyNote(key)).toBe(words);
+    expect(secretRequestDisplay({ secretStatus: "saved", ...key }, "local")).toMatchObject({
+      label: words,
+    });
+  });
+
+  it("says a reply's file goes when the reply ends, or within 25 hours at worst", () => {
+    const company = { delivery: "file", lifetime: "reply" } as const;
+    expect(secretRequestPrivacyNote(company)).toBe(
+      "Goes into a file on the company's computer for this reply, deleted when it ends or within 25 hours. Not shown in chat.",
+    );
+    expect(secretRequestPrivacyNote({ ...company, fields: [] })).toBe(
+      "Goes into files on the company's computer for this reply, deleted when it ends or within 25 hours. Not shown in chat.",
+    );
+    expect(secretRequestDisplay({ secretStatus: "saved", ...company }, "local")).toMatchObject({
+      label:
+        "Saved to a file on the company's computer for that reply, deleted when it ends or within 25 hours. Not shown in chat.",
+    });
+    expect(
+      secretRequestDisplay({ secretStatus: "saved", ...company, fields: [] }, "local"),
+    ).toMatchObject({
+      label:
+        "Saved to files on the company's computer for that reply, deleted when it ends or within 25 hours. Not shown in chat.",
+    });
+    // T3's own threads carry neither and keep T3's words.
+    expect(secretRequestPrivacyNote({ delivery: "file" })).toBe(
+      "Goes into a file the agent can read for 24 hours. Not shown in chat.",
+    );
+  });
+});

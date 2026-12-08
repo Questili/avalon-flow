@@ -49,7 +49,7 @@ import {
 import { type Review, reviewHash } from "./statements/statementCard.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
 import { fileNamed as namedIn } from "../gendocs/brand.ts";
-import { keySentSql } from "../chat/keySent.ts";
+import { keySentSql, typedBy } from "../chat/keySent.ts";
 
 /** The lead tools for statements. Kin reads and matches; the owner confirms on Kin's card. */
 
@@ -374,8 +374,8 @@ const ownerSaid = Effect.fn("KinStatements.ownerSaid")(function* (lead: Lead, ev
     JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
       AND m.chat_id = json_extract(e.json, '$.chatId')
     WHERE e.org_id = ${lead.orgId} AND e.agent_id = ${lead.agentId} AND e.wakeup_id = ${lead.wakeupId}
-      AND e.event_id = ${eventId} AND e.tag = 'chat.message' AND m.author_kind = 'human'
-      AND m.author_person_id = a.owner_person_id AND m.origin_json IS NULL`;
+      AND e.event_id = ${eventId} AND e.tag = 'chat.message'
+      AND ${typedBy(sql, "m", sql.literal("a.owner_person_id"), sql.literal("json_extract(e.json, '$.chatId')"))}`;
   return row !== undefined;
 });
 
@@ -393,9 +393,8 @@ const ownerWrote = Effect.fn("KinStatements.ownerWrote")(function* (
   const rows = yield* sql<{ body: string }>`SELECT m.body FROM kin_messages m
     JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = ${lead.agentId}
     WHERE m.org_id = ${lead.orgId} AND m.chat_id = ${chatId} AND m.kind = 'text'
-      AND m.status <> 'deleted' AND m.author_kind = 'human'
-      AND m.author_person_id = a.owner_person_id AND m.origin_json IS NULL
-      AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+      AND m.status <> 'deleted'
+      AND ${typedBy(sql, "m", sql.literal("a.owner_person_id"), chatId)}
       AND m.seq >= COALESCE((SELECT MIN(f.seq) FROM kin_messages f,
           json_each(COALESCE(f.attachments_json, '[]')) one
         WHERE f.org_id = m.org_id AND f.chat_id = m.chat_id

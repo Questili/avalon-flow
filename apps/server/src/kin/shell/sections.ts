@@ -113,6 +113,7 @@ export const SECTIONS = {
     mail_rule: null,
     kin_connection_offer: null,
     kin_connection_note: null,
+    kin_connection_key: null,
     social_read: null,
     social_lookup: null,
     social_draft: null,

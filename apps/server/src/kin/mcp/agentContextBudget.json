@@ -140,6 +140,10 @@
       "desc": 1058,
       "schema": 178
     },
+    "kin_connection_key": {
+      "desc": 451,
+      "schema": 125
+    },
     "kin_connection_note": {
       "desc": 291,
       "schema": 121
@@ -435,7 +439,7 @@
     "groupReply": 3108,
     "teamRoom": 2761
   },
-  "kinToolIndexBytes": 8944,
+  "kinToolIndexBytes": 9014,
   "kinTurnStartBytes": {
     "claudeAgent": 32377,
     "codex": 32253,

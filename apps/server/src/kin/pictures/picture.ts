@@ -45,7 +45,7 @@ import { visualPage } from "../widgets/visualCard.ts";
 import { KinPictures } from "./KinPictures.ts";
 import { KinPictureRenderer, type PictureBrand, type PictureFile } from "./renderer.ts";
 import { KinPictureSize, pictureOutput } from "./sizes.ts";
-import { keySentSql } from "../chat/keySent.ts";
+import { typedSql } from "../chat/keySent.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 
 /**
@@ -123,8 +123,7 @@ const messageAskers = Effect.fn("KinPictures.askers")(function* (lead: Lead) {
   const rows = yield* sql<{ personId: string }>`SELECT DISTINCT m.author_person_id AS "personId"
     FROM kin_events e JOIN kin_messages m ON m.org_id = e.org_id
       AND m.message_id = json_extract(e.json, '$.messageId')
-      AND m.chat_id = json_extract(e.json, '$.chatId') AND m.author_kind = 'human'
-      AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+      AND m.chat_id = json_extract(e.json, '$.chatId') AND ${sql.literal(typedSql("m"))}
     WHERE e.org_id = ${lead.orgId} AND e.agent_id = ${lead.agentId}
       AND e.wakeup_id = ${lead.wakeupId} AND e.tag IN ('chat.message', 'widget.action')
       AND json_extract(e.json, '$.origin') IS NULL

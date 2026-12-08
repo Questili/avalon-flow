@@ -68,7 +68,7 @@ import { sensitiveNow } from "../work/recordRows.ts";
 import { viewVersionVisible } from "../work/teamView.ts";
 import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
-import { keySentSql } from "./keySent.ts";
+import { typedSql } from "./keySent.ts";
 import { chatShared, readableBy, readableFrom, recordJoin, visibleToPeople } from "./sharing.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
@@ -477,8 +477,7 @@ export const latestOwnTextAtSql = (
   through: string,
 ) => sql`SELECT created_at FROM kin_messages
     WHERE org_id = ${scope.orgId} AND chat_id = ${scope.chatId} AND author_person_id = ${scope.personId}
-      AND author_kind = 'human' AND kind = 'text' AND status = 'posted' AND origin_json IS NULL
-      AND NOT ${sql.literal(keySentSql("client_message_id"))}
+      AND ${sql.literal(typedSql("kin_messages"))} AND kind = 'text' AND status = 'posted'
       AND created_at > ${since} AND created_at <= ${through}
     ORDER BY created_at DESC LIMIT 1`;
 

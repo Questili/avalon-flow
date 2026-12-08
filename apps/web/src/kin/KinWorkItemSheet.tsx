@@ -88,7 +88,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinWorkList";
 import { Link, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -154,7 +154,6 @@ import {
   SheetPopup,
   SheetTitle,
 } from "../components/ui/sheet";
-import { Skeleton } from "../components/ui/skeleton";
 import { Switch } from "../components/ui/switch";
 import { cn } from "../lib/utils";
 import { Textarea } from "../components/ui/textarea";
@@ -181,6 +180,8 @@ import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { KinAskRecord } from "./KinAskRecord";
 import { KinPinToChatDialog } from "./KinPinToChatDialog";
 import { kinClient } from "./kinClient";
+import { kinOpeningTitle } from "./kinNextCode";
+import { KinTaskLoadingBars, KinTaskLoadingHeader } from "./KinTaskOpening";
 import { openDestination } from "./KinNotifications";
 import { KinWatchLine } from "./KinWatchLine";
 import {
@@ -237,18 +238,6 @@ const PAGE_FRAME = {
   ),
 };
 type KinItemFrame = typeof SHEET_FRAME | typeof PAGE_FRAME;
-
-const NO_ITEM: ReturnType<typeof kinClient.workItem> = Atom.make(AsyncResult.initial());
-
-/** Whether the record open by key is a task or a list entry, once its read has answered. */
-export function useKinOpenedKind(target: KinWorkTarget, key: KinRecordKey | null) {
-  const { environmentId, orgId } = target;
-  const result = useAtomValue(
-    key === null ? NO_ITEM : kinClient.workItem({ environmentId, input: { orgId, key } }),
-  );
-  const item = Option.getOrNull(AsyncResult.value(result));
-  return item === null ? "unknown" : item.list === undefined ? "task" : "entry";
-}
 
 const focusOnMount = (node: HTMLElement | null) => node?.focus({ preventScroll: true });
 
@@ -408,42 +397,34 @@ export function KinWorkItemSheet(
     ) : (
       <>
         <Frame.Header>
-          <Frame.Title>
-            {state._tag === "gone"
-              ? goneCopy.title
-              : state._tag === "failed"
-                ? failedCopy.title
-                : itemKey}
-          </Frame.Title>
-          <Frame.Description>
-            {state._tag === "gone"
-              ? goneCopy.detail
-              : state._tag === "failed"
-                ? failedCopy.detail
-                : "Loading…"}
-          </Frame.Description>
-        </Frame.Header>
-        <div className="flex flex-col items-start gap-3 px-6 pb-6">
           {state._tag === "loading" ? (
-            <div
-              className="flex w-full flex-col gap-2"
-              role="status"
-              aria-label={`Loading ${entryNoun}`}
-            >
-              <Skeleton className="h-4 w-4/5" />
-              <Skeleton className="h-3.5 w-3/5" />
-              <Skeleton className="h-3.5 w-2/5" />
-            </div>
-          ) : state._tag === "failed" ? (
-            <Button size="sm" variant="outline" onClick={() => appAtomRegistry.refresh(itemAtom)}>
-              Retry
-            </Button>
+            <KinTaskLoadingHeader
+              title={<Frame.Title>{kinOpeningTitle(itemKey) ?? itemKey}</Frame.Title>}
+            />
           ) : (
-            <Button size="sm" variant="outline" onClick={close}>
-              {kinWorkBackTo(kinSectionNamed(shell, entryKind.place))}
-            </Button>
+            <>
+              <Frame.Title>{state._tag === "gone" ? goneCopy.title : failedCopy.title}</Frame.Title>
+              <Frame.Description>
+                {state._tag === "gone" ? goneCopy.detail : failedCopy.detail}
+              </Frame.Description>
+            </>
           )}
-        </div>
+        </Frame.Header>
+        {state._tag === "loading" ? (
+          <KinTaskLoadingBars noun={entryNoun} />
+        ) : (
+          <div className="flex flex-col items-start gap-3 px-6 pb-6">
+            {state._tag === "failed" ? (
+              <Button size="sm" variant="outline" onClick={() => appAtomRegistry.refresh(itemAtom)}>
+                Retry
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={close}>
+                {kinWorkBackTo(kinSectionNamed(shell, entryKind.place))}
+              </Button>
+            )}
+          </div>
+        )}
       </>
     );
 

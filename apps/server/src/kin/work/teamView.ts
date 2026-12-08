@@ -38,7 +38,7 @@ import {
   sensitiveNow,
   wordsOf,
 } from "./recordRows.ts";
-import { keySentSql } from "../chat/keySent.ts";
+import { typedSql } from "../chat/keySent.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 
 // SQLite 3.54 can replan on a bare comparison or LIMIT parameter. Unary + keeps the value bound
@@ -923,8 +923,7 @@ const ownDirectAsk = Effect.fn("KinTeamView.ownDirectAsk")(function* (
     recordId: string | null;
     seq: number | null;
   }>`SELECT CASE e.tag WHEN 'chat.message' THEN
-        (m.author_kind = 'human' AND m.author_person_id = ${personId} AND m.origin_json IS NULL
-          AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+        (${sql.literal(typedSql("m"))} AND m.author_person_id = ${personId}
           AND json_extract(e.json, '$.origin') IS NULL AND c.kind = 'direct'
           AND c.archived_at IS NULL AND c.direct_key = ${key})
       ELSE (json_extract(e.json, '$.origin.personId') = ${personId}

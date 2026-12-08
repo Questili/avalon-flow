@@ -184,7 +184,7 @@ import { holdFor, relayWakeup } from "../triggers/quietHold.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
-import { keyMessageSourceKey, keySentSql } from "./keySent.ts";
+import { keyMessageSourceKey, typedSql } from "./keySent.ts";
 import { stampEvent } from "../lead/OutsideContent.ts";
 import { canManageGroup, memberReads } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
@@ -1458,7 +1458,6 @@ const make = Effect.gen(function* () {
     if (sender === undefined || wakeupId === undefined || message.author._tag !== "agent") return;
     const { orgId, chatId } = message;
     const { agentId } = message.author;
-    const sendPrefix = Repository.storedClientId("send", "");
     const [request] = yield* sql<{ waitingId: KinWaitingId }>`SELECT w.waiting_id AS "waitingId"
       FROM kin_chats c
       JOIN kin_chat_members recipient ON recipient.org_id = c.org_id AND recipient.chat_id = c.chat_id
@@ -1474,8 +1473,8 @@ const make = Effect.gen(function* () {
         AND e.wakeup_id = ${wakeupId} AND json_extract(e.json, '$.origin') IS NULL
       JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
         AND m.chat_id = w.chat_id AND m.seq > r.seq
-        AND m.status = 'posted' AND m.author_kind = 'human' AND m.author_person_id = w.person_id
-        AND m.origin_json IS NULL
+        AND m.status = 'posted' AND m.author_person_id = w.person_id
+        AND ${sql.literal(typedSql("m"))}
         AND ((e.tag = 'chat.message' AND m.kind = 'text' AND trim(m.body) <> '')
           OR (e.tag = 'widget.action' AND m.kind = 'widget_action'
             AND json_extract(e.json, '$.chatId') = m.chat_id
@@ -1483,10 +1482,6 @@ const make = Effect.gen(function* () {
               AND card.widget_id = m.widget_id AND card.chat_id = w.chat_id)))
       WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
         AND w.chat_id <> c.chat_id AND ${sql.literal(ownerLevelSql("w.org_id", "w.person_id"))}
-        AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
-        AND NOT EXISTS (SELECT 1 FROM kin_handoffs h WHERE h.org_id = m.org_id
-          AND h.message_id = substr(m.client_message_id, ${sendPrefix.length + 1})
-          AND substr(m.client_message_id, 1, ${sendPrefix.length}) = ${sendPrefix})
         AND NOT EXISTS (SELECT 1 FROM kin_messages sent WHERE sent.org_id = c.org_id
           AND sent.chat_id = c.chat_id AND sent.author_agent_id = ${agentId}
           AND sent.seq < ${message.seq}

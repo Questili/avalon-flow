@@ -11,7 +11,7 @@ import { KIN_LIST_ACCEPT } from "./kinLists.ts";
 /**
  * New list: a name, typed fields and categories, as an agent's `list_define` names them. The host
  * makes it at once (the owner level's tap is the agreement) and its sentence is shown when it
- * refuses: a taken name or prefix, or one of Avalon Flow's own lists.
+ * refuses: a taken name or one of Avalon Flow's own lists.
  */
 
 /** The host's own limits (`KinListDefineInput`). */
