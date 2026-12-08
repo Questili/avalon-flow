@@ -19,7 +19,8 @@ import {
   type Page,
 } from "playwright-core";
 
-import { deviceInvite, personIdOf, rpcAs } from "../kin-verify/actors.ts";
+import { database, deviceInvite, personIdOf, rpcAs } from "../kin-verify/actors.ts";
+import { BENCH } from "../kin-verify/benchSeed.ts";
 import {
   instanceOf,
   isAlive,
@@ -798,17 +799,12 @@ async function checks(
     async (page) => {
       await page.getByText("Studio floor", { exact: true }).first().waitFor({ timeout: 60_000 });
       await settle(page);
-      await page.keyboard.press("ControlOrMeta+k");
-      await page.getByPlaceholder(PALETTE_SEARCH).waitFor({ timeout: 60_000 });
-      await page.keyboard.type("theme editor");
-      await page
-        .getByRole("option", { name: /Toggle theme editor/ })
-        .first()
-        .click();
+      // The palette offers it only on coding screens; its shortcut works everywhere.
+      await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyT");
       await page
         .getByRole("button", { name: "Close the theme editor" })
         .waitFor({ timeout: 60_000 });
-      return "theme editor opened from the palette over Chats";
+      return "theme editor opened by its shortcut over Chats";
     },
     wide,
   );
@@ -818,45 +814,51 @@ async function checks(
     const now = new Date().toISOString();
     const later = new Date(Date.now() + 600_000).toISOString();
     const device = { deviceType: "mobile", os: "Android", browser: "Chrome" };
-    const edit = (line: string) => {
-      if (line.includes('"requireConnectDeviceApproval":'))
-        return line.replace(
-          /"requireConnectDeviceApproval":(true|false)/g,
-          `"requireConnectDeviceApproval":${approval}`,
-        );
-      if (!line.includes('"type":"snapshot","payload":{"pairingLinks"')) return line;
-      const frame = JSON.parse(line);
-      for (const value of frame.values ?? []) {
-        if (value?.type !== "snapshot" || !Array.isArray(value.payload?.pairingLinks)) continue;
-        if (approval)
-          value.payload.pairingLinks.push({
-            id: "invented-link",
-            scopes: ["orchestration:read"],
-            permissions: ["orchestration:read"],
-            subject: "connect-device",
-            createdAt: now,
-            expiresAt: later,
-            connectDeviceRequest: { verificationCode: "ABCD-EFGH", client: device },
-          });
-        else
-          value.payload.connectDevices = [
-            {
-              proofKeyThumbprint: "invented-thumbprint",
-              verificationCode: "ABCD-EFGH",
-              client: device,
-              approvedAt: now,
-            },
-          ];
-      }
-      return JSON.stringify(frame);
+    const link = {
+      id: "invented-link",
+      scopes: ["orchestration:read"],
+      permissions: ["orchestration:read"],
+      subject: "connect-device",
+      createdAt: now,
+      expiresAt: later,
+      connectDeviceRequest: { verificationCode: "ABCD-EFGH", client: device },
+    };
+    const signedIn = {
+      proofKeyThumbprint: "invented-thumbprint",
+      verificationCode: "ABCD-EFGH",
+      client: device,
+      approvedAt: now,
+    };
+    // A large snapshot arrives in pieces, so the edit is plain text on its opening, which the
+    // first piece always holds.
+    const opening = '"type":"snapshot","payload":{"pairingLinks":[';
+    const added = approval
+      ? (rest: string) => `${opening}${JSON.stringify(link)}${rest.startsWith("]") ? "" : ","}`
+      : () =>
+          `"type":"snapshot","payload":{"connectDevices":[${JSON.stringify(signedIn)}],"pairingLinks":[`;
+    const edit = (text: string) => {
+      const approvalSet = text.replace(
+        /"requireConnectDeviceApproval":(true|false)/g,
+        `"requireConnectDeviceApproval":${approval}`,
+      );
+      // The payload may carry its own list later on, which would win over one added at the opening.
+      const withDevice = approval
+        ? approvalSet
+        : approvalSet.replace(
+            /"connectDevices":\[(\]?)/g,
+            (_, empty: string) =>
+              `"connectDevices":[${JSON.stringify(signedIn)}${empty === "" ? "," : "]"}`,
+          );
+      const at = withDevice.indexOf(opening);
+      if (at < 0) return withDevice;
+      const rest = withDevice.slice(at + opening.length);
+      return withDevice.slice(0, at) + added(rest) + rest;
     };
     await context.routeWebSocket(/\/ws(\?|$)/, (socket) => {
       const server = socket.connectToServer();
       socket.onMessage((message) => server.send(message));
       server.onMessage((message) =>
-        socket.send(
-          typeof message === "string" ? message.split("\n").map(edit).join("\n") : message,
-        ),
+        socket.send(typeof message === "string" ? edit(message) : message),
       );
     });
   };
@@ -945,6 +947,31 @@ const median = (values: ReadonlyArray<number>) => {
   return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 };
 
+/**
+ * A chat settles 12 h after its last message and leaves the rows "visible" waits for, so a seed
+ * older than that has the owner say the long chat's last line again, the same on base and branch.
+ */
+async function keepStudioFloorAwake() {
+  const db = database(instance);
+  const chat = db
+    .prepare("select chat_id, last_message_at from kin_chats where title = ?")
+    .get(BENCH.group) as { chat_id: string; last_message_at: string } | undefined;
+  db.close();
+  if (chat === undefined) throw new Error(`no "${BENCH.group}" chat in ${instance.name}`);
+  if (Date.now() - Date.parse(chat.last_message_at) < 6 * 3_600_000) return;
+  const owner = await rpcAs(instance, "owner");
+  try {
+    await owner.call("kin.messages.send", {
+      chatId: chat.chat_id,
+      clientMessageId: `kin-bench-awake-${Date.now()}`,
+      body: BENCH.lastLine,
+    });
+    log(`"${BENCH.group}" was quiet since ${chat.last_message_at}; said its last line again`);
+  } finally {
+    owner.close();
+  }
+}
+
 async function main() {
   const seed = readSeed(instance);
   if (seed === undefined)
@@ -952,6 +979,7 @@ async function main() {
   log(`checkout ${checkout}; out ${out}`);
   const server = await startServer(instance);
   log(`server ${server.origin} pid ${server.pid}`);
+  await keepStudioFloorAwake();
   const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
   const samples: Array<Sample> = [];
   const e2eSamples: Array<Record<string, number | string>> = [];
