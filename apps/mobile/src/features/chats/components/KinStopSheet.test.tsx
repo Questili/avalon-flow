@@ -112,7 +112,7 @@ it("says it stops agents only, then lists each with its own Stop and offers Stop
   using view = sheet({
     kind: "several",
     rows: [row("asha"), row("ravi")],
-    stopAll: ["wake-asha", "wake-ravi"],
+    stopAll: [row("asha").wakeupId, row("ravi").wakeupId],
   });
   expect(view.title).toBe("Stop agents in this chat?");
   expect(view.texts[0]).toBe(LINE);
@@ -153,7 +153,11 @@ it("marks each stopping row, a run that had already ended, and a stop that faile
 it("a refused Stop says who may stop agents here, in place of every choice", () => {
   const refusal = "Only an owner here or whoever manages this group can stop agents.";
   using view = sheet(
-    { kind: "several", rows: [row("asha"), row("ravi")], stopAll: ["wake-asha", "wake-ravi"] },
+    {
+      kind: "several",
+      rows: [row("asha"), row("ravi")],
+      stopAll: [row("asha").wakeupId, row("ravi").wakeupId],
+    },
     refusal,
   );
   expect(view.alerts).toEqual([refusal]);
