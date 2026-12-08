@@ -619,7 +619,7 @@ const gitBytes = (...args) => gitBytesWithInput(undefined, args);
 function gitBytesWithInput(input, args) {
   return NodeChildProcess.execFileSync("git", ["--literal-pathspecs", ...args], {
     input,
-    maxBuffer: 32 * 1024 * 1024,
+    maxBuffer: 1024 * 1024 * 1024,
   });
 }
 

@@ -126,6 +126,8 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   type EnvironmentId,
+  type KinChatId,
+  type KinChatMembersResult,
   type KinPersonId,
   KinRecordKey,
   type KinSendTry,
@@ -136,7 +138,9 @@ import ChatMarkdown from "../components/ChatMarkdown";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { kinCardStopOptions, kinStopDialogCopy } from "@t3tools/client-runtime/kin/kinStopDialog";
 import { ChevronDownIcon, FileTextIcon } from "lucide-react";
 import {
   Menu,
@@ -293,6 +297,7 @@ export const KinCard = memo(function KinCard(props: {
           ownerLevel={ownerLevel}
           onTapped={props.onTapped}
           direct={props.direct}
+          chatId={props.widget?.chatId ?? null}
         />
       );
     case "country":
@@ -755,6 +760,9 @@ function KinMoneyInCheckCard(props: { readonly check: KinMoneyInCheckView }) {
   );
 }
 
+type KinMembersRead = AsyncResult.AsyncResult<KinChatMembersResult, unknown> | null;
+const noMembersAtom: Atom.Atom<KinMembersRead> = Atom.make<KinMembersRead>(null);
+
 function KinChoiceCard(props: {
   readonly choice: KinChoiceCardView;
   /** The card as an ask; its blocks are drawn when this build knows them, and never for a mail. */
@@ -766,8 +774,21 @@ function KinChoiceCard(props: {
   readonly onTapped?: (() => void) | undefined;
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
   readonly direct?: boolean | undefined;
+  readonly chatId: KinChatId | null;
 }) {
   const { choice, environmentId } = props;
+  // A Stop on a card follows the one stopping rule: the group's answer says whether to offer it.
+  const membersAtom: Atom.Atom<KinMembersRead> =
+    props.chatId !== null &&
+    props.direct !== true &&
+    choice.options.some((option) => option.stopsAgent)
+      ? kinClient.chatMembers({ environmentId, input: { chatId: props.chatId } })
+      : noMembersAtom;
+  const members = useAtomValue(membersAtom);
+  const stopOptions = kinCardStopOptions(
+    choice.options,
+    members === null ? undefined : Option.getOrNull(AsyncResult.value(members))?.canStopAgents,
+  );
   const blocks = props.ask?.kind === "blocks" && choice.send === null ? props.ask : null;
   const m = useMessages();
   const [filled, setFilled] = useState<KinAskFilled>({});
@@ -1224,7 +1245,7 @@ function KinChoiceCard(props: {
         <>
           <CardNotice notice={status?.notice} />
           <div className="flex flex-col gap-1.5 pt-1">
-            {(status?.behind === true ? [] : choice.options).map((option) => (
+            {(status?.behind === true ? [] : stopOptions.options).map((option) => (
               <div key={option.id} className="flex flex-col gap-0.5">
                 <Button
                   variant="outline"
@@ -1242,6 +1263,11 @@ function KinChoiceCard(props: {
                 )}
               </div>
             ))}
+            {stopOptions.stopNote && status?.behind !== true ? (
+              <p className="px-1 text-xs text-muted-foreground">
+                {kinStopDialogCopy(m).cardStopOnly}
+              </p>
+            ) : null}
             {editable && status?.behind !== true ? (
               <Button
                 variant="outline"
