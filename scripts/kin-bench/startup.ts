@@ -305,7 +305,7 @@ interface Sample {
   readonly responsiveMs: number;
   readonly scriptEncodedB: number;
   readonly scriptTransferB: number;
-  /** Script fetched after the list showed, before the page settled: what it loads ahead. */
+  /** Script fetched after the list showed, until the quiet window ended: what it loads ahead. */
   readonly afterVisibleScriptEncodedB: number;
   readonly afterVisibleScriptTransferB: number;
   readonly scriptRequests: number;
@@ -434,8 +434,14 @@ async function measure(
     longTasks: Array<[number, number]>;
     timeOrigin: number;
   };
+  const isScript = (entry: { name: string }) => /\.m?js(\?|$)/.test(new URL(entry.name).pathname);
   const before = resources.entries.filter((entry) => entry.end <= responsiveMs!);
-  const scripts = before.filter((entry) => /\.m?js(\?|$)/.test(new URL(entry.name).pathname));
+  const scripts = before.filter(isScript);
+  // Everything that arrived after the list showed, up to now (the quiet window after it settled):
+  // cut at "responsive", a fetch that never blocked the main thread would not be counted at all.
+  const scriptsAfterVisible = resources.entries.filter(
+    (entry) => isScript(entry) && entry.end > visibleMs!,
+  );
   const sum = (
     list: ReadonlyArray<{ encoded: number; transfer: number }>,
     key: "encoded" | "transfer",
@@ -480,14 +486,8 @@ async function measure(
     scriptEncodedB: sum(scripts, "encoded"),
     scriptTransferB: sum(scripts, "transfer"),
     scriptRequests: scripts.length,
-    afterVisibleScriptEncodedB: sum(
-      scripts.filter((entry) => entry.end > visibleMs!),
-      "encoded",
-    ),
-    afterVisibleScriptTransferB: sum(
-      scripts.filter((entry) => entry.end > visibleMs!),
-      "transfer",
-    ),
+    afterVisibleScriptEncodedB: sum(scriptsAfterVisible, "encoded"),
+    afterVisibleScriptTransferB: sum(scriptsAfterVisible, "transfer"),
     allEncodedB: sum(before, "encoded") + resources.document.encoded,
     allTransferB: sum(before, "transfer") + resources.document.transfer,
     documentTransferB: resources.document.transfer,

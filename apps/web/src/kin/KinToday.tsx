@@ -2,6 +2,7 @@ import type { KinReadState } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinWorkListsMoved } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { useNavigate } from "@tanstack/react-router";
 
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { retryKinAccess } from "./kinClient";
 import { KinNeedsYou } from "./KinNeedsYou";
@@ -28,7 +29,9 @@ export function KinToday(props: KinWorkTarget & { readonly fallback: React.React
     ready ? directory.names.me : null,
     ready && !state.stale ? kinWorkListsMoved(state.live, ["work"]) : null,
   );
-  useKinNextTaskCode(ready && !state.stale);
+  // A phone's Chats keeps Today mounted but hidden, and nothing on it can be tapped there.
+  const shown = useMediaQuery("md");
+  useKinNextTaskCode(ready && !state.stale && shown);
   // Someone the host keeps from Work gets the fallback; a device whose sign-in can't read it is told.
   if (state._tag === "refused" && state.device !== true) return props.fallback;
   const params = { environmentId, orgId };
