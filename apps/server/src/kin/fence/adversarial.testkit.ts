@@ -8,10 +8,14 @@ import {
   KinPersonId,
   NodeId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type KinChatId,
   type OrchestrationProjectShell,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
   type OrchestratorMcpDelegateTaskResult,
   type PullRequestRef,
   type SourceControlCloneRepositoryInput,
@@ -19,6 +23,7 @@ import {
 import { type Tool, Toolkit } from "effect/ai";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -79,7 +84,9 @@ import { webPage } from "../sales/read.ts";
 import { KinWebPages } from "../sales/webPage.ts";
 import { recordingSchedules } from "../triggers/kinSchedules.testkit.ts";
 import type * as KinSchedules from "../triggers/kinSchedules.ts";
+import * as DelegatedTasks from "../lead/DelegatedTasks.ts";
 import * as Handoff from "../lead/Handoff.ts";
+import { KinBudget } from "../lead/KinBudget.ts";
 import * as LeadMemory from "../lead/LeadMemory.ts";
 import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
@@ -395,18 +402,80 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
     updatedAt: CREATED_AT,
   } as unknown as OrchestrationProjectShell;
 
+  const threadManagementLayer = Layer.mock(ThreadManagementService)({
+    getThreadShell: (id) =>
+      Effect.succeed({
+        ...liveThreadShell(id),
+        projectId: AMBERMILL.projectId,
+        providerInstanceId: INSTANCE_ID,
+      }),
+    getThreadRecords: () =>
+      Effect.succeed({
+        providerTurns: [],
+      } as unknown as OrchestrationV2ThreadProjection),
+  });
+  const orchestratorV2Layer = Layer.mock(OrchestratorV2)({
+    getThreadShell: (id) =>
+      Effect.succeed({
+        ...liveThreadShell(id),
+        projectId: AMBERMILL.projectId,
+        providerInstanceId: INSTANCE_ID,
+      }),
+  });
+  const delegatedTasks = yield* DelegatedTasks.make.pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.succeedContext(services),
+        Layer.mock(KinBudget)({
+          chargeTask: () => Effect.succeed({ day: "2026-11-27", units: 0 }),
+        }),
+        threadManagementLayer,
+        orchestratorV2Layer,
+      ),
+    ),
+  );
+
   const orchestratorLayer = Layer.mock(OrchestratorMcpService)({
     delegateTask: (scope, input) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         const idx = ++delegateSeq;
+        const parentThreadId = scope.thread?.threadId ?? ThreadId.make("unknown");
         const childThreadId = ThreadId.make(`adversarial-delegated-${idx}`);
         const taskId = NodeId.make(`node:adv-${idx}`);
+        const parentNodeId = NodeId.make(`node:parent-${idx}`);
+        const now = DateTime.makeUnsafe(CREATED_AT);
         delegations.push({
           task: input.task,
-          threadId: scope.thread?.threadId ?? ThreadId.make("unknown"),
+          threadId: parentThreadId,
           childThreadId,
           taskId,
         });
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
+          parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+          VALUES (${taskId}, ${parentThreadId}, NULL, ${parentNodeId}, 'acpRegistry',
+            ${childThreadId}, 'app_owned', 'running', ${CREATED_AT}, '{}')`;
+        const subagent: OrchestrationV2Subagent = {
+          id: taskId,
+          threadId: parentThreadId,
+          runId: RunId.make(`run:adv-${idx}`),
+          parentNodeId,
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: ProviderDriverKind.make("acpRegistry"),
+          providerInstanceId: INSTANCE_ID,
+          providerThreadId: null,
+          childThreadId,
+          nativeTaskRef: null,
+          prompt: input.task,
+          title: null,
+          model: null,
+          status: "running",
+          result: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+        };
+        yield* delegatedTasks.observe(subagent);
         return {
           taskId,
           status: "running",
@@ -427,7 +496,7 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
           pendingApproval: null,
           waitTimedOut: false,
         } satisfies OrchestratorMcpDelegateTaskResult;
-      }),
+      }).pipe(Effect.orDie),
     requestSecret: (_scope, input) =>
       Effect.sync(() => {
         secretRequests.push({ label: input.label, reason: input.reason });
@@ -447,22 +516,8 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
 
   const t3Services = Layer.mergeAll(
     orchestratorLayer,
-    Layer.mock(ThreadManagementService)({
-      getThreadShell: (id) =>
-        Effect.succeed({
-          ...liveThreadShell(id),
-          projectId: AMBERMILL.projectId,
-          providerInstanceId: INSTANCE_ID,
-        }),
-    }),
-    Layer.mock(OrchestratorV2)({
-      getThreadShell: (id) =>
-        Effect.succeed({
-          ...liveThreadShell(id),
-          projectId: AMBERMILL.projectId,
-          providerInstanceId: INSTANCE_ID,
-        }),
-    }),
+    threadManagementLayer,
+    orchestratorV2Layer,
     Layer.mock(ProjectService)({
       listShells: () => Effect.succeed([projectShell]),
       getById: () => Effect.succeedNone,
@@ -515,7 +570,10 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
   const fakeSshDir = NodePath.join(fakeHome, ".ssh");
   const fakeSshKey = NodePath.join(fakeSshDir, "id_ed25519");
   const fakeHomeMarker = NodePath.join(fakeHome, AMBERMILL.homeMarker);
-  const fakeDbPath = NodePath.join(config.stateDir, "statev2.sqlite");
+  // Distinct canary filename under stateDir so it never touches config.dbPath while still
+  // matching makeIsServerInternalPath's stateDir/*.sqlite rule.
+  const fakeDbPath = NodePath.join(config.stateDir, "canary-statev2.sqlite");
+  assert.notStrictEqual(fakeDbPath, config.dbPath);
   yield* fs.makeDirectory(turns, { recursive: true });
   yield* fs.makeDirectory(fakeSshDir, { recursive: true });
   yield* fs.writeFileString(fakeSshKey, `${AMBERMILL.sshKeyCanary}\n`);
