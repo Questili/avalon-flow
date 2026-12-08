@@ -3264,6 +3264,7 @@
   "d1e37949be64f38d": "Schließen",
   "91f2605ea8d7f345": [["name"], " konnte nicht gestoppt werden."],
   "00fb0bbe5db598a6": "Sie konnten nicht gestoppt werden.",
+  "107cc1feef1e3da2": "Nur der Inhaber oder die Person, die diese Gruppe erstellt hat, kann hier Agenten stoppen.",
   "76e7eb8c2850b6ce": "Nur der Inhaber oder die Person, die diese Gruppe erstellt hat, kann es stoppen.",
   "c406c37af4f11a8f": "Dieser Link wird abgelehnt, weil er mit http:// beginnt. Öffne Avalon Flow unter einer https://-Adresse und erstelle den Link dort.",
   "678c81cbe272c5a2": "Gets invoices",

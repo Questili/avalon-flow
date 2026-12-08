@@ -31,6 +31,8 @@ export function KinStopDialog(props: {
   readonly agentNames: ReadonlyMap<string, string>;
   /** A stop was asked from this dialog: Cancel reads Close, and an emptied list closes it. */
   readonly sent: boolean;
+  /** The host's refusal: said in place of the choices, with only Close. */
+  readonly refused: string | null;
   readonly onStop: (wakeupId: string) => void;
   readonly onStopAll: (wakeupIds: ReadonlyArray<string>) => void;
   readonly onClose: () => void;
@@ -56,6 +58,7 @@ export function KinStopDialog(props: {
           view={props.view}
           name={name}
           sent={props.sent}
+          refused={props.refused}
           cancelRef={cancel}
           onStop={props.onStop}
           onStopAll={props.onStopAll}
@@ -85,11 +88,13 @@ function KinStopDialogChoices(props: {
   readonly view: KinStopDialogView;
   readonly name: (agentId: string) => string;
   readonly sent: boolean;
+  readonly refused: string | null;
   readonly cancelRef: RefObject<HTMLButtonElement | null>;
   readonly onStop: (wakeupId: string) => void;
   readonly onStopAll: (wakeupIds: ReadonlyArray<string>) => void;
 }) {
-  const { copy, view, name, sent, cancelRef, onStop, onStopAll } = props;
+  const { copy, name, sent, refused, cancelRef, onStop, onStopAll } = props;
+  const view: KinStopDialogView = refused === null ? props.view : { kind: "none" };
   const rows = view.kind === "none" ? [] : view.kind === "one" ? [view.row] : view.rows;
   const failed = rows.filter((row) => row.stop === "failed");
   const [firstFailed] = failed;
@@ -102,7 +107,11 @@ function KinStopDialogChoices(props: {
   return (
     <>
       <div className="flex flex-col gap-3 px-6 pb-4">
-        {view.kind === "none" ? (
+        {refused !== null ? (
+          <p role="alert" className="text-sm text-foreground">
+            {refused}
+          </p>
+        ) : view.kind === "none" ? (
           <p role="status" className="text-sm text-muted-foreground">
             {copy.noneLeft}
           </p>
@@ -128,7 +137,7 @@ function KinStopDialogChoices(props: {
       </div>
       <AlertDialogFooter>
         <AlertDialogClose ref={cancelRef} render={<Button variant="outline" />}>
-          {sent || view.kind === "none" ? copy.close : copy.cancel}
+          {sent || refused !== null || view.kind === "none" ? copy.close : copy.cancel}
         </AlertDialogClose>
         {view.kind === "one" ? (
           <KinStopDialogOne copy={copy} row={view.row} name={name} onStop={onStop} />
@@ -179,7 +188,7 @@ function KinStopDialogAgent(props: {
           <p className="truncate text-xs text-muted-foreground">{row.doing}</p>
         )}
       </div>
-      {row.stop === "stopping" ? (
+      {row.stop === "stopping" && props.onStop !== null ? (
         <span role="status" className="shrink-0 text-xs text-muted-foreground">
           {copy.stopping}
         </span>

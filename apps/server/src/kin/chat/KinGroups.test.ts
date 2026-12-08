@@ -2547,3 +2547,88 @@ it.effect(
       assert.deepStrictEqual(stopped, [samsTurn.wakeupId, inOwners.wakeupId]);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "someone outside a group hears what a missing run gets; an owner outside it stops it on every path",
+  () =>
+    Effect.gen(function* () {
+      const { sql, groups, owner, orgId, tech, priya, sam, say, wake } = yield* seed;
+      const { stop, stopped } = yield* recordStops();
+      const backOffice = yield* groups.create([owner], {
+        orgId,
+        title: "Back office",
+        agentIds: [tech],
+        personIds: [sam.personId],
+      });
+      yield* say(sam, backOffice.chatId, "@Tech lead file the receipts");
+      const samsTurn = yield* wake(tech);
+      const missing = yield* refusal(
+        stop.interrupt([priya], { orgId, wakeupId: KinWakeupId.make("no-such-run") }),
+      );
+      assert.deepStrictEqual(
+        yield* refusal(stop.interrupt([priya], { orgId, wakeupId: samsTurn.wakeupId })),
+        missing,
+      );
+      assert.strictEqual(
+        (yield* refusal(stop.stopAll([priya], { chatId: backOffice.chatId }))).reason,
+        "not_found",
+      );
+      assert.deepStrictEqual(stopped, []);
+
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${sam.personId}`;
+      const stall = yield* groups.create([sam], {
+        orgId,
+        title: "Market stall",
+        agentIds: [tech],
+        personIds: [priya.personId],
+      });
+      yield* say(priya, stall.chatId, "@Tech lead count the float");
+      const priyasTurn = yield* wake(tech);
+      assert.deepStrictEqual(
+        yield* stop.interrupt([owner], { orgId, wakeupId: priyasTurn.wakeupId }),
+        { interrupted: true },
+      );
+      assert.deepStrictEqual(yield* stop.stopAll([owner], { chatId: stall.chatId }), {
+        interrupted: 1,
+        cancelled: 0,
+      });
+      assert.deepStrictEqual(stopped, [priyasTurn.wakeupId, priyasTurn.wakeupId]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a group whose creator left the company is still stoppable by the owner, and still not by a member",
+  () =>
+    Effect.gen(function* () {
+      const { sql, groups, owner, orgId, tech, priya, sam, say, wake } = yield* seed;
+      const { stop, stopped } = yield* recordStops();
+      yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${sam.personId}`;
+      const { chatId } = yield* groups.create([sam], {
+        orgId,
+        title: "Pop-up crew",
+        agentIds: [tech],
+        personIds: [priya.personId],
+      });
+      const left = "2026-12-08T10:00:00.000Z";
+      yield* sql`UPDATE kin_people SET removed_at = ${left}
+        WHERE person_id = ${sam.personId}`;
+      yield* sql`UPDATE kin_chat_members SET left_at = ${left}
+        WHERE chat_id = ${chatId} AND person_id = ${sam.personId}`;
+      yield* say(priya, chatId, "@Tech lead pack the van");
+      const running = yield* wake(tech);
+      const refused = { reason: "not_allowed", message: GROUP_STOP_REFUSAL };
+      assert.isFalse((yield* groups.members([priya], { chatId })).canStopAgents);
+      assert.deepStrictEqual(yield* refusal(stop.stopAll([priya], { chatId })), refused);
+      assert.deepStrictEqual(
+        yield* refusal(stop.interrupt([priya], { orgId, wakeupId: running.wakeupId })),
+        refused,
+      );
+      assert.deepStrictEqual(stopped, []);
+      assert.deepStrictEqual(yield* stop.stopAll([owner], { chatId }), {
+        interrupted: 1,
+        cancelled: 0,
+      });
+      assert.deepStrictEqual(stopped, [running.wakeupId]);
+    }).pipe(Effect.provide(layer)),
+);

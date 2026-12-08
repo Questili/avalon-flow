@@ -702,7 +702,7 @@ const make = Effect.gen(function* () {
       return {
         chat,
         canManage,
-        canStopAgents: canStopAgents !== "refused",
+        canStopAgents: canStopAgents === "allowed" || canStopAgents === "own_turns",
         members: members
           .flatMap((member) => {
             const displayName =

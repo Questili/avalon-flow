@@ -1,8 +1,15 @@
 import type { KinAgentId, KinPresence, KinWakeupId } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { KinStopState } from "./kinLive.ts";
-import { kinStopDialogCopy, kinStopDialogView } from "./kinStopDialog.ts";
+import {
+  kinCardStopOptions,
+  kinStopDialogCopy,
+  kinStopDialogView,
+  kinStopRefusal,
+} from "./kinStopDialog.ts";
 
 const NOW = Date.parse("2026-12-08T09:00:30.000Z");
 
@@ -82,5 +89,35 @@ describe("kinStopDialogCopy", () => {
     );
     expect(copy.titleOne("Tova")).toBe("Stop Tova?");
     expect(copy.failedOne("Tova")).toBe("Couldn't stop Tova.");
+  });
+});
+
+describe("kinStopRefusal", () => {
+  it("reads the host's not_allowed as a refusal with its sentence, and nothing else as one", () => {
+    const sentence = "Only the owner or this group's creator can stop agents here.";
+    expect(
+      kinStopRefusal(AsyncResult.failure(Cause.fail({ reason: "not_allowed", message: sentence }))),
+    ).toEqual({ refused: sentence });
+    expect(
+      kinStopRefusal(AsyncResult.failure(Cause.fail({ reason: "unavailable", message: "Down." }))),
+    ).toBeNull();
+    expect(kinStopRefusal(AsyncResult.success({ interrupted: 1, cancelled: 0 }))).toBeNull();
+  });
+});
+
+describe("kinCardStopOptions", () => {
+  const options = [
+    { label: "Keep going", stopsAgent: false },
+    { label: "Stop", stopsAgent: true },
+  ];
+  it("leaves out a card's Stop and says who can where the host says this person may not", () => {
+    expect(kinCardStopOptions(options, false)).toEqual({
+      options: [options[0]],
+      stopNote: true,
+    });
+  });
+  it("keeps every option where the host allows it or has not said", () => {
+    expect(kinCardStopOptions(options, true)).toEqual({ options, stopNote: false });
+    expect(kinCardStopOptions(options, undefined)).toEqual({ options, stopNote: false });
   });
 });

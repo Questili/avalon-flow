@@ -3236,6 +3236,7 @@
   "d1e37949be64f38d": "Fechar",
   "91f2605ea8d7f345": ["Não foi possível parar ", ["name"], "."],
   "00fb0bbe5db598a6": "Não foi possível pará-los.",
+  "107cc1feef1e3da2": "Só o proprietário ou quem criou este grupo pode parar agentes aqui.",
   "76e7eb8c2850b6ce": "Só o proprietário ou quem criou este grupo pode parar.",
   "c406c37af4f11a8f": "Este link será recusado porque começa com http://. Abra o Avalon Flow em um endereço que comece com https:// e crie o link lá.",
   "678c81cbe272c5a2": "Gets invoices",

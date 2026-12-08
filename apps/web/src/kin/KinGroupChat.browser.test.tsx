@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -13,6 +14,9 @@ const host = vi.hoisted(() => ({
   // What Stop all finds to stop, and whether this person may ask it at all.
   stopAllFound: 2,
   stopAllAllowed: null as unknown,
+  // The host refuses every Stop with its sentence, as for a member who may not stop here.
+  refuse: false,
+  members: null as null | Map<string, unknown>,
   // Renders of the feed (its rail hook runs once each) and of message rows.
   feedRenders: 0,
   rowRenders: 0,
@@ -126,6 +130,15 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const { commandRun } = await import("../../test/commandRun");
   const real = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  const refused = () =>
+    AsyncResult.failure(
+      Cause.fail({
+        _tag: "KinChatError",
+        reason: "not_allowed",
+        message: "Only the owner or this group's creator can stop agents here.",
+      }),
+    );
   const { emptyKinChat } = await import("@t3tools/client-runtime/kin/kinInboxModel");
   const { makeKinFixtureMessages } = await import("@t3tools/client-runtime/kin/kinChatFixtures");
   const [posted] = makeKinFixtureMessages(1);
@@ -275,6 +288,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       }),
     );
   const members = new Map([...chats.keys()].map((chatId) => [chatId, membersOf(chatId)]));
+  host.members = members;
   const inbox = Atom.make(synced({ chats: [...chats.keys()].map(summary) }));
   const orgs = Atom.make(AsyncResult.success({ orgs: [], me: [] }));
   const command = (label: string, record: (input: Record<string, unknown>) => void) => ({
@@ -283,6 +297,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
     run: commandRun(
       async (_registry: unknown, { input }: { readonly input: Record<string, unknown> }) => {
         record(input);
+        if (host.refuse && label === "test:interrupt") return refused();
         return AsyncResult.success({ interrupted: 2, cancelled: 0 });
       },
     ),
@@ -304,6 +319,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
         run: commandRun(
           async (_registry: unknown, { input }: { readonly input: Record<string, unknown> }) => {
             host.stopAll.push(input.chatId);
+            if (host.refuse) return refused();
             return AsyncResult.success({ interrupted: host.stopAllFound, cancelled: 0 });
           },
         ),
@@ -346,6 +362,7 @@ function setup(ownerLevel = true) {
   host.sends = [];
   host.ownerLevel = ownerLevel;
   host.stopAllFound = 2;
+  host.refuse = false;
   appAtomRegistry.set(host.stopAllAllowed as never, true as never);
   host.feedRenders = 0;
   host.rowRenders = 0;
@@ -473,6 +490,8 @@ describe("naming with @", () => {
       .toHaveAttribute("placeholder", "Name an agent with @ to get an answer");
   });
 });
+
+const refusalSentence = "Only the owner or this group's creator can stop agents here.";
 
 describe("Stop in a group", () => {
   const dialog = page.getByRole("alertdialog");
@@ -610,6 +629,59 @@ describe("Stop in a group", () => {
     await userEvent.click(page.getByRole("textbox"));
     await userEvent.keyboard("{Control>}.{/Control}");
     expect(dialog.query()).toBeNull();
+    expect(host.stopped).toEqual([]);
+    expect(host.stopAll).toEqual([]);
+  });
+
+  it("says Stopping… once for one agent: on its Stop, not again on its row", async () => {
+    setup();
+    await using _screen = await screen("chat-one-agent");
+    await openStop();
+    await userEvent.click(dialog.getByRole("button", { name: "Stop Finance" }));
+    await expect.element(dialog.getByRole("button", { name: "Stopping…" })).toBeVisible();
+    expect(dialog.getByText("Stopping…").elements()).toHaveLength(1);
+  });
+
+  it("takes a refused Stop all as the host's answer: asks for no agent and says its sentence", async () => {
+    setup();
+    host.refuse = true;
+    await using _screen = await screen("chat-busy");
+    await openStop();
+    await userEvent.click(dialog.getByRole("button", { name: "Stop all" }));
+    await expect.element(dialog.getByText(refusalSentence)).toBeVisible();
+    expect(host.stopAll).toEqual(["chat-busy"]);
+    expect(host.stopped).toEqual([]);
+    expect(dialog.getByText(/Couldn't stop/).query()).toBeNull();
+    expect(dialog.getByRole("button", { name: /^Stop/ }).query()).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+  });
+
+  it("says the host's sentence, not a failure, when one agent's Stop is refused", async () => {
+    setup();
+    host.refuse = true;
+    await using _screen = await screen("chat-busy");
+    await openStop();
+    await userEvent.click(dialog.getByRole("button", { name: "Stop Finance" }));
+    await expect.element(dialog.getByText(refusalSentence)).toBeVisible();
+    expect(dialog.getByText(/Couldn't stop/).query()).toBeNull();
+  });
+
+  it("stops offering Stop and says why when the host withdraws it while the dialog is open", async () => {
+    setup();
+    await using _screen = await screen("chat-busy");
+    await openStop();
+    await expect.element(dialog.getByRole("button", { name: "Stop all" })).toBeVisible();
+    const members = host.members!.get("chat-busy") as never;
+    const read = appAtomRegistry.get(members) as { readonly value: object };
+    appAtomRegistry.set(
+      members,
+      AsyncResult.success({ ...read.value, canStopAgents: false }) as never,
+    );
+    await expect.element(dialog.getByText(refusalSentence)).toBeVisible();
+    expect(dialog.getByRole("button", { name: /^Stop/ }).query()).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+    await expect.element(dialog).not.toBeInTheDocument();
     expect(host.stopped).toEqual([]);
     expect(host.stopAll).toEqual([]);
   });

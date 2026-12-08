@@ -3239,6 +3239,7 @@
   "d1e37949be64f38d": "Stäng",
   "91f2605ea8d7f345": ["Det gick inte att stoppa ", ["name"], "."],
   "00fb0bbe5db598a6": "Det gick inte att stoppa dem.",
+  "107cc1feef1e3da2": "Bara ägaren eller den som skapade gruppen kan stoppa agenter här.",
   "76e7eb8c2850b6ce": "Bara ägaren eller den som skapade gruppen kan stoppa det.",
   "c406c37af4f11a8f": "Länken avvisas eftersom den börjar med http://. Öppna Avalon Flow på en adress som börjar med https:// och skapa länken där.",
   "678c81cbe272c5a2": "Gets invoices",

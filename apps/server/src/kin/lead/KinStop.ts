@@ -601,7 +601,8 @@ const make = Effect.gen(function* () {
         return starter?.personId === person.personId ? "allowed" : "not_theirs";
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       if (may === "refused") return yield* groupStopRefused;
-      if (may === "not_theirs") return yield* notTheirTurn;
+      // Someone not in the run's group hears what a missing run gets, so its existence stays private.
+      if (may === "not_theirs" || may === "hidden") return yield* notTheirTurn;
       if (attached?.interrupt === undefined) return yield* unavailable;
       const lane = yield* heldLane(input.orgId, input.wakeupId);
       const outcome = yield* attached
@@ -630,16 +631,12 @@ const make = Effect.gen(function* () {
         WHERE chat_id = ${input.chatId} AND archived_at IS NULL ORDER BY chat_id LIMIT 1`;
       if (found === undefined) return yield* notFound;
       const person = yield* member(people, found.orgId);
-      const [inChat] = yield* sql`SELECT 1 FROM kin_chat_members
-        WHERE org_id = ${found.orgId} AND chat_id = ${input.chatId}
-          AND principal_kind = 'person' AND person_id = ${person.personId} AND left_at IS NULL
-        ORDER BY member_id LIMIT 1`;
-      if (inChat === undefined) return yield* notFound;
       const rule = yield* kinStopRule({
         orgId: found.orgId,
         personId: person.personId,
         target: { chatId: input.chatId },
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      if (rule === "hidden") return yield* notFound;
       if (rule === "refused") return yield* groupStopRefused;
       const stopsAny = rule === "allowed";
       const messageFilter = input.messageId ?? null;
@@ -964,7 +961,7 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(failed),
       );
-      if (rule === "refused") return false;
+      if (rule === "refused" || rule === "hidden") return false;
       if (row === undefined) {
         if (quietCard || rule !== "allowed") return false;
         // Not running: a turn a trouble holds for later is dropped instead, and its notice redrawn.
@@ -995,7 +992,7 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
           Effect.gen(function* () {
             // The rule again inside the claim, so a change of access since the request counts.
             const now = yield* kinStopRule({ orgId, personId, target: { wakeupId } });
-            if (now === "refused") return false;
+            if (now === "refused" || now === "hidden") return false;
             // The stalled-run card checked whom it asked; any other Stop is its starter's.
             if (now === "own_turns" && !quietCard) {
               const starter = yield* stopStarter(orgId, wakeupId);

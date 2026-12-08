@@ -1,4 +1,6 @@
 import type { KinPresence } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import type { AsyncResult } from "effect/reactivity";
 import { mFallback, msg, type M } from "gt-i18n";
 
 import { kinPresenceLine, type KinStopState } from "./kinLive.ts";
@@ -71,6 +73,24 @@ export function kinCardStopOptions<O extends { readonly stopsAgent: boolean }>(
   return { options: options.filter((option) => !option.stopsAgent), stopNote: true };
 }
 
+/** The host's answer that this person may not stop it, with its own sentence. */
+export interface KinStopRefused {
+  readonly refused: string;
+}
+
+/** A Stop's result as a refusal (`not_allowed`, with the host's sentence), or null if not one. */
+export function kinStopRefusal(
+  result: AsyncResult.AsyncResult<unknown, unknown>,
+): KinStopRefused | null {
+  if (result._tag !== "Failure") return null;
+  const error: unknown = Cause.squash(result.cause);
+  if (typeof error !== "object" || error === null) return null;
+  const { reason, message } = error as { readonly reason?: unknown; readonly message?: unknown };
+  return reason === "not_allowed" && typeof message === "string" && message.length > 0
+    ? { refused: message }
+    : null;
+}
+
 /** The group Stop dialog's words, for web and phone alike. */
 export function kinStopDialogCopy(resolve: M = mFallback) {
   return {
@@ -94,6 +114,7 @@ export function kinStopDialogCopy(resolve: M = mFallback) {
     close: resolve(msg({ context: "button, closes the dialog" })`Close`),
     failedOne: (name: string) => resolve(msg`Couldn't stop ${{ name }}.`),
     failedSome: resolve(msg("Couldn't stop them.")),
+    refusedHere: resolve(msg("Only the owner or this group's creator can stop agents here.")),
     cardStopOnly: resolve(msg("Only the owner or this group's creator can stop it.")),
   };
 }

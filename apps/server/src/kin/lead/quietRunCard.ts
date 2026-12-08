@@ -207,11 +207,13 @@ export const runQuiet = Effect.fn("KinQuietRun.run")(function* (tap: ActionTap, 
   // Its Stop follows the one stopping rule; Keep going stops nothing, so whom it asked may tap it.
   if (
     plan.kind === "quiet_stop" &&
-    (yield* kinStopRule({
-      orgId,
-      personId,
-      target: { wakeupId: KinWakeupId.make(plan.wakeupId) },
-    })) === "refused"
+    ["refused", "hidden"].includes(
+      yield* kinStopRule({
+        orgId,
+        personId,
+        target: { wakeupId: KinWakeupId.make(plan.wakeupId) },
+      }),
+    )
   )
     return yield* groupStopRefused;
   if (!plan.askers.includes(personId) && !(yield* ownerLevel(orgId, personId)))

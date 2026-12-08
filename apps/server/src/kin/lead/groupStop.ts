@@ -18,26 +18,32 @@ export const groupStopRefused = new KinChatError({
 });
 
 /**
- * Who may stop agents in a group: an owner or co-owner, and the group's creator (its one `owner`
- * member) while no owner or co-owner is in it. Nobody else, even for a turn they started.
+ * Who may stop agents in a group: any owner or co-owner of the company, in the group or not; the
+ * group's creator (its one `owner` member) while no owner or co-owner is a member. Other members
+ * are refused, even for a turn they started; anyone else is not told the group exists.
  */
-const allowedSql = (sql: SqlClient.SqlClient, personId: KinPersonId) => sql`CASE
+const decideSql = (sql: SqlClient.SqlClient, personId: KinPersonId) => sql`CASE
     WHEN EXISTS (SELECT 1 FROM kin_people sp WHERE sp.org_id = c.org_id
       AND sp.person_id = ${personId} AND sp.removed_at IS NULL
-      AND ${sql.literal(isOwnerLevelSql("sp"))}) THEN 1
+      AND ${sql.literal(isOwnerLevelSql("sp"))}) THEN 'allowed'
+    WHEN NOT EXISTS (SELECT 1 FROM kin_chat_members me WHERE me.org_id = c.org_id
+      AND me.chat_id = c.chat_id AND me.principal_kind = 'person'
+      AND me.person_id = ${personId} AND me.left_at IS NULL) THEN 'hidden'
     WHEN EXISTS (SELECT 1 FROM kin_chat_members creator WHERE creator.org_id = c.org_id
         AND creator.chat_id = c.chat_id AND creator.principal_kind = 'person'
         AND creator.person_id = ${personId} AND creator.role = 'owner' AND creator.left_at IS NULL)
       AND NOT EXISTS (SELECT 1 FROM kin_chat_members om JOIN kin_people op
         ON op.org_id = om.org_id AND op.person_id = om.person_id AND op.removed_at IS NULL
         WHERE om.org_id = c.org_id AND om.chat_id = c.chat_id AND om.principal_kind = 'person'
-          AND om.left_at IS NULL AND ${sql.literal(isOwnerLevelSql("op"))}) THEN 1
-    ELSE 0 END`;
+          AND om.left_at IS NULL AND ${sql.literal(isOwnerLevelSql("op"))}) THEN 'allowed'
+    ELSE 'refused' END`;
+
+export type KinStopDecision = "allowed" | "refused" | "hidden" | "own_turns";
 
 /**
- * The one rule every way a person stops working agents asks first. `refused`: a group they may not
- * stop agents in. `allowed`: all of it. `own_turns`: outside groups, only what they started, which
- * the caller checks (the turn's starter, or whom the stalled-run card asked).
+ * The one rule every way a person stops working agents asks first. `allowed`: all of it.
+ * `refused`: a group member who may not. `hidden`: not in the chat, answered like a missing run.
+ * `own_turns`: outside groups, only what they started, which the caller checks.
  */
 export const kinStopRule = Effect.fn("KinStopRule.decide")(function* (input: {
   readonly orgId: KinOrgId;
@@ -47,7 +53,10 @@ export const kinStopRule = Effect.fn("KinStopRule.decide")(function* (input: {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, personId, target } = input;
   // A wake-up may batch events from several chats; any group among them decides.
-  const groups = yield* sql<{ allowed: number }>`SELECT ${allowedSql(sql, personId)} AS allowed
+  const groups = yield* sql<{ decision: "allowed" | "refused" | "hidden" }>`SELECT ${decideSql(
+    sql,
+    personId,
+  )} AS decision
     FROM kin_chats c
     WHERE c.org_id = ${orgId} AND c.kind <> 'direct' AND c.chat_id IN ${
       "chatId" in target
@@ -58,10 +67,19 @@ export const kinStopRule = Effect.fn("KinStopRule.decide")(function* (input: {
             WHERE w.org_id = ${orgId} AND w.wakeup_id = ${target.wakeupId})))`
     }
     ORDER BY c.chat_id`;
-  if (groups.length > 0)
-    return groups.every((row) => row.allowed === 1) ? ("allowed" as const) : ("refused" as const);
+  const decisions = new Set(groups.map((row) => row.decision));
+  if (decisions.has("hidden")) return "hidden" satisfies KinStopDecision;
+  if (decisions.has("refused")) return "refused" satisfies KinStopDecision;
+  if (decisions.size > 0) return "allowed" satisfies KinStopDecision;
+  // Outside groups the rule is unchanged: a direct chat is only its members' to stop by chat.
+  if ("chatId" in target) {
+    const [inChat] = yield* sql`SELECT 1 FROM kin_chat_members WHERE org_id = ${orgId}
+      AND chat_id = ${target.chatId} AND principal_kind = 'person' AND person_id = ${personId}
+      AND left_at IS NULL ORDER BY member_id LIMIT 1`;
+    if (inChat === undefined) return "hidden" satisfies KinStopDecision;
+  }
   const [owner] = yield* sql`SELECT 1 FROM kin_people p WHERE p.org_id = ${orgId}
     AND p.person_id = ${personId} AND p.removed_at IS NULL
     AND ${sql.literal(isOwnerLevelSql("p"))} ORDER BY p.person_id`;
-  return owner === undefined ? ("own_turns" as const) : ("allowed" as const);
+  return (owner === undefined ? "own_turns" : "allowed") satisfies KinStopDecision;
 });
