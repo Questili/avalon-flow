@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse } from "effect/http";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import { descriptorOf } from "./PeerLinks.testkit.ts";
@@ -54,6 +55,9 @@ it.effect.each(["initialize", "initialized", "answer"] as const)(
           Layer.provide(
             Layer.mergeAll(
               Layer.succeed(HttpClient.HttpClient, http),
+              Layer.mock(ServerEnvironment.ServerEnvironment)({
+                getDescriptor: Effect.succeed(descriptorOf("environment-a", "A")),
+              }),
               Layer.mock(PeerLinks.PeerLinks)({
                 resolve: () =>
                   Effect.succeed({
