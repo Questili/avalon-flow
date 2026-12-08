@@ -3975,3 +3975,89 @@ it.effect(
       }
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect("withheld person-recipient ask does not mislabel askRef as ownerLevel", () =>
+  Effect.gen(function* () {
+    const { open, chat } = yield* seed();
+    const priced = yield* open({
+      to: zoya.personId,
+      question: "Approve invoice for Harbor ($12,500)?",
+      options: [{ label: "Approve" }, { label: "Hold" }],
+      clientId: "withheld-person-ref",
+    });
+    const zoyaView = yield* chat.history([zoya], { chatId: groupId, beforeSeq: 100, limit: 20 });
+    const arjunView = yield* chat.history([arjun], { chatId: groupId, beforeSeq: 100, limit: 20 });
+    assert.strictEqual(zoyaView.widgets.length, 0);
+    assert.strictEqual(arjunView.widgets.length, 0);
+    const zoyaMsg = zoyaView.messages.find((m) => m.body.includes("asked Zoya a question."));
+    const arjunMsg = arjunView.messages.find((m) => m.body.includes("asked Zoya a question."));
+    assert.isDefined(zoyaMsg);
+    assert.isDefined(arjunMsg);
+    assert.strictEqual(zoyaMsg!.kind, "system");
+    assert.isUndefined(zoyaMsg!.askRef);
+    assert.strictEqual(arjunMsg!.kind, "system");
+    assert.strictEqual(arjunMsg!.askRef?.askId, priced.askId);
+    assert.isUndefined(arjunMsg!.askRef?.ownerLevel);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("two concurrent answers that create a missing direct chat create exactly one chat", () =>
+  Effect.gen(function* () {
+    const { open, asks, chat, sql } = yield* seed();
+    const first = yield* open({
+      to: zoya.personId,
+      question: "Approve vendor invoice A ($14,000)?",
+      options: [{ label: "Approve" }, { label: "Hold" }],
+      clientId: "concurrent-direct-1",
+    });
+    const second = yield* open({
+      to: zoya.personId,
+      question: "Approve vendor invoice B ($19,000)?",
+      options: [{ label: "Approve" }, { label: "Hold" }],
+      clientId: "concurrent-direct-2",
+    });
+    const before = yield* sql<{ chatId: string }>`
+        SELECT c.chat_id AS "chatId" FROM kin_chats c
+        JOIN kin_chat_members mp ON mp.org_id = c.org_id AND mp.chat_id = c.chat_id
+          AND mp.principal_kind = 'person' AND mp.person_id = ${zoya.personId}
+        WHERE c.org_id = ${orgId} AND c.kind = 'direct'`;
+    assert.strictEqual(before.length, 0);
+
+    const { widget: w1 } = yield* asks.read(first.askId, [zoya]);
+    const { widget: w2 } = yield* asks.read(second.askId, [zoya]);
+    yield* Effect.all(
+      [
+        chat.act([zoya], { ...tap(w1), clientActionId: "concurrent-a1" }),
+        chat.act([zoya], { ...tap(w2), clientActionId: "concurrent-a2" }),
+      ],
+      { concurrency: "unbounded" },
+    );
+
+    const directChats = yield* sql<{ chatId: string }>`
+        SELECT c.chat_id AS "chatId" FROM kin_chats c
+        JOIN kin_chat_members mp ON mp.org_id = c.org_id AND mp.chat_id = c.chat_id
+          AND mp.principal_kind = 'person' AND mp.person_id = ${zoya.personId}
+          AND mp.left_at IS NULL
+        WHERE c.org_id = ${orgId} AND c.kind = 'direct'`;
+    assert.strictEqual(directChats.length, 1);
+    const createdChatId = directChats[0]!.chatId;
+
+    const members = yield* sql<{ kind: string }>`
+        SELECT principal_kind AS kind FROM kin_chat_members
+        WHERE org_id = ${orgId} AND chat_id = ${createdChatId} AND left_at IS NULL
+        ORDER BY principal_kind`;
+    assert.deepStrictEqual(
+      members.map((m) => m.kind),
+      ["agent", "person"],
+    );
+
+    const routed = yield* sql<{ key: string; chatId: string }>`
+        SELECT dedupe_key AS key, json_extract(json, '$.chatId') AS "chatId"
+        FROM kin_events
+        WHERE org_id = ${orgId}
+          AND dedupe_key IN (${`ask:${first.askId}:answered`}, ${`ask:${second.askId}:answered`})
+        ORDER BY dedupe_key`;
+    assert.strictEqual(routed.length, 2);
+    for (const row of routed) assert.strictEqual(row.chatId, createdChatId);
+  }).pipe(Effect.provide(layer)),
+);
