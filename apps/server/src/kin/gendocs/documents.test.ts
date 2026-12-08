@@ -4109,12 +4109,17 @@ describe("files the agent makes", () => {
       // Asking again files nothing new.
       yield* AgentFiles.fileDocument(scope, note);
       assert.lengthOf((yield* versionsOf("D-1")).history, 1);
-      // A link, the wrong bytes, a path from nowhere and a web page are refused; nothing is filed.
+      // A link, a linked parent folder into server state, server state directly, traversal, the wrong bytes, a path from nowhere and a web page are refused; nothing is filed.
       yield* fs.symlink(pdf, `${dir}/linked.pdf`);
+      yield* fs.writeFileString(config.settingsPath, '{"secret":"invented-setting"}');
+      yield* fs.symlink(config.stateDir, `${dir}/out-link`);
       yield* fs.writeFileString(`${dir}/fake.pdf`, "not a PDF");
       yield* fs.writeFileString(`${dir}/page.html`, "<p>hi</p>");
       for (const [file, reason] of [
         [`${dir}/linked.pdf`, /it's a link/],
+        [`${dir}/out-link/settings.json`, /it's a link/],
+        [config.settingsPath, /isn't in an allowed folder/],
+        [`${dir}/../settings.json`, /isn't in an allowed folder/],
         [`${dir}/fake.pdf`, /its bytes aren't a PDF file/],
         ["notes.pdf", /give its full path/],
         [`${dir}/page.html`, /HTML page isn't kept/],

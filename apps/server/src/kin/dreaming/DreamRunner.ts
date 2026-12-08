@@ -1,4 +1,5 @@
 import { agentWorkLimits } from "../agentWorkLimits.ts";
+import { readContainedFile } from "../containedFile.ts";
 import { capText } from "../text.ts";
 import {
   KinOrgId,
@@ -364,20 +365,32 @@ const make = Effect.gen(function* () {
       const normalized = relative.split(path.sep).join("/");
       if ([scratch, ".git"].some((dir) => normalized === dir || normalized.startsWith(`${dir}/`)))
         continue;
-      const info = yield* fs.lstat(path.join(root, relative));
+      const fullPath = path.join(root, relative);
+      const info = yield* fs.lstat(fullPath);
       if (info.type === "Directory") continue;
       if (info.type !== "File" || (Option.isSome(info.nlink) && info.nlink.value > 1)) {
         special.push(normalized);
         continue;
       }
-      tree.set(normalized, yield* fs.readFileString(path.join(root, relative)));
+      const read = yield* Effect.promise(() =>
+        readContainedFile(fullPath, { allowedRoots: [root] }),
+      );
+      if (read._tag === "refused") {
+        special.push(normalized);
+        continue;
+      }
+      tree.set(normalized, Buffer.from(read.bytes).toString("utf8"));
     }
     const dreamPath = path.join(root, scratch, "dream.json");
-    const dreamInfo = yield* fs.lstat(dreamPath).pipe(Effect.option);
-    const dreamJson =
-      Option.isSome(dreamInfo) && dreamInfo.value.type === "File"
-        ? yield* fs.readFileString(dreamPath)
-        : undefined;
+    const dreamRead = yield* Effect.promise(() =>
+      readContainedFile(dreamPath, { allowedRoots: [root] }),
+    );
+    let dreamJson: string | undefined;
+    if (dreamRead._tag === "ok") {
+      dreamJson = Buffer.from(dreamRead.bytes).toString("utf8");
+    } else if (dreamRead.code !== "not_found") {
+      special.push(`${scratch}/dream.json`);
+    }
     return { tree, special, dreamJson };
   });
 

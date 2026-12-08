@@ -1,3 +1,4 @@
+import * as NodeOS from "node:os";
 import { sha256Hex } from "../shortHash.ts";
 import { capText } from "../text.ts";
 import { KinChatError, KinWorkerId } from "@t3tools/contracts";
@@ -171,7 +172,12 @@ export const fileDocument = leadTool("KinAgentFiles.document", (lead, input: Doc
         reason: "not_found",
         message: `No entry ${input.entry}. Nothing was filed.`,
       });
-    const taken = yield* takeFile(input.file);
+    const config = yield* ServerConfig;
+    const path = yield* Path.Path;
+    const taken = yield* takeFile(input.file, {
+      allowedRoots: [path.join(config.baseDir, "scratch"), config.worktreesDir, NodeOS.tmpdir()],
+      deniedRoots: [config.stateDir],
+    });
     if (!("bytes" in taken))
       return yield* invalid(
         `Nothing was filed: ${taken.name} ${taken.reason}.${taken.retry === undefined ? "" : ` ${taken.retry}`}`,

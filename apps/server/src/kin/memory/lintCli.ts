@@ -9,6 +9,7 @@ import * as Stream from "effect/Stream";
 import { Argument, Command } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { readContainedFile } from "../containedFile.ts";
 import {
   formatLintFailure,
   isLintedPath,
@@ -72,13 +73,32 @@ export const readMemoryDirectory = Effect.fn("MemoryLint.readDirectory")(functio
     ? yield* gitEntries(root)
     : yield* walkEntries(root);
   const files: Array<MemoryTreeEntry> = [];
-  for (const entry of listed)
-    files.push(
+  for (const entry of listed) {
+    if (
       ["100644", "100755"].includes(entry.mode) &&
-        (isLintedPath(entry.path) || isPlaceholderPath(entry.path))
-        ? { ...entry, content: yield* fs.readFile(path.join(root, entry.path)) }
-        : entry,
-    );
+      (isLintedPath(entry.path) || isPlaceholderPath(entry.path))
+    ) {
+      const read = yield* Effect.promise(() =>
+        readContainedFile(path.resolve(root, entry.path), {
+          allowedRoots: [root],
+          singleLink: false,
+        }),
+      );
+      if (read._tag === "ok") {
+        files.push({ ...entry, content: read.bytes });
+      } else if (
+        read.code === "symlink" ||
+        read.code === "outside_root" ||
+        read.code === "traversal"
+      ) {
+        files.push({ ...entry, mode: "120000" });
+      } else {
+        files.push(entry);
+      }
+    } else {
+      files.push(entry);
+    }
+  }
   return files;
 });
 
