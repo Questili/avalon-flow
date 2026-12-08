@@ -23,7 +23,6 @@ import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
-import { KinDeferralGithubReader } from "./deferralGithub.ts";
 import * as TriggerService from "./KinTriggerService.ts";
 import { item, orgId, otherOrg, seed } from "./routines.testkit.ts";
 
@@ -80,19 +79,6 @@ const card = Effect.fn("test.deferralCard")(function* (org: string) {
 });
 
 it.effect("arms from front matter, re-arms on edits, and re-syncs without writes", () => {
-  let reads = 0;
-  const reader = {
-    readRepo: (_org: KinOrgId, _repo: string, numbers: ReadonlyArray<number>) =>
-      Effect.sync(() => {
-        reads++;
-        return new Map(
-          numbers.map((number) => [
-            number,
-            { state: "open" as const, assignees: [], linkedPrs: [] },
-          ]),
-        );
-      }),
-  };
   const linked = (overrides: Partial<MemoryItemHead> = {}) =>
     deferral({ links: ["https://github.com/acme/api/issues/12"], ...overrides });
   return Effect.gen(function* () {
@@ -104,30 +90,21 @@ it.effect("arms from front matter, re-arms on edits, and re-syncs without writes
       Effect.forkScoped,
     );
     assert.equal(yield* service.syncItem(linked()), "armed");
-    assert.equal(reads, 1);
     // Clients attach a card only through its message's widgetId, so the live post must carry it.
     const livePost = Option.getOrThrow(yield* Fiber.join(firstPost));
     assert.equal(
       livePost.type === "message.posted" && livePost.message.widgetId,
       KinWidgetId.make(`deferral:${orgId}:def-1`),
     );
-    // Unchanged re-syncs, per item or per head, don't read GitHub.
     assert.equal(yield* service.syncItem(linked()), "unchanged");
     yield* service.syncOrg(orgId, [linked()]);
-    assert.equal(reads, 1);
     const armed = yield* triggers(orgId);
     assert.deepEqual(
       armed.map(({ id, enabled, nextRunAt }) => [id, enabled, nextRunAt]),
-      [
-        ["deferral:def-1:due", 1, dueAt],
-        ["deferral:def-1:heads_up", 1, dueAt - 30 * 60_000],
-      ],
+      [["deferral:def-1:due", 1, dueAt]],
     );
     const [posted] = yield* card(orgId);
-    assert.equal(
-      posted?.state.text,
-      "Deferred to Fri, 13 Nov, 9:00 am. I'll ask you to start it then.",
-    );
+    assert.equal(posted?.state.text, "Deferred to Fri, 13 Nov, 9:00 am. I'll start it then.");
     const [message] = yield* sql<{ body: string }>`SELECT body FROM kin_messages
       WHERE org_id = ${orgId} AND kind = 'system' ORDER BY message_id`;
     assert.equal(message?.body, posted?.state.text);
@@ -138,10 +115,7 @@ it.effect("arms from front matter, re-arms on edits, and re-syncs without writes
     assert.equal(yield* service.syncItem(deferral()), "unchanged");
     assert.deepEqual(
       (yield* triggers(orgId)).map(({ nextRunAt, updatedAt }) => [nextRunAt, updatedAt]),
-      [
-        [null, now],
-        [dueAt - 30 * 60_000, now],
-      ],
+      [[null, now]],
     );
     assert.equal((yield* card(orgId))[0]?.revision, 1);
 
@@ -149,15 +123,12 @@ it.effect("arms from front matter, re-arms on edits, and re-syncs without writes
     assert.equal(yield* service.syncItem(deferral({ due: moved })), "armed");
     assert.deepEqual(
       (yield* triggers(orgId)).map(({ nextRunAt }) => nextRunAt),
-      [Date.parse(moved), Date.parse(moved) - 30 * 60_000],
+      [Date.parse(moved)],
     );
     assert.equal(yield* service.syncItem(deferral({ due: moved, on_due: "remind" })), "armed");
     assert.deepEqual(
       (yield* triggers(orgId)).map(({ enabled, nextRunAt }) => [enabled, nextRunAt]),
-      [
-        [1, Date.parse(moved)],
-        [0, null],
-      ],
+      [[1, Date.parse(moved)]],
     );
     const [updated] = yield* card(orgId);
     assert.equal(updated?.revision, 3);
@@ -179,16 +150,9 @@ it.effect("arms from front matter, re-arms on edits, and re-syncs without writes
     assert.equal(yield* service.syncItem(deferral({ due: moved, on_due: "ask" })), "armed");
     assert.deepEqual(
       (yield* triggers(orgId)).map(({ enabled, nextRunAt }) => [enabled, nextRunAt]),
-      [
-        [1, Date.parse(moved)],
-        [0, null],
-      ],
+      [[1, Date.parse(moved)]],
     );
-  }).pipe(
-    Effect.scoped,
-    Effect.provideService(KinDeferralGithubReader, reader),
-    Effect.provide(layer),
-  );
+  }).pipe(Effect.scoped, Effect.provide(layer));
 });
 
 it.effect.each([
@@ -206,10 +170,7 @@ it.effect.each([
     else assert.equal(yield* service.syncItem(deferral(overrides)), "disarmed");
     assert.deepEqual(
       (yield* triggers(orgId)).map(({ enabled, nextRunAt }) => [enabled, nextRunAt]),
-      [
-        [0, null],
-        [0, null],
-      ],
+      [[0, null]],
     );
     assert.isNotNull((yield* card(orgId))[0]?.closedAt);
     const [run] = yield* sql<{ state: string }>`SELECT state FROM kin_deferral_runs
@@ -225,7 +186,7 @@ it.effect.each([
     yield* service.syncOrg(orgId, [deferral()]);
     assert.deepEqual(
       (yield* triggers(orgId)).map(({ enabled }) => enabled),
-      [1, 1],
+      [1],
     );
     const [reopened] = yield* card(orgId);
     assert.isNull(reopened?.closedAt);
@@ -241,11 +202,11 @@ it.effect("keeps organizations apart", () =>
     yield* service.syncOrg(orgId, [deferral({ orgId: otherOrg, status: "done" })]);
     assert.deepEqual(
       (yield* triggers(orgId)).map(({ enabled }) => enabled),
-      [0, 0],
+      [0],
     );
     assert.deepEqual(
       (yield* triggers(otherOrg)).map(({ enabled }) => enabled),
-      [1, 1],
+      [1],
     );
     assert.equal((yield* card(otherOrg))[0]?.closedAt, null);
 
@@ -309,9 +270,7 @@ it.effect("syncs each head once, retries failures, and isolates failing items", 
       (yield* triggers(orgId)).map(({ id, enabled }) => [id, enabled]),
       [
         ["deferral:def-1:due", 0],
-        ["deferral:def-1:heads_up", 0],
         ["deferral:def-2:due", 1],
-        ["deferral:def-2:heads_up", 1],
       ],
     );
 
@@ -334,40 +293,6 @@ it.effect("syncs each head once, retries failures, and isolates failing items", 
     );
   }).pipe(Effect.provide(layer)),
 );
-
-it.effect("reads GitHub once per repo within one budget and asks for what it couldn't read", () => {
-  const calls: Array<readonly [string, ReadonlyArray<number>]> = [];
-  const reader = {
-    readRepo: (_org: KinOrgId, repo: string, numbers: ReadonlyArray<number>) =>
-      Effect.suspend(() => {
-        calls.push([repo, numbers]);
-        return Effect.never;
-      }),
-  };
-  const items = Array.from({ length: 20 }, (_, index) =>
-    deferral({
-      id: KinMemoryItemId.make(`def-${index + 1}`),
-      path: `deferrals/def-${index + 1}.md`,
-      links: [`https://github.com/acme/api/issues/${index + 1}`],
-    }),
-  );
-  return Effect.gen(function* () {
-    const { sql, service } = yield* setup();
-    const sync = yield* service.syncOrg(orgId, items).pipe(Effect.forkChild);
-    yield* TestClock.adjust("10 seconds");
-    assert.isDefined(sync.pollUnsafe(), "the whole sync fits in one 10 s budget");
-    yield* Fiber.join(sync);
-    assert.deepEqual(calls, [["acme/api", Array.from({ length: 20 }, (_, index) => index + 1)]]);
-    const runs = yield* sql<{ state: string; snapshot: string }>`
-      SELECT state, snapshot_json AS snapshot FROM kin_deferral_runs
-      WHERE org_id = ${orgId} ORDER BY item_id`;
-    assert.lengthOf(runs, 20);
-    for (const run of runs) {
-      assert.equal(run.state, "armed");
-      assert.include(run.snapshot, '"github":null');
-    }
-  }).pipe(Effect.provideService(KinDeferralGithubReader, reader), Effect.provide(layer));
-});
 
 it.effect("refuses deferral cards from the model, and taps the confirm card doesn't offer", () =>
   Effect.gen(function* () {
