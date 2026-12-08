@@ -226,17 +226,19 @@ it.effect(
       const huge = yield* read("https://corran.example/huge");
       assert.isTrue(huge.cut);
       assert.strictEqual(huge.text.length, PAGE_TEXT_CHARS);
-      assert.strictEqual(huge.nextCursor, `c:${PAGE_TEXT_CHARS}`);
+      assert.strictEqual(huge.continueFrom, `c:${PAGE_TEXT_CHARS}`);
       assert.isBelow(chunksPulled, 20);
 
-      // Continuing from nextCursor reads the remainder of a long page, including trailing links.
+      // Continuing from continueFrom reads the remainder of a long page, including trailing links.
       const part1 = yield* read("https://corran.example/long");
       assert.isTrue(part1.cut);
       assert.strictEqual(part1.text.length, PAGE_TEXT_CHARS);
-      assert.strictEqual(part1.nextCursor, `c:${PAGE_TEXT_CHARS}`);
-      const part2 = yield* read("https://corran.example/long", { cursor: part1.nextCursor });
+      assert.strictEqual(part1.continueFrom, `c:${PAGE_TEXT_CHARS}`);
+      const part2 = yield* read("https://corran.example/long", {
+        continueFrom: part1.continueFrom,
+      });
       assert.isFalse(part2.cut);
-      assert.isUndefined(part2.nextCursor);
+      assert.isUndefined(part2.continueFrom);
       assert.strictEqual(part2.title, "Invented Long");
       assert.include(part2.text, "Pricing (https://corran.example/pricing)");
       assert.include(part2.text, "Contact (https://corran.example/contact)");
@@ -307,7 +309,7 @@ it.effect(
       const bomb = yield* read("https://corran.example/text-bomb");
       assert.isTrue(bomb.cut);
       assert.strictEqual(bomb.text.length, PAGE_TEXT_CHARS);
-      assert.strictEqual(bomb.nextCursor, `c:${PAGE_TEXT_CHARS}`);
+      assert.strictEqual(bomb.continueFrom, `c:${PAGE_TEXT_CHARS}`);
 
       // Hitting the 16 MiB per-call work bound returns text so far + more available, and continuing
       // advances past the bound to read trailing text (both plain and gzip-compressed).
@@ -315,28 +317,30 @@ it.effect(
         const first = yield* read(`https://corran.example/${path}`);
         assert.isTrue(first.cut, path);
         assert.strictEqual(first.text, "Intro before 16 MiB bound.", path);
-        assert.strictEqual(first.nextCursor, `b:${16 * 1024 * 1024}`, path);
+        assert.strictEqual(first.continueFrom, `b:${16 * 1024 * 1024}`, path);
         assert.include(
-          pageLine(first.text.length, first.cut, first.nextCursor),
-          `more available; pass cursor "${first.nextCursor}" to continue`,
+          pageLine(first.text.length, first.cut, first.continueFrom),
+          `more available; pass continueFrom "${first.continueFrom}" to continue`,
           path,
         );
-        const second = yield* read(`https://corran.example/${path}`, { cursor: first.nextCursor });
+        const second = yield* read(`https://corran.example/${path}`, {
+          continueFrom: first.continueFrom,
+        });
         assert.isFalse(second.cut, path);
-        assert.isUndefined(second.nextCursor, path);
+        assert.isUndefined(second.continueFrom, path);
         assert.strictEqual(second.title, "Invented Heavy", path);
         assert.notInclude(second.text, "Intro before 16 MiB bound.", path);
         assert.include(second.text, "Pricing beyond 16 MiB bound: $49/mo", path);
         assert.deepStrictEqual(second.links, ["https://corran.example/beyond"], path);
       }
 
-      // Compressed 20 MiB whitespace bomb stops at 16 MiB with a cursor; continuing reaches the tail.
+      // Compressed 20 MiB whitespace bomb stops at 16 MiB with a continuation token; continuing reaches the tail.
       const blank1 = yield* read("https://corran.example/blank-bomb");
       assert.isTrue(blank1.cut);
       assert.strictEqual(blank1.text, "");
-      assert.strictEqual(blank1.nextCursor, `b:${16 * 1024 * 1024}`);
+      assert.strictEqual(blank1.continueFrom, `b:${16 * 1024 * 1024}`);
       const blank2 = yield* read("https://corran.example/blank-bomb", {
-        cursor: blank1.nextCursor,
+        continueFrom: blank1.continueFrom,
       });
       assert.isFalse(blank2.cut);
       assert.strictEqual(blank2.text, "Reached after 16 MiB blank bomb.");

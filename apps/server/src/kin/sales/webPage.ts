@@ -47,22 +47,22 @@ export type WebPage = {
   readonly text: string;
   /** More of the page follows, or the per-call scan bound stopped early. */
   readonly cut: boolean;
-  /** Continuation cursor to pass on the next `web_page` call when more content follows. */
-  readonly nextCursor?: string | undefined;
+  /** Token to pass as `continueFrom` on the next `web_page` call when more content follows. */
+  readonly continueFrom?: string | undefined;
   /** The links read so far on this part of the page, as absolute addresses. */
   readonly links: ReadonlyArray<string>;
 };
 
 export type WebPageReadOptions = {
-  readonly cursor?: string | undefined;
+  readonly continueFrom?: string | undefined;
 };
 
-type ParsedCursor = {
+type ParsedContinue = {
   readonly startByte: number;
   readonly charOffset: number;
 };
 
-const parseCursor = (raw: string | undefined): ParsedCursor => {
+const parseContinue = (raw: string | undefined): ParsedContinue => {
   if (raw === undefined) return { startByte: 0, charOffset: 0 };
   const trimmed = raw.trim();
   const byteAndChar = /^b:(\d+):(\d+)$/.exec(trimmed);
@@ -142,7 +142,7 @@ const make = Effect.gen(function* () {
   const hop = Effect.fn("KinWebPages.hop")(function* (
     url: URL,
     last: boolean,
-    cursor: ParsedCursor,
+    resume: ParsedContinue,
   ) {
     const response = yield* client
       .get(url.href, {
@@ -169,7 +169,7 @@ const make = Effect.gen(function* () {
     const encodings = parseEncodings(response.headers["content-encoding"]);
     if (encodings === undefined) return yield* notRead(PAGE_UNREACHABLE);
 
-    const { startByte, charOffset } = cursor;
+    const { startByte, charOffset } = resume;
     const reader = /^text\/plain\b/i.test(type)
       ? createPlainTextReader({ offset: charOffset, chars: PAGE_TEXT_CHARS })
       : createPageTextReader(url, {
@@ -255,7 +255,7 @@ const make = Effect.gen(function* () {
       if (tail.length > 0) reader.push(tail, decompressedBytes >= startByte);
     }
     const read = reader.finish();
-    const nextCursor =
+    const continueFrom =
       read.nextOffset !== undefined
         ? startByte > 0
           ? `b:${startByte}:${read.nextOffset}`
@@ -270,7 +270,7 @@ const make = Effect.gen(function* () {
         title: clean(read.title) || url.hostname,
         text: clean(read.text),
         cut: read.cut || hitWorkBound,
-        nextCursor,
+        continueFrom,
         links: read.links,
       },
     } satisfies Hop;
@@ -278,7 +278,7 @@ const make = Effect.gen(function* () {
   const read = Effect.fn("KinWebPages.read")(
     function* (address: string, options?: WebPageReadOptions) {
       if (!URL.canParse(address)) return yield* notRead(PAGE_NOT_HTTPS);
-      const cursor = parseCursor(options?.cursor);
+      const resume = parseContinue(options?.continueFrom);
       let url = new URL(address);
       const self = new Set(yield* own);
       for (let count = 0; ; count += 1) {
@@ -288,7 +288,7 @@ const make = Effect.gen(function* () {
         // https on 443 only (the parser drops an explicit 443), and never Kin itself.
         if (url.port !== "") return yield* notRead(PAGE_PORT);
         if (self.has(normalizeHostname(url.hostname))) return yield* notRead(PAGE_SELF);
-        const answer = yield* hop(url, count >= REDIRECTS_MAX, cursor);
+        const answer = yield* hop(url, count >= REDIRECTS_MAX, resume);
         if (answer._tag === "page") return answer.page;
         url = answer.to;
       }

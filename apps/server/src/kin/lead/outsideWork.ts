@@ -180,24 +180,25 @@ export const outsideWorkRefusal = Effect.fn("KinOutsideWork.refusal")(
     if (caller !== undefined && callerTarget !== undefined && callerWork?.turn !== undefined) {
       if (tool === "task_status") {
         const taskId = field(args, "taskId");
-        const sql = yield* SqlClient.SqlClient;
-        const [link] =
-          typeof taskId === "string"
-            ? yield* sql<{ childThreadId: string | null }>`SELECT child_thread_id AS "childThreadId"
-                FROM orchestration_v2_projection_subagents
-                WHERE thread_id = ${caller} AND subagent_id = ${taskId}
-                  AND origin = 'app_owned' LIMIT 1`
-            : [];
-        const childRoot =
-          link?.childThreadId != null
-            ? ((yield* companyWorkWithTask(ThreadId.make(link.childThreadId))).taskRoot ??
-              ThreadId.make(link.childThreadId))
-            : undefined;
-        const childStamp =
-          childRoot === undefined
-            ? undefined
-            : yield* outsideStamp(taskOutsideTurn(callerWork.turn, childRoot));
-        yield* markOutside(callerTarget, childStamp ?? "delegated-task");
+        if (typeof taskId === "string") {
+          const sql = yield* SqlClient.SqlClient;
+          const [link] = yield* sql<{
+            childThreadId: string | null;
+          }>`SELECT child_thread_id AS "childThreadId"
+            FROM orchestration_v2_projection_subagents
+            WHERE thread_id = ${caller} AND subagent_id = ${taskId}
+              AND origin = 'app_owned' LIMIT 1`;
+          const childRoot =
+            link?.childThreadId != null
+              ? ((yield* companyWorkWithTask(ThreadId.make(link.childThreadId))).taskRoot ??
+                ThreadId.make(link.childThreadId))
+              : undefined;
+          const childStamp =
+            childRoot === undefined
+              ? undefined
+              : yield* outsideStamp(taskOutsideTurn(callerWork.turn, childRoot));
+          yield* markOutside(callerTarget, childStamp ?? "delegated-task");
+        }
       } else if (READS_CHILD_THREAD.has(tool)) {
         const childTargets = named.filter(
           (target): target is string => typeof target === "string" && target !== caller,

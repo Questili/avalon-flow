@@ -18,7 +18,7 @@ import {
   type OrchestratorMcpDelegateTaskResult,
   type OrchestratorMcpThreadReadResult,
 } from "@t3tools/contracts";
-import { Toolkit } from "effect/ai";
+import { type Tool, Toolkit } from "effect/ai";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -35,6 +35,7 @@ import { createScriptAgent } from "../../../../../../scripts/kin-verify/script-a
 import { ServerConfig } from "../../../config.ts";
 import { OrchestratorMcpService } from "../../../mcp/OrchestratorMcpService.ts";
 import * as McpSessions from "../../../mcp/McpSessionRegistry.ts";
+import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
 import * as OrchestratorHandlers from "../../../mcp/toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "../../../mcp/toolkits/orchestrator/tools.ts";
@@ -130,14 +131,19 @@ const readResult = (threadId: ThreadId, text: string): OrchestratorMcpThreadRead
   hasMore: false,
 });
 
+const selected = <Tools extends Record<string, Tool.Any>, All extends Tools>(
+  toolkit: Toolkit.Toolkit<Tools>,
+  handlers: McpToolAccess.HandlersLayer<All>,
+) => registerToolkit(toolkit, handlers as unknown as McpToolAccess.HandlersLayer<Tools>);
+
 const registrations = Layer.mergeAll(
-  registerToolkit(
+  selected(
     Toolkit.make(
       OrchestratorToolkit.tools.delegate_task,
       OrchestratorToolkit.tools.task_status,
       OrchestratorToolkit.tools.t3_thread_read,
     ),
-    OrchestratorHandlers.layer as never,
+    OrchestratorHandlers.layer,
   ),
   registerToolkit(KinDocsToolkit, docHandlers),
 );
@@ -262,7 +268,7 @@ it.effect(
             yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
                 parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
               VALUES (${taskId}, ${parentThread}, ${run1Id}, 'node', 'claudeAgent', ${childThread},
-                'app_owned', 'running', ${at}, '{}')`;
+                'app_owned', 'running', ${at}, '{}')`.pipe(Effect.orDie);
             return taskResult();
           }),
         taskStatus: (_caller, id) =>
@@ -641,14 +647,14 @@ it.effect(
       const http = yield* HttpRouter.toHttpEffect(
         KinMcp.endpoint(
           Layer.mergeAll(
-            registerToolkit(
+            selected(
               Toolkit.make(
                 OrchestratorToolkit.tools.task_status,
                 OrchestratorToolkit.tools.t3_thread_read,
                 OrchestratorToolkit.tools.t3_thread_send,
                 OrchestratorToolkit.tools.task_cancel,
               ),
-              OrchestratorHandlers.layer as never,
+              OrchestratorHandlers.layer,
             ),
           ),
         ).pipe(
