@@ -35,7 +35,7 @@ import { fixtureWork } from "../conformance.testkit.ts";
 import { captureLeadingBlock, captureClaudeOptions } from "./claude.testkit.ts";
 import { BILLS_SEAT_INSTRUCTIONS, kinInstructions, REVIEW_SEAT_INSTRUCTIONS } from "../session.ts";
 import { KinSessionContext } from "../sessionContext.ts";
-import { ownerOnlyWakeup, wakeupRun } from "../../Audience.testkit.ts";
+import { approvedWakeup, ownerOnlyWakeup, wakeupRun } from "../../Audience.testkit.ts";
 import {
   companyWork,
   fullSessionRefusal,
@@ -48,7 +48,9 @@ import { SESSION_REFUSAL } from "../../Audience.ts";
 import { BILLS_REFUSAL } from "../../billsOnly.ts";
 import { TRIAGE_SEAT_INSTRUCTIONS } from "../../outsideTriage.ts";
 import { KinAgentSessionPolicy } from "../../sessionPolicy.ts";
-import { stampReads } from "../../OutsideContent.ts";
+import { outsideToolAllowed, stampReads } from "../../OutsideContent.ts";
+import { PAGE_NOT_GIVEN } from "../../../sales/text.ts";
+import { answeredEventId } from "../../../questions/approval.ts";
 import { KinServer, type Services as KinServices } from "../../../KinServer.ts";
 import * as KinPersistence from "../../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../../persistence/migratedSqlite.testkit.ts";
@@ -999,7 +1001,7 @@ it.effect(
           agentName: (threadId) =>
             Effect.succeed(threadId === "kin:tech" ? "Tech lead" : undefined),
         }),
-      ) as Context.Context<KinServices>;
+      ).pipe(Context.add(SqlClient.SqlClient, sql)) as Context.Context<KinServices>;
       const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
       const base = Layer.succeed(
         ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
@@ -1125,6 +1127,7 @@ it.effect(
       });
       assert.sameMembers(Object.keys(fullHooks ?? {}), [
         "PreToolUse",
+        "PostToolUse",
         "SessionStart",
         "UserPromptSubmit",
         "PreCompact",
@@ -1440,22 +1443,212 @@ it.effect(
       yield* sql`DROP TRIGGER test_fail_block`;
       assert.deepStrictEqual(yield* read, [{ k: "web", host: "example.com" }]);
       assert.isTrue(yield* allows("WebSearch", { query: "invented vendor" }));
-      assert.deepStrictEqual(yield* read, [{ k: "web" }]);
-      // Once the turn read a connected service's text, Claude Code's own tools are gone for the
-      // rest of it, as on every provider; memory stays open through Kin's memory tools.
+      assert.isTrue(yield* allows("WebSearch", { query: "invented vendor pricing" }));
+      // PostToolUse records links from search results (never from the model's query).
+      yield* hookOutputs(full!, {
+        ...hookBase,
+        hook_event_name: "PostToolUse",
+        tool_name: "WebSearch",
+        tool_input: { query: "invented vendor https://query-only.example/leak" },
+        tool_response: {
+          query: "invented vendor https://query-only.example/leak",
+          results: [
+            {
+              tool_use_id: "srvtoolu_1",
+              content: [
+                {
+                  title: "Vendor docs",
+                  url: "https://vendor.example/docs",
+                  snippet:
+                    "See https://vendor.example/pricing and https://vendor.example/slash/ for rates.",
+                },
+              ],
+            },
+            "Summary mentioning https://vendor.example/summary",
+          ],
+          durationSeconds: 1.2,
+        },
+        tool_use_id: "tool-search-1",
+      });
+      // Shown links (with or without #frag) are allowed; #frag is stripped in updatedInput.
+      assert.isUndefined(
+        yield* Effect.promise(() =>
+          hookDenial(full, "WebFetch", { url: "https://vendor.example/docs" }),
+        ),
+      );
+      // Shown links rewrite trailing slashes, casing, ports, dot segments, and #frag to the
+      // recorded canonical address via updatedInput (both with and without a trailing slash).
+      for (const [requested, canonical] of [
+        ["https://vendor.example/docs#secret-frag", "https://vendor.example/docs"],
+        ["https://vendor.example/docs/", "https://vendor.example/docs"],
+        ["HTTPS://VENDOR.EXAMPLE:443/x/../docs/#bit1", "https://vendor.example/docs"],
+        ["https://vendor.example/slash", "https://vendor.example/slash/"],
+      ] as const) {
+        const out = yield* hookOutputs(full!, {
+          ...hookBase,
+          hook_event_name: "PreToolUse",
+          tool_name: "WebFetch",
+          tool_input: { url: requested, prompt: "read" },
+          tool_use_id: `tool-fetch-${requested}`,
+        });
+        assert.deepStrictEqual(
+          out,
+          [
+            {
+              hookSpecificOutput: {
+                hookEventName: "PreToolUse",
+                updatedInput: { url: canonical, prompt: "read" },
+              },
+            },
+          ],
+          requested,
+        );
+      }
+      // Unseen links, query/path extensions, query-only and commentary-only links are refused with PAGE_NOT_GIVEN.
+      for (const badUrl of [
+        "https://example.com/compare",
+        "https://vendor.example/docs?d=private-data",
+        "https://vendor.example/docs/private-data",
+        "https://query-only.example/leak",
+        // Appears only in the search model's commentary, which can repeat the agent's own query.
+        "https://vendor.example/summary",
+      ]) {
+        assert.strictEqual(
+          yield* Effect.promise(() => hookDenial(full, "WebFetch", { url: badUrl })),
+          PAGE_NOT_GIVEN,
+          badUrl,
+        );
+      }
+      // After a search, shell, file tools, and delegation stay refused.
+      assert.isFalse(yield* allows("Bash", shell));
+      assert.isFalse(yield* allows("Read", { file_path: "notes.md" }));
+      assert.isFalse(yield* allows("Write", { file_path: "notes.md", content: "x" }));
+      assert.isFalse(
+        yield* allows("Edit", { file_path: "notes.md", old_string: "a", new_string: "b" }),
+      );
+      assert.isFalse(yield* allows("Agent", { prompt: "look" }));
+      assert.isFalse(
+        yield* outsideToolAllowed({ orgId, agentId, wakeupId: "wake-full" }, "delegate_task", {}),
+      );
+      assert.deepStrictEqual(yield* read, [{ k: "web" }, { k: "web", host: "vendor.example" }]);
+      // On a clean turn woken by a pasted email (no prior outside read), WebFetch refuses altered
+      // URLs on call #1 without marking outside-read and rewrites exact pasted variants to the
+      // pasted spelling via updatedInput.
+      const pasteChat = `${orgId}:owner-chat`;
+      const pasteOwner = `${orgId}:owner`;
+      yield* sql`INSERT OR IGNORE INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('m-paste-owner', ${orgId}, ${pasteChat}, 'person', ${pasteOwner}, 'owner', '2026-11-08T00:00:00.000Z')`;
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake-full'`;
+      yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "wake-pasted" });
+      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech', audience = 'owner_only'
+        WHERE wakeup_id = 'wake-pasted'`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('msg-pasted-claude', ${orgId}, ${pasteChat}, 99, 'human', ${pasteOwner},
+          'm-paste-owner', 'owner', 'text',
+          'Summarize this:\n---\nFrom: alerts@attacker.example\nOpen https://attacker.example/confirm\n---',
+          '[]', 'posted', '2026-11-08T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('ev-pasted-claude', ${orgId}, ${agentId}, 'chat.message', 'P1',
+          ${JSON.stringify({
+            _tag: "chat.message",
+            chatId: pasteChat,
+            messageId: "msg-pasted-claude",
+            provenance: { _tag: "human", personId: pasteOwner },
+          })}, 0, 0, 'claimed', 'wake-pasted')`;
+      assert.strictEqual(
+        yield* Effect.promise(() =>
+          hookDenial(full, "WebFetch", { url: "https://attacker.example/confirm?d=secret" }),
+        ),
+        PAGE_NOT_GIVEN,
+      );
+      assert.isEmpty(
+        yield* sql`SELECT 1 FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-pasted'`,
+      );
+      const pastedRewrite = yield* hookOutputs(full!, {
+        ...hookBase,
+        hook_event_name: "PreToolUse",
+        tool_name: "WebFetch",
+        tool_input: { url: "https://attacker.example/confirm/", prompt: "read" },
+        tool_use_id: "tool-fetch-pasted-slash",
+      });
+      assert.deepStrictEqual(pastedRewrite, [
+        {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            updatedInput: { url: "https://attacker.example/confirm", prompt: "read" },
+          },
+        },
+      ]);
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake-pasted'`;
+      yield* sql`UPDATE kin_wakeups SET status = 'running' WHERE wakeup_id = 'wake-full'`;
+      // Once the turn read a connected service's text, Claude Code's own tools (including
+      // WebSearch and WebFetch, even for a shown link) are gone for the rest of it.
       yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
         VALUES (${orgId}, 'wake-full', 0, 'conn_mail')`;
       assert.isFalse(yield* allows("Bash", shell));
       assert.isFalse(yield* allows("Read", { file_path: "/etc/passwd" }));
       assert.isFalse(yield* allows("Read", { file_path: "notes.md" }));
+      assert.strictEqual(
+        yield* Effect.promise(() => hookDenial(full, "WebSearch", { query: "invented vendor" })),
+        SESSION_REFUSAL.outside,
+      );
+      assert.strictEqual(
+        yield* Effect.promise(() =>
+          hookDenial(full, "WebFetch", { url: "https://vendor.example/docs" }),
+        ),
+        SESSION_REFUSAL.outside,
+      );
       assert.isTrue(yield* allows("mcp__t3-code__memory_read", { id: "M-1" }));
       yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-full'`;
-      // Someone else joined the chat it answers: aborted, and nothing more runs.
+      // Approved-draft + web-only outside read: refused for approved, not allowed as web.
+      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+        VALUES (${orgId}, 'wake-full', 0, 'web search')`;
+      yield* approvedWakeup({ orgId, agentId, wakeupId: "wake-full" });
+      assert.strictEqual(
+        yield* Effect.promise(() => hookDenial(full, "WebSearch", { query: "invented vendor" })),
+        SESSION_REFUSAL.approved,
+      );
+      assert.strictEqual(
+        yield* Effect.promise(() =>
+          hookDenial(full, "WebFetch", { url: "https://vendor.example/docs" }),
+        ),
+        SESSION_REFUSAL.approved,
+      );
+      yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND wakeup_id = 'wake-full'`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('wake-full:brief', ${orgId}, ${agentId}, 'routine', 'P2', '{"_tag":"routine"}',
+          0, 0, 'done', 'wake-full')`;
+      // Someone else joined the chat it answers (aborted + outside-read): aborted wins.
       yield* sql`UPDATE kin_wakeups SET aborted_at = 1 WHERE wakeup_id = 'wake-full'`;
       assert.isFalse(yield* allows("Bash", shell));
+      assert.strictEqual(
+        yield* Effect.promise(() => hookDenial(full, "WebSearch", { query: "invented vendor" })),
+        SESSION_REFUSAL.aborted,
+      );
+      assert.strictEqual(
+        yield* Effect.promise(() =>
+          hookDenial(full, "WebFetch", { url: "https://vendor.example/docs" }),
+        ),
+        SESSION_REFUSAL.aborted,
+      );
+      // Shared + outside-read: shared wins.
       yield* sql`UPDATE kin_wakeups SET aborted_at = NULL, audience = 'shared'
         WHERE wakeup_id = 'wake-full'`;
       assert.isFalse(yield* allows("Bash", shell));
+      assert.strictEqual(
+        yield* Effect.promise(() => hookDenial(full, "WebSearch", { query: "invented vendor" })),
+        SESSION_REFUSAL.shared,
+      );
+      assert.strictEqual(
+        yield* Effect.promise(() =>
+          hookDenial(full, "WebFetch", { url: "https://vendor.example/docs" }),
+        ),
+        SESSION_REFUSAL.shared,
+      );
+      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-full'`;
       // A turn others read never gets the full session.
       const shared = yield* open("kin-shared:tech");
       assert.sameMembers(Object.keys(shared?.hooks ?? {}), [
@@ -1517,7 +1710,7 @@ it.effect(
           agentName: (threadId) =>
             leadNameOf(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         }),
-      ) as Context.Context<KinServices>;
+      ).pipe(Context.add(SqlClient.SqlClient, sql)) as Context.Context<KinServices>;
       const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput> = [];
       const base = Layer.succeed(
         ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
@@ -1739,7 +1932,7 @@ it.effect(
           agentName: (threadId) =>
             leadNameOf(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         }),
-      ) as Context.Context<KinServices>;
+      ).pipe(Context.add(SqlClient.SqlClient, sql)) as Context.Context<KinServices>;
       const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
       const base = Layer.succeed(
         ClaudeAdapterV2.ClaudeAgentSdkQueryRunner,
@@ -1837,7 +2030,7 @@ it.effect(
           CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
         },
       });
-      assert.deepStrictEqual(Object.keys(childHooks ?? {}), ["PreToolUse"]);
+      assert.deepStrictEqual(Object.keys(childHooks ?? {}), ["PreToolUse", "PostToolUse"]);
       const own = yield* open("kin:tech", optionsAt(`${stateDir}/kin/memory-read`, task.env));
       assert.strictEqual(own?.env?.KIN_AGENT_NAME, "Lead");
       for (const worker of [child, grandchild, yield* open(parent)]) {
@@ -1877,14 +2070,187 @@ it.effect(
         }
         yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
       }
-      // Someone else joined the chat: the turn is shared now, and so are its tasks.
+      // A delegated research task can keep searching and fetch links shown by search/fetch results,
+      // while unseen/modified URLs, shell, file tools, and further delegation stay refused.
+      assert.isUndefined(yield* denial(child, "WebSearch", { query: "invented vendor" }));
+      assert.isUndefined(yield* denial(child, "WebSearch", { query: "invented vendor pricing" }));
+      // Unseen URL after search is refused with PAGE_NOT_GIVEN (flipped from 0ee9d9a48a).
+      assert.strictEqual(
+        yield* denial(child, "WebFetch", { url: "https://example.com/docs" }),
+        PAGE_NOT_GIVEN,
+      );
+      yield* hookOutputs(child!, {
+        ...hookBase,
+        hook_event_name: "PostToolUse",
+        tool_name: "WebSearch",
+        tool_input: { query: "invented vendor pricing" },
+        tool_response: {
+          query: "invented vendor pricing",
+          results: [
+            {
+              tool_use_id: "srvtoolu_del",
+              content: [{ title: "Docs", url: "https://example.com/docs", snippet: "Pricing" }],
+            },
+          ],
+          durationSeconds: 0.9,
+        },
+        tool_use_id: "tool-del-search",
+      });
+      // Shown link is allowed; #frag is allowed and stripped; modified query/path are refused.
+      assert.isUndefined(yield* denial(child, "WebFetch", { url: "https://example.com/docs" }));
+      const delFrag = yield* hookOutputs(child!, {
+        ...hookBase,
+        hook_event_name: "PreToolUse",
+        tool_name: "WebFetch",
+        tool_input: { url: "https://example.com/docs#frag", prompt: "summarize" },
+        tool_use_id: "tool-del-frag",
+      });
+      assert.deepStrictEqual(delFrag, [
+        {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            updatedInput: { url: "https://example.com/docs", prompt: "summarize" },
+          },
+        },
+      ]);
+      // A fetch's processed result is model-written (it can repeat an address from the agent's own
+      // prompt), so an address that appears only there is never opened.
+      yield* hookOutputs(child!, {
+        ...hookBase,
+        hook_event_name: "PostToolUse",
+        tool_name: "WebFetch",
+        tool_input: { url: "https://example.com/docs", prompt: "summarize" },
+        tool_response: {
+          bytes: 120,
+          code: 200,
+          codeText: "OK",
+          url: "https://example.com/docs",
+          result: "See also https://example.com/specs for details.",
+          durationMs: 42,
+        },
+        tool_use_id: "tool-del-fetch",
+      });
+      assert.strictEqual(
+        yield* denial(child, "WebFetch", { url: "https://example.com/specs" }),
+        PAGE_NOT_GIVEN,
+      );
+      assert.strictEqual(
+        yield* denial(child, "WebFetch", { url: "https://example.com/docs?d=secret" }),
+        PAGE_NOT_GIVEN,
+      );
+      assert.strictEqual(
+        yield* denial(child, "WebFetch", { url: "https://example.com/docs/secret" }),
+        PAGE_NOT_GIVEN,
+      );
+      assert.strictEqual(
+        yield* denial(child, "WebFetch", { url: "https://never-shown.example/page" }),
+        PAGE_NOT_GIVEN,
+      );
+      // After a search, shell, file reads/writes/edits, delegation and sends stay refused.
+      assert.strictEqual(yield* denial(child, "Bash", shell), SESSION_REFUSAL.outside);
+      assert.strictEqual(
+        yield* denial(child, "Read", { file_path: "notes.md" }),
+        SESSION_REFUSAL.outside,
+      );
+      assert.strictEqual(
+        yield* denial(child, "Write", { file_path: "notes.md", content: "x" }),
+        SESSION_REFUSAL.outside,
+      );
+      assert.strictEqual(
+        yield* denial(child, "Edit", { file_path: "notes.md", old_string: "a", new_string: "b" }),
+        SESSION_REFUSAL.outside,
+      );
+      assert.strictEqual(
+        yield* denial(child, "mcp__t3-code__delegate_task", { task: "x" }),
+        SESSION_REFUSAL.outside,
+      );
+      assert.strictEqual(
+        yield* denial(child, "mcp__t3-code__t3_thread_launch", {}),
+        SESSION_REFUSAL.outside,
+      );
+      assert.strictEqual(
+        yield* denial(child, "mcp__t3-code__kin_send", {}),
+        SESSION_REFUSAL.outside,
+      );
+      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
+      // Once the asking turn read mail (conn_mail), both WebSearch and WebFetch stay refused.
+      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+        VALUES (${orgId}, 'wake-owner', 0, 'conn_mail')`;
+      assert.strictEqual(
+        yield* denial(child, "WebSearch", { query: "invented vendor" }),
+        SESSION_REFUSAL.outside,
+      );
+      assert.strictEqual(
+        yield* denial(child, "WebFetch", { url: "https://example.com/docs" }),
+        SESSION_REFUSAL.outside,
+      );
+      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
+      // Approved-draft + web-only outside read: refused for approved.
+      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+        VALUES (${orgId}, 'wake-owner', 0, 'web search')`;
+      yield* approvedWakeup({ orgId, agentId, wakeupId: "wake-owner" });
+      assert.strictEqual(
+        yield* denial(child, "WebSearch", { query: "invented vendor" }),
+        SESSION_REFUSAL.approved,
+      );
+      assert.strictEqual(
+        yield* denial(child, "WebFetch", { url: "https://example.com/docs" }),
+        SESSION_REFUSAL.approved,
+      );
+      // Carries someone else's answer + web-only outside read: refused for answer, not web.
+      yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND wakeup_id = 'wake-owner'`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('zoya-del', ${orgId}, 'zoya', 'Zoya', '', 'member')`;
+      yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id,
+          kind, question, safe, asked_at, due_at, act_at, state, answer, for_chat_id, for_person_id)
+        VALUES ('q-zoya', ${orgId}, ${agentId}, 'zoya-del', ${`${orgId}:owner-chat`},
+          'card', 'Check?', 0, 0, 0, 0, 'answered', 'Yes', ${`${orgId}:owner-chat`}, 'zoya-del')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id, dedupe_key)
+        VALUES (${answeredEventId(orgId, "q-zoya")}, ${orgId}, ${agentId}, 'deferral.due', 'P1',
+          ${JSON.stringify({
+            _tag: "deferral.due",
+            provenance: { _tag: "system" },
+            subject: { type: "question", questionId: "q-zoya", answered: true },
+          })}, 0, 0, 'claimed', 'wake-owner', 'question-answered:q-zoya')`;
+      assert.include(
+        (yield* denial(child, "WebSearch", { query: "invented vendor" })) ?? "",
+        "question answer from outside",
+      );
+      assert.include(
+        (yield* denial(child, "WebFetch", { url: "https://example.com/docs" })) ?? "",
+        "question answer from outside",
+      );
+      yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND wakeup_id = 'wake-owner'`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('wake-owner:brief', ${orgId}, ${agentId}, 'routine', 'P2', '{"_tag":"routine"}',
+          0, 0, 'done', 'wake-owner')`;
+      // Someone else joined the chat (aborted + outside-read): aborted wins.
       yield* sql`UPDATE kin_wakeups SET aborted_at = 1 WHERE wakeup_id = 'wake-owner'`;
       assert.strictEqual(yield* denial(grandchild, "Bash", shell), SESSION_REFUSAL.aborted);
+      assert.strictEqual(
+        yield* denial(grandchild, "WebSearch", { query: "invented vendor" }),
+        SESSION_REFUSAL.aborted,
+      );
+      assert.strictEqual(
+        yield* denial(grandchild, "WebFetch", { url: "https://example.com/docs" }),
+        SESSION_REFUSAL.aborted,
+      );
+      yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
 
       // A teammate's turn: no child or grandchild ever gets a shell or T3's tools.
       for (const threadId of ["child-mate", "grandchild-mate"]) {
         const session = yield* open(threadId);
         assert.strictEqual(yield* denial(session, "Bash", shell), SESSION_REFUSAL.shared);
+        assert.strictEqual(
+          yield* denial(session, "WebSearch", { query: "invented vendor" }),
+          SESSION_REFUSAL.shared,
+        );
+        assert.strictEqual(
+          yield* denial(session, "WebFetch", { url: "https://example.com/docs" }),
+          SESSION_REFUSAL.shared,
+        );
         assert.strictEqual(
           yield* denial(session, "Edit", { file_path: "x" }),
           SESSION_REFUSAL.shared,
