@@ -55,5 +55,6 @@ describe("kinBrandDev", () => {
     assert.isFalse(kinBrandDevPlugin({}).apply({}, build));
     assert.isTrue(kinBrandDevPlugin({ T3CODE_BUILT_DEV: "1" }).apply({}, build));
     assert.isFalse(kinBrandDevPlugin({ KIN_UNBRANDED_DEV: "1" }).apply({}, serve));
+    assert.isFalse(kinBrandDevPlugin({ VITEST: "true" }).apply({}, serve));
   });
 });
