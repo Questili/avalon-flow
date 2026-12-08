@@ -1,5 +1,8 @@
 import { nextAt } from "../tasksKey/paging.ts";
 import {
+  KinAgentId,
+  KinChatId,
+  KinPersonId,
   type KinDealRow,
   type KinDocDetail,
   type KinDocListRow,
@@ -20,7 +23,7 @@ import { sectionOnFor } from "../shell/KinShell.ts";
 
 import type { CodingAgentConnection } from "../work/codingAgent.ts";
 import { dayIn, dayWords } from "../work/money.ts";
-import { latestComments, personSeesRecord } from "../work/recordComments.ts";
+import { personSeesRecord } from "../work/recordSight.ts";
 import { effectivelySensitive, ownerZone } from "../work/recordRows.ts";
 import { orgOwner, toolName, toolNamesOf } from "../work/toolNames.ts";
 
@@ -115,41 +118,103 @@ export const taskRows = Effect.fn("KinYouProjection.taskRows")(function* (
   };
 });
 
-/** `get_task` and `set_task_state`: the row, its brief and its newest comments, by name. */
+/** `get_task` and `set_task_state`: the row, its brief, and its linked discussion chat summary/messages. */
 export const taskSheet = Effect.fn("KinYouProjection.taskSheet")(function* (
   connection: CodingAgentConnection,
-  task: Task & Pick<KinRecordDetail, "notes" | "checklist">,
+  task: Task & Pick<KinRecordDetail, "notes" | "checklist" | "discussion">,
   beforeSeq?: number,
 ) {
   const { orgId, personId } = connection;
-  const { comments: shown, older } = yield* latestComments(
-    orgId,
-    task.recordId,
-    COMMENTS_SHOWN,
-    beforeSeq,
-  );
+  const sql = yield* SqlClient.SqlClient;
   const names = yield* toolNamesOf(orgId, yield* orgOwner(orgId));
   const reader = { _tag: "person", personId } as const;
   const project =
     connection.kind === "promise"
       ? yield* projectNamed(connection, task)
       : ((yield* taskProjects(connection, [task])).get(task.recordId) ?? null);
+
+  const chatId = task.discussion?.chatId ?? null;
+  let shownMessages: Array<{
+    readonly by: string;
+    readonly at: string;
+    readonly text: string;
+    readonly files?: ReadonlyArray<{ readonly name: string; readonly mimeType: string }>;
+  }> = [];
+  let older = 0;
+  let firstSeq: number | null = null;
+
+  if (chatId !== null) {
+    const rows = yield* sql<{
+      seq: number;
+      authorKind: "human" | "agent" | "system";
+      authorPersonId: string | null;
+      authorAgentId: string | null;
+      body: string;
+      createdAt: string;
+      attachmentsJson: string | null;
+    }>`SELECT seq, author_kind AS "authorKind", author_person_id AS "authorPersonId",
+        author_agent_id AS "authorAgentId", body, created_at AS "createdAt",
+        attachments_json AS "attachmentsJson"
+      FROM kin_messages
+      WHERE org_id = ${orgId} AND chat_id = ${chatId}
+        AND status = 'posted' AND kind = 'text'
+        AND ${beforeSeq === undefined ? sql`1 = 1` : sql`seq < ${beforeSeq}`}
+      ORDER BY seq DESC LIMIT ${COMMENTS_SHOWN}`;
+    const ordered = rows.toReversed();
+    firstSeq = ordered[0]?.seq ?? null;
+    if (firstSeq !== null) {
+      const [earlier] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
+        FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = ${chatId}
+          AND status = 'posted' AND kind = 'text' AND seq < ${firstSeq}`;
+      older = earlier?.count ?? 0;
+    }
+    shownMessages = ordered.map((m) => {
+      const who: KinWorkPrincipal | null =
+        m.authorKind === "human" && m.authorPersonId !== null
+          ? { _tag: "person", personId: KinPersonId.make(m.authorPersonId) }
+          : m.authorKind === "agent" && m.authorAgentId !== null
+            ? { _tag: "agent", agentId: KinAgentId.make(m.authorAgentId) }
+            : null;
+      let files: Array<{ readonly name: string; readonly mimeType: string }> = [];
+      if (m.attachmentsJson !== null) {
+        try {
+          const parsed = JSON.parse(m.attachmentsJson) as ReadonlyArray<{
+            readonly name?: unknown;
+            readonly mimeType?: unknown;
+          }>;
+          if (Array.isArray(parsed)) {
+            files = parsed.flatMap((f) =>
+              typeof f.name === "string" && typeof f.mimeType === "string"
+                ? [{ name: f.name, mimeType: f.mimeType }]
+                : [],
+            );
+          }
+        } catch {
+          // Ignore malformed attachments JSON.
+        }
+      }
+      return {
+        by: who === null ? "Avalon Flow" : toolName(who, names, reader),
+        at: m.createdAt,
+        text: m.body,
+        ...(files.length === 0 ? {} : { files }),
+      };
+    });
+  }
+
   return {
     ...row(connection, task, yield* ownerZone(orgId), names, project),
     brief: task.notes,
     checklist: task.checklist ?? [],
+    chat: chatId === null ? null : KinChatId.make(chatId),
+    unread: task.discussion?.unread ?? 0,
+    lastLine: task.discussion?.lastMessage?.body ?? null,
     material: MATERIAL,
-    ...paged(older === 0 ? null : String(shown[0]!.seq)),
-    comments: shown.map((one) => ({
-      by: toolName(one.by, names, reader),
-      at: one.at,
-      text: one.body,
-    })),
+    ...paged(older === 0 || firstSeq === null ? null : String(firstSeq)),
+    messages: shownMessages,
   };
 });
-
-/** `comment_on_task`. */
-export const commentResult = (key: string, posted: boolean) => ({ key, posted });
 
 /** Names as this person's own screens give them: "you (the user)", "Rhea (owner)", "Dev". */
 const namer = Effect.fn("KinYouProjection.namer")(function* (connection: CodingAgentConnection) {

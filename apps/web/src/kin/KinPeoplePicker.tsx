@@ -35,8 +35,13 @@ function PickerRowText(props: { readonly row: KinPeoplePickerRow }) {
  * (focused), Suggested, Agents with what each does, then everyone else A to Z. One pick closes it.
  */
 export function KinPeoplePickerMenu(
-  props: PickerInput & { readonly onPick: (row: KinPeoplePickerRow) => void },
+  props: PickerInput & {
+    readonly onPick: (row: KinPeoplePickerRow) => void;
+    /** The search box's words where the picker lists only people. */
+    readonly searchLabel?: string;
+  },
 ) {
+  const search = props.searchLabel ?? KIN_PEOPLE_PICKER.search;
   const [query, setQuery] = useState("");
   const view = kinPeoplePicker({ ...props, query });
   const first = view.groups
@@ -53,8 +58,8 @@ export function KinPeoplePickerMenu(
           event.preventDefault();
           props.onPick(first);
         }}
-        placeholder={KIN_PEOPLE_PICKER.search}
-        aria-label={KIN_PEOPLE_PICKER.search}
+        placeholder={search}
+        aria-label={search}
       />
       {view.groups.map((group) => (
         <MenuGroup key={group.title}>

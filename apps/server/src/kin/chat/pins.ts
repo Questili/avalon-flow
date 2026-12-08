@@ -30,7 +30,7 @@ import { KIN_OWNER_LEVEL, viewVisible, viewerOfPeople, type KinViewer } from "..
 import { KinChatRepository } from "./KinChatRepository.ts";
 import type { PersonIdentity } from "./KinIdentity.ts";
 import { KinRefreshObserver } from "./KinRefreshHub.ts";
-import { roomReadable, teammatesIn } from "./memberAccess.ts";
+import { actorCanSeeChat, teammatesIn } from "./memberAccess.ts";
 
 const notFound = new KinChatError({
   reason: "not_found",
@@ -194,7 +194,7 @@ const make = Effect.gen(function* () {
     );
     if (person === undefined) return yield* notFound;
     const chat = Option.getOrUndefined(yield* repo.getChat(input));
-    if (chat === undefined || chat.archivedAt !== null || !(yield* roomReadable(person, chat)))
+    if (chat === undefined || chat.archivedAt !== null || !(yield* actorCanSeeChat(person, chat)))
       return yield* notFound;
     const member = Option.getOrUndefined(
       yield* repo.activeMember({
