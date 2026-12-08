@@ -75,14 +75,16 @@ const widget = (card: Partial<KinSocialWeekCard>): KinWidget => ({
 });
 
 describe("kinSocialWeekView", () => {
-  it("confirms only the posts left, and a client's only after his OK", () => {
+  it("confirms only the posts left, including a client's card without a client-OK switch", () => {
     const waiting = kinSocialWeekView(widget({}))!;
-    expect(waiting.confirm).toEqual({ label: "Confirm 1 post", digest: "d1", ready: false });
+    expect(waiting.confirm).toEqual({ label: "Confirm 1 post", digest: "d1" });
+    expect(waiting.clientReview).toEqual({
+      previewLabel: "Make a preview to send the client",
+      making: false,
+      preview: null,
+      canPreview: true,
+    });
     expect(waiting.posts.map((one) => one.actions)).toEqual([["remove"], []]);
-    const ok = kinSocialWeekView(
-      widget({ clientReview: { ok: true, notedAt: null, preview: null, making: false } }),
-    )!;
-    expect(ok.confirm?.ready).toBe(true);
     expect(kinSocialWeekView(widget({ replaced: true }))!.confirm).toBeNull();
   });
 

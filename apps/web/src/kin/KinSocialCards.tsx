@@ -18,7 +18,6 @@ import { useState } from "react";
 import { useAssetUrls } from "../assets/assetUrls";
 import { AttachmentImage } from "../components/media/AttachmentImage";
 import { Button } from "../components/ui/button";
-import { Switch } from "../components/ui/switch";
 import { cn } from "../lib/utils";
 import { CardFrame } from "./KinCards";
 import { makeKinSocialHooks } from "@t3tools/client-runtime/kin/react/kinSocialHooks";
@@ -213,53 +212,42 @@ export function KinSocialWeekCard(props: {
           />
         ))}
       </ul>
-      {forClient === null ? null : (
-        <div className="flex flex-col gap-2 border-t border-border pt-2.5">
-          <label className="flex min-h-9 items-center justify-between gap-3">
-            <span className="text-sm text-foreground">{forClient.label}</span>
-            <Switch
-              checked={forClient.ok}
-              disabled={!canAct || pending !== null || week.confirm === null}
-              onCheckedChange={(checked) =>
-                void press("client_ok", { actionId: "client_ok", value: checked })
-              }
-            />
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            {forClient.preview === null ? null : (
-              <PreviewFile environmentId={environmentId} media={forClient.preview} />
-            )}
-            {canAct && forClient.canPreview ? (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={pending !== null}
-                aria-busy={pending === "preview"}
-                onClick={() => void press("preview", { actionId: "preview", value: null })}
-              >
-                {named(forClient.previewLabel)}
-              </Button>
-            ) : forClient.making ? (
-              <span className="text-xs text-muted-foreground" aria-live="polite">
-                {named(forClient.previewLabel)}
-              </span>
-            ) : null}
-          </div>
+      {forClient === null ||
+      (forClient.preview === null &&
+        !(canAct && forClient.canPreview) &&
+        !forClient.making) ? null : (
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2.5">
+          {forClient.preview === null ? null : (
+            <PreviewFile environmentId={environmentId} media={forClient.preview} />
+          )}
+          {canAct && forClient.canPreview ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={pending !== null}
+              aria-busy={pending === "preview"}
+              onClick={() => void press("preview", { actionId: "preview", value: null })}
+            >
+              {named(forClient.previewLabel)}
+            </Button>
+          ) : forClient.making ? (
+            <span className="text-xs text-muted-foreground" aria-live="polite">
+              {named(forClient.previewLabel)}
+            </span>
+          ) : null}
         </div>
       )}
       <Notice notice={notice} />
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
         <p className="text-xs text-muted-foreground" aria-live="polite">
-          {week.confirm !== null && !week.confirm.ready && forClient !== null
-            ? `Turn on "${forClient.label}" to confirm.`
-            : week.status}
+          {week.status}
         </p>
         {week.confirm === null ? null : !canAct ? (
           <p className="text-xs text-muted-foreground">{CANT_ACT_TEXT}</p>
         ) : (
           <Button
             size="sm"
-            disabled={pending !== null || !week.confirm.ready}
+            disabled={pending !== null}
             aria-busy={pending === "confirm"}
             onClick={() =>
               week.confirm !== null &&

@@ -1,9 +1,10 @@
 ---------------------------- MODULE Social ----------------------------
-(* A week of social posts: Social drafts and shows them on one card per group, the owner removes,
-   notes a client's OK and taps Confirm, Kin hands each post to the posting service, the owner may
-   Undo or Retry, the service posts or fails, accounts move, keys change and Kin restarts. Each
-   action names the code it stands for (paths under apps/server/src/kin/social). One action is one
-   transaction, or one step of the scheduler's pass. *)
+(* A week of social posts: Social drafts and shows them on one card per group, the owner removes
+   and taps Confirm, Kin hands each post to the posting service, Social may edit a scheduled post
+   before it starts publishing (taking it back and reopening Confirm), the owner may Undo or Retry,
+   the service posts or fails, accounts move, keys change and Kin restarts. Each action names the
+   code it stands for (paths under apps/server/src/kin/social). One action is one transaction, or
+   one step of the scheduler's pass. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Broken, Posts
@@ -17,7 +18,8 @@ Groups == {"own", "client"}
 Accounts == {"a1", "a2"}
 \* The accounts each group's profile held when it was connected (kin_social_groups.accounts_json).
 Home == [a \in Accounts |-> IF a = "a1" THEN "own" ELSE "client"]
-\* Idempotency keys one post can use: one per Confirm, and a second only in a broken variant.
+\* Idempotency keys one post can use: one per Confirm (1 before edit, 2 after an in-place edit or
+\* in the broken new-key-per-attempt variant).
 Keys == {1, 2}
 After == {"due", "late"}
 
@@ -27,9 +29,8 @@ VARIABLES
   acct,        \* kin_social_posts.account_id
   shown,       \* the version the group's card showed for it (its digest)
   removedEver, \* the owner removed it from a card
-  drawn, replaced, confirmed, ok, \* per group: the week card, and the client-OK switch
+  drawn, replaced, confirmed, \* per group: the week card
   conShown,    \* the version Confirm signed for it
-  okAtConfirm, \* the client's OK was on when Confirm was tapped
   attempted,   \* kin_social_posts.attempt_at: a schedule call may have reached the service
   sid,         \* kin_social_posts.service_post_id is saved
   pc,          \* the pass's step for this post: "called" while the service's answer is unsaved
@@ -42,9 +43,9 @@ VARIABLES
   clock,       \* "before" the Undo window closes, "closing", "due", "late" (Kin was off at its time)
   edits, restarts, errors, moves, widens
 
-post == <<st, ver, acct, shown, removedEver, conShown, okAtConfirm, attempted, sid, pc, lateOk,
+post == <<st, ver, acct, shown, removedEver, conShown, attempted, sid, pc, lateOk,
           retried, reason, tried>>
-card == <<drawn, replaced, confirmed, ok>>
+card == <<drawn, replaced, confirmed>>
 service == <<svc, svcVer, svcProf, calls, prof, reach>>
 trouble == <<edits, restarts, errors, moves, widens>>
 vars == <<post, card, service, clock, trouble>>
@@ -53,7 +54,7 @@ vars == <<post, card, service, clock, trouble>>
 Trouble == restarts + errors + moves + widens
 Calm == Trouble < 2
 Idle == \A q \in Posts : pc[q] = "idle"
-Key(p) == IF calls[p] = 0 THEN 1 ELSE calls[p]
+Key(p) == IF calls[p] = 0 THEN (IF ver[p] = 0 THEN 1 ELSE ver[p]) ELSE calls[p]
 
 \* A post that ends posted or cancelled is never handed over, read, retried or cancelled again, so
 \* what only those steps read is cleared: the end state keeps no copy for each path that led there.
@@ -67,8 +68,8 @@ Init ==
   /\ st = [p \in Posts |-> "none"] /\ ver = [p \in Posts |-> 0] /\ acct = [p \in Posts |-> ""]
   /\ shown = [p \in Posts |-> 0] /\ removedEver = [p \in Posts |-> FALSE]
   /\ drawn = [g \in Groups |-> FALSE] /\ replaced = [g \in Groups |-> FALSE]
-  /\ confirmed = [g \in Groups |-> FALSE] /\ ok = [g \in Groups |-> FALSE]
-  /\ conShown = [p \in Posts |-> 0] /\ okAtConfirm = [p \in Posts |-> FALSE]
+  /\ confirmed = [g \in Groups |-> FALSE]
+  /\ conShown = [p \in Posts |-> 0]
   /\ attempted = [p \in Posts |-> FALSE] /\ sid = [p \in Posts |-> FALSE]
   /\ pc = [p \in Posts |-> "idle"] /\ lateOk = [p \in Posts |-> FALSE]
   /\ retried = [p \in Posts |-> FALSE] /\ reason = [p \in Posts |-> ""]
@@ -86,24 +87,45 @@ AgentDrafts(p, a) ==
   /\ st[p] = "none" /\ Home[a] = Grp(p)
   /\ st' = [st EXCEPT ![p] = "draft"] /\ ver' = [ver EXCEPT ![p] = 1]
   /\ acct' = [acct EXCEPT ![p] = a]
-  /\ UNCHANGED <<shown, removedEver, conShown, okAtConfirm, attempted, sid, pc, lateOk, retried,
+  /\ UNCHANGED <<shown, removedEver, conShown, attempted, sid, pc, lateOk, retried,
                  reason, tried, card, service, clock, trouble>>
 
-(* SocialService.ts draft with postId: only a draft or a post waiting for Confirm can change, and
-   that puts it back to draft and marks its card replaced. *)
+(* SocialService.ts draft with postId: a draft or proposed post changes (a proposed post goes back
+   to draft and marks its card replaced), and a scheduled post that has not started publishing is
+   taken back from the service and returns to proposed on the same card with Confirm reopened.
+   Editing a post that is publishing or posted is refused (broken variant edit-after-confirm). *)
 AgentEdits(p) ==
   /\ edits < 1
-  /\ \/ st[p] \in {"draft", "proposed"}
-     \/ Broken = "edit-after-confirm" /\ st[p] \in {"scheduling", "scheduled"}
-  /\ ver' = [ver EXCEPT ![p] = 2]
-  /\ IF st[p] = "proposed" /\ Broken # "no-replace-no-digest"
-       THEN /\ st' = [st EXCEPT ![p] = "draft"]
-            /\ replaced' = [replaced EXCEPT ![Grp(p)] = TRUE]
-       ELSE UNCHANGED <<st, replaced>>
+  /\ \/ /\ st[p] \in {"draft", "proposed"}
+        /\ ver' = [ver EXCEPT ![p] = 2]
+        /\ IF st[p] = "proposed" /\ Broken # "no-replace-no-digest"
+             THEN /\ st' = [st EXCEPT ![p] = "draft"]
+                  /\ replaced' = [replaced EXCEPT ![Grp(p)] = TRUE]
+             ELSE UNCHANGED <<st, replaced>>
+        /\ UNCHANGED <<shown, conShown, attempted, sid, calls, lateOk, retried, reason, tried,
+                       confirmed, svc>>
+     \/ /\ st[p] = "scheduled" /\ clock \notin After /\ Idle
+        /\ ver' = [ver EXCEPT ![p] = 2]
+        /\ st' = [st EXCEPT ![p] = "proposed"]
+        /\ shown' = [shown EXCEPT ![p] = 2]
+        /\ confirmed' = [confirmed EXCEPT ![Grp(p)] = FALSE]
+        /\ conShown' = [conShown EXCEPT ![p] = 0]
+        /\ reason' = [reason EXCEPT ![p] = ""]
+        /\ svc' = [svc EXCEPT ![p][Key(p)] =
+                    IF svc[p][Key(p)] = "scheduled" THEN "cancelled" ELSE svc[p][Key(p)]]
+        /\ EndPass(p)
+        /\ UNCHANGED replaced
+     \/ /\ Broken = "edit-after-confirm"
+        /\ (st[p] \in {"scheduling", "posted"} \/ (st[p] = "scheduled" /\ clock \in After))
+        /\ ver' = [ver EXCEPT ![p] = 2]
+        /\ IF st[p] = "scheduling"
+             THEN UNCHANGED conShown
+             ELSE conShown' = [conShown EXCEPT ![p] = 0]
+        /\ UNCHANGED <<st, shown, attempted, sid, calls, lateOk, retried, reason, tried,
+                       replaced, confirmed, svc>>
   /\ edits' = edits + 1
-  /\ UNCHANGED <<acct, shown, removedEver, conShown, okAtConfirm, attempted, sid, pc, lateOk,
-                 retried, reason, tried, drawn, confirmed, ok, service, clock, restarts, errors,
-                 moves, widens>>
+  /\ UNCHANGED <<acct, removedEver, pc, drawn, svcVer, svcProf, prof, reach, clock,
+                 restarts, errors, moves, widens>>
 
 (* SocialService.ts week and cards.ts writeWeekCard: the group's drafts still to come, on one
    card that shows each post as it is now. *)
@@ -114,31 +136,24 @@ ShowWeek(g) ==
        /\ st' = [p \in Posts |-> IF p \in ds THEN "proposed" ELSE st[p]]
        /\ shown' = [p \in Posts |-> IF p \in ds THEN ver[p] ELSE shown[p]]
   /\ drawn' = [drawn EXCEPT ![g] = TRUE] /\ replaced' = [replaced EXCEPT ![g] = FALSE]
-  /\ confirmed' = [confirmed EXCEPT ![g] = FALSE] /\ ok' = [ok EXCEPT ![g] = FALSE]
-  /\ UNCHANGED <<ver, acct, removedEver, conShown, okAtConfirm, attempted, sid, pc, lateOk,
+  /\ confirmed' = [confirmed EXCEPT ![g] = FALSE]
+  /\ UNCHANGED <<ver, acct, removedEver, conShown, attempted, sid, pc, lateOk,
                  retried, reason, tried, service, clock, trouble>>
 
 (* cards.ts applyWeekTap "remove". *)
 OwnerRemoves(p) ==
   /\ st[p] = "proposed" /\ ~replaced[Grp(p)]
   /\ st' = [st EXCEPT ![p] = "removed"] /\ removedEver' = [removedEver EXCEPT ![p] = TRUE]
-  /\ UNCHANGED <<ver, acct, shown, conShown, okAtConfirm, attempted, sid, pc, lateOk, retried,
+  /\ UNCHANGED <<ver, acct, shown, conShown, attempted, sid, pc, lateOk, retried,
                  reason, tried, card, service, clock, trouble>>
 
-(* cards.ts applyWeekTap "client_ok". *)
-ClientSaysOk ==
-  /\ drawn["client"] /\ ~ok["client"] /\ ~confirmed["client"]
-  /\ ok' = [ok EXCEPT !["client"] = TRUE]
-  /\ UNCHANGED <<post, drawn, replaced, confirmed, service, clock, trouble>>
-
-(* cards.ts applyWeekTap "confirm": refused on a replaced card, without a client's OK, or when the
-   rows no longer match the digest the card showed; then every post still proposed is confirmed.
-   The company's card is never drawn again, so post 2 has nothing left to do: Confirm clears it to
-   "gone", and no later state keeps a copy for each way it ended. A removed post 2 that Confirm took
-   stays as it is, because that breaks RemovedNeverScheduled. *)
+(* cards.ts applyWeekTap "confirm": refused on a replaced card, or when the rows no longer match
+   the digest the card showed; then every post still proposed is confirmed. The company's card is
+   never drawn again, so post 2 has nothing left to do: Confirm clears it to "gone", and no later
+   state keeps a copy for each way it ended. A removed post 2 that Confirm took stays as it is,
+   because that breaks RemovedNeverScheduled. *)
 OwnerConfirms(g) ==
   /\ drawn[g] /\ ~confirmed[g] /\ ~replaced[g]
-  /\ ok[g] \/ g = "own" \/ Broken = "no-client-ok"
   /\ LET ps == {p \in Posts : Grp(p) = g /\ st[p] = "proposed"}
          on == IF Broken = "confirm-all-on-card"
                  THEN ps \cup {p \in Posts : Grp(p) = g /\ st[p] = "removed"}
@@ -154,10 +169,8 @@ OwnerConfirms(g) ==
         /\ removedEver' = [p \in Posts |-> IF p \in gone THEN FALSE ELSE removedEver[p]]
         /\ conShown' = [p \in Posts |->
                          IF p \in gone THEN 0 ELSE IF p \in on THEN shown[p] ELSE conShown[p]]
-        /\ okAtConfirm' = [p \in Posts |-> IF p \in gone THEN FALSE
-                                            ELSE IF p \in on THEN ok[g] ELSE okAtConfirm[p]]
   /\ confirmed' = [confirmed EXCEPT ![g] = TRUE]
-  /\ UNCHANGED <<attempted, sid, pc, lateOk, retried, reason, tried, drawn, replaced, ok, service,
+  /\ UNCHANGED <<attempted, sid, pc, lateOk, retried, reason, tried, drawn, replaced, service,
                  clock, trouble>>
 
 \* Refused for its account: "nothing was sent" only when no earlier attempt may have reached the service.
@@ -185,7 +198,7 @@ KinHandsOver(p) ==
        /\ st' = [st EXCEPT ![p] = "failed"] /\ reason' = [reason EXCEPT ![p] = AccountReason(p)]
        /\ UNCHANGED <<attempted, pc, svc, svcVer, svcProf, calls>>
      ELSE
-       LET k == IF Broken = "new-key-per-attempt" THEN calls[p] + 1 ELSE 1 IN
+       LET k == IF Broken = "new-key-per-attempt" THEN calls[p] + 1 ELSE ver[p] IN
        /\ k \in Keys
        /\ attempted' = [attempted EXCEPT ![p] = TRUE]
        /\ calls' = [calls EXCEPT ![p] = k]
@@ -200,7 +213,7 @@ KinHandsOver(p) ==
                       ELSE UNCHANGED <<svc, svcVer, svcProf>>
                  /\ pc' = [pc EXCEPT ![p] = "called"]
                  /\ UNCHANGED <<st, reason>>
-  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, okAtConfirm, sid, lateOk, retried, tried,
+  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, sid, lateOk, retried, tried,
                  card, prof, reach, clock, trouble>>
 
 (* handOver's end: the service id is saved whatever the post's state now (an Undo may have landed
@@ -210,7 +223,7 @@ KinSaves(p) ==
   /\ sid' = [sid EXCEPT ![p] = TRUE]
   /\ st' = [st EXCEPT ![p] = IF st[p] = "scheduling" THEN "scheduled" ELSE st[p]]
   /\ pc' = [pc EXCEPT ![p] = "idle"]
-  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, okAtConfirm, attempted, lateOk, retried,
+  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, attempted, lateOk, retried,
                  reason, tried, card, service, clock, trouble>>
 
 (* onError with an unknown outcome (unavailable, rate limit): the answer is lost, the next pass
@@ -218,21 +231,21 @@ KinSaves(p) ==
 AnswerLost(p) ==
   /\ pc[p] = "called" /\ Calm
   /\ pc' = [pc EXCEPT ![p] = "idle"] /\ errors' = errors + 1
-  /\ UNCHANGED <<st, ver, acct, shown, removedEver, conShown, okAtConfirm, attempted, sid, lateOk,
+  /\ UNCHANGED <<st, ver, acct, shown, removedEver, conShown, attempted, sid, lateOk,
                  retried, reason, tried, card, service, clock, edits, restarts, moves, widens>>
 
 (* Kin restarts: the pass in flight is gone; the rows stay. *)
 Restart ==
   /\ Calm
   /\ pc' = [p \in Posts |-> "idle"] /\ restarts' = restarts + 1
-  /\ UNCHANGED <<st, ver, acct, shown, removedEver, conShown, okAtConfirm, attempted, sid, lateOk,
+  /\ UNCHANGED <<st, ver, acct, shown, removedEver, conShown, attempted, sid, lateOk,
                  retried, reason, tried, card, service, clock, edits, errors, moves, widens>>
 
 (* cards.ts applyWeekTap "undo": while the post is more than 5 minutes away. *)
 OwnerUndoes(p) ==
   /\ st[p] \in {"scheduling", "scheduled"} /\ clock = "before"
   /\ st' = [st EXCEPT ![p] = "undoing"] /\ tried' = [tried EXCEPT ![p] = FALSE]
-  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, okAtConfirm, attempted, sid, pc, lateOk,
+  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, attempted, sid, pc, lateOk,
                  retried, reason, card, service, clock, trouble>>
 
 (* SocialService.ts cancelOne, run by the pass the tap starts. With no saved id but an attempt that
@@ -254,14 +267,14 @@ KinCancels(p) ==
             ELSE /\ svc' = [svc EXCEPT ![p][k] = "cancelled"]
                  /\ st' = [st EXCEPT ![p] = "cancelled"] /\ EndPass(p)
                  /\ UNCHANGED reason
-  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, okAtConfirm, pc, card, svcVer, svcProf,
+  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, pc, card, svcVer, svcProf,
                  prof, reach, clock, trouble>>
 
 (* onError on an undoing post with an unknown outcome: it stays undoing for the next pass. *)
 CancelLost(p) ==
   /\ st[p] = "undoing" /\ ~tried[p] /\ Idle /\ Calm
   /\ tried' = [tried EXCEPT ![p] = TRUE] /\ errors' = errors + 1
-  /\ UNCHANGED <<st, ver, acct, shown, removedEver, conShown, okAtConfirm, attempted, sid, pc,
+  /\ UNCHANGED <<st, ver, acct, shown, removedEver, conShown, attempted, sid, pc,
                  lateOk, retried, reason, card, service, clock, edits, restarts, moves, widens>>
 
 (* The pass reads a scheduled post after its time (provider.status) and settles the card. *)
@@ -272,7 +285,7 @@ KinReads(p) ==
        /\ st' = [st EXCEPT ![p] = s]
        /\ reason' = [reason EXCEPT ![p] = IF s = "failed" THEN "platform" ELSE ""]
        /\ IF s = "failed" THEN UNCHANGED Pass ELSE EndPass(p)
-  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, okAtConfirm, pc, card, svc, svcVer,
+  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, pc, card, svc, svcVer,
                  svcProf, prof, reach, clock, trouble>>
 
 (* cards.ts applyWeekTap "retry": back to scheduling, and confirmed_at is now, so a post whose
@@ -282,7 +295,7 @@ OwnerRetries(p) ==
   /\ st' = [st EXCEPT ![p] = "scheduling"] /\ reason' = [reason EXCEPT ![p] = ""]
   /\ retried' = [retried EXCEPT ![p] = TRUE]
   /\ lateOk' = [lateOk EXCEPT ![p] = (Broken # "late-retry-stuck")]
-  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, okAtConfirm, attempted, sid, pc, tried,
+  /\ UNCHANGED <<ver, acct, shown, removedEver, conShown, attempted, sid, pc, tried,
                  card, service, clock, trouble>>
 
 (* The posting service at the post's time. *)
@@ -327,7 +340,7 @@ Next ==
        \/ AnswerLost(p) \/ OwnerUndoes(p) \/ CancelLost(p) \/ KinReads(p) \/ OwnerRetries(p)
   \/ \E g \in Groups : ShowWeek(g) \/ OwnerConfirms(g) \/ KeyWidens(g)
   \/ \E p \in Full, k \in Keys : ServicePosts(p, k) \/ ServiceFails(p, k)
-  \/ ClientSaysOk \/ Restart \/ AccountMoves \/ Tick
+  \/ Restart \/ AccountMoves \/ Tick
 
 Fair == \A p \in Full : WF_vars(KinHandsOver(p)) /\ WF_vars(KinSaves(p)) /\ WF_vars(KinCancels(p))
 
@@ -335,19 +348,19 @@ Spec == Init /\ [][Next]_vars /\ Fair
 
 ----------------------------------------------------------------------------
 Made(p, k) == svc[p][k] # "none"
+Live(p, k) == svc[p][k] \notin {"none", "cancelled"}
 
-\* Only a Confirm covering that exact version of the post puts it at the service.
-ConfirmCovers == \A p \in Posts, k \in Keys : Made(p, k) => conShown[p] > 0 /\ svcVer[p][k] = conShown[p]
+\* Nothing goes out (scheduled or posted) with content the owner did not confirm.
+ConfirmCovers == \A p \in Posts, k \in Keys : Live(p, k) => conShown[p] > 0 /\ svcVer[p][k] = conShown[p]
 \* A post goes only to an account in its own group's profile.
 NeverOtherGroup == \A p \in Posts, k \in Keys : Made(p, k) => svcProf[p][k] = Grp(p)
-RemovedNeverScheduled == \A p \in Posts : removedEver[p] => st[p] = "removed" /\ \A k \in Keys : ~Made(p, k)
-ClientNeedsOk == \A p \in Posts, k \in Keys : (Grp(p) = "client" /\ Made(p, k)) => okAtConfirm[p]
-\* Restarts and lost answers never make a second entry for one post.
-AtMostOneEntry == \A p \in Posts : Cardinality({k \in Keys : Made(p, k)}) <= 1
+RemovedNeverScheduled == \A p \in Posts : removedEver[p] => st[p] = "removed" /\ \A k \in Keys : ~Live(p, k)
+\* Restarts and lost answers never make a second live entry for one post.
+AtMostOneEntry == \A p \in Posts : Cardinality({k \in Keys : Live(p, k)}) <= 1
 \* Cancelled on the card means nothing at the service can still go out.
 CancelledIsTrue == \A p \in Posts : st[p] = "cancelled" => \A k \in Keys : svc[p][k] \in {"none", "cancelled"}
-LateIsTrue == \A p \in Posts : (st[p] = "failed" /\ reason[p] = "late-unsent") => \A k \in Keys : ~Made(p, k)
-AccountFailIsTrue == \A p \in Posts : (st[p] = "failed" /\ reason[p] = "account") => \A k \in Keys : ~Made(p, k)
+LateIsTrue == \A p \in Posts : (st[p] = "failed" /\ reason[p] = "late-unsent") => \A k \in Keys : ~Live(p, k)
+AccountFailIsTrue == \A p \in Posts : (st[p] = "failed" /\ reason[p] = "account") => \A k \in Keys : ~Live(p, k)
 PostedIsTrue == \A p \in Posts : st[p] = "posted" => \E k \in Keys : svc[p][k] = "posted"
 RetryNeverLate == \A p \in Posts : retried[p] => ~(st[p] = "failed" /\ reason[p] \in {"late-unsent", "late-unknown"})
 
