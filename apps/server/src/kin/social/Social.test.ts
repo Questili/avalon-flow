@@ -1407,6 +1407,38 @@ it.effect(
 );
 
 // The owner approved Meera's post: its turn saves that post, and its card carries it alone.
+it.effect("a scheduled post can't be edited once its Undo has closed", () => {
+  const { fake, run } = harness();
+  return run(
+    Effect.gen(function* () {
+      yield* setUp;
+      const social = yield* KinSocial;
+      yield* connectGroup(fake, { kind: "own" }, OWN);
+      const made = (yield* social.draft(scope, {
+        group: "our own",
+        account: "linkedin",
+        caption: "Going out soon",
+        at: iso(NOW + DAY),
+      })) as { postId: string };
+      yield* social.week(scope, { group: "our own" });
+      const [card] = yield* weekCard;
+      yield* tap(card!, "confirm", card!.card.digest);
+      yield* social.runDue;
+      assert.lengthOf(fake.load().posts, 1);
+      // Two minutes before its time the service may already be sending it: no take-back, no edit.
+      yield* at(NOW + DAY - 2 * 60_000);
+      assert.match(
+        yield* failure(social.draft(scope, { postId: made.postId, caption: "Too late" })),
+        /already publishing/,
+      );
+      assert.lengthOf(fake.load().posts, 1);
+      const [after] = yield* weekCard;
+      assert.equal(after!.card.posts[0]!.caption, "Going out soon");
+      assert.equal(after!.card.posts[0]!.state, "scheduled");
+    }),
+  );
+});
+
 it.effect("an approved post's card carries only the saved post", () => {
   const { fake, run } = harness();
   return run(

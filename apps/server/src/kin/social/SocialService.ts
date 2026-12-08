@@ -80,6 +80,7 @@ import {
   ownerLevelGroups,
   postById,
   postsOfCard,
+  UNDO_CLOSES_MS,
   whenLabel,
   type GroupRow,
   type PostRow,
@@ -871,7 +872,11 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
           ? "That post is already publishing or has been published, so it can't be edited now."
           : `That post is ${existing.state}; it can't change now.`,
       );
-    if (existing?.state === "scheduled" && (existing.atMs <= now || existing.polledAt !== null))
+    // An edit closes when Undo does: after that the service may already be sending the post.
+    if (
+      existing?.state === "scheduled" &&
+      (existing.atMs - UNDO_CLOSES_MS <= now || existing.polledAt !== null)
+    )
       return yield* invalid("That post is already publishing, so it can't be edited now.");
     const groupName =
       input.group ??
@@ -933,7 +938,7 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
         fresh === undefined ||
         fresh.state !== "scheduled" ||
         fresh.polledAt !== null ||
-        fresh.atMs <= checkNow
+        fresh.atMs - UNDO_CLOSES_MS <= checkNow
       )
         return yield* invalid("That post is already publishing, so it can't be edited now.");
       const servicePostId = fresh.servicePostId;
@@ -963,7 +968,8 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
               service_post_id = NULL, attempt_at = NULL, reason = NULL, polled_at = NULL,
               updated_at = ${currentNow}
             WHERE org_id = ${lead.orgId} AND post_id = ${postId}
-              AND state = 'scheduled' AND polled_at IS NULL AND at_ms > ${currentNow}
+              AND state = 'scheduled' AND polled_at IS NULL
+              AND at_ms - ${UNDO_CLOSES_MS} > ${currentNow}
               AND service_post_id IS ${servicePostId}
             RETURNING post_id`;
         if (updated.length === 0) return false;
