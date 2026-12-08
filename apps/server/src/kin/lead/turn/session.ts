@@ -36,7 +36,7 @@ import {
   rememberPages,
   rememberTextLinks,
   stripWebFragment,
-  webAddressAllowed,
+  webAddressForFetch,
 } from "../OutsideContent.ts";
 import { webHost } from "./shellOutsideRead.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX } from "../billsOnly.ts";
@@ -59,6 +59,12 @@ import { isT3Tool } from "../t3Calls.ts";
 
 /** Where an agent's `gh`, `git` and `kin-as-owner` (`ghSign.ts`) live under Kin's state folder. */
 const GH_SIGN_FOLDER = "gh-sign";
+
+type ProviderWebFetchDecision =
+  | { readonly refusal: string }
+  | { readonly refusal?: undefined; readonly url: string | undefined; readonly matched: boolean };
+
+const denyFetch = (refusal: string): ProviderWebFetchDecision => ({ refusal });
 
 /**
  * - `owner`: an owner-only turn; the provider's built-ins, each call decided by `refusal`.
@@ -112,12 +118,15 @@ export interface KinSessionPlan {
    */
   readonly providerWebSearch: Effect.Effect<string | undefined>;
   /**
-   * Owner or delegated provider page fetch (`WebFetch` or pure ACP `fetch`): checks full refusal,
-   * allowing a repeat after outside text only when every outside read is web-only AND the
-   * normalized address was typed by a person in this chat or shown to this turn, and marks before
-   * running.
+   * Owner or delegated provider page fetch (`WebFetch` or pure ACP `fetch`): checks full refusal
+   * and pasted/quoted chat messages, allowing a fetch only at the recorded canonical address when
+   * outside text or a paste is present (`exactOnly` refuses spelling mismatches when the provider
+   * cannot rewrite the request URL).
    */
-  readonly providerWebFetch: (url: unknown) => Effect.Effect<string | undefined>;
+  readonly providerWebFetch: (
+    url: unknown,
+    options?: { readonly exactOnly?: boolean },
+  ) => Effect.Effect<ProviderWebFetchDecision>;
   /** Records links shown to the turn by a provider web search or page fetch result. */
   readonly recordWebLinks: (input: {
     readonly urls?: ReadonlyArray<string>;
@@ -447,55 +456,69 @@ export class KinSessions extends Context.Service<
               );
             }),
           ),
-          providerWebFetch: (url: unknown) =>
+          providerWebFetch: (url: unknown, options?: { readonly exactOnly?: boolean }) =>
             sessions.refusal(thread).pipe(
-              Effect.flatMap((why) => {
+              Effect.flatMap((why): Effect.Effect<ProviderWebFetchDecision> => {
                 const raw = typeof url === "string" ? stripWebFragment(url.trim()) : undefined;
-                const normalized = raw === undefined ? undefined : normalizeWebAddress(raw);
-                const host =
-                  normalized === undefined
-                    ? webHost(url)
-                    : new URL(normalized).hostname || undefined;
-                if (why === undefined) {
-                  return sessions.webSearch(thread, host).pipe(
-                    Effect.tap((marked) => {
-                      if (
-                        marked !== undefined ||
-                        normalized === undefined ||
-                        Option.isNone(diagnostics)
-                      )
-                        return Effect.void;
-                      return turnOfThread(thread).pipe(
-                        Effect.flatMap((found) =>
-                          found === undefined
-                            ? Effect.void
-                            : rememberPages(taskScopeOf(found) ?? found.turn, [normalized]),
-                        ),
-                        Effect.provideService(SqlClient.SqlClient, diagnostics.value),
-                        Effect.ignore,
-                      );
-                    }),
-                  );
+                if (why !== undefined && why !== SESSION_REFUSAL.outside)
+                  return Effect.succeed(denyFetch(why));
+                if (Option.isNone(diagnostics)) {
+                  if (why === SESSION_REFUSAL.outside) return Effect.succeed(denyFetch(why));
+                  return sessions
+                    .webSearch(thread, webHost(url))
+                    .pipe(
+                      Effect.map((marked) =>
+                        marked === undefined ? { url: raw, matched: false } : denyFetch(marked),
+                      ),
+                    );
                 }
-                if (why !== SESSION_REFUSAL.outside || Option.isNone(diagnostics))
-                  return Effect.succeed<string | undefined>(why);
                 return Effect.gen(function* () {
                   const found = yield* turnOfThread(thread);
-                  if (found === undefined || !(yield* outsideWebOnly(found)))
-                    return SESSION_REFUSAL.outside;
-                  const seenScope = taskScopeOf(found);
-                  if (
-                    normalized === undefined ||
-                    !(yield* webAddressAllowed(found.turn, normalized, seenScope))
-                  )
-                    return PAGE_NOT_GIVEN;
+                  if (why === SESSION_REFUSAL.outside) {
+                    if (found === undefined || !(yield* outsideWebOnly(found)))
+                      return denyFetch(SESSION_REFUSAL.outside);
+                  }
+                  const seenScope = found === undefined ? undefined : taskScopeOf(found);
+                  let target = raw;
+                  let matched = false;
+                  if (found !== undefined) {
+                    if (raw === undefined) {
+                      if (why === SESSION_REFUSAL.outside) return denyFetch(PAGE_NOT_GIVEN);
+                      const decision = yield* webAddressForFetch(found.turn, "", {
+                        outside: false,
+                        seenScope,
+                      });
+                      if (decision._tag === "refused") return denyFetch(PAGE_NOT_GIVEN);
+                    } else {
+                      const decision = yield* webAddressForFetch(found.turn, raw, {
+                        outside: why === SESSION_REFUSAL.outside,
+                        seenScope,
+                      });
+                      if (decision._tag === "refused") return denyFetch(PAGE_NOT_GIVEN);
+                      target = decision.url;
+                      matched = decision.matched;
+                    }
+                  }
+                  // Providers that cannot rewrite `rawInput.url` (ACP) must refuse spelling variants
+                  // before marking so the agent cannot choose trailing slashes or casing.
+                  if (options?.exactOnly === true && matched && raw !== target)
+                    return denyFetch(PAGE_NOT_GIVEN);
+                  const host =
+                    target !== undefined && normalizeWebAddress(target) !== undefined
+                      ? new URL(target).hostname || undefined
+                      : webHost(url);
                   const marked = yield* sessions.webSearch(thread, host);
-                  if (marked === undefined)
-                    yield* rememberPages(seenScope ?? found.turn, [normalized]);
-                  return marked;
+                  if (marked !== undefined) return denyFetch(marked);
+                  if (
+                    found !== undefined &&
+                    target !== undefined &&
+                    normalizeWebAddress(target) !== undefined
+                  )
+                    yield* rememberPages(seenScope ?? found.turn, [target]);
+                  return { url: target, matched };
                 }).pipe(
                   Effect.provideService(SqlClient.SqlClient, diagnostics.value),
-                  Effect.catchCause(() => Effect.succeed<string | undefined>(SESSION_REFUSAL.none)),
+                  Effect.catchCause(() => Effect.succeed(denyFetch(SESSION_REFUSAL.none))),
                 );
               }),
             ),
@@ -543,7 +566,7 @@ export class KinSessions extends Context.Service<
             webSearch: Effect.succeed(SESSION_REFUSAL.none),
             webRead: () => Effect.succeed(SESSION_REFUSAL.none),
             providerWebSearch: Effect.succeed(SESSION_REFUSAL.none),
-            providerWebFetch: () => Effect.succeed(SESSION_REFUSAL.none),
+            providerWebFetch: () => Effect.succeed(denyFetch(SESSION_REFUSAL.none)),
             recordWebLinks: () => Effect.void,
           } satisfies KinSessionPlan;
         const catalog = Option.getOrUndefined(policy)?.toolCatalog;
@@ -596,7 +619,7 @@ export class KinSessions extends Context.Service<
             webSearch: Effect.succeed(BILLS_REFUSAL),
             webRead: () => Effect.succeed(BILLS_REFUSAL),
             providerWebSearch: Effect.succeed(BILLS_REFUSAL),
-            providerWebFetch: () => Effect.succeed(BILLS_REFUSAL),
+            providerWebFetch: () => Effect.succeed(denyFetch(BILLS_REFUSAL)),
           } satisfies KinSessionPlan;
         if (triage)
           return {
@@ -606,7 +629,7 @@ export class KinSessions extends Context.Service<
             webSearch: Effect.succeed(TRIAGE_REFUSAL),
             webRead: () => Effect.succeed(TRIAGE_REFUSAL),
             providerWebSearch: Effect.succeed(TRIAGE_REFUSAL),
-            providerWebFetch: () => Effect.succeed(TRIAGE_REFUSAL),
+            providerWebFetch: () => Effect.succeed(denyFetch(TRIAGE_REFUSAL)),
           } satisfies KinSessionPlan;
         if (review)
           return {
@@ -622,7 +645,7 @@ export class KinSessions extends Context.Service<
             webSearch: Effect.succeed(REVIEW_SEARCH_REFUSAL),
             webRead: () => Effect.succeed(REVIEW_SEARCH_REFUSAL),
             providerWebSearch: Effect.succeed(REVIEW_SEARCH_REFUSAL),
-            providerWebFetch: () => Effect.succeed(SESSION_REFUSAL.shared),
+            providerWebFetch: () => Effect.succeed(denyFetch(SESSION_REFUSAL.shared)),
           } satisfies KinSessionPlan;
         const confinedRefusal = Option.isSome(policy)
           ? policy.value.refusal(thread).pipe(Effect.map((why) => why ?? SESSION_REFUSAL.shared))
@@ -636,7 +659,7 @@ export class KinSessions extends Context.Service<
             : Effect.succeed(SESSION_REFUSAL.none),
           webRead: () => Effect.succeed(SESSION_REFUSAL.shared),
           providerWebSearch: confinedRefusal,
-          providerWebFetch: () => confinedRefusal,
+          providerWebFetch: () => confinedRefusal.pipe(Effect.map(denyFetch)),
         } satisfies KinSessionPlan;
       });
       return KinSessions.of({ enabled, plan });

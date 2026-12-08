@@ -649,6 +649,26 @@ const make = Effect.gen(function* () {
       const messageFilter = input.messageId ?? null;
       const { cancelled, agents, running } = yield* sql.withTransaction(
         Effect.gen(function* () {
+          const wakeups = yield* sql<{
+            wakeupId: KinWakeupId;
+          }>`SELECT DISTINCT w.wakeup_id AS "wakeupId"
+            FROM kin_wakeups w
+            JOIN kin_events e ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
+            WHERE w.org_id = ${found.orgId} AND w.status = 'running' AND e.state = 'claimed'
+              AND json_extract(e.json, '$.chatId') = ${input.chatId}
+              AND (${messageFilter} IS NULL OR json_extract(e.json, '$.messageId') = ${messageFilter})
+            ORDER BY w.started_at, w.wakeup_id`;
+          const running: Array<KinWakeupId> = [];
+          for (const { wakeupId } of wakeups) {
+            if (!stopsAny) {
+              const starter = yield* stopStarter(found.orgId, wakeupId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              );
+              if (starter?.personId !== person.personId) continue;
+            }
+            running.push(wakeupId);
+          }
+          if (running.length > 0 && attached?.interrupt === undefined) return yield* unavailable;
           const expired = yield* sql<{
             agentId: KinAgentId;
             messageId: string | null;
@@ -692,19 +712,10 @@ const make = Effect.gen(function* () {
               ).pipe(noticeServices);
             }
           }
-          const wakeups = yield* sql<{
-            wakeupId: KinWakeupId;
-          }>`SELECT DISTINCT w.wakeup_id AS "wakeupId"
-            FROM kin_wakeups w
-            JOIN kin_events e ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
-            WHERE w.org_id = ${found.orgId} AND w.status = 'running' AND e.state = 'claimed'
-              AND json_extract(e.json, '$.chatId') = ${input.chatId}
-              AND (${messageFilter} IS NULL OR json_extract(e.json, '$.messageId') = ${messageFilter})
-            ORDER BY w.started_at, w.wakeup_id`;
           return {
             cancelled: expired.length,
             agents: [...new Set(expired.map((row) => row.agentId))],
-            running: wakeups.map((row) => row.wakeupId),
+            running,
           };
         }),
       );
@@ -717,12 +728,6 @@ const make = Effect.gen(function* () {
       }
       let interrupted = 0;
       for (const wakeupId of running) {
-        if (!stopsAny) {
-          const starter = yield* stopStarter(found.orgId, wakeupId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          );
-          if (starter?.personId !== person.personId) continue;
-        }
         if (attached?.interrupt === undefined) return yield* unavailable;
         const lane = yield* heldLane(found.orgId, wakeupId);
         const outcome = yield* attached

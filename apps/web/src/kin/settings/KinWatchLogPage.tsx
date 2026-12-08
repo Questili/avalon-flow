@@ -93,7 +93,9 @@ function KinFollowUps(props: KinSettingsTarget) {
   const personId = useKinMe(environmentId, orgId);
   const { zone } = useKinWorkZone(props);
   const mayStop = useAtomValue(kinClient.stopFollowUp.permissionAtom(environmentId));
+  const mayStart = useAtomValue(kinClient.startFollowUp.permissionAtom(environmentId));
   const stop = useAtomCommand(kinClient.stopFollowUp, { reportFailure: false });
+  const start = useAtomCommand(kinClient.startFollowUp, { reportFailure: false });
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const followUps = Option.getOrNull(AsyncResult.value(result))?.followUps ?? null;
@@ -108,14 +110,22 @@ function KinFollowUps(props: KinSettingsTarget) {
     ) : null;
   if (followUps.length === 0) return null;
 
-  const onStop = async (itemId: (typeof followUps)[number]["itemId"]) => {
+  const onAct = async (itemId: (typeof followUps)[number]["itemId"], kind: "stop" | "start") => {
     if (busy !== null) return;
     setBusy(itemId);
     setProblem(null);
-    const done = await stop({ environmentId, input: { orgId, itemId } });
+    const done = await (kind === "stop" ? stop : start)({
+      environmentId,
+      input: { orgId, itemId },
+    });
     setBusy(null);
     if (!AsyncResult.isSuccess(done))
-      setProblem(kinFailureText(squashAtomCommandFailure(done), KIN_FOLLOW_UP_COPY.failed));
+      setProblem(
+        kinFailureText(
+          squashAtomCommandFailure(done),
+          kind === "stop" ? KIN_FOLLOW_UP_COPY.failed : KIN_FOLLOW_UP_COPY.startFailed,
+        ),
+      );
     appAtomRegistry.refresh(atom);
   };
   return (
@@ -140,9 +150,20 @@ function KinFollowUps(props: KinSettingsTarget) {
                   disabled={busy !== null}
                   aria-label={KIN_FOLLOW_UP_COPY.stopFor(view.title)}
                   aria-busy={busy === view.itemId || undefined}
-                  onClick={() => void onStop(followUp.itemId)}
+                  onClick={() => void onAct(followUp.itemId, "stop")}
                 >
                   {KIN_FOLLOW_UP_COPY.stop}
+                </Button>
+              ) : view.start && mayStart ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={busy !== null}
+                  aria-label={KIN_FOLLOW_UP_COPY.startFor(view.title)}
+                  aria-busy={busy === view.itemId || undefined}
+                  onClick={() => void onAct(followUp.itemId, "start")}
+                >
+                  {KIN_FOLLOW_UP_COPY.start}
                 </Button>
               ) : undefined
             }

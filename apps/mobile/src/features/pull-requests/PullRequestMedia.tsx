@@ -22,6 +22,7 @@ import { MediaVideoPlayer } from "../../components/MediaVideoPlayer";
 import { VideoAttachmentTile } from "../../components/VideoAttachmentTile";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { ThreadMarkdownImageView } from "../threads/ThreadMarkdownImage";
+import { useKinOutsideCard } from "../chats/components/KinOutsideCard";
 import {
   FilePreviewModal,
   type FilePreviewSource,
@@ -54,12 +55,20 @@ export function usePullRequestMediaUrl(url: string) {
   };
 }
 
-export function PullRequestMedia(props: {
+type PullRequestMediaProps = {
   readonly url: string;
   readonly kind: "image" | "video" | "unknown";
   readonly caption?: string;
   readonly compact?: boolean;
-}) {
+};
+
+export function PullRequestMedia(props: PullRequestMediaProps) {
+  const viaHost = useContext(PullRequestMediaContext) !== null;
+  const card = useKinOutsideCard(props.url, props.caption, props.kind === "video", viaHost);
+  return card ?? <PullRequestMediaShown {...props} />;
+}
+
+function PullRequestMediaShown(props: PullRequestMediaProps) {
   const media = usePullRequestMediaUrl(props.url);
   const gt = useGT();
   const visible = useContext(PullRequestMediaVisibleContext);
@@ -162,12 +171,23 @@ export function PullRequestMedia(props: {
   );
 }
 
-export function PullRequestImageAttachment(props: {
+type PullRequestImageAttachmentProps = {
   readonly url: string;
   readonly caption: string;
   readonly source: FilePreviewItem;
   readonly gallery: readonly FilePreviewItem[];
-}) {
+};
+
+export function PullRequestImageAttachment(props: PullRequestImageAttachmentProps) {
+  const viaHost = useContext(PullRequestMediaContext) !== null;
+  return (
+    useKinOutsideCard(props.url, props.caption, false, viaHost) ?? (
+      <PullRequestImageShown {...props} />
+    )
+  );
+}
+
+function PullRequestImageShown(props: PullRequestImageAttachmentProps) {
   const media = usePullRequestMediaUrl(props.url);
   const gt = useGT();
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);

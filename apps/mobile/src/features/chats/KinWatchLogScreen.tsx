@@ -114,7 +114,9 @@ function KinFollowUps(props: KinWorkTarget) {
   );
   const { zone } = useKinWorkZone(props);
   const mayStop = useAtomValue(kinClient.stopFollowUp.permissionAtom(environmentId));
+  const mayStart = useAtomValue(kinClient.startFollowUp.permissionAtom(environmentId));
   const stop = useAtomCommand(kinClient.stopFollowUp, { reportFailure: false });
+  const start = useAtomCommand(kinClient.startFollowUp, { reportFailure: false });
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const followUps = Option.getOrNull(AsyncResult.value(result))?.followUps ?? null;
@@ -132,14 +134,22 @@ function KinFollowUps(props: KinWorkTarget) {
     ) : null;
   if (followUps.length === 0) return null;
 
-  const onStop = async (itemId: (typeof followUps)[number]["itemId"]) => {
+  const onAct = async (itemId: (typeof followUps)[number]["itemId"], kind: "stop" | "start") => {
     if (busy !== null) return;
     setBusy(itemId);
     setProblem(null);
-    const done = await stop({ environmentId, input: { orgId, itemId } });
+    const done = await (kind === "stop" ? stop : start)({
+      environmentId,
+      input: { orgId, itemId },
+    });
     setBusy(null);
     if (!AsyncResult.isSuccess(done))
-      setProblem(kinFailureText(squashAtomCommandFailure(done), KIN_FOLLOW_UP_COPY.failed));
+      setProblem(
+        kinFailureText(
+          squashAtomCommandFailure(done),
+          kind === "stop" ? KIN_FOLLOW_UP_COPY.failed : KIN_FOLLOW_UP_COPY.startFailed,
+        ),
+      );
     appAtomRegistry.refresh(atom);
   };
   return (
@@ -164,7 +174,17 @@ function KinFollowUps(props: KinWorkTarget) {
                     accessibilityLabel={KIN_FOLLOW_UP_COPY.stopFor(view.title)}
                     loading={busy === view.itemId}
                     disabled={busy !== null && busy !== view.itemId}
-                    onPress={() => void onStop(followUp.itemId)}
+                    onPress={() => void onAct(followUp.itemId, "stop")}
+                  />
+                ) : view.start && mayStart ? (
+                  <Button
+                    tone="outline"
+                    size="compact"
+                    label={KIN_FOLLOW_UP_COPY.start}
+                    accessibilityLabel={KIN_FOLLOW_UP_COPY.startFor(view.title)}
+                    loading={busy === view.itemId}
+                    disabled={busy !== null && busy !== view.itemId}
+                    onPress={() => void onAct(followUp.itemId, "start")}
                   />
                 ) : undefined
               }
