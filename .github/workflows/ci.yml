@@ -144,6 +144,20 @@ jobs:
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
           sparse-checkout-cone-mode: false
 
+      # Packages saved for this runner image install with no network; see the script.
+      - name: Find saved browser secret helper build libraries
+        id: apt-saved
+        if: needs.changes.outputs.build != 'false'
+        run: echo "key=apt-$ImageOS-$ImageVersion-$(uname -m)-libsecret-1-dev-pkg-config-xvfb" >> "$GITHUB_OUTPUT"
+
+      - name: Restore saved browser secret helper build libraries
+        id: apt-cache
+        if: needs.changes.outputs.build != 'false'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: ${{ steps.apt-saved.outputs.key }}
+
       # Runs in the background while Vite+ installs; the step before the build waits for it.
       # Xvfb is for the desktop launch check below.
       - name: Start installing browser secret helper build libraries
@@ -151,10 +165,7 @@ jobs:
         run: |
           (
             set +e
-            sudo apt-get update -o Acquire::Languages=none \
-              -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
-              -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false &&
-              sudo apt-get install -y libsecret-1-dev pkg-config xvfb
+            .github/scripts/install-apt-packages.sh ~/.cache/apt-debs libsecret-1-dev pkg-config xvfb
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
@@ -197,6 +208,13 @@ jobs:
           cat "$RUNNER_TEMP/apt.log"
           test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
           exit "$(cat "$RUNNER_TEMP/apt-status")"
+
+      - name: Save browser secret helper build libraries
+        if: ${{ !cancelled() && steps.apt.outcome == 'success' && steps.apt-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: ${{ steps.apt-saved.outputs.key }}
 
       - name: Build desktop pipeline
         id: build
@@ -299,6 +317,20 @@ jobs:
             !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
           sparse-checkout-cone-mode: false
 
+      # Packages saved for this runner image install with no network; see the script.
+      - name: Find saved browser secret helper build libraries
+        id: apt-saved
+        if: env.TEST_DESKTOP == 'true'
+        run: echo "key=apt-$ImageOS-$ImageVersion-$(uname -m)-libsecret-1-dev-pkg-config" >> "$GITHUB_OUTPUT"
+
+      - name: Restore saved browser secret helper build libraries
+        id: apt-cache
+        if: env.TEST_DESKTOP == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: ${{ steps.apt-saved.outputs.key }}
+
       # The desktop tests compile the browser secret helper. The install runs in
       # the background while Vite+ installs; the step before the tests waits for it.
       - name: Start installing browser secret helper build libraries
@@ -306,10 +338,7 @@ jobs:
         run: |
           (
             set +e
-            sudo apt-get update -o Acquire::Languages=none \
-              -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
-              -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false &&
-              sudo apt-get install -y libsecret-1-dev pkg-config
+            .github/scripts/install-apt-packages.sh ~/.cache/apt-debs libsecret-1-dev pkg-config
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
@@ -346,6 +375,7 @@ jobs:
         run: node --test .github/scripts/ci-changes.test.cjs
 
       - name: Finish installing browser secret helper build libraries
+        id: apt
         if: env.TEST_DESKTOP == 'true'
         timeout-minutes: 5
         run: |
@@ -354,6 +384,13 @@ jobs:
           cat "$RUNNER_TEMP/apt.log"
           test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
           exit "$(cat "$RUNNER_TEMP/apt-status")"
+
+      - name: Save browser secret helper build libraries
+        if: ${{ !cancelled() && steps.apt.outcome == 'success' && steps.apt-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: ${{ steps.apt-saved.outputs.key }}
 
       # `changes` lists the affected packages, or nothing when all of them are.
       - name: Test
