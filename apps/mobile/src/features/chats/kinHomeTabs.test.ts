@@ -19,9 +19,9 @@ describe("kinMountedTabs", () => {
   });
 
   it("an unvisited tab is not mounted", () => {
-    expect(kinMountedTabs(["chats"], "docs", ["chats", "tasks", "money", "docs"])).toEqual([
+    expect(kinMountedTabs(["chats"], "files", ["chats", "tasks", "money", "files"])).toEqual([
       "chats",
-      "docs",
+      "files",
     ]);
   });
 });

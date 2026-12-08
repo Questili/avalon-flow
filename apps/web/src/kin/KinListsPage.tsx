@@ -1,12 +1,13 @@
 import {
   KIN_LISTS,
+  KIN_LISTS_PAGE,
   kinListsIndex,
   type KinListIndexRow,
 } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_OFFLINE_PAGE } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinPlaceLists } from "@t3tools/client-runtime/kin/kinWorkHome";
 import type { KinListId } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { useMessages } from "gt-react";
 import { ChevronDownIcon, MessageSquareIcon, TableIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -38,7 +39,7 @@ const ROW =
 export function KinListsPage(
   props: KinWorkTarget & { readonly onOpenList: (list: KinListId) => void },
 ) {
-  const gt = useGT();
+  const m = useMessages();
   const lists = useKinLists(props, { enabled: true, archived: true });
   const agent = useKinAskAgent(props, null);
   const canMake = useKinListNew(props).allowed;
@@ -72,16 +73,13 @@ export function KinListsPage(
   let body: ReactNode;
   if (state._tag === "loading") {
     body = (
-      <div role="status" aria-label={gt`Loading lists`}>
+      <div role="status" aria-label={m(KIN_LISTS_PAGE.loading)}>
         <KinWorkRowSkeletons />
       </div>
     );
   } else if (state._tag === "refused") {
     body = (
-      <KinWorkNotice
-        title={gt`Lists aren't open to you`}
-        detail={gt`The owner or a co-owner decides who sees the company's lists.`}
-      />
+      <KinWorkNotice title={m(KIN_LISTS_PAGE.refused)} detail={m(KIN_LISTS_PAGE.refusedDetail)} />
     );
   } else if (state._tag === "gone") {
     body = <KinWorkNotice {...KIN_OFFLINE_PAGE} />;
@@ -135,8 +133,8 @@ export function KinListsPage(
             <Input
               type="search"
               size="sm"
-              aria-label={gt`Search lists`}
-              placeholder={gt`Search lists`}
+              aria-label={m(KIN_LISTS_PAGE.search)}
+              placeholder={m(KIN_LISTS_PAGE.search)}
               value={text}
               onChange={(event) => setText(event.target.value)}
               className="min-w-0 flex-1 basis-48"
@@ -145,9 +143,7 @@ export function KinListsPage(
             {make}
           </div>
           {active.length === 0 && archived.length === 0 ? (
-            <p className="px-2 py-4 text-sm text-muted-foreground">
-              <T>No list is called that.</T>
-            </p>
+            <p className="px-2 py-4 text-sm text-muted-foreground">{m(KIN_LISTS_PAGE.noMatch)}</p>
           ) : (
             rows(active)
           )}

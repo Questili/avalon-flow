@@ -1298,7 +1298,7 @@ features:
     name: File a doc under a client, project or the company
     tab: docs
     web: [docs, dialog:File]
-    phone: [tab:docs, KinDocFile]
+    phone: [tab:docs, KinFileMove]
     form: true
     roles: { owner: both, co_owner: both, lead: both, member: none }
     note: >-
@@ -2215,6 +2215,8 @@ unlisted:
   "phone:KinFiles": The phone's Files, listed with "web:files", for the same reason.
   "phone:KinFileName": Files' New folder and Rename sheet on the phone, listed with "web:files".
   "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, listed with "web:files".
+  "phone:KinFile": A plain file opened over its folder on the phone, listed with "web:files".
+  "phone:KinLists": The phone's Lists page that left Docs, listed with "web:lists".
   "rpc:kin.files.setAudience": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:kin.files.label": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:kin.files.chips": Served on every host; the web and phone Files screens don't use it yet.

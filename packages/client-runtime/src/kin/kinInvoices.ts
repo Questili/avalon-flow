@@ -105,7 +105,6 @@ export const KIN_INVOICES = {
     documents.length === 0
       ? "Filed in Files, under Money."
       : `Filed as ${documents.map((doc) => doc.key).join(", ")} in Files, under Money. This entry lists it under Documents.`,
-  openFiled: (key: string) => `Open ${key}`,
   payAfterIssue: "A draft isn't owed yet. Issue it to give it its number, then record payments.",
   /** Names the document in hand: an invoice, a credit note, a quote, a receipt. */
   noTemplate: (list: string) => {

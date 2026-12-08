@@ -1,0 +1,503 @@
+import {
+  KinAgentId,
+  KinListId,
+  KinPersonId,
+  type KinFileChange,
+  type KinFileItem,
+} from "@t3tools/contracts";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+type Props = { readonly children?: ReactNode } & Record<string, unknown>;
+
+const { state } = vi.hoisted(() => ({
+  state: {
+    list: null as unknown,
+    item: null as unknown,
+    lines: null as unknown,
+    under: null as unknown,
+    lists: { _tag: "loading" } as Record<string, unknown>,
+    canMakeList: false,
+    starter: null as unknown,
+    host: { _tag: "host", connected: true } as Record<string, unknown>,
+    undone: [] as Array<string>,
+    pushed: [] as Array<{ readonly name: string; readonly params: Record<string, unknown> }>,
+    asked: [] as Array<string>,
+  },
+}));
+
+const press = (props: Props) => props.onPress as (() => void) | undefined;
+vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
+  View: ({ children }: Props) => <div>{children}</div>,
+  Pressable: (props: Props) => (
+    <button type="button" aria-label={props.accessibilityLabel as string} onClick={press(props)}>
+      {props.children}
+    </button>
+  ),
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("@legendapp/list/react-native", () => ({
+  LegendList: (props: Props) => {
+    const data = props.data as ReadonlyArray<unknown>;
+    const renderItem = props.renderItem as (one: { item: unknown }) => ReactNode;
+    return (
+      <div>
+        {props.ListHeaderComponent as ReactNode}
+        {data.length === 0
+          ? (props.ListEmptyComponent as ReactNode)
+          : data.map((item) => (
+              <div key={(item as { item: { id: string } }).item.id}>{renderItem({ item })}</div>
+            ))}
+      </div>
+    );
+  },
+}));
+vi.mock("@react-navigation/native", () => ({
+  StackActions: {
+    push: (name: string, params: Record<string, unknown>) => ({ name, params }),
+    popToTop: () => ({ name: "popToTop", params: {} }),
+  },
+  useIsFocused: () => true,
+  useNavigation: () => ({
+    goBack: () => {},
+    navigate: (name: string, params: Record<string, unknown>) =>
+      state.pushed.push({ name, params }),
+    dispatch: (action: { readonly name: string; readonly params: Record<string, unknown> }) =>
+      state.pushed.push(action),
+  }),
+}));
+vi.mock("@effect/atom-react", async () => {
+  const { AsyncResult: Result } = await import("effect/reactivity");
+  return {
+    useAtomValue: (atom: { readonly read?: string }) =>
+      atom.read === "list"
+        ? state.list === null
+          ? Result.initial()
+          : Result.success(state.list)
+        : atom.read === "places"
+          ? { answered: true, destinations: ["chats", "tasks", "files"] }
+          : null,
+  };
+});
+vi.mock("./state/useKinFiles", async () => {
+  const { AsyncResult: Result } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  const { KinChatError } = await import("@t3tools/contracts");
+  const held = (value: unknown) =>
+    value === null
+      ? Result.initial()
+      : value === "gone"
+        ? Result.failure(Cause.fail(new KinChatError({ reason: "not_found", message: "Gone." })))
+        : Result.success(value);
+  return {
+    kinFiles: {
+      list: () => ({ read: "list" }),
+      item: () => ({ read: "item" }),
+      activity: () => ({ read: "activity" }),
+      get: "get",
+    },
+    kinFilesDoneAtom: { read: "done" },
+    kinFilesFetchLocal: async () => null,
+    kinFilesShare: async () => null,
+    kinFilesPick: async () => ({ drafts: [], error: null }),
+    kinFilesReleaseUploads: async () => {},
+    kinFilesReportDone: () => null,
+    kinFilesUploadDrafts: async () => ({ _tag: "failed", text: "" }),
+    useKinFileItem: () => held(state.item),
+    useKinFileLines: () => held(state.lines),
+    useKinFilesUnder: () => held(state.under),
+    useKinFilesChanges: () => ({
+      canChange: true,
+      canEmpty: true,
+      undo: async (batchId: string) => {
+        state.undone.push(batchId);
+        return { _tag: "done", text: "", batchId: null };
+      },
+    }),
+    useKinFilesSearch: () => ({
+      searching: false,
+      hits: null,
+      query: "",
+      setQuery: () => {},
+      clear: () => {},
+    }),
+  };
+});
+vi.mock("./state/useKinDocs", () => ({ useKinWhatWeSellStart: () => state.starter }));
+vi.mock("./state/useKinWork", () => ({
+  useKinWorkDirectory: () => ({
+    names: {
+      people: new Map([[KinPersonId.make("p-maya"), "Maya Rossi"]]),
+      agents: new Map([[KinAgentId.make("a-fin"), "Finance"]]),
+      me: KinPersonId.make("p-me"),
+    },
+  }),
+}));
+vi.mock("./state/useKinHost", () => ({ useKinHostAt: () => state.host }));
+vi.mock("./state/kinChatOnly", () => ({ kinPlacesAtom: () => ({ read: "places" }) }));
+vi.mock("./state/useKinMoney", () => ({
+  useKinLists: () => ({ state: state.lists, refresh: () => {} }),
+  useKinListNew: () => ({ allowed: state.canMakeList }),
+  useKinAskAgent: () => ({ name: "Finance", ask: (text: string) => state.asked.push(text) }),
+}));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () => null }));
+vi.mock("../../state/atom-registry", () => ({
+  appAtomRegistry: { refresh: () => {}, set: () => {} },
+}));
+vi.mock("../../lib/clock", () => ({
+  useNowMinuteMs: () => Date.parse("2026-12-05T15:00:00.000Z"),
+}));
+vi.mock("../../lib/attachmentDownload", () => ({ nativeViewerErrorMessage: () => "" }));
+vi.mock("../../native/NativeScrollViewMarker", () => ({ NativeScrollView: () => null }));
+vi.mock("../../components/ui/AppBar", () => ({
+  AppBar: (props: Props) => (
+    <header data-back={props.onBack === undefined ? "no" : "yes"}>
+      <h1>{String(props.title)}</h1>
+      {((props.actions ?? []) as ReadonlyArray<Props>).map((one) => (
+        <button key={String(one.accessibilityLabel)} type="button" onClick={press(one)}>
+          {String(one.accessibilityLabel)}
+        </button>
+      ))}
+    </header>
+  ),
+}));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: ({ children }: Props) => <span>{children}</span>,
+}));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
+vi.mock("../../components/ui/Button", () => ({
+  Button: (props: Props) => (
+    <button type="button" aria-label={props.accessibilityLabel as string} onClick={press(props)}>
+      {String(props.label)}
+    </button>
+  ),
+}));
+vi.mock("../../components/ui/Dialog", () => ({ confirm: () => {} }));
+vi.mock("../../components/ui/EmptyState", () => ({
+  EmptyState: ({ title, detail, action }: Props) => (
+    <div data-empty="">
+      {String(title)}: {String(detail)}
+      {action as ReactNode}
+    </div>
+  ),
+}));
+vi.mock("../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: () => null }));
+vi.mock("../../components/ui/ListRow", () => ({
+  ListRow: (props: Props) => (
+    <button type="button" data-row="" onClick={press(props)}>
+      {String(props.label)}
+    </button>
+  ),
+}));
+vi.mock("../../components/ui/ListRowLayout", () => ({
+  ListRowLayout: (props: Props) => (
+    <div data-version="">
+      {String(props.label)} | {String(props.description)}
+      {props.accessory as ReactNode}
+    </div>
+  ),
+}));
+vi.mock("../../components/ui/ListActionRow", () => ({
+  ListActionRow: (props: Props) => (
+    <button type="button" onClick={press(props)}>
+      {String(props.label)}
+    </button>
+  ),
+}));
+vi.mock("../../components/ui/ListSection", () => ({
+  ListSection: ({ title, footer, children }: Props) => (
+    <section data-title={title === undefined ? "" : String(title)}>
+      {children}
+      {footer === undefined ? null : <footer>{String(footer)}</footer>}
+    </section>
+  ),
+}));
+vi.mock("../../components/ui/Menu", () => ({ Menu: () => null }));
+vi.mock("../../components/ui/Notice", () => ({
+  Notice: ({ message }: Props) => <p role="alert">{String(message)}</p>,
+}));
+vi.mock("../../components/ui/ScreenContent", () => ({
+  ScreenContent: ({ children }: Props) => <div>{children}</div>,
+}));
+vi.mock("expo-image", () => ({ Image: () => null }));
+vi.mock("./components/KinScrollView", () => ({
+  KinScrollView: ({ children }: Props) => <div>{children}</div>,
+  useKinBottomInset: () => 0,
+}));
+vi.mock("./components/KinListBanner", () => ({
+  KinListBanner: ({ title }: Props) => <p data-banner="">{String(title)}</p>,
+}));
+vi.mock("./components/KinLoadFailed", () => ({
+  KinLoadFailed: ({ title }: Props) => <p data-failed="">{String(title)}</p>,
+}));
+vi.mock("./components/KinTasksUndoToast", () => ({ KinTasksUndoToast: () => null }));
+vi.mock("./components/KinWorkPieces", () => ({
+  KinWorkLoading: ({ label }: Props) => <p data-loading="">{String(label)}</p>,
+  KinWorkStaleNotice: () => null,
+  KinFoldSection: (props: Props) => (
+    <button type="button" data-fold="" onClick={press({ onPress: props.onOpen })}>
+      {String(props.title)}: {String(props.summary)}
+    </button>
+  ),
+}));
+
+import { KinFileList } from "./components/KinFileList";
+import { KinTabContext } from "./components/KinTab";
+import { KinFileScreen } from "./KinFileScreen";
+import { KinFilesPage } from "./KinFilesScreen";
+import { KinListsPage } from "./KinListsScreen";
+
+const maya = KinPersonId.make("p-maya");
+const names = {
+  people: new Map(),
+  agents: new Map(),
+  me: KinPersonId.make("p-me"),
+  zone: "Europe/London",
+} as never;
+const target = { environmentId: "env-1" as never, orgId: "org-1" as never };
+const item = (patch: Partial<KinFileItem>): KinFileItem => ({
+  id: "F-2",
+  kind: "file",
+  name: "Brief.txt",
+  parentId: "F-1",
+  audience: "team",
+  changedAt: "2026-12-05T14:02:00.000Z",
+  changedBy: { _tag: "person", personId: maya },
+  ...patch,
+});
+const company = item({
+  id: "F-1",
+  kind: "folder",
+  name: "Company",
+  parentId: "F-0",
+  role: "company",
+});
+const line = (patch: Partial<KinFileChange>): KinFileChange => ({
+  id: "b/write/F-2",
+  batchId: "b",
+  at: "2026-12-05T14:02:00.000Z",
+  by: { _tag: "person", personId: maya },
+  op: "write",
+  item: { id: "F-2", name: "Brief.txt", kind: "file" },
+  ...patch,
+});
+
+let unmount: (() => Promise<void>) | null = null;
+afterEach(async () => {
+  await unmount?.();
+  unmount = null;
+  state.list = null;
+  state.item = null;
+  state.lines = null;
+  state.under = null;
+  state.starter = null;
+  state.canMakeList = false;
+  state.lists = { _tag: "loading" };
+  state.host = { _tag: "host", connected: true };
+  state.pushed = [];
+  state.undone = [];
+  state.asked = [];
+});
+
+async function render(node: ReactNode) {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => root.render(node));
+  unmount = () => act(async () => root.unmount());
+  return container;
+}
+const click = (container: HTMLElement, text: string) =>
+  act(async () => {
+    const button = [...container.querySelectorAll("button")].find((one) =>
+      one.textContent?.includes(text),
+    );
+    if (button === undefined) throw new Error(`no button "${text}"`);
+    button.click();
+  });
+const tab = {
+  bottomClearance: 80,
+  settings: { accessibilityLabel: "Settings", onPress: () => {} },
+};
+
+describe("Files on the phone", () => {
+  it("is the Files tab at the top: no Back, Settings in the bar", async () => {
+    state.list = { path: [], items: [company] };
+    const screen = await render(
+      <KinTabContext value={tab as never}>
+        <KinFilesPage {...target} folderId={null} trash={false} />
+      </KinTabContext>,
+    );
+    expect(screen.querySelector("header")?.dataset.back).toBe("no");
+    expect(screen.querySelector("header")?.textContent).toContain("Settings");
+  });
+
+  it("opens a folder, a doc and a file as pages over the folder, with What we sell leading Company", async () => {
+    state.list = {
+      folder: company,
+      path: [],
+      items: [
+        item({ id: "F-3", kind: "folder", name: "Brand" }),
+        item({ id: "F-4", name: "Brief.txt" }),
+        item({ id: "F-5", name: "Playbook", doc: { key: "D-8" as never } }),
+        item({ id: "F-6", name: "What we sell", doc: { key: "D-2" as never, whatWeSell: true } }),
+      ],
+    };
+    const screen = await render(
+      <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />,
+    );
+    expect(screen.querySelector("header")?.dataset.back).toBe("yes");
+    const names = [...screen.querySelectorAll("button[aria-label]")].map((one) =>
+      one.getAttribute("aria-label"),
+    );
+    expect(names[0]).toContain("What we sell");
+    await click(screen, "Brand");
+    await click(screen, "Playbook");
+    await click(screen, "Brief.txt");
+    expect(state.pushed.map((one) => [one.name, one.params])).toEqual([
+      ["KinFiles", { environmentId: "env-1", orgId: "org-1", folder: "F-3" }],
+      ["KinDoc", { environmentId: "env-1", orgId: "org-1", doc: "D-8" }],
+      ["KinFile", { environmentId: "env-1", orgId: "org-1", file: "F-4" }],
+    ]);
+  });
+
+  it("offers What we sell's three ways in Company while it has none", async () => {
+    state.list = { folder: company, path: [], items: [item({ id: "F-4" })] };
+    state.starter = { agent: "Sales", start: async () => true };
+    const screen = await render(
+      <KinFilesPage {...target} folderId={"F-1" as never} trash={false} />,
+    );
+    expect(screen.textContent).toContain("Sales");
+  });
+});
+
+describe("a file opened on the phone", () => {
+  const screenOf = () =>
+    render(
+      <KinFileScreen
+        route={{ params: { environmentId: "env-1", orgId: "org-1", file: "F-2" } } as never}
+      />,
+    );
+
+  it("names who saved each version and brings the one before back", async () => {
+    state.item = {
+      item: item({}),
+      path: [],
+      open: {
+        url: "/api/kin/files/org-1/F-2",
+        name: "Brief.txt",
+        mimeType: "text/plain",
+        bytes: 12,
+      },
+    };
+    state.lines = {
+      changes: [
+        line({
+          id: "b2/write/F-2",
+          batchId: "b2",
+          by: { _tag: "agent", agentId: KinAgentId.make("a-fin"), for: maya },
+          undoable: true,
+        }),
+        line({ id: "b0/make/F-2", batchId: "b0", op: "make" }),
+      ],
+    };
+    const screen = await screenOf();
+    expect(screen.querySelector("h1")?.textContent).toBe("Brief.txt");
+    expect(screen.textContent).toContain("Share or save");
+    const versions = [...screen.querySelectorAll("[data-version]")].map((one) => one.textContent);
+    expect(versions[0]).toContain("Finance, for Maya Rossi");
+    expect(versions[0]).toContain("Current");
+    expect(versions[1]).toContain("Maya Rossi | First version");
+    await click(screen, "Bring this back");
+    expect(state.undone).toEqual(["b2"]);
+    expect(screen.querySelector("[role=alert]")?.textContent).toBe(
+      "Brought the earlier version back",
+    );
+  });
+
+  it("says a file it can't open isn't here, and loads while it reads", async () => {
+    const loading = await screenOf();
+    expect(loading.querySelector("[data-loading]")).not.toBeNull();
+    await unmount?.();
+    state.item = "gone";
+    const gone = await screenOf();
+    expect(gone.querySelector("[data-empty]")?.textContent).toContain(
+      "This file isn't here any more",
+    );
+  });
+});
+
+describe("a client's or project's Files on the phone", () => {
+  it("is one counted row on a client's page that opens its folder", async () => {
+    state.under = {
+      folder: item({ id: "F-9", kind: "folder", name: "Acme" }),
+      path: [],
+      items: [item({})],
+    };
+    const screen = await render(
+      <KinFileList {...target} names={names} filedUnder={"C-1" as never} row />,
+    );
+    expect(screen.querySelector("[data-fold]")?.textContent).toContain("Files");
+    await click(screen, "Files");
+    expect(state.pushed).toEqual([
+      { name: "KinFiles", params: { environmentId: "env-1", orgId: "org-1", folder: "F-9" } },
+    ]);
+  });
+
+  it("lists a project's files, each opening in place", async () => {
+    state.under = {
+      folder: item({ id: "F-9", kind: "folder", name: "Launch" }),
+      path: [],
+      items: [item({ id: "F-7", name: "Plan", doc: { key: "D-9" as never } })],
+    };
+    const screen = await render(
+      <KinFileList {...target} names={names} filedUnder={"P-1" as never} shown={5} />,
+    );
+    await click(screen, "Plan");
+    expect(state.pushed).toEqual([
+      { name: "KinDoc", params: { environmentId: "env-1", orgId: "org-1", doc: "D-9" } },
+    ]);
+  });
+});
+
+describe("Lists on the phone", () => {
+  const def = (list: string, name: string) => ({
+    list: KinListId.make(list),
+    name,
+    builtIn: false,
+    archivedAt: null,
+    open: 2,
+    amount: false,
+  });
+
+  it("opens a list from its row; the owner level makes one, anyone else asks an agent", async () => {
+    state.lists = {
+      _tag: "ready",
+      stale: false,
+      value: { lists: [def("equipment", "Equipment")] },
+    };
+    state.canMakeList = true;
+    const owner = await render(<KinListsPage {...target} />);
+    expect(owner.querySelector("header")?.textContent).toContain("New list");
+    await click(owner, "Equipment");
+    expect(state.pushed.at(-1)).toEqual({
+      name: "KinList",
+      params: { environmentId: "env-1", orgId: "org-1", list: "equipment" },
+    });
+    await unmount?.();
+    state.canMakeList = false;
+    const member = await render(<KinListsPage {...target} />);
+    expect(member.querySelector("header")?.textContent).toContain("Ask an agent to start one");
+  });
+
+  it("says when Lists aren't open to this person", async () => {
+    state.lists = { _tag: "refused" };
+    const screen = await render(<KinListsPage {...target} />);
+    expect(screen.querySelector("[data-empty]")?.textContent).toContain("Lists aren't open to you");
+  });
+});

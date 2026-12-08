@@ -37,7 +37,7 @@ import {
 } from "./components/KinWorkPieces";
 import { useKinOpenHit } from "./state/kinWorkLink";
 import { KinDocChangesView } from "./KinDocChangesView";
-import { KinSearchHits } from "./KinDocsList";
+import { KinSearchHits } from "./components/KinSearchHits";
 import { KinTaskChatHits, useKinTaskChatHits } from "./components/KinTaskDiscuss";
 import { kinDocVersionParam, useKinDocRestore } from "./KinDocScreen";
 import { kinClient } from "./state/kinClient";

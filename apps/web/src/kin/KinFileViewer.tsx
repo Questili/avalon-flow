@@ -214,7 +214,7 @@ export function KinFileViewer(
       </div>
       {item.untrusted === true ? (
         <p className="border-b border-border/60 px-4 py-1.5 text-xs text-muted-foreground">
-          <T>From outside the company. Open it only if you expected it.</T>
+          {m(KIN_FILES.fromOutsideNote)}
         </p>
       ) : null}
       {versions ? (

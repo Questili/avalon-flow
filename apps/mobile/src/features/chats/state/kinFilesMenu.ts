@@ -17,7 +17,7 @@ export function kinFileMenuActions(
   may: { readonly change: boolean; readonly busy: boolean },
   resolve: MessageResolver = m,
 ) {
-  const offered = kinFileActions(item, resolve)
+  const offered = kinFileActions(item)
     .filter((one) => one.action !== "restore")
     .filter((one) => one.action === "open" || may.change)
     .map((one) => ({

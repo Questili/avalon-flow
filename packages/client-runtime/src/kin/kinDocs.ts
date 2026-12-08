@@ -69,27 +69,8 @@ export const KIN_DOCS = {
     `The doc will read as it did at version ${version ?? ""}. Nothing is lost: the restore is saved as a new version, and you can undo it.`,
   noText: "This doc has no text yet.",
   title: "Files",
-  /** The last row of a client's or project's few docs: the Docs list narrowed to them. */
-  allUnder: (total: number) => `All ${kinCount(total, "doc")}`,
-  docsAndLists: "Docs and lists",
-  which: "Which",
-  search: "Search docs",
-  searchWithLists: "Search docs and lists",
-  loading: "Loading docs",
-  loadFailed: "Couldn't load docs",
   archived: "Deleted",
-  current: "Current",
   delete: "Delete",
-  deleting: "Deleting…",
-  deletedNotice: (title: string) => `Deleted ${title}`,
-  undo: "Undo",
-  restoreDoc: "Restore",
-  restoringDoc: "Restoring…",
-  restoredDoc: (title: string) => `Restored ${title}`,
-  deleteFailed: "Couldn't delete it. The doc is still in Files.",
-  restoreDocFailed: "Couldn't restore it. It's still in Deleted.",
-  deleteOffline: "You're offline. The doc stays until the connection is back.",
-  deletedBanner: "This doc is deleted. Restore brings it back as it was.",
   contents: "Contents",
   history: "History",
   changes: "See changes",
@@ -125,25 +106,6 @@ export const KIN_DOCS = {
   draftOf: (name: string) => `${name}'s draft`,
   privateInherited: "Private, because its client or project is. Only owners see this.",
   top: "Introduction",
-  empty: {
-    title: "No docs yet",
-    detail:
-      "Ask an agent for a plan, a brief, a runbook or meeting notes. It lands here, and the agent keeps it current.",
-  },
-  noneMine: {
-    title: "Nothing of yours yet",
-    detail:
-      "Docs you keep, and docs on the clients and projects you look after or are on, show here. Everyone has the rest.",
-  },
-  noMatch: {
-    title: "No doc says that",
-    detail: "Try other words, or look in the deleted ones.",
-  },
-  passages: "Where it says so",
-  emptyArchived: {
-    title: "Nothing deleted",
-    detail: "A deleted doc is kept here with its whole history, and Restore brings it back.",
-  },
   // A teammate, until docs are shared with the team.
   unavailable: {
     title: "Files aren't available to you yet",
@@ -399,26 +361,6 @@ export const KIN_DOC_HOMES = {
   filesDetail: "Invoices, receipts and exports also show on the record they were made for.",
 } as const;
 
-export interface KinDocRowView {
-  readonly key: string;
-  readonly title: string;
-  readonly line: string;
-  /** What we sell, pinned first in Files › Company. */
-  readonly pinned: boolean;
-  /** "Proposal", or null for one nobody gave a kind. */
-  readonly kind: string | null;
-  /** "Acme · Website relaunch", "Company", or null when it has no home. */
-  readonly under: string | null;
-  readonly unfiled: boolean;
-  readonly private: boolean;
-  readonly archived: boolean;
-  /** "Deleted 2 hours ago by Rhea", for a deleted doc whose host says so. */
-  readonly deletedLine: string | null;
-  /** This viewer may bring it back (or delete it); the host decides again. */
-  readonly deletable: boolean;
-  readonly accessibilityLabel: string;
-}
-
 /** Who deleted a doc and when, as its row in Deleted says it. */
 export const kinDocDeletedLine = (
   deleted: NonNullable<KinDocListRow["deleted"]>,
@@ -430,49 +372,6 @@ export const kinDocDeletedLine = (
 export const kinDocKindOf = (row: Pick<KinDocListRow, "kind">): KinDocKind => row.kind ?? "other";
 export const kinDocUnfiled = (row: Pick<KinDocListRow, "party" | "project" | "company">) =>
   row.party === undefined && row.project === undefined && row.company !== true;
-
-export function kinDocRow(row: KinDocListRow, names: KinWorkNames, now: Date): KinDocRowView {
-  const { text } = kinDocChangeLine(changeOf(row.latest), names, now);
-  const pinned = row.whatWeSell === true;
-  const under =
-    row.company === true
-      ? KIN_DOC_HOMES.company
-      : [row.party?.title, row.project?.title].filter(Boolean).join(" · ");
-  const isPrivate = row.sensitive || row.sensitiveInherited === true;
-  const kind = kinDocKindOf(row);
-  const kindLabel = kind === "other" ? null : KIN_DOC_KIND_LABELS[kind].one;
-  const draft = row.draftOf === undefined ? null : KIN_DOCS.draftOf(row.draftOf.name);
-  return {
-    key: row.key,
-    title: row.title,
-    line: [draft, kindLabel, text].filter((part) => part !== null).join(" · "),
-    pinned,
-    kind: kindLabel,
-    under: under === "" ? null : under,
-    unfiled: kinDocUnfiled(row),
-    private: isPrivate,
-    archived: row.archived,
-    deletedLine: row.deleted === undefined ? null : kinDocDeletedLine(row.deleted, names, now),
-    deletable: row.deletable === true,
-    accessibilityLabel: [
-      row.title,
-      pinned ? KIN_WHAT_WE_SELL.pinned : null,
-      kindLabel,
-      under === "" ? KIN_DOC_HOMES.unfiled : under,
-      text,
-      draft,
-      isPrivate ? "Private" : null,
-      row.archived ? KIN_DOCS.archived : null,
-    ]
-      .filter(Boolean)
-      .join(". "),
-  };
-}
-
-/** The phone's Docs: an agent's character is changed on its page, so the list leaves it out. */
-export const kinDocsOnPhone = <Row extends Pick<KinDocListRow, "character">>(
-  rows: ReadonlyArray<Row>,
-): ReadonlyArray<Row> => rows.filter((row) => row.character !== true);
 
 /**
  * The viewer's clients and projects for `kinIsMine`: the clients they look after among those read,

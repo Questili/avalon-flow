@@ -1,4 +1,5 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { kinDocInTrash } from "@t3tools/client-runtime/kin/kinFiles";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -141,6 +142,7 @@ export function KinDocPage(
 ) {
   const { placeTitle, inPane } = props;
   const gt = useGT();
+  const m = useMessages();
   const backToPlace = gt`Back to ${{ place: placeTitle }}`;
   const { where, onGo } = props;
   const { environmentId, orgId } = props;
@@ -340,9 +342,12 @@ export function KinDocPage(
         <div className="mx-auto w-full max-w-3xl px-6 pt-3">
           <Alert variant="warning">
             <AlertDescription>
-              {doc.deleted === undefined
-                ? gt`This doc is in Trash. Restore it from Files › Trash.`
-                : gt`${{ deleted: kinDocDeletedLine(doc.deleted, names, new Date(nowMs)) }}. This doc is in Trash. Restore it from Files › Trash.`}
+              {kinDocInTrash(
+                doc.deleted === undefined
+                  ? null
+                  : kinDocDeletedLine(doc.deleted, names, new Date(nowMs)),
+                m,
+              )}
             </AlertDescription>
           </Alert>
         </div>

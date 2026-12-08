@@ -30,10 +30,13 @@ export { kinFilesPick } from "./kinFilesLocal";
 /** Files' reads and changes on this phone's connection. */
 export const kinFiles = makeKinFilesClient(connectionAtomRuntime);
 
-export const { useKinFilesOn, useKinFilesChanges, useKinFilesSearch } = makeKinFilesHooks(
-  kinHookApp,
-  kinFiles,
-);
+export const {
+  useKinFilesChanges,
+  useKinFilesSearch,
+  useKinFilesUnder,
+  useKinFileItem,
+  useKinFileLines,
+} = makeKinFilesHooks(kinHookApp, kinFiles);
 
 /** A file's address on this phone's connection, with a media ticket where a token signs in. */
 const kinFileLink = createKinFileLinkReader({

@@ -108,7 +108,7 @@ function KinSectionRow(props: {
   );
 }
 
-/** The dock switch of Money, Clients or Docs: off while the section is, or while the dock is full. */
+/** The dock switch of Money, Clients or Files: off while the section is, or while the dock is full. */
 function KinPlaceDockToggle(props: {
   readonly id: KinDockPlace;
   readonly shell: KinShell;
@@ -128,7 +128,7 @@ function KinPlaceDockToggle(props: {
   );
 }
 
-/** Docs is always on: on Sections it has only its place in the phone's dock. */
+/** Files is always on: on Sections it has only its place in the phone's dock. */
 function KinDocsDockRow(props: { readonly held: KinHeldShell; readonly shell: KinShell }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -139,7 +139,7 @@ function KinDocsDockRow(props: { readonly held: KinHeldShell; readonly shell: Ki
       )}
       <ListSection title={kinSectionName(props.shell, "docs")}>
         <KinPlaceDockToggle
-          id="docs"
+          id="files"
           shell={props.shell}
           busy={busy}
           onChange={async (change) => {

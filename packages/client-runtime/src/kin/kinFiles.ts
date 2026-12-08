@@ -82,6 +82,7 @@ export const KIN_FILES = {
   changed: msg("Changed"),
   ownersOnly: msg("Owners only"),
   fromOutside: msg("From outside"),
+  fromOutsideNote: msg("From outside the company. Open it only if you expected it."),
   pickerTitle: msg("Move to"),
   pickerCopyTitle: msg("Copy to"),
   pickerEmpty: msg("No folders in here."),
@@ -124,6 +125,12 @@ export const KIN_FILES = {
   whatWeSell: msg("What we sell"),
   allInFiles: msg("See all in Files"),
 } as const;
+
+/** A doc in Trash says where it went; `deleted` is who deleted it and when, when known. */
+export const kinDocInTrash = (deleted: string | null, resolve: M = mFallback) =>
+  deleted === null
+    ? resolve(msg("This doc is in Trash. Restore it from Files › Trash."))
+    : resolve(msg`${{ deleted }}. This doc is in Trash. Restore it from Files › Trash.`);
 
 /** What the person reads for one action on one item; `files` says how this app opens a file. */
 export function kinFileActionLabel(
@@ -616,15 +623,25 @@ export function kinFileVersions(
   const saves = changes.filter(
     (line) => (line.op === "make" || line.op === "write") && line.undoneBy === undefined,
   );
+  // A save that undid another brought an earlier version back; undoing it again would restore
+  // the save it hid, which isn't listed, so it offers no Bring this back.
+  const restored = (line: KinFileChange) => changes.some((one) => one.undoneBy === line.batchId);
   const latest = saves[0];
   return saves.map((line, index) => ({
     id: line.id,
     at: line.at,
     who: kinFileAuthor(line.by, names, resolve),
     when: kinFileWhen(line.at, now, resolve),
-    what: line.op === "make" ? resolve(KIN_FILES.versionFirst) : resolve(KIN_FILES.versionSaved),
+    what:
+      line.op === "make"
+        ? resolve(KIN_FILES.versionFirst)
+        : restored(line)
+          ? resolve(KIN_FILES.broughtBack)
+          : resolve(KIN_FILES.versionSaved),
     current: index === 0,
     bringBack:
-      index === 1 && latest !== undefined && latest.undoable === true ? latest.batchId : null,
+      index === 1 && latest !== undefined && latest.undoable === true && !restored(latest)
+        ? latest.batchId
+        : null,
   }));
 }

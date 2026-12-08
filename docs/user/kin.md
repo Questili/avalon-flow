@@ -538,7 +538,7 @@ on the playbook: it opens their chat with the team agent with the playbook attac
 suggestion goes to the owner as a question. Mark a playbook private to keep it to the owner and
 co-owners; it then leaves teammates' folders and search, and agents working for them can't open it.
 
-**Lists** (the sidebar, or the command palette) holds the lists the company keeps beside Money:
+**Lists** (the sidebar or the command palette; on the phone, the **Lists** row on Chats) holds the lists the company keeps beside Money:
 equipment, renewals, anything with a name and a few details. The owner or a co-owner makes one
 with **New list**.
 

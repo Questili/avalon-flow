@@ -36,21 +36,12 @@ describe("a Files row's menu on the phone", () => {
     ).toEqual(["Open"]);
   });
 
-  it("shows a document's Rename and Trash off with the reason, and nothing to share", () => {
+  it("offers a doc every change but a copy, and nothing to share", () => {
     const doc = kinFileMenuActions(
       { ...file, doc: { key: "D-1" as never } },
       { change: true, busy: false },
     );
-    expect(shown(doc)).toEqual([
-      "Open in Docs",
-      "Rename (off)",
-      "Move to…",
-      "Make a copy",
-      "Move to Trash (off)",
-    ]);
-    expect(doc.find((one) => one.id === "rename")).toMatchObject({
-      subtitle: "Rename it or delete it in Docs.",
-    });
+    expect(shown(doc)).toEqual(["Open", "Rename", "Move to…", "Move to Trash"]);
   });
 
   it("waits to open another file while one is opening", () => {

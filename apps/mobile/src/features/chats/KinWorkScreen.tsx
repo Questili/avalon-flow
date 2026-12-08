@@ -1,5 +1,6 @@
 import { kinTasksNarrowedTo } from "@t3tools/client-runtime/kin/kinTasksList";
-import { kinDocsUnderOf } from "@t3tools/client-runtime/kin/kinDocs";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_WORK_DEFAULT_FILTER,
@@ -16,7 +17,6 @@ import { KIN_CLIENTS_OLDER_HOST } from "@t3tools/client-runtime/kin/kinWorkClien
 import {
   KIN_WORK_HOME,
   kinClientsLine,
-  kinDocsLine,
   kinMoneyLine,
   kinWorkPlaceParam,
   type KinWorkPlace,
@@ -25,7 +25,6 @@ import type { KinWorkLive } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { EnvironmentId, KinOrgId, KinPersonId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Fragment } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -34,8 +33,8 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { KinScrollView } from "./components/KinScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { KinDocsList } from "./KinDocsList";
-import { KinFilesEntry } from "./KinFilesScreen";
+import { KinFilesPage } from "./KinFilesScreen";
+import { KinListsPage } from "./KinListsScreen";
 import { KinTasksList } from "./KinTasksList";
 import { KinClientsList } from "./KinWorkLists";
 import { KinMoneyArea } from "./KinWorkMoney";
@@ -55,7 +54,7 @@ import {
   useKinWorkDirectory,
   type KinWorkTarget,
 } from "./state/useKinWork";
-import { useKinClientCounts, useKinDocsRecent } from "./state/useKinWorkHome";
+import { useKinClientCounts } from "./state/useKinWorkHome";
 import { kinWorkRefParam, kinWorkViewParam, type KinWorkParams } from "./state/kinWorkParams";
 import { useKinSectionNamed, useKinSectionOn, useKinShell } from "./state/useKinShell";
 import {
@@ -91,7 +90,6 @@ function KinPlaceEntries(props: KinWorkTarget & { readonly live: KinWorkLive | n
       <KinWorkEntryRow summary={kinWorkEntrySummary(summary)} onPress={() => open("tasks")} />
       {moneyOn ? <KinMoneyEntry {...props} /> : null}
       {kinWorkHostClients(summary) && clientsOn ? <KinClientsEntry {...props} /> : null}
-      <KinDocsEntry {...props} />
       <KinFilesEntry {...props} />
     </>
   );
@@ -112,10 +110,7 @@ export function KinOutOfDockEntries(
         ) : place === "clients" ? (
           <KinClientsEntry key={place} {...props} />
         ) : (
-          <Fragment key={place}>
-            <KinDocsEntry {...props} />
-            <KinFilesEntry {...props} />
-          </Fragment>
+          <KinFilesEntry key={place} {...props} />
         ),
       )}
     </>
@@ -151,16 +146,15 @@ function KinClientsEntry(props: KinWorkTarget) {
   );
 }
 
-function KinDocsEntry(props: KinWorkTarget) {
+function KinFilesEntry(props: KinWorkTarget) {
   const open = useKinOpenPlace(props);
-  const docs = useKinDocsRecent(props);
-  if (docs.refused) return null;
+  const m = useMessages();
   return (
     <KinPlaceEntryRow
       environmentId={props.environmentId}
-      place="docs"
-      summary={docs.docs === null ? null : kinDocsLine(docs.docs.total, docs.docs.changed)}
-      onPress={() => open("docs")}
+      place="files"
+      summary={m(KIN_FILES.entryLine)}
+      onPress={() => open("files")}
     />
   );
 }
@@ -169,7 +163,7 @@ export const KIN_PLACE_SYMBOL = {
   tasks: "checkmark.circle",
   money: "banknote",
   clients: "person.2",
-  docs: "doc.text",
+  files: "folder",
 } as const satisfies Record<KinWorkPlace, AppSymbolName>;
 
 function KinPlaceEntryRow(props: {
@@ -221,7 +215,7 @@ export function KinWorkScreen({ route }: StaticScreenProps<KinWorkParams>) {
     const kind =
       place.place === "money"
         ? "date"
-        : place.place === "docs"
+        : place.place === "files"
           ? "doc"
           : place.place === "clients"
             ? place.projects
@@ -292,6 +286,15 @@ export function KinPlace(
   },
 ) {
   const target = { environmentId: props.environmentId, orgId: props.orgId };
+  // Files and Lists read their own answers, so neither waits on Work's.
+  if (props.place.lists) return <KinListsPage {...target} />;
+  if (props.place.place === "files")
+    return <KinFilesPage {...target} folderId={null} trash={false} />;
+  return <KinWorkPlace {...props} />;
+}
+
+function KinWorkPlace(props: Parameters<typeof KinPlace>[0]) {
+  const target = { environmentId: props.environmentId, orgId: props.orgId };
   const state = useKinWork(target);
   const ready = state._tag === "ready";
   const hostClients = kinWorkHostClients(ready ? state.live.summary : null);
@@ -325,16 +328,6 @@ export function KinPlace(
         <KinWorkMessage title={title}>
           <EmptyState variant="plain" {...KIN_CLIENTS_OLDER_HOST} />
         </KinWorkMessage>
-      );
-    }
-    if (place.place === "docs") {
-      const under = kinDocsUnderOf(props.party, props.project);
-      return (
-        <KinDocsList
-          key={`${target.environmentId}:${target.orgId}:${JSON.stringify(under)}`}
-          {...shared}
-          {...(under === null ? {} : { initialShow: { _tag: "under", under } })}
-        />
       );
     }
     if (place.place === "clients")

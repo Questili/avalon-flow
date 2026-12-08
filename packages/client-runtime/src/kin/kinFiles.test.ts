@@ -107,6 +107,21 @@ describe("kinFileVersions", () => {
         now,
       ).map((one) => one.bringBack),
     ).toEqual([null, null]);
+    // After a bring-back the latest save is that undo: undoing it again restores the hidden save,
+    // not the version listed before it, so nothing is offered, and the line says what happened.
+    const back = kinFileVersions(
+      [
+        line({ batchId: "b4", undoable: true }),
+        line({ batchId: "b3", undoneBy: "b4" }),
+        line({ batchId: "b0", op: "make", undoable: true }),
+      ],
+      names,
+      now,
+    );
+    expect(back.map((one) => [one.what, one.bringBack])).toEqual([
+      ["Brought the earlier version back", null],
+      ["First version", null],
+    ]);
     expect(kinFileAuthor({ _tag: "person", personId: maya, codingAgent: "key" }, names)).toBe(
       "Maya Rossi's coding agent",
     );

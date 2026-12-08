@@ -123,7 +123,7 @@ export function KinMoneyActionNotice(
         ? {}
         : {
             action: {
-              label: KIN_INVOICES.openFiled(filed),
+              label: filed,
               onPress: () => openRecord("KinDoc", { environmentId, orgId, doc: filed }),
             },
           })}

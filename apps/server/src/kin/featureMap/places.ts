@@ -1869,7 +1869,7 @@ export const KIN_PLACES = [
     ],
     "phone": [
       "tab:docs",
-      "KinDocFile"
+      "KinFileMove"
     ],
     "roles": {
       "owner": "both",
