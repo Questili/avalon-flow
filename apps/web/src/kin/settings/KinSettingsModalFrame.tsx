@@ -1,13 +1,14 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { AppRouteModal, AppRouteModalClose } from "../../components/AppRouteModal";
+import { kinLazy, KinLazy } from "../KinLazy";
 import { closeKinSettings, kinSettingsSectionIn } from "../kinSettingsAddress";
 import { KinSettingsLoading } from "./KinSettingsLayout";
 
 export const KIN_SETTINGS_TITLE = "Settings";
 
-const KinSettingsModalBody = lazy(() =>
+const KinSettingsModalBody = kinLazy(() =>
   import("../KinSettingsView").then((module) => ({ default: module.KinSettingsModalBody })),
 );
 
@@ -17,15 +18,16 @@ export function KinSettingsModalHost() {
   if (section === null) return null;
   return (
     <AppRouteModal label={KIN_SETTINGS_TITLE} onClose={() => closeKinSettings(router.history)}>
-      <Suspense
+      <KinLazy
         fallback={
           <KinSettingsModalFrame>
             <KinSettingsLoading />
           </KinSettingsModalFrame>
         }
+        Frame={KinSettingsModalFrame}
       >
         <KinSettingsModalBody section={section} />
-      </Suspense>
+      </KinLazy>
     </AppRouteModal>
   );
 }

@@ -1,5 +1,5 @@
-import { useGT, useMessages } from "gt-react";
-import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { useRef, useState, type ReactNode } from "react";
 
 import {
   dispatchCommandPalette,
@@ -14,8 +14,9 @@ import {
 } from "../components/CommandPalette.logic";
 import { ThreadContextDragGhost } from "../components/chat/ThreadContextDragGhost";
 import { Command, CommandDialog, CommandDialogPopup, CommandInput } from "../components/ui/command";
+import { kinLazy, KinLazy } from "./KinLazy";
 
-const CommandPaletteDialog = lazy(() =>
+const CommandPaletteDialog = kinLazy(() =>
   import("../components/CommandPalette").then((module) => ({
     default: module.CommandPaletteDialog,
   })),
@@ -36,6 +37,20 @@ function CommandPaletteOpening(props: {
       <Command items={[]} value={props.query} onValueChange={props.onQuery}>
         <CommandInput placeholder={getCommandPaletteInputPlaceholder("root", messages)} />
       </Command>
+    </CommandDialogPopup>
+  );
+}
+
+/**
+ * The palette's frame for anything but typing a command (files, a search it was asked to open)
+ * while its code arrives, or when that code didn't arrive: visible, so the page is never left
+ * blocked behind nothing, and closed by Escape like the palette.
+ */
+function CommandPaletteFrame(props: { readonly children: ReactNode }) {
+  const gt = useGT();
+  return (
+    <CommandDialogPopup aria-label={gt`Command palette`} data-command-palette="true">
+      {props.children}
     </CommandDialogPopup>
   );
 }
@@ -86,15 +101,22 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           {children}
         </div>
         {opened ? (
-          <Suspense
+          <KinLazy
             fallback={
               state.mode === "command" && state.openIntent === null ? (
                 <CommandPaletteOpening
                   query={early.session === state.session ? early.query : ""}
                   onQuery={(query) => setEarly({ session: state.session, query })}
                 />
-              ) : null
+              ) : (
+                <CommandPaletteFrame>
+                  <p role="status" className="p-6 text-center text-sm text-muted-foreground">
+                    <T>Loading…</T>
+                  </p>
+                </CommandPaletteFrame>
+              )
             }
+            Frame={CommandPaletteFrame}
           >
             <CommandPaletteDialog
               mode={state.mode}
@@ -104,7 +126,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
               openChildSearch={openChildSearch}
               initialContext={state.restoredSearch ?? typedEarly}
             />
-          </Suspense>
+          </KinLazy>
         ) : null}
       </CommandDialog>
     </ComposerHandleContext>

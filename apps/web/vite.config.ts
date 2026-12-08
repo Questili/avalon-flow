@@ -176,6 +176,16 @@ const browserTestProject = {
         pointerUp: async ({ page }) => {
           await page.mouse.up();
         },
+        // Fails requests for these paths as a dropped connection would; [] brings them back.
+        routeOffline: async ({ page }, paths: ReadonlyArray<string>) => {
+          await page.unroute("**/*");
+          if (paths.length > 0)
+            await page.route("**/*", (route) =>
+              paths.some((path) => new URL(route.request().url()).pathname.endsWith(path))
+                ? route.abort("internetdisconnected")
+                : route.fallback(),
+            );
+        },
       },
     },
   },

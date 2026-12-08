@@ -53,7 +53,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { BellOffIcon, ChevronDownIcon, ChevronRightIcon, BotIcon, PinIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
-import { lazy, type MouseEvent as ReactMouseEvent, Suspense, useState } from "react";
+import { type MouseEvent as ReactMouseEvent, useState } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
@@ -82,6 +82,7 @@ import { kinNewLeadTarget, openKinLeadForm } from "./KinNewLeadButton";
 import type { KinLeadFormTarget } from "./kinLeadForm";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinWaiting } from "./kinWaiting";
+import { kinLazy, KinLazy } from "./KinLazy";
 import { KinLoadingLine } from "./KinPageLine";
 import { KinWaitsForFolds } from "./KinWaitsFor";
 import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
@@ -100,7 +101,7 @@ const OFFLINE_COPY = {
   detail: "Your chats come back when the connection does.",
 };
 
-const KinWaitingAsk = lazy(() =>
+const KinWaitingAsk = kinLazy(() =>
   import("./KinWaitingAsk").then((module) => ({ default: module.KinWaitingAsk })),
 );
 
@@ -775,7 +776,7 @@ function KinWaiting(props: {
                   <div className="flex flex-col gap-0.5 px-2 py-1.5">{body}</div>
                 )}
                 {ask === null ? null : (
-                  <Suspense fallback={<KinLoadingLine />}>
+                  <KinLazy fallback={<KinLoadingLine />}>
                     <KinWaitingAsk
                       ask={ask}
                       item={item}
@@ -784,7 +785,7 @@ function KinWaiting(props: {
                       chats={props.chats}
                       onReread={props.onReread}
                     />
-                  </Suspense>
+                  </KinLazy>
                 )}
               </li>
             );

@@ -467,7 +467,13 @@
     ["number"],
     " wymaga ścieżki w sekcji body, headers lub query oraz wartości."
   ],
+  "6023ff547deece18": "Zachowane do jednorazowego użycia. Niewidoczne dla agenta ani na czacie.",
+  "31293286f8944aa9": "Trafia do pliku, który agent może czytać przez 24 godziny. Niewidoczne na czacie.",
+  "52371597d0bb5477": "Trafia do plików, które agent może czytać przez 24 godziny. Niewidoczne na czacie.",
   "a5d0450a81e31cfa": "Wklej sekret",
+  "65fab2f9707ac1f1": "Zachowane do jednorazowego użycia. Niewidoczne na czacie.",
+  "1b3c687b6d1c3986": "W pliku, który agent może czytać przez 24 godziny. Niewidoczne na czacie.",
+  "aab7149f8865b2e9": "W plikach, które agent może czytać przez 24 godziny. Niewidoczne na czacie.",
   "383ec0d25615ca90": ["Użyj odwołania 1Password, na przykład ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -3481,6 +3487,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Wszyscy na tym czacie zobaczą twoją odpowiedź.",
   "7077440eb88e4644": "Odrzucono to przez Ciebie.",
   "722a60728c372f98": [["name"], " odrzuca to."],
   "4b3d8dbf30d7171c": ["Twoja odpowiedź: „", ["value"], "”"],
@@ -10009,6 +10016,7 @@
   "9e79db8d37d87669": "Osoby i agenci, których możesz wskazać",
   "04e275b137d23a5e": "Wskaż agenta przez @, aby dostać odpowiedź",
   "4eb6c25012d3cca4": "Turn it on to run it now",
+  "5a0125dd9241cdec": "Wczytywanie…",
   "6830e0c8c5f82bd5": "Statement passwords",
   "d1781cf975ee2cf7": "Saved for locked bank statements",
   "5ec6e85f61aa9e4d": "To remove one, use Sharing & access in Settings on a device that can manage access.",
@@ -10030,6 +10038,7 @@
   ],
   "ad83b97b10a0e223": "Otwórz PDF",
   "46377bad527326ed": "Pobierz",
+  "00121305065a85ae": "This didn't load.",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
   "80fefb82a874d4c4": "Allow alerts",
   "35e369d521618533": [
@@ -11385,7 +11394,6 @@
   "c2c58c0234355f79": "Subagent",
   "d567966a45ff32be": "Praca subagenta",
   "4740c38b2edd194d": "Tylko do odczytu. Te subagenty nie mogą przyjmować wiadomości.",
-  "5a0125dd9241cdec": "Wczytywanie…",
   "292cccd1075abd6e": "Dostawca nie ma zapisu, które subagenty uruchomiło to wywołanie.",
   "893bb44a7b9c9094": "Odśwież",
   "9c1ae7fa9c9b2d0d": "Wcześniejsze kroki nie są widoczne.",
@@ -24381,12 +24389,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "2428f72fe953e28e": "Wszyscy na tym czacie zobaczą twoją odpowiedź.",
-  "1b3c687b6d1c3986": "W pliku, który agent może czytać przez 24 godziny. Niewidoczne na czacie.",
-  "aab7149f8865b2e9": "W plikach, które agent może czytać przez 24 godziny. Niewidoczne na czacie.",
-  "65fab2f9707ac1f1": "Zachowane do jednorazowego użycia. Niewidoczne na czacie.",
-  "6023ff547deece18": "Zachowane do jednorazowego użycia. Niewidoczne dla agenta ani na czacie.",
-  "31293286f8944aa9": "Trafia do pliku, który agent może czytać przez 24 godziny. Niewidoczne na czacie.",
-  "52371597d0bb5477": "Trafia do plików, które agent może czytać przez 24 godziny. Niewidoczne na czacie."
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

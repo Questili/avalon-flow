@@ -1,93 +1,93 @@
-import { lazy } from "react";
+import { kinLazy } from "./KinLazy";
 
-export const KinDocPage = lazy(() =>
+export const KinDocPage = kinLazy(() =>
   import("./KinDocPage").then((module) => ({ default: module.KinDocPage })),
 );
 
-export const KinDocsList = lazy(() =>
+export const KinDocsList = kinLazy(() =>
   import("./KinDocsList").then((module) => ({ default: module.KinDocsList })),
 );
 
-export const KinSubscriptionsPage = lazy(() =>
+export const KinSubscriptionsPage = kinLazy(() =>
   import("./KinSubscriptions").then((module) => ({ default: module.KinSubscriptionsPage })),
 );
 
-export const KinBillsPage = lazy(() =>
+export const KinBillsPage = kinLazy(() =>
   import("./KinBills").then((module) => ({ default: module.KinBillsPage })),
 );
 
-export const KinSearchDialog = lazy(() =>
+export const KinSearchDialog = kinLazy(() =>
   import("./KinSearchDialog").then((module) => ({ default: module.KinSearchDialog })),
 );
 
-export const KinWorkClientPage = lazy(() =>
+export const KinWorkClientPage = kinLazy(() =>
   import("./KinWorkClients").then((module) => ({ default: module.KinWorkClientPage })),
 );
 
-export const KinWorkClientsList = lazy(() =>
+export const KinWorkClientsList = kinLazy(() =>
   import("./KinWorkClients").then((module) => ({ default: module.KinWorkClientsList })),
 );
 
-export const KinWorkProjectsTab = lazy(() =>
+export const KinWorkProjectsTab = kinLazy(() =>
   import("./KinWorkClients").then((module) => ({ default: module.KinWorkProjectsTab })),
 );
 
-export const KinDealNewDialog = lazy(() =>
+export const KinDealNewDialog = kinLazy(() =>
   import("./KinDeals").then((module) => ({ default: module.KinDealNewDialog })),
 );
 
-export const KinDealsTab = lazy(() =>
+export const KinDealsTab = kinLazy(() =>
   import("./KinDeals").then((module) => ({ default: module.KinDealsTab })),
 );
 
-export const KinDealPage = lazy(() =>
+export const KinDealPage = kinLazy(() =>
   import("./KinDealPage").then((module) => ({ default: module.KinDealPage })),
 );
 
-export const KinImportView = lazy(() =>
+export const KinImportView = kinLazy(() =>
   import("./KinImport").then((module) => ({ default: module.KinImportView })),
 );
 
-export const KinWorkDates = lazy(() =>
+export const KinWorkDates = kinLazy(() =>
   import("./KinWorkDates").then((module) => ({ default: module.KinWorkDates })),
 );
 
-export const KinClientDialog = lazy(() =>
+export const KinClientDialog = kinLazy(() =>
   import("./KinWorkForms").then((module) => ({ default: module.KinClientDialog })),
 );
 
-export const KinProjectDialog = lazy(() =>
+export const KinProjectDialog = kinLazy(() =>
   import("./KinWorkForms").then((module) => ({ default: module.KinProjectDialog })),
 );
 
-export const KinWorkItemSheet = lazy(() =>
+export const KinWorkItemSheet = kinLazy(() =>
   import("./KinWorkItemSheet").then((module) => ({ default: module.KinWorkItemSheet })),
 );
 
-export const KinWorkListPage = lazy(() =>
+export const KinWorkListPage = kinLazy(() =>
   import("./KinWorkLists").then((module) => ({ default: module.KinWorkListPage })),
 );
 
-export const KinMoneyPage = lazy(() =>
+export const KinMoneyPage = kinLazy(() =>
   import("./KinMoneyPages").then((module) => ({ default: module.KinMoneyPage })),
 );
 
-export const KinSendStatementButton = lazy(() =>
+export const KinSendStatementButton = kinLazy(() =>
   import("./KinMoneyPages").then((module) => ({ default: module.KinSendStatementButton })),
 );
 
-export const KinMoneyActions = lazy(() =>
+export const KinMoneyActions = kinLazy(() =>
   import("./KinWorkMoney").then((module) => ({ default: module.KinMoneyActions })),
 );
 
-export const KinWorkMoney = lazy(() =>
+export const KinWorkMoney = kinLazy(() =>
   import("./KinWorkMoney").then((module) => ({ default: module.KinWorkMoney })),
 );
 
-export const KinWorkNewDialog = lazy(() =>
+export const KinWorkNewDialog = kinLazy(() =>
   import("./KinWorkNewDialog").then((module) => ({ default: module.KinWorkNewDialog })),
 );
 
-export const KinWorkProjectPage = lazy(() =>
+export const KinWorkProjectPage = kinLazy(() =>
   import("./KinWorkProjects").then((module) => ({ default: module.KinWorkProjectPage })),
 );

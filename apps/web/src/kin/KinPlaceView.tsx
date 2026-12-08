@@ -55,7 +55,7 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { ArrowLeftIcon, PlusIcon, SearchIcon } from "lucide-react";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   WorkspaceBreadcrumb,
@@ -110,6 +110,7 @@ import { useKinDestinations } from "./useKinPlaces";
 import { useKinMoneyPageTitle } from "./useKinMoneyPageTitle";
 import { KinLoadingLine } from "./KinPageLine";
 import { useKinNextCode } from "./kinNextCode";
+import { KinLazy } from "./KinLazy";
 import { KinTaskOpening } from "./KinTaskOpening";
 import {
   KinDocPage,
@@ -687,7 +688,7 @@ export function KinPlaceView({
             <SearchIcon />
           </Button>
           {place === "money" && !opening && state._tag === "ready" ? (
-            <Suspense fallback={null}>
+            <KinLazy compact fallback={null}>
               <KinMoneyActions
                 {...props}
                 live={state.live}
@@ -695,11 +696,11 @@ export function KinPlaceView({
                 lists={moneyLists}
                 onOpenKey={setOpenKey}
               />
-            </Suspense>
+            </KinLazy>
           ) : moneyWhere?.money === "bank" ? (
-            <Suspense fallback={null}>
+            <KinLazy compact fallback={null}>
               <KinSendStatementButton {...props} />
-            </Suspense>
+            </KinLazy>
           ) : place === "tasks" && addTask !== null ? (
             // Nothing can be saved without the host, so it waits greyed.
             <Button size="sm" disabled={!hostLinked} onClick={() => addTask(KIN_WORK_NO_DRAFT)}>
@@ -1111,13 +1112,13 @@ export function KinPlaceView({
           <KinWorkRowSkeletons />
         </div>
       ) : importing ? (
-        <Suspense fallback={<KinWorkRowSkeletons />}>
+        <KinLazy fallback={<KinWorkRowSkeletons />}>
           <KinImportView
             {...props}
             directory={directory.names}
             onOpenDeals={seesDeals ? () => onTab("deals") : null}
           />
-        </Suspense>
+        </KinLazy>
       ) : (
         <div className="flex min-h-0 flex-1">
           {/* A record under a place taken away says for itself that it isn't theirs; no list beside it. */}
@@ -1129,7 +1130,7 @@ export function KinPlaceView({
                   : "flex min-h-0 w-96 shrink-0 flex-col border-e border-border"
               }
             >
-              <Suspense fallback={<KinWorkRowSkeletons />}>{placeList()}</Suspense>
+              <KinLazy fallback={<KinWorkRowSkeletons />}>{placeList()}</KinLazy>
             </div>
           )}
           {!opening ? null : (
@@ -1145,7 +1146,7 @@ export function KinPlaceView({
               {record === null ? null : (
                 <div className={taskPage ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
                   <KinSectionOffNote line={offLine(recordSection(record))} />
-                  <Suspense fallback={<KinWorkRowSkeletons />}>{recordView(record)}</Suspense>
+                  <KinLazy fallback={<KinWorkRowSkeletons />}>{recordView(record)}</KinLazy>
                 </div>
               )}
               {taskPage && openKey !== null ? (
@@ -1154,16 +1155,16 @@ export function KinPlaceView({
                   {kinIsDealKey(openKey) ? null : (
                     <KinSectionOffNote line={offLine(kinSectionOf({ key: openKey }))} />
                   )}
-                  <Suspense fallback={<KinTaskOpening itemKey={openKey} />}>
+                  <KinLazy fallback={<KinTaskOpening itemKey={openKey} />}>
                     {task(openKey, wide ? "pane" : "page", fromRecord, () => setOpenKey(null))}
-                  </Suspense>
+                  </KinLazy>
                 </>
               ) : null}
             </section>
           )}
         </div>
       )}
-      <Suspense fallback={<KinLoadingLine />}>
+      <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => onDialog(null)}>
         {!searching ? null : (
           <KinSearchDialog
             {...props}
@@ -1184,13 +1185,20 @@ export function KinPlaceView({
             }}
           />
         )}
-      </Suspense>
-      <Suspense fallback={<KinLoadingLine />}>
+      </KinLazy>
+      <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setOpenKey(null)}>
         {openKey === null || !ready || taskPage
           ? null
           : task(openKey, "sheet", fromList, () => setOpenKey(null))}
-      </Suspense>
-      <Suspense fallback={<KinLoadingLine />}>
+      </KinLazy>
+      <KinLazy
+        line
+        fallback={<KinLoadingLine />}
+        onDismiss={() => {
+          setAdding(null);
+          if (dialog === "new") onDialog(null);
+        }}
+      >
         {adding?.type === "task" && dialog === "new" ? (
           <KinWorkNewDialog
             {...props}
@@ -1254,7 +1262,7 @@ export function KinPlaceView({
             onClose={() => setAdding(null)}
           />
         ) : null}
-      </Suspense>
+      </KinLazy>
     </>
   );
 }

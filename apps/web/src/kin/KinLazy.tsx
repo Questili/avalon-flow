@@ -1,0 +1,157 @@
+import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
+import { T, useGT } from "gt-react";
+import {
+  Component,
+  createElement,
+  lazy,
+  Suspense,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+
+import { Button } from "../components/ui/button";
+import { isChunkLoadError } from "../lib/chunkReloadGuard";
+import { KinPageLine } from "./KinPageLine";
+
+/** Parts whose code failed to arrive, each able to ask for it again. */
+const failedParts = new Set<() => void>();
+
+/**
+ * `React.lazy` that can ask for its code again: React keeps a failed lazy component failed, so a
+ * part whose code didn't arrive (offline, say) gets a fresh one when its `KinLazy` retries.
+ */
+export function kinLazy<C extends ComponentType<never>>(load: () => Promise<{ default: C }>): C {
+  // React's own types take any component here; the part's props come back typed as `C`'s.
+  const loadPart = load as unknown as () => Promise<{ default: ComponentType<object> }>;
+  const make = () =>
+    lazy(() =>
+      loadPart().catch((error: unknown) => {
+        failedParts.add(fresh);
+        throw error;
+      }),
+    );
+  let current = make();
+  const fresh = () => {
+    current = make();
+  };
+  // A retry remounts the part (see `KinLazy`), so each mount reads the lazy current at that time.
+  const KinLazyPart = (props: object) => createElement(current, props);
+  return KinLazyPart as unknown as C;
+}
+
+type Shape = "line" | "compact" | "block";
+
+interface BoundaryProps {
+  readonly children: ReactNode;
+  readonly shape: Shape;
+  readonly onRetry: () => void;
+  readonly onDismiss: (() => void) | undefined;
+  readonly Frame: ComponentType<{ readonly children: ReactNode }> | undefined;
+}
+
+/** Catches only code that failed to arrive; any other error goes on to the page's own boundary. */
+class KinLazyBoundary extends Component<BoundaryProps, { readonly error: unknown }> {
+  override state: { readonly error: unknown } = { error: null };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error };
+  }
+
+  override render() {
+    const { error } = this.state;
+    if (error === null) return this.props.children;
+    if (!isChunkLoadError(error)) throw error;
+    const { shape, onRetry, onDismiss, Frame } = this.props;
+    const dismiss = () => {
+      onDismiss?.();
+      this.setState({ error: null });
+    };
+    const failure =
+      shape === "compact" ? (
+        <KinLazyFailedButton onRetry={onRetry} />
+      ) : shape === "line" ? (
+        <KinLazyFailedLine onRetry={onRetry} onDismiss={onDismiss ? dismiss : null} />
+      ) : (
+        <KinLazyFailedBlock onRetry={onRetry} />
+      );
+    return Frame === undefined ? failure : <Frame>{failure}</Frame>;
+  }
+}
+
+/**
+ * A part that loads on first open. If its code can't arrive it shows a local "didn't load" whose
+ * Try again asks for that part alone, never a reload, so the page keeps working offline: `line`
+ * for dialogs (Dismiss calls `onDismiss`), `compact` for a toolbar button, else in its place.
+ */
+export function KinLazy(props: {
+  readonly children: ReactNode;
+  readonly fallback: ReactNode;
+  readonly line?: boolean;
+  readonly compact?: boolean;
+  readonly onDismiss?: () => void;
+  readonly Frame?: ComponentType<{ readonly children: ReactNode }>;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <KinLazyBoundary
+      key={attempt}
+      shape={props.compact ? "compact" : props.line ? "line" : "block"}
+      onRetry={() => {
+        for (const fresh of failedParts) fresh();
+        failedParts.clear();
+        setAttempt(attempt + 1);
+      }}
+      onDismiss={props.onDismiss}
+      Frame={props.Frame}
+    >
+      <Suspense fallback={props.fallback}>{props.children}</Suspense>
+    </KinLazyBoundary>
+  );
+}
+
+function RetryLabel() {
+  const gt = useGT();
+  // oxlint-disable-next-line t3code/kin-failure-words -- KIN_RETRY translated; this part's code got no answer
+  return gt`Try again`;
+}
+
+function KinLazyFailedButton(props: { readonly onRetry: () => void }) {
+  return (
+    <Button size="sm" variant="outline" onClick={props.onRetry} title={KIN_CHECK_CONNECTION}>
+      <RetryLabel />
+    </Button>
+  );
+}
+
+function KinLazyFailedLine(props: {
+  readonly onRetry: () => void;
+  readonly onDismiss: (() => void) | null;
+}) {
+  return (
+    <KinPageLine>
+      <T>This didn't load.</T> {KIN_CHECK_CONNECTION}{" "}
+      <Button size="xs" variant="outline" onClick={props.onRetry}>
+        <RetryLabel />
+      </Button>{" "}
+      {props.onDismiss === null ? null : (
+        <Button size="xs" variant="ghost" onClick={props.onDismiss}>
+          <T>Dismiss</T>
+        </Button>
+      )}
+    </KinPageLine>
+  );
+}
+
+function KinLazyFailedBlock(props: { readonly onRetry: () => void }) {
+  return (
+    <div role="status" className="flex flex-col items-center gap-3 p-6 text-center text-sm">
+      <p className="text-muted-foreground">
+        <T>This didn't load.</T> {KIN_CHECK_CONNECTION}
+      </p>
+      <Button size="sm" variant="outline" onClick={props.onRetry}>
+        <RetryLabel />
+      </Button>
+    </div>
+  );
+}

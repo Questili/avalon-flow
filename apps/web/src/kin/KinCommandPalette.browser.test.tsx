@@ -21,6 +21,20 @@ import { CommandPalette } from "./KinCommandPalette";
 const SEARCH = "Search commands, projects, and threads...";
 
 describe("the palette opened before its code arrives", () => {
+  it("opened for files, shows a visible loading frame rather than blocking the page unseen", async () => {
+    useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    await act(() => dispatchCommandPalette({ _tag: "ToggleMode", mode: "files" }));
+    const frame = page.getByRole("dialog", { name: "Command palette" });
+    await expect.element(frame).toBeVisible();
+    await expect.element(frame.getByRole("status")).toHaveTextContent("Loading…");
+    // Escape steps back to the command list, as the palette does from files, then closes.
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByPlaceholder(SEARCH)).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(frame).not.toBeInTheDocument();
+  });
+
   it("takes what is typed at once and carries it into the palette, for that opening only", async () => {
     useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
     await using _screen = await render(<CommandPalette>{null}</CommandPalette>);

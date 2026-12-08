@@ -30,7 +30,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 import { BanknoteIcon, CircleAlertIcon, CircleCheckIcon, type LucideIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   AlertDialog,
@@ -53,6 +53,7 @@ import {
   kinAttentionNames,
   KinAttentionNotListed,
 } from "./KinAttention";
+import { kinLazy, KinLazy } from "./KinLazy";
 import { KinLoadingLine } from "./KinPageLine";
 import { KinWaitsForFolds } from "./KinWaitsFor";
 import { KinReadProblem } from "./KinReadProblem";
@@ -79,7 +80,7 @@ interface KinNeedsWork {
 }
 const WORK_READY: KinNeedsWork = { state: { _tag: "ready" }, retry: () => {} };
 
-const KinAskDialog = lazy(() =>
+const KinAskDialog = kinLazy(() =>
   import("./KinWaitingAsk").then((module) => ({ default: module.KinAskDialog })),
 );
 
@@ -452,7 +453,7 @@ function KinNeedsBlock(
         directory={props.inboxDirectory}
       />
       {ask === null ? null : (
-        <Suspense fallback={<KinLoadingLine />}>
+        <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setAsk(null)}>
           <KinAskDialog
             askId={ask}
             environmentId={environmentId}
@@ -467,7 +468,7 @@ function KinNeedsBlock(
               if (!open) setAsk(null);
             }}
           />
-        </Suspense>
+        </KinLazy>
       )}
       <KinAttentionHandled rows={props.handled} asides={props.asides} handler={handler} />
       {handler.problem === null ? null : (

@@ -1,18 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Outlet, useRouter, useSearch } from "@tanstack/react-router";
+import { Outlet, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { SettingsIcon } from "lucide-react";
-import { lazy, Suspense } from "react";
 
 import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinDesktopAlerts } from "./KinDesktopAlerts";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { KinChatList } from "./KinChatList";
 import { KinConnectServer } from "./KinConnectServer";
 import { KinNewLeadButton, kinNewLeadTarget } from "./KinNewLeadButton";
+import { kinLazy, KinLazy } from "./KinLazy";
 import { KinLoadingLine } from "./KinPageLine";
 import { startKinOutbox } from "./kinOutbox";
 import { KinPicturesHost } from "./kinPictures";
@@ -29,31 +30,48 @@ import { KIN_SETTINGS_TITLE, KinSettingsModalHost } from "./settings/KinSettings
 import { useKinHost } from "./useKinHost";
 import { kinWaitingWatcher } from "./kinWaitingWatcher";
 
-const KinAgentPageHost = lazy(() =>
+const KinAgentPageHost = kinLazy(() =>
   import("./KinAgentPage").then((module) => ({ default: module.KinAgentPageHost })),
 );
-const KinLeadDialogHost = lazy(() =>
+const KinLeadDialogHost = kinLazy(() =>
   import("./KinLeadDialog").then((module) => ({ default: module.KinLeadDialogHost })),
 );
-const KinGroupDialogHost = lazy(() =>
+const KinGroupDialogHost = kinLazy(() =>
   import("./KinGroupDialog").then((module) => ({ default: module.KinGroupDialogHost })),
 );
-function KinDialogsWhenOpen() {
+export function KinDialogsWhenOpen() {
   const opensAgent = useSearch({
     from: "/_chat/kin",
     select: (search) => search.agent !== undefined,
   });
+  const navigate = useNavigate();
   const lead = useAtomValue(kinLeadFormAtom);
   const group = useAtomValue(kinGroupFormAtom);
   return (
     <>
-      <Suspense fallback={<KinLoadingLine />}>
+      <KinLazy
+        line
+        fallback={<KinLoadingLine />}
+        onDismiss={() => appAtomRegistry.set(kinLeadFormAtom, null)}
+      >
         {lead === null ? null : <KinLeadDialogHost />}
-      </Suspense>
-      <Suspense fallback={<KinLoadingLine />}>{opensAgent ? <KinAgentPageHost /> : null}</Suspense>
-      <Suspense fallback={<KinLoadingLine />}>
+      </KinLazy>
+      <KinLazy
+        line
+        fallback={<KinLoadingLine />}
+        onDismiss={() =>
+          void navigate({ to: ".", search: ({ agent: _closed, ...rest }) => rest, replace: true })
+        }
+      >
+        {opensAgent ? <KinAgentPageHost /> : null}
+      </KinLazy>
+      <KinLazy
+        line
+        fallback={<KinLoadingLine />}
+        onDismiss={() => appAtomRegistry.set(kinGroupFormAtom, null)}
+      >
         {group === null ? null : <KinGroupDialogHost />}
-      </Suspense>
+      </KinLazy>
     </>
   );
 }
