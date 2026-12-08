@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { McpSchema } from "effect/ai";
 
-import { extractWebLinks, LINKS_PER_READ } from "../lead/OutsideContent.ts";
+import { extractWebLinks } from "../lead/OutsideContent.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import { resultShownTexts, resultText } from "./ResultText.ts";
 
@@ -73,7 +73,7 @@ describe("resultText", () => {
     assert.include(added.quoted, '"error":true');
   });
 
-  it("decodes JSON string leaves for link extraction and caps links per read", () => {
+  it("decodes JSON string leaves for link extraction without dropping links past 500", () => {
     const mail = new McpSchema.CallToolResult({
       content: [
         text(
@@ -97,10 +97,10 @@ describe("resultText", () => {
       "https://good.example/resource",
     ]);
 
-    const flood = Array.from(
-      { length: LINKS_PER_READ + 50 },
-      (_, i) => `https://many.example/p/${i}`,
-    ).join("\n");
-    assert.lengthOf(extractWebLinks(flood, { htmlHref: true }), LINKS_PER_READ);
+    const many = Array.from({ length: 550 }, (_, i) => `https://many.example/p/${i}`).join("\n");
+    const extracted = extractWebLinks(many, { htmlHref: true });
+    assert.lengthOf(extracted, 550);
+    assert.include(extracted, "https://many.example/p/500");
+    assert.include(extracted, "https://many.example/p/549");
   });
 });

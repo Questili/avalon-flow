@@ -1013,10 +1013,15 @@ it.effect(
         assert.strictEqual(isChatError(refused) ? refused.message : "", PAGE_NOT_GIVEN, url);
       }
       assert.deepStrictEqual(asked, []);
-      // A link recorded as seen from what this turn read opens after the mail read.
-      yield* rememberPages(turn, ["https://corran.example/mail-link?ref=1"]);
+      // A link recorded as seen from what this turn read opens after the mail read, even past 2,000 links.
+      const many = Array.from({ length: 2_100 }, (_, i) => `https://corran.example/item/${i}`);
+      yield* rememberPages(turn, ["https://corran.example/mail-link?ref=1", ...many]);
       yield* webPage(scope, { url: "https://corran.example/mail-link?ref=1" });
-      assert.deepStrictEqual(asked, ["https://corran.example/mail-link?ref=1"]);
+      yield* webPage(scope, { url: "https://corran.example/item/2099" });
+      assert.deepStrictEqual(asked, [
+        "https://corran.example/mail-link?ref=1",
+        "https://corran.example/item/2099",
+      ]);
       assert.strictEqual(
         PAGE_NOT_GIVEN,
         "That address wasn't typed by a person in this chat or linked from something this turn read, so it wasn't opened. Ask the person to send the address.",

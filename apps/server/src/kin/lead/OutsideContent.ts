@@ -739,9 +739,6 @@ export const followsOutsideRead = Effect.fn("KinOutsideContent.followsOutsideRea
 });
 
 const PAGES_TURNS = 200;
-const PAGES_PER_TURN = 2_000;
-/** Max links kept from a single outside read so one huge mail/file cannot fill a turn's cap. */
-export const LINKS_PER_READ = 500;
 const URL_TOKEN = /(?:^|[\s([<"'`“‘«*_~])(https?:\/\/[^\s<>'"`“”‘’»]+)/gi;
 const HTML_HREF = /\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi;
 const TRAILING_PUNCT = /[.,;:!?'"`”’»>*]+$/;
@@ -809,14 +806,13 @@ export const normalizeWebAddress = (raw: string): string | undefined => {
 };
 
 /**
- * Extracts normalized http(s) URL tokens from text (and optionally HTML `href` values), bounded to
- * `limit` unique addresses per read.
+ * Extracts normalized http(s) URL tokens from text (and optionally HTML `href` values).
+ * Naturally bounded by the already-bounded size of the text read; no link-count cap.
  */
 export const extractWebLinks = (
   text: string,
-  options?: { readonly htmlHref?: boolean; readonly limit?: number },
+  options?: { readonly htmlHref?: boolean },
 ): ReadonlyArray<string> => {
-  const limit = options?.limit ?? LINKS_PER_READ;
   const found = new Set<string>();
   const source =
     options?.htmlHref === true && /href\s*=/i.test(text)
@@ -826,14 +822,13 @@ export const extractWebLinks = (
         })
       : text;
   for (const match of source.matchAll(URL_TOKEN)) {
-    if (found.size >= limit) break;
     const normalized = normalizeWebAddress(stripTrailing(match[1]!));
     if (normalized !== undefined) found.add(normalized);
   }
   return [...found];
 };
 
-/** Per wake-up, the page addresses it was given (`web_page`): the newest 200 turns, 2,000 each. */
+/** Per wake-up, the normalized web addresses it read (`web_page`, mail, files): newest 200 turns. */
 const pagesSeen = new Map<string, Set<string>>();
 const turnKey = (turn: Pick<Turn, "orgId" | "wakeupId">) => `${turn.orgId} ${turn.wakeupId}`;
 const pageKey = normalizeWebAddress;
@@ -849,7 +844,6 @@ export const rememberPages = (
     pagesSeen.delete(key);
     pagesSeen.set(key, seen);
     for (const address of addresses) {
-      if (seen.size >= PAGES_PER_TURN) break;
       const page = pageKey(address);
       if (page !== undefined) seen.add(page);
     }
@@ -859,21 +853,16 @@ export const rememberPages = (
     }
   });
 
-/** Extracts up to `limit` links from outside text shown to `turn` and stores them as seen. */
+/** Extracts links from outside text shown to `turn` and stores them as seen. */
 export const rememberTextLinks = (
   turn: Pick<Turn, "orgId" | "wakeupId">,
   texts: ReadonlyArray<string | null | undefined>,
-  limit = LINKS_PER_READ,
 ) =>
   Effect.suspend(() => {
     const found = new Set<string>();
     for (const text of texts) {
-      if (found.size >= limit) break;
       if (text === null || text === undefined || text === "") continue;
-      for (const link of extractWebLinks(text, { htmlHref: true, limit: limit - found.size })) {
-        found.add(link);
-        if (found.size >= limit) break;
-      }
+      for (const link of extractWebLinks(text, { htmlHref: true })) found.add(link);
     }
     return found.size === 0 ? Effect.void : rememberPages(turn, [...found]);
   });

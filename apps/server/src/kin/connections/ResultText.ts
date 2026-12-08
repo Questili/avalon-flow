@@ -95,8 +95,6 @@ export const resultText = (input: {
   };
 };
 
-const MAX_JSON_NODES = 10_000;
-
 /** Decodes string leaves of a tool result (JSON or plain text) up to `maxChars`, for link extraction. */
 export const resultShownTexts = (
   result: McpSchema.CallToolResult,
@@ -115,10 +113,11 @@ export const resultShownTexts = (
   };
   const walkJson = (root: unknown) => {
     const stack: Array<unknown> = [root];
-    for (let step = 0; step < MAX_JSON_NODES && stack.length > 0; step += 1) {
+    // Any valid JSON prefix within `maxChars` has strictly fewer than `maxChars` nodes.
+    for (let step = 0; step < maxChars && stack.length > 0; step += 1) {
       if (remaining <= 0) return;
       visited += 1;
-      if (visited > MAX_JSON_NODES) return;
+      if (visited > maxChars) return;
       const value = stack.pop();
       if (typeof value === "string") push(value);
       else if (Array.isArray(value)) {

@@ -92,7 +92,7 @@ const ownTypedText = (body: string) => {
 };
 
 const typedAddresses = (body: string): ReadonlySet<string> =>
-  new Set(extractWebLinks(ownTypedText(body), { limit: Number.MAX_SAFE_INTEGER }));
+  new Set(extractWebLinks(ownTypedText(body)));
 
 /** Whether a person's own unquoted message that woke this turn carries the address as a token. */
 const personGave = Effect.fnUntraced(function* (lead: Lead, address: string) {
