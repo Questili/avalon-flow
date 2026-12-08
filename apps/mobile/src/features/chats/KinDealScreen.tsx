@@ -71,6 +71,7 @@ import { useKinSectionNamed, useKinShell } from "./state/useKinShell";
 import { useKinInvoiceFromQuote } from "./state/useKinMoneyAnswers";
 import { useKinWorkDirectory, type KinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
 import { KinWatchLine } from "./KinWatchLine";
+import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
 
 export type KinDealParams = {
   readonly environmentId: string;
@@ -137,6 +138,7 @@ function KinDealBody(
   const openRecord = useKinWorkLink();
   const { environmentId, orgId, page } = props;
   const target = { environmentId, orgId };
+  const rowChat = useKinTaskRowChat(environmentId, orgId);
   const { deal, stages } = page;
   const quotes = kinDealQuoteChoices(page);
   const { names } = props.directory;
@@ -447,6 +449,7 @@ function KinDealBody(
                 inset
                 row={row}
                 saving={false}
+                discussion={rowChat(row.key)}
                 onPress={() => openTask(row.key)}
                 onAct={null}
                 promise={{

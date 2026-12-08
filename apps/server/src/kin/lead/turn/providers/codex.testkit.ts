@@ -11,6 +11,19 @@ import { codex } from "./codex.ts";
 type Handler = (payload: unknown) => Effect.Effect<unknown>;
 type Config = Readonly<Record<string, unknown>>;
 
+/** A server other than T3's own is mounted, or the user's own and T3's Tools-settings ones are on. */
+const outside = (config: Config) =>
+  Object.entries(config).some(
+    ([key, value]) =>
+      key.startsWith("mcp_servers.") &&
+      key !== "mcp_servers.t3-code" &&
+      key !== "mcp_servers.t3-code-direct" &&
+      typeof value === "object" &&
+      value !== null,
+  ) ||
+  config["mcp_servers.chrome.enabled"] !== false ||
+  config["mcp_servers.mail.enabled"] !== false;
+
 /** Codex's shell keeps a variable whose name matches one of these globs (`include_only`). */
 const kept = (patterns: ReadonlyArray<string>, name: string) =>
   patterns.some((pattern) =>
@@ -61,6 +74,8 @@ export const codexFake: ProviderFake = {
         config: {
           "mcp_servers.t3-code": { url: "http://127.0.0.1:3773/kin/mcp" },
           "mcp_servers.t3-code-direct": { url: "http://127.0.0.1:3773/kin/mcp" },
+          // A server from T3's Tools settings, mounted for every thread.
+          "mcp_servers.mail": { url: "http://127.0.0.1:9999/mail" },
           [`shell_environment_policy.set.${AGENT_THREAD_ENV}`]: thread,
         },
       };
@@ -82,7 +97,6 @@ export const codexFake: ProviderFake = {
         yield* session.raw.request("thread/start", original);
         return session;
       }).pipe(Effect.provide(codex.install(base)), Effect.scoped, Effect.orDie);
-      void opened;
       const started: Config =
         sent.find(({ method }) => method === "thread/start")?.params ?? original;
       const config = (started.config ?? {}) as Config;
@@ -123,6 +137,16 @@ export const codexFake: ProviderFake = {
         kinToolsMounted: (server("t3-code")?.omit_tools_from as unknown) !== undefined,
         holdsBack: Array.isArray(direct) && direct.includes("deferred"),
         deferredFindable: Array.isArray(direct) && direct.includes("code_mode"),
+        outsideServers: outside(config),
+        starts: Effect.gen(function* () {
+          const reached: Record<string, boolean> = { start: outside(config) };
+          for (const method of ["thread/resume", "thread/fork"] as const) {
+            yield* opened.raw.request(method, { ...original, threadId: "native" });
+            const params = sent.findLast((each) => each.method === method)?.params ?? original;
+            reached[method.slice("thread/".length)] = outside((params.config ?? {}) as Config);
+          }
+          return reached;
+        }).pipe(Effect.orDie),
         personalConfig:
           config["mcp_servers.chrome.enabled"] !== false ||
           config["skills.include_instructions"] !== false,

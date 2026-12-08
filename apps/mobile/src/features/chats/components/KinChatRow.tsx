@@ -8,8 +8,15 @@ import { Menu } from "../../../components/ui/Menu";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
 import { KIN_RETIRED_LABEL } from "@t3tools/client-runtime/kin/kinAgentRetire";
-import { KIN_CHATS_PIN, type KinChatListRow } from "@t3tools/client-runtime/kin/kinChatListRows";
+import {
+  KIN_CHATS_PIN,
+  KIN_CHATS_UNREAD,
+  type KinChatListRow,
+} from "@t3tools/client-runtime/kin/kinChatListRows";
+import { useMessages } from "gt-react-native";
 import { KinAvatar } from "./KinAvatar";
+import { KIN_TASK_MARK_SIZE, KinTaskChatMark } from "./KinWorkStateSymbol";
+import { useKinTaskDiscussWords } from "./kinTaskDiscussWords";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
 
 // The thread list row's insets (`THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME`).
@@ -30,6 +37,8 @@ export function KinChatRow(props: {
   readonly roomLine?: string | null;
   /** Pin or unpin from a long press; unset on the rows that are always on top. */
   readonly pin?: { readonly pinned: boolean; readonly onToggle: () => void };
+  /** Mark a read chat unread from the same long press; opening it reads it again. */
+  readonly onMarkUnread?: () => void;
   /** Messages this phone keeps to send after the agent's reply: "2 waiting" or "2 held". */
   readonly waiting?: string | null;
 }) {
@@ -37,9 +46,18 @@ export function KinChatRow(props: {
   const { view } = row;
   const unread = view.unread > 0;
   const grows = useKinTextGrows();
+  const taskWords = useKinTaskDiscussWords();
+  const resolve = useMessages();
+  const task = row.chat.task ?? null;
+  const accessibilityLabel =
+    task === null ? props.accessibilityLabel : `${taskWords.taskChat}, ${props.accessibilityLabel}`;
   const content = (
     <>
-      <KinAvatar avatar={view.avatar} />
+      {task === null ? (
+        <KinAvatar avatar={view.avatar} />
+      ) : (
+        <KinTaskChatMark state={task.state} late={task.late} size={KIN_TASK_MARK_SIZE.regular} />
+      )}
       <View className="min-w-0 flex-1 gap-0.5">
         <View className="flex-row items-baseline gap-2">
           {view.title === null ? (
@@ -148,31 +166,42 @@ export function KinChatRow(props: {
   );
   if (props.onPress === undefined) {
     return (
-      <View accessible accessibilityLabel={props.accessibilityLabel} className={ROW_CLASS_NAME}>
+      <View accessible accessibilityLabel={accessibilityLabel} className={ROW_CLASS_NAME}>
         {content}
       </View>
     );
   }
-  const { pin } = props;
+  const { pin, onMarkUnread } = props;
+  const unreadLabel = resolve(KIN_CHATS_UNREAD.mark);
+  const actions = [
+    ...(pin === undefined
+      ? []
+      : [
+          pin.pinned
+            ? { id: "unpin", title: KIN_CHATS_PIN.unpin, image: "pin.slash" }
+            : { id: "pin", title: KIN_CHATS_PIN.pin, image: "pin" },
+        ]),
+    ...(onMarkUnread === undefined
+      ? []
+      : [{ id: "unread", title: unreadLabel, image: "envelope.badge" }]),
+  ];
+  const act = (id: string) => (id === "unread" ? onMarkUnread?.() : pin?.onToggle());
   const pressable = (
     <KinPressableRow
-      accessibilityLabel={props.accessibilityLabel}
+      accessibilityLabel={accessibilityLabel}
       accessibilityHint="Opens the chat"
       onPress={props.onPress}
-      {...(pin === undefined ? {} : { pin })}
+      actions={actions.map((action) => ({ name: action.id, label: action.title }))}
+      onAction={act}
     >
       {content}
     </KinPressableRow>
   );
-  if (pin === undefined) return pressable;
+  if (actions.length === 0) return pressable;
   return (
     <Menu
-      actions={[
-        pin.pinned
-          ? { id: "unpin", title: KIN_CHATS_PIN.unpin, image: "pin.slash" }
-          : { id: "pin", title: KIN_CHATS_PIN.pin, image: "pin" },
-      ]}
-      onPressAction={pin.onToggle}
+      actions={actions}
+      onPressAction={({ nativeEvent }) => act(nativeEvent.event)}
       shouldOpenOnLongPress
     >
       {pressable}
@@ -184,23 +213,21 @@ function KinPressableRow(props: {
   readonly accessibilityLabel: string;
   readonly accessibilityHint: string;
   readonly onPress: () => void;
-  readonly pin?: { readonly pinned: boolean; readonly onToggle: () => void };
+  readonly actions: ReadonlyArray<{ readonly name: string; readonly label: string }>;
+  readonly onAction: (name: string) => void;
   readonly children: ReactNode;
 }) {
   const ripple = useResolveClassNames("bg-subtle-strong");
-  const { pin } = props;
   return (
     <RowPressable
       accessibilityRole="button"
       accessibilityLabel={props.accessibilityLabel}
       accessibilityHint={props.accessibilityHint}
-      {...(pin === undefined
+      {...(props.actions.length === 0
         ? {}
         : {
-            accessibilityActions: [
-              { name: "pin", label: pin.pinned ? KIN_CHATS_PIN.unpin : KIN_CHATS_PIN.pin },
-            ],
-            onAccessibilityAction: pin.onToggle,
+            accessibilityActions: [...props.actions],
+            onAccessibilityAction: (event) => props.onAction(event.nativeEvent.actionName),
           })}
       onPress={props.onPress}
       android_ripple={{ color: ripple.backgroundColor }}

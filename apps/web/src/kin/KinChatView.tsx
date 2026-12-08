@@ -137,6 +137,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from "react";
 
 import { shouldHandleComposerAttachmentPaste } from "../components/chat/composerAttachmentFiles";
@@ -174,6 +175,13 @@ import type { KinFace } from "./KinAgentFace";
 import { KinAvatar } from "./KinAvatar";
 import { useKinChatRail } from "./KinChatRail";
 import { KinChatPinsStrip } from "./KinChatPins";
+import { KinChatTaskFace, KinChatTaskPin } from "./KinChatTaskPin";
+import { kinChatTaskDropped, kinChatTaskOf, kinChatWithoutTask } from "./kinChatTaskAtoms";
+import { useKinPinZones } from "./useKinPins";
+import {
+  KIN_TASK_DISCUSS_COPY,
+  kinTaskChatReadOnly,
+} from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { KinWorkingTimer } from "./KinPresenceControls";
 import {
   KinComposerAttachmentStrip,
@@ -237,7 +245,7 @@ import { kinStopNotice } from "@t3tools/client-runtime/kin/kinStop";
 import { useKinStopLine } from "./useKinStop";
 import { openKinSettings } from "./kinSettingsAddress";
 import { useKinProfiles } from "./kinPictures";
-import { kinDraftAtom, kinDraftKey, restoreDraft } from "./kinDraft";
+import { clearKinDraft, kinDraftAtom, kinDraftKey, restoreDraft } from "./kinDraft";
 import { kinWaiting } from "./kinWaiting";
 import { kinWaitingWatcher } from "./kinWaitingWatcher";
 import { KinSendChoiceMenu, KinWaitingRows } from "./KinWaitingRows";
@@ -299,9 +307,11 @@ export function KinChatView(props: {
       : kinClient.chat({ environmentId, input: { chatId } });
   const inboxAtom: Atom.Atom<InboxResult> =
     environmentId === null ? noInboxAtom : kinClient.inbox({ environmentId, input: {} });
-  // Typing and read marks change often; the feed reads the chat without them.
+  // Typing and read marks change often, and so does a task chat's task: the feed reads the chat
+  // without them, and only the pin, the header's mark and the composer read the task.
   const quiet = kinChatQuiet(chatAtom);
-  const chatResult = useAtomValue(quiet.feed);
+  const chatResult = useAtomValue(kinChatWithoutTask(quiet.feed));
+  const streamDropped = useAtomValue(kinChatTaskDropped(chatAtom));
   const inbox = useAtomValue(inboxAtom);
   const canInterrupt = useAtomValue(kinClient.leadInterrupt.permissionAtom(props.environmentId));
   const canStopAll = useAtomValue(kinClient.chatStopAll.permissionAtom(props.environmentId));
@@ -443,6 +453,16 @@ export function KinChatView(props: {
       : noPinsAtom,
   );
   const hasPins = (Option.getOrUndefined(AsyncResult.value(pinsResult))?.pins.length ?? 0) > 0;
+  // A task's chat: its task on top, kept current by the chat's stream once it has one.
+  const taskHeld = summary?.task;
+  const isTaskChat =
+    taskHeld !== undefined || (state._tag === "ready" && state.chat.value.task !== undefined);
+  const dropped = streamDropped ?? kinTaskChatReadOnly(taskHeld);
+  const resolve = useMessages();
+  const taskZones = useKinPinZones(
+    { environmentId: props.environmentId, orgId: pinsOrgId },
+    viewer.personId,
+  );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -450,6 +470,9 @@ export function KinChatView(props: {
         title={title}
         avatar={avatar}
         face={headerFace}
+        taskFace={
+          isTaskChat ? <KinChatTaskFace taskAtom={kinChatTaskOf(chatAtom)} held={taskHeld} /> : null
+        }
         tasks={
           tasks ??
           (pairWith === null
@@ -467,6 +490,16 @@ export function KinChatView(props: {
               : () => setProfileOpen(true)
         }
       />
+      {isTaskChat ? (
+        <KinChatTaskPin
+          environmentId={props.environmentId}
+          orgId={props.orgId}
+          taskAtom={kinChatTaskOf(chatAtom)}
+          held={taskHeld}
+          names={taskZones}
+          now={new Date(nowMs)}
+        />
+      ) : null}
       {pinsReady ? (
         <KinChatPinsStrip
           environmentId={environmentId}
@@ -591,18 +624,20 @@ export function KinChatView(props: {
           ownsLead={ownedAgentId !== null}
           about={screen.about}
           readOnly={
-            !screen.readOnly
-              ? null
-              : screen.noticesOnly
-                ? KIN_NOTICES_ONLY_LINE
-                : kinChatReadOnlyLine(
-                    pairWith === null
-                      ? {
-                          kind: "agent",
-                          name: screen.agentName,
-                        }
-                      : { kind: "person", name: pairProfile?.displayName ?? null },
-                  )
+            dropped
+              ? resolve(KIN_TASK_DISCUSS_COPY.dropped)
+              : !screen.readOnly
+                ? null
+                : screen.noticesOnly
+                  ? KIN_NOTICES_ONLY_LINE
+                  : kinChatReadOnlyLine(
+                      pairWith === null
+                        ? {
+                            kind: "agent",
+                            name: screen.agentName,
+                          }
+                        : { kind: "person", name: pairProfile?.displayName ?? null },
+                    )
           }
           retired={screen.retired === null ? null : { name: screen.retired.name, restorable }}
           groupNotice={kinStopNotice(
@@ -613,7 +648,11 @@ export function KinChatView(props: {
           )}
         />
       ) : (
-        <KinChatStateView state={state} onRetry={retry} />
+        <KinChatStateView
+          state={state}
+          onRetry={retry}
+          draftKey={chatId === null ? null : kinDraftKey(props.environmentId, props.orgId, chatId)}
+        />
       )}
     </div>
   );
@@ -625,6 +664,8 @@ function KinChatHeader(props: {
   readonly title: string | null;
   readonly avatar: KinAvatarView | null;
   readonly face: KinFace | undefined;
+  /** A task's chat shows its task's mark in place of a face. */
+  readonly taskFace: ReactNode;
   readonly tasks: string | null;
   readonly muted: boolean;
   /** Opens the lead's profile; null for a chat that has none to show. */
@@ -635,7 +676,9 @@ function KinChatHeader(props: {
   const subtitle = props.tasks;
   const identity = (
     <>
-      {props.avatar === null ? null : (
+      {props.taskFace !== null ? (
+        props.taskFace
+      ) : props.avatar === null ? null : (
         <KinAvatar avatar={props.avatar} size="header" face={props.face} />
       )}
       <WorkspaceBreadcrumb ariaLabel="Chat" className="shrink">
@@ -691,6 +734,8 @@ const OFFLINE_COPY = {
 function KinChatStateView(props: {
   readonly state: Exclude<KinChatScreenState, { readonly _tag: "ready" }>;
   readonly onRetry: () => void;
+  /** The chat's box, whose unsent words a chat that is gone hands back. */
+  readonly draftKey: string | null;
 }) {
   const { state } = props;
   if (state._tag === "loading") {
@@ -730,7 +775,40 @@ function KinChatStateView(props: {
           <KinConnectServerButton />
         </EmptyContent>
       ) : null}
+      {state._tag === "gone" && props.draftKey !== null ? (
+        <KinGoneDraft draftKey={props.draftKey} />
+      ) : null}
     </Empty>
+  );
+}
+
+/** What was typed in a chat that is gone: shown, so it can be copied out, and let go. */
+function KinGoneDraft(props: { readonly draftKey: string }) {
+  const gt = useGT();
+  const text = useAtomValue(kinDraftAtom(props.draftKey));
+  const [copied, setCopied] = useState(false);
+  if (text.trim() === "") return null;
+  return (
+    <EmptyContent>
+      <div className="flex w-full max-w-md flex-col gap-2 text-start">
+        <p className="text-xs text-muted-foreground">{gt`What you hadn't sent yet:`}</p>
+        <p className="line-clamp-6 rounded-lg border border-border bg-card px-3 py-2 text-sm whitespace-pre-wrap text-foreground">
+          {text}
+        </p>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
+          >
+            {copied ? gt`Copied` : gt({ context: "button: copy unsent text" })`Copy`}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => clearKinDraft(props.draftKey)}>
+            {gt({ context: "button: throw away unsent text" })`Discard`}
+          </Button>
+        </div>
+      </div>
+    </EmptyContent>
   );
 }
 

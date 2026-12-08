@@ -32,7 +32,9 @@ import type { AgentIdentity } from "../chat/KinIdentity.ts";
 import {
   AUDIENCE_MOVED,
   PRIVATE_DESTINATION,
+  PRIVATE_UNOPENED,
   SHARED_ELSEWHERE,
+  TASK_CHAT_OUTSIDER,
   SHARED_OTHER_CHAT,
   OTHERS_CHAT,
   behindAllIn,
@@ -106,6 +108,8 @@ export class KinLevelGate extends Context.Service<
       agent: AgentIdentity,
       input: PostInput,
       bind?: (message: KinMessage) => Effect.Effect<void, SqlError.SqlError>,
+      /** Writes the chat into being first, in the check's transaction: a refusal undoes it. */
+      open?: Effect.Effect<void, KinChatError>,
     ) => Effect.Effect<KinMessage, KinChatError>;
     readonly postReply: (
       agent: AgentIdentity,
@@ -294,8 +298,9 @@ const make = Effect.gen(function* () {
 
   const turnOf = Effect.fn("KinLevelGate.turnOf")(
     function* (agent: AgentIdentity) {
-      if (agent.wakeupId !== undefined)
-        return { orgId: agent.orgId, agentId: agent.agentId, wakeupId: agent.wakeupId };
+      const known = agent.wakeupId ?? agent.turnWakeupId;
+      if (known !== undefined)
+        return { orgId: agent.orgId, agentId: agent.agentId, wakeupId: known };
       const [row] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
         FROM kin_wakeups WHERE org_id = ${agent.orgId} AND agent_id = ${agent.agentId}
           AND thread_id = ${agent.threadId} AND status = 'running'
@@ -370,7 +375,7 @@ const make = Effect.gen(function* () {
         JOIN kin_chats c ON c.org_id = l.org_id AND c.chat_id = ${chatId}
         WHERE l.org_id = ${turn.orgId} AND l.agent_id = ${turn.agentId}
         ORDER BY l.agent_id`;
-      if (row === undefined) return;
+      if (row === undefined) return false;
       yield* chat.notice({
         orgId: turn.orgId,
         chatId: KinChatId.make(row.ownerChatId),
@@ -378,9 +383,12 @@ const make = Effect.gen(function* () {
         audience: "owner",
         body: `${row.name} couldn't post in ${row.title ?? "a group"}: other people are in it.`,
       });
+      return true;
     },
     Effect.catchCause((cause) =>
-      Effect.logWarning("Kin could not tell the owner about a withheld post", { cause }),
+      Effect.logWarning("Kin could not tell the owner about a withheld post", { cause }).pipe(
+        Effect.as(true),
+      ),
     ),
   );
 
@@ -414,6 +422,7 @@ const make = Effect.gen(function* () {
       /** A shared turn may write there too: the person's own chat, its route checked already. */
       readonly outside?: true;
     },
+    open?: Effect.Effect<void, KinChatError>,
   ): Effect.Effect<A, KinChatError> =>
     // A turn found shared stays shared: settled before the write's transaction, which a
     // refusal rolls back. The destination is checked again inside it.
@@ -428,6 +437,7 @@ const make = Effect.gen(function* () {
         sql
           .withTransaction(
             Effect.gen(function* () {
+              if (open !== undefined) yield* open;
               const target = yield* KinLevels.effectiveLevel({
                 orgId: agent.orgId,
                 agentId: agent.agentId,
@@ -463,6 +473,11 @@ const make = Effect.gen(function* () {
                   reason: "not_allowed",
                   message: SHARED_ELSEWHERE,
                 });
+              if (where === "outsider")
+                return yield* new KinChatError({
+                  reason: "not_allowed",
+                  message: TASK_CHAT_OUTSIDER,
+                });
               // A message for a person goes only to their own direct chat: it skips the floor.
               if (to !== undefined && !(yield* theirDirect(agent, to.personId, chatId)))
                 return where === "private"
@@ -487,9 +502,13 @@ const make = Effect.gen(function* () {
             Effect.catch((error) =>
               isPrivateDestination(error)
                 ? tellOwner(error, chatId).pipe(
-                    Effect.andThen(
+                    // A chat `open` wrote was rolled back with the refusal: nothing to tell.
+                    Effect.flatMap((told) =>
                       Effect.fail(
-                        new KinChatError({ reason: "not_allowed", message: PRIVATE_DESTINATION }),
+                        new KinChatError({
+                          reason: "not_allowed",
+                          message: told ? PRIVATE_DESTINATION : PRIVATE_UNOPENED,
+                        }),
                       ),
                     ),
                   )
@@ -606,7 +625,7 @@ const make = Effect.gen(function* () {
     read,
     // @effect-diagnostics-next-line effectFnOpportunity:off -- generic in what the change returns; `gated` spans it.
     amend: (agent, chatId, change) => gated("gated change", agent, chatId, change),
-    post: Effect.fn("KinLevelGate.post")((agent, input, bind) =>
+    post: Effect.fn("KinLevelGate.post")((agent, input, bind, open) =>
       gated(
         "gated post",
         agent,
@@ -614,6 +633,8 @@ const make = Effect.gen(function* () {
         bind === undefined
           ? chat.send(agent, input)
           : chat.send(agent, input).pipe(Effect.tap(bind)),
+        undefined,
+        open,
       ),
     ),
     postReply: Effect.fn("KinLevelGate.postReply")((agent, chatId, parts, bind) =>

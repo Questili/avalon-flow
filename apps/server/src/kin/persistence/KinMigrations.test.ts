@@ -444,6 +444,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_chat_members_person" },
           { name: "idx_kin_chat_pins_source" },
           { name: "idx_kin_chats_org_chat" },
+          { name: "idx_kin_chats_task" },
           { name: "idx_kin_client_touches_party" },
           { name: "idx_kin_connection_calls_connection" },
           { name: "idx_kin_connection_calls_wakeup" },
@@ -655,6 +656,8 @@ describe("Kin migrations", () => {
       yield* sql`ALTER TABLE kin_messages DROP COLUMN refs_json`;
       yield* sql`ALTER TABLE kin_messages DROP COLUMN silent`;
       yield* sql`ALTER TABLE kin_messages DROP COLUMN change_seq`;
+      yield* sql`DROP INDEX idx_kin_chats_task`;
+      yield* sql`ALTER TABLE kin_chats DROP COLUMN task_record_id`;
       yield* sql`ALTER TABLE kin_chats DROP COLUMN change_seq`;
       // K194 dropped it; K019 alters it as K003 made it.
       yield* sql`CREATE TABLE kin_webhook_sources (

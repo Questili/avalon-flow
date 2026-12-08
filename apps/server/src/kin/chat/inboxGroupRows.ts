@@ -29,6 +29,7 @@ export function compactInboxSnapshot(
       title === null ||
       chat.archivedAt !== null ||
       chat.leadAgentId != null ||
+      chat.task !== undefined ||
       chat.working === true ||
       chat.activeWakeups !== undefined ||
       chat.fresh !== undefined ||

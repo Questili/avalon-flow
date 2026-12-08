@@ -59,6 +59,8 @@ import {
   kinChatsSettleAfterHours,
   kinRoomLine,
   KIN_CHATS_PIN,
+  KIN_CHATS_UNREAD,
+  kinChatListRowMarksUnread,
   type KinChatListRow,
   KIN_CHATS_AGENTS_TITLE,
   KIN_CHATS_EMPTY,
@@ -587,6 +589,17 @@ function KinChatsFoldedList(props: {
           },
         }
       : undefined;
+  const canMarkUnread = useAtomValue(kinClient.markUnread.permissionAtom(state.environmentId));
+  const runMarkUnread = useAtomCommand(kinClient.markUnread, KIN_CHATS_UNREAD.failed);
+  const markUnreadOf = (row: KinChatListRow) =>
+    canMarkUnread && kinChatListRowMarksUnread(row)
+      ? () => {
+          void runMarkUnread({
+            environmentId: state.environmentId,
+            input: { chatId: row.chat.chatId },
+          });
+        }
+      : undefined;
   const chat = (row: KinChatListRow): KinChatsItem => ({
     type: "chat",
     row,
@@ -628,6 +641,7 @@ function KinChatsFoldedList(props: {
             />
           );
         const pin = item.pinnable ? pinOf(item.row) : undefined;
+        const onMarkUnread = markUnreadOf(item.row);
         return (
           <>
             {item.row.company ? (
@@ -643,6 +657,7 @@ function KinChatsFoldedList(props: {
                 environmentId={state.environmentId}
                 onPress={() => onOpenChat(item.row.chat.chatId)}
                 {...(pin === undefined ? {} : { pin })}
+                {...(onMarkUnread === undefined ? {} : { onMarkUnread })}
               />
             )}
             {items[index + 1]?.type === "chat" ? (
@@ -717,6 +732,7 @@ function KinListChatRow(props: {
   readonly environmentId: EnvironmentId;
   readonly onPress: () => void;
   readonly pin?: { readonly pinned: boolean; readonly onToggle: () => void };
+  readonly onMarkUnread?: () => void;
 }) {
   const waiting = useKinWaitingCount(kinWaiting, {
     environmentId: props.environmentId,
@@ -732,6 +748,7 @@ function KinListChatRow(props: {
       accessibilityLabel={waiting === null ? label : `${label}, ${waiting}`}
       onPress={props.onPress}
       {...(props.pin === undefined ? {} : { pin: props.pin })}
+      {...(props.onMarkUnread === undefined ? {} : { onMarkUnread: props.onMarkUnread })}
     />
   );
 }

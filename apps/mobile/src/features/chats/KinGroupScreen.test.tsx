@@ -90,6 +90,10 @@ vi.mock("./state/useKinHost", () => ({
     },
   }),
 }));
+vi.mock("./components/KinWorkStateSymbol", () => ({
+  KIN_TASK_MARK_SIZE: { large: 48 },
+  KinTaskChatMark: () => null,
+}));
 vi.mock("./state/kinChatOnly", () => ({ useKinIsOwnerLevel: () => state.ownerLevel }));
 vi.mock("./state/kinHome", () => ({ kinListRoute: () => null }));
 vi.mock("./state/kinChatStack", () => ({ kinStackWithoutChat: () => null }));
@@ -116,9 +120,10 @@ vi.mock("../../components/ui/ErrorBanner", () => ({
 vi.mock("../../components/ui/ListActionRow", () => ({ ListActionRow: label }));
 vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: label }));
 vi.mock("../../components/ui/ListRowLayout", () => ({
-  ListRowLayout: ({ label: text, accessory }: Props) => (
+  ListRowLayout: ({ label: text, description, accessory }: Props) => (
     <div>
       {String(text)}
+      {description === undefined ? null : <i>{String(description)}</i>}
       {accessory as ReactNode}
     </div>
   ),
@@ -221,6 +226,35 @@ describe("the phone's group details", () => {
     expect(offered(group(false), "cole", true)).toEqual([]);
     expect(offered(group(true, `${KIN_PEOPLE_CHAT_TEAM_PREFIX}x`), "ana", true)).toEqual([]);
     expect(offered(group(true), "cole", false)).toEqual([]);
+  });
+
+  it("offers no Remove on a task chat's holder, and says why where it would be", () => {
+    const base = group(true);
+    const taskChat = {
+      ...base,
+      chat: {
+        ...base.chat,
+        task: {
+          key: "W-1",
+          title: "Launch",
+          state: "doing",
+          holder: { _tag: "person", personId: KinPersonId.make("tess") },
+        },
+      },
+    } as unknown as KinChatMembersResult;
+    const buttons = offered(taskChat, "ana", true);
+    expect(buttons).toContain("Remove Cole Park");
+    expect(buttons).not.toContain("Remove Tess Lin");
+    const html = renderToStaticMarkup(
+      <KinGroupScreen
+        route={
+          { params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" } } as never
+        }
+      />,
+    );
+    expect(html).toContain(
+      "Tess Lin<i>Holds this task, so stays in this chat. Hand the task over first.</i>",
+    );
   });
 
   it("offers the maker alone on a host that doesn't say", () => {

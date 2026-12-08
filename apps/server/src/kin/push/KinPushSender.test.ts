@@ -2176,74 +2176,6 @@ describe("KinPushSender", () => {
     },
   );
 
-  it.effect("opens a comment by ID and uses its notice after the comment is removed", () => {
-    const apns = makeApns();
-    return Effect.gen(function* () {
-      const { notify, sql } = yield* seed;
-      const chatId = KinChatId.make("chat_dm");
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES ('org_01', 'task-1', 'work', 'W-1', 'Invented notes', 'person',
-          ${owner}, 0, 'person', 'task-1', 0, 0)`;
-      const commentId = "comment-1";
-      yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq,
-          author_kind, author_id, body, request_hash, created_at)
-        VALUES ('org_01', ${commentId}, 'task-1', 1, 'person', ${member}, 'Sample note', 'test', 0)`;
-      const messageId = yield* postMessage(sql, "system", "posted", {
-        chatId,
-        messageId: "kin-task-move-test",
-        body: "A teammate commented on W-1 Invented notes.",
-      });
-      const metadata = JSON.stringify({
-        by: member,
-        name: "Teammate",
-        kind: "commented",
-        recordId: "task-1",
-        key: "W-1",
-        title: "Invented notes",
-        register: "work",
-        to: null,
-        noticeId: messageId,
-        commentId,
-      });
-      yield* sql`INSERT INTO kin_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
-          audience, held_at, deliver_at, delivered_at)
-        VALUES ('test-comment', 'org_01', ${chatId}, ${owner}, 'kin-task-news:test-comment',
-          ${metadata}, 'chat', ${NOW}, ${NOW}, ${NOW})`;
-      const send = (notification: Sender.KinPushNotification) =>
-        Effect.gen(function* () {
-          apns.sent.length = 0;
-          yield* notify(notification);
-          const payload = apns.sent.find((push) => push.token === ownerPhone)?.payload as
-            | { body: unknown }
-            | undefined;
-          return decodePushData(payload?.body).landing;
-        });
-      const digest = { _tag: "tasks", orgId, holdIds: ["test-comment"] } as const;
-      assert.deepStrictEqual(yield* send(digest), {
-        _tag: "record",
-        recordKind: "task",
-        key: "W-1",
-        commentIds: [commentId],
-        fallback: { chatId, messageId },
-      });
-      yield* sql`DELETE FROM kin_push_rings`;
-      assert.deepStrictEqual(yield* send({ _tag: "message", orgId, messageId }), {
-        _tag: "record",
-        recordKind: "task",
-        key: "W-1",
-        commentIds: [commentId],
-        fallback: { chatId, messageId },
-      });
-
-      yield* sql`UPDATE kin_record_comments SET removed_at = ${NOW} WHERE comment_id = ${commentId}`;
-      yield* sql`DELETE FROM kin_push_rings`;
-      assert.deepStrictEqual(yield* send(digest), { _tag: "notice", chatId, messageId });
-    }).pipe(Effect.provide(build(apns)));
-  });
-
   it.effect(
     "opens a deal with its own record kind and keeps the source message as fallback",
     () => {
@@ -2376,25 +2308,20 @@ describe("KinPushSender", () => {
           assert.isBelow(Buffer.byteLength(JSON.stringify(payload)), 4096);
         }
       };
-      const comments: Array<SetRecords[number]> = [];
+      const updated: Array<SetRecords[number]> = [];
       for (let index = 1; index <= 6; index++) {
         const recordId = `task-${index}`;
         const key = `W-${index}`;
-        const commentId = `comment-${index}`;
         yield* addRecord(recordId, key, "work");
-        yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq,
-            author_kind, author_id, body, request_hash, created_at)
-          VALUES ('org_01', ${commentId}, ${recordId}, 1, 'person', ${member}, 'Sample',
-            ${commentId}, 0)`;
         const row = (yield* byId(orgId, recordId))!;
-        yield* hold(`screen:comment:${commentId}`, [
-          { personId: owner, kind: "commented", row, why: null },
+        yield* hold(`screen:update:${index}`, [
+          { personId: owner, kind: "updated", row, why: null },
         ]);
-        comments.push({ recordKind: "task", key, commentIds: [commentId] });
+        updated.push({ recordKind: "task", key });
       }
       yield* TestClock.adjust(Duration.minutes(2));
       yield* deliver;
-      expectSet("priya commented on 6 tasks", comments);
+      expectSet("priya updated 6 of your tasks", updated);
 
       apns.sent.length = 0;
       yield* addRecord("project-1", "P-1", "projects");
@@ -2488,8 +2415,8 @@ describe("KinPushSender", () => {
           link: "/kin/env_kin/org_01/work/W-38",
         },
       ]);
-      // A comment on his task is not: the first rings, the next in the half hour sets the badge.
-      const comment = (n: number) =>
+      // A non-urgent task update is not: the first rings, the next in the half hour sets the badge.
+      const updated = (n: number) =>
         Effect.gen(function* () {
           apns.sent.length = 0;
           yield* tellOnTasks(
@@ -2497,12 +2424,12 @@ describe("KinPushSender", () => {
               orgId,
               personId: KinPersonId.make("h_dev"),
               agentId: KinAgentId.make("lead_fin"),
-              change: `comment:w${n}`,
+              change: `updated:w${n}`,
             },
             [
               {
                 personId: owner,
-                kind: "commented",
+                kind: "updated",
                 row: (yield* byId(orgId, `w${n}`))!,
                 why: null,
               },
@@ -2512,11 +2439,11 @@ describe("KinPushSender", () => {
           yield* deliver;
           return banners().map((banner) => banner.alert?.body ?? null);
         });
-      assert.deepStrictEqual(yield* comment(31), [
-        "Dev commented on W-31 Invented task 31",
-        "Dev commented on W-31 Invented task 31",
+      assert.deepStrictEqual(yield* updated(31), [
+        "Dev updated W-31 Invented task 31",
+        "Dev updated W-31 Invented task 31",
       ]);
-      assert.deepStrictEqual(yield* comment(32), [null, null]);
+      assert.deepStrictEqual(yield* updated(32), [null, null]);
       assert.strictEqual((yield* messages)[0]!.n, posted);
       assert.strictEqual(yield* chats.unreadTotal({ orgId, personId: owner }), unread);
       apns.sent.length = 0;

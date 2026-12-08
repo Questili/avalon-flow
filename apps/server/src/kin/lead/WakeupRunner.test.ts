@@ -122,7 +122,7 @@ import { emptyWorld, FakeGitHub, runGh } from "../github/fakeGitHub.ts";
 import { KinSessionContext, KinSessionFileProbe } from "./turn/sessionContext.ts";
 import { claude } from "./turn/providers/claude.ts";
 import { KinServer, type Services as KinServerServices } from "../KinServer.ts";
-import { KinAgentSessionPolicy } from "./sessionPolicy.ts";
+import { KinAgentSessionPolicy, workOfId } from "./sessionPolicy.ts";
 import { KinWorkspace, type StoredRecipe } from "../gendocs/workspace.ts";
 import { PRESETS, encodeDefinition } from "../work/registers.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
@@ -421,7 +421,7 @@ const readCarryHook = (threadId: ThreadId, current?: KinSessionContext["Service"
   const policy = KinAgentSessionPolicy.of({
     refusal: () => Effect.undefined,
     webSearch: () => Effect.undefined,
-    delegated: () => Effect.succeed(false),
+    work: (thread) => Effect.succeed(workOfId(thread)),
     toolDirectories: [],
     agentName: () => Effect.undefined,
   });

@@ -457,7 +457,13 @@
     ["number"],
     " braucht einen Pfad unter body, headers oder query und einen Wert."
   ],
+  "6023ff547deece18": "Für eine einmalige Verwendung aufbewahrt. Weder dem Agenten noch im Chat angezeigt.",
+  "31293286f8944aa9": "Kommt in eine Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
+  "52371597d0bb5477": "Kommt in Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
   "a5d0450a81e31cfa": "Geheimnis einfügen",
+  "65fab2f9707ac1f1": "Für eine einmalige Verwendung aufbewahrt. Nicht im Chat angezeigt.",
+  "1b3c687b6d1c3986": "In einer Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
+  "aab7149f8865b2e9": "In Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
   "383ec0d25615ca90": ["Verwende eine 1Password-Referenz wie ", ["example"], "."],
   "449bdf8b5897d197": [
     [
@@ -2871,6 +2877,7 @@
   "affd2eb00ece338d": "This isn't here any more.",
   "daa982a812973109": "You're offline",
   "18d1e93c74541b79": "This comes back when the connection does.",
+  "2428f72fe953e28e": "Alle in diesem Chat sehen deine Antwort.",
   "7077440eb88e4644": "Du hast das verworfen.",
   "722a60728c372f98": [["name"], " hat das verworfen."],
   "4b3d8dbf30d7171c": ["Deine Antwort: „", ["value"], "“"],
@@ -2914,6 +2921,7 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "9d28d58651b90271": "Als ungelesen markieren",
   "f00478933da55caf": "Wartet auf deinen Tipp",
   "5ad9f5add8506f4d": "„Off“: Agenten können es nicht nutzen. „Allowed“: Agenten nutzen es, wenn sie es brauchen. Wartet auf deinen Tipp: Nichts passiert, bis du auf einer Karte, die genau zeigt, was es tun wird, auf „Confirm“ tippst.",
   "e414a44451c54eea": "Noch nicht angesehen.",
@@ -3243,6 +3251,67 @@
       }
     ]
   ],
+  "66572d546ffcd6f8": "Diese Aufgabe wurde verworfen, ihr Chat ist daher nur lesbar.",
+  "3072a03c925c9612": "Du bist noch nicht in diesem Chat. Beim Öffnen wirst du hinzugefügt.",
+  "d77dc946d3b31b93": "Nur du bist auf dieser Aufgabe. Wähle, mit wem du sie besprichst.",
+  "b0ca566b1855e33b": "Der Chat ließ sich nicht öffnen.",
+  "283df0a47fa13e2b": "Noch keine Nachrichten.",
+  "19980bd657c9efa2": "Hat diese Aufgabe und bleibt daher in diesem Chat. Übergib die Aufgabe zuerst.",
+  "c25b4efee973f968": "Einen Chat starten",
+  "5af7ede0e9fe1e05": ["Einen Chat starten mit ", ["first"]],
+  "b5bb7c0d95b093b4": ["Einen Chat starten mit ", ["first"], " und ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Einen Chat starten mit ", ["first"], " und ", ["count"], " weitere Person"],
+        "other": ["Einen Chat starten mit ", ["first"], " und ", ["count"], " weitere Personen"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Nur du",
+  "a272e78bfe34d287": ["Du und ", ["first"]],
+  "509f8bc5c1e6f25b": ["Du, ", ["first"], " und ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Du, ", ["first"], " und ", ["count"], " weitere Person"],
+        "other": ["Du, ", ["first"], " und ", ["count"], " weitere Personen"]
+      }
+    ]
+  ],
+  "55be5bf2ac6ed38e": [["first"], " und ", ["second"]],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " und ", ["count"], " weitere Person"],
+        "other": [["first"], " und ", ["count"], " weitere Personen"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Alle, die du hinzufügst, kommen auch zu ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "In Arbeit",
+        "done": "Erledigt",
+        "open": "Nicht begonnen",
+        "other": "Verworfen",
+        "waiting": "Wartet"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["Überfällig, fällig ", ["day"]],
+  "2d5f4160b3fae609": ["Fällig ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " von ", ["total"], " Schritten"],
+  "380d48f3e9be747f": ["Als Nächstes: ", ["step"]],
   "c406c37af4f11a8f": "Dieser Link wird abgelehnt, weil er mit http:// beginnt. Öffne Avalon Flow unter einer https://-Adresse und erstelle den Link dort.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -4324,7 +4393,6 @@
       }
     ]
   ],
-  "55be5bf2ac6ed38e": [["first"], " und ", ["second"]],
   "b3b574a4fc90cc14": [["items"], " und ", ["last"]],
   "645318050ff9cf71": "Gedanke",
   "fa44b4c161a9e427": ["Gedanke (×", ["count"], ")"],
@@ -12120,7 +12188,6 @@
   "b342eb56e62beedd": "Einstellungen folgen",
   "14d96e3d6fdce978": "Nie",
   "675a7f43fe2f3eea": "Umbenennen",
-  "9d28d58651b90271": "Als ungelesen markieren",
   "be9c6f9e4e9bd781": "In Projekt umwandeln",
   "646a8bc95b317f8c": "Thread kopieren",
   "90b4f7b247511d54": "Thread-ID kopieren",
@@ -12796,6 +12863,26 @@
   "77c0f5025e961b9d": "thank you",
   "64daf4dbd4505a49": "sad",
   "52401eb6e9960c61": "hundred",
+  "84e42e176a756607": "Besprechen",
+  "fce238faa7bef902": "Besprechen mit",
+  "ed43484613789db4": "Dein Agent",
+  "5f65c009cc4d3b7b": "Teammitglieder",
+  "48ec7d9a746fbf63": "Noch niemand sonst ist im Team.",
+  "b127ec892326e487": "Aufgaben-Chats",
+  "a665dea0f757d0db": "Aufgaben-Chat",
+  "3e11a40337072e0c": "Öffnet die Aufgabe",
+  "d60d765c10a63646": "Öffnet den Chat",
+  "507850bbe333d541": "Du kannst diesen Chat nicht mehr sehen. Was du geschrieben hast, ist kopiert.",
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ungelesene Nachricht"],
+        "other": [["count"], " ungelesene Nachrichten"]
+      }
+    ]
+  ],
   "1a67d1023f29a70d": "Uploading the file. You can answer once it's done.",
   "d80a96f3177d0404": "Separate addresses with commas.",
   "9840a2444ce2fbbc": "To",
@@ -13340,12 +13427,5 @@
   "729aee320c60dae6": "Alle ausblenden",
   "85e05be6a9ae3c23": "Zen",
   "9ef3a733ac26bb62": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
-  "2428f72fe953e28e": "Alle in diesem Chat sehen deine Antwort.",
-  "1b3c687b6d1c3986": "In einer Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
-  "aab7149f8865b2e9": "In Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
-  "65fab2f9707ac1f1": "Für eine einmalige Verwendung aufbewahrt. Nicht im Chat angezeigt.",
-  "6023ff547deece18": "Für eine einmalige Verwendung aufbewahrt. Weder dem Agenten noch im Chat angezeigt.",
-  "31293286f8944aa9": "Kommt in eine Datei, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt.",
-  "52371597d0bb5477": "Kommt in Dateien, die der Agent 24 Stunden lang lesen kann. Nicht im Chat angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
 }

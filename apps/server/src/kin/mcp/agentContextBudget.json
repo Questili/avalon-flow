@@ -126,11 +126,11 @@
     },
     "kin_chat_post": {
       "desc": 547,
-      "schema": 330
+      "schema": 346
     },
     "kin_chat_read": {
       "desc": 230,
-      "schema": 211
+      "schema": 214
     },
     "kin_computer": {
       "desc": 298,

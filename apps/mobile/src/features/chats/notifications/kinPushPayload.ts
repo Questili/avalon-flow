@@ -104,12 +104,17 @@ function landing(
     return target.path.startsWith(`${kinPath(target.environmentId, data.orgId, "work")}/`)
       ? [kinPath(target.environmentId, data.orgId, "work"), target.path]
       : [target.path];
-  if (destination._tag === "chat")
+  if (destination._tag === "chat") {
+    // A task chat's push names its message only in its landing.
+    const messageId =
+      destination.messageId ??
+      (data.landing?._tag === "chat" && data.landing.chatId === data.chatId
+        ? (data.landing.messageId ?? null)
+        : null);
     return [
-      destination.messageId === null
-        ? target.path
-        : `${target.path}?message=${encodeURIComponent(destination.messageId)}`,
+      messageId === null ? target.path : `${target.path}?message=${encodeURIComponent(messageId)}`,
     ];
+  }
   if (destination._tag === "tasks")
     return [target.path, kinPath(target.environmentId, data.orgId, "work")];
   return [
