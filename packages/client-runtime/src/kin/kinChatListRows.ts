@@ -307,6 +307,16 @@ export function kinChatListRowPinnable(
   return !fixed.has(row.chat.chatId) && !row.retired && kinPeopleChatWith(row.chat, me) === null;
 }
 
+/** Beside Pin: puts a read chat back to unread for this person; opening it reads it again. */
+export const KIN_CHATS_UNREAD = {
+  mark: msg("Mark unread"),
+  failed: "Marking this chat unread",
+} as const;
+
+/** A read chat with something in it; the host moves the mark back to the last message from someone else. */
+export const kinChatListRowMarksUnread = (row: KinChatListRow): boolean =>
+  row.view.unread === 0 && !row.fresh;
+
 /** The line over the settled chats on web; T3's shelf header on the phone draws its own. */
 export const KIN_CHATS_SETTLED = "Settled";
 

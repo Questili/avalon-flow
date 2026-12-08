@@ -2909,6 +2909,7 @@
   "03c79ea75d707c8e": "Move read chats to Settled",
   "9fda38fbef5287ff": "Unread chats and chats that need you always stay up.",
   "46a3cb1659e2cf5f": "Couldn't save that.",
+  "9d28d58651b90271": "Marquer comme non lu",
   "e80ac53c256085a3": "Fichiers",
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
@@ -3229,6 +3230,66 @@
       }
     ]
   ],
+  "66572d546ffcd6f8": "Cette tâche a été abandonnée, son chat est donc en lecture seule.",
+  "3072a03c925c9612": "Vous n’êtes pas encore dans ce chat. L’ouvrir vous y ajoute.",
+  "d77dc946d3b31b93": "Vous êtes seul sur cette tâche. Choisissez avec qui en discuter.",
+  "b0ca566b1855e33b": "Le chat ne s'est pas ouvert.",
+  "19980bd657c9efa2": "Détient cette tâche, donc reste dans ce chat. Confiez d'abord la tâche à quelqu'un d'autre.",
+  "c25b4efee973f968": "Démarrer un chat",
+  "5af7ede0e9fe1e05": ["Démarrer un chat avec ", ["first"]],
+  "b5bb7c0d95b093b4": ["Démarrer un chat avec ", ["first"], " et ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autre"],
+        "other": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autres"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Vous seul",
+  "a272e78bfe34d287": ["Vous et ", ["first"]],
+  "509f8bc5c1e6f25b": ["Vous, ", ["first"], " et ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Vous, ", ["first"], " et ", ["count"], " autre"],
+        "other": ["Vous, ", ["first"], " et ", ["count"], " autres"]
+      }
+    ]
+  ],
+  "55be5bf2ac6ed38e": [["first"], " et ", ["second"]],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " et ", ["count"], " autre"],
+        "other": [["first"], " et ", ["count"], " autres"]
+      }
+    ]
+  ],
+  "9f379f2c0e1adcd1": ["Les personnes ajoutées rejoignent aussi ", ["title"], "."],
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "En cours",
+        "done": "Terminée",
+        "open": "Pas commencée",
+        "other": "Abandonnée",
+        "waiting": "En attente"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["En retard, prévue ", ["day"]],
+  "2d5f4160b3fae609": ["Échéance ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " étapes sur ", ["total"]],
+  "380d48f3e9be747f": ["Ensuite : ", ["step"]],
   "c406c37af4f11a8f": "Ce lien sera refusé parce qu’il commence par http://. Ouvrez Avalon Flow à une adresse qui commence par https://, puis créez le lien à cette adresse.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -4307,7 +4368,6 @@
       }
     ]
   ],
-  "55be5bf2ac6ed38e": [["first"], " et ", ["second"]],
   "b3b574a4fc90cc14": [["items"], " et ", ["last"]],
   "645318050ff9cf71": "Réflexion",
   "fa44b4c161a9e427": ["Réflexion (×", ["count"], ")"],
@@ -8812,7 +8872,6 @@
   "8b6b79702f5776bd": "Renommer le fil",
   "3c857a9759c68dc6": "Régénération…",
   "a63790d180d14271": "Régénérer le titre",
-  "9d28d58651b90271": "Marquer comme non lu",
   "37217296b2d03faf": "Déplacer vers un projet…",
   "73b1134b02efda15": "Continuer sur une autre machine…",
   "c3f232dde5df8094": "Afficher tous les projets",
@@ -9125,24 +9184,7 @@
   "fa966f3aa19e55e6": "Tâche",
   "b3b87fb870e58948": "Désépingler",
   "107ff5d9c23c6c12": "Épingler",
-  "d8b90d8c0a89bd3f": [
-    [
-      "state",
-      "select",
-      {
-        "doing": "En cours",
-        "done": "Terminée",
-        "open": "Pas commencée",
-        "other": "Abandonnée",
-        "waiting": "En attente"
-      }
-    ]
-  ],
-  "d2dd43187bcf0208": ["En retard, prévue ", ["day"]],
-  "2d5f4160b3fae609": ["Échéance ", ["day"]],
-  "0c4f08fb95aaedb8": [["done"], " étapes sur ", ["total"]],
   "ff21dc1d868693ae": "La tâche dont parle ce chat",
-  "66572d546ffcd6f8": "Cette tâche a été abandonnée, son chat est donc en lecture seule.",
   "3467c1409ffeabf9": "Retour aux chats",
   "dc01acfd9ea3f2b4": "Ce que vous n'aviez pas encore envoyé :",
   "f8d2551d7d28bf3a": "Copier",
@@ -9171,7 +9213,6 @@
     ["name"],
     " répond à un message qui ne nomme aucun agent. Nommez-en un autre avec @ pour lui demander à la place."
   ],
-  "9f379f2c0e1adcd1": ["Les personnes ajoutées rejoignent aussi ", ["title"], "."],
   "ad83b97b10a0e223": "Ouvrir le PDF",
   "46377bad527326ed": "Télécharger",
   "83eb2ec6e6b70faa": "Get a banner when a message arrives while this tab is in the background.",
@@ -9197,50 +9238,12 @@
   ],
   "fab5426401966a29": "Retour au chat",
   "d04daddd8fa18b9a": "Discussion",
-  "a272e78bfe34d287": ["Vous et ", ["first"]],
-  "509f8bc5c1e6f25b": ["Vous, ", ["first"], " et ", ["second"]],
-  "94fd7885fcea78b6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Vous, ", ["first"], " et ", ["count"], " autre"],
-        "other": ["Vous, ", ["first"], " et ", ["count"], " autres"]
-      }
-    ]
-  ],
-  "501152b52b40c91e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["first"], " et ", ["count"], " autre"],
-        "other": [["first"], " et ", ["count"], " autres"]
-      }
-    ]
-  ],
-  "c25b4efee973f968": "Démarrer un chat",
-  "5af7ede0e9fe1e05": ["Démarrer un chat avec ", ["first"]],
-  "b5bb7c0d95b093b4": ["Démarrer un chat avec ", ["first"], " et ", ["second"]],
-  "f19a7d78bcf620d8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autre"],
-        "other": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autres"]
-      }
-    ]
-  ],
-  "b0ca566b1855e33b": "Le chat ne s'est pas ouvert.",
   "8d7e2dd491423d66": "Choisissez une personne de l’équipe pour en parler.",
   "84e42e176a756607": "En discuter",
   "4cc5324cb7ba4466": [["count"], " nouveaux"],
-  "d77dc946d3b31b93": "Vous êtes seul sur cette tâche. Choisissez avec qui en discuter.",
   "ed43484613789db4": "Votre agent",
   "83b0bbe539bba2fc": "Une personne de l’équipe",
   "fc859072a76ba3d6": "Rechercher des personnes",
-  "3072a03c925c9612": "Vous n’êtes pas encore dans ce chat. L’ouvrir vous y ajoute.",
   "d74f4ba44de83683": ["En parler : ", ["count"], " nouveaux. Ouvrir le chat"],
   "7c095ef50bb5d6aa": "En parler : ouvrir le chat",
   "283df0a47fa13e2b": "Aucun message pour l’instant.",

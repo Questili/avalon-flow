@@ -12,6 +12,7 @@ import type {
   KinTaskDiscussionMember,
   KinWorkActor,
 } from "@t3tools/contracts";
+import { mFallback, msg, part, plural, select, type M } from "gt-i18n";
 
 import { kinPinView, type KinPinView, type KinPinZones } from "./kinPins.ts";
 import { formatKinTime, type KinAvatarView } from "./kinScreenState.ts";
@@ -185,6 +186,10 @@ export interface KinTaskPinView {
   /** Null without steps, and once it is closed. */
   readonly steps: { readonly done: number; readonly total: number } | null;
   readonly closed: boolean;
+  /** Who holds it, by name; null from an older host. */
+  readonly holder: string | null;
+  /** The first unticked step's words; null with none, once closed, and from an older host. */
+  readonly nextStep: string | null;
 }
 
 export function kinTaskPinView(
@@ -201,6 +206,8 @@ export function kinTaskPinView(
     late: !closed && (task.late || (days !== null && days < 0)),
     steps: closed ? null : (task.steps ?? null),
     closed,
+    holder: task.holderName ?? null,
+    nextStep: closed ? null : (task.nextStep ?? null),
   };
 }
 
@@ -230,4 +237,107 @@ export function kinTaskChatsMatching<C extends { readonly task?: KinChatTaskRef 
     (chat): chat is C & { readonly task: KinChatTaskRef } =>
       chat.task !== undefined && chat.task.title.toLocaleLowerCase().includes(words),
   );
+}
+
+/** What a task's Discuss card and chat say, whole, on web and phone. */
+export const KIN_TASK_DISCUSS_COPY = {
+  dropped: msg`This task was dropped, so its chat is read only.`,
+  join: msg`You're not in this chat yet. Opening it adds you.`,
+  solo: msg`Only you are on this task. Pick who to talk it over with.`,
+  notOpened: msg`The chat didn't open.`,
+  /** Under the holder in a task chat's members, where Remove would be. */
+  holderStays: msg`Holds this task, so stays in this chat. Hand the task over first.`,
+};
+
+/** "Start a chat with Priya and Daniel": who a task's chat would hold besides the reader. */
+export function kinTaskDiscussStartText(
+  names: ReadonlyArray<string>,
+  resolve: M = mFallback,
+): string {
+  const [first, second] = names;
+  if (first === undefined)
+    return resolve(
+      msg({ context: "row: start a task's chat, before anyone is named" })`Start a chat`,
+    );
+  if (second === undefined) return resolve(msg`Start a chat with ${{ first }}`);
+  if (names.length === 2) return resolve(msg`Start a chat with ${{ first }} and ${{ second }}`);
+  const count = names.length - 1;
+  return resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`Start a chat with ${{ first }} and ${{ count }} other`,
+        other: part`Start a chat with ${{ first }} and ${{ count }} others`,
+      },
+    )}`,
+  );
+}
+
+/** Who a task's chat holds: "You and Priya", "You, Priya and Daniel"; without "You" when not in it. */
+export function kinTaskDiscussMembersText(
+  names: ReadonlyArray<string>,
+  withYou: boolean,
+  resolve: M = mFallback,
+): string | null {
+  const [first, second] = names;
+  if (first === undefined) return withYou ? resolve(msg`Just you`) : null;
+  const count = names.length - 1;
+  if (withYou) {
+    if (second === undefined) return resolve(msg`You and ${{ first }}`);
+    if (names.length === 2) return resolve(msg`You, ${{ first }} and ${{ second }}`);
+    return resolve(
+      msg`${plural(
+        { count },
+        {
+          one: part`You, ${{ first }} and ${{ count }} other`,
+          other: part`You, ${{ first }} and ${{ count }} others`,
+        },
+      )}`,
+    );
+  }
+  if (second === undefined) return first;
+  if (names.length === 2) return resolve(msg`${{ first }} and ${{ second }}`);
+  return resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ first }} and ${{ count }} other`,
+        other: part`${{ first }} and ${{ count }} others`,
+      },
+    )}`,
+  );
+}
+
+/** Said before anyone is added to a task's chat: the host puts them on the task as well. */
+export const kinTaskChatAddsText = (title: string, resolve: M = mFallback): string =>
+  resolve(msg`Anyone you add is put on ${{ title }} too.`);
+
+/** The pinned task's parts in words: state, due, steps, holder and the next step; null where absent. */
+export function kinTaskPinWords(view: KinTaskPinView, resolve: M = mFallback) {
+  return {
+    state: resolve(
+      msg`${select(
+        { state: view.state },
+        {
+          open: "Not started",
+          doing: "In progress",
+          waiting: "Waiting",
+          done: "Done",
+          other: "Dropped",
+        },
+      )}`,
+    ),
+    due:
+      view.due === null
+        ? null
+        : view.late
+          ? resolve(msg`Late, due ${{ day: view.due }}`)
+          : resolve(msg`Due ${{ day: view.due }}`),
+    steps:
+      view.steps === null
+        ? null
+        : resolve(msg`${{ done: view.steps.done }} of ${{ total: view.steps.total }} steps`),
+    holder: view.holder,
+    next: view.nextStep === null ? null : resolve(msg`Next: ${{ step: view.nextStep }}`),
+  };
 }

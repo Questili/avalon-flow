@@ -22,7 +22,8 @@ import type {
   KinPrincipal,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useMessages } from "gt-react";
+import { kinTaskChatAddsText } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useId, useState } from "react";
 
@@ -105,7 +106,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
   const membersAtom =
     chatId === null ? null : kinClient.chatMembers({ environmentId, input: { chatId } });
   const membersResult = useAtomValue(membersAtom ?? noMembersAtom);
-  const gt = useGT();
+  const resolve = useMessages();
   // The host puts whoever joins a task's chat on the task too; say so before they are picked.
   const task =
     membersResult !== null && AsyncResult.isSuccess(membersResult)
@@ -290,7 +291,7 @@ function KinGroupDialog(props: { readonly target: KinGroupFormTarget }) {
                       <p className="text-xs text-muted-foreground">{KIN_GROUP_PEOPLE_NOTE}</p>
                       {task === undefined ? null : (
                         <p className="text-xs text-muted-foreground">
-                          {gt`Anyone you add is put on ${{ title: task.title }} too.`}
+                          {kinTaskChatAddsText(task.title, resolve)}
                         </p>
                       )}
                     </fieldset>

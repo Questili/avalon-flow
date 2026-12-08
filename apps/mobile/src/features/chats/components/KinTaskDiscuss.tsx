@@ -21,7 +21,6 @@ import type {
   KinTaskDiscussion,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 
@@ -42,7 +41,7 @@ import { useKinTaskChatsLive } from "../state/kinTaskChatLive";
 import { useKinOpenAgentChat, useKinOpenChat } from "../state/useKinOpenChat";
 import { KinAvatar } from "./KinAvatar";
 import { KinUnreadPill } from "./KinUnreadPill";
-import { kinTaskDiscussWords } from "./kinTaskDiscussWords";
+import { useKinTaskDiscussWords } from "./kinTaskDiscussWords";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
 
 /**
@@ -54,7 +53,7 @@ export function KinTaskDiscussRow(props: {
   readonly busy: boolean;
   readonly onOpen: () => void;
 }) {
-  const words = kinTaskDiscussWords(useGT());
+  const words = useKinTaskDiscussWords();
   const grows = useKinTextGrows();
   const { card } = props;
   const { last } = card;
@@ -203,7 +202,7 @@ export function useKinTaskDiscuss(props: {
 }) {
   const { environmentId, orgId, itemKey } = props;
   const navigation = useNavigation();
-  const words = kinTaskDiscussWords(useGT());
+  const words = useKinTaskDiscussWords();
   const discuss = useAtomCommand(kinClient.workDiscuss, { reportFailure: false });
   const openAgentChatAt = useKinOpenChat();
   const openAgentChat = useKinOpenAgentChat();
@@ -269,7 +268,7 @@ export function KinTaskDiscussPicker(props: {
   readonly onTeammate: (personId: KinPersonId) => void;
   readonly onClose: () => void;
 }) {
-  const words = kinTaskDiscussWords(useGT());
+  const words = useKinTaskDiscussWords();
   const bottomInset = useUnadjustedBottomInset();
   const { solo, names } = props;
   const teammates = (props.people ?? []).filter((person) => person.personId !== names.me);
@@ -353,7 +352,7 @@ export function KinTaskChatHits(props: {
   readonly orgId: KinOrgId;
   readonly hits: ReturnType<typeof useKinTaskChatHits>;
 }) {
-  const words = kinTaskDiscussWords(useGT());
+  const words = useKinTaskDiscussWords();
   const navigation = useNavigation();
   const { hits } = props;
   if (hits.length === 0) return null;
@@ -409,7 +408,7 @@ export function useKinTaskRowChat(
   const live = useKinTaskChatsLive(environmentId);
   const byKey = new Map([...live.values()].map((chat) => [chat.taskKey, chat]));
   const navigation = useNavigation();
-  const words = kinTaskDiscussWords(useGT());
+  const words = useKinTaskDiscussWords();
   return (taskKey, discussion) => {
     const chat =
       discussion?.chatId == null ? byKey.get(taskKey) : live.get(String(discussion.chatId));

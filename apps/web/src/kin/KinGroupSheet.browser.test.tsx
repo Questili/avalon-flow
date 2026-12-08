@@ -73,6 +73,15 @@ vi.mock("../state/use-atom-command", async () => {
           state.leads.push((value.input as { readonly agentId?: string | null }).agentId ?? null);
           return AsyncResult.success({});
         }
+        if (command.label === "kin:group:remove-member" && state.rename === "refused")
+          return AsyncResult.failure(
+            Cause.fail(
+              new KinChatError({
+                reason: "not_allowed",
+                message: "They hold this task, so they stay in its chat. Hand the task over first.",
+              }),
+            ),
+          );
         if (command.label !== "kin:group:rename") return AsyncResult.success({});
         if (state.rename === "refused")
           return AsyncResult.failure(
@@ -254,6 +263,48 @@ describe("a group's controls", () => {
     await expect
       .element(page.getByRole("button", { name: "Rename group" }))
       .not.toBeInTheDocument();
+  });
+
+  it("offers no Remove on whoever holds a task chat's task, and says why", async () => {
+    setup(true);
+    const task = group({ canManage: true });
+    const taskGroup = {
+      ...task,
+      chat: {
+        ...task.chat,
+        task: {
+          key: "W-1",
+          title: "Launch",
+          state: "doing",
+          holder: { _tag: "person", personId: KinPersonId.make("tess") },
+        },
+      },
+    } as unknown as KinChatMembersResult;
+    await using _screen = await render(sheet(taskGroup, "ana"), { router: "/kin" });
+    await expect.element(page.getByRole("button", { name: "Remove Cole Park" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Remove Tess Lin" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByText("Holds this task, so stays in this chat. Hand the task over first."))
+      .toBeVisible();
+  });
+
+  it("shows the host's sentence when it keeps someone in a task's chat anyway", async () => {
+    setup(true, "refused");
+    const task = group({ canManage: true });
+    const taskGroup = {
+      ...task,
+      chat: { ...task.chat, task: { key: "W-1", title: "Launch", state: "doing" } },
+    } as unknown as KinChatMembersResult;
+    await using _screen = await render(sheet(taskGroup, "ana"), { router: "/kin" });
+    await page.getByRole("button", { name: "Remove Tess Lin" }).click();
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect
+      .element(
+        page.getByText("They hold this task, so they stay in its chat. Hand the task over first."),
+      )
+      .toBeVisible();
   });
 
   it("says the host's own words when it refuses a change", async () => {

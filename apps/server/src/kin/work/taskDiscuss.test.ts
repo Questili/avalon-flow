@@ -2611,6 +2611,7 @@ it.effect(
         assert.deepInclude(opened.chat.task, {
           steps: { done: 1, total: 3 },
           holderName: "Zoya",
+          holder: { _tag: "person", personId: zoyaId },
           nextStep: "Fire a tile",
         });
         // Arjun sees the task, so his list row carries the same.

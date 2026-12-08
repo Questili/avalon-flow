@@ -177,7 +177,10 @@ import { KinChatPinsStrip } from "./KinChatPins";
 import { KinChatTaskFace, KinChatTaskPin } from "./KinChatTaskPin";
 import { kinChatTaskDropped, kinChatTaskOf, kinChatWithoutTask } from "./kinChatTaskAtoms";
 import { useKinPinZones } from "./useKinPins";
-import { kinTaskChatReadOnly } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
+import {
+  KIN_TASK_DISCUSS_COPY,
+  kinTaskChatReadOnly,
+} from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { KinWorkingTimer } from "./KinPresenceControls";
 import {
   KinComposerAttachmentStrip,
@@ -293,7 +296,6 @@ export function KinChatView(props: {
 }) {
   startKinOutbox();
   kinWaitingWatcher.start();
-  const gt = useGT();
   // The route's host, not the saved one: every Kin host uses the same org id.
   const host = useKinHostAt(props.environmentId);
   const chatId = Option.getOrNull(decodeChatId(props.chatId));
@@ -455,6 +457,7 @@ export function KinChatView(props: {
   const isTaskChat =
     taskHeld !== undefined || (state._tag === "ready" && state.chat.value.task !== undefined);
   const dropped = streamDropped ?? kinTaskChatReadOnly(taskHeld);
+  const resolve = useMessages();
   const taskZones = useKinPinZones(
     { environmentId: props.environmentId, orgId: pinsOrgId },
     viewer.personId,
@@ -621,7 +624,7 @@ export function KinChatView(props: {
           about={screen.about}
           readOnly={
             dropped
-              ? gt`This task was dropped, so its chat is read only.`
+              ? resolve(KIN_TASK_DISCUSS_COPY.dropped)
               : !screen.readOnly
                 ? null
                 : screen.noticesOnly

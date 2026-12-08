@@ -15,6 +15,10 @@ import {
   kinTaskChatReadOnly,
   kinTaskDiscussCard,
   kinTaskPinView,
+  kinTaskPinWords,
+  kinTaskDiscussStartText,
+  kinTaskDiscussMembersText,
+  kinTaskChatAddsText,
   kinTaskRowDiscussion,
   type KinTaskChatLive,
 } from "./kinTaskDiscuss.ts";
@@ -306,6 +310,37 @@ describe("kinTaskPinView and kinTaskChatReadOnly", () => {
     expect(
       kinTaskPinView(ref({ state: "done", steps: { done: 2, total: 2 } }), zones, now),
     ).toMatchObject({ due: null, late: false, steps: null, closed: true });
+  });
+
+  it("says who holds it and the next step, and reads an older host's task without them", () => {
+    const words = (task: KinChatTaskRef) => kinTaskPinWords(kinTaskPinView(task, zones, now));
+    expect(
+      words(ref({ steps: { done: 1, total: 3 }, holderName: "Priya", nextStep: "Fire a tile" })),
+    ).toMatchObject({
+      state: "In progress",
+      holder: "Priya",
+      steps: "1 of 3 steps",
+      next: "Next: Fire a tile",
+    });
+    expect(words(ref())).toMatchObject({ holder: null, steps: null, next: null, due: null });
+    expect(
+      words(ref({ state: "done", holderName: "Priya", nextStep: "Fire a tile" })),
+    ).toMatchObject({ state: "Done", holder: "Priya", next: null });
+  });
+
+  it("words who a chat holds and who it would hold the same on both clients", () => {
+    expect(kinTaskDiscussStartText([])).toBe("Start a chat");
+    expect(kinTaskDiscussStartText(["Priya", "Daniel"])).toBe("Start a chat with Priya and Daniel");
+    expect(kinTaskDiscussStartText(["Priya", "Daniel", "Milo"])).toBe(
+      "Start a chat with Priya and 2 others",
+    );
+    expect(kinTaskDiscussMembersText([], true)).toBe("Just you");
+    expect(kinTaskDiscussMembersText([], false)).toBeNull();
+    expect(kinTaskDiscussMembersText(["Priya"], true)).toBe("You and Priya");
+    expect(kinTaskDiscussMembersText(["Priya", "Daniel", "Milo"], false)).toBe(
+      "Priya and 2 others",
+    );
+    expect(kinTaskChatAddsText("Glaze test")).toBe("Anyone you add is put on Glaze test too.");
   });
 
   it("reads only a dropped task's chat", () => {

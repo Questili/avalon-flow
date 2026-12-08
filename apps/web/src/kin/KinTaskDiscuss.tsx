@@ -1,7 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
+  KIN_TASK_DISCUSS_COPY,
   kinTaskDiscussCard,
+  kinTaskDiscussMembersText,
+  kinTaskDiscussStartText,
   kinTaskRowDiscussion,
 } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { kinWorkName, type KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
@@ -18,7 +21,7 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { part, plural, useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -63,54 +66,6 @@ export function useKinOpenTaskChat(here: Here) {
   };
 }
 
-/** "Priya", "Priya and Daniel", "Priya and 2 others": who else is in a task's chat. */
-function useKinNamesLine() {
-  const gt = useGT();
-  return (names: ReadonlyArray<string>, withYou: boolean): string | null => {
-    const [first, second] = names;
-    if (first === undefined) return null;
-    if (second === undefined) return withYou ? gt`You and ${{ first }}` : first;
-    if (names.length === 2)
-      return withYou ? gt`You, ${{ first }} and ${{ second }}` : gt`${{ first }} and ${{ second }}`;
-    const count = names.length - 1;
-    return withYou
-      ? gt`${plural(
-          { count },
-          {
-            one: part`You, ${{ first }} and ${{ count }} other`,
-            other: part`You, ${{ first }} and ${{ count }} others`,
-          },
-        )}`
-      : gt`${plural(
-          { count },
-          {
-            one: part`${{ first }} and ${{ count }} other`,
-            other: part`${{ first }} and ${{ count }} others`,
-          },
-        )}`;
-  };
-}
-
-/** "Start a chat with Priya and Daniel": who a task's chat would hold besides the reader. */
-function useKinStartLine() {
-  const gt = useGT();
-  return (names: ReadonlyArray<string>): string => {
-    const [first, second] = names;
-    if (first === undefined)
-      return gt({ context: "row: start a task's chat, before anyone is named" })`Start a chat`;
-    if (second === undefined) return gt`Start a chat with ${{ first }}`;
-    if (names.length === 2) return gt`Start a chat with ${{ first }} and ${{ second }}`;
-    const count = names.length - 1;
-    return gt`${plural(
-      { count },
-      {
-        one: part`Start a chat with ${{ first }} and ${{ count }} other`,
-        other: part`Start a chat with ${{ first }} and ${{ count }} others`,
-      },
-    )}`;
-  };
-}
-
 /**
  * The task's one way into its conversation, under who has it: the newest message and how many are
  * new, opening an ordinary group chat for the task's people (made the first time). With only the
@@ -133,8 +88,10 @@ export function KinTaskDiscussCard(
   const openTaskChat = useKinOpenTaskChat(props);
   const openChat = useKinOpenChat();
   const openAgentChat = useKinOpenAgentChat();
-  const namesLine = useKinNamesLine();
-  const startLine = useKinStartLine();
+  const messages = useMessages();
+  const namesLine = (names: ReadonlyArray<string>, withYou: boolean) =>
+    kinTaskDiscussMembersText(names, withYou, messages);
+  const startLine = (names: ReadonlyArray<string>) => kinTaskDiscussStartText(names, messages);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const live = useAtomValue(kinTaskChatLive(environmentId, item.discussion?.chatId ?? null));
@@ -150,7 +107,7 @@ export function KinTaskDiscussCard(
   });
   if (card === null) return null;
   const task = { key: item.key, title: item.title };
-  const failed = gt`The chat didn't open.`;
+  const failed = messages(KIN_TASK_DISCUSS_COPY.notOpened);
 
   const run = async (withPersonId?: KinPersonId) => {
     setBusy(true);
@@ -201,9 +158,7 @@ export function KinTaskDiscussCard(
         className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
       >
         {header}
-        <p className="text-sm text-muted-foreground">
-          {gt`Only you are on this task. Pick who to talk it over with.`}
-        </p>
+        <p className="text-sm text-muted-foreground">{messages(KIN_TASK_DISCUSS_COPY.solo)}</p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
@@ -244,9 +199,9 @@ export function KinTaskDiscussCard(
   const members = card.chatId === null ? null : namesLine(card.others, card.kind === "chat");
   const footnote =
     card.note === "dropped"
-      ? gt`This task was dropped, so its chat is read only.`
+      ? messages(KIN_TASK_DISCUSS_COPY.dropped)
       : card.note === "join"
-        ? gt`You're not in this chat yet. Opening it adds you.`
+        ? messages(KIN_TASK_DISCUSS_COPY.join)
         : null;
   const label =
     card.chatId === null

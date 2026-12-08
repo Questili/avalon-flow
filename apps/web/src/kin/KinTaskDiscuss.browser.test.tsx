@@ -483,6 +483,34 @@ describe("the task pinned on top of its chat", () => {
     await vi.waitFor(() => expect(shown()).toBe("W-12 · Done"));
   });
 
+  it("names who holds it and the next step when the host sends them", async () => {
+    await setup();
+    await using _screen = await render(
+      <KinChatTaskPin
+        environmentId={env}
+        orgId={orgId}
+        taskAtom={Atom.make<KinChatTaskRef | undefined>(
+          ref({ steps: { done: 1, total: 3 }, holderName: "Priya", nextStep: "Fire a tile" }),
+        )}
+        held={undefined}
+        names={names}
+        now={now}
+      />,
+    );
+    const link = page
+      .getByRole("region", { name: "The task this chat is about" })
+      .getByRole("link");
+    const shown = () => link.element().textContent?.replace(/[⁦-⁩]/g, "");
+    await vi.waitFor(() =>
+      expect(shown()).toMatch(
+        /^W-12 · In progress · Priya · Due .+ · 1 of 3 stepsNext: Fire a tile$/,
+      ),
+    );
+    await expect
+      .element(link)
+      .toHaveAccessibleName(/Priya · Due .+ · 1 of 3 steps · Next: Fire a tile$/);
+  });
+
   it("opens the task beside the chat, or over it for a person who keeps the main view", async () => {
     for (const opensIn of ["side", "main"] as const) {
       await setup(null, opensIn);

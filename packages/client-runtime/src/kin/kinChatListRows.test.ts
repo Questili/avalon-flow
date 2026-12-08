@@ -7,6 +7,7 @@ import {
   kinChatListAgents,
   kinChatListFold,
   kinChatListRowLabel,
+  kinChatListRowMarksUnread,
   kinChatListRowPinnable,
   kinChatListRows,
   kinChatsKeptUp,
@@ -725,5 +726,15 @@ describe("kinChatListFold", () => {
       ],
       settled: ["task-read-recent", "task-done-old-unread"],
     });
+  });
+});
+
+describe("kinChatListRowMarksUnread", () => {
+  it("offers Mark unread on a read chat with something in it, not an unread or empty one", () => {
+    const row = (unread: number, fresh: boolean) =>
+      ({ view: { unread }, fresh }) as unknown as Parameters<typeof kinChatListRowMarksUnread>[0];
+    expect(kinChatListRowMarksUnread(row(0, false))).toBe(true);
+    expect(kinChatListRowMarksUnread(row(3, false))).toBe(false);
+    expect(kinChatListRowMarksUnread(row(0, true))).toBe(false);
   });
 });

@@ -49,7 +49,9 @@ const sameTask = (a: KinChatTaskRef | undefined, b: KinChatTaskRef | undefined) 
     a.late === b.late &&
     a.closedAt === b.closedAt &&
     a.steps?.done === b.steps?.done &&
-    a.steps?.total === b.steps?.total);
+    a.steps?.total === b.steps?.total &&
+    a.holderName === b.holderName &&
+    a.nextStep === b.nextStep);
 
 const taskOf = (result: ChatResult) =>
   result === null ? undefined : Option.getOrNull(AsyncResult.value(result))?.value.task;

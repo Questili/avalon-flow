@@ -493,6 +493,24 @@ describe("the task pinned on top of its chat", () => {
     expect(host.innerHTML).toContain('data-symbol="circle.dashed"');
   });
 
+  it("names who holds it and its next step when the host sends them", async () => {
+    await render(
+      <KinChatTaskPin
+        task={{
+          ...task,
+          steps: { done: 1, total: 3 },
+          holderName: "Priya",
+          nextStep: "Fire a tile",
+        }}
+        zones={{ zone: "UTC" }}
+        onOpen={() => {}}
+      />,
+    );
+    expect(host.textContent).toMatch(
+      /^In progress · Priya · Due .+ · 1 of 3 stepsNext: Fire a tile$/,
+    );
+  });
+
   it("says it is late once the task is", async () => {
     await render(
       <KinChatTaskPin

@@ -28,7 +28,6 @@ import {
   useRoute,
   type StaticScreenProps,
 } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
 import {
   EnvironmentId,
   KinChatId,
@@ -255,7 +254,7 @@ import { KinChatTaskPinLive } from "./components/KinChatTaskPin";
 import { kinChatStreamTask, useKinChatTaskApart } from "./state/kinChatTaskApart";
 import { useKinFeedRowsKept } from "./state/kinFeedRowsKept";
 import { kinRescueDraft } from "./state/kinRescueDraft";
-import { kinTaskDiscussWords } from "./components/kinTaskDiscussWords";
+import { useKinTaskDiscussWords } from "./components/kinTaskDiscussWords";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 
@@ -967,7 +966,7 @@ function KinChatStateView(props: {
   const teammate = useKinAppShell() === "chatOnly";
   const lost = state._tag === "gone" && state.reason === "not_found";
   const environmentId = props.environmentId;
-  const lostDraft = kinTaskDiscussWords(useGT()).lostDraft;
+  const lostDraft = useKinTaskDiscussWords().lostDraft;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host says this chat is gone for the reader (a task they no longer see): leave for the chat list, as a push into it must land there, and copy out what they were writing
   useEffect(() => {
     if (!lost) return;
@@ -1124,11 +1123,10 @@ function KinChatFeed(props: {
   /** A task chat's task state; its pin reads the rest itself, so its changes skip the list. */
   readonly taskState: KinRecordState | null;
 }) {
-  const gt = useGT();
+  const taskWords = useKinTaskDiscussWords();
   const hasTask = props.taskState !== null;
   // A dropped task's chat stays to read; the host refuses a new message in it.
-  const readOnly =
-    props.readOnly ?? (props.taskState === "dropped" ? kinTaskDiscussWords(gt).dropped : null);
+  const readOnly = props.readOnly ?? (props.taskState === "dropped" ? taskWords.dropped : null);
   const listRef = useRef<LegendListRef>(null);
   const editorRef = useRef<ComposerEditorHandle>(null);
   const composerRef = useRef<KinComposerHandle>(null);

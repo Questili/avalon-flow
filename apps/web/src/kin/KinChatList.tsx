@@ -16,6 +16,8 @@ import {
   kinRoomLine,
   KIN_CHATS_EMPTY,
   KIN_CHATS_PIN,
+  KIN_CHATS_UNREAD,
+  kinChatListRowMarksUnread,
   kinChatListRowPinnable,
 } from "@t3tools/client-runtime/kin/kinChatListRows";
 import {
@@ -526,7 +528,7 @@ export function KinChatListItem(props: {
   readonly active: boolean;
   /** Pinned to the top by this person; the rows always on top show no pin. */
   readonly pinned?: boolean;
-  /** Offers Pin or Unpin on a right click. */
+  /** Offers Pin or Unpin on a right click, beside Mark unread. */
   readonly pinnable?: boolean;
   readonly onOpen: () => void;
 }) {
@@ -555,30 +557,46 @@ export function KinChatListItem(props: {
   });
   const canPin = useAtomValue(kinClient.pin.permissionAtom(props.environmentId));
   const runPin = useAtomCommand(kinClient.pin, KIN_CHATS_PIN.failed);
+  const canMarkUnread = useAtomValue(kinClient.markUnread.permissionAtom(props.environmentId));
+  const runMarkUnread = useAtomCommand(kinClient.markUnread, KIN_CHATS_UNREAD.failed);
   const pinned = props.pinned === true;
+  // The open chat reads itself straight back, so only another chat can be marked unread.
+  const marksUnread = canMarkUnread && !props.active && kinChatListRowMarksUnread(row);
+  const pins = canPin && props.pinnable === true;
   const api = readLocalApi();
-  const togglePin = async (current: boolean, at: ReactMouseEvent) => {
+  const showMenu = async (at: ReactMouseEvent) => {
     const clicked = await api?.contextMenu.show(
       [
-        current
-          ? { id: "unpin" as const, label: messages(msg("Unpin")), icon: "pin-off" }
-          : { id: "pin" as const, label: messages(msg("Pin")), icon: "pin" },
+        ...(!pins
+          ? []
+          : [
+              pinned
+                ? { id: "unpin" as const, label: messages(msg("Unpin")), icon: "pin-off" }
+                : { id: "pin" as const, label: messages(msg("Pin")), icon: "pin" },
+            ]),
+        ...(!marksUnread
+          ? []
+          : [{ id: "unread" as const, label: messages(KIN_CHATS_UNREAD.mark), icon: "mail-open" }]),
       ],
       { x: at.clientX, y: at.clientY },
       contextMenuSourceOf(at),
     );
     if (clicked === undefined || clicked === null) return;
+    if (clicked === "unread") {
+      await runMarkUnread({ environmentId: props.environmentId, input: { chatId: chat.chatId } });
+      return;
+    }
     await runPin({
       environmentId: props.environmentId,
       input: { chatId: chat.chatId, pinned: clicked === "pin" },
     });
   };
   const openPinMenu =
-    !canPin || props.pinnable !== true || api === undefined
+    (!pins && !marksUnread) || api === undefined
       ? undefined
       : (event: ReactMouseEvent) => {
           event.preventDefault();
-          void togglePin(pinned, event);
+          void showMenu(event);
         };
   return (
     <li>

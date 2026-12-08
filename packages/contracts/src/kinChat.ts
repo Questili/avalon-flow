@@ -160,6 +160,12 @@ export type KinAgentRole = typeof KinAgentRole.Type;
 export const KinChatTaskState = Schema.Literals(["open", "doing", "waiting", "done", "dropped"]);
 export type KinChatTaskState = typeof KinChatTaskState.Type;
 
+export const KinPrincipal = Schema.Union([
+  Schema.TaggedStruct("person", { personId: KinPersonId }),
+  Schema.TaggedStruct("agent", { agentId: KinAgentId }),
+]);
+export type KinPrincipal = typeof KinPrincipal.Type;
+
 /** Live reference to the task a task-discussion chat belongs to, for pinning on top and settling. */
 export const KinChatTaskRef = Schema.Struct({
   key: KinRefKey,
@@ -172,6 +178,8 @@ export const KinChatTaskRef = Schema.Struct({
   steps: Schema.optionalKey(Schema.Struct({ done: NonNegativeInt, total: PositiveInt })),
   /** Who holds the task, by name; absent from older hosts. */
   holderName: Schema.optionalKey(Schema.String),
+  /** Who holds the task, so a chat can tell which member stays; absent from older hosts. */
+  holder: Schema.optionalKey(KinPrincipal),
   /** The first step not yet ticked, in its own words; absent with none, and from older hosts. */
   nextStep: Schema.optionalKey(Schema.String),
 });
@@ -196,12 +204,6 @@ export const KinChat = Schema.Struct({
   defaultAnswerer: Schema.optional(Schema.Boolean),
 });
 export type KinChat = typeof KinChat.Type;
-
-export const KinPrincipal = Schema.Union([
-  Schema.TaggedStruct("person", { personId: KinPersonId }),
-  Schema.TaggedStruct("agent", { agentId: KinAgentId }),
-]);
-export type KinPrincipal = typeof KinPrincipal.Type;
 
 export const KinChatMember = Schema.Struct({
   orgId: KinOrgId,

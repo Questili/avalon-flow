@@ -25,7 +25,8 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { KIN_TASK_DISCUSS_COPY } from "@t3tools/client-runtime/kin/kinTaskDiscuss";
 import { useId, useState } from "react";
 
 import {
@@ -110,6 +111,7 @@ export function KinGroupSheet(props: {
   const onlyWhenNamed = group.chat.defaultAnswerer === false;
   const answering = onlyWhenNamed ? null : (answerers.find((lead) => lead.answers) ?? null);
   const gt = useGT();
+  const resolve = useMessages();
   const canMute = useAtomValue(kinClient.mute.permissionAtom(environmentId));
   const mute = useAtomCommand(kinClient.mute, { reportFailure: false });
   const rename = useAtomCommand(kinClient.groupRename, { reportFailure: false });
@@ -231,8 +233,13 @@ export function KinGroupSheet(props: {
                         {member.detail}
                       </span>
                     )}
+                    {canChange && member.holdsTask && member.kind !== "owner" && !member.you ? (
+                      <span className="text-xs text-muted-foreground">
+                        {resolve(KIN_TASK_DISCUSS_COPY.holderStays)}
+                      </span>
+                    ) : null}
                   </div>
-                  {canChange && member.kind !== "owner" && !member.you ? (
+                  {canChange && member.kind !== "owner" && !member.you && !member.holdsTask ? (
                     <Button
                       size="xs"
                       variant="ghost"

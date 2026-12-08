@@ -1166,7 +1166,10 @@ const make = Effect.gen(function* () {
       closedAt: number | null;
       stepsJson: string | null;
       holderName: string | null;
+      holderKind: string | null;
+      holderId: string | null;
     }>`SELECT r.record_id AS "recordId", r.key, r.title, r.state,
+        r.owner_kind AS "holderKind", r.owner_id AS "holderId",
         r.due_at AS "dueAt", r.due_all_day AS "dueAllDay",
         r.closed_at AS "closedAt", r.steps_json AS "stepsJson",
         CASE r.owner_kind
@@ -1198,6 +1201,13 @@ const make = Effect.gen(function* () {
           ? {}
           : { steps: { done: steps.filter((step) => step.done).length, total: steps.length } }),
         ...(row.holderName === null ? {} : { holderName: row.holderName }),
+        ...(row.holderId === null
+          ? {}
+          : row.holderKind === "person"
+            ? { holder: { _tag: "person" as const, personId: KinPersonId.make(row.holderId) } }
+            : row.holderKind === "agent"
+              ? { holder: { _tag: "agent" as const, agentId: KinAgentId.make(row.holderId) } }
+              : {}),
         ...(next === undefined ? {} : { nextStep: next.title }),
       });
     }

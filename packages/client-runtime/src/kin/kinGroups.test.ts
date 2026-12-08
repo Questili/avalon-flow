@@ -85,6 +85,38 @@ describe("kin group mentions", () => {
     ]);
   });
 
+  it("marks whoever holds a task chat's task, and nobody on an older host or another chat", () => {
+    const member = (principal: object, name: string) => ({
+      memberId: KinMemberId.make(`m-${name}`),
+      principal,
+      role: "member",
+      leftAt: null,
+      displayName: name,
+    });
+    const members = [
+      member({ _tag: "person", personId: "zoya" }, "Zoya"),
+      member({ _tag: "person", personId: "arjun" }, "Arjun"),
+      member({ _tag: "agent", agentId: "zoya" }, "Ops"),
+    ];
+    const holds = (task: object | undefined) =>
+      kinGroupMemberViews(
+        { chat: { leadAgentId: null, task }, members } as unknown as KinChatMembersResult,
+        null,
+      ).map((view) => [view.name, view.holdsTask]);
+    expect(holds({ key: "W-1", holder: { _tag: "person", personId: "zoya" } })).toEqual([
+      ["Ops", false],
+      ["Zoya", true],
+      ["Arjun", false],
+    ]);
+    expect(holds({ key: "W-1", holder: { _tag: "agent", agentId: "zoya" } })).toEqual([
+      ["Ops", true],
+      ["Zoya", false],
+      ["Arjun", false],
+    ]);
+    expect(holds({ key: "W-1" }).every(([, held]) => held === false)).toBe(true);
+    expect(holds(undefined).every(([, held]) => held === false)).toBe(true);
+  });
+
   it("holds back a name the host would refuse", () => {
     expect(kinGroupNameCheck("  Launch  ")).toEqual({ ok: true, title: "Launch" });
     expect(kinGroupNameCheck("   ").ok).toBe(false);
