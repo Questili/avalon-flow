@@ -1881,6 +1881,26 @@ export const KIN_PLACES = [
     "form": true
   },
   {
+    "id": "list-new",
+    "name": "Make a new list without asking an agent",
+    "web": [
+      "docs",
+      "dialog:New list"
+    ],
+    "phone": [
+      "tab:docs",
+      "KinListNew"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Lists' New list names the list and picks its fields (kin.work.defineList) the way an agent's list_define does. The tap is the agreement, so no proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show as it says them.",
+    "form": true
+  },
+  {
     "id": "draft-cards",
     "name": "Each draft its own card, kept in Docs, sent up to the owner",
     "web": [

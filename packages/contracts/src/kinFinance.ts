@@ -223,6 +223,42 @@ export const KinListUpdateInput = Schema.Struct({
 });
 export type KinListUpdateInput = typeof KinListUpdateInput.Type;
 
+/** Field types a person picks for a new list; a link field needs a target the form doesn't ask. */
+export const KinListNewFieldType = Schema.Literals([
+  "text",
+  "number",
+  "date",
+  "yesno",
+  "choice",
+  "person",
+  "money",
+  "file",
+]);
+export type KinListNewFieldType = typeof KinListNewFieldType.Type;
+
+/**
+ * A new list from the owner level's own tap, named and fielded as `list_define` names them. The
+ * tap is the agreement, so no proposal card is posted. The host refuses a taken name or prefix
+ * and Avalon Flow's own lists.
+ */
+export const KinListDefineInput = Schema.Struct({
+  orgId: KinOrgId,
+  name: Label,
+  fields: Schema.Array(
+    Schema.Struct({
+      label: Label,
+      type: KinListNewFieldType,
+      choices: Schema.optional(Schema.Array(Label).check(Schema.isMaxLength(30))),
+    }),
+  ).check(Schema.isMaxLength(20)),
+  categories: Schema.optional(Schema.Array(Label).check(Schema.isMaxLength(30))),
+  amount: Schema.optional(Schema.Boolean),
+  currency: Schema.optional(KinCurrency),
+  team: Schema.optional(Schema.Boolean),
+  accept: KinListsInput.fields.accept,
+});
+export type KinListDefineInput = typeof KinListDefineInput.Type;
+
 /** One entry on a day: its due date or its own date. An entry with both is on the list twice. */
 export const KinDateRow = Schema.Struct({
   record: KinRecord,
@@ -794,6 +830,7 @@ const KIN_FINANCE_WS_METHODS = {
   draftCreditNote: "kin.work.draftCreditNote",
   lists: "kin.work.lists",
   updateList: "kin.work.updateList",
+  defineList: "kin.work.defineList",
   dates: "kin.work.dates",
   money: "kin.work.money",
   recordPayment: "kin.work.recordPayment",
@@ -841,6 +878,11 @@ export const KinFinanceRpcs = [
   }),
   Rpc.make(KIN_FINANCE_WS_METHODS.updateList, {
     payload: KinListUpdateInput,
+    success: KinListDefinition,
+    error,
+  }),
+  Rpc.make(KIN_FINANCE_WS_METHODS.defineList, {
+    payload: KinListDefineInput,
     success: KinListDefinition,
     error,
   }),
@@ -919,6 +961,7 @@ export const KIN_FINANCE_RPC_SCOPES = {
   [KIN_FINANCE_WS_METHODS.lists]: AuthKinChatScope,
   // What a list is, like what a lead is for, is an owner setting.
   [KIN_FINANCE_WS_METHODS.updateList]: AuthKinChatScope,
+  [KIN_FINANCE_WS_METHODS.defineList]: AuthKinChatScope,
   [KIN_FINANCE_WS_METHODS.dates]: AuthKinChatScope,
   [KIN_FINANCE_WS_METHODS.money]: AuthKinChatScope,
   [KIN_FINANCE_WS_METHODS.recordPayment]: AuthKinChatScope,
