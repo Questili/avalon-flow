@@ -6594,8 +6594,66 @@
     }
   },
   "d3525873a1d4f72a": "新标签页",
+  "84e42e176a756607": "讨论",
+  "283df0a47fa13e2b": "还没有消息。",
+  "3072a03c925c9612": "你还不在这个聊天中。打开后会加入。",
+  "66572d546ffcd6f8": "此任务已放弃，因此聊天为只读。",
+  "d77dc946d3b31b93": "这个任务只有你一人。选择要与谁讨论。",
+  "fce238faa7bef902": "与谁讨论",
+  "ed43484613789db4": "你的智能体",
+  "5f65c009cc4d3b7b": "队友",
+  "48ec7d9a746fbf63": "团队里还没有其他人。",
+  "b0ca566b1855e33b": "聊天未能打开。",
+  "b127ec892326e487": "任务聊天",
+  "a665dea0f757d0db": "任务聊天",
+  "3e11a40337072e0c": "打开任务",
+  "d60d765c10a63646": "打开聊天",
+  "507850bbe333d541": "你已无法查看该聊天。你正在写的内容已复制。",
+  "c25b4efee973f968": "开始聊天",
+  "5af7ede0e9fe1e05": ["与 ", ["first"], " 开始聊天"],
+  "b5bb7c0d95b093b4": ["与 ", ["first"], " 和 ", ["second"], " 开始聊天"],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["与 ", ["first"], " 及另外 ", ["count"], " 人开始聊天"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "只有你",
+  "a272e78bfe34d287": ["你和", ["first"]],
+  "509f8bc5c1e6f25b": ["你、", ["first"], "和", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["你、", ["first"], "和另外 ", ["count"], " 人"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["first"], "和另外 ", ["count"], " 人"]
+      }
+    ]
+  ],
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 条未读消息"]
+      }
+    ]
+  ],
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
+  "dd55df3c0b03d025": "你在这里添加的人也会加入这项任务。",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
   "e383e5fef833243b": "Rename group",
   "b5dd49b8692e9358": "Clear chat",
@@ -11653,6 +11711,22 @@
   "bcaa1a71523aa5bb": "Shows two lines of the question",
   "fc07601d9c0cd3a3": "Shows the whole question",
   "d398a7d55db224a7": "Finding who can take these…",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "进行中",
+        "done": "已完成",
+        "open": "未开始",
+        "other": "已放弃",
+        "waiting": "等待中"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["已逾期，截止 ", ["day"]],
+  "2d5f4160b3fae609": ["截止 ", ["day"]],
+  "0c4f08fb95aaedb8": [["total"], " 步中已完成 ", ["done"], " 步"],
   "f10aa55a563e2dc2": "Message actions",
   "0eb979abe083ba72": ["Message: ", ["excerpt"]],
   "9544fb98cb014a11": "Message text",

@@ -7345,8 +7345,70 @@
     }
   },
   "d3525873a1d4f72a": "Nouvel onglet",
+  "84e42e176a756607": "Discuter",
+  "283df0a47fa13e2b": "Aucun message pour l’instant.",
+  "3072a03c925c9612": "Vous n’êtes pas encore dans ce chat. L’ouvrir vous y ajoute.",
+  "66572d546ffcd6f8": "Cette tâche a été abandonnée, son chat est donc en lecture seule.",
+  "d77dc946d3b31b93": "Vous êtes seul sur cette tâche. Choisissez avec qui en discuter.",
+  "fce238faa7bef902": "Discuter avec",
+  "ed43484613789db4": "Votre agent",
+  "5f65c009cc4d3b7b": "Coéquipiers",
+  "48ec7d9a746fbf63": "Personne d’autre n’est encore dans l’équipe.",
+  "b0ca566b1855e33b": "Le chat ne s’est pas ouvert.",
+  "b127ec892326e487": "Chats de tâches",
+  "a665dea0f757d0db": "Chat de tâche",
+  "3e11a40337072e0c": "Ouvre la tâche",
+  "d60d765c10a63646": "Ouvre le chat",
+  "507850bbe333d541": "Vous ne pouvez plus voir cette discussion. Ce que vous écriviez est copié.",
+  "c25b4efee973f968": "Démarrer un chat",
+  "5af7ede0e9fe1e05": ["Démarrer un chat avec ", ["first"]],
+  "b5bb7c0d95b093b4": ["Démarrer un chat avec ", ["first"], " et ", ["second"]],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autre personne"],
+        "other": ["Démarrer un chat avec ", ["first"], " et ", ["count"], " autres personnes"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "Vous seul",
+  "a272e78bfe34d287": ["Vous et ", ["first"]],
+  "509f8bc5c1e6f25b": ["Vous, ", ["first"], " et ", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Vous, ", ["first"], " et ", ["count"], " autre personne"],
+        "other": ["Vous, ", ["first"], " et ", ["count"], " autres personnes"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["first"], " et ", ["count"], " autre personne"],
+        "other": [["first"], " et ", ["count"], " autres personnes"]
+      }
+    ]
+  ],
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " message non lu"],
+        "other": [["count"], " messages non lus"]
+      }
+    ]
+  ],
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
+  "dd55df3c0b03d025": "Toute personne ajoutée ici rejoint aussi la tâche.",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
   "e383e5fef833243b": "Rename group",
   "b5dd49b8692e9358": "Clear chat",
@@ -12775,6 +12837,22 @@
   "bcaa1a71523aa5bb": "Shows two lines of the question",
   "fc07601d9c0cd3a3": "Shows the whole question",
   "d398a7d55db224a7": "Finding who can take these…",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "En cours",
+        "done": "Terminée",
+        "open": "Pas commencée",
+        "other": "Abandonnée",
+        "waiting": "En attente"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["En retard, échéance ", ["day"]],
+  "2d5f4160b3fae609": ["Échéance ", ["day"]],
+  "0c4f08fb95aaedb8": [["done"], " sur ", ["total"], " étapes"],
   "f10aa55a563e2dc2": "Message actions",
   "0eb979abe083ba72": ["Message: ", ["excerpt"]],
   "9544fb98cb014a11": "Message text",

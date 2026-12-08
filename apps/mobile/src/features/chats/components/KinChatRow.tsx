@@ -9,7 +9,10 @@ import { RowPressable } from "../../../components/ui/RowPressable";
 import { cn } from "../../../lib/cn";
 import { KIN_RETIRED_LABEL } from "@t3tools/client-runtime/kin/kinAgentRetire";
 import { KIN_CHATS_PIN, type KinChatListRow } from "@t3tools/client-runtime/kin/kinChatListRows";
+import { useGT } from "gt-react-native";
 import { KinAvatar } from "./KinAvatar";
+import { KIN_TASK_MARK_SIZE, KinTaskChatMark } from "./KinWorkStateSymbol";
+import { kinTaskDiscussWords } from "./kinTaskDiscussWords";
 import { kinLines, useKinTextGrows } from "./kinTextGrows";
 
 // The thread list row's insets (`THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME`).
@@ -37,9 +40,19 @@ export function KinChatRow(props: {
   const { view } = row;
   const unread = view.unread > 0;
   const grows = useKinTextGrows();
+  const gt = useGT();
+  const task = row.chat.task ?? null;
+  const accessibilityLabel =
+    task === null
+      ? props.accessibilityLabel
+      : `${kinTaskDiscussWords(gt).taskChat}, ${props.accessibilityLabel}`;
   const content = (
     <>
-      <KinAvatar avatar={view.avatar} />
+      {task === null ? (
+        <KinAvatar avatar={view.avatar} />
+      ) : (
+        <KinTaskChatMark state={task.state} late={task.late} size={KIN_TASK_MARK_SIZE.regular} />
+      )}
       <View className="min-w-0 flex-1 gap-0.5">
         <View className="flex-row items-baseline gap-2">
           {view.title === null ? (
@@ -148,7 +161,7 @@ export function KinChatRow(props: {
   );
   if (props.onPress === undefined) {
     return (
-      <View accessible accessibilityLabel={props.accessibilityLabel} className={ROW_CLASS_NAME}>
+      <View accessible accessibilityLabel={accessibilityLabel} className={ROW_CLASS_NAME}>
         {content}
       </View>
     );
@@ -156,7 +169,7 @@ export function KinChatRow(props: {
   const { pin } = props;
   const pressable = (
     <KinPressableRow
-      accessibilityLabel={props.accessibilityLabel}
+      accessibilityLabel={accessibilityLabel}
       accessibilityHint="Opens the chat"
       onPress={props.onPress}
       {...(pin === undefined ? {} : { pin })}

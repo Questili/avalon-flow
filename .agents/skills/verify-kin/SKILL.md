@@ -37,7 +37,7 @@ what the agent was told (`prompt wait`) and what the database holds (`expect_row
 | `dismiss-all-mine`          | dismiss all closes the caller's questions live on their open page and tells the agent; a teammate's stays; a repeat clears none |
 | `question-in-own-words`     | a question without choices is a words card; an empty answer can't be sent; the words reach the agent                            |
 | `owner-devices`             | the owner's own device is current and kept; another is removed and cut off; chat-only and teammate sessions are refused         |
-| `task-chat-push-lands`      | a message in the chat of Zoya's task rings her phone once with the message, landing on that chat                                |
+| `task-chat-push-lands`      | a message in a task's chat rings Zoya's phone once with it; the phone's own tap handler opens the chat at that message          |
 
 ## Start, check, stop
 

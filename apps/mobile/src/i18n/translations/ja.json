@@ -6875,8 +6875,66 @@
     }
   },
   "d3525873a1d4f72a": "新しいタブ",
+  "84e42e176a756607": "話し合う",
+  "283df0a47fa13e2b": "まだメッセージはありません。",
+  "3072a03c925c9612": "まだこのチャットに参加していません。開くと参加します。",
+  "66572d546ffcd6f8": "このタスクは取り下げられたため、チャットは閲覧のみです。",
+  "d77dc946d3b31b93": "このタスクの担当はあなただけです。話し合う相手を選んでください。",
+  "fce238faa7bef902": "話し合う相手",
+  "ed43484613789db4": "あなたのエージェント",
+  "5f65c009cc4d3b7b": "チームメンバー",
+  "48ec7d9a746fbf63": "チームにはまだ他のメンバーがいません。",
+  "b0ca566b1855e33b": "チャットを開けませんでした。",
+  "b127ec892326e487": "タスクのチャット",
+  "a665dea0f757d0db": "タスクのチャット",
+  "3e11a40337072e0c": "タスクを開きます",
+  "d60d765c10a63646": "チャットを開きます",
+  "507850bbe333d541": "このチャットは表示できなくなりました。入力中の内容はコピーされています。",
+  "c25b4efee973f968": "チャットを始める",
+  "5af7ede0e9fe1e05": [["first"], " とチャットを始める"],
+  "b5bb7c0d95b093b4": [["first"], " と ", ["second"], " とチャットを始める"],
+  "f19a7d78bcf620d8": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["first"], " と他 ", ["count"], " 人とチャットを始める"]
+      }
+    ]
+  ],
+  "9e30cd3d65d0e93a": "あなただけ",
+  "a272e78bfe34d287": ["あなたと ", ["first"]],
+  "509f8bc5c1e6f25b": ["あなた、", ["first"], "、", ["second"]],
+  "94fd7885fcea78b6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["あなた、", ["first"], "、他 ", ["count"], " 人"]
+      }
+    ]
+  ],
+  "501152b52b40c91e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["first"], " と他 ", ["count"], " 人"]
+      }
+    ]
+  ],
+  "740e3a543e1188e9": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未読メッセージ ", ["count"], " 件"]
+      }
+    ]
+  ],
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
+  "dd55df3c0b03d025": "ここで追加した人はタスクにも加わります。",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
   "e383e5fef833243b": "Rename group",
   "b5dd49b8692e9358": "Clear chat",
@@ -12024,6 +12082,22 @@
   "bcaa1a71523aa5bb": "Shows two lines of the question",
   "fc07601d9c0cd3a3": "Shows the whole question",
   "d398a7d55db224a7": "Finding who can take these…",
+  "d8b90d8c0a89bd3f": [
+    [
+      "state",
+      "select",
+      {
+        "doing": "進行中",
+        "done": "完了",
+        "open": "未着手",
+        "other": "中止",
+        "waiting": "待機中"
+      }
+    ]
+  ],
+  "d2dd43187bcf0208": ["期限超過、期限 ", ["day"]],
+  "2d5f4160b3fae609": ["期限 ", ["day"]],
+  "0c4f08fb95aaedb8": [["total"], " ステップ中 ", ["done"], " 完了"],
   "f10aa55a563e2dc2": "Message actions",
   "0eb979abe083ba72": ["Message: ", ["excerpt"]],
   "9544fb98cb014a11": "Message text",

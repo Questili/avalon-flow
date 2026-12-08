@@ -5,7 +5,6 @@ import {
   type KinPersonId,
   kinWorkMove,
   type KinWorkMoveGroup,
-  KIN_RECORD_COMMENT_FILES_MAX,
   type KinAttachment,
   type KinProjectNote,
   type KinRecordChange,
@@ -280,23 +279,6 @@ export function kinTaskDue(input: {
     opens,
   };
 }
-
-/** A task's note box and its notes, on web and phone. */
-export const KIN_TASK_NOTE_COPY = {
-  removeLabel: "Remove this note",
-  send: "Add note",
-  sending: "Sending…",
-  retry: "Retry",
-  discard: "Discard",
-  remove: "Remove",
-  removeTitle: "Remove this note?",
-  offline: "You're offline. Your note stays here until you're back.",
-  tooMany: `A note takes up to ${KIN_RECORD_COMMENT_FILES_MAX} files.`,
-  notAdded: "Your note wasn't added.",
-  notRemoved: "The note wasn't removed.",
-  olderFailed: "Earlier changes didn't load.",
-  soloDiscuss: "Add a teammate to discuss this task in a group chat.",
-} as const;
 
 /** "Add a link" on a task: a web page with an optional name. */
 export const KIN_TASK_LINK = {
