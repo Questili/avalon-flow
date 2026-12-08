@@ -18,7 +18,8 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import * as Stream from "effect/Stream";
 
 import type * as EnvironmentRegistry from "../connection/registry.ts";
-import { requestGuarded, subscribeDynamic } from "../rpc/index.ts";
+import { subscribeKinDynamic } from "./kinSubscription.ts";
+import { requestGuarded } from "../rpc/index.ts";
 import { environmentSessionGenerationAtom } from "../state/runtime.ts";
 import { kinAccessMeAtom } from "./kinAccess.ts";
 import { kinViewerReachKey } from "./kinJoin.ts";
@@ -219,7 +220,7 @@ export function kinWorkLiveStream<E, R, RR = never>(
       Stream.merge(
         resubscribeWhenKinReturns(
           retryWhileKinUnavailable(
-            subscribeDynamic("kin.work.subscribe", () =>
+            subscribeKinDynamic("kin.work.subscribe", () =>
               Effect.sync(() => ({
                 orgId: input.orgId,
                 acceptRows: true,

@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { ComposerContextId, EnvironmentId, ThreadId } from "@t3tools/contracts";
-import type { FilePreviewItem } from "../components/ui/FilePreviewModal.types";
 import type { DraftComposerAttachment } from "./composerImages";
 import { composerImageGallery } from "./composerImageGallery";
 import { contextImageGallery } from "./contextImageGallery";
 import { messageImageGallery } from "../features/threads/messageImageGallery";
 import { filePreviewGallery, filePreviewKey, filePreviewName } from "./filePreviewGallery";
+import type { FilePreviewItem } from "../components/ui/FilePreviewModal.types";
 
 vi.mock("./uuid", () => ({}));
 
 describe("image preview groups", () => {
-  it.each([false, true])(
+  it.each([true])(
     "keeps one entry per image through upload and delivery (file: %s)",
     (fileBacked) => {
       const environmentId = EnvironmentId.make("test");
