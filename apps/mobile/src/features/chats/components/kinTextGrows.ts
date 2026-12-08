@@ -15,3 +15,8 @@ export function kinLines(lines: number, grows: boolean): number | undefined {
 
 export const kinWholeWords = (text: string, grows: boolean) =>
   grows ? { numberOfLines: text.trim().split(/\s+/).length, adjustsFontSizeToFit: true } : {};
+
+/** At the largest sizes a time goes above its line, where it keeps a whole line of its own. */
+export function useKinTimeStacks(): boolean {
+  return useWindowDimensions().fontScale >= 1.5;
+}
