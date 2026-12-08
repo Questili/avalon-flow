@@ -340,6 +340,7 @@ export const KinVisual = memo(function KinVisual(props: {
   const [declined, setDeclined] = useState(false);
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
+  const asking = canAllow && blocked !== null;
   const height = htmlRenderFrameHeight(
     {
       attachmentId,
@@ -389,7 +390,8 @@ export const KinVisual = memo(function KinVisual(props: {
             title={title}
             onHeight={(next) => {
               measuredHeights.set(attachmentId, next);
-              setContentHeight(next);
+              // While the host ask shows, the visual can't move it: the frame keeps its height.
+              if (!asking) setContentHeight(next);
             }}
             onBlockedHost={(host) => {
               if (!declined) setBlocked((held) => held ?? host);
@@ -423,6 +425,7 @@ export const KinVisual = memo(function KinVisual(props: {
         <KinVisualHostAsk
           key={blocked}
           host={blocked}
+          frameHeight={height}
           allow={async (host) => {
             const result = await allow({
               environmentId: props.environmentId,
@@ -434,11 +437,13 @@ export const KinVisual = memo(function KinVisual(props: {
           }}
           onAllowed={() => {
             setBlocked(null);
+            setContentHeight(measuredHeights.get(attachmentId));
             // The same address now answers with the wider policy.
             setAttempt((value) => value + 1);
           }}
           onDecline={() => {
             setBlocked(null);
+            setContentHeight(measuredHeights.get(attachmentId));
             setDeclined(true);
           }}
         />

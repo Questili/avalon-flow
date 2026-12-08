@@ -1,5 +1,6 @@
 import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_RETRY, kinFailure, type KinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
+import { useKinSettled } from "@t3tools/client-runtime/kin/react/kinSettled";
 import { kinVisualHostUnicode } from "@t3tools/shared/kinVisual";
 import { T, useGT, Var } from "gt-react-native";
 import { useState } from "react";
@@ -11,10 +12,13 @@ import { kinAllowTap } from "./kinRefusal";
 
 /**
  * A visual's request to load from another host. The warning sits above the one tap that allows it,
- * so it is read before anything is allowed; a refusal hides the tap.
+ * so it is read before anything is allowed; a refusal hides the tap. The visual can raise this and
+ * size its frame above it, so the tap counts only once the row has sat still where it is.
  */
 export function KinVisualHostAsk(props: {
   readonly host: string;
+  /** The frame's height above this row; a change moves the row, so the tap waits again. */
+  readonly frameHeight: number;
   /** Allows the host for every visual; the failure, if any, is the command's cause. */
   readonly allow: (host: string) => Promise<{ readonly ok: true } | { readonly cause: unknown }>;
   readonly onAllowed: () => void;
@@ -27,8 +31,10 @@ export function KinVisualHostAsk(props: {
   const unicode = kinVisualHostUnicode(host);
   const shownAs = unicode === null ? "" : gt`(shown as “${{ unicode }}”)`;
   const tap = kinAllowTap(problem);
+  const settled = useKinSettled(`${host}@${props.frameHeight}`);
 
   const allowHost = async () => {
+    if (!settled || allowing) return;
     setAllowing(true);
     setProblem(null);
     const result = await props.allow(host);
@@ -74,9 +80,9 @@ export function KinVisualHostAsk(props: {
         {tap === null ? null : (
           <Pressable
             accessibilityRole="button"
-            disabled={allowing}
+            disabled={allowing || !settled}
             onPress={() => void allowHost()}
-            className="min-h-11 justify-center active:opacity-70"
+            className={`min-h-11 justify-center active:opacity-70${settled ? "" : " opacity-50"}`}
           >
             <Text textRole="footnote" className="font-t3-medium text-primary-text">
               {allowing ? gt`Allowing…` : tap === "allow" ? gt`Allow for every visual` : KIN_RETRY}
