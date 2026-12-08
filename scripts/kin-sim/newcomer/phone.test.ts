@@ -8,7 +8,7 @@ import android from "./fixtures/android-chats.json" with { type: "json" };
 import ios from "./fixtures/iphone-chats.json" with { type: "json" };
 import type { AxSnapshot } from "../phone/connection.ts";
 import { readLines, sessionPaths, type Truth } from "./journal.ts";
-import { notificationLink, phoneAction } from "./phone.ts";
+import { hasInstalledApp, matchesDeviceName, notificationLink, phoneAction } from "./phone.ts";
 import {
   phoneComparisonPng,
   phoneGeometry,
@@ -310,4 +310,14 @@ it("classifies responded, decoration-only, nothing, and slow delayed responses o
   } finally {
     await NodeFSP.rm(parent, { recursive: true, force: true });
   }
+});
+
+it("matches Android AVD names with spaces and short Android app labels", () => {
+  expect(matchesDeviceName("android", "Kin Sim Android", "Kin_Sim_Android")).toBe(true);
+  expect(matchesDeviceName("android", "Kin Sim Android", "Kin Sim Android")).toBe(true);
+  expect(matchesDeviceName("ios", "iPhone 16", "iPhone_16")).toBe(false);
+  expect(hasInstalledApp("android", ["Dev (com.gldroger.kin.dev)"], testApp)).toBe(true);
+  expect(hasInstalledApp("android", [testApp], testApp)).toBe(true);
+  expect(hasInstalledApp("ios", ["Dev (com.gldroger.kin.dev)"], testApp)).toBe(false);
+  expect(hasInstalledApp("ios", ["Avalon Flow Dev (com.gldroger.kin.dev)"], testApp)).toBe(true);
 });

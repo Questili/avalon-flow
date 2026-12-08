@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
   /** How the host answers a rename. */
   rename: "saved" as "saved" | "refused",
   renamed: [] as Array<string>,
+  /** Who the host was asked to make the answerer; null for nobody. */
+  leads: [] as Array<string | null>,
 }));
 
 vi.mock("./useKinOwnerLevel", () => ({ useKinOwnerLevel: () => state.ownerLevel }));
@@ -54,6 +56,19 @@ vi.mock("../state/use-atom-command", async () => {
     useAtomCommand:
       (command: { readonly label: string }) =>
       async (value: { readonly input: { readonly title?: string } }) => {
+        if (command.label === "kin:group:set-lead") {
+          if (state.rename === "refused")
+            return AsyncResult.failure(
+              Cause.fail(
+                new KinChatError({
+                  reason: "not_allowed",
+                  message: "Only the owner or a co-owner can change who answers.",
+                }),
+              ),
+            );
+          state.leads.push((value.input as { readonly agentId?: string | null }).agentId ?? null);
+          return AsyncResult.success({});
+        }
         if (command.label !== "kin:group:rename") return AsyncResult.success({});
         if (state.rename === "refused")
           return AsyncResult.failure(
@@ -92,6 +107,7 @@ const group = (
     readonly canManage?: boolean;
     readonly teamId?: string;
     readonly coleLeft?: boolean;
+    readonly onlyWhenNamed?: boolean;
   } = {},
 ) =>
   ({
@@ -101,7 +117,8 @@ const group = (
       kind: "team_group",
       teamId: options.teamId ?? null,
       title: "Launch",
-      leadAgentId: KinAgentId.make("tech"),
+      leadAgentId: options.onlyWhenNamed ? null : KinAgentId.make("tech"),
+      ...(options.onlyWhenNamed ? { defaultAnswerer: false } : {}),
     },
     ...(options.canManage === undefined ? {} : { canManage: options.canManage }),
     members: [
@@ -113,7 +130,11 @@ const group = (
     ],
   }) as unknown as KinChatMembersResult;
 
-const sheet = (of: KinChatMembersResult, personId: string) => (
+const sheet = (
+  of: KinChatMembersResult,
+  personId: string,
+  retiredAgents: ReadonlySet<string> = new Set(),
+) => (
   <AppAtomRegistryProvider>
     <KinGroupSheet
       open
@@ -123,7 +144,7 @@ const sheet = (of: KinChatMembersResult, personId: string) => (
       orgId={orgId}
       personId={personId}
       muted={false}
-      retiredAgents={new Set()}
+      retiredAgents={retiredAgents}
     />
   </AppAtomRegistryProvider>
 );
@@ -132,6 +153,7 @@ const setup = (ownerLevel: boolean, rename: "saved" | "refused" = "saved") => {
   state.ownerLevel = ownerLevel;
   state.rename = rename;
   state.renamed = [];
+  state.leads = [];
 };
 
 const controls = ["Rename group", "Clear chat", "Delete group", "Remove Tess Lin"];
@@ -222,5 +244,67 @@ describe("a group's controls", () => {
       .element(page.getByText("Only the owner or a co-owner can change this group."))
       .toBeVisible();
     expect(state.renamed).toEqual([]);
+  });
+});
+
+describe("who answers when nobody is named", () => {
+  it("offers an agent or Only when named, and says what happens to an unnamed message", async () => {
+    setup(true);
+    await using screen = await render(sheet(group({ canManage: true }), "ana"), {
+      router: "/kin",
+    });
+    await expect.element(page.getByRole("radio", { name: "Tech lead" })).toBeChecked();
+    await expect
+      .element(page.getByText("Tech lead answers a message that names no agent.", { exact: false }))
+      .toBeVisible();
+    await page.getByRole("radio", { name: "Only when named" }).click();
+    expect(state.leads).toEqual([null]);
+    // The host's answer: nobody answers by default; the way back is the agent's own choice.
+    await screen.rerender(sheet(group({ canManage: true, onlyWhenNamed: true }), "ana"));
+    await expect.element(page.getByRole("radio", { name: "Only when named" })).toBeChecked();
+    await expect
+      .element(page.getByText("A message that names no agent gets no answer.", { exact: false }))
+      .toBeVisible();
+    await page.getByRole("radio", { name: "Growth" }).click();
+    expect(state.leads).toEqual([null, "growth"]);
+  });
+
+  it("says a refused change right under the choice, where the person is looking", async () => {
+    setup(true, "refused");
+    await using _screen = await render(sheet(group({ canManage: true }), "ana"), {
+      router: "/kin",
+    });
+    const choice = page.getByRole("radio", { name: "Only when named" });
+    await choice.click();
+    const refusal = page.getByText("Only the owner or a co-owner can change who answers.");
+    await expect.element(refusal).toBeVisible();
+    const after = choice.element().compareDocumentPosition(refusal.element());
+    expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says nothing about answering when the group's only agents are retired", async () => {
+    setup(false);
+    await using _screen = await render(
+      sheet(group({ canManage: false, onlyWhenNamed: true }), "tess", new Set(["tech", "growth"])),
+      { router: "/kin" },
+    );
+    await expect.element(page.getByText("Tess Lin")).toBeVisible();
+    await expect
+      .element(page.getByText("Agents here answer only when a message names them with @."))
+      .not.toBeInTheDocument();
+  });
+
+  it("tells a teammate who can't change it that agents answer only when named", async () => {
+    setup(false);
+    await using _screen = await render(
+      sheet(group({ canManage: false, onlyWhenNamed: true }), "tess"),
+      { router: "/kin" },
+    );
+    await expect
+      .element(page.getByText("Agents here answer only when a message names them with @."))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("radio", { name: "Only when named" }))
+      .not.toBeInTheDocument();
   });
 });

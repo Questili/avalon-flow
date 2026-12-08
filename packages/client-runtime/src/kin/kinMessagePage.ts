@@ -137,6 +137,9 @@ export function kinLinkedMarkdown(
   return out + body.slice(from);
 }
 
+const mentionAt = (body: string, at: number) =>
+  body[at - 1] === "@" && (at === 1 || !/[\p{L}\p{N}_]/u.test(body[at - 2]!)) ? at - 1 : at;
+
 /** Where each link goes: the first place its text is written outside code and links. */
 function placeLinks(body: string, links: ReadonlyArray<KinMessageLink>) {
   const taken: Array<{ at: number; end: number; index: number }> = [];
@@ -152,8 +155,10 @@ function placeLinks(body: string, links: ReadonlyArray<KinMessageLink>) {
     const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escape(link.text)}(?![\\p{L}\\p{N}])`, "gu");
     for (const match of body.matchAll(pattern)) {
       const end = match.index + link.text.length;
-      if (!free(match.index, end)) continue;
-      taken.push({ at: match.index, end, index });
+      // `@Name` is one thing: the link takes its `@` too, so both read in one style.
+      const at = mentionAt(body, match.index);
+      if (!free(at, end)) continue;
+      taken.push({ at, end, index });
       break;
     }
   }

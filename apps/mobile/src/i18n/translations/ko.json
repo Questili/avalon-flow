@@ -2685,6 +2685,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "둘 다 지목",
+  "a6077dae8344d8d2": [["count"], "명 모두 지목"],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "새로 고침",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -2845,6 +2847,20 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": [["name"], "님이 읽음"],
+  "6af136db3c9d994e": [["first"], "님과 ", ["second"], "님이 읽음"],
+  "cd9dddf4cc1a3fe9": [["count"], "명이 읽음"],
+  "8b976303a755b7d8": [["name"], "님이 입력 중"],
+  "fc37d58cf28ccb26": [["first"], "님과 ", ["second"], "님이 입력 중"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "명이 입력 중"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "이 링크는 http://로 시작하므로 거부됩니다. https://로 시작하는 주소에서 Avalon Flow를 열고 링크를 만드세요.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -11972,6 +11988,7 @@
     "."
   ],
   "1cddd78588e82fc5": "채팅",
+  "1d2837a414edb583": "설정",
   "e680f3baa388d993": "이슈 검색",
   "f86e230035fbc5eb": "이슈 필터",
   "34bb3200495d37ad": "풀 리퀘스트 필터",

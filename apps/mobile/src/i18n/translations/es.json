@@ -3041,6 +3041,8 @@
   "d7a0c4b7ff6c73d2": ["There's already something called ", ["name"], " in this folder."],
   "6e98c75b2d950d8e": [["name"], " is larger than ", ["max"], ", so nothing was uploaded."],
   "68c5caf53ad37c9d": [["name"], " is empty, so nothing was uploaded."],
+  "c52549b81a010227": "Nombra a ambos",
+  "a6077dae8344d8d2": ["Nombra a los ", ["count"]],
   "71d13cbd2a5688c9": "Status",
   "91d4bb5c268624f3": "Actualizar",
   "c06d60cb0ed4f2ff": "Reading how each part is doing…",
@@ -3201,6 +3203,21 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "68a00e2e3f8f96af": ["Visto por ", ["name"]],
+  "6af136db3c9d994e": ["Visto por ", ["first"], " y ", ["second"]],
+  "cd9dddf4cc1a3fe9": ["Visto por ", ["count"]],
+  "8b976303a755b7d8": [["name"], " está escribiendo"],
+  "fc37d58cf28ccb26": [["first"], " y ", ["second"], " están escribiendo"],
+  "307687f8b7cecf0b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " persona está escribiendo"],
+        "other": [["count"], " personas están escribiendo"]
+      }
+    ]
+  ],
   "c406c37af4f11a8f": "Este enlace se rechazará porque empieza por http://. Abre Avalon Flow en una dirección que empiece por https:// y crea el enlace allí.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
@@ -12767,6 +12784,7 @@
     "."
   ],
   "1cddd78588e82fc5": "Chats",
+  "1d2837a414edb583": "Ajustes",
   "e680f3baa388d993": "Buscar issues",
   "f86e230035fbc5eb": "Filtrar issues",
   "34bb3200495d37ad": "Filtrar pull requests",
@@ -12842,7 +12860,7 @@
   "d818bb7d6e141dec": "Hilos",
   "266afba0a5935799": "PR",
   "307416b42698c471": "Issues",
-  "7fff1526d95995cd": "Flujos de trabajo",
+  "7fff1526d95995cd": "Flujos",
   "3230b4dad06dff84": "Uso",
   "d203713c8ff65b1e": "PR",
   "3abbdc3094b1008f": "Guía de revisión",
