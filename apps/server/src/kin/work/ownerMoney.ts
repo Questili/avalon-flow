@@ -309,20 +309,13 @@ export const defineList = Effect.fn("KinMoney.defineList")(function* (
         return yield* invalid(`There is already a list called ${same.name}. Choose another name.`);
       const proposal = yield* proposalFor(input.orgId, {
         name: input.name,
+        autoPrefix: true,
         fields: input.fields,
         categories: input.categories,
         amount: input.amount,
         currency: input.currency,
         team: input.team,
       });
-      if (proposal._tag === "new") {
-        const [sharing] = yield* sql<{ name: string }>`SELECT name FROM kin_registers
-          WHERE org_id = ${input.orgId} AND key_prefix = ${proposal.prefix}`;
-        if (sharing !== undefined)
-          return yield* invalid(
-            `${sharing.name} already numbers its entries ${proposal.prefix}-1, ${proposal.prefix}-2 and on, and a new list takes its numbers from its name. Choose a name that starts with different letters.`,
-          );
-      }
       yield* sectionOffRefusal(input.orgId, proposal);
       yield* makeList(input.orgId, proposal, yield* Clock.currentTimeMillis, person.personId);
       const stored = yield* listDef(input.orgId, proposal.id);
