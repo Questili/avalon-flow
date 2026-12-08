@@ -29,7 +29,9 @@ import {
   makeTypingTracker,
   READS_BATCH_MS,
   TYPING_CHAT_MAX_PER_SEC,
+  TYPING_CHAT_WINDOW_MS,
   TYPING_PERSON_INTERVAL_MS,
+  TYPING_TTL_MS,
 } from "./typing.ts";
 
 const at = "1970-01-01T00:00:00.000Z";
@@ -93,6 +95,54 @@ it("rate-limits typing to 1 per 3 s per person and 2 per second per chat", () =>
     }
   }
   assert.strictEqual(forwarded, TYPING_CHAT_MAX_PER_SEC);
+});
+
+it("prunes chat entries once their active typists and rate-limit window clear", () => {
+  const tracker = makeTypingTracker();
+  const orgId = KinOrgId.make("org-1");
+  const chatA = KinChatId.make("chat-a");
+  const chatB = KinChatId.make("chat-b");
+  const m1 = KinMemberId.make("m-1");
+
+  assert.strictEqual(tracker.size(), 0);
+  // Explicit clear: once the sliding window passes, chat A is removed.
+  assert.isTrue(tracker.record({ orgId, chatId: chatA, memberId: m1, typing: true, now: 0 }));
+  assert.isTrue(tracker.record({ orgId, chatId: chatA, memberId: m1, typing: false, now: 200 }));
+  assert.strictEqual(tracker.size(), 1);
+  assert.isFalse(
+    tracker.record({
+      orgId,
+      chatId: chatB,
+      memberId: m1,
+      typing: false,
+      now: 200 + TYPING_CHAT_WINDOW_MS,
+    }),
+  );
+  assert.strictEqual(tracker.size(), 0);
+
+  // Silent timeout (no typing: false): once TTL passes, chat A is swept by activity elsewhere.
+  assert.isTrue(tracker.record({ orgId, chatId: chatA, memberId: m1, typing: true, now: 5_000 }));
+  assert.strictEqual(tracker.size(), 1);
+  assert.isTrue(
+    tracker.record({
+      orgId,
+      chatId: chatB,
+      memberId: m1,
+      typing: true,
+      now: 5_000 + TYPING_TTL_MS,
+    }),
+  );
+  assert.strictEqual(tracker.size(), 1);
+  assert.isFalse(
+    tracker.record({
+      orgId,
+      chatId: chatA,
+      memberId: m1,
+      typing: false,
+      now: 5_000 + TYPING_TTL_MS * 2,
+    }),
+  );
+  assert.strictEqual(tracker.size(), 0);
 });
 
 it.effect(
