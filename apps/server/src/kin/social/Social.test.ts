@@ -1231,6 +1231,88 @@ it.effect(
   },
 );
 
+it.effect(
+  "refuses a scheduled post edit when provider cancel fails, and saves it when cancel returns not_found",
+  () => {
+    const { fake, run } = harness();
+    return run(
+      Effect.gen(function* () {
+        yield* setUp;
+        const social = yield* KinSocial;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connectGroup(fake, { kind: "own" }, OWN);
+        const made = (yield* social.draft(scope, {
+          group: "our own",
+          account: "linkedin",
+          caption: "Original caption",
+          at: iso(NOW + DAY),
+        })) as { postId: string };
+        yield* social.week(scope, { group: "our own" });
+        let [card] = yield* weekCard;
+        yield* tap(card!, "confirm", card!.card.digest);
+        yield* social.runDue;
+        [card] = yield* weekCard;
+        const [beforeRow] = yield* sql<{
+          caption: string;
+          state: string;
+          servicePostId: string | null;
+        }>`SELECT caption, state, service_post_id AS "servicePostId"
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.equal(beforeRow!.state, "scheduled");
+        assert.isNotNull(beforeRow!.servicePostId);
+        const revisionBefore = card!.revision;
+
+        // Provider down: cancel fails, edit is refused, row (with service_post_id) and card stay unchanged.
+        fake.setDown(true);
+        assert.match(
+          yield* failure(
+            social.draft(scope, {
+              postId: made.postId,
+              caption: "Edited while down",
+            }),
+          ),
+          /Couldn't take the scheduled post back from Zernio just now, so nothing changed/,
+        );
+        fake.setDown(false);
+        const [afterFailRow] = yield* sql<{
+          caption: string;
+          state: string;
+          servicePostId: string | null;
+        }>`SELECT caption, state, service_post_id AS "servicePostId"
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.deepStrictEqual(afterFailRow, beforeRow);
+        const [cardAfterFail] = yield* weekCard;
+        assert.equal(cardAfterFail!.revision, revisionBefore);
+        assert.equal(cardAfterFail!.card.posts[0]!.caption, "Original caption");
+        assert.equal(cardAfterFail!.card.posts[0]!.state, "scheduled");
+        assert.isNotNull(cardAfterFail!.card.confirmedAt);
+
+        // Provider already doesn't have the post (404 not_found): edit saves cleanly on the same card.
+        fake.load().posts.length = 0;
+        yield* social.draft(scope, {
+          postId: made.postId,
+          caption: "Edited after provider gone",
+        });
+        const [afterNotFoundRow] = yield* sql<{
+          caption: string;
+          state: string;
+          servicePostId: string | null;
+        }>`SELECT caption, state, service_post_id AS "servicePostId"
+          FROM kin_social_posts WHERE org_id = ${orgId} AND post_id = ${made.postId}`;
+        assert.deepStrictEqual(afterNotFoundRow, {
+          caption: "Edited after provider gone",
+          state: "proposed",
+          servicePostId: null,
+        });
+        const [cardAfterNotFound] = yield* weekCard;
+        assert.equal(cardAfterNotFound!.card.posts[0]!.caption, "Edited after provider gone");
+        assert.equal(cardAfterNotFound!.card.posts[0]!.state, "proposed");
+        assert.isNull(cardAfterNotFound!.card.confirmedAt);
+      }),
+    );
+  },
+);
+
 // The owner approved Meera's post: its turn saves that post, and its card carries it alone.
 it.effect("an approved post's card carries only the saved post", () => {
   const { fake, run } = harness();

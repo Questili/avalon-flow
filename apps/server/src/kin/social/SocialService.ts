@@ -915,13 +915,6 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       if (group.groupId !== existing.groupId)
         return yield* invalid("A scheduled post stays in its own group.");
       const key = existing.servicePostId === null ? undefined : yield* keyOf(group);
-      if (key !== undefined && existing.servicePostId !== null) {
-        const status = yield* run(provider.status(key, existing.servicePostId)).pipe(
-          Effect.mapError(said),
-        );
-        if (status.state === "publishing" || status.state === "posted")
-          return yield* invalid("That post is already publishing, so it can't be edited now.");
-      }
       const nextState = existing.cardId === null ? "draft" : "proposed";
       const saved = yield* Effect.gen(function* () {
         if (!(yield* canManageDrafts(lead))) return yield* ownDraftChat;
@@ -936,6 +929,19 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
               AND state = 'scheduled' AND polled_at IS NULL AND at_ms > ${currentNow}
             RETURNING post_id`;
         if (updated.length === 0) return false;
+        // Cancel inside the transaction so any provider failure rolls back the edit and keeps the old service_post_id.
+        if (key !== undefined && existing.servicePostId !== null)
+          yield* run(provider.cancel(key, existing.servicePostId)).pipe(
+            Effect.catchIf(
+              (error) => error.kind === "not_found",
+              () => Effect.void,
+            ),
+            Effect.mapError(() =>
+              unavailable(
+                `Couldn't take the scheduled post back from ${provider.label} just now, so nothing changed. Try again in a minute.`,
+              ),
+            ),
+          );
         if (existing.cardId !== null)
           yield* Cards.refreshEditedPostCard(
             lead.orgId,
@@ -953,16 +959,6 @@ const make = Effect.fn("KinSocial.make")(function* (provider: SocialProvider) {
       );
       if (!saved)
         return yield* invalid("That post is already publishing, so it can't be edited now.");
-      if (key !== undefined && existing.servicePostId !== null)
-        yield* run(provider.cancel(key, existing.servicePostId)).pipe(
-          Effect.catchIf(
-            (error) => error.kind === "not_found",
-            () => Effect.void,
-          ),
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Kin social cancel after edit failed", { cause }),
-          ),
-        );
       return {
         postId,
         group: group.label,

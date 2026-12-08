@@ -71,9 +71,8 @@ const decodePack = Schema.decodeUnknownEffect(KinSocialPackCard);
 export const readWeek = Schema.decodeUnknownOption(KinSocialWeekCard);
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 
-type WeekAction = Exclude<KinSocialWeekCardAction, "client_ok">;
-const isWeekAction = (actionId: string): actionId is WeekAction =>
-  actionId !== "client_ok" && KIN_SOCIAL_WEEK_CARD_ACTIONS.some((action) => action === actionId);
+const isWeekAction = (actionId: string): actionId is KinSocialWeekCardAction =>
+  KIN_SOCIAL_WEEK_CARD_ACTIONS.some((action) => action === actionId);
 const isPackAction = (actionId: string): actionId is KinSocialPackCardAction =>
   KIN_SOCIAL_PACK_CARD_ACTIONS.some((action) => action === actionId);
 
@@ -357,7 +356,7 @@ export const writeWeekCard = Effect.fn("KinSocialCards.writeWeek")(function* (in
   return { cardId: widgetId, card };
 });
 
-const LABELS: Record<WeekAction, string> = {
+const LABELS: Record<KinSocialWeekCardAction, string> = {
   remove: "Remove",
   confirm: "Confirm",
   undo: "Undo",
