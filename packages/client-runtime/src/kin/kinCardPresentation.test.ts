@@ -516,8 +516,9 @@ describe("choice cards", () => {
         label: "Mark W-4 done",
         action: "Mark W-4 “Ship the API” done",
         kind: null,
+        stopsAgent: false,
       },
-      { id: "option-2", label: "Wait", action: null, kind: null },
+      { id: "option-2", label: "Wait", action: null, kind: null, stopsAgent: false },
     ]);
     expect(acts.detail).toBe("Dev says it is live.");
     expect(open.askedBy).toBeNull();
