@@ -313,6 +313,7 @@ describe("kinBankSenderRowView", () => {
       countsLine: "3 mails held",
       decidedLine: "First seen 24 Nov",
       waitingLine: "Waiting for Rhea to answer in chat",
+      canDecide: false,
       canRemove: false,
       canAddAgain: false,
     });
@@ -322,6 +323,23 @@ describe("kinBankSenderRowView", () => {
       { ownerName: null, now: NOW, words: WORDS },
     );
     expect(withoutOwnerName.waitingLine).toBe("Waiting for the owner to answer in chat");
+  });
+
+  it("lets a Waiting row be decided once the host sends the endings its alerts named", () => {
+    const view = kinBankSenderRowView(
+      makeRow({ state: "waiting", accounts: ["4821", "5530"], decidedBy: null, decidedAt: null }),
+      { ownerName: "Rhea", now: NOW, words: WORDS },
+    );
+    expect(view).toMatchObject({
+      accounts: ["4821", "5530"],
+      accountsLine: "Accounts ending 4821, 5530",
+      canDecide: true,
+      canRemove: false,
+    });
+    for (const state of ["approved", "declined"] as const)
+      expect(
+        kinBankSenderRowView(makeRow({ state }), { ownerName: null, now: NOW }).canDecide,
+      ).toBe(false);
   });
 
   it.each([
@@ -436,26 +454,32 @@ describe("bank senders permission gating", () => {
     }
   });
 
-  it("hides the section for teammates and hides actions when add/remove are not granted", () => {
-    expect(kinBankSenderPermissions({ list: "refused", canAdd: false, canRemove: false })).toEqual({
+  it("hides the section for teammates and hides actions that are not granted", () => {
+    const none = { canAdd: false, canRemove: false, canApprove: false, canDecline: false };
+    const all = { canAdd: true, canRemove: true, canApprove: true, canDecline: true };
+    expect(kinBankSenderPermissions({ list: "refused", ...all })).toEqual({
       visible: false,
-      canAdd: false,
-      canRemove: false,
+      ...none,
     });
-    expect(kinBankSenderPermissions({ list: "granted", canAdd: false, canRemove: false })).toEqual({
+    expect(kinBankSenderPermissions({ list: "granted", ...none })).toEqual({
       visible: true,
-      canAdd: false,
-      canRemove: false,
+      ...none,
     });
+    expect(kinBankSenderPermissions({ list: "granted", ...all })).toEqual({
+      visible: true,
+      ...all,
+    });
+    expect(kinBankSenderPermissions({ list: "unknown", ...all })).toEqual({
+      visible: true,
+      ...none,
+    });
+    // A phone built before Approve passes no grant for it.
     expect(kinBankSenderPermissions({ list: "granted", canAdd: true, canRemove: true })).toEqual({
       visible: true,
       canAdd: true,
       canRemove: true,
-    });
-    expect(kinBankSenderPermissions({ list: "unknown", canAdd: true, canRemove: true })).toEqual({
-      visible: true,
-      canAdd: false,
-      canRemove: false,
+      canApprove: false,
+      canDecline: false,
     });
   });
 });

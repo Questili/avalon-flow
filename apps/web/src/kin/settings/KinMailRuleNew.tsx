@@ -2,6 +2,7 @@ import {
   KIN_MAIL_RULE_DRAFT as COPY,
   KIN_MAIL_RULE_KINDS,
   kinMailRuleDraftCheck,
+  kinMailRuleDraftOf,
   kinMailRuleEmptyDraft,
   kinMailRuleNewOffered,
   type KinMailRuleMailbox,
@@ -11,7 +12,7 @@ import {
 import { kinMailRuleListsAfterTurnOn } from "@t3tools/client-runtime/kin/kinMailRules";
 import { makeKinMailRulesHooks } from "@t3tools/client-runtime/kin/react/kinMailRulesHooks";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
-import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
+import type { EnvironmentId, KinMailRule, KinOrgId } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -57,28 +58,66 @@ export function KinMailRuleNew(
       <Button size={props.size ?? "xs"} variant="outline" onClick={() => setOpen(true)}>
         {m(COPY.newRule)}
       </Button>
-      {open ? <NewRuleDialog {...props} onClose={() => setOpen(false)} /> : null}
+      {open ? <RuleDialog {...props} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-function NewRuleDialog(
+/** A rule's Edit: the New rule form filled in, keeping the rule's mailbox and lead. */
+export function KinMailRuleEdit(
+  props: Target & {
+    readonly rule: KinMailRule;
+    readonly disabled?: boolean;
+    readonly size?: "xs" | "sm";
+  },
+) {
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        size={props.size ?? "xs"}
+        variant="outline"
+        disabled={props.disabled}
+        onClick={() => setOpen(true)}
+      >
+        {m(COPY.edit)}
+      </Button>
+      {open ? (
+        <RuleDialog
+          environmentId={props.environmentId}
+          orgId={props.orgId}
+          editing={props.rule}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function RuleDialog(
   props: Target & {
     readonly connectionId?: string;
     readonly mailboxes?: ReadonlyArray<{ readonly connectionId: string; readonly name: string }>;
+    /** Set for Edit: the rule whose filters, instruction and limit the form changes. */
+    readonly editing?: KinMailRule;
     readonly onClose: () => void;
   },
 ) {
-  const { environmentId, orgId } = props;
+  const { environmentId, orgId, editing } = props;
   const m = useMessages();
-  const leads = useMailRuleLeads(props, true).filter((lead) => lead.retired === undefined);
+  const leads = useMailRuleLeads(props, editing === undefined).filter(
+    (lead) => lead.retired === undefined,
+  );
   const sends = useMailRuleSends(props);
   const mailboxes = props.mailboxes ?? [];
   const [tapId] = useState(() => sends.newId());
   const [initial] = useState<KinMailRuleDraft>(() =>
-    kinMailRuleEmptyDraft(
-      props.connectionId ?? (mailboxes.length === 1 ? mailboxes[0]!.connectionId : null),
-    ),
+    editing === undefined
+      ? kinMailRuleEmptyDraft(
+          props.connectionId ?? (mailboxes.length === 1 ? mailboxes[0]!.connectionId : null),
+        )
+      : kinMailRuleDraftOf(editing),
   );
   const [draft, setDraft] = useState(initial);
   const [problems, setProblems] = useState<
@@ -105,7 +144,10 @@ function NewRuleDialog(
     if (!checked.ok) return setProblems(checked.problems);
     setProblems({});
     setSaving(true);
-    const outcome = await sends.create(checked.input, tapId, m);
+    const outcome =
+      editing === undefined
+        ? await sends.create(checked.input, tapId, m)
+        : await sends.update(editing.ruleId, checked.input, m);
     setSaving(false);
     if (!outcome.ok) return setProblem(outcome.problem);
     for (const input of kinMailRuleListsAfterTurnOn(outcome.rule))
@@ -122,17 +164,17 @@ function NewRuleDialog(
 
   return (
     <KinSettingsFormDialog
-      title={m(COPY.title)}
-      description={m(COPY.description)}
-      submitLabel={m(COPY.submit)}
+      title={m(editing === undefined ? COPY.title : COPY.editTitle)}
+      description={m(editing === undefined ? COPY.description : COPY.editDescription)}
+      submitLabel={m(editing === undefined ? COPY.submit : COPY.editSubmit)}
       busy={saving}
-      notReady={leads.length === 0 ? m(COPY.noLeads) : null}
+      notReady={editing === undefined && leads.length === 0 ? m(COPY.noLeads) : null}
       problem={problem}
       typed={kinFormTyped(initial, draft)}
       onSubmit={() => void submit()}
       onClose={props.onClose}
     >
-      {props.connectionId === undefined ? (
+      {editing === undefined && props.connectionId === undefined ? (
         <KinSettingsField
           name="connectionId"
           label={m(COPY.mailbox)}
@@ -162,7 +204,7 @@ function NewRuleDialog(
           )}
         </KinSettingsField>
       ) : null}
-      {leads.length === 0 ? null : (
+      {editing !== undefined || leads.length === 0 ? null : (
         <KinSettingsField
           name="agentId"
           label={m(COPY.lead)}

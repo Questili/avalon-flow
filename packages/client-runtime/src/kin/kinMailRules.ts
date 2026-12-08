@@ -74,6 +74,7 @@ export const KIN_MAIL_RULE_METHODS = {
   preview: "kin.mailRules.preview",
   runNow: "kin.mailRules.runNow",
   setLimit: "kin.mailRules.setLimit",
+  update: "kin.mailRules.update",
 } as const;
 
 export const KIN_MAIL_RULES = {
@@ -539,6 +540,7 @@ export interface KinMailRulePermissions {
   readonly preview: boolean;
   readonly runNow: boolean;
   readonly setLimit: boolean;
+  readonly update: boolean;
 }
 
 /** What the guarded commands' permission atoms allow; the host stays the authority. */
@@ -552,6 +554,7 @@ export function kinMailRulePermissions(input: {
   readonly preview: boolean;
   readonly runNow: boolean;
   readonly setLimit: boolean;
+  readonly update: boolean;
 }): KinMailRulePermissions {
   const visible = input.list !== "refused";
   const ready = input.list === "granted";
@@ -566,6 +569,7 @@ export function kinMailRulePermissions(input: {
     preview: ready && input.preview,
     runNow: ready && input.runNow,
     setLimit: ready && input.setLimit,
+    update: ready && input.update,
   };
 }
 
@@ -578,6 +582,7 @@ export interface KinMailRuleActions {
   readonly preview: boolean;
   readonly history: boolean;
   readonly setLimit: boolean;
+  readonly update: boolean;
 }
 
 /**
@@ -603,6 +608,7 @@ export function kinMailRuleActions(
     preview: can.preview && sound && !removed,
     history: can.history && sound,
     setLimit: limitsOn && can.setLimit && sound && (rule.state === "on" || rule.state === "paused"),
+    update: can.update && sound && (rule.state === "on" || rule.state === "paused"),
   };
 }
 
@@ -1167,6 +1173,12 @@ export function makeKinMailRules<R, ER>(
     mailRuleSetLimit: createKinRpcCommand(runtime, {
       label: "kin:mail-rule:set-limit",
       tag: KIN_MAIL_RULE_METHODS.setLimit,
+      concurrency: { mode: "singleFlight", key: byRule },
+    }),
+    /** Settings' Edit: the same rule with new filters and instruction. */
+    mailRuleUpdate: createKinRpcCommand(runtime, {
+      label: "kin:mail-rule:update",
+      tag: KIN_MAIL_RULE_METHODS.update,
       concurrency: { mode: "singleFlight", key: byRule },
     }),
   };

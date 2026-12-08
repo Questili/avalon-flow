@@ -13412,5 +13412,23 @@
     " MB. Elige un logotipo más pequeño."
   ],
   "93f835e06e4d7ea7": "Un logotipo es una imagen PNG, JPEG o SVG.",
-  "ba7db3b5813aa038": "El archivo está vacío."
+  "ba7db3b5813aa038": "El archivo está vacío.",
+  "5660fefa0d8425e2": ["Decline ", ["address"], "?"],
+  "5c8342d1ebf700e2": "Couldn't approve this bank alert address.",
+  "67c00336f536e00d": "Edit",
+  "6eaeef4c0a3fe195": "It keeps its mailbox, lead, chat and history. The new filters and instruction apply to the next mail that fits.",
+  "847b019cb8bee308": "Edit mail rule",
+  "859900bd633ff056": "Change its filters or instruction. Its runs so far stay.",
+  "9ecf28d6ae17a8ea": [
+    "Its alerts about ",
+    ["bankName"],
+    " accounts ending ",
+    ["endings"],
+    " become Bank transactions, held ones too. Nothing is marked paid without a tap."
+  ],
+  "a6b9082f6eb81858": "Couldn't decline this bank alert address.",
+  "b3b64259d6648e1d": "Decline",
+  "b9b5e803c3f949c9": "Avalon Flow won't count its alerts or ask about it again. Count alerts here adds it back at any time.",
+  "f9d9de9770cd7228": "Couldn't save this rule.",
+  "fec21149f8979f75": ["Count alerts from ", ["address"], "?"]
 }

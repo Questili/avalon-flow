@@ -12595,5 +12595,23 @@
   "8d545d54c0a9e950": "에이전트가 실행하는 명령, 편집, 검색을 숨깁니다. 성공한 항목 숨기기는 실패를 남겨 둡니다. Zen은 최종 답변만 표시합니다. 승인, 질문, 오류는 항상 표시됩니다.",
   "02151734037e3161": ["파일이 ", ["megabytes"], "MB를 넘습니다. 더 작은 로고를 선택하세요."],
   "93f835e06e4d7ea7": "로고는 PNG, JPEG 또는 SVG 이미지여야 합니다.",
-  "ba7db3b5813aa038": "파일이 비어 있습니다."
+  "ba7db3b5813aa038": "파일이 비어 있습니다.",
+  "5660fefa0d8425e2": ["Decline ", ["address"], "?"],
+  "5c8342d1ebf700e2": "Couldn't approve this bank alert address.",
+  "67c00336f536e00d": "Edit",
+  "6eaeef4c0a3fe195": "It keeps its mailbox, lead, chat and history. The new filters and instruction apply to the next mail that fits.",
+  "847b019cb8bee308": "Edit mail rule",
+  "859900bd633ff056": "Change its filters or instruction. Its runs so far stay.",
+  "9ecf28d6ae17a8ea": [
+    "Its alerts about ",
+    ["bankName"],
+    " accounts ending ",
+    ["endings"],
+    " become Bank transactions, held ones too. Nothing is marked paid without a tap."
+  ],
+  "a6b9082f6eb81858": "Couldn't decline this bank alert address.",
+  "b3b64259d6648e1d": "Decline",
+  "b9b5e803c3f949c9": "Avalon Flow won't count its alerts or ask about it again. Count alerts here adds it back at any time.",
+  "f9d9de9770cd7228": "Couldn't save this rule.",
+  "fec21149f8979f75": ["Count alerts from ", ["address"], "?"]
 }
