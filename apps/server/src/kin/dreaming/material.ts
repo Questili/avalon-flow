@@ -146,10 +146,11 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
         AND ${ownerOnlyChat(sql, sql`m.chat_id`)}
         AND (m.author_kind = 'human' OR (m.author_thread_id NOT LIKE ${`${SHARED_THREAD_PREFIX}%`}
           AND NOT EXISTS (SELECT 1 FROM kin_wakeups w
-            WHERE w.org_id = m.org_id AND w.thread_id = m.author_thread_id
+            WHERE w.org_id = m.org_id
               AND (w.audience IS NOT 'owner_only' OR w.shared_since IS NOT NULL)
-              AND CAST(unixepoch(m.created_at, 'subsec') * 1000 AS INTEGER)
-                BETWEEN w.started_at AND COALESCE(w.ended_at, ${until}))))
+              AND (w.wakeup_id = m.posting_wakeup_id OR (w.thread_id = m.author_thread_id
+                AND CAST(unixepoch(m.created_at, 'subsec') * 1000 AS INTEGER)
+                  BETWEEN w.started_at AND COALESCE(w.ended_at, ${until}))))))
       ORDER BY m.created_at, m.chat_id, m.seq`;
     for (const message of messages) {
       const human = message.authorKind === "human";
