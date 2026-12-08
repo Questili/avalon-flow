@@ -31,14 +31,14 @@ const TABLE: KinSpaceListBlock = {
   id: "all",
   title: "Prospects",
   layout: "table",
-  source: { list: "prospects" },
+  source: { list: "clients" },
   columns: ["name", "came"],
   opens: "prospect",
 };
 const RECORD: KinSpaceRecordBlock = {
   type: "record",
   id: "record",
-  list: "prospects",
+  list: "clients",
   fields: ["name", "came"],
 };
 
@@ -56,7 +56,7 @@ function Space(props: { readonly rows: ReadonlyArray<KinSpaceRow>; readonly open
     can: { add: [] },
     me: "me",
     people: [],
-    lists: [{ list: "prospects", fields: [NAME, CAME], rows, more: 0 }],
+    lists: [{ list: "clients", fields: [NAME, CAME], rows, more: 0 }],
   };
   const send = {
     change: async (op: { readonly _tag: string; readonly key: string }) => {
