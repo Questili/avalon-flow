@@ -24,9 +24,9 @@ const COMPANY_SEATS = [
   /^apps\/server\/src\/kin\/lead\/turn\/(session\.ts$|providers\/)/,
   /^apps\/server\/src\/kin\/dreaming\/DreamIsolation\.ts$/,
   /^apps\/server\/src\/mcp\/toolkits\//,
-  /^apps\/server\/src\/orchestration-v2\/Adapters\/(Claude|Codex)AdapterV2\.ts$/,
-  /^apps\/server\/src\/provider\/(antigravityAuthSupport|acp\/AntigravityAcpSupport)\.ts$/,
-  /^packages\/provider-acp\/src\/server\/adapter\.ts$/,
+  /^apps\/server\/src\/orchestration-v2\/Adapters\//,
+  /^apps\/server\/src\/provider\//,
+  /^packages\/provider-[^/]+\/src\/server\//,
 ];
 
 export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegExp) => {
@@ -114,8 +114,8 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
       "apps/server/src/kin/mcp/KinToolGate.test.ts",
       "apps/server/src/kin/lead/AgentSession.test.ts",
       "apps/server/src/kin/lead/turn/conformance.test.ts",
-      "apps/server/src/kin/lead/turn/providers/claude.test.ts",
-      "apps/server/src/kin/lead/turn/providers/codex.test.ts",
+      // A folder: every seat snapshot test beside the adapters.
+      "apps/server/src/kin/lead/turn/providers/",
     );
   return tests;
 };
