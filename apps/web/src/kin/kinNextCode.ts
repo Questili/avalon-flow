@@ -30,21 +30,28 @@ const whenIdle = (run: () => void) =>
     ? void requestIdleCallback(run, { timeout: 3_000 })
     : void scheduleKinBounded({ delayMs: 1_000, maxRuns: 1 }, run);
 
-// What the page itself still fetches comes first: two seconds with no request finishing (a minute at most).
+// What the page itself still fetches comes first: half a second with none of its own files
+// arriving (a minute at most). Its API calls and pictures don't count: some never stop.
 const whenNetworkQuiet = (run: () => void) => {
   let last = performance.now();
   let checks = 0;
-  const observer = new PerformanceObserver(() => {
-    last = performance.now();
+  const observer = new PerformanceObserver((list) => {
+    if (list.getEntries().some((entry) => new URL(entry.name).pathname.startsWith("/assets/")))
+      last = performance.now();
   });
   observer.observe({ type: "resource" });
   scheduleKinBounded({ delayMs: 250, maxRuns: 240 }, () => {
     checks += 1;
-    if (performance.now() - last < 2_000 && checks < 240) return true;
+    if (performance.now() - last < 500 && checks < 240) return true;
     observer.disconnect();
     if (checks < 240) run();
   });
 };
+
+/** Code a pointer or focus is heading for, unless the browser asks to save data. */
+export function kinLoadOnIntent(load: () => Promise<unknown>) {
+  if (!saveData()) void load();
+}
 
 const started = new Set<() => Promise<unknown>>();
 

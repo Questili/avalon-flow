@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { SidebarRouteReveal } from "../components/sidebar/routeReveal";
 import { kinLazy, KinLazy } from "./KinLazy";
 import { kinListAt } from "./kinListSwitch";
-import { useKinLoadAhead } from "./kinNextCode";
+import { kinLoadOnIntent, useKinLoadAhead } from "./kinNextCode";
 
 const ThreadSidebar = kinLazy(() => import("../components/Sidebar"));
 
@@ -11,7 +11,8 @@ const ThreadSidebar = kinLazy(() => import("../components/Sidebar"));
 // is already on its way: `kinCodingStartup`).
 if (kinListAt(window.location.pathname) !== "kin") void ThreadSidebar.load();
 
-// A thread is what the list opens next (main loads its view with the app): ahead, once it is drawn.
+// A thread is what the list opens next (main loads its view with the app): ahead once the page's
+// own files are in, or as soon as a pointer or focus reaches the list.
 const loadThreadView = () => import("../components/ThreadRouteView");
 function ThreadViewAhead() {
   useKinLoadAhead(true, loadThreadView, "quiet");
@@ -30,7 +31,11 @@ export function KinThreadSidebar(props: {
   if (!props.hidden && !shown) setShown(true);
   if (!shown) return null;
   return (
-    <div className={props.hidden ? "hidden" : "contents"}>
+    <div
+      className={props.hidden ? "hidden" : "contents"}
+      onPointerOverCapture={() => kinLoadOnIntent(loadThreadView)}
+      onFocusCapture={() => kinLoadOnIntent(loadThreadView)}
+    >
       <KinLazy fallback={null}>
         <ThreadSidebar routeReveal={props.routeReveal} />
         <ThreadViewAhead />

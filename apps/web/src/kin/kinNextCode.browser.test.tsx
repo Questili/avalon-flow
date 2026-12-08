@@ -72,9 +72,24 @@ describe("loading the task's code ahead", () => {
     const { seen, load } = counted();
     await using _screen = await screenLoadingAhead(load, "quiet");
     await idle();
-    await fetch(`/invented-still-arriving.json?${Math.random()}`).catch(() => undefined);
+    await fetch(`/assets/invented-still-arriving.js?${Math.random()}`).catch(() => undefined);
     await idle();
     expect(seen.loads).toBe(0);
     await expect.poll(() => seen.loads, { timeout: 8_000, interval: 250 }).toBe(1);
+  });
+
+  it("doesn't wait on the page's API calls, which may never stop", async () => {
+    const { seen, load } = counted();
+    let calling = true;
+    const call = async () => {
+      while (calling) await fetch(`/api/invented-poll?${Math.random()}`).catch(() => undefined);
+    };
+    void call();
+    try {
+      await using _screen = await screenLoadingAhead(load, "quiet");
+      await expect.poll(() => seen.loads, { timeout: 8_000, interval: 250 }).toBe(1);
+    } finally {
+      calling = false;
+    }
   });
 });
