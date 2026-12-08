@@ -9,9 +9,9 @@ import {
   markOutside,
   normalizeWebAddress,
   outsideRead,
-  pageSeen,
   rememberPages,
   rememberTextLinks,
+  seenPage,
 } from "../lead/OutsideContent.ts";
 import { leadTool, type Lead } from "../work/leadWork.ts";
 import { PAGE_NOT_GIVEN, PAGE_QUOTE_LABEL, pageLine } from "./text.ts";
@@ -128,15 +128,30 @@ const wakingMessages = Effect.fnUntraced(function* (lead: Lead) {
   return rows.map((row) => ({ ...splitTypedText(row.body), typed: row.typed === 1 }));
 });
 
+const typedMatch = (
+  messages: ReadonlyArray<{ readonly typed: boolean; readonly typedText: string }>,
+  address: string,
+): string | undefined => {
+  const wanted = normalizeWebAddress(address);
+  if (wanted === undefined) return undefined;
+  for (const message of messages) {
+    if (!message.typed) continue;
+    for (const link of extractWebLinks(message.typedText)) {
+      if (normalizeWebAddress(link) === wanted) return link;
+    }
+  }
+  return undefined;
+};
+
 /**
- * One public page, read through the guard; the turn is marked outside-read before its text
- * returns. Once outside text is in the turn — read by a tool or pasted/forwarded into chat — an
- * address could carry what the turn knows to whoever owns the site, so only one a person typed
- * this turn outside quoted blocks or a link something this turn read or pasted gave verbatim, goes.
+ * Reads one public page and marks the turn outside-read before returning its text. Once outside
+ * text is in the turn (read by a tool or pasted in chat), only an address a person typed outside
+ * quotes or a link shown verbatim goes, fetched at its recorded canonical spelling.
  */
 const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPageInput.Type) {
   const address = stripFragment(input.url.trim());
-  if (!pageSeen(lead, address)) {
+  let target = seenPage(lead, address);
+  if (target === undefined) {
     const outside = yield* outsideRead(lead);
     const messages = yield* wakingMessages(lead);
     const hasQuoted = messages.some((message) => message.hasQuoted);
@@ -145,19 +160,16 @@ const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPag
       .map((message) => message.quotedText);
     if (quotedTexts.length > 0) yield* rememberTextLinks(lead, quotedTexts);
     if (outside || hasQuoted) {
-      const wanted = normalizeWebAddress(address);
-      const gave =
-        wanted !== undefined &&
-        messages.some(
-          (message) => message.typed && extractWebLinks(message.typedText).includes(wanted),
-        );
-      if (!pageSeen(lead, address) && !gave)
+      target = typedMatch(messages, address) ?? seenPage(lead, address);
+      if (target === undefined)
         return yield* new KinChatError({ reason: "not_allowed", message: PAGE_NOT_GIVEN });
+    } else {
+      target = address;
     }
   }
-  const page = yield* (yield* KinWebPages).read(address);
+  const page = yield* (yield* KinWebPages).read(target);
   yield* markOutside(lead, `web:${new URL(page.url).hostname.slice(0, 120)}`);
-  yield* rememberPages(lead, [address, page.url, ...page.links, ...extractWebLinks(page.text)]);
+  yield* rememberPages(lead, [target, page.url, ...page.links, ...extractWebLinks(page.text)]);
   const moreLinks = page.links.filter((link) => !page.text.includes(`(${link})`));
   const shown = new URL(page.url);
   shown.search = "";

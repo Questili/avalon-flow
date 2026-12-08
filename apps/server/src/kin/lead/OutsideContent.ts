@@ -791,29 +791,35 @@ const decodeHrefEntities = (raw: string) =>
       })
     : raw;
 
-/**
- * Canonical web address for exact-token matching: lowercase scheme/host and default port via `URL`,
- * fragment stripped, and at most one trailing slash removed from a non-root path.
- */
-export const normalizeWebAddress = (raw: string): string | undefined => {
+const parseWebAddress = (
+  raw: string,
+): { readonly key: string; readonly canonical: string } | undefined => {
   if (!URL.canParse(raw)) return undefined;
   const url = new URL(raw);
   if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
   url.hash = "";
+  const canonical = url.href;
   if (url.pathname.length > 1 && url.pathname.endsWith("/"))
     url.pathname = url.pathname.slice(0, -1);
-  return url.href;
+  return { key: url.href, canonical };
 };
 
 /**
- * Extracts normalized http(s) URL tokens from text (and optionally HTML `href` values).
+ * Canonical web address key for exact-token matching: lowercase scheme/host and default port via
+ * `URL`, fragment stripped, and at most one trailing slash removed from a non-root path.
+ */
+export const normalizeWebAddress = (raw: string): string | undefined => parseWebAddress(raw)?.key;
+
+/**
+ * Extracts canonical http(s) URL tokens from text (and optionally HTML `href` values), deduped by
+ * `normalizeWebAddress` while preserving the source's trailing slash for fetching.
  * Naturally bounded by the already-bounded size of the text read; no link-count cap.
  */
 export const extractWebLinks = (
   text: string,
   options?: { readonly htmlHref?: boolean },
 ): ReadonlyArray<string> => {
-  const found = new Set<string>();
+  const found = new Map<string, string>();
   const source =
     options?.htmlHref === true && /href\s*=/i.test(text)
       ? text.replace(HTML_HREF, (whole, doubleQ?: string, singleQ?: string, bare?: string) => {
@@ -822,16 +828,15 @@ export const extractWebLinks = (
         })
       : text;
   for (const match of source.matchAll(URL_TOKEN)) {
-    const normalized = normalizeWebAddress(stripTrailing(match[1]!));
-    if (normalized !== undefined) found.add(normalized);
+    const parsed = parseWebAddress(stripTrailing(match[1]!));
+    if (parsed !== undefined && !found.has(parsed.key)) found.set(parsed.key, parsed.canonical);
   }
-  return [...found];
+  return [...found.values()];
 };
 
-/** Per wake-up, the normalized web addresses it read (`web_page`, mail, files): newest 200 turns. */
-const pagesSeen = new Map<string, Set<string>>();
+/** Per wake-up, `normalizeWebAddress` -> canonical recorded URL it read: newest 200 turns. */
+const pagesSeen = new Map<string, Map<string, string>>();
 const turnKey = (turn: Pick<Turn, "orgId" | "wakeupId">) => `${turn.orgId} ${turn.wakeupId}`;
-const pageKey = normalizeWebAddress;
 
 /** Pages the turn read, and the links they gave, which it may open after outside text. */
 export const rememberPages = (
@@ -840,12 +845,12 @@ export const rememberPages = (
 ) =>
   Effect.sync(() => {
     const key = turnKey(turn);
-    const seen = pagesSeen.get(key) ?? new Set<string>();
+    const seen = pagesSeen.get(key) ?? new Map<string, string>();
     pagesSeen.delete(key);
     pagesSeen.set(key, seen);
     for (const address of addresses) {
-      const page = pageKey(address);
-      if (page !== undefined) seen.add(page);
+      const parsed = parseWebAddress(address);
+      if (parsed !== undefined && !seen.has(parsed.key)) seen.set(parsed.key, parsed.canonical);
     }
     for (const old of pagesSeen.keys()) {
       if (pagesSeen.size <= PAGES_TURNS) break;
@@ -859,18 +864,21 @@ export const rememberTextLinks = (
   texts: ReadonlyArray<string | null | undefined>,
 ) =>
   Effect.suspend(() => {
-    const found = new Set<string>();
+    const found: Array<string> = [];
     for (const text of texts) {
       if (text === null || text === undefined || text === "") continue;
-      for (const link of extractWebLinks(text, { htmlHref: true })) found.add(link);
+      for (const link of extractWebLinks(text, { htmlHref: true })) found.push(link);
     }
-    return found.size === 0 ? Effect.void : rememberPages(turn, [...found]);
+    return found.length === 0 ? Effect.void : rememberPages(turn, found);
   });
 
-/** Whether the turn read this page, or something it read links to it. */
-export const pageSeen = (turn: Pick<Turn, "orgId" | "wakeupId">, address: string) => {
-  const page = pageKey(address);
-  return page !== undefined && pagesSeen.get(turnKey(turn))?.has(page) === true;
+/** The recorded canonical URL if this turn read it or saw it linked, else undefined. */
+export const seenPage = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  address: string,
+): string | undefined => {
+  const page = normalizeWebAddress(address);
+  return page === undefined ? undefined : pagesSeen.get(turnKey(turn))?.get(page);
 };
 
 /**
