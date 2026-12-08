@@ -764,7 +764,7 @@ function KinChoiceCard(props: {
   readonly ownerLevel: boolean | undefined;
   readonly onTapped?: (() => void) | undefined;
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
-  readonly direct?: boolean;
+  readonly direct?: boolean | undefined;
 }) {
   const { choice, environmentId } = props;
   const blocks = props.ask?.kind === "blocks" && choice.send === null ? props.ask : null;
