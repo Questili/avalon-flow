@@ -185,11 +185,14 @@ export const kinLogoSetInput = (
 ): KinCompanyProfileSetInput => ({ orgId, rev: profile.rev, logo });
 
 /** Kin's copy of the logo, as the asset the client reads to show it. */
+// Inline: served as a download, an SVG logo doesn't draw in an <img>. The host checked the
+// file is a PNG, JPEG or script-free SVG before keeping it.
 export const kinLogoResource = (logo: KinCompanyLogo): AssetResource => ({
   _tag: "attachment",
   attachmentId: logo.attachmentId,
   fileName: logo.name,
   mimeType: logo.mimeType,
+  disposition: "inline",
 });
 
 /** The sample header's look: what a template with no brand of its own falls back to. */
