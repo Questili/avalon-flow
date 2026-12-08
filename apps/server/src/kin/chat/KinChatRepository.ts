@@ -185,6 +185,12 @@ export const replyGroupKeySql = (sql: SqlClient.SqlClient, alias: "m" | "reply")
 
 const decodeHistory = Schema.decodeEffect(KinChatHistoryInput);
 const decodeSeq = Schema.decodeEffect(NonNegativeInt);
+// A task's steps as Work stores them (`steps_json`): in order, each its words and whether ticked.
+const decodeTaskSteps = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Array(Schema.Struct({ title: Schema.String, done: Schema.Boolean })),
+  ),
+);
 const decodeResume = Schema.decodeEffect(
   Schema.Struct({
     afterSeq: NonNegativeInt,
@@ -929,6 +935,10 @@ export class KinChatRepository extends Context.Service<
       input: MemberScope & { readonly updatedAt: IsoDateTime },
     ) => Effect.Effect<number | undefined, RepositoryError>;
     readonly unreadCount: (input: MemberScope) => Effect.Effect<number, RepositoryError>;
+    /** A task's live reference, as its chat carries it. */
+    readonly taskRef: (
+      input: Scope & { readonly recordId: string },
+    ) => Effect.Effect<Option.Option<KinChatTaskRef>, RepositoryError>;
     /** `unreadCount` of each chat the person is in, by chat id. */
     readonly unreadCounts: (
       input: Scope & { readonly personId: KinPersonId },
@@ -1138,16 +1148,13 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toRepositoryError("KinChatRepository.getAgent")),
   );
-  const hydrateTasks = Effect.fnUntraced(function* (
+  /** Each task's live reference, as a task's chat carries it; only its viewers see the chat. */
+  const taskRefs = Effect.fn("KinChatRepository.taskRefs")(function* (
     orgId: KinOrgId,
-    rows: ReadonlyArray<ChatRow>,
-  ): Effect.fn.Return<ReadonlyArray<KinChat>, RepositoryError> {
-    const taskIds = [
-      ...new Set(rows.flatMap((row) => (row.taskRecordId === null ? [] : [row.taskRecordId]))),
-    ];
-    if (taskIds.length === 0) {
-      return rows.map(({ taskRecordId: _id, ...chat }) => chat);
-    }
+    taskIds: ReadonlyArray<string>,
+  ) {
+    const byId = new Map<string, KinChatTaskRef>();
+    if (taskIds.length === 0) return byId;
     const nowMs = yield* Clock.currentTimeMillis;
     const tasks = yield* sql<{
       recordId: string;
@@ -1157,36 +1164,26 @@ const make = Effect.gen(function* () {
       dueAt: number | null;
       dueAllDay: number;
       closedAt: number | null;
-      fieldsJson: string;
-    }>`SELECT record_id AS "recordId", key, title, state,
-        due_at AS "dueAt", due_all_day AS "dueAllDay",
-        closed_at AS "closedAt", fields_json AS "fieldsJson"
-      FROM kin_records
-      WHERE org_id = ${orgId} AND record_id IN ${idsIn(taskIds)}`.pipe(
+      stepsJson: string | null;
+      holderName: string | null;
+    }>`SELECT r.record_id AS "recordId", r.key, r.title, r.state,
+        r.due_at AS "dueAt", r.due_all_day AS "dueAllDay",
+        r.closed_at AS "closedAt", r.steps_json AS "stepsJson",
+        CASE r.owner_kind
+          WHEN 'person' THEN (SELECT p.display_name FROM kin_people p
+            WHERE p.org_id = r.org_id AND p.person_id = r.owner_id)
+          ELSE (SELECT a.display_name FROM kin_agents a
+            WHERE a.org_id = r.org_id AND a.agent_id = r.owner_id)
+        END AS "holderName"
+      FROM kin_records r
+      WHERE r.org_id = ${orgId} AND r.record_id IN ${idsIn(taskIds)}`.pipe(
       NodeSqliteClient.readOnly,
-      Effect.mapError(toRepositoryError("KinChatRepository.hydrateTasks")),
+      Effect.mapError(toRepositoryError("KinChatRepository.taskRefs")),
     );
-    const decodeTaskFields = Schema.decodeUnknownOption(
-      Schema.fromJsonString(
-        Schema.Struct({
-          steps: Schema.optional(
-            Schema.Array(Schema.Struct({ done: Schema.optional(Schema.Boolean) })),
-          ),
-        }),
-      ),
-    );
-    const byId = new Map<string, KinChatTaskRef>();
     for (const row of tasks) {
-      let steps: { readonly done: number; readonly total: number } | undefined;
-      const parsed = decodeTaskFields(row.fieldsJson);
-      if (
-        Option.isSome(parsed) &&
-        parsed.value.steps !== undefined &&
-        parsed.value.steps.length > 0
-      ) {
-        const done = parsed.value.steps.filter((s) => s.done === true).length;
-        steps = { done, total: parsed.value.steps.length };
-      }
+      const steps =
+        row.stepsJson === null ? [] : Option.getOrElse(decodeTaskSteps(row.stepsJson), () => []);
+      const next = steps.find((step) => !step.done);
       const closed = row.state === "done" || row.state === "dropped";
       byId.set(row.recordId, {
         key: row.key,
@@ -1197,9 +1194,27 @@ const make = Effect.gen(function* () {
         late: !closed && row.dueAt !== null && row.dueAt < nowMs,
         closedAt:
           row.closedAt === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.closedAt)),
-        ...(steps === undefined ? {} : { steps }),
+        ...(steps.length === 0
+          ? {}
+          : { steps: { done: steps.filter((step) => step.done).length, total: steps.length } }),
+        ...(row.holderName === null ? {} : { holderName: row.holderName }),
+        ...(next === undefined ? {} : { nextStep: next.title }),
       });
     }
+    return byId;
+  });
+
+  const hydrateTasks = Effect.fnUntraced(function* (
+    orgId: KinOrgId,
+    rows: ReadonlyArray<ChatRow>,
+  ): Effect.fn.Return<ReadonlyArray<KinChat>, RepositoryError> {
+    const taskIds = [
+      ...new Set(rows.flatMap((row) => (row.taskRecordId === null ? [] : [row.taskRecordId]))),
+    ];
+    if (taskIds.length === 0) {
+      return rows.map(({ taskRecordId: _id, ...chat }) => chat);
+    }
+    const byId = yield* taskRefs(orgId, taskIds);
     return rows.map(({ taskRecordId, ...chat }) => {
       const task = taskRecordId === null ? undefined : byId.get(taskRecordId);
       return task === undefined ? chat : { ...chat, task };
@@ -3133,6 +3148,11 @@ const make = Effect.gen(function* () {
       Effect.mapError(toRepositoryError("KinChatRepository.markUnread")),
     ),
     unreadCount,
+    taskRef: Effect.fn("KinChatRepository.taskRef")(function* (input) {
+      return Option.fromUndefinedOr(
+        (yield* taskRefs(input.orgId, [input.recordId])).get(input.recordId),
+      );
+    }),
     unreadCounts: Effect.fn("KinChatRepository.unreadCounts")(
       function* (input) {
         const rows = yield* unreadByChat(input, sql`1 = 1`);

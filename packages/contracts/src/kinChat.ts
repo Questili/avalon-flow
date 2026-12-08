@@ -170,6 +170,10 @@ export const KinChatTaskRef = Schema.Struct({
   late: Schema.Boolean,
   closedAt: Schema.NullOr(IsoDateTime),
   steps: Schema.optionalKey(Schema.Struct({ done: NonNegativeInt, total: PositiveInt })),
+  /** Who holds the task, by name; absent from older hosts. */
+  holderName: Schema.optionalKey(Schema.String),
+  /** The first step not yet ticked, in its own words; absent with none, and from older hosts. */
+  nextStep: Schema.optionalKey(Schema.String),
 });
 export type KinChatTaskRef = typeof KinChatTaskRef.Type;
 

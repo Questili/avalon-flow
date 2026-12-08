@@ -663,6 +663,18 @@ const samples = {
       closedAt: null,
       steps: { done: 1, total: 3 },
     },
+    {
+      key: "W-12",
+      title: "Fix deploy",
+      state: "open",
+      dueAt: at,
+      dueAllDay: false,
+      late: false,
+      closedAt: null,
+      steps: { done: 1, total: 3 },
+      holderName: "Zoya",
+      nextStep: "Roll back the cache",
+    },
   ],
 } satisfies Record<SchemaName, ReadonlyArray<unknown>>;
 

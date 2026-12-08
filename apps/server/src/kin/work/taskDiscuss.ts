@@ -6,7 +6,6 @@ import {
   KinChatError,
   KinChatId,
   type KinChat,
-  type KinChatTaskRef,
   KinMemberId,
   type KinOrgId,
   KinPersonId,
@@ -40,7 +39,7 @@ import { fieldList, parseFields } from "./lists.ts";
 import { viewerOf, writerOf } from "./ownerWork.ts";
 import { principalText } from "./projectSpine.ts";
 import { canHearRecord, personSeesRecord } from "./recordSight.ts";
-import { iso, notFound, type RecordRow, unavailable, workFailure } from "./recordRows.ts";
+import { notFound, type RecordRow, unavailable, workFailure } from "./recordRows.ts";
 
 const isKinChatError = Schema.is(KinChatError);
 
@@ -52,32 +51,6 @@ const taskMemberIdFor = (orgId: KinOrgId, chatId: KinChatId, personId: KinPerson
 
 const chatTitleOf = (row: Pick<RecordRow, "title" | "key">) =>
   row.title.trim().slice(0, 120) || row.key;
-
-const taskRefFromRow = (row: RecordRow, nowMs: number): KinChatTaskRef => {
-  let steps: { readonly done: number; readonly total: number } | undefined;
-  try {
-    const parsed = JSON.parse(row.fieldsJson) as { readonly steps?: unknown };
-    if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
-      const done = parsed.steps.filter(
-        (s) => typeof s === "object" && s !== null && (s as { done?: unknown }).done === true,
-      ).length;
-      steps = { done, total: parsed.steps.length };
-    }
-  } catch {
-    // Ignore malformed fields JSON.
-  }
-  const closed = row.state === "done" || row.state === "dropped";
-  return {
-    key: row.key,
-    title: row.title,
-    state: row.state,
-    dueAt: row.dueAt === null ? null : iso(row.dueAt),
-    dueAllDay: row.dueAllDay === 1,
-    late: !closed && row.dueAt !== null && row.dueAt < nowMs,
-    closedAt: row.closedAt === null ? null : iso(row.closedAt),
-    ...(steps === undefined ? {} : { steps }),
-  };
-};
 
 /** Active people who belong to a task: holder, asker, alsoOn, plus any extra people requested. */
 const taskPeopleIds = Effect.fn("KinTaskDiscuss.taskPeopleIds")(function* (
@@ -377,11 +350,15 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
   const members = yield* taskPeopleIds(orgId, row, extraPeople);
   if (members.length <= 1) {
     const agent = yield* personAgentChat(orgId, me);
+    const task = yield* repo
+      .taskRef({ orgId, recordId: row.recordId })
+      .pipe(Effect.mapError(() => unavailable));
+    if (Option.isNone(task)) return yield* notFound(row.key);
     return {
       _tag: "solo" as const,
       agentChatId: agent.agentChatId,
       agentId: agent.agentId,
-      task: taskRefFromRow(row, nowMs),
+      task: task.value,
     } satisfies KinWorkDiscussResult;
   }
 

@@ -2586,6 +2586,96 @@ it.effect(
     ),
 );
 
+it.effect(
+  "4d/4e: a task's chat carries its holder, its next step and a step count read from its steps",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: glaze test",
+          owner: { _tag: "person", personId: zoyaId },
+          alsoOn: [{ _tag: "person", personId: arjunId }],
+          steps: ["Mix the glaze", "Fire a tile", "Photograph it"],
+          clientRequestId: "4de-task",
+        });
+        yield* OwnerWork.tickStep([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: task.key,
+          index: 0,
+          title: "Mix the glaze",
+          done: true,
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        assert.deepInclude(opened.chat.task, {
+          steps: { done: 1, total: 3 },
+          holderName: "Zoya",
+          nextStep: "Fire a tile",
+        });
+        // Arjun sees the task, so his list row carries the same.
+        const arjunSnap = yield* ctx.chats
+          .subscribeChats([ctx.arjun], { orgId: ctx.orgId })
+          .pipe(Stream.take(1), Stream.runCollect);
+        const arjunRow =
+          arjunSnap[0]?._tag === "snapshot"
+            ? arjunSnap[0].chats.find((c) => c.chatId === opened.chat.chatId)
+            : undefined;
+        assert.deepInclude(arjunRow?.task, { holderName: "Zoya", nextStep: "Fire a tile" });
+
+        // All ticked: no next step. A solo task's reference reads the same way.
+        for (const [index, title] of [
+          [1, "Fire a tile"],
+          [2, "Photograph it"],
+        ] as const)
+          yield* OwnerWork.tickStep([ctx.rhea], {
+            orgId: ctx.orgId,
+            key: task.key,
+            index,
+            title,
+            done: true,
+          });
+        const done = yield* ctx.repo.getChat({ orgId: ctx.orgId, chatId: opened.chat.chatId });
+        assert.deepInclude(Option.getOrThrow(done).task, { steps: { done: 3, total: 3 } });
+        assert.notProperty(Option.getOrThrow(done).task, "nextStep");
+        const solo = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: solo errand",
+          owner: { _tag: "person", personId: ctx.rhea.personId },
+          steps: ["Post the parcel"],
+          clientRequestId: "4de-solo",
+        });
+        const alone = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: solo.key });
+        if (alone._tag !== "solo") return assert.fail("expected a solo task");
+        assert.deepInclude(alone.task, {
+          steps: { done: 0, total: 1 },
+          nextStep: "Post the parcel",
+        });
+
+        // A teammate who can't see a task never gets its chat, so never its reference.
+        const hidden = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: hidden glaze",
+          owner: { _tag: "person", personId: zoyaId },
+          steps: ["Secret step"],
+          clientRequestId: "4de-hidden",
+        });
+        yield* OwnerWork.update([ctx.rhea], {
+          orgId: ctx.orgId,
+          key: hidden.key,
+          rev: hidden.rev,
+          sensitive: true,
+        });
+        const hiddenChat = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: hidden.key });
+        if (hiddenChat._tag !== "chat") return assert.fail("expected chat");
+        const arjunAgain = yield* ctx.chats
+          .subscribeChats([ctx.arjun], { orgId: ctx.orgId })
+          .pipe(Stream.take(1), Stream.runCollect);
+        assert.notInclude(JSON.stringify(arjunAgain), "Secret step");
+      }),
+    ),
+);
+
 const promiseChatWithZoya = (ctx: Ctx, tag: string) =>
   Effect.gen(function* () {
     const byOwner = {
