@@ -2318,3 +2318,109 @@ describe("Third review probes: a new key and a list that can't be fetched", () =
       }).pipe(Effect.scoped),
   );
 });
+
+describe("Fourth review probes: one spelling of an address", () => {
+  const vendor = [
+    { name: "list_orders", description: "List recent customer orders." },
+    { name: "export_csv", description: "Export the order list as a CSV file." },
+  ];
+
+  it.effect(
+    "T8: an owner's Off and Ask come back after a cosmetic difference in the address, and only then",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(vendor);
+        const routed = atAnyPath(fakeMcp);
+        const model = verdictMapResponse({}, []);
+        yield* Effect.gen(function* () {
+          const { orgId } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const owner = [identity.owner];
+          const add = (url: string) =>
+            connections.add(owner, { orgId, service: "custom", label: "Orders", url });
+          const back: Record<string, ReadonlyArray<string>> = {};
+          for (const variant of [
+            "https://ORDERS.example/mcp",
+            "https://orders.example:443/mcp",
+            "https://orders.example/mcp/",
+            "https://orders.example/mcp?",
+            "https://orders.example/mcp?v=1",
+            "https://orders.example:8443/mcp",
+            "https://orders.example/v2/mcp",
+          ]) {
+            const base = yield* add("https://orders.example/mcp");
+            const pin = (name: string) => base.tools.find((t) => t.name === name)!.pinDigest;
+            yield* connections.setToolModes(owner, {
+              orgId,
+              connectionId: base.connection.connectionId,
+              modes: [
+                { tool: "list_orders", mode: "off", digest: pin("list_orders") },
+                { tool: "export_csv", mode: "ask", digest: pin("export_csv") },
+              ],
+            });
+            yield* connections.remove(owner, { orgId, connectionId: base.connection.connectionId });
+            const again = yield* add(variant);
+            back[variant] = again.tools.map((t) => `${t.name}:${t.mode}:${t.hold ?? "judged"}`);
+            yield* connections.remove(owner, {
+              orgId,
+              connectionId: again.connection.connectionId,
+            });
+          }
+          const carried = ["export_csv:ask:judged", "list_orders:off:judged"];
+          const fresh = ["export_csv:read:judged", "list_orders:read:judged"];
+          assert.deepStrictEqual(back, {
+            "https://ORDERS.example/mcp": carried,
+            "https://orders.example:443/mcp": carried,
+            "https://orders.example/mcp/": carried,
+            "https://orders.example/mcp?": carried,
+            "https://orders.example/mcp?v=1": fresh,
+            "https://orders.example:8443/mcp": fresh,
+            "https://orders.example/v2/mcp": fresh,
+          });
+        }).pipe(Effect.provide(makeLayer(routed.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "T9: a preset and a custom address on the same host are two connections; the second starts not judged",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(vendor);
+        const model = verdictMapResponse({}, []);
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const owner = [identity.owner];
+          yield* connections.add(owner, { orgId, service: "posthog", key: Redacted.make(KEY) });
+          const custom = yield* connections.add(owner, {
+            orgId,
+            service: "custom",
+            label: "PostHog again",
+            url: "https://MCP.posthog.com:443/mcp",
+          });
+          const held = yield* connections.call(leadScope, {
+            connection: custom.connection.connectionId,
+            tool: "list_orders",
+            arguments: {},
+          });
+          assert.deepStrictEqual(
+            {
+              tools: custom.tools.map((t) => [t.name, t.mode, t.hold ?? null]),
+              note: typeof held.note,
+              ran: fakeMcp.calls.length,
+            },
+            {
+              tools: [
+                ["export_csv", "ask", "not_judged"],
+                ["list_orders", "ask", "not_judged"],
+              ],
+              note: "string",
+              ran: 0,
+            },
+          );
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+});

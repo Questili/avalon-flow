@@ -70,6 +70,19 @@ export type ToolRow = {
 };
 
 /** A call on a paused connection is refused, and logged, with this; Recommendations count by it. */
+/**
+ * A connection's address in one spelling, for telling whether two are the same place: lower-case
+ * host, no default port, no trailing slash, empty query or fragment. A different path, port or
+ * non-empty query is a different place.
+ */
+export const addressKey = (address: string) => {
+  const url = new URL(address);
+  return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}${url.search}`;
+};
+
+/** The host (and any port but the default) a connection's address names: one vendor's servers. */
+export const addressHost = (address: string) => new URL(address).host;
+
 export const pausedRefusal = (label: string) =>
   `The owner paused ${label}. Only the owner can resume it.`;
 /** Callable: on and not removed (changed tools stay callable and are re-marked). */

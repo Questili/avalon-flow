@@ -154,6 +154,8 @@ import {
   toolView,
   type ConnectionRow,
   type ToolRow,
+  addressHost,
+  addressKey,
 } from "./ConnectionRows.ts";
 import {
   KinConnectionSecrets,
@@ -1662,29 +1664,30 @@ const make = Effect.gen(function* () {
       row.kind === "builtin" && row.accountLabel !== null && row.accountLabel.trim() !== ""
         ? canonicalAddress(row.accountLabel)
         : null;
-    // A re-add is the same place: the same address (host, port and path), or the same mailbox.
-    // A secret address isn't kept once removed, so it is never known to be the same place.
-    const [priorRemoved] =
+    // A re-add is the same place: the same address (`addressKey`), or the same mailbox, and only
+    // the latest removal there carries. A secret address isn't kept once removed, so it never is.
+    const removedHere =
       row.personId != null || (row.url === null && key === null)
         ? []
-        : yield* sql<{ connectionId: string }>`SELECT connection_id AS "connectionId"
+        : yield* sql<{ connectionId: string; url: string | null }>`SELECT
+              connection_id AS "connectionId", url
             FROM kin_connections
             WHERE org_id = ${orgId} AND person_id IS NULL AND removed_at IS NOT NULL
-              AND COALESCE(preset, '') = ${row.preset ?? ""}
-              AND url_host = ${row.urlHost}
-              AND COALESCE(url, '') = ${row.url ?? ""}
-              AND COALESCE(account_key, '') = ${key ?? ""}
-            ORDER BY removed_at DESC, rowid DESC LIMIT 1`;
+              AND url_host = ${row.urlHost} AND COALESCE(account_key, '') = ${key ?? ""}
+            ORDER BY removed_at DESC, rowid DESC`;
+    const here = row.url === null ? null : addressKey(row.url);
+    const priorRemoved = removedHere.find(
+      (removed) => (removed.url === null ? null : addressKey(removed.url)) === here,
+    );
     const isReadd = priorRemoved !== undefined;
-    // A second live connection to the same vendor is its own: nothing carries between the two,
-    // and its tools start not judged.
+    // A second live connection to the same vendor (its host, preset or typed in) is its own:
+    // nothing carries between the two, and its tools start not judged.
     const secondLive =
       row.personId != null || isBuiltinMail
         ? []
         : yield* sql`SELECT 1 FROM kin_connections
             WHERE org_id = ${orgId} AND person_id IS NULL AND removed_at IS NULL
-              AND connection_id <> ${row.connectionId}
-              AND COALESCE(preset, '') = ${row.preset ?? ""} AND url_host = ${row.urlHost}
+              AND connection_id <> ${row.connectionId} AND url_host = ${row.urlHost}
             LIMIT 1`;
     const prepared = listed.tools.map((tool) => ({
       tool,
@@ -2106,7 +2109,7 @@ const make = Effect.gen(function* () {
         label: input.label ?? preset?.label ?? new URL(url).host,
         kind: "remote",
         url,
-        urlHost: new URL(url).host,
+        urlHost: addressHost(url),
         auth,
         authHeader: auth === "key" ? header : null,
         reach: preset?.reach ?? CUSTOM_REACH,
@@ -3224,9 +3227,9 @@ const make = Effect.gen(function* () {
       url: target.url,
       urlHost:
         target.url !== null
-          ? new URL(target.url).host
+          ? addressHost(target.url)
           : target.secretUrl !== undefined
-            ? new URL(target.secretUrl).host
+            ? addressHost(target.secretUrl)
             : preset.host,
       auth: "oauth",
       authHeader: null,
