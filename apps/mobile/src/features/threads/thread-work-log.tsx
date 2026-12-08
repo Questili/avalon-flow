@@ -128,6 +128,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { startShimmerSteps } from "./work-shimmer-steps";
 import { useMcpServerIcon } from "./McpServerIconsContext";
+import { kinWaitsForTap } from "../chats/components/KinOutsideCard";
 
 const SHIMMER_WIDTH = 72;
 const SHIMMER_ICON_AND_GAP_WIDTH = 30;
@@ -1856,6 +1857,8 @@ function ToolActivityImage(props: {
 }) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  if (kinWaitsForTap(props.source, false))
+    return <WorkLogIcon icon={props.fallback} color={props.color} />;
   return (
     <View className="h-4 w-4 items-center justify-center overflow-hidden rounded-[3px] bg-screen">
       {!loaded || failed ? <WorkLogIcon icon={props.fallback} color={props.color} /> : null}

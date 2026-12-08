@@ -405,7 +405,6 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     () => ({ ...baseMarkdownStyle, linkVariants }),
     [baseMarkdownStyle, linkVariants],
   );
-  const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);
   const renderers = {
     image: renderImage
       ? (block: MarkdownImageBlock) => {
@@ -429,6 +428,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         resolveNativeImageSource,
       ),
   };
+  const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);
   const renderMarkdown = (openAndroidMenu?: () => void) => {
     const onLinkLongPress =
       Platform.OS === "android" && props.fileContextMenu
@@ -462,7 +462,9 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           onLinksChange={onLinksChange}
           renderers={renderers}
           resolveImageSource={resolveNativeImageSource}
-          onImagePress={openImage ? ({ url }) => openImage(url) : undefined}
+          onImagePress={
+            props.onImagePress || props.onLinkPress ? ({ url }) => openImage?.(url) : undefined
+          }
           linkRecognition={linkRecognition}
           containerStyle={{ flexShrink: 1, minWidth: 0 }}
           flavor="github"

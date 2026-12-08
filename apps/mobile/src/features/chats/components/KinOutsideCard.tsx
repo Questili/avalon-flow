@@ -97,13 +97,7 @@ export function useKinOutsideCard(
   const [loaded, setLoaded] = useState(false);
   if (loaded || !kinWaitsForTap(address, viaHost)) return null;
   const name = caption?.trim();
-  const label = video
-    ? name
-      ? gt`Video: ${{ name }}`
-      : gt`Video`
-    : name
-      ? gt`Image: ${{ alt: name }}`
-      : gt`Image`;
+  const label = video ? name || gt`Video` : name ? gt`Image: ${{ alt: name }}` : gt`Image`;
   return (
     <KinOutsideCard address={address} label={label} video={video} onLoad={() => setLoaded(true)} />
   );

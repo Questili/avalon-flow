@@ -214,7 +214,7 @@ describe("outside pictures on the phone", () => {
     expect(phone.alerts.map(({ message }) => message)).toEqual([
       "https://attacker.example/i.png?d=5",
     ]);
-    await act(async () => phone.alerts[0]!.buttons.find(({ text }) => text === "Load")!.onPress!());
+    await act(async () => phone.alerts[0]!.buttons.find(({ text }) => text === "Show")!.onPress!());
     expect(opened).toEqual(["https:/attacker.example/i.png?d=5"]);
     await act(async () => placeholder("docs/a.png").click());
     expect(opened).toEqual(["https:/attacker.example/i.png?d=5", "docs/a.png"]);

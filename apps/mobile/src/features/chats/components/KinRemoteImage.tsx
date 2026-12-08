@@ -48,7 +48,7 @@ export function useKinRemoteImages(
             if (!outside(href)) return open(href);
             Alert.alert(gt`Load this image?`, kinOutsideAddress(href), [
               { text: gt`Cancel`, style: "cancel" },
-              { text: gt`Load`, onPress: () => open(href) },
+              { text: gt`Show`, onPress: () => open(href) },
             ]);
           },
   };
