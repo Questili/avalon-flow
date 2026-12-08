@@ -2,7 +2,7 @@ import { cutText } from "../text.ts";
 import { STORED_UPDATE_PREFIX } from "../reply/turnVoice.ts";
 import { filesSwitch } from "../files/switch.ts";
 import { ACTIVE_RUN_STATUSES } from "../../orchestration-v2/ThreadManagementService.ts";
-import type { McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
+import { McpInvocationContext, type McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { wakeupOfRuns } from "./wakeupRuns.ts";
 import {
   KIN_MONEY_SECTION,
@@ -135,8 +135,6 @@ type InsertMessage = Omit<KinMessage, "seq" | "authorRole" | "clientMessageId" |
   readonly wakeupId?: KinWakeupId | undefined;
   readonly placeReplyFigures?: true | "named" | undefined;
   readonly recordWakeup?: true | undefined;
-  /** The turn whose tool raised Kin's own card, posted outside that turn's chat. */
-  readonly postedFor?: KinWakeupId | undefined;
   /** Pictures Kin drew for this agent: each doc version is read here, in the write's transaction. */
   readonly pictureRefs?: ReadonlyArray<PictureDoc> | undefined;
   // Only Kin itself (worker task cards, a failed send's mail again) posts outside a wake-up.
@@ -705,7 +703,7 @@ export class KinChatRepository extends Context.Service<
         readonly wakeupId: KinWakeupId;
       },
     ) => Effect.Effect<boolean, RepositoryError>;
-    /** What the thread's running wake-up has posted in the chat so far. */
+    /** What the running turn whose tool call this is, else the thread's, has posted in the chat. */
     readonly wakeupPosts: (
       input: ChatScope & { readonly agentId: KinAgentId; readonly threadId: ThreadId },
     ) => Effect.Effect<{ readonly messages: number; readonly chars: number }, RepositoryError>;
@@ -1391,14 +1389,22 @@ const make = Effect.gen(function* () {
   );
   const hasRunningWakeup = (input: Parameters<typeof runningWakeupOf>[0]) =>
     runningWakeupOf(input).pipe(Effect.map(Option.isSome));
+  // A post naming no turn is the turn's whose tool call it runs in, found by the call's own thread:
+  // Kin's own cards borrow other threads. A delegated child's call is no turn's.
+  const callingThread = (given?: McpThreadCaller) =>
+    Effect.map(Effect.serviceOption(McpInvocationContext), (scope) => {
+      const thread = given ?? Option.getOrUndefined(scope)?.thread;
+      return thread === undefined || thread.subagent === true ? undefined : thread.threadId;
+    });
   const wakeupPosts = Effect.fn("KinChatRepository.wakeupPosts")(
     function* (input: ChatScope & { readonly agentId: KinAgentId; readonly threadId: ThreadId }) {
+      const threadId = (yield* callingThread()) ?? input.threadId;
       const rows = yield* sql<{ messages: number; chars: number }>`
         SELECT COUNT(m.message_id) AS messages, COALESCE(SUM(length(m.body)), 0) AS chars
         FROM kin_wakeups w JOIN kin_messages m ON m.org_id = w.org_id AND m.chat_id = ${input.chatId}
           AND m.posting_wakeup_id = w.wakeup_id
         WHERE w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}
-          AND w.thread_id = ${input.threadId} AND w.status = 'running'
+          AND w.thread_id = ${threadId} AND w.status = 'running'
           AND NOT ${isContinuation(sql, "m")}
         GROUP BY w.wakeup_id ORDER BY w.wakeup_id LIMIT 1`;
       return { messages: rows[0]?.messages ?? 0, chars: rows[0]?.chars ?? 0 };
@@ -2919,12 +2925,11 @@ const make = Effect.gen(function* () {
                       input.recordWakeup === true)
                   ? (input.wakeupId ?? null)
                   : null;
-            // The turn that posted it. Kin's own post borrows a thread: it names a turn only when that
-            // turn raised it (`postedFor`, a notice's source, or the caller's thread), never the thread's.
+            // The turn that posted it: the one named, else the one whose tool call this write runs in.
             const posted =
               input.wakeupId ??
-              input.postedFor ??
               (input.serverPosted === undefined ? undefined : input.sourceWakeupId);
+            const called = yield* callingThread(input.caller);
             const postingWakeupId =
               author._tag !== "agent"
                 ? null
@@ -2932,19 +2937,12 @@ const make = Effect.gen(function* () {
                   ? ((yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
                       FROM kin_wakeups WHERE org_id = ${input.orgId} AND agent_id = ${author.agentId}
                         AND wakeup_id = ${posted} AND status = 'running'`)[0]?.wakeupId ?? null)
-                  : input.caller !== undefined &&
-                      (input.serverPosted === undefined ||
-                        (yield* hasRunningWakeup({
-                          orgId: input.orgId,
-                          agentId: author.agentId,
-                          threadId: author.threadId,
-                          caller: input.caller,
-                        })))
-                    ? ((yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
+                  : called === undefined
+                    ? null
+                    : ((yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
                         FROM kin_wakeups WHERE org_id = ${input.orgId} AND agent_id = ${author.agentId}
-                          AND thread_id = ${author.threadId} AND status = 'running'
-                        ORDER BY wakeup_id LIMIT 1`)[0]?.wakeupId ?? null)
-                    : null;
+                          AND thread_id = ${called} AND status = 'running'
+                        ORDER BY wakeup_id LIMIT 1`)[0]?.wakeupId ?? null);
             const inserted =
               yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id, author_agent_id,
  author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, attachments_json, refs_json, intent, mentions_json, reply_to,

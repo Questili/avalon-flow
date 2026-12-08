@@ -31,7 +31,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import type { RelayAttempt } from "../reply/promises.ts";
-import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import { McpInvocationContext, type McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import type { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -1484,22 +1484,28 @@ it.effect(
           chatId: theirs,
           messageId: message.messageId,
         });
-        const relayed = yield* handoff.relay(
-          scopeFor(chief),
-          {
-            to: me,
-            text: "Can W-7 move to 1 Feb? I'm on leave 20 to 29 January.",
-            sourceEventId: "zoya-event",
-          },
-          postTo,
-        );
+        // As `/kin/mcp` runs it: inside the turn's own tool call.
+        const relayed = yield* handoff
+          .relay(
+            scopeFor(chief),
+            {
+              to: me,
+              text: "Can W-7 move to 1 Feb? I'm on leave 20 to 29 January.",
+              sourceEventId: "zoya-event",
+            },
+            postTo,
+          )
+          .pipe(Effect.provideService(McpInvocationContext, scopeFor(chief)));
         assert.strictEqual(relayed.to, me);
         // Posted by the agent, marked as Zoya's: "Sent by Zoya Sheikh, via Chief of staff".
         const passedOn = (chatId: string) =>
-          sql<{ author: string; body: string; relay: string }>`SELECT
-              author_kind AS author, body, relay_json AS relay FROM kin_messages
+          sql<{ author: string; body: string; relay: string; postedBy: string | null }>`SELECT
+              author_kind AS author, body, relay_json AS relay, posting_wakeup_id AS "postedBy"
+            FROM kin_messages
             WHERE org_id = ${orgId} AND chat_id = ${chatId} AND relay_json IS NOT NULL`;
         const toHim = yield* passedOn(ctx.chiefChat);
+        // The relay is the work of the turn that sent it, though it lands in another chat.
+        assert.strictEqual(toHim[0]?.postedBy, `${chief}-wake`);
         assert.deepStrictEqual(
           toHim.map(({ author, body }) => ({ author, body })),
           [

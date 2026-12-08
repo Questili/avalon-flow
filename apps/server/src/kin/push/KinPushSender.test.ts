@@ -442,7 +442,7 @@ describe("KinPushSender", () => {
         kind: "system",
         body: "Asked for: GST portal password",
       });
-      yield* sql`UPDATE kin_messages SET source_wakeup_id = 'wk_gst', posting_wakeup_id = 'wk_gst' WHERE message_id = ${card}`;
+      yield* sql`UPDATE kin_messages SET source_wakeup_id = 'wk_gst' WHERE message_id = ${card}`;
       const widgetId = KinWidgetId.make(`w_${card}`);
       yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
           revision, state_json, awaiting_json, updated_at)
@@ -975,7 +975,8 @@ describe("KinPushSender", () => {
             chatId: "chat_dm",
             body: "## Needs you\n- The Orbit Dental renewal waits on you.",
           });
-          yield* sql`UPDATE kin_messages SET form = ${form}, created_at = ${iso(at + 30_000)}
+          yield* sql`UPDATE kin_messages SET form = ${form}, created_at = ${iso(at + 30_000)},
+              posting_wakeup_id = ${id}
             WHERE message_id = ${messageId}`;
           return messageId;
         });
@@ -1011,7 +1012,8 @@ describe("KinPushSender", () => {
       yield* sql`UPDATE kin_messages SET chat_id = 'chat_dm', form = 'brief',
           body = '## Needs you\n- Renew Orbit Dental on the same terms?', author_kind = 'agent',
           author_agent_id = 'lead_fin', author_owner_person_id = ${owner},
-          author_thread_id = 'thread-fin', author_member_id = 'm_fin_dm', created_at = ${iso(monday + 30_000)}
+          author_thread_id = 'thread-fin', author_member_id = 'm_fin_dm', created_at = ${iso(monday + 30_000)},
+          posting_wakeup_id = 'wk_monday'
         WHERE message_id = (SELECT message_id FROM kin_widgets WHERE widget_id = ${card})`;
       apns.sent.length = 0;
       yield* notify({ _tag: "widget", orgId, widgetId: card });
@@ -1020,6 +1022,26 @@ describe("KinPushSender", () => {
       const plain = yield* turn("wk_plain", monday + 3_600_000, null, null);
       yield* TestClock.setTime(monday + 3_600_000 + 5 * 60_000);
       assert.strictEqual(yield* title(plain), "Finance · Update");
+      // Kin's own brief, written while a check-in's turn runs, is not that check-in's.
+      const running = monday + 2 * 3_600_000;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
+          event_ids)
+        VALUES ('wk_payroll_running', 'org_01', 'lead_fin', 'opus', ${running}, 'running',
+          '["ev_wk_payroll_running"]')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('ev_wk_payroll_running', 'org_01', 'lead_fin', 'pulse', 'P2',
+          ${JSON.stringify({ checkIn: { scheduleId: "sched_payroll", title: "Payroll check", what: "", slot: "" } })},
+          ${running}, ${running}, 'claimed', 'wk_payroll_running')`;
+      const kinOwn = yield* postMessage(sql, dm, "posted", {
+        chatId: "chat_dm",
+        body: "## Needs you\n- Invented line Kin wrote itself.",
+      });
+      yield* sql`UPDATE kin_messages SET form = 'brief', created_at = ${iso(running + 30_000)},
+          posting_wakeup_id = NULL
+        WHERE message_id = ${kinOwn}`;
+      yield* TestClock.setTime(running + 5 * 60_000);
+      assert.notStrictEqual(yield* title(kinOwn), "Finance · Check-in");
     }).pipe(Effect.provide(build(apns)));
   });
 

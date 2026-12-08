@@ -4437,7 +4437,8 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
         WHERE org_id = ${orgId} AND register_id = 'docs'`.pipe(Effect.map((rows) => rows[0]!.n));
       /** The drafts Kin showed in a chat as they went up. */
       const shownUp = (chatId: KinChatId) =>
-        sql<{ body: string; author: string }>`SELECT body, author_kind AS author FROM kin_messages
+        sql<{ body: string; author: string; postedBy: string | null }>`SELECT body,
+            author_kind AS author, posting_wakeup_id AS "postedBy" FROM kin_messages
           WHERE org_id = ${orgId} AND chat_id = ${chatId} AND message_id LIKE 'kin-draft-up:%'
           ORDER BY seq`;
       const sendUp = Effect.fn("test.sendUp")(function* (
@@ -4448,14 +4449,16 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
         const chatId = yield* chiefChat(who);
         const text = `Proposal: three shoots, price: ____`;
         const asking = yield* turnOn(who, chatId, `Can you draft this? ${text}`);
-        return yield* askFor("chief", asking.wakeupId, {
+        // As `/kin/mcp` runs it: inside the turn's own tool call.
+        const asked = yield* askFor("chief", asking.wakeupId, {
           to: "Rhea",
           question: "Approve the proposal?",
           options: undefined,
           detail: text,
           intent,
           draft: { kind: "proposal", for: client },
-        });
+        }).pipe(Effect.provideService(McpInvocationContext, scopeOf("chief")));
+        return { ...asked, askedIn: asking.wakeupId };
       });
 
       /** Rhea's turn puts a draft to herself, as the agent's instructions send a teammate's up. */
@@ -4547,14 +4550,17 @@ it.effect("after the owner's Changes first, her redraft comes back to her to app
       assert.lengthOf(yield* drafts, 2);
       // Kin showed Zoya her own draft as it went up; of Rhea's, once, the retry included, only
       // Kin's line that it changed. Nothing in her chat holds the redraft or a figure of it.
+      // The draft shown going up is the work of Zoya's turn that sent it.
       assert.deepStrictEqual(yield* shownUp(zoyaChat), [
         {
           body: "With Rhea Rao to approve:\n\nProposal: three shoots, price: ____",
           author: "agent",
+          postedBy: first.askedIn,
         },
         {
           body: "Rhea Rao asked for changes; the new proposal is with Rhea Rao to approve.",
           author: "system",
+          postedBy: null,
         },
       ]);
       const herChat = yield* sql<{ body: string }>`SELECT body FROM kin_messages

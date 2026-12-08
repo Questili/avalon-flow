@@ -3614,39 +3614,45 @@ describe("Kin migrations", () => {
     }).pipe(Effect.provide(Sqlite.layerMemory)),
   );
 
-  it.effect("K272 names each old agent message's turn once, and none for Kin's own card", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* migrateThrough(271);
-      yield* sql`INSERT INTO kin_orgs VALUES ('org', 'Fixture company', ${timestamp})`;
-      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+  it.effect(
+    "K272 names each old agent message's turn once, by its own turn first and none for Kin's own posts",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* migrateThrough(271);
+        yield* sql`INSERT INTO kin_orgs VALUES ('org', 'Fixture company', ${timestamp})`;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('owner', 'org', 'owner', 'Owner', ${timestamp})`;
-      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
         VALUES ('lead', 'org', 'Lead', 'lead', 'owner', ${timestamp})`;
-      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
         VALUES ('chat', 'org', 'direct', 'owner:lead', 0, ${timestamp})`;
-      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
         VALUES ('lead', 'org', 'Lead', 0, '{}', '[]', 'chat')`;
-      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
           agent_id, role, joined_at)
         VALUES ('owner-member', 'org', 'chat', 'person', 'owner', NULL, 'owner', ${timestamp}),
           ('agent-member', 'org', 'chat', 'agent', NULL, 'lead', 'member', ${timestamp})`;
-      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
           ended_at, status, event_ids)
         VALUES ('first', 'org', 'lead', 'thread', 'test', 1000, 5000, 'completed', '[]'),
           ('second', 'org', 'lead', 'thread', 'test', 6000, NULL, 'running', '[]'),
           ('elsewhere', 'org', 'lead', 'other-thread', 'test', 0, 9000, 'completed', '[]')`;
-      const at = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
-      let seq = 0;
-      for (const [id, kind, thread, ms, source] of [
-        ["during-first", "agent", "thread", 2000, null],
-        ["during-second", "agent", "thread", 7000, null],
-        ["named-source", "agent", "thread", 2000, "elsewhere"],
-        ["kin-server-post:card", "agent", "thread", 7000, null],
-        ["before-any", "agent", "thread", 500, null],
-        ["a-person", "human", null, 7000, null],
-      ] as const)
-        yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+        const at = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+        let seq = 0;
+        for (const [id, kind, thread, ms, source] of [
+          ["during-first", "agent", "thread", 2000, null],
+          ["during-second", "agent", "thread", 7000, null],
+          ["named-source", "agent", "thread", 2000, "elsewhere"],
+          ["kin-server-post:card", "agent", "thread", 7000, null],
+          ["kin-server-post:ask", "agent", "thread", 2000, "first"],
+          ["after-first-ended", "agent", "thread", 5500, null],
+          ["kin-held:late", "agent", "thread", 7000, null],
+          ["kin-default-taken:question", "agent", "thread", 7000, null],
+          ["before-any", "agent", "thread", 500, null],
+          ["a-person", "human", null, 7000, null],
+        ] as const)
+          yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
             author_person_id, author_agent_id, author_owner_person_id, author_thread_id,
             author_member_id, author_role, kind, body, mentions_json, status, created_at,
             source_wakeup_id)
@@ -3654,27 +3660,31 @@ describe("Kin migrations", () => {
             ${kind === "agent" ? "lead" : null}, ${kind === "agent" ? "owner" : null}, ${thread},
             ${kind === "agent" ? "agent-member" : "owner-member"}, 'member', 'text', 'Invented.',
             '[]', 'posted', ${at(ms)}, ${source})`;
-      assert.deepStrictEqual(yield* migrateThrough(272), [[272, "MessagePostingTurn"]]);
-      const posted = sql`SELECT message_id AS id, posting_wakeup_id AS turn FROM kin_messages
+        assert.deepStrictEqual(yield* migrateThrough(272), [[272, "MessagePostingTurn"]]);
+        const posted = sql`SELECT message_id AS id, posting_wakeup_id AS turn FROM kin_messages
         ORDER BY message_id`;
-      const expected = [
-        { id: "a-person", turn: null },
-        { id: "before-any", turn: null },
-        { id: "during-first", turn: "first" },
-        { id: "during-second", turn: "second" },
-        { id: "kin-server-post:card", turn: null },
-        { id: "named-source", turn: "elsewhere" },
-      ];
-      assert.deepStrictEqual(yield* posted, expected);
-      // A rerun changes nothing, and the backfill's working index is gone.
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 272`;
-      yield* migrateThrough(272);
-      assert.deepStrictEqual(yield* posted, expected);
-      assert.deepStrictEqual(
-        yield* sql`SELECT name FROM sqlite_master WHERE name = 'kin_wakeups_thread_started_backfill'`,
-        [],
-      );
-    }).pipe(Effect.provide(Sqlite.layerMemory)),
+        const expected = [
+          { id: "a-person", turn: null },
+          { id: "after-first-ended", turn: null },
+          { id: "before-any", turn: null },
+          { id: "during-first", turn: "first" },
+          { id: "during-second", turn: "second" },
+          { id: "kin-default-taken:question", turn: null },
+          { id: "kin-held:late", turn: null },
+          { id: "kin-server-post:ask", turn: "first" },
+          { id: "kin-server-post:card", turn: null },
+          { id: "named-source", turn: "elsewhere" },
+        ];
+        assert.deepStrictEqual(yield* posted, expected);
+        // A rerun changes nothing, and the backfill's working index is gone.
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 272`;
+        yield* migrateThrough(272);
+        assert.deepStrictEqual(yield* posted, expected);
+        assert.deepStrictEqual(
+          yield* sql`SELECT name FROM sqlite_master WHERE name = 'kin_wakeups_thread_started_backfill'`,
+          [],
+        );
+      }).pipe(Effect.provide(Sqlite.layerMemory)),
   );
 
   it.effect("K266 adds where a person's chat opens things, once, as the fresh schema has it", () =>

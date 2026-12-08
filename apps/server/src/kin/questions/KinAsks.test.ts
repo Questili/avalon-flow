@@ -8,6 +8,7 @@ import { hashedEventId } from "../lead/eventIds.ts";
 import { markOutside, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
 import { assert, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   KIN_ASK_SUBMIT_ACTION,
   KIN_CHOICE_DISMISS_ACTION,
   KinChoiceCardState,
@@ -15,10 +16,14 @@ import {
   KinAgentId,
   type KinAskId,
   type KinChatId,
+  KinMailRuleCardState,
   KinMessageId,
   KinWakeupId,
   type KinWidget,
+  ProviderInstanceId,
+  ThreadId,
 } from "@t3tools/contracts";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -27,6 +32,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { turnAudience } from "../lead/Audience.ts";
 import { cardText } from "../tasksKey/cardText.ts";
 import { wakeEvent } from "../lead/ChatWake.ts";
@@ -108,6 +114,40 @@ const kinCard = (
       question: opts.question ?? "Is P-9 still on track?",
       options: [{ label: "Yes" }, { label: "No" }],
     }),
+  });
+
+/** As `/kin/mcp` runs a tool: inside the call of the turn on the lead's thread. */
+const inToolCall = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, McpInvocationContext, {
+    environmentId: EnvironmentId.make("fixture"),
+    requestNamespace: "fixture",
+    issuedAt: 0,
+    capabilities: new Set<McpCapability>(),
+    client: undefined,
+    thread: {
+      threadId,
+      providerSessionId: "fixture",
+      providerInstanceId: ProviderInstanceId.make("claude"),
+    },
+  });
+/** The turn runs on the lead's thread, as the runner records it. */
+const onLeadThread = Effect.fn("test.onLeadThread")(function* (wakeup: KinWakeupId) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId}
+    WHERE org_id = ${orgId} AND wakeup_id = ${wakeup}`;
+});
+const decodeMailRule = Schema.decodeUnknownSync(KinMailRuleCardState);
+const mailRule = (sender: string) =>
+  decodeMailRule({
+    mailbox: { connectionId: "studio-mail", label: "Studio mail" },
+    lead: { agentId, name: "Finance" },
+    match: { from: [{ domain: sender }], subjectHas: [], withFile: null, classes: null },
+    fromAscii: [sender],
+    what: "File the bill under Bills.",
+    monthlyCap: 20,
+    contentSha256: "0".repeat(64),
+    expiresAt: started + DAY_MS,
+    decision: { status: "proposed" },
   });
 
 const writer = {
@@ -235,7 +275,7 @@ it.effect(
 
 it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =>
   Effect.gen(function* () {
-    const { asks, chat, sql, repo, direct, records } = yield* seed();
+    const { chat, sql, repo, direct, records } = yield* seed();
     const lead = yield* askTurn("Plan the Juniper move", direct.chatId, rhea);
     const { row: task } = yield* records.create(
       orgId,
@@ -291,22 +331,79 @@ it.effect("in a task's turn, asking Rhea leaves Meera's separate ask open", () =
         { askId: toRhea.askId, wakeupId: lead.wakeupId },
       ],
     );
-    // Each card the turn asked is the turn's work wherever it lands; a card Kin raises for itself
-    // while the turn runs is no turn's, though it may post on the turn's thread.
-    const kin = yield* kinCard(asks, { to: rhea.personId, clientId: "kin-beside-turn" });
-    assert.deepStrictEqual(
-      yield* sql`SELECT a.ask_id AS "askId", m.posting_wakeup_id AS "postedBy"
-        FROM kin_asks a JOIN kin_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
-        JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
-        WHERE a.org_id = ${orgId} AND a.ask_id IN (${toRhea.askId}, ${toMeera.askId}, ${kin.askId})
-        ORDER BY a.serial`,
-      [
-        { askId: toMeera.askId, postedBy: lead.wakeupId },
-        { askId: toRhea.askId, postedBy: lead.wakeupId },
-        { askId: kin.askId, postedBy: null },
-      ],
-    );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a card a turn's tool posts is that turn's and counts toward its limit; Kin's own is no turn's",
+  () =>
+    Effect.gen(function* () {
+      const { asks, chat, sql, direct } = yield* seed();
+      const lead = yield* askTurn("File the vendor bills", direct.chatId, rhea);
+      yield* onLeadThread(lead.wakeupId);
+      // The company mailbox's send card, as `openSendCard` raises it inside the turn's call.
+      const send = yield* inToolCall(
+        kinCard(asks, { to: rhea.personId, clientId: "kin-connection-ask:probe" }),
+      );
+      const kin = yield* kinCard(asks, { to: rhea.personId, clientId: "kin-beside-turn" });
+      // `mail_rule` posts on the thread a turn in the person's chat would use, not the caller's.
+      const host = {
+        _tag: "agent",
+        hostPosted: true,
+        orgId,
+        agentId: KinAgentId.make(agentId),
+        ownerPersonId: rhea.personId,
+        threadId: ThreadId.make(`kin-host:${agentId}`),
+      } as const;
+      const propose = (sender: string) =>
+        inToolCall(chat.showMailRule(host, { chatId: direct.chatId, state: mailRule(sender) }));
+      const rules = [];
+      for (const n of [1, 2, 3, 4, 5, 6, 7]) rules.push(yield* propose(`vendor-${n}.example`));
+      assert.include(yield* Effect.flip(propose("vendor-8.example")), { reason: "limit" });
+      assert.deepStrictEqual(
+        yield* sql`SELECT a.ask_id AS "askId", m.posting_wakeup_id AS "postedBy"
+          FROM kin_asks a JOIN kin_widgets w ON w.org_id = a.org_id AND w.widget_id = a.widget_id
+          JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
+          WHERE a.org_id = ${orgId} AND a.ask_id IN (${send.askId}, ${kin.askId}) ORDER BY a.serial`,
+        [
+          { askId: send.askId, postedBy: lead.wakeupId },
+          { askId: kin.askId, postedBy: null },
+        ],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT DISTINCT m.posting_wakeup_id AS "postedBy" FROM kin_widgets w
+          JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
+          WHERE w.org_id = ${orgId} AND w.widget_id IN ${sql.in(rules.map((rule) => rule.widgetId))}`,
+        [{ postedBy: lead.wakeupId }],
+      );
+      // `kin_ask` to Meera, in her own chat: her card and the line in Rhea's chat saying where it
+      // went are both the turn's, though neither names it.
+      const ask = {
+        to: "Meera",
+        question: "Which bills are hers?",
+        answers: [{ label: "All" }, { label: "None" }],
+      };
+      const toMeera = yield* inToolCall(
+        inAskTurn(lead, "kin_ask", ask, (turn, chatId) => askQuestion(turn, chatId, ask)),
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT m.posting_wakeup_id AS "postedBy" FROM kin_asks a
+          JOIN kin_messages m ON m.org_id = a.org_id AND m.widget_id = a.widget_id
+          WHERE a.org_id = ${orgId} AND a.ask_id = ${toMeera.askId}`,
+        [{ postedBy: lead.wakeupId }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT posting_wakeup_id AS "postedBy" FROM kin_messages
+          WHERE org_id = ${orgId} AND message_id = ${`kin-ask-ref:${orgId}:${toMeera.askId}`}`,
+        [{ postedBy: lead.wakeupId }],
+      );
+    }).pipe(
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromUnknown({ KIN_AGENT_WORK_LIMITS: true }),
+      ),
+      Effect.provide(layer),
+    ),
 );
 
 it.effect("a confined ask replaces only a card in its own chat, as if no other existed", () =>
