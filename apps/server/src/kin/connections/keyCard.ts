@@ -82,11 +82,12 @@ export const askKeyOnCard = Effect.fn("KinKeyCard.ask")(
     if (thread === undefined) return yield* unusable(UNTIED);
     const orchestrator = yield* OrchestratorMcpService;
     const label = `${input.label} key`;
-    const release = markAsked(thread.threadId, label, {
-      kind: "connection_key",
-      label: input.label,
-      connectionId: input.connectionId,
-    });
+    const release = markAsked(
+      thread.threadId,
+      label,
+      { kind: "connection_key", label: input.label, connectionId: input.connectionId },
+      input.person,
+    );
     // Held until the ref is spent, so the answered card the bridge draws still names its use.
     return yield* Effect.gen(function* () {
       const result = yield* orchestrator

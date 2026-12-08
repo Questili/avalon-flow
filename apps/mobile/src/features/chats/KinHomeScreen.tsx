@@ -2,6 +2,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { KIN_TEAMMATE_WELCOME } from "@t3tools/client-runtime/kin/kinChatListRows";
 import {
+  kinDockBack,
   kinDockSelection,
   kinDockShown,
   type KinDestination,
@@ -29,6 +30,7 @@ import { Activity, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useHardwareBack } from "../../lib/backHandler";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction } from "../../components/ui/AppBar.types";
 import { Button } from "../../components/ui/Button";
@@ -192,6 +194,11 @@ function KinHomeTabs(props: {
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
   const unread = useKinUnreadBadge();
   const select = (next: KinDockTab) => appAtomRegistry.set(kinHomeTabAtom, { tab: next });
+  const back = kinDockBack(tab);
+  useHardwareBack(docked && back !== null, () => {
+    if (back !== null) select(back);
+    return true;
+  });
   const settings: AppBarAction = {
     accessibilityLabel: "Settings",
     icon: "gearshape",

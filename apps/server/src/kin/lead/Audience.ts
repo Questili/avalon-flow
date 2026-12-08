@@ -113,13 +113,11 @@ export const turnAudience = Effect.fn("KinAudience.turnAudience")(
         if (event.chatId === null || event.messageChatId !== event.chatId) return "shared" as const;
         if (event.authorKind === "human" && !level.has(event.authorPersonId ?? ""))
           return "shared" as const;
-        chats.add(event.chatId);
       } else if (event.tag === "chat.reaction") {
         answersChat = true;
         if (event.chatId === null) return "shared" as const;
         if (event.provenance === "human" && !level.has(event.provenancePersonId ?? ""))
           return "shared" as const;
-        chats.add(event.chatId);
       } else if (
         (event.tag === "record.changed" ||
           event.tag === "task.finished" ||
@@ -130,10 +128,11 @@ export const turnAudience = Effect.fn("KinAudience.turnAudience")(
       ) {
         if (event.subjectType === "reminder" || event.subjectType === "scheduled_task")
           fired.add(event.chatId);
-        // A finished task, or an answer, answers where it was asked for, read by everyone there.
         answersChat = true;
-        chats.add(event.chatId);
       }
+      // A turn answers where each event names, of any kind: a finished task where it was asked
+      // for, bills on their batch's card. Everyone in that chat reads the answer.
+      if (CHAT_ANSWER_TAGS.includes(event.tag) && event.chatId !== null) chats.add(event.chatId);
       if (event.originPersonId !== null && !level.has(event.originPersonId))
         return "shared" as const;
       if (event.originChatId !== null) chats.add(event.originChatId);

@@ -4666,6 +4666,7 @@ const markedMemory = Layer.succeed(
     checkoutPaths: () => Effect.die("Unused"),
     ensureCheckouts: () => Effect.die("Unused"),
     prepareWakeup: () => Effect.die("Unused"),
+    chatCheckout: () => Effect.die("Unused"),
     readIndex: () => Effect.die("Unused"),
     rememberPublished: () => Effect.die("Unused"),
     readRulesBook: () => Effect.die("Unused"),

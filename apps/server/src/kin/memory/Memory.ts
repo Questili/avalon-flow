@@ -27,7 +27,9 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type { PlatformError } from "effect/PlatformError";
 import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -290,7 +292,8 @@ export class Memory extends Context.Service<
     readonly ensureCheckouts: (orgId: KinOrgId) => Effect.Effect<MemoryPaths, MemoryFailure>;
     /**
      * Validates the writer and swaps in a fresh read checkout, `read`: the waking lead's own
-     * (`memory-read-<lead>`) with its view. No other lead's prepare touches it.
+     * (`memory-read-<lead>`) with its view. No other lead's prepare touches it. One with no turn,
+     * or a turn without file tools, leaves an existing checkout as it is.
      */
     readonly prepareWakeup: (
       orgId: KinOrgId,
@@ -301,6 +304,17 @@ export class Memory extends Context.Service<
       { head: string; rulesHead?: string; indexAsOf: DateTime.Utc; read: string },
       MemoryFailure
     >;
+    /**
+     * A shared turn's folder, `memory-read-<lead>-c<chat>`: the chat's own, made fresh and empty
+     * for each of its turns. A shared turn reads memory only through `reaches`, so it holds none.
+     * No live turn loses it: one agent never runs two turns in one chat (`overlapBlockerSql` in
+     * KinEventQueue), and every turn has a chat to answer, the owner's when no event names one.
+     */
+    readonly chatCheckout: (
+      orgId: KinOrgId,
+      lead: KinAgentId,
+      chat: string,
+    ) => Effect.Effect<string, MemoryFailure>;
     /**
      * The writer's integrity check (`git fsck`) and default-branch sync with the remote, off the
      * reply path; it reads the remote before taking the writer lock. Skips an organization with no
@@ -690,6 +704,77 @@ const make = Effect.gen(function* () {
     return path.join(path.dirname(paths.read), `memory-read-${name}`);
   };
 
+  /** Makes a folder and every folder in it writable again, for `removeFolder`. */
+  const openFolder: (folder: string) => Effect.Effect<void, PlatformError> = Effect.fn(
+    "Memory.openFolder",
+  )(function* (folder: string) {
+    yield* fs.chmod(folder, 0o700);
+    // A failed remove can still be deleting entries as they are listed.
+    for (const entry of yield* fs.readDirectory(folder)) {
+      const info = yield* fs.lstat(path.join(folder, entry)).pipe(Effect.option);
+      if (Option.exists(info, ({ type }) => type === "Directory"))
+        yield* openFolder(path.join(folder, entry)).pipe(Effect.ignore);
+    }
+  });
+  /** A turn with file tools can leave a folder it may not write; its own folders are opened first. */
+  const removeFolder = Effect.fn("Memory.removeFolder")(function* (target: string) {
+    yield* fs
+      .remove(target, { recursive: true, force: true })
+      .pipe(
+        Effect.catch(() =>
+          openFolder(target).pipe(
+            Effect.andThen(fs.remove(target, { recursive: true, force: true })),
+          ),
+        ),
+      );
+  });
+
+  /**
+   * Fills a staged folder and swaps it in for `target` with two renames, so a reader sees the old
+   * folder, the new one or none, never a mix. The old one leaves with the staging folder; a process
+   * still in it must restart. Staged beside the target: the system temp dir can be another
+   * filesystem (EXDEV).
+   */
+  const swapFolder = <E>(
+    orgId: KinOrgId,
+    target: string,
+    fill: (folder: string) => Effect.Effect<unknown, E>,
+  ) =>
+    io(
+      orgId,
+      "readSnapshot",
+      Effect.acquireUseRelease(
+        fs.makeTempDirectory({ directory: path.dirname(target), prefix: "memory-read.next-" }),
+        (staging) =>
+          Effect.gen(function* () {
+            const read = path.join(staging, "read");
+            yield* fs.makeDirectory(read);
+            yield* fill(read);
+            // An empty repo keeps stray `git` and turn checkpoints out of any enclosing repo.
+            yield* vcs.run({
+              operation: "Memory.readCheckoutRepo",
+              command: "git",
+              cwd: read,
+              args: ["init", "--quiet", "--", read],
+              env: {
+                GIT_CONFIG_NOSYSTEM: "1",
+                GIT_CONFIG_GLOBAL: "/dev/null",
+                GIT_TEMPLATE_DIR: "",
+              },
+            });
+            const existing = yield* fs.lstat(target).pipe(
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            );
+            if (existing) yield* fs.rename(target, path.join(staging, "old"));
+            yield* fs.rename(read, target);
+            yield* removeFolder(staging);
+          }),
+        // After a failure; whatever stays is a stale clone the next start removes.
+        (staging) => removeFolder(staging).pipe(Effect.ignore),
+      ),
+    );
+
   const markerPath = (root: string) => path.join(root, "purge-in-flight");
   /** Half-finished clones from a crash; after a purge they can hold the old history. */
   const removeStaleClones = Effect.fn("Memory.removeStaleClones")(function* (
@@ -698,11 +783,7 @@ const make = Effect.gen(function* () {
   ) {
     for (const entry of yield* io(orgId, "clones", fs.readDirectory(root)))
       if (/^memory(?:\.clone|-read\.next)-[A-Za-z0-9]+$/.test(entry))
-        yield* io(
-          orgId,
-          "recoverClone",
-          fs.remove(path.join(root, entry), { recursive: true, force: true }),
-        );
+        yield* io(orgId, "recoverClone", removeFolder(path.join(root, entry)));
   });
   const purgeInFlight = Effect.fn("Memory.purgeInFlight")(function* (orgId: KinOrgId) {
     const { root } = yield* pathsFor(orgId);
@@ -2287,43 +2368,12 @@ const make = Effect.gen(function* () {
           }),
         );
       else
-        yield* io(
-          orgId,
-          "readSnapshot",
-          Effect.scoped(
+        yield* swapFolder(orgId, readTarget, (read) =>
+          Effect.forEach(kept, ({ relative }, index) =>
             Effect.gen(function* () {
-              // Staged beside the target: the system temp dir can be another filesystem (EXDEV).
-              const staging = yield* fs.makeTempDirectoryScoped({
-                directory: path.dirname(readTarget),
-                prefix: "memory-read.next-",
-              });
-              const read = path.join(staging, "read");
-              yield* fs.makeDirectory(read);
-              for (const [index, { relative }] of kept.entries()) {
-                const target = path.join(read, relative);
-                yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-                yield* fs.writeFile(target, blobs[index]!);
-              }
-              // An empty repo keeps stray `git` and turn checkpoints out of any enclosing repo.
-              yield* vcs.run({
-                operation: "Memory.readCheckoutRepo",
-                command: "git",
-                cwd: read,
-                args: ["init", "--quiet", "--", read],
-                env: {
-                  GIT_CONFIG_NOSYSTEM: "1",
-                  GIT_CONFIG_GLOBAL: "/dev/null",
-                  GIT_TEMPLATE_DIR: "",
-                },
-              });
-              // Two renames, so a reader sees the old checkout, the new one or none, never a mix.
-              // The old one leaves with the staging directory; a process still in it must restart.
-              const existing = yield* fs.lstat(readTarget).pipe(
-                Effect.as(true),
-                Effect.orElseSucceed(() => false),
-              );
-              if (existing) yield* fs.rename(readTarget, path.join(staging, "old"));
-              yield* fs.rename(read, readTarget);
+              const target = path.join(read, relative);
+              yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+              yield* fs.writeFile(target, blobs[index]!);
             }),
           ),
         );
@@ -2362,15 +2412,11 @@ const make = Effect.gen(function* () {
     historyGenerations.set(orgId, (historyGenerations.get(orgId) ?? 0) + 1);
     // `dreams/` holds plain copies of memory files for a running dream.
     for (const directory of [paths.writer, paths.read, path.join(paths.root, "dreams")])
-      yield* io(orgId, "quarantine", fs.remove(directory, { recursive: true, force: true }));
+      yield* io(orgId, "quarantine", removeFolder(directory));
     if (yield* io(orgId, "exists", fs.exists(paths.root))) {
       for (const entry of yield* io(orgId, "quarantine", fs.readDirectory(paths.root)))
         if (/^memory-read-[A-Za-z0-9_-]+$/.test(entry))
-          yield* io(
-            orgId,
-            "quarantine",
-            fs.remove(path.join(paths.root, entry), { recursive: true, force: true }),
-          );
+          yield* io(orgId, "quarantine", removeFolder(path.join(paths.root, entry)));
       yield* removeStaleClones(orgId, paths.root);
     }
     for (const key of wakeupReads.keys()) if (key.startsWith(`${orgId}\0`)) wakeupReads.delete(key);
@@ -2525,10 +2571,15 @@ const make = Effect.gen(function* () {
             const liveReader = [...wakeupReads.keys()].some(
               (reader) => reader.startsWith(prefix) && reader !== key,
             );
+            // Only a turn working here refreshes it: a shared turn works in its chat's own folder,
+            // and a prepare with no turn (a lead's project being made) needs it only to exist.
+            const worksHere = wakeupId !== undefined && turn?.files !== false;
             const prepared = yield* prepare(
               orgId,
               { ...view, wakeup: wakeupId, latest: true as const },
-              other === undefined && !liveReader ? undefined : { files: turn?.files ?? false },
+              worksHere && other === undefined && !liveReader
+                ? undefined
+                : { files: worksHere && (turn?.files ?? false) },
             );
             const scope = turn?.scope;
             if (scope !== undefined && key !== undefined) {
@@ -2547,6 +2598,16 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
+    }),
+    chatCheckout: Effect.fn("Memory.chatCheckout")(function* (orgId, lead, chat) {
+      const folder = `${readDirFor(yield* pathsFor(orgId), { lead })}-c${shortHash(chat, 16)}`;
+      yield* io(
+        orgId,
+        "memoryWorkspace",
+        fs.makeDirectory(path.dirname(folder), { recursive: true }),
+      );
+      yield* swapFolder(orgId, folder, () => Effect.void);
+      return folder;
     }),
     syncCheckout: Effect.fn("Memory.awaitSync")(function* (orgId) {
       const { done } = yield* syncInBackground(orgId, true);

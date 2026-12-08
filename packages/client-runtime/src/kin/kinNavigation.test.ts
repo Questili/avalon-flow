@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import { kinPlaceReach } from "./kinJoin.ts";
 import {
   kinDestinations,
+  kinDockBack,
   kinDockSelection,
   kinDockShown,
   kinPhoneSettingsRows,
@@ -237,6 +238,14 @@ describe("kinDockSelection", () => {
     ["elsewhere while unknown: stay", "tasks", member, false, "tasks", false],
   ] as const)("%s", (_, held, tabs, known, shown, leave) => {
     expect(kinDockSelection({ held, tabs, known })).toEqual({ shown, leave });
+  });
+});
+
+describe("kinDockBack", () => {
+  it("goes from any other tab to Chats, and leaves the app only from Chats", () => {
+    expect(kinDockBack("docs")).toBe("chats");
+    expect(kinDockBack("tasks")).toBe("chats");
+    expect(kinDockBack("chats")).toBeNull();
   });
 });
 
