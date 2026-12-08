@@ -2007,7 +2007,9 @@ it.effect(
         });
         const firstOpen = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: reopen.key });
         if (firstOpen._tag !== "chat") return assert.fail("expected chat");
-        yield* ctx.groups.remove([ctx.rhea], { chatId: firstOpen.chat.chatId });
+        // Archived as a host before task chats refused delete could leave it.
+        yield* ctx.sql`UPDATE kin_chats SET archived_at = ${ISO}
+          WHERE org_id = ${ctx.orgId} AND chat_id = ${firstOpen.chat.chatId}`;
         const whileArchived = yield* OwnerWork.get([ctx.rhea], {
           orgId: ctx.orgId,
           key: reopen.key,
@@ -2482,7 +2484,7 @@ it.effect(
     ),
 );
 
-it.effect("FIX 3: an agent whose person can't see the task can't join its chat", () =>
+it.effect("FIX 3: an agent that isn't the owner's can't join a task's chat", () =>
   run((ctx) =>
     Effect.gen(function* () {
       const zoyaAgentId = KinAgentId.make("zoya-fix3-agent");
@@ -2512,6 +2514,76 @@ it.effect("FIX 3: an agent whose person can't see the task can't join its chat",
       );
     }),
   ),
+);
+
+it.effect(
+  "4a/4b: nobody renames or deletes a task's chat, and its holder stays in it until handed over",
+  () =>
+    run((ctx) =>
+      Effect.gen(function* () {
+        const task = yield* OwnerWork.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: kiln rota",
+          owner: { _tag: "person", personId: zoyaId },
+          alsoOn: [{ _tag: "person", personId: arjunId }],
+          clientRequestId: "4ab-task",
+        });
+        const opened = yield* discuss([ctx.rhea], { orgId: ctx.orgId, key: task.key });
+        if (opened._tag !== "chat") return assert.fail("expected chat");
+        const { chatId } = opened.chat;
+        const refusal = (message: string) => ({ reason: "not_allowed", message });
+
+        assert.deepInclude(
+          yield* Effect.flip(ctx.groups.rename([ctx.rhea], { chatId, title: "Invented: other" })),
+          refusal("A task's chat takes the task's name. Rename the task instead."),
+        );
+        assert.deepInclude(
+          yield* Effect.flip(ctx.groups.remove([ctx.rhea], { chatId })),
+          refusal("A task's chat lasts as long as the task does."),
+        );
+        const chat = yield* ctx.repo.getChat({ orgId: ctx.orgId, chatId });
+        assert.strictEqual(Option.getOrThrow(chat).title, "Invented: kiln rota");
+        assert.isNull(Option.getOrThrow(chat).archivedAt);
+
+        const memberOf = (personId: KinPersonId) =>
+          ctx.repo
+            .listMembers({ orgId: ctx.orgId, chatId })
+            .pipe(
+              Effect.map((rows) =>
+                rows.find(
+                  (m) => m.principal._tag === "person" && m.principal.personId === personId,
+                ),
+              ),
+            );
+        const zoyaRow = yield* memberOf(zoyaId);
+        assert.isDefined(zoyaRow);
+        assert.deepInclude(
+          yield* Effect.flip(
+            ctx.groups.removeMember([ctx.rhea], { chatId, memberId: zoyaRow!.memberId }),
+          ),
+          refusal("They hold this task, so they stay in its chat. Hand the task over first."),
+        );
+        assert.isNull((yield* memberOf(zoyaId))?.leftAt);
+
+        // Control: someone else on the task leaves the chat as in any group.
+        const arjunRow = yield* memberOf(arjunId);
+        assert.isDefined(arjunRow);
+        yield* ctx.groups.removeMember([ctx.rhea], { chatId, memberId: arjunRow!.memberId });
+        assert.isNotNull((yield* memberOf(arjunId))?.leftAt);
+        // Control: an ordinary group still renames.
+        const group = yield* ctx.groups.create([ctx.rhea], {
+          orgId: ctx.orgId,
+          title: "Invented: studio",
+          agentIds: [],
+          personIds: [zoyaId],
+        });
+        const renamed = yield* ctx.groups.rename([ctx.rhea], {
+          chatId: group.chatId,
+          title: "Invented: studio two",
+        });
+        assert.strictEqual(renamed.title, "Invented: studio two");
+      }),
+    ),
 );
 
 const promiseChatWithZoya = (ctx: Ctx, tag: string) =>

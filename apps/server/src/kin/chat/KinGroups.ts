@@ -361,28 +361,16 @@ const make = Effect.gen(function* () {
     else if (Option.isNone(yield* repo.getPerson({ orgId: chat.orgId, ...principal })))
       return yield* notFound;
     // Someone added to a task's chat who can't see the task goes on the task, as Discuss does.
+    // An agent here is the owner's (`ownersLead`), and the owner sees every task.
     let putOn: KinPersonId | undefined;
-    if (chat.task !== undefined) {
-      const personId =
-        principal._tag === "person"
-          ? principal.personId
-          : Option.getOrUndefined(
-              yield* repo.getAgent({ orgId: chat.orgId, agentId: principal.agentId }),
-            )?.ownerPersonId;
-      if (personId === undefined) return yield* notFound;
-      const canSee = yield* actorCanSeeChat(
-        { _tag: "person", orgId: chat.orgId, personId },
-        chat,
-      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-      if (!canSee) {
-        if (principal._tag === "agent")
-          return yield* new KinChatError({
-            reason: "not_allowed",
-            message: "Their person can't see this task, so their agent can't join its chat.",
-          });
-        putOn = principal.personId;
-      }
-    }
+    if (
+      chat.task !== undefined &&
+      principal._tag === "person" &&
+      !(yield* actorCanSeeChat({ ...principal, orgId: chat.orgId }, chat).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ))
+    )
+      putOn = principal.personId;
     const rows = yield* repo.listMembers(chat);
     const earlier = rows.find((row) =>
       row.principal._tag === "person"
@@ -782,6 +770,20 @@ const make = Effect.gen(function* () {
           message: "The owner can't be removed. Delete the group instead.",
         });
       if (member.value.leftAt !== null) return;
+      if (chat.task !== undefined) {
+        const { principal } = member.value;
+        const held = yield* query("KinGroups.holdsTask")(sql`SELECT 1 FROM kin_chats c
+          JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
+          WHERE c.org_id = ${chat.orgId} AND c.chat_id = ${chat.chatId}
+            AND r.owner_kind = ${principal._tag}
+            AND r.owner_id = ${principal._tag === "person" ? principal.personId : principal.agentId}
+          LIMIT 1`);
+        if (held.length > 0)
+          return yield* new KinChatError({
+            reason: "not_allowed",
+            message: "They hold this task, so they stay in its chat. Hand the task over first.",
+          });
+      }
       yield* dismiss(chat, member.value);
       // Those who stay hear it as a change by an active member: a departed one reads as their own exit.
       yield* changed(ownerMember);
@@ -822,6 +824,11 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => invalid("A group needs a name.")),
       );
       const { chat, member } = yield* ownedGroup(caller, input.chatId);
+      if (chat.task !== undefined)
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message: "A task's chat takes the task's name. Rename the task instead.",
+        });
       if (chat.title === input.title) return chat;
       const updated = yield* repo.updateChat({
         orgId: chat.orgId,
@@ -834,6 +841,11 @@ const make = Effect.gen(function* () {
 
     remove: Effect.fn("KinGroups.remove")(function* (caller, input) {
       const { chat } = yield* ownedGroup(caller, input.chatId);
+      if (chat.task !== undefined)
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message: "A task's chat lasts as long as the task does.",
+        });
       const at = yield* now;
       yield* repo.updateChat({ orgId: chat.orgId, chatId: chat.chatId, archivedAt: at });
       yield* dropQueued(chat);
