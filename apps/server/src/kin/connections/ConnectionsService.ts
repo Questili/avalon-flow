@@ -2072,11 +2072,11 @@ const make = Effect.gen(function* () {
 
   const ownerOp = <I extends { readonly orgId: KinOrgId }, A, E>(
     name: string,
-    run: (input: I) => Effect.Effect<A, E>,
+    run: (input: I, people: People) => Effect.Effect<A, E>,
   ): Owner<I, A> =>
     Effect.fn(`KinConnections.${name}`)(function* (people: People, input: I) {
       yield* owner(people, input.orgId);
-      return yield* run(input);
+      return yield* run(input, people);
     }, settle);
 
   const add = ownerOp("add", (input: KinConnectionAddInput) =>
@@ -2148,8 +2148,11 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const setKey = ownerOp("setKey", (input: KinConnectionSetKeyInput) =>
+  const setKey = ownerOp("setKey", (input: KinConnectionSetKeyInput, people) =>
     Effect.gen(function* () {
+      const caller = people.find((person) => person.orgId === input.orgId)!;
+      const [callerRow] = yield* sql<{ displayName: string }>`SELECT display_name AS "displayName"
+        FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${caller.personId}`;
       const row = yield* live(input.orgId, input.connectionId);
       if (row.auth !== "key")
         return yield* fail("invalid_state", "This connection doesn't use a key.");
@@ -2174,6 +2177,7 @@ const make = Effect.gen(function* () {
         FROM kin_connection_tools
         WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
           AND removed_at IS NULL AND json_extract(owner_marks_json, '$.mode') = 'read'`;
+      const lapsed = [];
       for (const tool of allowed) {
         const marks =
           tool.marksJson === null
@@ -2191,31 +2195,31 @@ const make = Effect.gen(function* () {
           SET owner_marks_json = NULL, mode = ${nextMode}, marks_json = ${marksJson}
           WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
             AND tool_name = ${tool.toolName}`;
-        yield* ops
-          .run(
-            "connections.toolLapsed",
-            { orgId: input.orgId, actor: { kind: "system" }, via: "setKey" },
-            {
-              target: row.connectionId,
-              args: {
-                tool: tool.toolName,
-                reason: "key",
-                previousMode: "read",
-                nextMode,
-                hold:
-                  toolHold({
-                    mode: nextMode,
-                    marksJson,
-                    ownerMarksJson: null,
-                    pinDigest: tool.pinDigest,
-                    alwaysAsk: alwaysAsk(row, tool.toolName),
-                  }) ?? null,
-              },
-              execute: () => Effect.void,
-            },
-          )
-          .pipe(Effect.ignore);
+        const hold =
+          toolHold({
+            mode: nextMode,
+            marksJson,
+            ownerMarksJson: null,
+            pinDigest: tool.pinDigest,
+            alwaysAsk: alwaysAsk(row, tool.toolName),
+          }) ?? null;
+        lapsed.push({ tool: tool.toolName, previousMode: "read", nextMode, hold });
       }
+      // One record of who replaced the key, with each Allowed it lapsed.
+      yield* ops.run(
+        "connections.keyReplaced",
+        {
+          orgId: input.orgId,
+          actor: { kind: "person", personId: caller.personId },
+          via: "rpc",
+          rpcTag: "kin.connections.setKey",
+        },
+        {
+          target: row.connectionId,
+          args: { actorName: callerRow?.displayName ?? caller.personId, lapsed },
+          execute: () => Effect.void,
+        },
+      );
       yield* gateway.invalidate(row.connectionId);
       yield* relist(input.orgId, row).pipe(Effect.ignore);
       return yield* detail(input.orgId, row.connectionId);

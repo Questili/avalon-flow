@@ -2141,7 +2141,7 @@ describe("Third review probes: a new key and a list that can't be fetched", () =
   ];
 
   it.effect(
-    "T6: replacing the key sends every Allowed back to its marks, recorded; Off and Ask me stay",
+    "T6: replacing the key sends every Allowed back to its marks, recorded with who replaced it; Off and Ask me stay",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp(vendor);
@@ -2178,8 +2178,9 @@ describe("Third review probes: a new key and a list that can't be fetched", () =
             tool: "refund_payment",
             arguments: { amount: 420 },
           });
-          const lapses = yield* sql<{ argsJson: string }>`SELECT args_json AS "argsJson"
-            FROM kin_operations WHERE org_id = ${orgId} AND operation = 'connections.toolLapsed'`;
+          const lapses = yield* sql<{ argsJson: string; actorKind: string; actorId: string }>`
+            SELECT args_json AS "argsJson", actor_kind AS "actorKind", actor_id AS "actorId"
+            FROM kin_operations WHERE org_id = ${orgId} AND operation = 'connections.keyReplaced'`;
           assert.deepStrictEqual(
             {
               tools: after.tools.map((t) => [t.name, t.mode, t.hold ?? null]),
@@ -2187,7 +2188,12 @@ describe("Third review probes: a new key and a list that can't be fetched", () =
               ran: fakeMcp.calls.length,
               lapses: lapses.map((row) => {
                 const args = JSON.parse(row.argsJson);
-                return [args.tool, args.reason, args.hold];
+                return [
+                  row.actorKind,
+                  row.actorId,
+                  args.actorName,
+                  args.lapsed.map((one: { tool: string; hold: string }) => [one.tool, one.hold]),
+                ];
               }),
             },
             {
@@ -2198,7 +2204,14 @@ describe("Third review probes: a new key and a list that can't be fetched", () =
               ],
               note: "string",
               ran: 0,
-              lapses: [["refund_payment", "key", "changed_sends_money"]],
+              lapses: [
+                [
+                  "person",
+                  identity.owner.personId,
+                  "Owner",
+                  [["refund_payment", "changed_sends_money"]],
+                ],
+              ],
             },
           );
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));

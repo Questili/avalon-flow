@@ -65,6 +65,14 @@ export const OPERATION_REGISTRY = {
     transactional: true,
     humanOnly: true,
   },
+  "connections.keyReplaced": {
+    name: "connections.keyReplaced",
+    rpcTag: "kin.connections.setKey",
+    access: accessFromRpc("kin.connections.setKey"),
+    mark: "changesAccess",
+    transactional: true,
+    humanOnly: true,
+  },
   "connections.toolLapsed": {
     name: "connections.toolLapsed",
     rpcTag: undefined,
