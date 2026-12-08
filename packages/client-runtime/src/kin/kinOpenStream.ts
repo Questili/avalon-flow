@@ -4,7 +4,7 @@ import {
   kinOpenApply,
 } from "@t3tools/contracts";
 
-import { subscribeDynamic } from "../rpc/index.ts";
+import { subscribeKinDynamic } from "./kinSubscription.ts";
 import { kinHashedLive } from "./kinHashedLive.ts";
 
 export const KIN_OPEN_LIVE_LABEL = "kin:open:live";
@@ -17,7 +17,7 @@ export const KIN_OPEN_SENSES = KIN_PULSE_LATER_SENSES.filter((sense) => sense !=
  * current from what moved in it. Only for a host whose refreshes list `open` in `streams`.
  */
 export const kinOpenLiveStream = (input: KinOpenSubscribeInput) =>
-  kinHashedLive(input, (held) => subscribeDynamic("kin.open.subscribe", held), {
+  kinHashedLive(input, (held) => subscribeKinDynamic("kin.open.subscribe", held), {
     snapshot: (event) => event.read,
     apply: (held, event) => kinOpenApply(held, event),
   });

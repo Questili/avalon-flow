@@ -103,7 +103,9 @@ export type AskInput = typeof AskInput.Type & {
    * The server's button and line for each option that runs a fixed action (`cardActions.ts`), by
    * index: the agent's own label for that option is never shown.
    */
-  readonly actions?: ReadonlyArray<{ readonly label: string; readonly line: string } | undefined>;
+  readonly actions?: ReadonlyArray<
+    { readonly label: string; readonly line: string; readonly stopsAgent?: true } | undefined
+  >;
   /** Runs in the card's own transaction before it is stored: a refusal stores nothing. */
   readonly recheck?: Effect.Effect<void, KinChatError>;
 };
@@ -151,7 +153,14 @@ export const choiceCardState = (input: AskInput): KinChoiceCardState => {
       ...(option.kind === undefined || (action !== undefined && input.send === undefined)
         ? {}
         : { kind: option.kind }),
-      ...(action === undefined ? {} : { action: { line: action.line } }),
+      ...(action === undefined
+        ? {}
+        : {
+            action: {
+              line: action.line,
+              ...(action.stopsAgent === true ? { stopsAgent: true as const } : {}),
+            },
+          }),
     };
   });
   const note = kinChoiceActionNote(options);

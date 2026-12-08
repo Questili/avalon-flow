@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 
@@ -91,6 +92,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         Effect.provide(
           ServerEnvironment.layer.pipe(
             Layer.provide(layerEmptySecretStore),
+            Layer.provide(ServerSettings.layerTest()),
             Layer.provide(ServerConfig.layer({ ...config, staticDir })),
           ),
         ),
