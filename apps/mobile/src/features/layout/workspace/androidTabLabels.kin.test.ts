@@ -55,8 +55,8 @@ describe("Android tab labels", () => {
     const kotlin = read(
       "../../../../modules/t3-native-controls/android/src/main/java/expo/modules/t3nativecontrols/T3WorkspaceNavigationModule.kt",
     );
-    expect(kotlin).toContain("label = { TabLabel(tab) }");
-    const label = kotlin.slice(kotlin.indexOf("private fun TabLabel"));
+    expect(kotlin).toContain("label = { tabLabel(tab) }");
+    const label = kotlin.slice(kotlin.indexOf("private fun tabLabel"));
     expect(label).toMatch(/maxLines = 1,\s+overflow = TextOverflow\.Ellipsis/);
     expect(label).toMatch(/TextAutoSize\.StepBased\(\s+minFontSize = smallest\.sp/);
   });

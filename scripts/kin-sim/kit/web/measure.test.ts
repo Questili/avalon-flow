@@ -9,6 +9,7 @@ import { expect, it } from "vite-plus/test";
 import { chromePath } from "../../../kin-verify/web.ts";
 import { runWebKitCli } from "./cli.ts";
 import { measure } from "./measure.ts";
+import { needs } from "../needs.ts";
 
 async function withPage(html: string, run: (page: Page, out: string) => Promise<void>) {
   const out = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "kin-web-kit-"));
@@ -26,7 +27,8 @@ async function withPage(html: string, run: (page: Page, out: string) => Promise<
   }
 }
 
-it("counts visible text and distinguishes CSS contrast from the background under an image", async () => {
+it("counts visible text and distinguishes CSS contrast from the background under an image", async (ctx) => {
+  needs(ctx, "chrome");
   await withPage(
     "<style>body { background: white; color: black; } section { position: relative; } #backdrop { position: absolute; inset: 0; background: linear-gradient(to right,#fff 50%,#000 50%); } #image { position: relative; }</style>" +
       '<p id="small" style="font-size:11px;color:#aaa">Small and faint</p>' +
@@ -71,7 +73,8 @@ it("counts visible text and distinguishes CSS contrast from the background under
   );
 });
 
-it("measures clipped, small, offset, and fully painted-over regions in a fixture", async () => {
+it("measures clipped, small, offset, and fully painted-over regions in a fixture", async (ctx) => {
+  needs(ctx, "chrome");
   await withPage(
     "<style>" +
       "body{margin:12px;padding-top:235px;background:#fff;color:#151515}" +
@@ -153,7 +156,8 @@ it("measures clipped, small, offset, and fully painted-over regions in a fixture
   );
 });
 
-it("walks real Tab order and compares pixel-level focus indicators", async () => {
+it("walks real Tab order and compares pixel-level focus indicators", async (ctx) => {
+  needs(ctx, "chrome");
   await withPage(
     "<!doctype html><style>button{outline:none} #ring:focus-visible{outline:3px solid #068;outline-offset:2px}" +
       "#invisible{opacity:0} #off{position:fixed;left:-80px;top:200px}</style>" +
@@ -180,7 +184,8 @@ it("walks real Tab order and compares pixel-level focus indicators", async () =>
   );
 });
 
-it("stops the Tab walk at a navigation and reports where the document went", async () => {
+it("stops the Tab walk at a navigation and reports where the document went", async (ctx) => {
+  needs(ctx, "chrome");
   const server = NodeHttp.createServer((request, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     response.end(
@@ -211,7 +216,8 @@ it("stops the Tab walk at a navigation and reports where the document went", asy
   }
 });
 
-it("keeps a page-level finding when a Tab stop leaves the document", async () => {
+it("keeps a page-level finding when a Tab stop leaves the document", async (ctx) => {
+  needs(ctx, "chrome");
   await withPage(
     '<button id="leave" onfocus="location.href=\'about:blank\'">Leave</button><button id="first">First</button>',
     async (page, out) => {
@@ -241,7 +247,8 @@ it("rejects an invalid one-off capture before it opens a browser", async () => {
   ).rejects.toThrow("--theme light|dark");
 });
 
-it("measures named rows, token scale, interaction states, opacity, stacking and visible size", async () => {
+it("measures named rows, token scale, interaction states, opacity, stacking and visible size", async (ctx) => {
+  needs(ctx, "chrome");
   await withPage(
     `<!doctype html><style>
   body{margin:0;background:#fff;color:#111;font:16px sans-serif}
@@ -321,7 +328,8 @@ it("measures named rows, token scale, interaction states, opacity, stacking and 
   );
 });
 
-it("does not score the blurred page behind the front modal as active controls", async () => {
+it("does not score the blurred page behind the front modal as active controls", async (ctx) => {
+  needs(ctx, "chrome");
   await withPage(
     '<button style="height:19px">Behind</button><div role="dialog" data-slot="dialog-popup" aria-label="Rename">' +
       '<h1>Rename</h1><button>Cancel</button><button disabled data-variant="default">Save</button></div>',
@@ -340,7 +348,8 @@ it("does not score the blurred page behind the front modal as active controls", 
   );
 });
 
-it("ranks the heading above a larger area of body copy", async () => {
+it("ranks the heading above a larger area of body copy", async (ctx) => {
+  needs(ctx, "chrome");
   await withPage(
     '<h1 style="font:700 24px sans-serif">Tasks</h1><p style="font:400 14px sans-serif">' +
       "A much longer passage fills more area than the heading. ".repeat(12) +
@@ -351,7 +360,8 @@ it("ranks the heading above a larger area of body copy", async () => {
   );
 });
 
-it("uses a coarse pointer for the narrow capture pose, not just touch events", async () => {
+it("uses a coarse pointer for the narrow capture pose, not just touch events", async (ctx) => {
+  needs(ctx, "chrome");
   const { webPoseDevice } = await import("./pose.ts");
   expect(webPoseDevice(390)).toMatchObject({ isMobile: true, hasTouch: true });
   const browser = await chromium.launch({ executablePath: chromePath() });

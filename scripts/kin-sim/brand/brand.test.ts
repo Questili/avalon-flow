@@ -10,6 +10,7 @@ import { brandCacheKey, digestBranding } from "./copy.ts";
 import { checkBrandLeaks } from "./leaks.ts";
 import { upstreamWordmark } from "./marks.ts";
 import { brandState, sameBrand } from "./state.ts";
+import { needs } from "../kit/needs.ts";
 
 it("fingerprints additions and byte changes in branding inputs", () => {
   using directory = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "kin-brand-test-"));
@@ -55,7 +56,8 @@ it("does not credit a recorded capture to another build or an unrecorded brand",
   expect(sameBrand(branded, undefined)).toBe(false);
 });
 
-it("finds visual and accessible upstream signals without treating hidden markup or the replacement logo as evidence", async () => {
+it("finds visual and accessible upstream signals without treating hidden markup or the replacement logo as evidence", async (ctx) => {
+  needs(ctx, "chrome");
   const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 600, height: 400 } });
@@ -99,7 +101,8 @@ it("finds visual and accessible upstream signals without treating hidden markup 
   }
 });
 
-it("finds text only in canvas and raster pixels, but not in the clean DOM or image", async () => {
+it("finds text only in canvas and raster pixels, but not in the clean DOM or image", async (ctx) => {
+  needs(ctx, "chrome");
   const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 650, height: 280 } });
@@ -132,7 +135,8 @@ it("finds text only in canvas and raster pixels, but not in the clean DOM or ima
   }
 });
 
-it("finds an upstream link behind a neutral label and never stores query or fragment", async () => {
+it("finds an upstream link behind a neutral label and never stores query or fragment", async (ctx) => {
+  needs(ctx, "chrome");
   const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
   try {
     const page = await browser.newPage();

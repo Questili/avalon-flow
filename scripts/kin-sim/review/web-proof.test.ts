@@ -8,6 +8,7 @@ import { chromePath } from "../../kin-verify/web.ts";
 import { brandState } from "../brand/state.ts";
 import { probePress } from "../capture/motion-input.ts";
 import { requireMotionBrand, requireScrollEvidence } from "./prove-web.ts";
+import { needs } from "../kit/needs.ts";
 
 it("rejects missing, stock, and non-web receipts before opening a browser", () => {
   expect(() => requireMotionBrand(undefined)).toThrow("branded Avalon Flow");
@@ -18,7 +19,8 @@ it("rejects missing, stock, and non-web receipts before opening a browser", () =
   expect(requireMotionBrand(brandState("commit", "web", "digest")).variant).toBe("avalon-flow");
 });
 
-it("captures real mouse and touch held rasters; after-release substitutions fail the same check", async () => {
+it("captures real mouse and touch held rasters; after-release substitutions fail the same check", async (ctx) => {
+  needs(ctx, "chrome");
   const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
   try {
     for (const touch of [false, true]) {
