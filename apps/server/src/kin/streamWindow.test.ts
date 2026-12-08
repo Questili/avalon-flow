@@ -52,7 +52,6 @@ it("windows exactly the streams nothing paces by acks", () => {
     "kin.approvals.list",
     "kin.chat.subscribe",
     "kin.chats.subscribe",
-    "kin.docs.subscribe",
     "kin.files.subscribe",
     "kin.money.subscribe",
     "kin.open.subscribe",

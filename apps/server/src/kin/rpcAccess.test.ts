@@ -104,23 +104,17 @@ const MEMBER = [
   "kin.connections.mineRemove",
   "kin.connections.mineSignInFinish",
   "kin.connections.mineSignInStart",
-  // A delete or its undo: `Docs.deleteByHand` allows exactly whom a hand edit allows, and
-  // never an agent's character or What we sell; the docs test pins who is refused.
-  "kin.docs.delete",
   "kin.docs.diff",
   // A hand edit: `Docs.editSectionByHand` refuses all but the owner level and the doc's project
   // lead, and keeps playbooks and What we sell to the owner level.
   "kin.docs.editSection",
-  "kin.docs.file",
   "kin.docs.get",
   "kin.docs.history",
-  "kin.docs.list",
   // `setReaders` checks the draft's writer and the owner level against stored rows.
   "kin.docs.readers",
   "kin.docs.restore",
   // A teammate's own draft card: `sendUp` checks the card, the chat and the doc from stored rows.
   "kin.docs.sendUp",
-  "kin.docs.subscribe",
   // Files: the gate lets a person through, and `KinFiles` decides every item from stored rows:
   // what their folders' audiences don't give them reads as not found (`files/KinFiles.test.ts`).
   "kin.files.activity",

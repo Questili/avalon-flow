@@ -18,7 +18,6 @@ export * from "./kinWork.ts";
 export * from "./kinDeals.ts";
 export * from "./kinImport.ts";
 export * from "./kinDocs.ts";
-export * from "./kinDocRows.ts";
 export * from "./kinFiles.ts";
 export * from "./kinMoney.ts";
 export * from "./kinCurrency.ts";

@@ -24,7 +24,7 @@ const NONE = Object.fromEntries(KIN_REFRESH_TOPICS.map((topic) => [topic, 0])) a
 
 /**
  * Told by the service that commits a change to a Kin read that `kin.work.subscribe` and
- * `kin.docs.subscribe` don't cover. A no-op outside the server, as in the `kin` CLI and in tests
+ * `kin.files.subscribe` don't cover. A no-op outside the server, as in the `kin` CLI and in tests
  * that don't watch it; the server's hub layer provides the one clients hear.
  */
 export class KinRefreshObserver extends Context.Reference<{

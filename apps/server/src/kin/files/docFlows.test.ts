@@ -2,10 +2,11 @@
 import * as NodeFS from "node:fs";
 
 import { assert, describe } from "@effect/vitest";
-import { KinRecordKey, type KinPersonId } from "@t3tools/contracts";
+import { KinRecordKey, KinRpcs, type KinPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { servedWsRpcGroup } from "../rpcHandlers.ts";
 import * as Docs from "../work/docs.ts";
 import * as OwnerDocs from "../work/ownerDocs.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
@@ -296,6 +297,7 @@ describe("Agents read and write docs by Files' rule", () => {
       const d4 = (yield* itemOf("D-4")).fileId;
       const read = yield* files.readForAgent(orgId, agentOn("lead"), { id: d4 }, 0);
       assert.include(JSON.stringify(read), "project doc");
+
       assert.strictEqual(
         (yield* failure(files.readForAgent(orgId, agentOn("memberNoClients"), { id: d4 }, 0)))
           .reason,
@@ -322,6 +324,26 @@ describe("Agents read and write docs by Files' rule", () => {
       );
       const again = yield* files.readForAgent(orgId, agentOn("lead"), { id: d4 }, 0);
       assert.include(JSON.stringify(again), "Slipway booked.");
+    }),
+  );
+});
+
+describe("Docs' own calls Files replaces", () => {
+  flowTest("are not served at all", () =>
+    Effect.gen(function* () {
+      const group = yield* servedWsRpcGroup;
+      const tags = new Set<string>(KinRpcs.map((rpc) => rpc._tag));
+      for (const gone of [
+        "kin.docs.list",
+        "kin.docs.file",
+        "kin.docs.delete",
+        "kin.docs.subscribe",
+      ]) {
+        assert.isFalse(tags.has(gone), gone);
+        assert.isFalse(group.requests.has(gone), gone);
+      }
+      for (const kept of ["kin.docs.get", "kin.docs.history", "kin.docs.restore", "kin.files.move"])
+        assert.isTrue(group.requests.has(kept), kept);
     }),
   );
 });

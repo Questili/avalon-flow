@@ -745,20 +745,18 @@ it.effect("a turn others read reaches only docs they all see, and restores none"
     assert.include(String(edited), `No doc ${created.row.key}`);
     assert.strictEqual((yield* Docs.versionOf(orgId, created.row.recordId))!.version, 1);
     // A member reaches the doc reads, where the service shows them only their docs.
-    const reads = ["kin.docs.list", "kin.docs.get", "kin.docs.history", "kin.docs.diff"];
+    const reads = ["kin.docs.get", "kin.docs.history", "kin.docs.diff"];
     // The service decides which doc writes a person may make.
     const decided = [
       "kin.docs.editSection",
-      "kin.docs.file",
       "kin.docs.restore",
-      "kin.docs.delete",
       "kin.docs.readers",
       "kin.docs.sendUp",
     ];
     for (const rpc of KinDocsRpcs)
       assert.strictEqual(
         kinRpcAccess(rpc._tag) === "person",
-        [...reads, "kin.docs.subscribe", "kin.search", ...decided].includes(rpc._tag),
+        [...reads, "kin.search", ...decided].includes(rpc._tag),
         rpc._tag,
       );
   }).pipe(Effect.provide(layer)),

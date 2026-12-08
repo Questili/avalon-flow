@@ -371,7 +371,7 @@ export const isCompanyDoc = (row: Pick<RecordRow, "fieldsJson" | "partyId" | "pr
   fieldText(parseFields(row.fieldsJson), "home") === "company";
 const COMPANY_HOME = { home: "company" } as const;
 
-export const onlyOwnerFiles = new KinChatError({
+const onlyOwnerFiles = new KinChatError({
   reason: "not_allowed",
   message: "Only the owner can file this document",
 });

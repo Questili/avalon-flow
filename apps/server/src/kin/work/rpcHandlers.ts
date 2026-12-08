@@ -297,9 +297,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       "kin.work.exportContacts": Effect.fn("KinWork.rpc.exportContacts")(function* (input) {
         return yield* call((people) => Marketing.exportContacts(people, input));
       }),
-      "kin.docs.list": Effect.fn("KinDocs.rpc.list")(function* (input) {
-        return yield* call((people) => Docs.list(people, input));
-      }),
       "kin.docs.get": Effect.fn("KinDocs.rpc.get")(function* (input) {
         return yield* call((people) => Docs.get(people, input));
       }),
@@ -318,13 +315,9 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       "kin.docs.readers": Effect.fn("KinDocs.rpc.readers")(function* (input) {
         return yield* call((people) => Docs.setReaders(people, input));
       }),
-      "kin.docs.delete": Effect.fn("KinDocs.rpc.delete")(function* (input) {
-        return yield* call((people) => Docs.remove(people, input));
-      }),
       "kin.docs.sendUp": Effect.fn("KinDocs.rpc.sendUp")(function* (input) {
         return yield* call((people) => DraftCards.sendUp(people, input));
       }),
-      "kin.docs.subscribe": (input) => stream((people) => Docs.subscribe(people, input)),
       "kin.docs.recipes": Effect.fn("KinDocs.rpc.recipes")(function* (input) {
         return yield* call((people) => Docs.recipes(people, input));
       }),
@@ -336,9 +329,6 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       }),
       "kin.docs.label": Effect.fn("KinDocs.rpc.label")(function* (input) {
         return yield* call((people) => Docs.label(people, input));
-      }),
-      "kin.docs.file": Effect.fn("KinDocs.rpc.file")(function* (input) {
-        return yield* call((people) => Docs.file(people, input));
       }),
       "kin.docs.clearRecipeLabel": Effect.fn("KinDocs.rpc.clearRecipeLabel")(function* (input) {
         return yield* call((people) => Docs.labelRecipe(people, { ...input, sensitive: false }));
