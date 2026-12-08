@@ -11,11 +11,13 @@ import {
   KinChatError,
   KinChatId,
   KinMailRuleCardState,
+  KinMemberId,
   KinMessageId,
   KinOrgId,
   KinPersonId,
   KinWakeupId,
   KinWidgetId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -33,13 +35,15 @@ import * as TestClock from "effect/testing/TestClock";
 import * as EventQueue from "../lead/KinEventQueue.ts";
 import { mailLine } from "../pulse/outside.ts";
 import { wakePlaybookMail } from "./rulePlaybook.ts";
-import { turnAudience, turnChat } from "../lead/Audience.ts";
+import { SHARED_THREAD_PREFIX, turnAudience, turnChat } from "../lead/Audience.ts";
+import { markOutside } from "../lead/OutsideContent.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import type { MailAuthResults } from "../connections/MailProvider.ts";
 import * as ChatHub from "../chat/KinChatHub.ts";
 import * as ChatRepository from "../chat/KinChatRepository.ts";
+import * as ChatService from "../chat/KinChatService.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import { subscribeRefreshes } from "../chat/refreshes.ts";
@@ -49,6 +53,7 @@ import RemovedRuleLimits from "../persistence/migrations/K242_RemovedRuleLimits.
 import * as MailRules from "./KinMailRules.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
 import { mailRuleTap } from "./mailRuleTap.ts";
+import { proposeMailRule } from "./proposeMailRule.ts";
 import { prepareMailRule } from "./ruleDraft.ts";
 import { holdRuleWake, refundRuleWakes } from "./ruleRunStore.ts";
 import { monthlyMailRuleLimit, recordMailRuleWake } from "./ruleLimit.ts";
@@ -1501,6 +1506,301 @@ it("the limit notice names the rule as Settings lists it, and counts one run or 
     "From juniper.example, subject has “invoice”: this mail rule on Accounts reached its limit of 30 runs and is held until Tuesday, 1 December. Matched mail stays in the rule’s history in Settings → Connections.",
   );
 });
+
+it.effect(
+  "wakes matching mail a minute apart with no ten-minute wait while still batching mail in one poll",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const rules = yield* MailRules.KinMailRules;
+      yield* TestClock.setTime(Date.parse("2026-11-27T12:00:00Z"));
+      yield* sql`UPDATE kin_people SET time_zone = 'UTC', hold_outside_hours = 0 WHERE person_id = ${meera}`;
+      yield* rules.createFromTap(owners, { ...tap, monthlyCap: 10 });
+
+      const arriveAndClaim = Effect.fn("KinMailRulesTest.arriveAndClaim")(function* (
+        ids: ReadonlyArray<string>,
+      ) {
+        const now = yield* Clock.currentTimeMillis;
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const matches = yield* matchingRules(orgId, connectionId);
+            for (const arrivalId of ids) {
+              yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id,
+                from_address, received_at, noticed_at, class, state, sender_check)
+                VALUES ('org', ${arrivalId}, 'mail', ${arrivalId}, 'bill@juniper.example',
+                  ${now}, ${now}, 'known_biller', 'settled', 'passed')`;
+              yield* claimRuleMail(matches[0]!.rule, arrivalId, null, "match", null);
+            }
+            yield* flushRuleMail(matches, now);
+          }),
+        );
+      });
+
+      yield* arriveAndClaim(["m-1"]);
+      yield* TestClock.adjust(MINUTE_MS);
+      yield* arriveAndClaim(["m-2"]);
+
+      const afterTwo = yield* sql<{ arrivalId: string; state: string; eventId: string | null }>`
+        SELECT arrival_id AS "arrivalId", rule_state AS state, event_id AS "eventId"
+        FROM kin_arrivals WHERE org_id = ${orgId} ORDER BY arrival_id`;
+      assert.deepStrictEqual(
+        afterTwo.map(({ arrivalId, state }) => [arrivalId, state]),
+        [
+          ["m-1", "woke"],
+          ["m-2", "woke"],
+        ],
+      );
+      assert.isNotNull(afterTwo[0]?.eventId);
+      assert.isNotNull(afterTwo[1]?.eventId);
+      assert.notStrictEqual(afterTwo[0]?.eventId, afterTwo[1]?.eventId);
+      assert.lengthOf(yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId}`, 2);
+
+      // Multiple matching mails in the same poll still batch into one wake.
+      yield* TestClock.adjust(MINUTE_MS);
+      yield* arriveAndClaim(["m-3", "m-4"]);
+      const batched = yield* sql<{ arrivalId: string; state: string; eventId: string | null }>`
+        SELECT arrival_id AS "arrivalId", rule_state AS state, event_id AS "eventId"
+        FROM kin_arrivals WHERE org_id = ${orgId} AND arrival_id IN ('m-3', 'm-4')
+        ORDER BY arrival_id`;
+      assert.deepStrictEqual(
+        batched.map(({ arrivalId, state }) => [arrivalId, state]),
+        [
+          ["m-3", "woke"],
+          ["m-4", "batched"],
+        ],
+      );
+      assert.isNotNull(batched[0]?.eventId);
+      assert.strictEqual(batched[0]?.eventId, batched[1]?.eventId);
+      assert.lengthOf(yield* sql`SELECT event_id FROM kin_events WHERE org_id = ${orgId}`, 3);
+    }).pipe(Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
+it.effect(
+  "allows an owner's direct-chat turn that read an email to propose a rule card, and refuses other turns with the real reason",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const repo = yield* ChatRepository.KinChatRepository;
+      const now = Date.parse("2026-11-27T12:00:00Z");
+      yield* TestClock.setTime(now);
+      const at = iso(now);
+
+      const startTurn = Effect.fn("KinMailRulesTest.startTurn")(function* (input: {
+        readonly wakeupId: KinWakeupId;
+        readonly threadId: ThreadId;
+        readonly eventId: string;
+        readonly tag: "chat.message" | "routine" | "pulse";
+        readonly audience: "owner_only" | "shared";
+        readonly eventJson: Record<string, unknown>;
+      }) {
+        yield* sql`UPDATE kin_wakeups SET status = 'completed'
+          WHERE org_id = ${orgId} AND status = 'running'`;
+        yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, thread_id, model, status,
+          started_at, event_ids, audience) VALUES (${orgId}, ${input.wakeupId}, ${agentId},
+          ${input.threadId}, 'fixture', 'running', ${now}, ${JSON.stringify([input.eventId])},
+          ${input.audience})`;
+        yield* sql`INSERT INTO kin_events (org_id, event_id, agent_id, tag, priority, dedupe_key,
+          received_at, queued_at, state, wakeup_id, json) VALUES (${orgId}, ${input.eventId},
+          ${agentId}, ${input.tag}, 'P0', ${input.eventId}, ${now}, ${now}, 'claimed',
+          ${input.wakeupId}, ${JSON.stringify(input.eventJson)})`;
+        return {
+          _tag: "agent" as const,
+          turnWakeupId: input.wakeupId,
+          orgId,
+          agentId,
+          ownerPersonId: rhea,
+          threadId: input.threadId,
+          wakeupId: input.wakeupId,
+          startedAt: now,
+        };
+      });
+
+      const postTyped = Effect.fn("KinMailRulesTest.postTyped")(function* (
+        targetChat: KinChatId,
+        messageId: KinMessageId,
+        personId: KinPersonId,
+        memberId: string,
+      ) {
+        yield* repo.insertMessage({
+          orgId,
+          chatId: targetChat,
+          messageId,
+          audience: "chat",
+          author: { _tag: "human", personId, memberId: KinMemberId.make(memberId) },
+          kind: "text",
+          body: "Make a rule for Juniper bills.",
+          intent: null,
+          mentions: [],
+          replyTo: null,
+          widgetId: null,
+          floorRunId: null,
+          status: "posted",
+          sentBy: null,
+          clientMessageId: null,
+          createdAt: at,
+          editedAt: null,
+        });
+      });
+
+      // 1. Co-owner in direct chat who also read an email this turn gets the Confirm card.
+      const ownerMsg = KinMessageId.make("msg-owner-mail");
+      yield* postTyped(chatId, ownerMsg, meera, "meera-m");
+      const ownerWake = KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80J01");
+      const ownerTurn = yield* startTurn({
+        wakeupId: ownerWake,
+        threadId: ThreadId.make("lead-thread"),
+        eventId: "ev-owner-mail",
+        tag: "chat.message",
+        audience: "owner_only",
+        eventJson: {
+          _tag: "chat.message",
+          orgId,
+          eventId: "ev-owner-mail",
+          agentId,
+          chatId,
+          messageId: ownerMsg,
+          receivedAt: at,
+          provenance: { _tag: "human", personId: meera },
+        },
+      });
+      yield* markOutside({ orgId, wakeupId: ownerWake }, "mail:th_juniper", [
+        { k: "mail", account: "accounts@tidewater.example" },
+      ]);
+      const proposed = yield* proposeMailRule(ownerTurn, {
+        sourceEventId: "ev-owner-mail",
+        connectionId,
+        match,
+        what: "File the bill.",
+      });
+      const card = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: proposed.widgetId }));
+      assert.strictEqual(card.type, "mail_rule");
+      assert.strictEqual((yield* decodeCard(card.state)).decision.status, "proposed");
+      // The rule is not active until an owner or co-owner taps Confirm on the card.
+      assert.isEmpty(yield* sql`SELECT rule_id FROM kin_mail_rules WHERE org_id = ${orgId}`);
+
+      // 2. Teammate's direct chat turn is refused with the owner-only reason.
+      const zoyaChat = KinChatId.make("zoya-finance");
+      yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, direct_key, last_seq, created_at)
+        VALUES (${orgId}, ${zoyaChat}, 'direct', 'zoya:finance', 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, principal_kind, person_id, member_id,
+        role, joined_at) VALUES (${orgId}, ${zoyaChat}, 'person', 'zoya', 'zoya-m', 'member', ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, principal_kind, agent_id, member_id,
+        role, joined_at) VALUES (${orgId}, ${zoyaChat}, 'agent', 'finance', 'zoya-fin-m', 'member', ${at})`;
+      const zoyaMsg = KinMessageId.make("msg-zoya");
+      yield* postTyped(zoyaChat, zoyaMsg, zoya, "zoya-m");
+      const zoyaTurn = yield* startTurn({
+        wakeupId: KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80J02"),
+        threadId: ThreadId.make(`${SHARED_THREAD_PREFIX}finance:zoya`),
+        eventId: "ev-zoya",
+        tag: "chat.message",
+        audience: "shared",
+        eventJson: {
+          _tag: "chat.message",
+          orgId,
+          eventId: "ev-zoya",
+          agentId,
+          chatId: zoyaChat,
+          messageId: zoyaMsg,
+          receivedAt: at,
+          provenance: { _tag: "human", personId: zoya },
+        },
+      });
+      const zoyaRefused = yield* proposeMailRule(zoyaTurn, {
+        sourceEventId: "ev-zoya",
+        connectionId,
+        match,
+        what: "File the bill.",
+      }).pipe(Effect.flip);
+      if (zoyaRefused._tag !== "KinChatError") return assert.fail("Expected KinChatError.");
+      assert.strictEqual(zoyaRefused.reason, "not_allowed");
+      assert.strictEqual(
+        zoyaRefused.message,
+        "Only the owner or a co-owner can manage mail rules.",
+      );
+
+      // 3. Owner in a group chat is refused with the direct-chat reason.
+      const groupChat = KinChatId.make("ops-group");
+      yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, team_id, last_seq, created_at)
+        VALUES (${orgId}, ${groupChat}, 'team_group', 'team-ops', 0, ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, principal_kind, person_id, member_id,
+        role, joined_at) VALUES (${orgId}, ${groupChat}, 'person', 'meera', 'grp-meera', 'member', ${at})`;
+      yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, principal_kind, agent_id, member_id,
+        role, joined_at) VALUES (${orgId}, ${groupChat}, 'agent', 'finance', 'grp-fin', 'member', ${at})`;
+      const groupMsg = KinMessageId.make("msg-group");
+      yield* postTyped(groupChat, groupMsg, meera, "grp-meera");
+      const groupTurn = yield* startTurn({
+        wakeupId: KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80J03"),
+        threadId: ThreadId.make(`${SHARED_THREAD_PREFIX}finance:group`),
+        eventId: "ev-group",
+        tag: "chat.message",
+        audience: "shared",
+        eventJson: {
+          _tag: "chat.message",
+          orgId,
+          eventId: "ev-group",
+          agentId,
+          chatId: groupChat,
+          messageId: groupMsg,
+          receivedAt: at,
+          provenance: { _tag: "human", personId: meera },
+        },
+      });
+      const groupRefused = yield* proposeMailRule(groupTurn, {
+        sourceEventId: "ev-group",
+        connectionId,
+        match,
+        what: "File the bill.",
+      }).pipe(Effect.flip);
+      if (groupRefused._tag !== "KinChatError") return assert.fail("Expected KinChatError.");
+      assert.strictEqual(groupRefused.reason, "not_allowed");
+      assert.strictEqual(
+        groupRefused.message,
+        "Mail rules can only be proposed in a direct chat with this lead, so nothing was proposed.",
+      );
+
+      // 4. Turns nobody typed (scheduled routine and mail-woken pulse) are refused with the typed-turn reason.
+      for (const [label, tag, wakeupId, eventId] of [
+        ["scheduled", "routine", KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80J04"), "ev-routine"],
+        ["mail-woken", "pulse", KinWakeupId.make("01KA4Y3GD3FC3FR2A9G7K80J05"), "ev-pulse"],
+      ] as const) {
+        const autoTurn = yield* startTurn({
+          wakeupId,
+          threadId: ThreadId.make("lead-thread"),
+          eventId,
+          tag,
+          audience: "owner_only",
+          eventJson: {
+            _tag: tag,
+            orgId,
+            eventId,
+            agentId,
+            receivedAt: at,
+            provenance: { _tag: "system" },
+          },
+        });
+        const autoRefused = yield* proposeMailRule(autoTurn, {
+          sourceEventId: eventId,
+          connectionId,
+          match,
+          what: "File the bill.",
+        }).pipe(Effect.flip);
+        if (autoRefused._tag !== "KinChatError") return assert.fail("Expected KinChatError.");
+        assert.strictEqual(autoRefused.reason, "not_allowed", label);
+        assert.strictEqual(
+          autoRefused.message,
+          "A mail rule can only be proposed from a message typed in this turn, so nothing was proposed.",
+          label,
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        ChatService.layer.pipe(
+          Layer.provideMerge(rulesWithQueue),
+          Layer.provideMerge(makeMigratedSqliteLayer()),
+        ),
+      ),
+    ),
+);
 
 const here = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 
