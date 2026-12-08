@@ -13,7 +13,6 @@ import {
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -26,12 +25,9 @@ import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { HOUR_MS } from "../durations.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
-import * as KinOpen from "../open/KinOpen.ts";
 import { personQuietUntil } from "../triggers/quietHold.ts";
 import { type RecommendPlan, sealPlans } from "../widgets/cardPlans.ts";
 import { BANK_SENDER_RULE } from "../work/statements/bankSenderRows.ts";
-import { dayIn } from "../work/money.ts";
-import { endOfDay } from "../work/recordRows.ts";
 import {
   DAILY_LIMIT_LABEL,
   RAN_OUT,
@@ -43,22 +39,21 @@ import {
   type StoredRow,
   dayOf,
   encodeChange,
+  factFingerprint,
   isOwner,
+  isQuieted,
   onlyOwner,
-  quietAfter,
+  quietForCandidate,
   ranOutAt,
   ruleContext,
   storedRows,
 } from "./ledger.ts";
 import {
-  bankSender,
   type Candidate,
-  DAY_MS,
   RULES,
   type RecommendChange,
   type RuleContext,
   agentNow,
-  agentPaused,
   connectionNow,
   grantNow,
   limitNow,
@@ -66,14 +61,11 @@ import {
 import { iso } from "../dayText.ts";
 
 /*
- * Kin's suggestions to the owner: the rules (`rules.ts`) over its own rows, at most one card a
- * day in the owner's chat with Chief of staff, and the Settings list of what came of each. Nothing
- * changes without the owner's tap, which runs `card.ts`. No agent reads or writes any of it.
+ * Kin's suggestions to the owner: the rules (`rules.ts`) over its own rows, at most one open card
+ * at a time in the owner's chat with Chief of staff, and the Settings list of what came of each.
+ * Nothing changes without the owner's tap, which runs `card.ts`. No agent reads or writes any of it.
  */
 
-/** A company's first two weeks say nothing about its habits. */
-const NEW_COMPANY_MS = 14 * DAY_MS;
-const NEEDS_YOU_BUSY = 5;
 const TICK_EVERY_MS = 60 * 60_000;
 const LIST_CAP = 100;
 
@@ -101,19 +93,18 @@ const turnRunning = Effect.fn("KinRecommend.turnRunning")(function* (
 });
 
 /** Every rule that fires now, less what is quiet or already asked, best first. Read-only. */
-const sense = Effect.fn("KinRecommend.sense")(function* (ctx: RuleContext, newCompany: boolean) {
+const sense = Effect.fn("KinRecommend.sense")(function* (ctx: RuleContext) {
   const fired: Array<{ readonly rank: number; readonly candidate: Candidate }> = [];
-  for (const [rank, rule] of (newCompany ? [agentPaused, bankSender] : RULES).entries())
+  for (const [rank, rule] of RULES.entries())
     for (const verdict of yield* rule(ctx)) {
       if (verdict._tag !== "fires") continue;
       const { candidate } = verdict;
-      if (newCompany && !candidate.urgent) continue;
       const [latest] = yield* storedRows(
         ctx.orgId,
         { rule: candidate.rule, subject: candidate.subject },
         1,
       );
-      if (quietAfter(latest, ctx.at) === undefined) fired.push({ rank, candidate });
+      if (!quietForCandidate(latest, candidate.change, ctx.at)) fired.push({ rank, candidate });
     }
   return fired
     .toSorted(
@@ -132,13 +123,10 @@ export type TickResult =
       readonly _tag: "skipped";
       readonly why:
         | "no_owner"
-        | "new_company"
         | "paused"
         | "quiet_hours"
         | "card_open"
-        | "posted_today"
         | "nothing"
-        | "busy"
         | "turn_running";
     };
 
@@ -194,51 +182,32 @@ const bankSenderCard = Effect.fn("KinRecommend.bankSenderCard")(function* (
 });
 
 /**
- * One pass for an org: the gates, cheapest first, then at most one card. The card is Kin's own
- * ask to the owner in her chat with Chief of staff, so it waits in Needs you.
+ * One pass for an org: post the next firing suggestion if no card is currently open. The card is
+ * Kin's own ask to the owner in her chat with Chief of staff, so it waits in Needs you.
  */
 export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, at: number) {
   const sql = yield* SqlClient.SqlClient;
   const found = yield* seat(orgId, at);
   if (found === undefined) return skipped("no_owner");
   const { lead, ctx } = found;
-  const [org] = yield* sql<{ createdAt: string }>`SELECT created_at AS "createdAt"
-    FROM kin_orgs WHERE org_id = ${orgId}`;
-  if (org === undefined) return skipped("new_company");
-  const newCompany = at - Date.parse(org.createdAt) < NEW_COMPANY_MS;
-  const early = newCompany ? yield* sense(ctx, true) : undefined;
-  if (early?.length === 0) return skipped("new_company");
   if (yield* isOrgPaused(orgId)) return skipped("paused");
   if ((yield* personQuietUntil(orgId, ctx.ownerId, at)) !== undefined)
     return skipped("quiet_hours");
-  const day = dayIn(at, ctx.zone);
   const latest = yield* storedRows(orgId, {}, LIST_CAP);
   if (latest.some((row) => row.state === "open" && ranOutAt(row, at) === undefined))
     return skipped("card_open");
-  if (latest.some((row) => dayIn(row.postedAt, ctx.zone) === day)) return skipped("posted_today");
   const [thread] = yield* sql<{ threadId: string }>`SELECT thread_id AS "threadId"
     FROM kin_leads WHERE org_id = ${orgId} AND agent_id = ${lead.agentId}
       AND thread_id IS NOT NULL`;
   if (thread === undefined) return skipped("no_owner");
-  const [best] = early ?? (yield* sense(ctx, false));
+  const [best] = yield* sense(ctx);
   if (best === undefined) return skipped("nothing");
-  // Retried every sweep while busy: checked before Needs you is read, and again as it posts.
+  // Retried every sweep while busy: checked before posting, and again inside the transaction.
   if (yield* turnRunning(orgId, lead.agentId, thread.threadId)) return skipped("turn_running");
-  const sources = yield* sql
-    .withTransaction(
-      KinOpen.sources({ orgId, viewer: { personId: ctx.ownerId, ownerLevel: true }, at }),
-    )
-    .pipe(NodeSqliteClient.readOnly);
-  // The capped screen rows can omit tasks that still contribute to counts.needsYou.
-  const open = KinOpen.rowsOf(sources, at, Infinity);
-  const todayEnds = endOfDay(day, ctx.zone);
-  const nonPressingTasks = open.rows.filter(
-    ({ item }) =>
-      item._tag === "task" &&
-      (item.dueAt === undefined || DateTime.toEpochMillis(item.dueAt) > todayEnds),
-  ).length;
-  if (open.counts.needsYou - nonPressingTasks > NEEDS_YOU_BUSY) return skipped("busy");
-  const recId = `rec-${shortHash(`${best.rule}\0${best.subject}\0${day}`, 32)}`;
+  const [prior] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
+    FROM kin_recommendations
+    WHERE org_id = ${orgId} AND rule = ${best.rule} AND subject = ${best.subject}`;
+  const recId = `rec-${shortHash(`${best.rule}\0${best.subject}\0${factFingerprint(best.change)}\0${prior?.count ?? 0}`, 32)}`;
   const plans = (["do", "not_now"] as const).map(
     (answer) =>
       ({
@@ -292,8 +261,8 @@ export const tick = Effect.fn("KinRecommend.tick")(function* (orgId: KinOrgId, a
         VALUES (${orgId}, ${recId}, ${best.rule}, ${best.subject}, ${card.widgetId},
           ${yield* encodeChange(best.change)}, ${best.noticed}, 'open', ${at})
         ON CONFLICT (org_id, rec_id) DO NOTHING RETURNING rec_id`;
-      // A retried pass the same day found its card and row already there: nothing new.
-      if (stored.length === 0) return skipped("posted_today");
+      // A concurrent pass already inserted this card and row: nothing new.
+      if (stored.length === 0) return skipped("card_open");
       yield* (yield* KinRefreshObserver).touch(orgId, "recommendations");
       return { _tag: "posted", recId, widgetId: card.widgetId } satisfies TickResult;
     }),
@@ -315,13 +284,13 @@ const rowOf = Effect.fn("KinRecommend.rowOf")(function* (ctx: RuleContext, row: 
       decidedAt: row.decidedAt === null ? null : iso(row.decidedAt),
       action,
     }) satisfies KinRecommendationRow;
-  const quiet = quietAfter(row, at);
+  const quiet = isQuieted(row, at);
   switch (row.state) {
     case "open": {
       if (ranOutAt(row, at) === undefined) return shown("Waiting in Needs you.");
-      return typeof quiet === "number"
+      return quiet
         ? shown(
-            `Not answered. Avalon Flow may suggest it again after ${dayOf(ctx, quiet)}.`,
+            "Not answered. Avalon Flow won't suggest this again unless things change.",
             askAgain,
           )
         : shown("Not answered. Avalon Flow may suggest it again.");
@@ -329,14 +298,12 @@ const rowOf = Effect.fn("KinRecommend.rowOf")(function* (ctx: RuleContext, row: 
     case "declined":
       if (row.rule === BANK_SENDER_RULE)
         return shown(`No on ${decided}. Avalon Flow won't ask about this address again.`);
-      return quiet === null
-        ? shown(`Not now on ${decided}. Avalon Flow won't suggest this again.`, askAgain)
-        : quiet === undefined
-          ? shown(`Not now on ${decided}. Avalon Flow may suggest it again.`)
-          : shown(
-              `Not now on ${decided}. Avalon Flow won't suggest this before ${dayOf(ctx, quiet)}.`,
-              askAgain,
-            );
+      return quiet
+        ? shown(
+            `Not now on ${decided}. Avalon Flow won't suggest this again unless things change.`,
+            askAgain,
+          )
+        : shown(`Not now on ${decided}. Avalon Flow may suggest it again.`);
     case "stale":
       return shown(`Nothing changed on ${decided}: it no longer applied when answered.`);
     case "done":
@@ -455,10 +422,7 @@ export const askAgain = Effect.fn("KinRecommend.askAgain")(function* (
           message:
             "To count alerts from this address, add it in Settings under Bank alert addresses.",
         });
-      const quieted =
-        (row.state === "declined" || (row.state === "open" && ranOutAt(row, at) !== undefined)) &&
-        quietAfter(row, at) !== undefined;
-      if (!quieted)
+      if (!isQuieted(row, at))
         return yield* new KinChatError({
           reason: "invalid_state",
           message: "Avalon Flow may already suggest this again.",

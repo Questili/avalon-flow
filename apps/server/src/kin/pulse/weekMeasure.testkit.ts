@@ -115,12 +115,12 @@ export const seedMeasuredWeek = Effect.gen(function* () {
           key_thumbprint, compact, iat_s, exp_s, accepted_at)
         VALUES ('grant', ${orgId}, 'action', 0, 'jti', 'rhea', 'key', 'fixture', 0, 1, ${at + 2})`;
     } else {
-      // An ordinary tool post has no stored source wake-up; legacy attribution uses its thread.
+      // An ordinary tool post has no source wake-up; every post by a turn names it as posting.
       yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
           author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
-          mentions_json, status, created_at, source_wakeup_id)
+          mentions_json, status, created_at, source_wakeup_id, posting_wakeup_id)
         VALUES (${messageId}, ${orgId}, ${ownerChat}, ${++seq}, 'agent', ${agent}, 'rhea', ${thread},
-          ${member}, 'member', 'text', ${card === undefined ? "A new update." : ""}, '[]', 'posted', ${iso(postedAt)}, ${card === undefined || card === "edited" ? null : id})`;
+          ${member}, 'member', 'text', ${card === undefined ? "A new update." : ""}, '[]', 'posted', ${iso(postedAt)}, ${card === undefined || card === "edited" ? null : id}, ${id})`;
     }
     if (card === undefined) continue;
     if (card === "edited")

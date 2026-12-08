@@ -3,7 +3,6 @@ import type { KinAgentId, KinOrgId, KinWakeupId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as Clock from "effect/Clock";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -124,22 +123,16 @@ export const captureChatCursor = Effect.fn("KinSessionChanges.captureChatCursor"
     readonly orgId: KinOrgId;
     readonly agentId: KinAgentId;
     readonly wakeupId: KinWakeupId;
-    readonly threadId?: string | null;
-    readonly startedAt?: number;
   },
   cursor: Pick<Cursor, "chatId" | "chatSeq" | "chatChangeSeq">,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const started =
-    turn.startedAt === undefined ? null : DateTime.formatIso(DateTime.makeUnsafe(turn.startedAt));
   const held = yield* sql<{ seq: number; changeSeq: number; edited: number }>`
     SELECT m.seq, m.change_seq AS "changeSeq",
       (m.edited_at IS NOT NULL OR m.withdrawn_json IS NOT NULL) AS edited
     FROM kin_messages m
     WHERE m.org_id = ${turn.orgId} AND m.chat_id = ${cursor.chatId}
-      AND ((m.author_agent_id = ${turn.agentId} AND (m.source_wakeup_id = ${turn.wakeupId}
-        OR (m.source_wakeup_id IS NULL AND m.author_thread_id = ${turn.threadId ?? null}
-          AND m.created_at >= ${started} AND m.seq > ${cursor.chatSeq})))
+      AND (m.posting_wakeup_id = ${turn.wakeupId}
         OR m.message_id IN (SELECT json_extract(e.json, '$.messageId') FROM kin_events e
           WHERE e.org_id = m.org_id AND e.agent_id = ${turn.agentId} AND e.wakeup_id = ${turn.wakeupId}
             AND e.tag IN ('chat.message', 'widget.action') AND json_extract(e.json, '$.chatId') = m.chat_id))
