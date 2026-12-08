@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 
 import {
@@ -8,7 +8,10 @@ import {
 } from "../commandPaletteStore";
 import { ComposerHandleContext } from "../composerHandleContext";
 import type { ChatComposerHandle } from "../components/chat/ChatComposer";
-import type { CommandPaletteReturnContext } from "../components/CommandPalette.logic";
+import {
+  getCommandPaletteInputPlaceholder,
+  type CommandPaletteReturnContext,
+} from "../components/CommandPalette.logic";
 import { ThreadContextDragGhost } from "../components/chat/ThreadContextDragGhost";
 import { Command, CommandDialog, CommandDialogPopup, CommandInput } from "../components/ui/command";
 
@@ -27,10 +30,11 @@ function CommandPaletteOpening(props: {
   readonly onQuery: (query: string) => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   return (
     <CommandDialogPopup aria-label={gt`Command palette`} data-command-palette="true">
       <Command items={[]} value={props.query} onValueChange={props.onQuery}>
-        <CommandInput placeholder={gt`Search commands, projects, and threads...`} />
+        <CommandInput placeholder={getCommandPaletteInputPlaceholder("root", messages)} />
       </Command>
     </CommandDialogPopup>
   );
