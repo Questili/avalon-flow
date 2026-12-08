@@ -35,10 +35,9 @@ const clipUtf8 = (text: string, maxBytes: number) => {
 };
 
 /**
- * Builds a plain server-side digest for an agent added mid-conversation (`joined_seq > 0`) in a
- * group chat: group name, members, message count & earliest timestamp, open card titles, and up to
- * the last 5 person messages before `joined_seq`. Respects `historyFloor` on shared turns so
- * owner-only messages before sharing never leak. Returns `undefined` when the agent joined at start.
+ * Builds a bounded catch-up digest for an agent added mid-conversation (`joined_seq > 0`),
+ * respecting `historyFloor` so pre-share owner-only messages never leak. Returns `undefined`
+ * when the agent joined at start or has already posted in the chat since joining.
  */
 export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(function* (input: {
   readonly orgId: KinOrgId;
@@ -68,6 +67,13 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
   ) {
     return undefined;
   }
+  const [posted] = yield* sql<{ ok: number }>`
+    SELECT 1 AS ok FROM kin_messages
+    WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
+      AND author_kind = 'agent' AND author_agent_id = ${input.agentId}
+      AND status = 'posted' AND seq >= ${meta.joinedSeq}
+    LIMIT 1`;
+  if (posted !== undefined) return undefined;
   const minSeq = input.ownerOnly ? 1 : (meta.floor ?? meta.joinedSeq);
   if (minSeq >= meta.joinedSeq) return undefined;
 

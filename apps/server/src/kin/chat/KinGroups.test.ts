@@ -759,6 +759,16 @@ it.effect(
       assert.include(digest!, "Launch crew");
       assert.include(digest!, "We are targeting Friday for launch.");
       assert.notInclude(digest!, "Owner-only pre-share note");
+
+      // Once the added agent posts in the group, the catch-up digest stops being injected.
+      yield* say(growthTurn, chatId, "Glad to join, reviewing Friday launch notes.");
+      const afterPost = yield* buildAddedAgentGroupDigest({
+        orgId,
+        chatId,
+        agentId: growth,
+        ownerOnly: false,
+      });
+      assert.isUndefined(afterPost);
     }).pipe(Effect.provide(layer)),
 );
 
