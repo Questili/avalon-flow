@@ -207,6 +207,7 @@ import {
   kinMentionQuery,
   kinMentionSharedText,
   kinMentionTargets,
+  kinSystemLineText,
   type KinMentionTarget,
 } from "@t3tools/client-runtime/kin/kinGroups";
 import { kinChatQuiet, type KinChatPeers } from "@t3tools/client-runtime/kin/kinChatQuiet";
@@ -905,6 +906,7 @@ function KinChatFeed(props: {
   // Opens on today's and yesterday's messages; "Load earlier activity" shows the rest held.
   const [allHeld, setAllHeld] = useState(false);
   const gt = useGT();
+  const lineWords = useMessages();
   const [follow, setFollow] = useState(() =>
     initialKinFeedFollow(
       kinLatestReadableSeq(props.chat.value.messages, props.chat.value.presence),
@@ -1435,7 +1437,7 @@ function KinChatFeed(props: {
         return (
           <KinSystemRow
             title={item.title}
-            body={item.text}
+            body={kinSystemLineText(item, lineWords)}
             onOpenAgents={item.openAgents ? () => openKinSettings(router.history, "agents") : null}
             retryDisabled={!props.connected || replyRetry.busy}
             onRetry={
