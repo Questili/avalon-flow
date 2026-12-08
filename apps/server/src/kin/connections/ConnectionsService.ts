@@ -1662,24 +1662,37 @@ const make = Effect.gen(function* () {
       row.kind === "builtin" && row.accountLabel !== null && row.accountLabel.trim() !== ""
         ? canonicalAddress(row.accountLabel)
         : null;
-    const priorRemoved =
-      row.personId != null
+    // A re-add is the same place: the same address (host, port and path), or the same mailbox.
+    // A secret address isn't kept once removed, so it is never known to be the same place.
+    const [priorRemoved] =
+      row.personId != null || (row.url === null && key === null)
         ? []
         : yield* sql<{ connectionId: string }>`SELECT connection_id AS "connectionId"
             FROM kin_connections
             WHERE org_id = ${orgId} AND person_id IS NULL AND removed_at IS NOT NULL
               AND COALESCE(preset, '') = ${row.preset ?? ""}
               AND url_host = ${row.urlHost}
+              AND COALESCE(url, '') = ${row.url ?? ""}
               AND COALESCE(account_key, '') = ${key ?? ""}
-            ORDER BY removed_at DESC LIMIT 1`;
-    const isReadd = priorRemoved.length > 0;
+            ORDER BY removed_at DESC, rowid DESC LIMIT 1`;
+    const isReadd = priorRemoved !== undefined;
+    // A second live connection to the same vendor is its own: nothing carries between the two,
+    // and its tools start not judged.
+    const secondLive =
+      row.personId != null || isBuiltinMail
+        ? []
+        : yield* sql`SELECT 1 FROM kin_connections
+            WHERE org_id = ${orgId} AND person_id IS NULL AND removed_at IS NULL
+              AND connection_id <> ${row.connectionId}
+              AND COALESCE(preset, '') = ${row.preset ?? ""} AND url_host = ${row.urlHost}
+            LIMIT 1`;
     const prepared = listed.tools.map((tool) => ({
       tool,
       json: toJson(tool.definition),
       digest: pinDigest(tool.definition),
     }));
     const marksByName =
-      isReadd && !isBuiltinMail
+      (isReadd || secondLive.length > 0) && !isBuiltinMail
         ? new Map(prepared.map(({ tool, digest }) => [tool.name, fallbackMarks(digest)]))
         : yield* classifyConnectionTools({
             isBuiltinMail,
@@ -1739,33 +1752,39 @@ const make = Effect.gen(function* () {
                 readonly chosenBy: string | null;
               }
             | undefined;
-          if (isReadd && row.personId == null) {
+          if (priorRemoved !== undefined) {
             const [prevOwnerRow] = yield* sql<{
               connectionId: string;
               mode: KinConnectionToolMode;
               pinDigest: string;
               marksJson: string | null;
               ownerMarksJson: string;
-            }>`SELECT t.connection_id AS "connectionId", t.mode, t.pin_digest AS "pinDigest",
-                t.marks_json AS "marksJson", t.owner_marks_json AS "ownerMarksJson"
-              FROM kin_connection_tools t
-              JOIN kin_connections c
-                ON c.org_id = t.org_id AND c.connection_id = t.connection_id
-              WHERE t.org_id = ${orgId}
-                AND c.person_id IS NULL
-                AND c.removed_at IS NOT NULL
-                AND COALESCE(c.preset, '') = ${row.preset ?? ""}
-                AND c.url_host = ${row.urlHost}
-                AND COALESCE(c.account_key, '') = ${key ?? ""}
-                AND t.tool_name = ${tool.name}
-                AND t.owner_marks_json IS NOT NULL
-              ORDER BY c.removed_at DESC, t.accepted_at DESC
-              LIMIT 1`;
-            // Off and Ask carry whatever changed (they only hold); Allowed only for the same tool.
+            }>`SELECT connection_id AS "connectionId", mode, pin_digest AS "pinDigest",
+                marks_json AS "marksJson", owner_marks_json AS "ownerMarksJson"
+              FROM kin_connection_tools
+              WHERE org_id = ${orgId} AND connection_id = ${priorRemoved.connectionId}
+                AND tool_name = ${tool.name} AND owner_marks_json IS NOT NULL`;
+            // Off and Ask carry whatever changed (they only hold). Allowed carries only for the same
+            // tool, judged to send neither money nor mail: those wait for a tap whatever carried.
             const choice =
               prevOwnerRow === undefined
                 ? Option.none()
-                : activeOwnerMarks(prevOwnerRow.ownerMarksJson, digest);
+                : activeOwnerMarks(prevOwnerRow.ownerMarksJson, digest).pipe(
+                    Option.filter(
+                      (owner) =>
+                        owner.mode !== "read" ||
+                        (prevOwnerRow.pinDigest === digest &&
+                          Option.exists(
+                            prevOwnerRow.marksJson === null
+                              ? Option.none()
+                              : decodeStoredMarks(prevOwnerRow.marksJson),
+                            (judged) =>
+                              judged.source !== "fallback" &&
+                              judged.sendsMoney === "no" &&
+                              judged.sendsMail === "no",
+                          )),
+                    ),
+                  );
             if (prevOwnerRow !== undefined && Option.isSome(choice)) {
               carried = {
                 ...prevOwnerRow,

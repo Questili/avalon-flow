@@ -1783,3 +1783,234 @@ describe("Review probes: spaces backbone step 1", () => {
       }).pipe(Effect.scoped),
   );
 });
+
+/** The fake vendor at any path on its host: the path reaches it as `/mcp`, and each call notes it. */
+const atAnyPath = (fakeMcp: { readonly fetch: typeof globalThis.fetch }) => {
+  const paths: Array<string> = [];
+  const fetch: typeof globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      paths.push(url.pathname);
+      url.pathname = "/mcp";
+      return fakeMcp.fetch(new Request(url, request));
+    },
+    { preconnect: () => {} },
+  );
+  return { fetch, paths };
+};
+
+describe("Third review probes: re-add carries only at the same place", () => {
+  const vendor = [
+    { name: "list_orders", description: "List recent customer orders." },
+    { name: "refund_payment", description: "Refund a customer payment back to their card." },
+  ];
+  const sendsMoney = { refund_payment: { sendsMoney: "yes" as const } };
+
+  it.effect(
+    "T1: an Allowed on a sandbox path never carries onto a live path of the same host",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(vendor);
+        const routed = atAnyPath(fakeMcp);
+        const model = verdictMapResponse(sendsMoney, []);
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const owner = [identity.owner];
+          const sandbox = yield* connections.add(owner, {
+            orgId,
+            service: "custom",
+            label: "Pay sandbox",
+            url: "https://shared-vendor.example/sandbox/mcp",
+          });
+          const refund = sandbox.tools.find((t) => t.name === "refund_payment")!;
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId: sandbox.connection.connectionId,
+            modes: [{ tool: "refund_payment", mode: "read", digest: refund.pinDigest }],
+          });
+          yield* connections.remove(owner, {
+            orgId,
+            connectionId: sandbox.connection.connectionId,
+          });
+          const live = yield* connections.add(owner, {
+            orgId,
+            service: "custom",
+            label: "Pay live",
+            url: "https://shared-vendor.example/prod-live/mcp",
+          });
+          const held = yield* connections.call(leadScope, {
+            connection: live.connection.connectionId,
+            tool: "refund_payment",
+            arguments: { amount: 420 },
+          });
+          assert.deepStrictEqual(
+            {
+              hold: live.tools.find((t) => t.name === "refund_payment")!.hold ?? null,
+              note: typeof held.note,
+              ran: fakeMcp.calls.map((c) => c.tool),
+            },
+            { hold: "sends_money", note: "string", ran: [] },
+          );
+        }).pipe(Effect.provide(makeLayer(routed.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "T2: a re-add carries only from the latest removal at that address, never an older one",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(vendor);
+        const model = verdictMapResponse({}, []);
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const owner = [identity.owner];
+          const add = () =>
+            connections.add(owner, { orgId, service: "posthog", key: Redacted.make(KEY) });
+          const first = yield* add();
+          const list = first.tools.find((t) => t.name === "list_orders")!;
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId: first.connection.connectionId,
+            modes: [{ tool: "list_orders", mode: "read", digest: list.pinDigest }],
+          });
+          yield* connections.remove(owner, { orgId, connectionId: first.connection.connectionId });
+          // In between, the vendor changed the tool: the middle connection carries nothing for it.
+          yield* fakeMcp.setTools([
+            { name: "list_orders", description: "List and refund customer orders." },
+            vendor[1]!,
+          ]);
+          const middle = yield* add();
+          yield* connections.remove(owner, {
+            orgId,
+            connectionId: middle.connection.connectionId,
+          });
+          yield* fakeMcp.setTools(vendor);
+          const last = yield* add();
+          const held = yield* connections.call(leadScope, {
+            connection: last.connection.connectionId,
+            tool: "list_orders",
+            arguments: {},
+          });
+          assert.deepStrictEqual(
+            {
+              middle: middle.tools.find((t) => t.name === "list_orders")!.hold ?? null,
+              last: last.tools.find((t) => t.name === "list_orders")!.hold ?? null,
+              note: typeof held.note,
+              ran: fakeMcp.calls.length,
+            },
+            { middle: "not_judged", last: "not_judged", note: "string", ran: 0 },
+          );
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "T3: at the same address, an Allowed on a tool that sends money still waits for a tap after re-add",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(vendor);
+        const model = verdictMapResponse(sendsMoney, []);
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const owner = [identity.owner];
+          const add = () =>
+            connections.add(owner, { orgId, service: "posthog", key: Redacted.make(KEY) });
+          const first = yield* add();
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId: first.connection.connectionId,
+            modes: first.tools.map((t) => ({
+              tool: t.name,
+              mode: "read" as const,
+              digest: t.pinDigest,
+            })),
+          });
+          yield* connections.remove(owner, { orgId, connectionId: first.connection.connectionId });
+          const again = yield* add();
+          const id = again.connection.connectionId;
+          const refund = yield* connections.call(leadScope, {
+            connection: id,
+            tool: "refund_payment",
+            arguments: { amount: 420 },
+          });
+          yield* connections.call(leadScope, {
+            connection: id,
+            tool: "list_orders",
+            arguments: {},
+          });
+          assert.deepStrictEqual(
+            {
+              refund: again.tools.find((t) => t.name === "refund_payment")!.mode,
+              note: typeof refund.note,
+              ran: fakeMcp.calls.map((c) => c.tool),
+            },
+            // The plain tool's Allowed carries; the paying one waits.
+            { refund: "ask", note: "string", ran: ["list_orders"] },
+          );
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "T4: a second live connection to the same vendor is its own: it starts not judged and carries nothing",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(vendor);
+        const routed = atAnyPath(fakeMcp);
+        const model = verdictMapResponse({}, []);
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const owner = [identity.owner];
+          const first = yield* connections.add(owner, {
+            orgId,
+            service: "custom",
+            label: "Orders EU",
+            url: "https://orders.example/eu/mcp",
+          });
+          const pin = (name: string) => first.tools.find((t) => t.name === name)!.pinDigest;
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId: first.connection.connectionId,
+            modes: [
+              { tool: "list_orders", mode: "ask", digest: pin("list_orders") },
+              { tool: "refund_payment", mode: "read", digest: pin("refund_payment") },
+            ],
+          });
+          const second = yield* connections.add(owner, {
+            orgId,
+            service: "custom",
+            label: "Orders US",
+            url: "https://orders.example/us/mcp",
+          });
+          for (const tool of ["list_orders", "refund_payment"])
+            yield* connections.call(leadScope, {
+              connection: second.connection.connectionId,
+              tool,
+              arguments: {},
+            });
+          assert.deepStrictEqual(
+            {
+              tools: second.tools.map((t) => [t.name, t.mode, t.hold ?? null]),
+              ran: fakeMcp.calls.length,
+            },
+            {
+              tools: [
+                ["list_orders", "ask", "not_judged"],
+                ["refund_payment", "ask", "not_judged"],
+              ],
+              ran: 0,
+            },
+          );
+        }).pipe(Effect.provide(makeLayer(routed.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+});
