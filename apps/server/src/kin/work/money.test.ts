@@ -7412,6 +7412,72 @@ describe("the company profile", () => {
       ),
     ),
   );
+
+  it.effect("logo save still succeeds when post-save cleanup fails", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const fs = yield* FileSystem.FileSystem;
+      const { attachmentsDir } = yield* ServerConfig;
+      yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+      const realStore = yield* AttachmentStore.KinAttachmentStore;
+      const upload = (name: string, bytes: Uint8Array) => {
+        const attachment: KinAttachment = {
+          type: "image",
+          id: createPendingAttachmentId(),
+          name,
+          mimeType: "image/png",
+          sizeBytes: bytes.byteLength,
+        };
+        return fs
+          .writeFile(`${attachmentsDir}/${attachmentRelativePath(attachment)}`, bytes)
+          .pipe(
+            Effect.andThen(
+              Effect.sync(() =>
+                recordTestUploadOwner(attachmentsDir, attachment.id, TEST_UPLOAD_OWNER),
+              ),
+            ),
+            Effect.as(attachment),
+          );
+      };
+
+      const failRemove = AttachmentStore.KinAttachmentStore.of({
+        ...realStore,
+        remove: () => Effect.fail(new Error("remove failed") as never),
+      });
+      const first = yield* upload("first.png", pngOf(100, 100));
+      const { rev: rev1 } = yield* OwnerMoney.companyProfile(people, { orgId });
+      const saved1 = yield* OwnerMoney.setCompanyProfile(
+        people,
+        { orgId, rev: rev1, logo: first },
+        TEST_UPLOAD_OWNER,
+      ).pipe(Effect.provideService(AttachmentStore.KinAttachmentStore, failRemove));
+      assert.strictEqual(saved1.logo?.name, "first.png");
+
+      const failDiscard = AttachmentStore.KinAttachmentStore.of({
+        ...realStore,
+        discardPending: () => Effect.fail(new Error("discard failed") as never),
+      });
+      const second = yield* upload("second.png", pngOf(120, 120));
+      const saved2 = yield* OwnerMoney.setCompanyProfile(
+        people,
+        { orgId, rev: saved1.rev, logo: second },
+        TEST_UPLOAD_OWNER,
+      ).pipe(Effect.provideService(AttachmentStore.KinAttachmentStore, failDiscard));
+      assert.strictEqual(saved2.logo?.name, "second.png");
+    }).pipe(
+      Effect.provide(
+        AttachmentStore.layer.pipe(
+          Layer.provide(
+            Layer.succeed(
+              DocumentText.DocumentText,
+              DocumentText.DocumentText.of({ ensure: () => Effect.undefined }),
+            ),
+          ),
+          Layer.provideMerge(layer),
+        ),
+      ),
+    ),
+  );
 });
 
 describe("money answers", () => {

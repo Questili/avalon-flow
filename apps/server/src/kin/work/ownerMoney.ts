@@ -705,11 +705,24 @@ export const setCompanyProfile = Effect.fn("KinMoney.setCompanyProfile")(functio
       claimed === undefined || Option.isNone(store) ? Effect.void : store.value.release(claimed),
     ),
   );
-  if (claimed !== undefined && Option.isSome(store) && upload != null)
-    yield* Effect.andThen(
-      store.value.remove(claimed.attachments.map(({ id }) => id)),
-      store.value.discardPending([upload]),
+  if (claimed !== undefined && Option.isSome(store) && upload != null) {
+    yield* store.value.remove(claimed.attachments.map(({ id }) => id)).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin couldn't remove the claimed logo upload after saving the profile", {
+          orgId,
+          cause,
+        }),
+      ),
     );
+    yield* store.value.discardPending([upload]).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin couldn't discard the pending logo upload after saving the profile", {
+          orgId,
+          cause,
+        }),
+      ),
+    );
+  }
   return saved;
 }, workFailure);
 
