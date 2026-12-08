@@ -11,6 +11,7 @@ import {
   type KinDatesInput,
   type KinIssueInput,
   type KinDraftCreditNoteInput,
+  type KinListDefineInput,
   type KinListsInput,
   type KinListUpdateInput,
   type KinMoney,
@@ -55,13 +56,16 @@ import { findBankList } from "./statements/bankList.ts";
 import {
   allLists,
   checkWatch,
+  defineList as makeList,
   encodeDefinition,
   type FieldDef,
   isBankRegister,
   isUnissuedDraft,
   listDef,
   openCounts,
+  proposalFor,
   remindTarget,
+  sectionOffRefusal,
   sectionOptionsRefusal,
   storedCategoryLabels,
   teamListChange,
@@ -278,6 +282,35 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
         input.accept,
         (yield* findBankList(input.orgId))?.id === def.id,
       );
+    }),
+  );
+}, workFailure);
+
+/**
+ * A new list from the owner level's New list button, checked as `list_define` checks one. The tap
+ * is the agreement, so no proposal card is posted; the refusals are the host's own sentences.
+ */
+export const defineList = Effect.fn("KinMoney.defineList")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: KinListDefineInput,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const person = yield* theOwner(people, input.orgId);
+      const proposal = yield* proposalFor(input.orgId, {
+        name: input.name,
+        fields: input.fields,
+        categories: input.categories,
+        amount: input.amount,
+        currency: input.currency,
+        team: input.team,
+      });
+      yield* sectionOffRefusal(input.orgId, proposal);
+      yield* makeList(input.orgId, proposal, yield* Clock.currentTimeMillis, person.personId);
+      const stored = yield* listDef(input.orgId, proposal.id);
+      if (stored === undefined) return yield* unknownList(proposal.id);
+      return toDefinition(stored, 0, input.accept, false);
     }),
   );
 }, workFailure);

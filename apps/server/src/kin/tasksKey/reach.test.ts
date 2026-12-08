@@ -687,6 +687,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.work.lists": ["list_lists"],
   "kin.work.updateList":
     "stays in the app: 5 (host, company sections and settings) (a list's definition)",
+  "kin.work.defineList":
+    "stays in the app: 5 (host, company sections and settings) (a new list's definition)",
   "kin.work.dates": "not a person action (screens only: Money dates screen)",
   "kin.work.money": ["money_summary"],
   "kin.work.cash":
