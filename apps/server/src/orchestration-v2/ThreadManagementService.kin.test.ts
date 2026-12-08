@@ -53,8 +53,8 @@ const layerReceiptsTest = CommandReceiptStore.layer.pipe(
  */
 const onDisk = <A, E>(
   body: (input: {
-    readonly putRun: (run: RunRow) => Effect.Effect<void, unknown>;
-    readonly putMessage: (runId: RunId, text: string) => Effect.Effect<void, unknown>;
+    readonly putRun: (run: RunRow) => Effect.Effect<void>;
+    readonly putMessage: (runId: RunId, text: string) => Effect.Effect<void>;
     readonly service: ThreadManagementService.ThreadManagementService["Service"];
     readonly runUpdates: Queue.Queue<OrchestrationV2StoredEvent>;
     readonly subscribed: Deferred.Deferred<void>;
@@ -103,50 +103,54 @@ const onDisk = <A, E>(
         },
       });
       const putRun = (run: RunRow) =>
-        store.apply({
-          type: "run.updated",
-          id: EventId.make(`event:wait-continuation:${run.id}:${run.status}`),
-          threadId,
-          runId: run.id,
-          occurredAt: now,
-          payload: {
-            ...run,
+        store
+          .apply({
+            type: "run.updated",
+            id: EventId.make(`event:wait-continuation:${run.id}:${run.status}`),
             threadId,
-            providerInstanceId,
-            modelSelection,
-            providerThreadId: null,
-            userMessageId: MessageId.make(`message:${run.id}`),
-            rootNodeId: NodeId.make(`node:${run.id}`),
-            activeAttemptId: null,
-            requestedAt: now,
-            startedAt: now,
-            completedAt: run.status === "running" ? null : now,
-            checkpointId: null,
-            contextHandoffId: null,
-          },
-        });
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              ...run,
+              threadId,
+              providerInstanceId,
+              modelSelection,
+              providerThreadId: null,
+              userMessageId: MessageId.make(`message:${run.id}`),
+              rootNodeId: NodeId.make(`node:${run.id}`),
+              activeAttemptId: null,
+              requestedAt: now,
+              startedAt: now,
+              completedAt: run.status === "running" ? null : now,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          })
+          .pipe(Effect.orDie);
       const putMessage = (runId: RunId, text: string) =>
-        store.apply({
-          type: "message.updated",
-          id: EventId.make(`event:wait-continuation:message:${runId}`),
-          threadId,
-          runId,
-          occurredAt: now,
-          payload: {
-            id: MessageId.make(`message:${runId}`),
+        store
+          .apply({
+            type: "message.updated",
+            id: EventId.make(`event:wait-continuation:message:${runId}`),
             threadId,
             runId,
-            nodeId: null,
-            role: "user",
-            text,
-            attachments: [],
-            streaming: false,
-            createdBy: "agent",
-            creationSource: "server",
-            createdAt: now,
-            updatedAt: now,
-          },
-        });
+            occurredAt: now,
+            payload: {
+              id: MessageId.make(`message:${runId}`),
+              threadId,
+              runId,
+              nodeId: null,
+              role: "user",
+              text,
+              attachments: [],
+              streaming: false,
+              createdBy: "agent",
+              creationSource: "server",
+              createdAt: now,
+              updatedAt: now,
+            },
+          })
+          .pipe(Effect.orDie);
       const runUpdates = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
       const subscribed = yield* Deferred.make<void>();
       let pending = (_run: OrchestrationV2Run) => false;
