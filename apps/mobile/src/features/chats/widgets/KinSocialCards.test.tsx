@@ -49,7 +49,6 @@ vi.mock("../../../components/ui/Button", () => ({
   ),
 }));
 vi.mock("../../../components/ui/Dialog", () => ({}));
-vi.mock("../../../components/ui/ThemedSwitch", () => ({ ThemedSwitch: () => null }));
 vi.mock("../../../lib/assetImageSource", () => ({ assetImageSource: () => null }));
 vi.mock("../../../lib/attachmentDownload", () => ({ downloadAndShareAttachment: async () => {} }));
 vi.mock("../../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
@@ -81,7 +80,7 @@ const week = {
     },
   ],
   status: "Nothing is out yet.",
-  confirm: { label: "Confirm the week", digest: "d-1", ready: true },
+  confirm: { label: "Confirm the week", digest: "d-1" },
   clientReview: null,
   closed: false,
   accessibilityLabel: "This week's posts",
@@ -110,5 +109,31 @@ it("after a refused Remove, the refusal shows and Confirm steps back from the le
   expect(host.posted).toHaveLength(1);
   expect(container.textContent).toContain("Only the owner can remove a scheduled post.");
   expect(button("Confirm the week").dataset.tone).toBe("outline");
+  await act(async () => root.unmount());
+});
+
+it("client week card renders preview and enabled Confirm with no client-OK switch", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const clientWeek = {
+    ...week,
+    group: { kind: "client", label: "Lumen Studio" },
+    eyebrow: "Lumen Studio · client",
+    clientReview: {
+      previewLabel: "Make a preview to send the client",
+      making: false,
+      preview: null,
+      canPreview: true,
+    },
+  } as unknown as KinSocialWeekView;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(<KinSocialWeekCard week={clientWeek} environmentId={"env-1" as never} />),
+  );
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((each) => each.textContent === label)!;
+  expect(container.textContent).not.toContain("said OK");
+  expect(button("Make a preview to send the client").disabled).toBe(false);
+  expect(button("Confirm the week").disabled).toBe(false);
   await act(async () => root.unmount());
 });

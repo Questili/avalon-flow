@@ -14,6 +14,8 @@ export const isOutsideReview = (trigger: Pick<KinGithubTrigger, "kind" | "inside
 
 /** Under `SHARED_THREAD_PREFIX`, so every shared-thread rule holds; it lists only `REVIEW_TOOLS`. */
 export const REVIEW_THREAD_PREFIX = "kin-shared:review:";
+/** An asked outside review runs under `REVIEW_THREAD_PREFIX` and may also reply via `kin_send`. */
+export const REVIEW_ASKED_THREAD_PREFIX = `${REVIEW_THREAD_PREFIX}asked:`;
 
 export const REVIEW_SEARCH_REFUSAL = "This review has no web search.";
 /** What every tool but the review answers in that turn. */
@@ -38,7 +40,7 @@ export const reviewToolAllowed = Effect.fn("KinOutsideReview.allowed")(
   function* (turn: Turn, name: string, _args: unknown) {
     const review = yield* outsideReview(turn);
     if (review === undefined) return undefined;
-    return REVIEW_TOOLS.has(name);
+    return REVIEW_TOOLS.has(name) || (review.asked && name === "kin_send");
   },
   Effect.catchCause((cause) =>
     Effect.logWarning("Kin outside review check failed; refusing", { cause }).pipe(

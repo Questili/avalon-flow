@@ -73,7 +73,7 @@ const HISTORY_FIRST = 20;
 const { useMailRulePermissions, useMailRuleLeads, useMailRuleSends, useMailRuleSettle } =
   makeKinMailRulesHooks(kinHookApp);
 
-/** Pause, Resume (asking which lead when it must) and Remove (asking once), for list and page. */
+/** Pause, Resume (asking which lead only when its own is gone) and Remove (asking once), for list and page. */
 function useMailRuleControls(
   target: Target,
   leads: ReadonlyArray<KinMailRuleLead>,
@@ -92,11 +92,14 @@ function useMailRuleControls(
   const pause = (rule: KinMailRule) =>
     void settle(rule.ruleId, COPY.pauseFailed, () => sends.pause(rule.ruleId));
   const askResume = (rule: KinMailRule) => {
-    setChosen(needsLead(rule) ? null : rule.agentId);
+    if (!needsLead(rule)) {
+      void settle(rule.ruleId, COPY.resumeFailed, () => sends.resume(rule, rule.agentId));
+      return;
+    }
+    setChosen(null);
     setResuming(rule);
   };
   const resumingLead = resuming === null ? null : active.find((one) => one.agentId === chosen);
-  const mustChoose = resuming !== null && needsLead(resuming);
 
   const dialogs = (
     <>
@@ -128,11 +131,7 @@ function useMailRuleControls(
             ? null
             : {
                 title: COPY.resumeTitle,
-                detail: mustChoose
-                  ? active.length === 0
-                    ? COPY.resumeNoLeads
-                    : COPY.resumeChoose
-                  : COPY.resumeDetail(resumingLead?.name ?? COPY.goneLead),
+                detail: active.length === 0 ? COPY.resumeNoLeads : COPY.resumeChoose,
                 action: COPY.resume,
               }
         }
@@ -145,7 +144,7 @@ function useMailRuleControls(
         }}
         onClose={() => setResuming(null)}
       >
-        {mustChoose && active.length > 0 ? (
+        {active.length > 0 ? (
           <Select
             items={active.map((lead) => ({ value: lead.agentId, label: lead.name }))}
             value={chosen}

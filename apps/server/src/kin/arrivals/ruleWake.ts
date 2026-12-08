@@ -21,7 +21,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import { MINUTE_MS } from "../durations.ts";
 import { mailLine, wakeMatches } from "../pulse/outside.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
@@ -32,7 +31,6 @@ import { monthlyMailRuleLimit, recordMailRuleWake } from "./ruleLimit.ts";
 import { mailRulePhrase, matchMailRule } from "./ruleMatch.ts";
 import { mailRulesMoved } from "./ruleRunStore.ts";
 
-const WINDOW_MS = 10 * MINUTE_MS;
 const LIST_SIZE = 25;
 const LARGE_BATCH = 20;
 const decodeMatch = Schema.decodeUnknownOption(Schema.fromJsonString(KinMailRuleMatch));
@@ -52,7 +50,6 @@ type WakeRule = {
   readonly month: string | null;
   readonly fired: number;
   readonly monthlyCap: number;
-  readonly lastWakeAt: number | null;
   readonly activation: number;
   readonly pausedWhy: string | null;
 };
@@ -69,7 +66,7 @@ const ruleColumns = `org_id AS "orgId", rule_id AS "ruleId",
   connection_id AS "connectionId", agent_id AS "agentId", chat_id AS "chatId",
   said_by AS "saidBy", edited_by AS "editedBy", state, content_sha256 AS "contentHash",
   match_json AS "matchJson", what, month, fired, monthly_cap AS "monthlyCap",
-  last_wake_at AS "lastWakeAt", activation, paused_why AS "pausedWhy"`;
+  activation, paused_why AS "pausedWhy"`;
 
 const mailColumns = `arrival_id AS "arrivalId", from_address AS "fromAddress",
   thread_id AS "threadId", received_at AS "receivedAt", COALESCE(rule_mail_key, mail_key) AS "mailKey"`;
@@ -271,7 +268,7 @@ const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: num
   const [first, ...rest] = yield* sql<WakeMail & { total: number }>`
     SELECT ${sql.literal(mailColumns)}, COUNT(*) OVER () AS total
     FROM kin_arrivals WHERE ${pending}
-    ORDER BY noticed_at, arrival_id LIMIT ${LIST_SIZE}`;
+    ORDER BY noticed_at, COALESCE(received_at, noticed_at), message_id, arrival_id LIMIT ${LIST_SIZE}`;
   if (first === undefined) return;
   const record = (id: "cap.mail_rule" | "mail.rule_paused", detail?: "first_notice" | "silent") =>
     KinBlocks.record({
@@ -322,7 +319,6 @@ const flush = Effect.fn("KinMailRules.flush")(function* (rule: WakeRule, at: num
     }
     return;
   }
-  if (rule.lastWakeAt !== null && at - rule.lastWakeAt < WINDOW_MS) return;
 
   const largestBatch =
     first.total < LARGE_BATCH

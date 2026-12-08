@@ -21,7 +21,6 @@ import { typedSql } from "../chat/keySent.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { effectiveAudience, SHARED_THREAD_PREFIX, turnChat } from "../lead/Audience.ts";
 import { agentsNamed, describeAgents } from "../lead/Handoff.ts";
-import { outsideRead } from "../lead/OutsideContent.ts";
 import type { resolveLead } from "../lead/LeadMemory.ts";
 import { sealPlans, type MailRulePlan } from "../widgets/cardPlans.ts";
 import {
@@ -52,10 +51,15 @@ export const MailRuleProposal = Schema.Struct({
 export const MailRuleProposalResult = Schema.Struct({ widgetId: KinWidgetId });
 const decodeMatch = Schema.decodeUnknownOption(Schema.fromJsonString(KinMailRuleMatch));
 
-const ownMessage = new KinChatError({
+const notTypedThisTurn = new KinChatError({
   reason: "not_allowed",
   message:
-    "Only the owner or a co-owner can ask for a mail rule, in a message typed this turn in a direct chat with this lead, so nothing was proposed.",
+    "A mail rule can only be proposed from a message typed in this turn, so nothing was proposed.",
+});
+const directChatOnly = new KinChatError({
+  reason: "not_allowed",
+  message:
+    "Mail rules can only be proposed in a direct chat with this lead, so nothing was proposed.",
 });
 
 const sourceOf = Effect.fn("KinMailRules.proposalSource")(function* (
@@ -63,12 +67,6 @@ const sourceOf = Effect.fn("KinMailRules.proposalSource")(function* (
   sourceEventId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  if (
-    turn.threadId.startsWith(SHARED_THREAD_PREFIX) ||
-    (yield* effectiveAudience(turn)) !== "owner_only" ||
-    (yield* outsideRead(turn))
-  )
-    return yield* ownMessage;
   const [source] = yield* sql<{ personId: KinPersonId; chatId: KinChatId }>`
     SELECT m.author_person_id AS "personId", m.chat_id AS "chatId"
     FROM kin_events e
@@ -83,11 +81,16 @@ const sourceOf = Effect.fn("KinMailRules.proposalSource")(function* (
       AND json_extract(e.json, '$.provenance.personId') = m.author_person_id
       AND ${sql.literal(typedSql("m"))} AND m.kind = 'text' AND m.status = 'posted'`;
   if (source === undefined || (yield* turnChat(turn))?.chatId !== source.chatId)
-    return yield* ownMessage;
+    return yield* notTypedThisTurn;
   yield* checkMailRuleOwner(turn.orgId, source.personId);
   yield* mailRuleDirectLead(turn.orgId, source.personId, turn.agentId, source.chatId).pipe(
-    Effect.catchTags({ KinChatError: () => ownMessage }),
+    Effect.catchTags({ KinChatError: () => directChatOnly }),
   );
+  if (
+    turn.threadId.startsWith(SHARED_THREAD_PREFIX) ||
+    (yield* effectiveAudience(turn)) !== "owner_only"
+  )
+    return yield* directChatOnly;
   return { _tag: "person" as const, orgId: turn.orgId, personId: source.personId };
 });
 

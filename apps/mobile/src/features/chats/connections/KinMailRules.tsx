@@ -481,15 +481,11 @@ function RulePage(props: {
     : (active.find((one) => one.agentId === rule.agentId) ?? null);
 
   const pause = () => void settle("pause", COPY.pauseFailed, () => sends.pause(ruleId));
+  // The lead is either the rule's own, still active, or the one just picked above: no second ask.
   const resume = () => {
     if (lead === null) return;
     const agentId = lead.agentId as KinAgentId;
-    Dialog.confirm({
-      title: COPY.resumeTitle,
-      message: COPY.resumeDetail(lead.name),
-      confirmText: COPY.resume,
-      onConfirm: () => void settle("resume", COPY.resumeFailed, () => sends.resume(rule, agentId)),
-    });
+    void settle("resume", COPY.resumeFailed, () => sends.resume(rule, agentId));
   };
   const remove = () =>
     Dialog.confirm({

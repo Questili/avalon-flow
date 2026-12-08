@@ -246,7 +246,8 @@ export const OUTSIDE_TOOLS = {
   kin_connection_note: "refused",
   // Outside text could ask for a key to be replaced with its own.
   kin_connection_key: "refused",
-  mail_rule: "refused",
+  // Only a card: nothing activates until an owner or co-owner taps Confirm on it.
+  mail_rule: "allowed",
   // Drafts stay in Kin; only the owner's Confirm on a card Kin draws from them posts anything.
   social_read: "allowed",
   social_lookup: "allowed",

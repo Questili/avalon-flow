@@ -48,11 +48,10 @@ export const KinSocialToolkit = Toolkit.make(
   Tool.make("social_read", {
     ...shared,
     description:
-      "The connected social accounts, our own and each client's: each account, last week's posts with likes, comments, saves, shares and reach (best first), best times to post in the owner's zone, and Avalon Flow's calendar of drafts, scheduled posts and packs. group narrows it (\"our own\" or a client); since is a day (default 7 days ago). Reads are kept 6 hours; fresh: true reads again (X charges per read). With nothing connected it says so: then use social_pack.",
+      "The connected social accounts, our own and each client's: each account, last week's posts with likes, comments, saves, shares and reach (best first), best times to post in the owner's zone, and Avalon Flow's calendar of drafts, scheduled posts and packs. group narrows it (\"our own\" or a client); since is a day (default 7 days ago). X charges per read. With nothing connected it says so: then use social_pack.",
     parameters: Schema.Struct({
       group: Schema.optional(Name),
       since: Schema.optional(Schema.String.check(Schema.isMaxLength(10))),
-      fresh: Schema.optional(Schema.Boolean),
     }),
     success: Result,
   }).annotate(McpSchema.EnabledWhen, enabled),
