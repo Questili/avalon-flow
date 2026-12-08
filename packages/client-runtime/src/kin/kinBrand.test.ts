@@ -1,7 +1,13 @@
 import { KinOrgId, type KinCompanyBrand } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinBrandInput, kinContrastHint, kinHexColor, kinLogoFile } from "./kinBrand.ts";
+import {
+  kinBrandInput,
+  kinContrastHint,
+  kinHexColor,
+  kinLogoFile,
+  kinLogoResource,
+} from "./kinBrand.ts";
 
 const orgId = KinOrgId.make("org");
 const brand: KinCompanyBrand = {
@@ -83,5 +89,25 @@ describe("brand", () => {
       ok: false,
       problem: "That file is empty.",
     });
+  });
+});
+
+it("asks for the logo inline, so an SVG one draws instead of downloading", () => {
+  expect(
+    kinLogoResource({
+      attachmentId: "kin-chat-1-svg",
+      name: "logo.svg",
+      mimeType: "image/svg+xml",
+      bytes: 417,
+      width: 240,
+      height: 80,
+      sha256: "0".repeat(64),
+    } as never),
+  ).toEqual({
+    _tag: "attachment",
+    attachmentId: "kin-chat-1-svg",
+    fileName: "logo.svg",
+    mimeType: "image/svg+xml",
+    disposition: "inline",
   });
 });
