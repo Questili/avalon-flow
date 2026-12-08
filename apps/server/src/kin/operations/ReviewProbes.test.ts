@@ -44,7 +44,7 @@ import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
 import { KinConnections, layer as connectionsLayer } from "../connections/ConnectionsService.ts";
 import { guarded } from "../connections/EgressGuard.ts";
 import * as McpGateway from "../connections/McpGateway.ts";
-import { DecisionModelError, KinDecisionModel } from "../connections/marking.ts";
+import { DecisionModelError, KinDecisionModel, toolHold } from "../connections/marking.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import * as Operations from "./Operations.ts";
@@ -72,6 +72,13 @@ type FakeToolSpec = {
   readonly annotations?: McpSchema.ToolAnnotations;
   readonly onCall?: (args: unknown) => string;
 };
+
+/** The tools table as it was before K268: neither marks column exists yet. */
+const asBeforeK268 = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`ALTER TABLE kin_connection_tools DROP COLUMN owner_marks_json`;
+  yield* sql`ALTER TABLE kin_connection_tools DROP COLUMN marks_json`;
+});
 
 const makeFakeMcp = Effect.fnUntraced(function* (initial: ReadonlyArray<FakeToolSpec>) {
   let tools = initial;
@@ -615,6 +622,7 @@ describe("Review probes: spaces backbone step 1", () => {
             WHERE org_id = ${orgId} AND connection_id = ${id} AND tool_name = 'list_orders'`;
           yield* sql`UPDATE kin_connection_tools SET mode = 'ask', owner_marks_json = NULL, marks_json = NULL
             WHERE org_id = ${orgId} AND connection_id = ${id} AND tool_name = 'manual_export'`;
+          yield* asBeforeK268;
           yield* K268Operations;
           const rows = yield* sql<{ toolName: string; ownerMarksJson: string | null }>`
             SELECT tool_name AS "toolName", owner_marks_json AS "ownerMarksJson"
@@ -1164,6 +1172,7 @@ describe("Review probes: spaces backbone step 1", () => {
             WHERE org_id = ${orgId} AND connection_id = ${id} AND tool_name = 'list_orders'`;
 
           // Run migration backfill.
+          yield* asBeforeK268.pipe(Effect.provideService(SqlClient.SqlClient, sql));
           yield* K268Operations.pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
           // Start-up relist with model down must keep it open.
@@ -1596,6 +1605,7 @@ describe("Review probes: spaces backbone step 1", () => {
             SET marks_json = NULL, owner_marks_json = NULL, mode = 'read',
               accepted_digest = CASE WHEN tool_name = 'export_csv' THEN 'sha256:before' ELSE pin_digest END
             WHERE org_id = ${orgId} AND connection_id = ${id}`;
+          yield* asBeforeK268.pipe(Effect.provideService(SqlClient.SqlClient, sql));
           yield* K268Operations.pipe(Effect.provideService(SqlClient.SqlClient, sql));
           const detail = yield* connections.get(owner, { orgId, connectionId: id });
           const byName = new Map(detail.tools.map((t) => [t.name, t]));
@@ -2012,5 +2022,115 @@ describe("Third review probes: re-add carries only at the same place", () => {
           );
         }).pipe(Effect.provide(makeLayer(routed.fetch, model)));
       }).pipe(Effect.scoped),
+  );
+});
+
+describe("Third review probes: K268 runs once in effect", () => {
+  it.effect("T5: a second run over every prior state plus rows written since changes nothing", () =>
+    Effect.gen(function* () {
+      const fakeMcp = yield* makeFakeMcp([
+        { name: "list_orders", description: "List recent customer orders." },
+      ]);
+      yield* Effect.gen(function* () {
+        const { orgId } = yield* seedOrgAndLead();
+        const identity = yield* KinIdentity;
+        const connections = yield* KinConnections;
+        const sql = yield* SqlClient.SqlClient;
+        const added = yield* connections.add([identity.owner], {
+          orgId,
+          service: "posthog",
+          key: Redacted.make(KEY),
+        });
+        const id = added.connection.connectionId;
+        const row = (name: string, mode: string, pin: string, accepted: string | null) =>
+          sql`INSERT INTO kin_connection_tools (org_id, connection_id, tool_name, definition_json,
+                accepted_json, pin_digest, accepted_digest, mode, suggested_mode, open_world,
+                first_seen_at, changed_at, accepted_at)
+              SELECT org_id, connection_id, ${name}, definition_json, definition_json, ${pin},
+                ${accepted}, ${mode}, ${mode}, 0, 1000, NULL, 1000
+              FROM kin_connection_tools WHERE org_id = ${orgId} AND connection_id = ${id}
+                AND tool_name IN ('list_orders', 't1_off_unaccepted') LIMIT 1`;
+        // The nine states a tool could be in before the upgrade.
+        yield* row("t1_off_unaccepted", "off", "d1", null);
+        yield* row("t2_off_accepted", "off", "d2", "d2");
+        yield* row("t3_off_old", "off", "d3", "old");
+        yield* row("t4_ask_accepted", "ask", "d4", "d4");
+        yield* row("t5_ask_old", "ask", "d5", "old");
+        yield* row("t6_ask_unaccepted", "ask", "d6", null);
+        yield* row("t7_read_accepted", "read", "d7", "d7");
+        yield* row("t8_read_old", "read", "d8", "old");
+        yield* row("t9_read_unaccepted", "read", "d9", null);
+        yield* sql`DELETE FROM kin_connection_tools WHERE org_id = ${orgId}
+            AND connection_id = ${id} AND tool_name = 'list_orders'`;
+        const table = () =>
+          sql`SELECT * FROM kin_connection_tools WHERE org_id = ${orgId} AND connection_id = ${id}
+              ORDER BY tool_name`;
+
+        yield* asBeforeK268;
+        yield* K268Operations;
+        const owned = yield* sql<{ toolName: string; ownerMarksJson: string | null }>`
+            SELECT tool_name AS "toolName", owner_marks_json AS "ownerMarksJson"
+            FROM kin_connection_tools WHERE org_id = ${orgId} AND connection_id = ${id}
+            ORDER BY tool_name`;
+        assert.deepStrictEqual(
+          owned.map((r) => [
+            r.toolName,
+            r.ownerMarksJson === null ? null : JSON.parse(r.ownerMarksJson).digest,
+          ]),
+          [
+            ["t1_off_unaccepted", "d1"],
+            ["t2_off_accepted", "d2"],
+            ["t3_off_old", "d3"],
+            ["t4_ask_accepted", "d4"],
+            ["t5_ask_old", "d5"],
+            ["t6_ask_unaccepted", "d6"],
+            ["t7_read_accepted", "d7"],
+            // Allowed binds to what was accepted: the changed one waits, the unaccepted one too.
+            ["t8_read_old", "old"],
+            ["t9_read_unaccepted", null],
+          ],
+        );
+
+        // Rows written after the upgrade: a model's hold and a model's open, no owner choice.
+        const marks = (money: "yes" | "no", digest: string) =>
+          JSON.stringify({
+            digest,
+            sendsMoney: money,
+            sendsMail: "no",
+            changesAccess: "no",
+            irreversibleDelete: "no",
+            source: "smallModel",
+          });
+        yield* row("z1_post_model_ask", "ask", "dz1", "dz1");
+        yield* row("z2_post_model_read", "read", "dz2", "dz2");
+        yield* sql`UPDATE kin_connection_tools SET marks_json = ${marks("yes", "dz1")}
+            WHERE org_id = ${orgId} AND tool_name = 'z1_post_model_ask'`;
+        yield* sql`UPDATE kin_connection_tools SET marks_json = ${marks("no", "dz2")}
+            WHERE org_id = ${orgId} AND tool_name = 'z2_post_model_read'`;
+
+        const before = yield* table();
+        yield* K268Operations;
+        assert.deepStrictEqual(yield* table(), before);
+        const rows = yield* sql<{
+          toolName: string;
+          mode: "off" | "read" | "ask";
+          marksJson: string | null;
+          ownerMarksJson: string | null;
+          pinDigest: string;
+        }>`SELECT tool_name AS "toolName", mode, marks_json AS "marksJson",
+              owner_marks_json AS "ownerMarksJson", pin_digest AS "pinDigest"
+            FROM kin_connection_tools WHERE org_id = ${orgId} AND connection_id = ${id}
+              AND tool_name IN ('t9_read_unaccepted', 'z1_post_model_ask', 'z2_post_model_read')
+            ORDER BY tool_name`;
+        assert.deepStrictEqual(
+          rows.map((r) => [r.toolName, r.mode, toolHold({ ...r, alwaysAsk: false }) ?? null]),
+          [
+            ["t9_read_unaccepted", "read", "not_judged"],
+            ["z1_post_model_ask", "ask", "sends_money"],
+            ["z2_post_model_read", "read", null],
+          ],
+        );
+      }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse({}, []))));
+    }).pipe(Effect.scoped),
   );
 });

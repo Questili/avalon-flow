@@ -8,8 +8,9 @@ const addColumn = Effect.fn("K268.addColumn")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const columns = yield* sql<{ name: string }>`PRAGMA table_info(${sql.literal(table)})`;
-  if (!columns.some(({ name }) => name === column))
-    yield* sql`ALTER TABLE ${sql.literal(table)} ADD COLUMN ${sql.literal(column)} ${sql.literal(type)}`;
+  if (columns.some(({ name }) => name === column)) return false;
+  yield* sql`ALTER TABLE ${sql.literal(table)} ADD COLUMN ${sql.literal(column)} ${sql.literal(type)}`;
+  return true;
 });
 
 /**
@@ -46,7 +47,10 @@ export default Effect.gen(function* () {
   yield* sql`CREATE INDEX IF NOT EXISTS idx_kin_operations_at
     ON kin_operations (at)`;
   yield* addColumn("kin_connection_tools", "marks_json", "TEXT");
-  yield* addColumn("kin_connection_tools", "owner_marks_json", "TEXT");
+  const upgrading = yield* addColumn("kin_connection_tools", "owner_marks_json", "TEXT");
+  // Only the run that adds the column carries choices over: a second run, or rows written since,
+  // must not read an accepted digest set below as a person's Allowed, or stamp over a model's mark.
+  if (!upgrading) return;
   // Before this, a person's Off, Allowed or Ask me was the only way a tool ran: carry each as an
   // owner-level choice. Allowed binds to the definition they accepted, so a tool that changed
   // since (frozen until looked at again) is judged afresh; Off and Ask me only hold, so they stay.
