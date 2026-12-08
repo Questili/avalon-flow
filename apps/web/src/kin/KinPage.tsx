@@ -131,7 +131,11 @@ export function KinNoChat() {
   const target = kinNewLeadTarget(host);
   return (
     <>
-      <WorkspacePageHeader electron={hasDesktopWindowChrome}>
+      <WorkspacePageHeader
+        electron={hasDesktopWindowChrome}
+        // A wide window's Today sits on the space canvas under this bar.
+        className="md:border-b md:border-border/70"
+      >
         <WorkspaceBreadcrumb ariaLabel="Avalon Flow" className="md:hidden">
           <WorkspaceBreadcrumbItem current>
             <h1 className="truncate">Chats</h1>
