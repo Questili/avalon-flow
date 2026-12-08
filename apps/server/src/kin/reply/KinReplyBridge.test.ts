@@ -5657,16 +5657,61 @@ describe("T3's secret request in a company chat", () => {
   );
 
   it.effect(
+    "a teammate's own key card is drawn for them alone; one marked for anyone else isn't drawn",
+    () =>
+      Effect.gen(function* () {
+        const { fake, runId, services, sql, owner, complete } = yield* setup({
+          ask: "My ShipBob key expired.",
+          lane: "teammate",
+        });
+        fake.items = [text("a", 3, "Saved.", runId)];
+        const theirs = secretItem(runId, "pending");
+        const release = markAsked(
+          theirs.threadId,
+          "GST portal password",
+          { kind: "connection_key", label: "ShipBob" },
+          KinPersonId.make("mate"),
+        );
+        const opened = yield* settled(Context.get(services, KinChatHub), false);
+        yield* Queue.offer(fake.live, itemEvent(theirs));
+        yield* Fiber.join(opened);
+        release();
+        const [card] = yield* cardOf(sql);
+        assert.deepStrictEqual(JSON.parse(card!.awaiting), ["mate"]);
+        assert.deepStrictEqual(JSON.parse(card!.state).use, {
+          kind: "connection_key",
+          label: "ShipBob",
+        });
+        // Marked as the owner's while only the teammate is in this chat: nothing is drawn.
+        const owners = { ...secretItem(runId, "pending"), id: "secret-2" };
+        const releaseOwner = markAsked(
+          owners.threadId,
+          "GST portal password",
+          { kind: "connection_key", label: "Stripe" },
+          owner.personId,
+        );
+        yield* Queue.offer(fake.live, itemEvent(owners as OrchestrationV2TurnItem));
+        yield* complete;
+        releaseOwner();
+        assert.lengthOf(yield* cardOf(sql), 1);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
     "a key card says what Avalon Flow uses it for; a file card, that it goes with the reply",
     () =>
       Effect.gen(function* () {
-        const { fake, runId, services, sql } = yield* setup({ ask: "Renew the Ledgerline key." });
+        const { fake, runId, services, sql, owner } = yield* setup({
+          ask: "Renew the Ledgerline key.",
+        });
         fake.items = [text("a", 3, "Done.", runId)];
         const keyItem = secretItem(runId, "pending");
-        const release = markAsked(keyItem.threadId, "GST portal password", {
-          kind: "connection_key",
-          label: "Ledgerline",
-        });
+        const release = markAsked(
+          keyItem.threadId,
+          "GST portal password",
+          { kind: "connection_key", label: "Ledgerline" },
+          owner.personId,
+        );
         const opened = yield* settled(Context.get(services, KinChatHub), false);
         yield* Queue.offer(fake.live, itemEvent(keyItem));
         yield* Fiber.join(opened);

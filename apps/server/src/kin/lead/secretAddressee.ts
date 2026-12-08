@@ -9,22 +9,28 @@ import { effectiveAudience, turnChat } from "./Audience.ts";
 type Turn = { readonly orgId: KinOrgId; readonly agentId: KinAgentId; readonly wakeupId: string };
 
 /**
- * The owner or co-owner a secret card may ask: alone in their direct chat, every event of the turn
- * a message they typed or a tap they made there, read from the stored message. Never words Kin
- * copied from a group (`KinHandoff.takePrivate`), words a key sent, or a teammate's chat.
+ * The one person a secret card may ask in this turn: alone in their direct chat with the agent,
+ * every event of the turn a message they typed or a tap they made there, read from the stored
+ * message. Never words Kin copied from a group (`KinHandoff.takePrivate`) or words a key sent.
  */
-export const secretAddressee = Effect.fn("KinSecretAddressee")(function* (turn: Turn) {
+export const secretAsker = Effect.fn("KinSecretAsker")(function* (turn: Turn) {
   const chat = yield* turnChat(turn);
   if (chat === undefined || !chat.asked) return undefined;
-  if ((yield* effectiveAudience(turn)) !== "owner_only") return undefined;
   const sql = yield* SqlClient.SqlClient;
-  const [found] = yield* sql<{ personId: string; people: number; started: number; other: number }>`
-    WITH person AS (SELECT MIN(m.person_id) AS id, COUNT(*) AS people FROM kin_chat_members m
+  const [found] = yield* sql<{
+    personId: string;
+    people: number;
+    started: number;
+    other: number;
+    level: number;
+  }>`
+    WITH person AS (SELECT MIN(m.person_id) AS id, MIN(m.org_id) AS org, COUNT(*) AS people
+        FROM kin_chat_members m
         JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.kind = 'direct'
         WHERE m.org_id = ${turn.orgId} AND m.chat_id = ${chat.chatId}
           AND m.principal_kind = 'person' AND m.left_at IS NULL),
       own AS (SELECT e.event_id FROM kin_events e
-        JOIN person p ON ${sql.literal(ownerLevelSql("e.org_id", "p.id"))}
+        JOIN person p
         JOIN kin_messages m ON m.org_id = e.org_id
           AND m.message_id = json_extract(e.json, '$.messageId')
           AND (m.kind = 'widget_action') = (e.tag = 'widget.action')
@@ -43,17 +49,28 @@ export const secretAddressee = Effect.fn("KinSecretAddressee")(function* (turn: 
       (SELECT COUNT(*) FROM own) AS started,
       (SELECT COUNT(*) FROM kin_events e WHERE e.org_id = ${turn.orgId}
         AND e.agent_id = ${turn.agentId} AND e.wakeup_id = ${turn.wakeupId}
-        AND e.event_id NOT IN (SELECT event_id FROM own)) AS other
-    FROM person p`;
+        AND e.event_id NOT IN (SELECT event_id FROM own)) AS other,
+      (${sql.literal(ownerLevelSql("p.org", "p.id"))}) AS level
+    FROM person p WHERE p.id IS NOT NULL`;
   return found !== undefined && found.people === 1 && found.started > 0 && found.other === 0
-    ? KinPersonId.make(found.personId)
+    ? { personId: KinPersonId.make(found.personId), ownerLevel: found.level === 1 }
     : undefined;
 });
 
-/** A teammate alone in their own direct chat with the agent: no secret card has a use there. */
+/** The owner or co-owner a secret card may ask: `secretAsker`, owner level, in an owner-only turn. */
+export const secretAddressee = Effect.fn("KinSecretAddressee")(function* (turn: Turn) {
+  const asker = yield* secretAsker(turn);
+  if (asker === undefined || !asker.ownerLevel) return undefined;
+  return (yield* effectiveAudience(turn)) === "owner_only" ? asker.personId : undefined;
+});
+
+/**
+ * A teammate alone in their own direct chat with the agent, with the names of their own key
+ * connections: the only thing a secret card there may take is one of those keys.
+ */
 export const teammateAlone = Effect.fn("KinSecretAddressee.teammateAlone")(function* (turn: Turn) {
   const chat = yield* turnChat(turn);
-  if (chat === undefined) return false;
+  if (chat === undefined) return undefined;
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ personId: string }>`SELECT m.person_id AS "personId"
     FROM kin_chat_members m
@@ -61,5 +78,11 @@ export const teammateAlone = Effect.fn("KinSecretAddressee.teammateAlone")(funct
     WHERE m.org_id = ${turn.orgId} AND m.chat_id = ${chat.chatId}
       AND m.principal_kind = 'person' AND m.left_at IS NULL
       AND NOT ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))}`;
-  return rows.length === 1;
+  const [only] = rows;
+  if (only === undefined || rows.length !== 1) return undefined;
+  const keys = yield* sql<{ label: string }>`SELECT label FROM kin_connections
+    WHERE org_id = ${turn.orgId} AND person_id = ${only.personId} AND auth = 'key'
+      AND removed_at IS NULL
+    ORDER BY created_at, connection_id`;
+  return { personId: KinPersonId.make(only.personId), keys: keys.map((row) => row.label) };
 });

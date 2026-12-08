@@ -76,10 +76,12 @@ export const askKeyOnCard = Effect.fn("KinKeyCard.ask")(
     if (thread === undefined) return yield* unusable(UNTIED);
     const orchestrator = yield* OrchestratorMcpService;
     const label = `${input.label} key`;
-    const release = markAsked(thread.threadId, label, {
-      kind: "connection_key",
-      label: input.label,
-    });
+    const release = markAsked(
+      thread.threadId,
+      label,
+      { kind: "connection_key", label: input.label },
+      input.person,
+    );
     const result = yield* orchestrator.requestSecret(scope, { label, reason: input.reason }).pipe(
       Effect.ensuring(Effect.sync(release)),
       Effect.mapError((error) => unusable(error.message)),

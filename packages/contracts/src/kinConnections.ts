@@ -193,6 +193,27 @@ export const KinPersonMailbox = Schema.Struct({
 });
 export type KinPersonMailbox = typeof KinPersonMailbox.Type;
 
+/**
+ * A key connection a person added for themselves. Their own agent uses it only in their own chat
+ * with it; anyone else sees just this, never the key.
+ */
+export const KinOwnKeyConnection = Schema.Struct({
+  connectionId: KinConnectionId,
+  label: Schema.String,
+  preset: Schema.NullOr(KinConnectionPreset),
+  /** The vendor's host, such as `mcp.shipbob.com`. */
+  host: Schema.String,
+  on: Schema.Boolean,
+  state: KinConnectionState,
+});
+export type KinOwnKeyConnection = typeof KinOwnKeyConnection.Type;
+/** One person's own key connection as the owner level sees it: whose, which, and on or off. */
+export const KinPersonKeyConnection = Schema.Struct({
+  personId: KinPersonId,
+  ...KinOwnKeyConnection.fields,
+});
+export type KinPersonKeyConnection = typeof KinPersonKeyConnection.Type;
+
 export const KinConnectionsView = Schema.Struct({
   orgId: KinOrgId,
   connections: Schema.Array(KinConnection),
@@ -201,6 +222,8 @@ export const KinConnectionsView = Schema.Struct({
   signInAddress: Schema.String,
   /** Each person's own mailbox; absent from servers before own mailboxes. */
   mailboxes: Schema.optional(Schema.Array(KinPersonMailbox)),
+  /** Each person's own key connections; absent from servers before them. */
+  theirs: Schema.optional(Schema.Array(KinPersonKeyConnection)),
 });
 export type KinConnectionsView = typeof KinConnectionsView.Type;
 
@@ -228,6 +251,10 @@ export const KinMyMailbox = Schema.Struct({
   ),
   /** Where a service sends the browser back after sign-in. */
   signInAddress: Schema.String,
+  /** Their own key connections, oldest first; absent from servers before them. */
+  keyConnections: Schema.optional(Schema.Array(KinOwnKeyConnection)),
+  /** The services they may add with a key of their own. */
+  keyServices: Schema.optional(Schema.Array(KinConnectionService)),
 });
 export type KinMyMailbox = typeof KinMyMailbox.Type;
 
@@ -403,6 +430,13 @@ export const KinMyMailboxRemoveInput = Schema.Struct({
   connectionId: Schema.optional(KinConnectionId),
 });
 export type KinMyMailboxRemoveInput = typeof KinMyMailboxRemoveInput.Type;
+/** Switches one of the caller's own key connections on or off. */
+export const KinOwnConnectionSwitchInput = Schema.Struct({
+  orgId: KinOrgId,
+  connectionId: KinConnectionId,
+  on: Schema.Boolean,
+});
+export type KinOwnConnectionSwitchInput = typeof KinOwnConnectionSwitchInput.Type;
 export const KinMineCalendarInput = Schema.Struct({
   orgId: KinOrgId,
   from: IsoDateTime,
@@ -960,6 +994,26 @@ export const KinConnectionRpcs = [
     success: KinMyMailbox,
     error: KinError,
   }),
+  Rpc.make("kin.connections.mineAdd", {
+    payload: KinConnectionAddInput,
+    success: KinMyMailbox,
+    error: KinError,
+  }),
+  Rpc.make("kin.connections.mineSetKey", {
+    payload: KinConnectionSetKeyInput,
+    success: KinMyMailbox,
+    error: KinError,
+  }),
+  Rpc.make("kin.connections.mineSwitch", {
+    payload: KinOwnConnectionSwitchInput,
+    success: KinMyMailbox,
+    error: KinError,
+  }),
+  Rpc.make("kin.connections.switchOffTheirs", {
+    payload: KinConnectionRef,
+    success: KinConnectionsView,
+    error: KinError,
+  }),
   Rpc.make("kin.connections.moveMailbox", {
     payload: KinMailboxMoveInput,
     success: KinMyMailbox,
@@ -1051,6 +1105,10 @@ export const KIN_CONNECTION_RPC_SCOPES = {
   "kin.connections.mineSignInStart": AuthKinChatScope,
   "kin.connections.mineSignInFinish": AuthKinChatScope,
   "kin.connections.mineRemove": AuthKinChatScope,
+  "kin.connections.mineAdd": AuthKinChatScope,
+  "kin.connections.mineSetKey": AuthKinChatScope,
+  "kin.connections.mineSwitch": AuthKinChatScope,
+  "kin.connections.switchOffTheirs": AuthKinChatScope,
   "kin.connections.moveMailbox": AuthKinChatScope,
   "kin.github.connect.status": AuthKinChatScope,
   "kin.github.connect.start": AuthKinChatScope,

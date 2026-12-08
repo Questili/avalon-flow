@@ -67,7 +67,7 @@ import { reconnect } from "../followDomainEvents.ts";
 import type { OrchestratorV2Error } from "../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
-import { askedUse } from "../connections/keyCardUses.ts";
+import { askedFor } from "../connections/keyCardUses.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
@@ -119,6 +119,7 @@ import { privateTo } from "../connections/privateTurn.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
 import { leftNote } from "../lead/Handoff.ts";
 import { secretAddressee } from "../lead/SharedTools.ts";
+import { secretAsker } from "../lead/secretAddressee.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
 import { holdLine, personQuiet } from "../triggers/quietHold.ts";
@@ -1708,11 +1709,13 @@ const make = Effect.gen(function* () {
   /**
    * T3's own secret card, drawn in the direct chat the agent is answering: what it asks, never the
    * value, which goes from T3's card to T3's store. It waits on that chat's one person, the only
-   * one who can see or answer it (`secretAddressee`); with no such person it isn't drawn at all.
+   * one who can see or answer it (`secretAddressee`), or for a key `kin_connection_key` asked, on
+   * the person it asked, still alone there (`secretAsker`). With no such person it isn't drawn.
    */
   const secretCard = Effect.fn("KinReplyBridge.secretCard")(
     function* (wake: Wake, item: Extract<OrchestrationV2TurnItem, { type: "secret_request" }>) {
-      const use = askedUse(item.threadId, item.label);
+      const asked = item.delivery === undefined ? askedFor(item.threadId, item.label) : undefined;
+      const use = asked?.use;
       const state: KinSecretRequestCardState = {
         type: "secret_request",
         threadId: item.threadId,
@@ -1725,10 +1728,15 @@ const make = Effect.gen(function* () {
         ...(item.fields === undefined ? {} : { fields: item.fields }),
         secretStatus: item.secretStatus,
         ...(item.delivery === "file" ? { lifetime: "reply" as const } : {}),
-        ...(item.delivery === undefined && use !== undefined ? { use } : {}),
+        ...(use === undefined ? {} : { use }),
       };
       wake.secretItems.set(item.id, item.threadId);
-      const to = yield* secretAddressee(wake);
+      const to =
+        asked === undefined
+          ? yield* secretAddressee(wake)
+          : (yield* secretAsker(wake))?.personId === asked.person
+            ? asked.person
+            : undefined;
       if (to === undefined) return;
       const audience: WriteAudience =
         to === (yield* ownerOf(wake.orgId, wake.agentId)) ? "owner" : "chat";
