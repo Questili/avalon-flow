@@ -2439,6 +2439,36 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "stopAll fails without committing queued cancellations when a running turn cannot be interrupted because nothing is attached",
+  () =>
+    Effect.gen(function* () {
+      const { sql, groups, owner, orgId, tech, growth, priya, say, wake } = yield* seed;
+      const stop = yield* KinStop.KinStop;
+      const { chatId } = yield* groups.create([owner], {
+        orgId,
+        title: "Detached ops",
+        agentIds: [tech, growth],
+        personIds: [priya.personId],
+      });
+      const asked = yield* say(priya, chatId, "@Tech lead @Growth lead check the invoice");
+      yield* wake(tech);
+      const err = yield* Effect.flip(stop.stopAll([owner], { chatId }));
+      assert.strictEqual(err.reason, "unavailable");
+      assert.deepStrictEqual(
+        yield* sql<{ state: string }>`SELECT state FROM kin_events
+          WHERE org_id = ${orgId} AND agent_id = ${growth}
+            AND json_extract(json, '$.messageId') = ${asked.messageId}`,
+        [{ state: "queued" }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT 1 FROM kin_messages
+          WHERE org_id = ${orgId} AND message_id = ${`kin-stop-unanswered:${asked.messageId}`}`,
+        [],
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
 const recordStops = Effect.fn("test.recordStops")(function* () {
   const stop = yield* KinStop.KinStop;
   const stopped: Array<KinWakeupId> = [];
