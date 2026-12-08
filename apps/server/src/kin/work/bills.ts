@@ -69,7 +69,7 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
-import { keySentSql } from "../chat/keySent.ts";
+import { typedSql } from "../chat/keySent.ts";
 import { markOutside } from "../lead/OutsideContent.ts";
 import { billsOnly } from "../lead/billsOnly.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
@@ -1833,9 +1833,7 @@ const billSpeaker = Effect.fn("KinBills.billSpeaker")(function* (
       AND m.author_person_id = json_extract(e.json, '$.provenance.personId')
       AND json_extract(e.json, '$.provenance._tag') = 'human'
       AND json_extract(e.json, '$.origin') IS NULL
-      AND m.author_kind = 'human' AND m.kind = 'text' AND m.status = 'posted'
-      AND m.origin_json IS NULL AND COALESCE(m.client_message_id, '') NOT LIKE 'send:private:%'
-      AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+      AND ${sql.literal(typedSql("m"))} AND m.kind = 'text' AND m.status = 'posted'
     WHERE w.org_id = ${turn.orgId} AND w.wakeup_id = ${turn.wakeupId}
       AND w.agent_id = ${turn.agentId} AND w.status = 'running'
     ORDER BY j.key`;
@@ -2086,10 +2084,8 @@ const handoverWords = Effect.fn("KinBills.handoverWords")(function* (
       AND r.kind = 'chatAdd' AND r.request_id = b.batch_id AND r.input_hash = b.message_id
     WHERE b.org_id = ${orgId} AND b.batch_id = ${batchId} AND b.parent_sha256 IS NULL
       AND b.added_by_person_id = ${speaker.personId} AND m.author_person_id = ${speaker.personId}
-      AND m.chat_id = ${speaker.chatId} AND m.author_kind = 'human' AND m.kind = 'text'
-      AND m.status = 'posted' AND m.origin_json IS NULL
-      AND COALESCE(m.client_message_id, '') NOT LIKE 'send:private:%'
-      AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+      AND m.chat_id = ${speaker.chatId} AND ${sql.literal(typedSql("m"))} AND m.kind = 'text'
+      AND m.status = 'posted'
     ORDER BY b.position LIMIT 1`;
   if (source === undefined) return undefined;
   // New batches bind these words to the hand-over. Older batches only use the unedited message.

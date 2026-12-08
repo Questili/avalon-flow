@@ -38,6 +38,7 @@
         // The simulator loads scenario files by glob.
         "kin-sim/scenarios/**/*.ts",
         "kin-bench.ts",
+        "kin-bench/startup.ts",
         "kin-lookbook.ts",
         "kin-lookbook/preload.ts",
         "kin-model.ts",

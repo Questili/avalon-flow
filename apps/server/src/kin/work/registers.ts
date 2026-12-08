@@ -54,7 +54,7 @@ import { cardAnswer } from "./ownerCards.ts";
 import { BILL_TO_FIELDS, hasBillTo } from "./billTo.ts";
 import { countedEntry } from "./recordRows.ts";
 import { seenBy, type KinViewer } from "./teamView.ts";
-import { keySentSql } from "../chat/keySent.ts";
+import { typedSql } from "../chat/keySent.ts";
 
 /**
  * KinRegisters: what a list is. Work and the light CRM are fixed in code; every other list,
@@ -925,6 +925,35 @@ const prefixFor = (name: string) =>
     .replace(/[^A-Z]/g, "")
     .slice(0, 3) || "L";
 
+/** Picks the first free 1–6 char prefix for a person-created list: default, longer letters, then digits. */
+const freePrefixFor = Effect.fn("KinRegisters.freePrefixFor")(function* (
+  orgId: KinOrgId,
+  name: string,
+  preferred?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ prefix: string }>`SELECT key_prefix AS prefix FROM kin_registers
+    WHERE org_id = ${orgId}`;
+  const taken = new Set<string>([
+    ...rows.map((row) => row.prefix),
+    ...Object.values(LISTS).map((list) => list.prefix),
+  ]);
+  if (preferred !== undefined && !taken.has(preferred)) return preferred;
+  const letters = name.toUpperCase().replace(/[^A-Z]/g, "") || "L";
+  const base = letters.slice(0, 3);
+  if (!taken.has(base)) return base;
+  for (let len = 4; len <= Math.min(6, letters.length); len++) {
+    const candidate = letters.slice(0, len);
+    if (!taken.has(candidate)) return candidate;
+  }
+  for (let n = 2; n < 100_000; n++) {
+    const suffix = String(n);
+    const candidate = `${base.slice(0, 6 - suffix.length)}${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return base;
+});
+
 /** Fields valid as a set: unique keys, none reserved, choices where they belong, money sensitive. */
 const checkFieldDefs = (fields: ReadonlyArray<FieldDef>): KinChatError | undefined => {
   const keys = new Set<string>();
@@ -1180,7 +1209,7 @@ const fieldDefs = (fields: NonNullable<ListInput["fields"]>) => {
 /** The proposal a call describes: a preset with any extras, a new list, or additions to one. */
 export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
   orgId: KinOrgId,
-  input: ListInput,
+  input: ListInput & { readonly autoPrefix?: true },
 ) {
   const fields = fieldDefs(input.fields ?? []);
   if (!Array.isArray(fields)) return yield* fields;
@@ -1320,7 +1349,11 @@ export const proposalFor = Effect.fn("KinRegisters.proposalFor")(function* (
   const draft = {
     id: named,
     name,
-    prefix: input.prefix ?? preset?.prefix ?? prefixFor(name),
+    prefix:
+      input.prefix ??
+      (input.autoPrefix === true
+        ? yield* freePrefixFor(orgId, name, preset?.prefix)
+        : (preset?.prefix ?? prefixFor(name))),
     definition,
   };
   const refused =
@@ -1585,8 +1618,8 @@ export const carryOut = Effect.fn("KinRegisters.carryOut")(function* (input: {
       AND json_extract(e.json, '$.origin.personId') IS NULL
       AND json_extract(e.json, '$.provenance._tag') = 'human'
       AND json_extract(e.json, '$.provenance.personId') = m.author_person_id
-      AND m.author_kind = 'human' AND ${sql.literal(ownerLevelSql("m.org_id", "m.author_person_id"))}
-      AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
+      AND ${sql.literal(typedSql("m"))}
+      AND ${sql.literal(ownerLevelSql("m.org_id", "m.author_person_id"))}
       AND ((e.tag = 'chat.message' AND m.kind = 'text' AND m.seq > ${row.chatSeq})
         OR (e.tag = 'widget.action' AND m.kind = 'widget_action'
           AND m.widget_id = ${row.widgetId ?? ""} AND ${tapped === "yes" ? 1 : 0} = 1))

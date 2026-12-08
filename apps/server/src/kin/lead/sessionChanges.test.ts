@@ -645,6 +645,7 @@ it.effect(
         kin_widget_upsert: "write-only",
         kin_connection_offer: "write-only",
         kin_connection_note: "write-only",
+        kin_connection_key: "write-only",
         kin_github_review: "outside read",
         kin_github_diff: "outside read",
         company_profile: "ends carry: standing",

@@ -1539,6 +1539,57 @@ describe("T3's secret request in a company chat", () => {
     expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth + 1);
     expect(answered.container.querySelector("input")).toBeNull();
   });
+
+  it("draws a connection's key card at 390, naming its one use before and after", async () => {
+    await page.viewport(390, 700);
+    const key = (secretStatus: "pending" | "saved"): KinWidget =>
+      ({
+        ...asked(secretStatus),
+        state: {
+          ...(asked(secretStatus).state as object),
+          label: "ShipBob key",
+          delivery: undefined,
+          reason: "It expired; make a new one under ShipBob → Integrations.",
+          use: { kind: "connection_key", label: "ShipBob" },
+        },
+      }) as never;
+    const words = "Used once to replace ShipBob's key. Not stored in chat.";
+    const screen = await render(view(key("pending"), true));
+    await expect.element(screen.getByText("ShipBob key")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    await expect.element(screen.getByText(words)).toBeVisible();
+    expect(screen.container.textContent).not.toMatch(/24 hours|the agent can read|secur|privat/i);
+    await screen.unmount();
+
+    await using answered = await render(view(key("saved"), true));
+    const line = answered.getByText(`ShipBob key · ${words}`);
+    await expect.element(line).toBeVisible();
+    const shown = line.element() as HTMLElement;
+    expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth + 1);
+    expect(answered.container.querySelector("input")).toBeNull();
+  });
+
+  it("says a reply's file goes when the reply ends, or within 25 hours", async () => {
+    await page.viewport(390, 700);
+    const file = (secretStatus: "pending" | "saved"): KinWidget =>
+      ({
+        ...asked(secretStatus),
+        state: { ...(asked(secretStatus).state as object), delivery: "file", lifetime: "reply" },
+      }) as never;
+    const screen = await render(view(file("pending"), true));
+    await expect
+      .element(
+        screen.getByText(
+          "Goes into a file on the company's computer for this reply, deleted when it ends or within 25 hours. Not shown in chat.",
+        ),
+      )
+      .toBeVisible();
+    await screen.unmount();
+    await using answered = await render(view(file("saved"), true));
+    await expect
+      .element(answered.getByText(/Saved to a file on the company's computer for that reply/))
+      .toBeVisible();
+  });
 });
 
 describe("an ask card in a chat others read", () => {

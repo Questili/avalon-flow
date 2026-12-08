@@ -72,7 +72,7 @@ import {
 } from "./companyProfile.ts";
 import { campaignsNamed, partyPage, projectDetail, sourceShown } from "./crm.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
-import { keyEventSql } from "../chat/keySent.ts";
+import { keyEventSql, typedSql } from "../chat/keySent.ts";
 import { fold, matchName, titleKey } from "./nameMatch.ts";
 import { lastContacts } from "./touches.ts";
 import {
@@ -1164,7 +1164,7 @@ export const askedBy = Effect.fn("KinWorkTools.askedBy")(function* (lead: Lead) 
         WHEN json_extract(e.json, '$.origin.personId') IS NOT NULL THEN NULL
         -- What a coding agent's key sent or wrote is nobody's own ask.
         WHEN ${sql.literal(keyEventSql("e"))} THEN NULL
-        WHEN e.tag IN ('chat.message', 'widget.action') AND m.author_kind = 'human'
+        WHEN e.tag IN ('chat.message', 'widget.action') AND ${sql.literal(typedSql("m"))}
           AND m.chat_id = json_extract(e.json, '$.chatId') THEN m.author_person_id
         WHEN e.tag IN ('chat.reaction', 'record.changed')
           AND json_extract(e.json, '$.provenance._tag') = 'human'

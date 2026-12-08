@@ -8043,6 +8043,15 @@
   "2bb06dd3d3479188": "Connect again to the server that runs Avalon Flow.",
   "e07943976aad365a": "You're not in Avalon Flow on this server yet",
   "a440c661bbdd5d67": "Ask whoever runs it to add you, then come back.",
+  "27a5b1f4ac251f5a": [
+    "Utilisée une fois pour remplacer la clé de ",
+    ["connection"],
+    ". Non conservée dans le chat."
+  ],
+  "add16db251dbcc88": "Va dans des fichiers sur l'ordinateur de l'entreprise pour cette réponse, supprimés à sa fin ou sous 25 heures. Non affiché dans le chat.",
+  "d9f96be3fe9f7b56": "Va dans un fichier sur l'ordinateur de l'entreprise pour cette réponse, supprimé à sa fin ou sous 25 heures. Non affiché dans le chat.",
+  "a620441414059e8f": "Enregistré dans des fichiers sur l'ordinateur de l'entreprise pour cette réponse, supprimés à sa fin ou sous 25 heures. Non affiché dans le chat.",
+  "a43b0c6fc01f6488": "Enregistré dans un fichier sur l'ordinateur de l'entreprise pour cette réponse, supprimé à sa fin ou sous 25 heures. Non affiché dans le chat.",
   "68a00e2e3f8f96af": ["Vu par ", ["name"]],
   "6af136db3c9d994e": ["Vu par ", ["first"], " et ", ["second"]],
   "cd9dddf4cc1a3fe9": ["Vu par ", ["count"]],

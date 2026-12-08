@@ -185,7 +185,7 @@ export const replayColumns = new Map([
   ],
   [
     "kin_mail_rules",
-    "activation agent_id cap_told chat_id connection_id content_sha256 created_at fired last_wake_at match_json month monthly_cap org_id paused_why rule_id said_by source_event state updated_at what",
+    "activation agent_id cap_told chat_id connection_id content_sha256 created_at edited_by fired last_wake_at match_json month monthly_cap org_id paused_why rule_id said_by source_event state updated_at what",
   ],
   ["kin_memory_heads", "branch head org_id"],
   [

@@ -22,6 +22,7 @@ import { ServerConfig } from "../../config.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
+import { takenPrivateClientId } from "../chat/keySent.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { outsideStamp, outsideToolAllowed, renderSource } from "../lead/OutsideContent.ts";
@@ -972,5 +973,12 @@ it.effect(
         Effect.flip,
       );
       assert.strictEqual(isChatError(relayed) ? relayed.message : "", PAGE_NOT_GIVEN);
+      // Nor does Kin's "take private" copy of their group words: posted as theirs, not typed here.
+      yield* sql`UPDATE kin_messages SET origin_json = NULL,
+        client_message_id = ${`send:${takenPrivateClientId("group")}`} WHERE message_id = 'ask'`;
+      const copied = yield* webPage(scope, { url: "https://partner.example/report?id=8" }).pipe(
+        Effect.flip,
+      );
+      assert.strictEqual(isChatError(copied) ? copied.message : "", PAGE_NOT_GIVEN);
     }).pipe(Effect.provide(layer)),
 );

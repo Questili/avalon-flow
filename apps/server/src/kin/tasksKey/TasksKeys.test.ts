@@ -1870,6 +1870,25 @@ const freePort = () =>
     });
   });
 
+const stopAndRemoveHome = async (
+  child: Pick<NodeChildProcess.ChildProcess, "kill" | "exitCode" | "signalCode" | "once">,
+  exited: Promise<void>,
+  home: string,
+) => {
+  child.kill();
+  await exited;
+  NodeFS.rmSync(home, { recursive: true, force: true });
+};
+
+const childExited = (
+  child: Pick<NodeChildProcess.ChildProcess, "exitCode" | "signalCode" | "once">,
+) =>
+  new Promise<void>((resolveExit) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolveExit();
+    child.once("exit", () => resolveExit());
+    child.once("error", () => resolveExit());
+  });
+
 const startedServerRoutes = (port: number) =>
   new Promise<ReadonlyArray<string>>((resolve, reject) => {
     const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-route-table-"));
@@ -1888,13 +1907,11 @@ const startedServerRoutes = (port: number) =>
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
+    const exited = childExited(child);
     let output = "";
     let done = false;
     // Whatever ends the test, the server and its home go with it.
-    onTestFinished(() => {
-      child.kill();
-      NodeFS.rmSync(home, { recursive: true, force: true });
-    });
+    onTestFinished(() => stopAndRemoveHome(child, exited, home));
     const finish = (result: () => void) => {
       if (done) return;
       done = true;
@@ -1933,4 +1950,36 @@ it("every route the running server adds outside its HTTP API is one reviewed for
     routes.filter((route) => !api.has(route)).toSorted(),
     Object.keys(RAW_ROUTES).toSorted(),
   );
+});
+
+it("teardown waits for the child process to exit before removing its temp home", async () => {
+  const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "neon-sb-teardown-"));
+  const child = NodeChildProcess.spawn(
+    process.execPath,
+    [
+      "-e",
+      `const fs = require("node:fs");
+       process.on("SIGTERM", () => {
+         setTimeout(() => {
+           fs.writeFileSync(${JSON.stringify(NodePath.join(home, "late.txt"))}, "x");
+           process.exit(0);
+         }, 80);
+       });
+       process.stdout.write("ready\\n");
+       setInterval(() => {}, 1000);`,
+    ],
+    { stdio: ["ignore", "pipe", "ignore"] },
+  );
+  const exited = childExited(child);
+  onTestFinished(async () => {
+    child.kill("SIGKILL");
+    await exited;
+    NodeFS.rmSync(home, { recursive: true, force: true });
+  });
+  await new Promise<void>((resolveReady) => {
+    child.stdout.once("data", () => resolveReady());
+  });
+  await stopAndRemoveHome(child, exited, home);
+  assert.isNotNull(child.exitCode ?? child.signalCode);
+  assert.isFalse(NodeFS.existsSync(home));
 });

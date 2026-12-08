@@ -244,6 +244,8 @@ export const OUTSIDE_TOOLS = {
   kin_connection_offer: "allowed",
   // Outside text could relabel which account is for what.
   kin_connection_note: "refused",
+  // Outside text could ask for a key to be replaced with its own.
+  kin_connection_key: "refused",
   mail_rule: "refused",
   // Drafts stay in Kin; only the owner's Confirm on a card Kin draws from them posts anything.
   social_read: "allowed",
