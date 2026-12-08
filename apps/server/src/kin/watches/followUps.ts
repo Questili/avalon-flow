@@ -391,21 +391,10 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
           const [chat] = yield* sql<{ kind: string }>`SELECT kind FROM kin_chats
             WHERE org_id = ${orgId} AND chat_id = ${targetChatId}`;
           if (chat !== undefined) {
-            const safeTitle =
-              head.title.trim() !== "" &&
-              (chat.kind === "direct" ||
-                ((yield* titleMayName(
-                  orgId,
-                  {
-                    personId: access.askedBy.personId,
-                    viewer: viewerOfPeople([access.askedBy.personId]),
-                  },
-                  access.refs,
-                )) &&
-                  (yield* unreadableBy(orgId, access.askedBy.personId, head.title)) === undefined));
-            const body = safeTitle
-              ? `${person.name} stopped the follow-up: ${head.title}`
-              : `${person.name} stopped a follow-up.`;
+            const body =
+              chat.kind === "direct" && head.title.trim() !== ""
+                ? `${person.name} stopped the follow-up: ${head.title}`
+                : `${person.name} stopped a follow-up.`;
             const messageId = KinMessageId.make(
               `kin-followup-stopped:${shortHash(`${orgId}:${itemId}:${effective.personId}:${now}`, 24)}`,
             );
@@ -468,6 +457,7 @@ export const start = Effect.fn("KinFollowUps.start")(function* (
         return yield* notFound();
       const access = yield* followUpAccess(sql, orgId, effective, head, run);
       if (!access.visible) return yield* notFound();
+      if (run.state === "undone" && run.stoppedBy === null) return yield* notFound();
       if (!deferralOpen(head) || run.state !== "undone" || !matchesDue(head, run)) return;
       if (!(yield* rearmDeferralRun({ orgId, itemId, now }))) return;
       const widget = yield* repo.getWidget({

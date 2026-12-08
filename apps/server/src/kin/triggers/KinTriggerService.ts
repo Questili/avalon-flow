@@ -504,7 +504,7 @@ export const cancelDeferralRun = Effect.fn("KinTriggerService.cancelDeferralRun"
   },
 );
 
-/** Re-arms a previously stopped deferral run and its triggers inside the caller's transaction. */
+/** Re-arms a deferral run stopped with Stop (never one cancelled via a card) and its `due` trigger. */
 export const rearmDeferralRun = Effect.fn("KinTriggerService.rearmDeferralRun")(function* (input: {
   readonly orgId: KinOrgId;
   readonly itemId: KinMemoryItemId;
@@ -512,26 +512,35 @@ export const rearmDeferralRun = Effect.fn("KinTriggerService.rearmDeferralRun")(
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, itemId, now } = input;
-  const rearmed = yield* sql`UPDATE kin_deferral_runs SET state = 'armed',
+  const rearmed = yield* sql<{ dueAt: number | null }>`UPDATE kin_deferral_runs SET state = 'armed',
       snapshot_json = CASE WHEN json_valid(snapshot_json)
         THEN json_remove(snapshot_json, '$.stoppedBy', '$.stoppedAt')
         ELSE snapshot_json END,
       updated_at = ${now}
     WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = 'undone'
-    RETURNING item_id`;
+      AND json_valid(snapshot_json) AND json_extract(snapshot_json, '$.stoppedBy') IS NOT NULL
+    RETURNING due_at AS "dueAt"`;
   if (rearmed.length === 0) return false;
-  const ids = [deferralTriggerId(itemId, "heads_up"), deferralTriggerId(itemId, "due")];
-  const rows = yield* sql<{ triggerId: string; schedule: string }>`SELECT
-      trigger_id AS "triggerId", schedule_json AS schedule
-    FROM kin_triggers WHERE org_id = ${orgId} AND trigger_id IN ${sql.in(ids)}`;
-  for (const row of rows) {
-    const schedule = yield* decodeSchedule(row.schedule).pipe(Effect.option);
-    if (Option.isNone(schedule) || schedule.value.type !== "once") continue;
-    const runAt = Date.parse(schedule.value.runAt);
-    if (Number.isNaN(runAt)) continue;
-    yield* sql`UPDATE kin_triggers SET enabled = 1, next_run_at = ${runAt},
+  const dueId = deferralTriggerId(itemId, "due");
+  const dueAt = rearmed[0]?.dueAt ?? null;
+  if (dueAt !== null) {
+    yield* sql`UPDATE kin_triggers SET enabled = 1, next_run_at = ${dueAt},
         updated_at = max(updated_at, ${now})
-      WHERE org_id = ${orgId} AND trigger_id = ${row.triggerId}`;
+      WHERE org_id = ${orgId} AND trigger_id = ${dueId}`;
+  } else {
+    const [row] = yield* sql<{ schedule: string }>`SELECT schedule_json AS schedule
+      FROM kin_triggers WHERE org_id = ${orgId} AND trigger_id = ${dueId}`;
+    if (row !== undefined) {
+      const schedule = yield* decodeSchedule(row.schedule).pipe(Effect.option);
+      if (Option.isSome(schedule) && schedule.value.type === "once") {
+        const runAt = Date.parse(schedule.value.runAt);
+        if (!Number.isNaN(runAt)) {
+          yield* sql`UPDATE kin_triggers SET enabled = 1, next_run_at = ${runAt},
+              updated_at = max(updated_at, ${now})
+            WHERE org_id = ${orgId} AND trigger_id = ${dueId}`;
+        }
+      }
+    }
   }
   yield* scheduledMoved(orgId);
   return true;

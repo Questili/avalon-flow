@@ -17,6 +17,7 @@ import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { MemorySyncHooks } from "../memory/Memory.ts";
 import { withRuns } from "../triggers/deferralRuns.ts";
+import * as TriggerScheduler from "../triggers/KinTriggerScheduler.ts";
 import * as TriggerService from "../triggers/KinTriggerService.ts";
 import { fixture, item, orgId, otherOrg, seed } from "../triggers/routines.testkit.ts";
 import * as KinShell from "../shell/KinShell.ts";
@@ -279,5 +280,90 @@ it.effect(
           .map((one) => one.itemId),
         [held.id, shared.id, sharedNamedHidden.id],
       );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "start refuses card-cancelled runs (no stoppedBy), group stop notices omit titles while direct chats keep them, and past-due restarts arm only due and fire once",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const now = Date.parse(dueAt);
+
+      // 1. Card-cancelled run (undone with no stoppedBy): neither teammate nor asker can restart it.
+      assert.isTrue(yield* TriggerService.cancelDeferralRun({ orgId, itemId: shared.id, now }));
+      for (const who of [arjun, zoya]) {
+        assert.deepInclude(yield* FollowUps.start(orgId, who, shared.id).pipe(Effect.flip), {
+          reason: "not_found",
+          message: "No such follow-up here.",
+        });
+      }
+      assert.isFalse(yield* TriggerService.rearmDeferralRun({ orgId, itemId: shared.id, now }));
+
+      // 2. Group chat stop notice omits the title even when the asker (co-owner meera) can see a sensitive client,
+      //    so plain member arjun's view of chat-group never sees "Secret Harbor Ltd"; direct chat keeps the title.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('cg-meera', ${orgId}, 'chat-group', 'person', ${meera.personId}, 'member', '2026-11-24T00:00:00.000Z')`;
+      const groupFollowUp = deferral("def-7", {
+        title: "Follow up with Secret Harbor Ltd",
+        said_by: "meera",
+        source: "kin:chat:chat-group:message:msg-group-1",
+        on_due: "remind",
+        for_chat: true,
+        chat: KinChatId.make("chat-group"),
+        due: "2026-11-25T13:40:00.000Z",
+      });
+      const hooks = yield* MemorySyncHooks;
+      yield* hooks.syncItems(orgId, {
+        head: "invented-r3",
+        items: [...heads, groupFollowUp].map((head) => ({ head, body: "" })),
+        duplicateIds: new Set(),
+      });
+      yield* FollowUps.stop(orgId, rhea, groupFollowUp.id);
+      const groupNotices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = 'chat-group' AND kind = 'system' ORDER BY seq`;
+      assert.deepStrictEqual(groupNotices, [{ body: "Rhea stopped a follow-up." }]);
+      assert.notInclude(groupNotices[0]!.body, "Secret Harbor Ltd");
+
+      // Direct chat stop notice keeps the title.
+      yield* FollowUps.stop(orgId, meera, other.id);
+      const directNotices = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+        WHERE org_id = ${orgId} AND chat_id = 'chat-a' AND kind = 'system'
+          AND message_id LIKE 'kin-followup-stopped:%' ORDER BY seq`;
+      assert.deepStrictEqual(directNotices, [
+        { body: `Meera stopped the follow-up: ${other.title}` },
+      ]);
+
+      // 3. Past-due restart: Stop own, seed a stale heads_up row, advance past dueAt, restart,
+      //    confirm only `due` is armed (heads_up stays off), and scheduler fires it once, not twice.
+      yield* FollowUps.stop(orgId, zoya, own.id);
+      yield* sql`INSERT INTO kin_triggers (trigger_id, org_id, subject_json, schedule_json, time_zone,
+          enabled, next_run_at, last_fire_id, created_at, updated_at)
+        VALUES (${`deferral:${own.id}:heads_up`}, ${orgId},
+          ${JSON.stringify({ type: "deferral", itemId: own.id, phase: "heads_up" })},
+          ${JSON.stringify({ type: "once", runAt: "2026-11-25T08:10:00.000Z" })},
+          'UTC', 0, NULL, NULL, ${now}, ${now})`;
+      const pastDue = now + 60_000;
+      yield* TestClock.setTime(pastDue);
+      yield* FollowUps.start(orgId, zoya, own.id);
+      assert.deepStrictEqual(
+        yield* sql<{ id: string; enabled: number; next: number | null }>`
+          SELECT trigger_id AS id, enabled, next_run_at AS next FROM kin_triggers
+          WHERE org_id = ${orgId}
+            AND trigger_id IN (${`deferral:${own.id}:heads_up`}, ${`deferral:${own.id}:due`})
+          ORDER BY trigger_id`,
+        [
+          { id: `deferral:${own.id}:due`, enabled: 1, next: now },
+          { id: `deferral:${own.id}:heads_up`, enabled: 0, next: null },
+        ],
+      );
+      const scheduler = yield* TriggerScheduler.KinTriggerScheduler;
+      yield* scheduler.runDue();
+      yield* TestClock.setTime(pastDue + 60_000);
+      yield* scheduler.runDue();
+      const fires = yield* sql<{ fireId: string }>`SELECT fire_id AS "fireId" FROM kin_trigger_inbox
+        WHERE org_id = ${orgId} AND json_extract(payload_json, '$.payload.triggerId') = ${`deferral:${own.id}:due`}`;
+      assert.lengthOf(fires, 1);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
