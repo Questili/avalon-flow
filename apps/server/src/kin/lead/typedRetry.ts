@@ -11,7 +11,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { typedSql } from "../chat/keySent.ts";
+import { typedBy } from "../chat/keySent.ts";
 import { failedReplyRequest, replaceSystemNotice } from "../chat/systemNotice.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
@@ -23,7 +23,7 @@ const BARE_RETRY =
 const isBareRetry = (body: string) => BARE_RETRY.test(body.trim());
 
 /**
- * A bare "try again" the person typed (`typedSql`) is the Retry of what failed in this chat: an
+ * A bare "try again" the person typed (`typedBy`) is the Retry of what failed in this chat: an
  * open outage card's held turns for the owner level, else their own failed request when its
  * notice is the last thing said before these words. True when a turn runs again.
  */
@@ -36,8 +36,8 @@ export const retryTyped = Effect.fn("KinChatWake.retryTyped")(function* (
   const { orgId, chatId } = message;
   const [typed] = yield* sql<{ personId: KinPersonId; seq: number }>`SELECT
       m.author_person_id AS "personId", m.seq FROM kin_messages m
-    WHERE m.org_id = ${orgId} AND m.message_id = ${message.messageId} AND m.chat_id = ${chatId}
-      AND ${sql.literal(typedSql("m"))}`;
+    WHERE m.org_id = ${orgId} AND m.message_id = ${message.messageId}
+      AND ${typedBy(sql, "m", sql.literal("m.author_person_id"), chatId)}`;
   if (typed === undefined) return false;
   const { personId } = typed;
   if (yield* ownerLevel(orgId, personId)) {
