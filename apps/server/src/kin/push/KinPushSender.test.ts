@@ -13,6 +13,8 @@ import {
   KinPushData,
   KinRecordKey,
   KinWidgetId,
+  ProviderInstanceId,
+  ThreadId,
   type KinPushError,
   type KinPushToken,
   type KinPushTopic,
@@ -21,6 +23,7 @@ import {
 } from "@t3tools/contracts";
 import * as Arbitrary from "effect/Arbitrary";
 import * as DateTime from "effect/DateTime";
+import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as Deferred from "effect/Deferred";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -1998,23 +2001,64 @@ describe("KinPushSender", () => {
         VALUES ('org_01', 'ev_1', 'scheduled_task', 'lead_fin', 'chat_pair', 'w_task',
           'scheduled_task', '{}', 'Kin ran it', ${NOW}, 'pending', ${NOW}, ${NOW})`;
         const turn = { orgId, wakeupId: KinWakeupId.make("wk_owner") };
-        // Kin posts its own card in the other chat on the running turn's thread, naming no turn,
-        // as the writer does for every card Kin itself raises.
+        yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, chat_id)
+          VALUES ('org_01', 'thread-fin', 'lead_fin', ${NOW}, 'chat_dm')`;
+        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id,
+            role, joined_at)
+          VALUES ('m_fin_pair', 'org_01', 'chat_pair', 'agent', 'lead_fin', 'member', ${T})`;
+        const chats = yield* Repository.KinChatRepository;
+        const createdAt = DateTime.formatIso(yield* DateTime.now);
+        // Kin's own card in the other chat, as the host writes it on the running turn's thread.
+        const hostCard = (id: string, body: string) =>
+          chats.insertMessage({
+            orgId,
+            chatId: KinChatId.make("chat_pair"),
+            audience: "chat",
+            messageId: KinMessageId.make(id),
+            author: {
+              _tag: "agent",
+              agentId: KinAgentId.make("lead_fin"),
+              memberId: KinMemberId.make("m_fin_pair"),
+              ownerPersonId: owner,
+              threadId: ThreadId.make("thread-fin"),
+            },
+            serverPosted: true,
+            kind: "text",
+            body,
+            intent: null,
+            mentions: [],
+            replyTo: null,
+            widgetId: null,
+            floorRunId: null,
+            status: "posted",
+            sentBy: null,
+            createdAt,
+            editedAt: null,
+            clientMessageId: { kind: "send", id },
+          });
+        // Raised outside any tool call it names no turn, so it rings by its own chat's rules.
         apns.sent.length = 0;
-        const card = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
-          chatId: "chat_pair",
-          body: "Kin's own note for this chat.",
-        });
-        yield* sql`UPDATE kin_messages SET posting_wakeup_id = NULL WHERE message_id = ${card}`;
+        const card = (yield* hostCard("kin-own-note", "Kin's own note for this chat.")).messageId;
         yield* notify({ _tag: "message", orgId, messageId: card });
         assert.deepStrictEqual(sound(), [null, null, null]);
         assert.isFalse(yield* didVisibleWork(turn));
-        // The turn's own line there is its own: it rings for the owner's timed task.
+        // Raised inside the turn's own tool call, it is that turn's: it rings for the owner's
+        // timed task.
         apns.sent.length = 0;
-        const line = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
-          chatId: "chat_pair",
-          body: "The task's result.",
-        });
+        const line = (yield* hostCard("task-result", "The task's result.").pipe(
+          Effect.provideService(McpInvocationContext, {
+            environmentId: EnvironmentId.make("env_kin"),
+            requestNamespace: "fixture",
+            issuedAt: 0,
+            capabilities: new Set<McpCapability>(),
+            client: undefined,
+            thread: {
+              threadId: ThreadId.make("thread-fin"),
+              providerSessionId: "fixture",
+              providerInstanceId: ProviderInstanceId.make("claude"),
+            },
+          }),
+        )).messageId;
         yield* notify({ _tag: "message", orgId, messageId: line });
         assert.deepStrictEqual(sound(), ["default", "default", "default"]);
         assert.isTrue(yield* didVisibleWork(turn));

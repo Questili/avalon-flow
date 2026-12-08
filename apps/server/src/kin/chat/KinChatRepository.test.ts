@@ -275,6 +275,42 @@ describe("KinChatRepository", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a post found by its calling thread is the latest running turn's on that thread", () =>
+    Effect.gen(function* () {
+      const repo = yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${agentId}, ${orgId}, 'Lead', 0, '{}', '[]', ${chatId})`;
+      // Today one turn runs per agent and per thread (K034, K269); without those indexes the
+      // writer still takes the later of two. The earlier turn's id sorts first.
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_thread`;
+      for (const [wakeupId, startedAt, replyChat] of [
+        ["a-earlier-turn", 0, "chat-a"],
+        ["b-later-turn", 10, "chat-b"],
+      ] as const)
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, reply_chat_id, model, started_at, status, event_ids)
+          VALUES (${wakeupId}, ${orgId}, ${agentId}, ${threadId}, ${replyChat}, 'test', ${startedAt}, 'running', '[]')`;
+      // A card the host raises in a tool call names no turn: the call's thread finds it.
+      const posted = yield* repo.insertMessage({
+        ...message("thread-post", {
+          author: {
+            _tag: "agent",
+            agentId,
+            memberId: agentMemberId,
+            ownerPersonId: personId,
+            threadId,
+          },
+        }),
+        serverPosted: true,
+      });
+      assert.deepStrictEqual(
+        yield* sql`SELECT posting_wakeup_id AS turn FROM kin_messages WHERE message_id = ${posted.messageId}`,
+        [{ turn: "b-later-turn" }],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("only an ordinary same-lane ask carries its wait flag to the reader", () =>
     Effect.gen(function* () {
       const repo = yield* seed;
