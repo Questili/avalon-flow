@@ -15,7 +15,12 @@ export function choiceTone(field: KinSpaceField | undefined, value: unknown) {
   const options = field.options ?? [];
   const at = options.findIndex((option) => option.id === value);
   if (at < 0) return null;
-  const t = options.length < 2 ? 1 : at / (options.length - 1);
+  return stageTone(at, options.length);
+}
+
+/** The shade for the `at`th of `count` ordered stages, palest first. */
+export function stageTone(at: number, count: number) {
+  const t = count < 2 ? 1 : at / (count - 1);
   const chroma = (0.05 + 0.16 * t).toFixed(3);
   return {
     light: `oklch(${(0.8 - 0.31 * t).toFixed(3)} ${chroma} 264)`,
