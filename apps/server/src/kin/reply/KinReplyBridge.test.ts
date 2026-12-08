@@ -2883,37 +2883,68 @@ it.effect("keeps one posted failure line when the same request exhausts retries"
   }).pipe(Effect.provide(layer)),
 );
 
+const failedAsk = Effect.fn("test.failedAsk")(function* () {
+  const ctx = yield* setup({ lane: "shared-group", ask: "Check the sample report" });
+  const { bridge, owner, chatId, wakeupId, sql, services } = ctx;
+  const { orgId } = owner;
+  const queue = Context.get(services, KinEventQueue.KinEventQueue);
+  const lane = { chatId, leadName: "Lead", mode: "reply", voice: "text", owed: true } as const;
+  const ending = yield* queue.finish({ orgId, wakeupId, status: "failed", final: true });
+  yield* bridge.failed({ orgId, wakeupId, lane, outcome: "gave_up" });
+  const events = sql<{ event_id: string; state: string }>`SELECT event_id, state FROM kin_events
+    WHERE org_id = ${orgId} ORDER BY received_at, event_id`;
+  const notice = sql<{ status: string }>`SELECT status FROM kin_messages
+    WHERE org_id = ${orgId} AND chat_id = ${chatId} AND message_id LIKE 'kin-failed:subject:%'`;
+  return { ...ctx, eventId: ending.failedEventIds[0]!, events, notice };
+});
+
 it.effect(
-  "a bare try again under a failed reply is its Retry: that request runs again, and no new ask wakes anyone",
+  "a bare try again right under a failed reply is its Retry: that request runs again, and no new ask wakes anyone",
   () =>
     Effect.gen(function* () {
-      const { bridge, chats, owner, chatId, wakeupId, sql, services } = yield* setup({
-        lane: "shared-group",
-        ask: "Check the sample report",
-      });
-      const { orgId } = owner;
-      const mate = { _tag: "person", orgId, personId: KinPersonId.make("mate") } as const;
-      const queue = Context.get(services, KinEventQueue.KinEventQueue);
-      const lane = { chatId, leadName: "Lead", mode: "reply", voice: "text", owed: true } as const;
-      const ending = yield* queue.finish({ orgId, wakeupId, status: "failed", final: true });
-      const [eventId] = ending.failedEventIds;
-      yield* bridge.failed({ orgId, wakeupId, lane, outcome: "gave_up" });
-      const events = sql`SELECT event_id, state FROM kin_events WHERE org_id = ${orgId}
-        ORDER BY received_at, event_id`;
-      // Words that say more are a new ask, as is someone else's "try again": the asker's own Retry.
-      yield* chats.send(mate, { chatId, body: "Try again", clientMessageId: "mate-again" });
-      const mates = yield* events;
-      assert.lengthOf(mates, 2);
-      assert.deepStrictEqual(mates[0], { event_id: eventId, state: "failed" });
-      yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND event_id <> ${eventId!}`;
+      const { chats, owner, chatId, eventId, events, notice } = yield* failedAsk();
       yield* chats.send(owner, { chatId, body: "Try again please!", clientMessageId: "again" });
       assert.deepStrictEqual(yield* events, [{ event_id: eventId, state: "queued" }]);
-      assert.deepStrictEqual(
-        yield* sql`SELECT status FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${chatId}
-          AND message_id LIKE 'kin-failed:subject:%'`,
-        [{ status: "dismissed" }],
-      );
+      assert.deepStrictEqual(yield* notice, [{ status: "dismissed" }]);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a try again that is not right under the failure, or not the asker's, is ordinary words",
+  () =>
+    Effect.gen(function* () {
+      const { chats, owner, chatId, eventId, events, notice } = yield* failedAsk();
+      const mate = {
+        _tag: "person",
+        orgId: owner.orgId,
+        personId: KinPersonId.make("mate"),
+      } as const;
+      // Someone else's "try again" is their own ask; after it, the owner's is too: the failure
+      // is no longer the last thing said.
+      yield* chats.send(mate, { chatId, body: "Try again", clientMessageId: "mate-again" });
+      yield* chats.send(owner, { chatId, body: "try again", clientMessageId: "again" });
+      const all = yield* events;
+      assert.lengthOf(all, 3);
+      assert.deepStrictEqual(all[0], { event_id: eventId, state: "failed" });
+      assert.deepStrictEqual(yield* notice, [{ status: "posted" }]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  ["a coding agent's key sent", "key:session-1:request-1"],
+  ["a take-private copy", "private:elsewhere-1"],
+] as const)("a try again %s is never the person asking to retry", ([, clientMessageId]) =>
+  Effect.gen(function* () {
+    const { chats, owner, chatId, eventId, events, notice, sql } = yield* failedAsk();
+    yield* chats.send(owner, { chatId, body: "try again", clientMessageId });
+    assert.deepStrictEqual(
+      yield* sql`SELECT client_message_id FROM kin_messages WHERE body = 'try again'`,
+      [{ client_message_id: `send:${clientMessageId}` }],
+    );
+    const all = yield* events;
+    assert.deepStrictEqual(all[0], { event_id: eventId, state: "failed" });
+    assert.deepStrictEqual(yield* notice, [{ status: "posted" }]);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

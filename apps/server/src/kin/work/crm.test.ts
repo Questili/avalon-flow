@@ -2061,6 +2061,9 @@ it.effect(
       // Someone else's, or another client's, is another task.
       const mates = yield* make("pulse-event", [{ ...again, owner: "Mate", due: "1970-01-12" }]);
       assert.isTrue(mates.records[0]?.created);
+      yield* make("pulse-event", [{ list: "clients", title: "Invented Birch" }]);
+      const birch = yield* make("pulse-event", [{ ...again, client: "Invented Birch" }]);
+      assert.isTrue(birch.records[0]?.created);
       // A person asking for it again gets it, at once.
       yield* wokenBy("again-event");
       const asked = yield* make("again-event", [again]);

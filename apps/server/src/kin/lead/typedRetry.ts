@@ -4,12 +4,14 @@ import {
   KinEventId,
   KinMessageId,
   KinWakeupId,
+  type KinPersonId,
   type KinMessage,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { typedSql } from "../chat/keySent.ts";
 import { failedReplyRequest, replaceSystemNotice } from "../chat/systemNotice.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { KinEventQueue } from "./KinEventQueue.ts";
@@ -21,19 +23,23 @@ const BARE_RETRY =
 const isBareRetry = (body: string) => BARE_RETRY.test(body.trim());
 
 /**
- * A person's bare "try again", naming no one, in a chat that holds what failed is that thing's
- * Retry: an open outage card's held turns (for the owner level, as its tap), else their own request
- * whose reply failed there. The turn that failed runs again; true when one did.
+ * A bare "try again" the person typed (`typedSql`) is the Retry of what failed in this chat: an
+ * open outage card's held turns for the owner level, else their own failed request when its
+ * notice is the last thing said before these words. True when a turn runs again.
  */
 export const retryTyped = Effect.fn("KinChatWake.retryTyped")(function* (
-  message: Pick<KinMessage, "orgId" | "chatId" | "author" | "body" | "mentions">,
+  message: Pick<KinMessage, "orgId" | "chatId" | "messageId" | "body" | "mentions">,
 ) {
-  if (message.author._tag !== "human" || message.mentions.length > 0) return false;
-  if (!isBareRetry(message.body)) return false;
+  if (message.mentions.length > 0 || !isBareRetry(message.body)) return false;
   const sql = yield* SqlClient.SqlClient;
   const queue = yield* KinEventQueue;
   const { orgId, chatId } = message;
-  const personId = message.author.personId;
+  const [typed] = yield* sql<{ personId: KinPersonId; seq: number }>`SELECT
+      m.author_person_id AS "personId", m.seq FROM kin_messages m
+    WHERE m.org_id = ${orgId} AND m.message_id = ${message.messageId} AND m.chat_id = ${chatId}
+      AND ${sql.literal(typedSql("m"))}`;
+  if (typed === undefined) return false;
+  const { personId } = typed;
   if (yield* ownerLevel(orgId, personId)) {
     const held = yield* sql<{ eventId: string }>`SELECT e.event_id AS "eventId"
       FROM kin_widgets w JOIN kin_events e ON e.org_id = w.org_id AND e.held_by = w.widget_id
@@ -53,6 +59,8 @@ export const retryTyped = Effect.fn("KinChatWake.retryTyped")(function* (
     WHERE org_id = ${orgId} AND chat_id = ${chatId} AND author_kind = 'system'
       AND kind = 'system' AND status = 'posted' AND source_wakeup_id IS NOT NULL
       AND substr(message_id, 1, ${KIN_REPLY_FAILURE_PREFIX.length}) = ${KIN_REPLY_FAILURE_PREFIX}
+      AND seq = (SELECT MAX(x.seq) FROM kin_messages x WHERE x.org_id = ${orgId}
+        AND x.chat_id = ${chatId} AND x.status = 'posted' AND x.seq < ${typed.seq})
     ORDER BY seq DESC LIMIT 1`;
   if (notice === undefined) return false;
   const wakeupId = KinWakeupId.make(notice.wakeupId);

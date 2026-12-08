@@ -1732,25 +1732,56 @@ describe("KinPulse", () => {
         assert.deepStrictEqual(yield* drafted(dropped + 14 * DAY + HOUR), [
           { personId: mate, key: step("DL-1", dropped) },
         ]);
-        // Its step made, then done by her: that is her answer, so no step is made again for it.
+        // The step that wake made, done by her: not made again for a day; then, still with no
+        // next step, it is suggested again.
+        const [wake] = yield* sql<{
+          eventId: string;
+          agentId: string;
+        }>`SELECT event_id AS "eventId",
+            agent_id AS "agentId" FROM kin_events WHERE org_id = ${orgId} AND tag = 'pulse'
+            AND dedupe_key LIKE 'draft:%' AND json LIKE '%deal_no_next_step:DL-1:%'
+          ORDER BY received_at DESC, event_id DESC LIMIT 1`;
         const done = dropped + 15 * DAY;
-        yield* insert({
-          id: "W-51",
-          title: "Send Ravi the pilot proposal",
-          ownerKind: "person",
-          ownerId: mate,
-          partyId: "r-C-1",
-          createdAt: dropped + 14 * DAY + 2 * HOUR,
+        const linked = Effect.fn("test.linked")(function* (
+          id: string,
+          origin: string,
+          made: number,
+          closed: number,
+        ) {
+          yield* insert({
+            id,
+            title: "Send Ravi the pilot proposal",
+            ownerKind: "person",
+            ownerId: mate,
+            partyId: "r-C-1",
+            createdAt: made,
+          });
+          yield* sql`UPDATE kin_records SET created_by_kind = 'agent', origin_key = ${origin}
+            WHERE record_id = ${`r-${id}`}`;
+          yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation,
+              created_at)
+            VALUES (${orgId}, ${`r-${id}`}, 'record', 'r-DL-1', 'relates', ${made})`;
+          yield* drafted(made + HOUR);
+          yield* sql`UPDATE kin_records SET state = 'done', closed_at = ${closed},
+              updated_at = ${closed} WHERE record_id = ${`r-${id}`}`;
         });
-        yield* sql`UPDATE kin_records SET created_by_kind = 'agent' WHERE record_id = 'r-W-51'`;
-        yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation,
-            created_at)
-          VALUES (${orgId}, 'r-W-51', 'record', 'r-DL-1', 'relates', ${dropped + 14 * DAY})`;
-        yield* drafted(dropped + 14 * DAY + 3 * HOUR);
-        yield* sql`UPDATE kin_records SET state = 'done', closed_at = ${done}, updated_at = ${done}
-          WHERE record_id = 'r-W-51'`;
+        yield* linked(
+          "W-51",
+          `lead:${wake!.agentId}:${wake!.eventId}:send-ravi`,
+          dropped + 14 * DAY + 2 * HOUR,
+          done,
+        );
         assert.deepStrictEqual(yield* drafted(done + MINUTE), []);
-        assert.deepStrictEqual(yield* drafted(done + DAY), []);
+        assert.deepStrictEqual(yield* drafted(done + 12 * HOUR), []);
+        assert.deepStrictEqual(yield* drafted(done + DAY + HOUR), [
+          { personId: mate, key: step("DL-1", done) },
+        ]);
+        // A step no wake made, done, silences nothing: the next step is asked for at once.
+        const other = done + 2 * DAY;
+        yield* linked("W-52", "lead:someone:asked-in-chat:x", done + DAY + 2 * HOUR, other);
+        assert.deepStrictEqual(yield* drafted(other + MINUTE), [
+          { personId: mate, key: step("DL-1", other) },
+        ]);
         // Deals off for the company: no step for a deal or a prospect.
         yield* insert({
           id: "DL-4",
