@@ -14,6 +14,7 @@ import type * as AcpSchema from "effect-acp/compat";
 
 import { antigravityAppendsSystemPrompt } from "../../../../provider/acp/AntigravityAcpSupport.ts";
 import { SESSION_REFUSAL } from "../../Audience.ts";
+import { normalizeWebAddress } from "../../OutsideContent.ts";
 import {
   COMPANY_SEAT_SERVERS,
   isT3ServerTool,
@@ -166,6 +167,114 @@ const option = (request: AcpSchema.RequestPermissionRequest, kind: "allow" | "re
 
 type TerminalApproval = { sessionId: string; command: string; cwd: string };
 
+const ACP_FETCH_URL_KEYS: ReadonlySet<string> = new Set(["url", "Url", "URL"]);
+// No `prompt` or `toolSummary`: with one, the fetch's output is model-written and could repeat an
+// address the agent built, which would then count as shown.
+const ACP_FETCH_STRING_KEYS: ReadonlySet<string> = new Set(["format", "variant"]);
+const ACP_FETCH_NUMBER_KEYS: ReadonlySet<string> = new Set([
+  "timeout",
+  "offset",
+  "maxLength",
+  "max_length",
+]);
+
+/**
+ * Classifies a permission ask as a pure web fetch by allow-listing its fields: `kind: "fetch"`,
+ * no command/other subject, strictly one valid http(s) address field, only read-only scalar fetch
+ * options, and no non-matching file locations. Anything carrying a command, headers, body, method,
+ * path, or unknown field returns `undefined` and stays on the full-refusal path.
+ */
+const pureAcpFetchUrl = (request: AcpSchema.RequestPermissionRequest): string | undefined => {
+  if (request.toolCall.kind !== "fetch") return undefined;
+  if (
+    request.subject !== undefined &&
+    request.subject !== null &&
+    request.subject.type !== "tool_call"
+  )
+    return undefined;
+  const rawInput = request.toolCall.rawInput;
+  if (!Predicate.isObject(rawInput) || Array.isArray(rawInput)) return undefined;
+  let foundUrl: string | undefined;
+  for (const [key, value] of Object.entries(rawInput)) {
+    if (value === undefined || value === null) continue;
+    if (ACP_FETCH_URL_KEYS.has(key)) {
+      if (foundUrl !== undefined || typeof value !== "string") return undefined;
+      const trimmed = value.trim();
+      if (normalizeWebAddress(trimmed) === undefined) return undefined;
+      foundUrl = trimmed;
+      continue;
+    }
+    if (ACP_FETCH_STRING_KEYS.has(key)) {
+      if (typeof value !== "string") return undefined;
+      continue;
+    }
+    if (ACP_FETCH_NUMBER_KEYS.has(key)) {
+      if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+      continue;
+    }
+    return undefined;
+  }
+  if (foundUrl === undefined) return undefined;
+  const normalized = normalizeWebAddress(foundUrl);
+  if (normalized === undefined) return undefined;
+  const locations = request.toolCall.locations;
+  if (locations !== undefined && locations !== null) {
+    for (const loc of locations) {
+      if (loc.line !== undefined && loc.line !== null) return undefined;
+      if (normalizeWebAddress(loc.path) !== normalized) return undefined;
+    }
+  }
+  return foundUrl;
+};
+
+const collectOutputStrings = (
+  value: unknown,
+  out: Array<string>,
+  budget: { remaining: number },
+  depth = 0,
+): void => {
+  if (budget.remaining <= 0 || depth > 8 || value === null || value === undefined) return;
+  if (typeof value === "string") {
+    if (value !== "") {
+      out.push(value);
+      budget.remaining -= 1;
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (budget.remaining <= 0) return;
+      collectOutputStrings(item, out, budget, depth + 1);
+    }
+    return;
+  }
+  if (Predicate.isObject(value)) {
+    for (const item of Object.values(value)) {
+      if (budget.remaining <= 0) return;
+      collectOutputStrings(item, out, budget, depth + 1);
+    }
+  }
+};
+
+const extractAcpContentLinks = (
+  entries: ReadonlyArray<AcpSchema.ToolCallContent>,
+  urls: Array<string>,
+  texts: Array<string>,
+) => {
+  for (const entry of entries) {
+    if (entry.type !== "content") continue;
+    const block = entry.content;
+    if (block.type === "text") texts.push(block.text);
+    else if (block.type === "resource_link") urls.push(block.uri);
+    else if (block.type === "resource") {
+      if ("uri" in block.resource && typeof block.resource.uri === "string")
+        urls.push(block.resource.uri);
+      if ("text" in block.resource && typeof block.resource.text === "string")
+        texts.push(block.resource.text);
+    }
+  }
+};
+
 /**
  * Kin answers the agent's asks and T3's own file and terminal service from the plan. ACP carries
  * no reason with a refusal, and can't take back tools an agent runs without asking.
@@ -177,6 +286,34 @@ const shaped = (
   terminalCwd: string,
 ): Runtime => {
   let activePrompt: { approved?: TerminalApproval } | undefined;
+  const approvedFetches = new Set<string>();
+  const trackApprovedFetch = (toolCallId: string) => {
+    approvedFetches.add(toolCallId);
+  };
+  const observeToolUpdate = (notification: AcpSchema.SessionNotification): Effect.Effect<void> => {
+    const { update } = notification;
+    if (update.sessionUpdate === "tool_call_content_chunk") {
+      if (!approvedFetches.has(update.toolCallId)) return Effect.void;
+      const urls: Array<string> = [];
+      const texts: Array<string> = [];
+      extractAcpContentLinks([update.content], urls, texts);
+      return urls.length > 0 || texts.length > 0
+        ? plan.recordWebLinks({ urls, texts })
+        : Effect.void;
+    }
+    if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update")
+      return Effect.void;
+    if (!approvedFetches.has(update.toolCallId)) return Effect.void;
+    const urls: Array<string> = [];
+    const texts: Array<string> = [];
+    if (update.content !== undefined && update.content !== null)
+      extractAcpContentLinks(update.content, urls, texts);
+    if (update.rawOutput !== undefined && update.rawOutput !== null)
+      collectOutputStrings(update.rawOutput, texts, { remaining: 512 });
+    if (update.status === "completed" || update.status === "failed")
+      approvedFetches.delete(update.toolCallId);
+    return urls.length > 0 || texts.length > 0 ? plan.recordWebLinks({ urls, texts }) : Effect.void;
+  };
   const consumeTerminalApproval = (request: AcpSchema.CreateTerminalRequest) => {
     const approved = activePrompt?.approved;
     if (
@@ -241,6 +378,7 @@ const shaped = (
       Effect.suspend(() => {
         const current: NonNullable<typeof activePrompt> = {};
         activePrompt = current;
+        approvedFetches.clear();
         const send =
           promptInstructions === undefined
             ? runtime.prompt(payload, options)
@@ -273,21 +411,28 @@ const shaped = (
           allow !== undefined && typeof command === "string"
             ? shellOutsideRead(command)
             : undefined;
+        const pureFetchUrl = allow === undefined ? undefined : pureAcpFetchUrl(request);
         const refused =
           antigravity && otherServerTool(request)
             ? Effect.succeed<string | undefined>(OTHER_SERVER_REFUSAL)
-            : check(() =>
-                allow === undefined
-                  ? undefined
-                  : (shellRead ??
-                    (toolCall.kind === "fetch" ? { host: webHost(input?.url) } : undefined)),
-              );
+            : pureFetchUrl !== undefined
+              ? plan.providerWebFetch(pureFetchUrl)
+              : check(() =>
+                  allow === undefined
+                    ? undefined
+                    : (shellRead ??
+                      (toolCall.kind === "fetch"
+                        ? { host: webHost(input?.url ?? input?.Url ?? input?.URL) }
+                        : undefined)),
+                );
         return refused.pipe(
           Effect.tap((why) =>
             why === undefined ? Effect.void : recordDenial("session/request_permission", why),
           ),
           Effect.map((why) => {
             const chosen = why === undefined ? allow : option(request, "reject");
+            if (why === undefined && pureFetchUrl !== undefined)
+              trackApprovedFetch(toolCall.toolCallId);
             if (
               why === undefined &&
               shellRead !== undefined &&
@@ -310,6 +455,10 @@ const shaped = (
           }),
         );
       }),
+    handleSessionUpdate: (handler) =>
+      runtime.handleSessionUpdate((notification) =>
+        observeToolUpdate(notification).pipe(Effect.andThen(handler(notification))),
+      ),
     handleReadTextFile: guard("fs/read_text_file", runtime.handleReadTextFile),
     handleWriteTextFile: guard("fs/write_text_file", runtime.handleWriteTextFile),
     handleCreateTerminal: guard(
