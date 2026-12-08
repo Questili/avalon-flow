@@ -124,6 +124,8 @@ const makeSeatHarness = Effect.fn("AntigravitySeatHarness")(function* (scope: Sc
       Layer.mock(AntigravityInstallation.AntigravityInstallation)({
         managedDirectory: root,
         supported: true,
+        latestVersion: Effect.succeed(null),
+        latestVersionChanges: Stream.empty,
         state: Effect.succeed(idle),
         changes: Stream.empty,
         start: Effect.succeed(idle),
