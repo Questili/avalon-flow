@@ -30,6 +30,7 @@ import {
   kinDayLabel,
   kinBodyMarkdown,
   kinDocMarkdown,
+  kinImageLoadsOutside,
   kinImageSource,
   kinImageText,
   kinLinkToOpen,
@@ -1572,6 +1573,19 @@ describe("message images", () => {
     ["a shortcut reference", "![x]\n\n[x]: https://attacker.example/p.png?d=x"],
   ])("leaves %s to the renderer", (_name, body) => {
     expect(kinBodyMarkdown(body)).toBe(body);
+  });
+
+  it.each([
+    ["a web address", "https://attacker.example/p.png?d=x", true],
+    ["a scheme-relative address", "//attacker.example/p.png", true],
+    ["another scheme", "ftp://attacker.example/p.png", true],
+    ["an upper-case scheme after a space", " HTTP://attacker.example/p.png", true],
+    ["inline bytes", "data:image/png;base64,AAAA", false],
+    ["a doc's own file", "kin-file:ab12", false],
+    ["a workspace path", "docs/diagram.png", false],
+    ["a Windows path", "C:\\repo\\diagram.png", false],
+  ])("an image at %s loads from outside: %s", (_name, href, outside) => {
+    expect(kinImageLoadsOutside(href)).toBe(outside);
   });
 
   it.each([

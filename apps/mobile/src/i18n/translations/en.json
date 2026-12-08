@@ -1,5 +1,4 @@
 {
-  "414e3f6e0e5b0df9": "Empty",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Issues",
@@ -7947,6 +7946,7 @@
   "956adcc722552806": "Removed",
   "9ce2ee375ccbe40c": "Brought back",
   "ba30007427030d21": "None",
+  "414e3f6e0e5b0df9": "Empty",
   "4e4e43e162b49612": "Nothing here",
   "d51ed9d6d48600ea": "Show as",
   "8542eed2eb4b7c54": "List",
@@ -14185,6 +14185,9 @@
   "77c0f5025e961b9d": "thank you",
   "64daf4dbd4505a49": "sad",
   "52401eb6e9960c61": "hundred",
+  "5b767324ead83f73": ["Image: ", ["alt"]],
+  "f7e8e8c104d889d9": ["Loads it from ", ["host"]],
+  "9cf5d92727908977": ["Tap to load from ", ["host"]],
   "84e42e176a756607": "Discuss",
   "fce238faa7bef902": "Discuss with",
   "ed43484613789db4": "Your agent",
@@ -14221,8 +14224,8 @@
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
-  "ec137a7ff4ad9eff": "Allow for every visual",
   "97d2cd12765ccb15": "Allowing…",
+  "ec137a7ff4ad9eff": "Allow for every visual",
   "c4ea177c81a5cbb1": [
     "This visual asks to load from",
     " ",

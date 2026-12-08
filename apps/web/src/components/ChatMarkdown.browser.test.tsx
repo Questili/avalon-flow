@@ -12,6 +12,7 @@ import { filesystemEnvironment } from "../state/filesystem";
 import { useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
+import { KinRemoteImagesBlocked } from "../kin/KinBlockedImage";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
   workspaceSearch: vi.fn(),
@@ -509,7 +510,12 @@ describe("Markdown fence previews", () => {
 describe("ChatMarkdown favicon privacy", () => {
   it("suppresses private link images while preserving public links across updates", async () => {
     setup();
-    const markdown = (url: string) => <ChatMarkdown cwd="/tmp/project" text={`[Link](${url})`} />;
+    // The fork turns favicons off by default; this keeps T3's host rules covered behind the switch.
+    const markdown = (url: string) => (
+      <KinRemoteImagesBlocked value={false}>
+        <ChatMarkdown cwd="/tmp/project" text={`[Link](${url})`} />
+      </KinRemoteImagesBlocked>
+    );
     await using screen = await render(markdown("https://example.com"));
     const { container, rerender } = screen;
     expect([...container.querySelectorAll("img")].map((image) => image.src)).toEqual([

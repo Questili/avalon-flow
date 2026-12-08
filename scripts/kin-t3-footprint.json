@@ -465,6 +465,7 @@
     "apps/web/src/bundledDev.test.ts",
     "apps/web/src/components/AppRouteModal.tsx",
     "apps/web/src/components/AppSidebarLayout.tsx",
+    "apps/web/src/components/ChatMarkdown.browser.test.tsx",
     "apps/web/src/components/ChatMarkdown.tsx",
     "apps/web/src/components/ChatView.tsx",
     "apps/web/src/components/CommandPalette.logic.ts",
