@@ -276,7 +276,12 @@ it.effect("carries the running server's saved progress setting in a chat backlog
   }).pipe(
     Effect.provide(
       Layer.merge(registry(layerServerSettings), layerServerSettings).pipe(
-        Layer.provide(ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+        Layer.provide(
+          ServerEnvironment.layer.pipe(
+            Layer.provide(ServerSecretStore.layer),
+            Layer.provide(layerServerSettings),
+          ),
+        ),
         Layer.provide(
           Layer.mock(HttpServer.HttpServer)({
             address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 43123),

@@ -47,7 +47,19 @@ function readPng(bytes: Uint8Array): ImageDimensions | null {
     return null;
   }
   const data = view(bytes);
-  return { width: data.getUint32(16), height: data.getUint32(20) };
+  const dimensions = { width: data.getUint32(16), height: data.getUint32(20) };
+  for (let offset = 8; offset + 8 <= bytes.length;) {
+    const end = offset + 12 + data.getUint32(offset);
+    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+    if (end > bytes.length || type === "IDAT") break;
+    if (type === "eXIf") {
+      const orientation = tiffOrientation(bytes, offset + 8, end - 4);
+      if (orientation === undefined || orientation < 5) break;
+      return { width: dimensions.height, height: dimensions.width };
+    }
+    offset = end;
+  }
+  return dimensions;
 }
 
 function readGif(bytes: Uint8Array): ImageDimensions | null {
@@ -137,7 +149,11 @@ function exifOrientation(bytes: Uint8Array, start: number, end: number): number 
   if (end - start < 14 || String.fromCharCode(...bytes.subarray(start, start + 4)) !== "Exif") {
     return undefined;
   }
-  const tiff = start + 6;
+  return tiffOrientation(bytes, start + 6, end);
+}
+
+function tiffOrientation(bytes: Uint8Array, tiff: number, end: number): number | undefined {
+  if (end - tiff < 8) return undefined;
   const data = view(bytes);
   const littleEndian = bytes[tiff] === 0x49 && bytes[tiff + 1] === 0x49;
   if (!littleEndian && !(bytes[tiff] === 0x4d && bytes[tiff + 1] === 0x4d)) return undefined;

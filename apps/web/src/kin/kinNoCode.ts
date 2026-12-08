@@ -46,6 +46,8 @@ export const KIN_CODING_SETTINGS: ReadonlySet<string> = new Set([
   "/settings/archived",
   // Kin keeps nothing in Labs once linking to other machines is off
   "/settings/labs",
+  // MCP servers for coding agents
+  "/settings/tools",
 ]);
 
 /**
@@ -55,6 +57,7 @@ export const KIN_CODING_SETTINGS: ReadonlySet<string> = new Set([
  */
 export const KIN_CODING_SETTING_ROWS: ReadonlySet<string> = new Set([
   // General
+  "navigation-entries",
   "notifications",
   "thread-notifications",
   "in-app-notifications",
