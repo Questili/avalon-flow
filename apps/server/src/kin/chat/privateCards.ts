@@ -394,35 +394,6 @@ export const readableChoiceWidgetIds = Effect.fn("KinPrivateCards.readableChoice
   },
 );
 
-/** Whether `personId` may currently receive a push for a choice ask widget. */
-export const canPersonPushChoiceWidget = Effect.fn("KinPrivateCards.canPersonPushChoiceWidget")(
-  function* (orgId: KinOrgId, personId: KinPersonId, widgetId: KinWidgetId) {
-    const isOwner = yield* ownerLevel(orgId, personId);
-    if (isOwner) return true;
-    const sql = yield* SqlClient.SqlClient;
-    const [row] = yield* sql<{ type: string; stateJson: string }>`
-      SELECT type, state_json AS "stateJson" FROM kin_widgets
-      WHERE org_id = ${orgId} AND widget_id = ${widgetId} LIMIT 1`;
-    if (row === undefined) return false;
-    if (row.type !== "choice") return true;
-    const ask = (yield* loadAsksByWidget(orgId, [widgetId])).get(widgetId);
-    const parsed = decodeChoiceJson(row.stateJson);
-    if (ask === undefined) {
-      return !(Option.isSome(parsed) && parsed.value.addressedTo?.kind === "owner_level");
-    }
-    if (Option.isNone(parsed)) return false;
-    const plans = (yield* loadPlansByWidget(orgId, [widgetId])).get(widgetId) ?? [];
-    return yield* canPersonReadCard({
-      orgId,
-      personId,
-      isOwner: false,
-      card: parsed.value,
-      ask,
-      plans,
-    });
-  },
-);
-
 /**
  * Messages and choice cards as `viewer` may read them right now, decided from current role and
  * existing visibility rules (`ownerLevel`, `unreadableBy`, `viewVisible`, `chatShared`). Withheld

@@ -4310,3 +4310,121 @@ it.effect("two concurrent answers that create a missing direct chat create exact
     for (const row of routed) assert.strictEqual(row.chatId, createdChatId);
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "an unreadable person's tap on a kin-source card with a plan never invokes input.run, while a readable person's stale tap still closes the card",
+  () =>
+    Effect.gen(function* () {
+      const { asks, records, sql } = yield* seed();
+      const { row: task } = yield* records.create(orgId, writer, {
+        title: "Zoya dock task",
+        originKey: "zoya-spy-task",
+        owner: { _tag: "person", personId: zoya.personId },
+      });
+      const kinAsk = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        to: zoya.personId,
+        about: [task.key],
+        clientId: "kin-spy-unreadable",
+        render: () => ({
+          question: "Mark dock task done?",
+          options: [{ label: "Done" }, { label: "Keep open" }],
+          plans: [
+            {
+              plan: {
+                kind: "done" as const,
+                draw,
+                recordId: task.recordId,
+                key: task.key,
+                title: task.title,
+                rev: task.rev,
+              },
+              label: "Done",
+              line: "Mark task done",
+            },
+          ],
+        }),
+      });
+      const { widget } = yield* asks.read(kinAsk.askId, [zoya]);
+      // Card becomes unreadable to Zoya (e.g. carries a money figure).
+      yield* sql`UPDATE kin_widgets
+        SET state_json = json_set(state_json, '$.question', 'Mark dock task ($44,000) done?')
+        WHERE org_id = ${orgId} AND widget_id = ${widget.widgetId}`;
+
+      let spyCalls = 0;
+      const refused = yield* Effect.flip(
+        asks.answer({
+          orgId,
+          askId: kinAsk.askId,
+          personId: zoya.personId,
+          via: "tap",
+          revision: widget.revision,
+          clientActionId: "spy-tap-unreadable",
+          button: "option-1",
+          run: () =>
+            Effect.sync(() => {
+              spyCalls += 1;
+              return { title: "Done", text: "Marked done." };
+            }),
+        }),
+      );
+      assert.include(refused, { reason: "not_allowed" });
+      assert.strictEqual(spyCalls, 0);
+
+      // Control: a readable person's stale tap runs the stale check and closes the card with retell.
+      const { row: task2 } = yield* records.create(orgId, writer, {
+        title: "Zoya readable task",
+        originKey: "zoya-readable-stale",
+        owner: { _tag: "person", personId: zoya.personId },
+      });
+      const readableAsk = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        to: zoya.personId,
+        about: [task2.key],
+        clientId: "kin-spy-readable-stale",
+        render: () => ({
+          question: "Mark readable task done?",
+          options: [{ label: "Done" }, { label: "Keep open" }],
+          plans: [
+            {
+              plan: {
+                kind: "done" as const,
+                draw,
+                recordId: task2.recordId,
+                key: task2.key,
+                title: task2.title,
+                rev: task2.rev,
+              },
+              label: "Done",
+              line: "Mark task done",
+            },
+          ],
+        }),
+      });
+      const { widget: w2 } = yield* asks.read(readableAsk.askId, [zoya]);
+      let staleSpyCalls = 0;
+      const staleRes = yield* asks.answer({
+        orgId,
+        askId: readableAsk.askId,
+        personId: zoya.personId,
+        via: "tap",
+        revision: w2.revision,
+        clientActionId: "spy-tap-readable-stale",
+        button: "option-1",
+        run: () =>
+          Effect.sync(() => {
+            staleSpyCalls += 1;
+            return { title: "Nothing was done", text: "It changed first.", refused: true };
+          }),
+      });
+      assert.strictEqual(staleSpyCalls, 1);
+      assert.include(staleRes, { reason: "widget_changed" });
+      const closed = yield* asks.read(readableAsk.askId, [zoya]);
+      assert.isNotNull(closed.widget.closedAt);
+      assert.strictEqual(decode(closed.widget.state).outcome?.title, "Nothing was done");
+    }).pipe(Effect.provide(layer)),
+);

@@ -63,6 +63,7 @@ import { hoursStartAfter } from "../triggers/quietHours.ts";
 import {
   ASK_ACTIONS,
   isCompanyAskPlan,
+  isFactCard,
   isMailAskPlan,
   isMoneyAskPlan,
   isStalePlan,
@@ -72,6 +73,7 @@ import {
   CardPlan,
 } from "../widgets/cardPlans.ts";
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
+import { viewVisible } from "../work/teamView.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
 
@@ -1563,7 +1565,27 @@ const make = Effect.gen(function* () {
     // Hide this ask from a plan's own record-close moot hook. Roll back that reservation if stale,
     // keeping only the fact the card came from to tell again with the moot close.
     const plan = sealed?.plan;
-    if (!readable && plan === undefined) return yield* notAllowed;
+    if (!readable) {
+      if (
+        input.via === "tap" &&
+        row.source === "kin" &&
+        plan !== undefined &&
+        isFactCard(plan) &&
+        plan.kind !== "invoice_choice" &&
+        input.personId === plan.personId &&
+        !(yield* viewVisible(row.orgId, [input.personId], plan.recordId))
+      ) {
+        const text =
+          `This changed since the card was made: You can no longer see ${plan.key}, so nothing was done.`.slice(
+            0,
+            600,
+          );
+        const error = new KinChatError({ reason: "widget_changed", message: text });
+        yield* end(row, "stale", now, { title: "Nothing was done", text, refused: true });
+        return error;
+      }
+      return yield* notAllowed;
+    }
     const ran =
       input.via === "tap" && plan !== undefined
         ? yield* sql
@@ -1579,7 +1601,6 @@ const make = Effect.gen(function* () {
                   const fact = staleRetell(outcome);
                   return yield* Effect.fail({ _tag: "StaleAskAction" as const, text, fact });
                 }
-                if (!readable) return yield* notAllowed;
                 return outcome;
               }),
             )
