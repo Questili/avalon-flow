@@ -30,8 +30,10 @@ const whenIdle = (run: () => void) =>
     ? void requestIdleCallback(run, { timeout: 3_000 })
     : void scheduleKinBounded({ delayMs: 1_000, maxRuns: 1 }, run);
 
-// What the page itself still fetches comes first: half a second with none of its own files
-// arriving (a minute at most). Its API calls and pictures don't count: some never stop.
+// What the page itself still fetches comes first: it runs after half a second with none of its own
+// files arriving. Its API calls and pictures don't count: some never stop. After a minute of its
+// files still arriving it gives up and loads nothing: on a link that slow the page's own files need
+// the bandwidth, and a tap or hover still loads the code when it is wanted.
 const whenNetworkQuiet = (run: () => void) => {
   let last = performance.now();
   let checks = 0;
@@ -42,9 +44,10 @@ const whenNetworkQuiet = (run: () => void) => {
   observer.observe({ type: "resource" });
   scheduleKinBounded({ delayMs: 250, maxRuns: 240 }, () => {
     checks += 1;
-    if (performance.now() - last < 500 && checks < 240) return true;
+    const quiet = performance.now() - last >= 500;
+    if (!quiet && checks < 240) return true;
     observer.disconnect();
-    if (checks < 240) run();
+    if (quiet) run();
   });
 };
 
