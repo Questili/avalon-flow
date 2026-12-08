@@ -247,6 +247,7 @@ const postMessage = (
     readonly silent?: boolean;
     readonly messageId?: string;
     readonly kind?: "text" | "system";
+    readonly threadId?: string;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -260,7 +261,7 @@ const postMessage = (
         author_member_id, author_role, kind, body, mentions_json, reply_to, status, created_at, silent)
       VALUES (${messageId}, 'org_01', ${options.chatId ?? "chat_team"}, ${seq},
         ${human ? "human" : agent ? "agent" : "system"}, ${human ? author.personId : null},
-        ${agent ? "lead_fin" : null}, ${agent ? owner : null}, ${agent ? "thread-fin" : null},
+        ${agent ? "lead_fin" : null}, ${agent ? owner : null}, ${agent ? (options.threadId ?? "thread-fin") : null},
         ${human ? author.memberId : agent ? author.agentMemberId : null}, 'member',
         ${options.kind ?? "text"},
         ${options.body ?? "Ship it before Friday, the secret is hunter2"},
@@ -1889,6 +1890,54 @@ describe("KinPushSender", () => {
       assert.deepStrictEqual(sound(), [null, null]);
     }).pipe(Effect.provide(build(apns)));
   });
+
+  // Two turns of one lead run at once: the owner's scheduled task, timed for her chat, and a
+  // teammate's beside it. In her quiet hours only the line her own timed turn wrote rings her.
+  it.effect(
+    "with two turns running, a line rings in quiet hours only for its own turn's timing",
+    () => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { notify, sql } = yield* seed;
+        const sound = () =>
+          apns.sent.map((push) => (push.payload as { aps: { sound?: string } }).aps.sound ?? null);
+        // 22:00 in New York.
+        yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
+        yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json,
+          worker_projects_json, owner_chat_id)
+        VALUES ('lead_fin', 'org_01', 'Finance', 0, '[]', '[]', 'chat_dm')`;
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, reply_chat_id,
+          model, started_at, status, event_ids)
+        VALUES ('wk_owner', 'org_01', 'lead_fin', 'thread-fin', 'chat_dm', 'opus', ${NOW},
+            'running', '["ev_1"]'),
+          ('wk_mate', 'org_01', 'lead_fin', 'thread-mate', 'chat_pair', 'opus', ${NOW + 1},
+            'running', '[]')`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('ev_1', 'org_01', 'lead_fin', 'scheduled_task', 'P2', '{}', ${NOW}, ${NOW},
+          'claimed', 'wk_owner')`;
+        yield* sql`INSERT INTO kin_lead_deliveries (org_id, event_id, kind, agent_id, chat_id,
+          widget_id, widget_type, state_json, fallback_body, deadline_at, status, created_at,
+          updated_at)
+        VALUES ('org_01', 'ev_1', 'scheduled_task', 'lead_fin', 'chat_dm', 'w_task',
+          'scheduled_task', '{}', 'Kin ran it', ${NOW}, 'pending', ${NOW}, ${NOW})`;
+        for (const [threadId, rings] of [
+          ["thread-fin", ["default", "default"]],
+          ["thread-mate", [null, null]],
+        ] as const) {
+          apns.sent.length = 0;
+          const line = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
+            chatId: "chat_dm",
+            body: "The task's result.",
+            threadId,
+          });
+          yield* notify({ _tag: "message", orgId, messageId: line });
+          assert.deepStrictEqual(sound(), [...rings], threadId);
+        }
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
 
   it.effect("skips a device while its session watches the chat and acks", () => {
     const apns = makeApns();

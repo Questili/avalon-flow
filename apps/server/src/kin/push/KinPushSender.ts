@@ -385,6 +385,21 @@ const SEND_CONCURRENCY = 4;
 
 const segment = encodeURIComponent;
 /** Every Kin host shares org id `kin-default`, so links name the host too (mobile spec, routes). */
+
+/**
+ * The turn that posted message `m`: its own, else the agent's running turn on its thread or
+ * answering its chat, else the agent's only running turn. Never a guess between two turns.
+ */
+const postingTurn = (sql: SqlClient.SqlClient) => {
+  const running = sql`FROM kin_wakeups pk WHERE pk.org_id = m.org_id
+    AND pk.agent_id = m.author_agent_id AND pk.status = 'running'`;
+  return sql`COALESCE(m.source_wakeup_id,
+    (SELECT pk.wakeup_id ${running}
+      AND (pk.thread_id = m.author_thread_id OR pk.reply_chat_id = m.chat_id)
+      ORDER BY pk.thread_id IS m.author_thread_id DESC, pk.started_at DESC, pk.wakeup_id LIMIT 1),
+    (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(pk.wakeup_id) END ${running}))`;
+};
+
 export const kinPushChatLink = (environmentId: EnvironmentId, orgId: KinOrgId, chatId: KinChatId) =>
   `/kin/${segment(environmentId)}/${segment(orgId)}/chats/${segment(chatId)}`;
 /** A notice about the reader's tasks opens the one it names, or their Tasks when it names more. */
@@ -754,9 +769,7 @@ const make = Effect.gen(function* () {
         (SELECT r.created_at FROM kin_messages r
           WHERE r.org_id = m.org_id AND r.message_id = m.reply_to) AS reply_at,
         -- The turn that posted it: what it answers (\`turnAsks\`).
-        COALESCE(m.source_wakeup_id, (SELECT k.wakeup_id FROM kin_wakeups k
-          WHERE k.org_id = m.org_id AND k.agent_id = m.author_agent_id AND k.status = 'running'
-          ORDER BY k.started_at DESC, k.wakeup_id LIMIT 1)) AS turn_id,
+        ${postingTurn(sql)} AS turn_id,
         EXISTS (SELECT 1 FROM kin_widgets w WHERE w.org_id = m.org_id
           AND w.message_id = m.message_id AND w.closed_at IS NULL
           AND w.awaiting_json != '[]') AS awaits_card,
@@ -772,7 +785,8 @@ const make = Effect.gen(function* () {
             JOIN kin_wakeups k ON k.org_id = e.org_id AND k.wakeup_id = e.wakeup_id
             WHERE d.org_id = m.org_id AND d.chat_id = m.chat_id
               AND d.agent_id = m.author_agent_id AND d.kind IN ('reminder', 'scheduled_task')
-              AND k.status = 'running' ORDER BY d.event_id LIMIT 1)) AS timed,
+              AND k.status = 'running' AND k.wakeup_id = ${postingTurn(sql)}
+            ORDER BY d.event_id LIMIT 1)) AS timed,
         ${sql.literal(CHECK_IN_OF_MESSAGE)} AS check_in,
         -- Open cards the same running wake-up posted in this chat, oldest first.
         (SELECT COALESCE(json_group_array(json_object('messageId', t.message_id,
@@ -783,6 +797,7 @@ const make = Effect.gen(function* () {
           JOIN kin_widgets w ON w.org_id = c.org_id AND w.message_id = c.message_id
             AND w.closed_at IS NULL AND w.awaiting_json != '[]'
           WHERE k.org_id = m.org_id AND k.agent_id = m.author_agent_id AND k.status = 'running'
+            AND k.wakeup_id = ${postingTurn(sql)}
           ORDER BY c.seq) t) AS turn_cards
       FROM kin_messages m
       WHERE m.org_id = ${orgId} AND m.message_id = ${messageId} AND m.status = 'posted'
@@ -1019,9 +1034,7 @@ const make = Effect.gen(function* () {
     }>`SELECT w.chat_id, w.type, w.revision, json_extract(w.state_json, '$.phase') AS phase,
         w.state_json, w.awaiting_json, m.seq, m.message_id, m.body, m.form, m.client_message_id,
         m.silent, ${sql.literal(CHECK_IN_OF_MESSAGE)} AS check_in,
-        COALESCE(m.source_wakeup_id, (SELECT k.wakeup_id FROM kin_wakeups k
-          WHERE k.org_id = m.org_id AND k.agent_id = m.author_agent_id AND k.status = 'running'
-          ORDER BY k.started_at DESC, k.wakeup_id LIMIT 1)) AS turn_id,
+        ${postingTurn(sql)} AS turn_id,
         (EXISTS (SELECT 1 FROM kin_questions q WHERE q.org_id = w.org_id AND q.state = 'open'
           AND (q.widget_id = w.widget_id OR q.raise_widget_id = w.widget_id)
           AND q.draft_json IS NULL) OR EXISTS (

@@ -2055,6 +2055,9 @@ it.effect("holds a claimed wake-up's line from its claim, and drops it if it nev
     const presence = Context.get(services, KinPresence);
     const shown = () => presence.lines(owner.orgId, direct.chatId).map((line) => line.wakeupId);
     const next = KinWakeupId.make("next");
+    const other = KinWakeupId.make("second-wakeup");
+    const otherChat = KinChatId.make("second-private-chat");
+    const otherShown = () => presence.lines(owner.orgId, otherChat).map((line) => line.wakeupId);
     const lane = {
       chatId: direct.chatId,
       mode: "reply",
@@ -2063,9 +2066,20 @@ it.effect("holds a claimed wake-up's line from its claim, and drops it if it nev
       leadName: "Ada",
     } as const;
     yield* bridge.preparing({ orgId: owner.orgId, agentId, wakeupId: next, lane, startedAt: 0 });
+    yield* bridge.preparing({
+      orgId: owner.orgId,
+      agentId,
+      wakeupId: other,
+      lane: { ...lane, chatId: otherChat },
+      startedAt: 0,
+    });
     assert.deepStrictEqual(shown(), [next]);
+    assert.deepStrictEqual(otherShown(), [other]);
     yield* bridge.end({ orgId: owner.orgId, agentId, wakeupId: next });
     assert.deepStrictEqual(shown(), []);
+    assert.deepStrictEqual(otherShown(), [other]);
+    yield* bridge.end({ orgId: owner.orgId, agentId, wakeupId: other });
+    assert.deepStrictEqual(otherShown(), []);
   }).pipe(Effect.provide(layer)),
 );
 

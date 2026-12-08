@@ -21,8 +21,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
@@ -40,6 +38,7 @@ import { ownerLevelSql } from "../people/KinAccess.ts";
 import { fillAskedChats, settleReviews, settleTriage } from "../github/askedFor.ts";
 import { PREPARE_EVENT_SQL, PREPARES_PER_TURN } from "../pulse/prepareSenses.ts";
 import * as Reach from "./Reach.ts";
+import { CHAT_ANSWER_TAGS } from "./Audience.ts";
 import { passiveAsk } from "./passiveAsk.ts";
 import { iso } from "../dayText.ts";
 
@@ -136,6 +135,59 @@ const LANE_OF = `CASE WHEN e.tag = 'bills.read' THEN 'bills:' || e.event_id
 const CHECK_IN_PAGE = `(e.tag = 'pulse'
   AND json_extract(e.json, '$.checkIn.scheduleId') IN ('checkin-morning', 'checkin-weekly', 'checkin-evening'))`;
 
+/** Event `alias` is a person's own message, tap or reaction, not passed on and not background. */
+const personAsked = (
+  alias: string,
+) => `(${alias}.tag IN ('chat.message', 'widget.action', 'chat.reaction')
+  AND json_extract(${alias}.json, '$.provenance._tag') = 'human'
+  AND json_extract(${alias}.json, '$.origin') IS NULL)`;
+
+type AgentKey = { readonly orgId: KinOrgId; readonly agentId: KinAgentId };
+const chatReader = (
+  sql: SqlClient.SqlClient,
+  orgId: KinOrgId,
+  alias: string,
+  chat: Statement.Fragment,
+) =>
+  sql`${sql.literal(alias)}.org_id = ${orgId} AND ${sql.literal(alias)}.chat_id = ${chat}
+    AND ${sql.literal(alias)}.principal_kind = 'person' AND ${sql.literal(alias)}.left_at IS NULL`;
+const teammateChatSql = (sql: SqlClient.SqlClient, input: AgentKey, chat: Statement.Fragment) =>
+  sql`(EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${chatReader(sql, input.orgId, "m", chat)})
+    AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE ${chatReader(sql, input.orgId, "m", chat)}
+      AND (m.person_id = (SELECT a.owner_person_id FROM kin_agents a
+          WHERE a.org_id = ${input.orgId} AND a.agent_id = ${input.agentId})
+        OR ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))})))`;
+/**
+ * A running turn of the agent that a turn answering `next.chat` with events `next.events` can't
+ * run beside. Two turns overlap only when both are people's own messages in different direct
+ * chats, no person reads both, and at most one is the owner's: background work runs alone.
+ */
+export const overlapBlockerSql = (
+  sql: SqlClient.SqlClient,
+  input: AgentKey,
+  next: { readonly chat: Statement.Fragment; readonly events: Statement.Fragment },
+) => {
+  const chat = sql`c.chat_id`;
+  const running = sql`w.reply_chat_id`;
+  const direct = (one: Statement.Fragment) => sql`EXISTS (SELECT 1 FROM kin_chats k
+    WHERE k.org_id = ${input.orgId} AND k.chat_id = ${one} AND k.kind = 'direct')`;
+  return sql<{ blocker: string }>`
+    WITH c AS (SELECT (${next.chat}) AS chat_id)
+    SELECT COALESCE(w.thread_id, w.wakeup_id) AS blocker FROM kin_wakeups w, c
+    WHERE w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId} AND w.status = 'running'
+      AND NOT (${chat} IS NOT NULL AND ${running} IS NOT NULL AND ${running} <> ${chat}
+        AND ${direct(chat)} AND ${direct(running)}
+        AND NOT EXISTS (SELECT 1 FROM kin_chat_members a JOIN kin_chat_members b
+          ON b.person_id = a.person_id
+          WHERE ${chatReader(sql, input.orgId, "a", chat)} AND ${chatReader(sql, input.orgId, "b", running)})
+        AND (${teammateChatSql(sql, input, chat)} OR ${teammateChatSql(sql, input, running)})
+        AND NOT EXISTS (SELECT 1 FROM kin_events x WHERE x.org_id = ${input.orgId}
+          AND x.event_id IN (${next.events}) AND NOT ${sql.literal(personAsked("x"))})
+        AND NOT EXISTS (SELECT 1 FROM kin_events y WHERE y.org_id = w.org_id
+          AND y.wakeup_id = w.wakeup_id AND NOT ${sql.literal(personAsked("y"))}))
+    ORDER BY w.started_at, w.wakeup_id LIMIT 1`;
+};
+
 /** Who asked by event `e`: its stored message (a tap's own tap row) or the server's reaction. */
 const STORED_AUTHOR = `LEFT JOIN kin_messages m ON m.org_id = e.org_id
   AND e.tag IN ('chat.message', 'widget.action') AND m.message_id = json_extract(e.json, '$.messageId')
@@ -144,13 +196,12 @@ const STORED_AUTHOR = `LEFT JOIN kin_messages m ON m.org_id = e.org_id
 const AUTHOR_OF = `COALESCE(m.author_person_id,
   CASE WHEN e.tag = 'chat.reaction' THEN json_extract(e.json, '$.provenance.personId') END)`;
 
-/** A person's message waits only for the rest of its burst, and never longer than the cap. */
 /**
- * The lead row aliased `lead` has a turn going on its thread (a queued or active run, or an
+ * The row aliased `lead` has a turn going on its thread (a queued or active run, or an
  * unfinished provider turn) that no wake-up may claim into yet: the run T3 started for a finished
  * task is the one exception, and waits for the wake-up that takes it over.
  */
-export const leadThreadBusy = (sql: SqlClient.SqlClient, lead: string) => {
+const leadThreadBusy = (sql: SqlClient.SqlClient, lead: string) => {
   const thread = sql.literal(`${lead}.thread_id`);
   return sql`(EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
         WHERE r.thread_id = ${thread} AND r.status IN ${sql.in(["queued", ...ACTIVE_RUN_STATUSES])})
@@ -161,6 +212,13 @@ export const leadThreadBusy = (sql: SqlClient.SqlClient, lead: string) => {
       AND f.state = 'queued' AND json_extract(f.json, '$.threadId') = ${thread})`;
 };
 
+/**
+ * How many of one agent's turns may run at once. Above 1, a turn joins running ones only as
+ * `overlapBlocker` allows; 1 keeps every agent serial, and is how the overlap is turned off.
+ */
+export const KinTurnOverlap = Context.Reference<number>("kin/lead/KinTurnOverlap", {
+  defaultValue: () => 1,
+});
 const OWNER_BURST_MS = 300;
 const CONVERSATION_QUIET_MS = 10 * MINUTE_MS;
 const OWNER_WINDOW_MS = 2_000;
@@ -214,6 +272,8 @@ function toQueuePersistenceError(operation: string) {
       : toPersistenceSqlError(operation)(cause);
 }
 class NoClaimableEvents extends Schema.TaggedError<NoClaimableEvents>()("NoClaimableEvents", {}) {}
+/** Another of the agent's turns holds this one back; a finish or new work ends the wait. */
+class TurnWaits extends Schema.TaggedError<TurnWaits>()("TurnWaits", {}) {}
 
 export class KinEventQueue extends Context.Service<
   KinEventQueue,
@@ -257,16 +317,16 @@ export class KinEventQueue extends Context.Service<
       void,
       PersistenceSqlError | PersistenceDecodeError | KinEventQueueUnknownAgent
     >;
-    // Scope closure releases only the permit; the runner owns wake-up finalization.
+    /**
+     * The one place that decides a turn may start. `beside` is asked, with whose limit pays, only
+     * when the turn would run beside another of the agent's. The runner owns wake-up finalization.
+     */
     readonly claim: (
       input: ClaimInput,
+      beside?: (asker: "owner" | "teammate") => Effect.Effect<boolean>,
     ) => Effect.Effect<
       ReadonlyArray<KinEvent & { readonly priority: "P0" | "P1" | "P2" | "P3" }>,
-      | PersistenceSqlError
-      | PersistenceDecodeError
-      | KinEventQueueBusy
-      | KinEventQueueWakeupConflict,
-      Scope.Scope
+      PersistenceSqlError | PersistenceDecodeError | KinEventQueueBusy | KinEventQueueWakeupConflict
     >;
     /**
      * Claims queued human messages, card taps and soft reactions in a running wake-up's lane into that
@@ -482,6 +542,7 @@ export const tellStaleRoutes = Effect.fn("KinEventQueue.tellStaleRoutes")(functi
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const maxActive = yield* KinTurnOverlap;
   const repo = yield* Effect.serviceOption(KinChatRepository);
   const hub = yield* Effect.serviceOption(KinChatHub);
   // A mail rule's run starting or ending shows in Settings; a caller's context has only the no-op.
@@ -533,8 +594,6 @@ const make = Effect.gen(function* () {
       WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId}
         AND e.state = 'queued' AND e.held_by IS NOT NULL AND NOT (${canRetry})`;
   const organizations = new Map<KinOrgId, { changed: Deferred.Deferred<void> }>();
-  // One running wake-up per lead: the in-process gate is keyed like the claim index.
-  const gates = new Map<string, Semaphore.Semaphore>();
 
   const organization = (orgId: KinOrgId) => {
     const existing = organizations.get(orgId);
@@ -542,14 +601,6 @@ const make = Effect.gen(function* () {
     const entry = { changed: Deferred.makeUnsafe<void>() };
     organizations.set(orgId, entry);
     return entry;
-  };
-  const gateFor = (orgId: KinOrgId, agentId: KinAgentId) => {
-    const key = `${orgId}\u0000${agentId}`;
-    const existing = gates.get(key);
-    if (existing !== undefined) return existing;
-    const gate = Semaphore.makeUnsafe(1);
-    gates.set(key, gate);
-    return gate;
   };
 
   let unwatchedWork = Deferred.makeUnsafe<void>();
@@ -756,8 +807,7 @@ const make = Effect.gen(function* () {
   const dueEvents = (
     input: Pick<ClaimInput, "orgId" | "agentId">,
     now: number,
-    limited: boolean,
-    includeRelease = false,
+    { limited, includeRelease }: { readonly limited: boolean; readonly includeRelease: boolean },
   ) => {
     const original = limited
       ? sql`COALESCE(e.not_before, e.queued_at)`
@@ -818,7 +868,7 @@ const make = Effect.gen(function* () {
               AND json_extract(json, '$.provenance._tag') = 'human'))
           AND due_at <= ${now} THEN queued_at END) AS urgent_at,
         MIN(CASE WHEN due_at > ${now} THEN due_at END) AS deferred_at
-      FROM (${dueEvents(input, now, limited)}) e WHERE NOT ${sql.literal(passiveAsk("e"))}
+      FROM (${dueEvents(input, now, { limited, includeRelease: false })}) e WHERE NOT ${sql.literal(passiveAsk("e"))}
     `;
     const readyAt =
       window?.first_at != null && window.last_at !== null
@@ -869,152 +919,253 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const claimableEvents = (
+    input: Pick<ClaimInput, "orgId" | "agentId">,
+    now: number,
+    limited: boolean,
+  ) => sql`
+      WITH eligible AS (
+        SELECT e.event_id, e.priority, e.received_at, e.lane,
+          ${sql.literal(passiveAsk("e"))} AS passive,
+          ${retryAlone} AS solo, ${sql.literal(CHECK_IN_PAGE)} AS page,
+          e.tag IN ('chat.message', 'widget.action', 'chat.reaction') AS asked,
+          ${sql.literal(personAsked("e"))} AS person_asked,
+          MAX(e.queued_at, e.released_at) AS due
+        FROM (${dueEvents(input, now, { limited, includeRelease: true })}) e
+        WHERE e.due_at <= ${now}
+      ), ranked AS (
+        -- A person's priority applies against background work and to budget admission.
+        -- Among people it breaks ties at the same arrival time.
+        SELECT *, CASE WHEN person_asked THEN MIN(priority) FILTER (WHERE person_asked) OVER ()
+          ELSE priority END AS turn_priority FROM eligible
+      ), first AS (
+        SELECT event_id, lane, solo FROM ranked WHERE NOT passive
+        ORDER BY turn_priority, received_at, priority, event_id LIMIT 1
+      ), selected AS (
+        SELECT e.* FROM ranked e JOIN first f
+          ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane = f.lane AND NOT e.solo END
+      ), brief AS (
+        -- The check-in page is a turn of its own. It waits for one turn on the messages
+        -- waiting as it came due or its hold released; then it runs, and later ones wait.
+        SELECT EXISTS (SELECT 1 FROM selected p WHERE p.page = 1
+          AND NOT EXISTS (SELECT 1 FROM selected h
+            WHERE h.asked = 1 AND h.received_at <= p.due)) AS alone
+      )
+        SELECT event_id FROM selected o
+        WHERE CASE WHEN (SELECT alone FROM brief) THEN o.asked = 0 ELSE o.page IS NOT 1 END
+        ORDER BY passive, turn_priority, received_at, priority, event_id
+        LIMIT COALESCE((SELECT CASE WHEN ${limited} AND lane LIKE 'prepare:%' THEN ${PREPARES_PER_TURN} ELSE 50 END
+          FROM first), 0)
+  `;
+
+  const replyChat = (
+    input: Pick<ClaimInput, "orgId" | "agentId">,
+    now: number,
+    limited: boolean,
+  ) => sql`
+    SELECT COALESCE((
+      SELECT json_extract(e.json, '$.chatId') FROM kin_events e
+      WHERE e.org_id = ${input.orgId} AND e.agent_id = ${input.agentId}
+        AND e.event_id IN (${claimableEvents(input, now, limited)})
+        AND e.tag IN ${sql.in(CHAT_ANSWER_TAGS)} AND json_extract(e.json, '$.chatId') IS NOT NULL
+      ORDER BY e.priority, e.received_at, e.event_id LIMIT 1
+    ), l.owner_chat_id) FROM kin_leads l
+    WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}
+  `;
+
+  const overlapBlocker = (input: AgentKey, now: number, limited: boolean) =>
+    overlapBlockerSql(sql, input, {
+      chat: replyChat(input, now, limited),
+      events: claimableEvents(input, now, limited),
+    });
+  /** The provider thread a turn answering `chatId` would take is still busy. */
+  const threadBusy = Effect.fn("KinEventQueue.threadBusy")(function* (
+    { orgId, agentId }: AgentKey,
+    chatId: string | null,
+  ) {
+    // One turn at a time: main's rule, the agent's last thread.
+    if (maxActive <= 1) {
+      const [busy] = yield* sql<{ threadId: string }>`SELECT l.thread_id AS "threadId"
+        FROM kin_leads l WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
+          AND l.thread_id IS NOT NULL AND ${leadThreadBusy(sql, "l")}`;
+      return busy?.threadId;
+    }
+    const [busy] = yield* sql<{ threadId: string }>`
+      WITH candidate AS (
+        SELECT c.chat_id FROM kin_chats c WHERE c.org_id = ${orgId} AND c.kind = 'direct'
+          AND c.chat_id = ${chatId}
+      ), active_threads AS (
+        SELECT t.org_id, t.agent_id, t.thread_id, t.started_at
+        FROM kin_agent_threads t
+        JOIN kin_leads l ON l.org_id = t.org_id AND l.agent_id = t.agent_id
+        JOIN candidate c ON c.chat_id = COALESCE(t.chat_id, l.owner_chat_id)
+        WHERE t.org_id = ${orgId} AND t.agent_id = ${agentId} AND t.ended_at IS NULL
+        UNION ALL
+        SELECT l.org_id, l.agent_id, l.thread_id, 0
+        FROM kin_leads l
+        WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId} AND l.thread_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM candidate)
+      )
+      SELECT x.thread_id AS "threadId" FROM active_threads x
+      WHERE ${leadThreadBusy(sql, "x")}
+      ORDER BY x.started_at DESC, x.thread_id LIMIT 1
+    `;
+    return busy?.threadId;
+  });
+  const busyThread = Effect.fn("KinEventQueue.busyThread")(
+    function* (orgId: KinOrgId, agentId: KinAgentId) {
+      const input = { orgId, agentId };
+      if (maxActive <= 1) return yield* threadBusy(input, null);
+      const now = yield* Clock.currentTimeMillis;
+      const limited = yield* agentWorkLimits;
+      const [blocked] = yield* overlapBlocker(input, now, limited);
+      if (blocked !== undefined) return blocked.blocker;
+      const [chat] = yield* sql<{ chatId: string | null }>`
+        SELECT (${replyChat(input, now, limited)}) AS "chatId"`;
+      return yield* threadBusy(input, chat?.chatId ?? null);
+    },
+    Effect.mapError(toPersistenceSqlError("KinEventQueue.busyThread")),
+  );
+
   const claim = Effect.fn("KinEventQueue.claim")(
-    function* (input: ClaimInput) {
+    function* (
+      input: ClaimInput,
+      beside?: (asker: "owner" | "teammate") => Effect.Effect<boolean>,
+    ) {
       yield* decodeClaimInput(input);
       const entry = organization(input.orgId);
-      const gate = gateFor(input.orgId, input.agentId);
-      return yield* Effect.acquireRelease(
-        Effect.interruptible(
-          Effect.uninterruptibleMask((restore) =>
-            Effect.gen(function* () {
-              while (true) {
-                const changed = entry.changed;
-                yield* sql.withTransaction(
-                  expireStaleHolds(input.orgId, input.agentId).pipe(
-                    Effect.andThen(expireStaleRoutes(input.orgId, input.agentId)),
-                    Effect.andThen(
-                      fillAskedChats(input.orgId, input.agentId).pipe(
-                        Effect.provideService(SqlClient.SqlClient, sql),
-                      ),
+      return yield* Effect.interruptible(
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            while (true) {
+              const changed = entry.changed;
+              yield* sql.withTransaction(
+                expireStaleHolds(input.orgId, input.agentId).pipe(
+                  Effect.andThen(expireStaleRoutes(input.orgId, input.agentId)),
+                  Effect.andThen(
+                    fillAskedChats(input.orgId, input.agentId).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
                     ),
                   ),
+                ),
+              );
+              const now = yield* Clock.currentTimeMillis;
+              const { readyAt, next } = yield* readiness(input, now);
+              if (readyAt > now) {
+                yield* restore(
+                  Number.isFinite(next)
+                    ? Deferred.await(changed).pipe(
+                        Effect.timeoutOrElse({ duration: next - now, orElse: () => Effect.void }),
+                      )
+                    : Deferred.await(changed),
                 );
-                const now = yield* Clock.currentTimeMillis;
-                const { readyAt, next } = yield* readiness(input, now);
-                if (readyAt > now) {
-                  yield* restore(
-                    Number.isFinite(next)
-                      ? Deferred.await(changed).pipe(
-                          Effect.timeoutOrElse({ duration: next - now, orElse: () => Effect.void }),
-                        )
-                      : Deferred.await(changed),
-                  );
-                  continue;
-                }
-                yield* restore(gate.take(1));
-                const events = yield* sql
-                  .withTransaction(
-                    Effect.gen(function* () {
-                      yield* expireStaleHolds(input.orgId, input.agentId);
-                      const now = yield* Clock.currentTimeMillis;
-                      const limited = yield* agentWorkLimits;
-                      if ((yield* readiness(input, now)).readyAt > now)
-                        return yield* new NoClaimableEvents({});
-                      const collision =
-                        yield* sql`SELECT 1 FROM kin_wakeups WHERE wakeup_id = ${input.wakeupId}`;
-                      if (collision.length > 0)
-                        return yield* new KinEventQueueWakeupConflict({
-                          orgId: input.orgId,
-                          wakeupId: input.wakeupId,
-                        });
-                      // Cross-process exclusion rests on idx_kin_wakeups_running_lead.
-                      const started = yield* sql`
-                INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, status, event_ids)
-                VALUES (${input.orgId}, ${input.wakeupId}, ${input.agentId}, ${input.model}, ${now}, 'running', '[]')
-                ON CONFLICT (org_id, agent_id) WHERE status = 'running' DO NOTHING RETURNING wakeup_id`;
-                      if (started.length === 0)
-                        return yield* new KinEventQueueBusy({
-                          orgId: input.orgId,
-                          agentId: input.agentId,
-                        });
-                      const rows = yield* sql<{
-                        json: string;
-                        priority: "P0" | "P1" | "P2" | "P3";
-                        received_at: number;
-                        queued_at: number;
-                        event_id: string;
-                      }>`
-                WITH eligible AS (
-                  SELECT e.event_id, e.priority, e.received_at, e.lane,
-                    ${sql.literal(passiveAsk("e"))} AS passive,
-                    ${retryAlone} AS solo, ${sql.literal(CHECK_IN_PAGE)} AS page,
-                    e.tag IN ('chat.message', 'widget.action', 'chat.reaction') AS asked,
-                    (e.tag IN ('chat.message', 'widget.action', 'chat.reaction')
-                      AND json_extract(e.json, '$.provenance._tag') = 'human'
-                      AND json_extract(e.json, '$.origin') IS NULL) AS person_asked,
-                    MAX(e.queued_at, e.released_at) AS due
-                  FROM (${dueEvents(input, now, limited, true)}) e
-                  WHERE e.due_at <= ${now}
-                ), ranked AS (
-                  -- A person's priority applies against background work and to budget admission.
-                  -- Among people it breaks ties at the same arrival time.
-                  SELECT *, CASE WHEN person_asked THEN MIN(priority) FILTER (WHERE person_asked) OVER ()
-                    ELSE priority END AS turn_priority FROM eligible
-                ), first AS (
-                  SELECT event_id, lane, solo FROM ranked WHERE NOT passive
-                  ORDER BY turn_priority, received_at, priority, event_id LIMIT 1
-                ), selected AS (
-                  SELECT e.* FROM ranked e JOIN first f
-                    ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane = f.lane AND NOT e.solo END
-                ), brief AS (
-                  -- The check-in page is a turn of its own. It waits for one turn on the messages
-                  -- waiting as it came due or its hold released; then it runs, and later ones wait.
-                  SELECT EXISTS (SELECT 1 FROM selected p WHERE p.page = 1
-                    AND NOT EXISTS (SELECT 1 FROM selected h
-                      WHERE h.asked = 1 AND h.received_at <= p.due)) AS alone
-                )
-                UPDATE kin_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0
-                WHERE org_id = ${input.orgId} AND event_id IN (
-                  SELECT event_id FROM selected o
-                  WHERE CASE WHEN (SELECT alone FROM brief) THEN o.asked = 0 ELSE o.page IS NOT 1 END
-                  ORDER BY passive, turn_priority, received_at, priority, event_id
-                  LIMIT (SELECT CASE WHEN ${limited} AND lane LIKE 'prepare:%' THEN ${PREPARES_PER_TURN} ELSE 50 END
-                    FROM first)
-                ) RETURNING json, priority, received_at, queued_at, event_id`;
-                      if (rows.length === 0) return yield* new NoClaimableEvents({});
-                      const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-                      const ordered = rows.toSorted(
-                        (a, b) =>
-                          compare(a.priority, b.priority) ||
-                          a.received_at - b.received_at ||
-                          compare(a.event_id, b.event_id),
-                      );
-                      const events = yield* Effect.forEach(ordered, (row) =>
-                        decodeEvent(row.json).pipe(
-                          Effect.map((event) => ({ ...event, priority: row.priority })),
-                        ),
-                      );
-                      const eventIds = yield* encodeEventIds(events.map((event) => event.eventId));
-                      const enqueuedAt = Math.min(...rows.map((row) => row.queued_at));
-                      yield* sql`UPDATE kin_wakeups SET event_ids = ${eventIds}, enqueued_at = ${enqueuedAt}
-                WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}`;
-                      yield* rememberTurn(input).pipe(
-                        Effect.provideService(SqlClient.SqlClient, sql),
-                      );
-                      yield* linkRuleWake(
-                        input.orgId,
-                        events.flatMap((event) =>
-                          event._tag === "pulse" && event.rule !== undefined ? [event.eventId] : [],
-                        ),
-                        input.wakeupId,
-                      ).pipe(
-                        Effect.provideService(SqlClient.SqlClient, sql),
-                        Effect.provideService(KinRefreshObserver, refresh),
-                      );
-                      return events;
-                    }),
-                  )
-                  .pipe(
-                    Effect.onError(() => gate.release(1)),
-                    Effect.catchTags({ NoClaimableEvents: () => Effect.undefined }),
-                  );
-                if (events !== undefined) return events;
+                continue;
               }
-            }),
-          ),
+              const events = yield* sql
+                .withTransaction(
+                  Effect.gen(function* () {
+                    yield* expireStaleHolds(input.orgId, input.agentId);
+                    const now = yield* Clock.currentTimeMillis;
+                    const limited = yield* agentWorkLimits;
+                    if ((yield* readiness(input, now)).readyAt > now)
+                      return yield* new NoClaimableEvents({});
+                    const collision =
+                      yield* sql`SELECT 1 FROM kin_wakeups WHERE wakeup_id = ${input.wakeupId}`;
+                    if (collision.length > 0)
+                      return yield* new KinEventQueueWakeupConflict({
+                        orgId: input.orgId,
+                        wakeupId: input.wakeupId,
+                      });
+                    const [scope] = yield* sql<{ chatId: string | null; active: number }>`
+                        SELECT (${replyChat(input, now, limited)}) AS "chatId", (
+                          SELECT COUNT(*) FROM kin_wakeups w WHERE w.org_id = ${input.orgId}
+                            AND w.agent_id = ${input.agentId} AND w.status = 'running'
+                        ) AS active`;
+                    if (scope === undefined || scope.active >= maxActive)
+                      return yield* new TurnWaits({});
+                    if (scope.active > 0) {
+                      const chat = sql`${scope.chatId}`;
+                      const events = claimableEvents(input, now, limited);
+                      if ((yield* overlapBlockerSql(sql, input, { chat, events })).length > 0)
+                        return yield* new TurnWaits({});
+                      if (beside !== undefined) {
+                        // Only teammates read the chat, so its turn is shared.
+                        const [shared] = yield* sql<{ teammate: number }>`
+                          SELECT ${teammateChatSql(sql, input, chat)} AS teammate`;
+                        if (!(yield* beside(shared?.teammate === 1 ? "teammate" : "owner")))
+                          return yield* new TurnWaits({});
+                      }
+                    }
+                    if ((yield* threadBusy(input, scope.chatId)) !== undefined)
+                      return yield* new KinEventQueueBusy({
+                        orgId: input.orgId,
+                        agentId: input.agentId,
+                      });
+                    const started = yield* sql`
+                INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, reply_chat_id, model, started_at, status, event_ids)
+                VALUES (${input.orgId}, ${input.wakeupId}, ${input.agentId}, ${scope.chatId}, ${input.model}, ${now}, 'running', '[]')
+                ON CONFLICT DO NOTHING RETURNING wakeup_id`;
+                    // Another process started a turn between the count and here.
+                    if (started.length === 0) return yield* new TurnWaits({});
+                    const rows = yield* sql<{
+                      json: string;
+                      priority: "P0" | "P1" | "P2" | "P3";
+                      received_at: number;
+                      queued_at: number;
+                      event_id: string;
+                    }>`
+                UPDATE kin_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0
+                WHERE org_id = ${input.orgId} AND event_id IN (${claimableEvents(input, now, limited)}
+                ) RETURNING json, priority, received_at, queued_at, event_id`;
+                    if (rows.length === 0) return yield* new NoClaimableEvents({});
+                    const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+                    const ordered = rows.toSorted(
+                      (a, b) =>
+                        compare(a.priority, b.priority) ||
+                        a.received_at - b.received_at ||
+                        compare(a.event_id, b.event_id),
+                    );
+                    const events = yield* Effect.forEach(ordered, (row) =>
+                      decodeEvent(row.json).pipe(
+                        Effect.map((event) => ({ ...event, priority: row.priority })),
+                      ),
+                    );
+                    const eventIds = yield* encodeEventIds(events.map((event) => event.eventId));
+                    const enqueuedAt = Math.min(...rows.map((row) => row.queued_at));
+                    yield* sql`UPDATE kin_wakeups SET event_ids = ${eventIds}, enqueued_at = ${enqueuedAt}
+                WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId}`;
+                    yield* rememberTurn(input).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                    );
+                    yield* linkRuleWake(
+                      input.orgId,
+                      events.flatMap((event) =>
+                        event._tag === "pulse" && event.rule !== undefined ? [event.eventId] : [],
+                      ),
+                      input.wakeupId,
+                    ).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                      Effect.provideService(KinRefreshObserver, refresh),
+                    );
+                    return events;
+                  }),
+                )
+                .pipe(
+                  Effect.catchTags({
+                    NoClaimableEvents: () => Effect.undefined,
+                    // A finish here ends the wait; another process's, the next look.
+                    TurnWaits: () =>
+                      restore(
+                        Deferred.await(changed).pipe(
+                          Effect.timeoutOrElse({ duration: 5_000, orElse: () => Effect.void }),
+                        ),
+                      ),
+                  }),
+                );
+              if (events !== undefined) return events;
+            }
+          }),
         ),
-        () => gate.release(1),
       );
     },
     Effect.mapError((cause) =>
@@ -1374,8 +1525,6 @@ const make = Effect.gen(function* () {
         FROM kin_events e JOIN kin_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
         WHERE e.org_id = ${orgId} AND e.state = 'queued' AND a.retired_at IS NULL
           AND NOT ${sql.literal(passiveAsk("e"))} AND a.paused_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM kin_leads l
-            WHERE l.org_id = e.org_id AND l.agent_id = e.agent_id AND ${leadThreadBusy(sql, "l")})
         GROUP BY e.agent_id ORDER BY e.agent_id`;
       const candidates = yield* Effect.forEach(rows, (row) =>
         Effect.gen(function* () {
@@ -1383,6 +1532,7 @@ const make = Effect.gen(function* () {
             orgId,
             agentId: KinAgentId.make(row.agent_id),
           };
+          if ((yield* busyThread(orgId, input.agentId)) !== undefined) return undefined;
           const window = yield* readiness(input, now);
           return {
             agentId: input.agentId,
@@ -1390,9 +1540,9 @@ const make = Effect.gen(function* () {
           };
         }),
       );
-      return candidates.toSorted(
-        (a, b) => a.readyAt - b.readyAt || a.agentId.localeCompare(b.agentId),
-      );
+      return candidates
+        .filter((candidate) => candidate !== undefined)
+        .toSorted((a, b) => a.readyAt - b.readyAt || a.agentId.localeCompare(b.agentId));
     },
     Effect.mapError(toQueuePersistenceError("KinEventQueue.readyLeads")),
   );

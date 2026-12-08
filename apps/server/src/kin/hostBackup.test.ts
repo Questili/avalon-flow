@@ -871,6 +871,31 @@ it.effect("makes one notice per cause whose count goes up, and closes it when a 
   }).pipe(Effect.provide(daytimeServices)),
 );
 
+// Two turns of one agent: the later fails signed out while the earlier still works. The earlier
+// finishing proves nothing about the sign-in; a turn that started after the failure does.
+it.effect("a turn that started before a sibling's sign-in failure leaves the trouble open", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const care = yield* KinHostCare.KinHostCare;
+    const sql = yield* SqlClient.SqlClient;
+    const finance = KinAgentId.make("finance");
+    const held = yield* queued("e2", "finance");
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql`INSERT INTO kin_wakeups (org_id, wakeup_id, agent_id, model, started_at, ended_at,
+        status, event_ids)
+      VALUES (${orgId}, 'signed-out', 'finance', 'test', ${now + 1}, ${now + 2}, 'failed', '[]')`;
+    yield* care.failed({ orgId, agentId: finance, cause: "signin", eventIds: [held] });
+    yield* care.succeeded(orgId, finance, now);
+    assert.isTrue(yield* care.troubleOpen(orgId, "signin"));
+    assert.deepStrictEqual(
+      yield* sql`SELECT held_by IS NOT NULL AS held FROM kin_events WHERE event_id = ${held}`,
+      [{ held: 1 }],
+    );
+    yield* care.succeeded(orgId, finance, now + 3);
+    assert.isFalse(yield* care.troubleOpen(orgId, "signin"));
+  }).pipe(Effect.provide(daytimeServices)),
+);
+
 it.effect("tells the owner once when a quiet retry becomes work they must restart", () =>
   Effect.gen(function* () {
     yield* seed;

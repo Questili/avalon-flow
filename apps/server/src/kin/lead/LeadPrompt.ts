@@ -2036,7 +2036,7 @@ export class KinLeadPrompt extends Context.Service<
               const read = yield* memory.readPromptSnapshot(
                 orgId,
                 memoryHead,
-                { lead: agentId },
+                { lead: agentId, wakeup: input.wakeupId },
                 input.rulesHead,
               );
               const hidden = yield* sharedOrigins(orgId, agentId);
@@ -2067,7 +2067,7 @@ export class KinLeadPrompt extends Context.Service<
               const read = yield* memory.readPromptSnapshot(
                 orgId,
                 memoryHead,
-                { lead: agentId },
+                { lead: agentId, wakeup: input.wakeupId },
                 input.rulesHead,
               );
               const items = yield* reaching(

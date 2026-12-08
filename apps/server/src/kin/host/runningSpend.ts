@@ -210,20 +210,21 @@ export const check = Effect.fn("KinRunningSpend.check")(function* (read: ReadUsa
   }
 });
 
-export const layer = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const threads = yield* ThreadManagement.ThreadManagementService;
-    const usage = Effect.fnUntraced(function* (threadId: ThreadId, rootRunId: RunId | null) {
+/** What a running turn has used so far, read the way its charge will read it; unreadable is none. */
+export const readUsage =
+  (threads: ThreadManagement.ThreadManagementService["Service"]): ReadUsage =>
+  ({ threadId, rootRunId }) =>
+    Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       // A wake-up's own runs from its root, as its charge reads them; a task's thread is all its own.
       const attempts =
         rootRunId === null
           ? undefined
           : (yield* sql<{ attemptId: string }>`SELECT attempt_id AS "attemptId"
-              FROM orchestration_v2_projection_run_attempts
-              WHERE thread_id = ${threadId}
-                AND run_id IN ${sql.in((yield* runsFrom(threads, threadId, rootRunId)).map((run) => run.id))}
-              ORDER BY attempt_id`).map((row) => RunAttemptId.make(row.attemptId));
+                FROM orchestration_v2_projection_run_attempts
+                WHERE thread_id = ${threadId}
+                  AND run_id IN ${sql.in((yield* runsFrom(threads, threadId, rootRunId)).map((run) => run.id))}
+                ORDER BY attempt_id`).map((row) => RunAttemptId.make(row.attemptId));
       if (attempts?.length === 0) return [];
       const { providerTurns } = yield* threads.getThreadRecords(
         threadId,
@@ -236,15 +237,16 @@ export const layer = Layer.effectDiscard(
         ...(turn.tokenUsage === undefined ? {} : { tokenUsage: turn.tokenUsage }),
         usedTokens: turn.tokenUsage?.usedTokens,
       }));
-    });
-    const read: ReadUsage = ({ threadId, rootRunId }) =>
-      usage(threadId, rootRunId).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Kin running spend unreadable", { threadId, cause }).pipe(
-            Effect.as([]),
-          ),
-        ),
-      );
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin running spend unreadable", { threadId, cause }).pipe(Effect.as([])),
+      ),
+    );
+
+export const layer = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const read = readUsage(threads);
     let nextAt = 0;
     yield* (yield* Scheduler.Scheduler).register(
       "kin-running-spend",
