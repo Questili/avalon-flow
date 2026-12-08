@@ -11,7 +11,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { registerCommands } from "../shortcuts/dispatcher";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { kinDestinationLink, registerKinListCommands, startKinListTracking } from "./kinListSwitch";
+import {
+  kinDestinationAt,
+  kinDestinationLink,
+  registerKinListCommands,
+  startKinListTracking,
+} from "./kinListSwitch";
 import { kinHostAtom } from "./useKinHost";
 
 const KIN_HOST: KinHost = {
@@ -242,5 +247,12 @@ describe("startKinListTracking", () => {
     );
 
     expect(kinDestinationLink("chats", target)).toMatchObject({ params: { chatId: "chat-rhea" } });
+  });
+});
+
+describe("kinDestinationAt", () => {
+  it("marks no destination on a space, so only the space's own sidebar item is current", () => {
+    expect(kinDestinationAt("/kin/env-1/org-1/space/prospects")).toBeNull();
+    expect(kinDestinationAt("/kin/env-1/org-1/clients")).toBe("clients");
   });
 });
