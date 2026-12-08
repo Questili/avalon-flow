@@ -89,6 +89,11 @@ export class SecretRequests extends Context.Service<
       { readonly file: string } | { readonly files: { readonly [name: string]: string } },
       SecretRequestError
     >;
+    /** Deletes a card's value, stored or delivered as files; for callers that end it early. */
+    readonly removeFiles: (input: {
+      readonly threadId: ThreadId;
+      readonly turnItemId: string;
+    }) => Effect.Effect<void>;
     /** Writes a secret the user pasted in chat to an owner-only file and returns its path. */
     readonly savePasted: (input: {
       readonly threadId: ThreadId;
@@ -380,6 +385,29 @@ const make = Effect.gen(function* () {
     }).pipe(consumeLock.withPermits(1));
   });
 
+  const removeFiles: SecretRequests["Service"]["removeFiles"] = Effect.fn(
+    "SecretRequests.removeFiles",
+  )(
+    function* (input) {
+      const records = yield* threadManagement.getThreadRecords(input.threadId, ["turnItems"], {
+        turnItemTypes: ["secret_request"],
+        messageRoles: [],
+      });
+      const item = records.turnItems.find((candidate) => candidate.id === input.turnItemId);
+      if (item?.type !== "secret_request") return;
+      yield* removeAnswered(input.threadId, item);
+      if (filesDir === undefined) return;
+      for (const field of fieldNames(item)) {
+        const ref = yield* refFor(input.threadId, item.id, field);
+        yield* fileSystem.remove(path.join(filesDir, ref.slice(SECRET_REF_PREFIX.length)), {
+          force: true,
+        });
+      }
+    },
+    consumeLock.withPermits(1),
+    Effect.catchCause((cause) => Effect.logWarning("Could not delete a secret file", cause)),
+  );
+
   const savePasted: SecretRequests["Service"]["savePasted"] = Effect.fn(
     "SecretRequests.savePasted",
   )(function* (input) {
@@ -444,7 +472,7 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  return SecretRequests.of({ answer, savedRef, consume, saveToFile, savePasted });
+  return SecretRequests.of({ answer, savedRef, consume, saveToFile, removeFiles, savePasted });
 });
 
 export const layer = Layer.effect(SecretRequests, make);

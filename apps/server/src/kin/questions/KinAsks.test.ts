@@ -35,7 +35,14 @@ import { DAY_MS } from "../durations.ts";
 import { closeSubject } from "../open/closeSubject.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import type { CardDraw, PaymentPlan } from "../widgets/cardPlans.ts";
-import { askTurnText, inheritAskPrivacy, type KinAsks, newAskId, openAskLines } from "./KinAsks.ts";
+import {
+  answerLine,
+  askTurnText,
+  inheritAskPrivacy,
+  type KinAsks,
+  newAskId,
+  openAskLines,
+} from "./KinAsks.ts";
 
 import {
   agentId,
@@ -1498,6 +1505,24 @@ it.effect("a two-field card names its fields even when the optional one is left 
     assert.strictEqual(tap.answer, "Account: NW-2231");
   }).pipe(Effect.provide(layer)),
 );
+
+it("a filled card whose fields can't be named reads as its button, then as what was typed", () => {
+  const values = { "value-1": "NW-2231" };
+  // Blocks that don't read (an older or newer card) leave no field to name.
+  assert.strictEqual(answerLine({ values, button: "Send" }, null), "Send");
+  assert.strictEqual(answerLine({ values }, null), "NW-2231");
+  assert.strictEqual(
+    answerLine({ words: "Use the west bay.", values, button: "Send" }, null),
+    "Use the west bay.",
+  );
+  const blocks = {
+    v: 1,
+    show: [],
+    ask: [field("value-1", "Account")],
+    buttons: [{ id: "submit", label: "Send", does: "submit" }],
+  } as const;
+  assert.strictEqual(answerLine({ values, button: "Send" }, blocks), "NW-2231");
+});
 
 it.effect("a card submitted with every field blank reads as its button, not a stray comma", () =>
   Effect.gen(function* () {

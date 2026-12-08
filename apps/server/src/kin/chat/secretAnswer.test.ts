@@ -1,0 +1,199 @@
+import { assert, it } from "@effect/vitest";
+import {
+  AuthKinChatScope,
+  AuthSessionId,
+  AuthStandardClientScopes,
+  KIN_SECRET_REQUEST_CARD,
+  ThreadId,
+  TurnItemId,
+  WS_METHODS,
+  type KinSecretRequestCardState,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { chatOnlyRpcDecision } from "../../auth/chatOnlyConfig.ts";
+import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { KinServer, type Services } from "../KinServer.ts";
+import {
+  agentId,
+  arjun,
+  askTurn,
+  layer,
+  meera,
+  orgId,
+  rhea,
+  seed,
+  threadId,
+  zoya,
+} from "../questions/KinAsks.testkit.ts";
+import { KinChatRepository } from "./KinChatRepository.ts";
+import { KinChatService } from "./KinChatServiceKey.ts";
+import { KinIdentity } from "./KinIdentity.ts";
+import { postCard, updateCard } from "./ownerCards.ts";
+import { admitSecretAnswer } from "./secretAnswer.ts";
+
+const session = (id: string, scopes: AuthenticatedSession["scopes"]): AuthenticatedSession => ({
+  sessionId: AuthSessionId.make(id),
+  subject: id,
+  method: "browser-session-cookie",
+  scopes,
+});
+const owner = session("rhea-session", AuthStandardClientScopes);
+const member = session("zoya-session", [AuthKinChatScope]);
+const another = session("arjun-session", [AuthKinChatScope]);
+const people = new Map([
+  [owner.sessionId, rhea],
+  [member.sessionId, zoya],
+  [another.sessionId, arjun],
+]);
+
+const item = TurnItemId.make("turn-item:secret-request:zoya");
+const state: KinSecretRequestCardState = {
+  type: "secret_request",
+  threadId,
+  id: item,
+  label: "Courier portal password",
+  reason: "To book the pickup.",
+  delivery: "file",
+  secretStatus: "pending",
+  lifetime: "reply",
+};
+
+/** Zoya's card in her own chat with Finance, waiting on her, and the gate's view of the host. */
+const zoyasCard = Effect.fn("test.zoyasCard")(function* () {
+  yield* seed();
+  const theirs = yield* (yield* KinChatService).createDirect(zoya, { orgId, agentId });
+  const turn = yield* askTurn("zoya-asks", theirs.chatId, zoya);
+  const sql = yield* SqlClient.SqlClient;
+  // The turn runs on the agent's thread, which makes it a company thread.
+  yield* sql`UPDATE kin_wakeups SET thread_id = ${threadId} WHERE wakeup_id = ${turn.wakeupId}`;
+  const widgetId = yield* postCard({
+    orgId,
+    chatId: theirs.chatId,
+    agentId,
+    widgetId: `kin-secret-request:${item}`,
+    type: KIN_SECRET_REQUEST_CARD,
+    text: `Asked for: ${state.label}`,
+    state,
+    to: zoya.personId,
+  });
+  const identity = yield* KinIdentity;
+  const services = Context.make(SqlClient.SqlClient, sql).pipe(
+    Context.add(KinIdentity, {
+      ...identity,
+      resolve: (one: AuthenticatedSession) => {
+        const person = people.get(one.sessionId);
+        return Effect.succeed(person === undefined ? [] : [person]);
+      },
+    }),
+  ) as unknown as Context.Context<Services>;
+  const asHost = <A, E>(effect: Effect.Effect<A, E, KinServer>) =>
+    effect.pipe(
+      Effect.provideService(KinServer, {
+        taskCardUpdater: Layer.empty,
+        services: Option.some(services),
+        subscribeForViewer: Option.none(),
+      }),
+    );
+  const answer = (who: AuthenticatedSession, turnItemId = item, thread = threadId) =>
+    asHost(admitSecretAnswer(who, { threadId: thread, turnItemId })).pipe(
+      Effect.as("admitted" as const),
+      Effect.catchTags({ SecretRequestError: (error) => Effect.succeed(error.message) }),
+    );
+  return { widgetId, answer };
+});
+
+it.effect("a member's card is answered from her own session, and nobody else's", () =>
+  Effect.gen(function* () {
+    const { answer } = yield* zoyasCard();
+    const missing = yield* answer(owner, TurnItemId.make("turn-item:secret-request:none"));
+    assert.notStrictEqual(missing, "admitted");
+    assert.strictEqual(yield* answer(member), "admitted");
+    // The owner's full session, and another teammate's, are told exactly what a missing card says.
+    assert.strictEqual(yield* answer(owner), missing);
+    assert.strictEqual(yield* answer(another), missing);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("only she has it waiting: it lives in her chat alone and waits on no one else", () =>
+  Effect.gen(function* () {
+    const { widgetId } = yield* zoyasCard();
+    const sql = yield* SqlClient.SqlClient;
+    // Every list, count, push and preview of a card follows its chat's people and `awaiting`.
+    const [card] = yield* sql<{ awaiting: string }>`SELECT awaiting_json AS awaiting
+      FROM kin_widgets WHERE widget_id = ${widgetId}`;
+    assert.deepStrictEqual(JSON.parse(card!.awaiting), [zoya.personId]);
+    const readers = yield* sql<{ personId: string }>`SELECT m.person_id AS "personId"
+      FROM kin_widgets g JOIN kin_chat_members m ON m.org_id = g.org_id AND m.chat_id = g.chat_id
+      WHERE g.widget_id = ${widgetId} AND m.principal_kind = 'person'`;
+    assert.deepStrictEqual(readers, [{ personId: zoya.personId }]);
+    const repo = yield* KinChatRepository;
+    for (const person of [rhea, meera, arjun, zoya]) {
+      const lists = yield* Effect.all([
+        repo.listOpenWaiting({ orgId, personId: person.personId }),
+        repo.listOwnersOpenWaiting({ orgId, personId: person.personId }),
+      ]);
+      assert.notInclude(JSON.stringify(lists), widgetId, person.personId);
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an answered or ended card can't be answered again by anyone", () =>
+  Effect.gen(function* () {
+    const { widgetId, answer } = yield* zoyasCard();
+    yield* updateCard(
+      orgId,
+      widgetId,
+      { ...state, secretStatus: "saved" },
+      true,
+      undefined,
+      "chat",
+    );
+    const missing = yield* answer(owner, TurnItemId.make("turn-item:secret-request:none"));
+    assert.strictEqual(yield* answer(member), missing);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("T3's own threads keep T3's rule: the owner answers, a chat-only session can't", () =>
+  Effect.gen(function* () {
+    const { answer } = yield* zoyasCard();
+    const coding = ThreadId.make("coding-thread");
+    assert.strictEqual(yield* answer(owner, item, coding), "admitted");
+    assert.notStrictEqual(yield* answer(member, item, coding), "admitted");
+  }).pipe(Effect.provide(layer)),
+);
+
+it("a chat-only session reaches the answer only with a typed value or a decline", () => {
+  const typed = {
+    threadId: "thread",
+    turnItemId: "turn-item",
+    answer: { type: "save", secret: "Invented-Pa55" },
+  };
+  const scopes = [AuthKinChatScope];
+  const decide = (payload: unknown) =>
+    chatOnlyRpcDecision(scopes, "orchestration:operate", WS_METHODS.secretsAnswerRequest, payload);
+  assert.isTrue(decide(typed));
+  assert.isTrue(decide({ ...typed, answer: { type: "decline" } }));
+  assert.isFalse(
+    decide({
+      ...typed,
+      answer: {
+        type: "reference",
+        reference: { provider: "onepassword", reference: "op://v/i/f" },
+      },
+    }),
+  );
+  // Sessions with other grants keep T3's scope check.
+  assert.isUndefined(
+    chatOnlyRpcDecision(
+      AuthStandardClientScopes,
+      "orchestration:operate",
+      WS_METHODS.secretsAnswerRequest,
+      typed,
+    ),
+  );
+});
