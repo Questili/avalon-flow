@@ -53,7 +53,8 @@ import {
   kinAttentionNames,
   KinAttentionNotListed,
 } from "./KinAttention";
-import { KinAskDialog } from "./KinWaitingAsk";
+import { kinLazy, KinLazy } from "./KinLazy";
+import { KinLoadingLine } from "./KinPageLine";
 import { KinWaitsForFolds } from "./KinWaitsFor";
 import { KinReadProblem } from "./KinReadProblem";
 import { KinWorkSection } from "./KinWorkParts";
@@ -66,6 +67,7 @@ import {
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useNowMinuteMs } from "./useKinClock";
 import { useKinHostAt, useKinInbox } from "./useKinHost";
+import { pressKinTask } from "./kinNextCode";
 import { kinListsOf, useKinLists, useKinMoneySummary } from "./useKinMoney";
 import type { useKinMyDueTasks } from "./useKinPlaces";
 import type { KinWorkDirectory, KinWorkTarget } from "./useKinWork";
@@ -78,6 +80,10 @@ interface KinNeedsWork {
   readonly retry: () => void;
 }
 const WORK_READY: KinNeedsWork = { state: { _tag: "ready" }, retry: () => {} };
+
+const KinAskDialog = kinLazy(() =>
+  import("./KinWaitingAsk").then((module) => ({ default: module.KinAskDialog })),
+);
 
 const ICON: Record<KinNeedsYouRow["kind"], LucideIcon> = {
   task: CircleCheckIcon,
@@ -388,7 +394,13 @@ function KinNeedsBlock(
       <li key={row.id}>
         <button
           type="button"
-          onClick={() => open(row.open)}
+          onPointerDown={() => {
+            if (row.open.type === "task") pressKinTask(row.open.key, row.title);
+          }}
+          onClick={() => {
+            if (row.open.type === "task") pressKinTask(row.open.key, row.title);
+            open(row.open);
+          }}
           className="flex w-full items-start gap-3 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
         >
           <Icon
@@ -448,20 +460,22 @@ function KinNeedsBlock(
         directory={props.inboxDirectory}
       />
       {ask === null ? null : (
-        <KinAskDialog
-          askId={ask}
-          environmentId={environmentId}
-          orgId={orgId}
-          viewerPersonId={props.viewerPersonId}
-          chats={props.chats}
-          label={
-            rows.find((row) => row.open.type === "ask" && row.open.askId === ask)?.detail ?? ""
-          }
-          open
-          onOpenChange={(open) => {
-            if (!open) setAsk(null);
-          }}
-        />
+        <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setAsk(null)}>
+          <KinAskDialog
+            askId={ask}
+            environmentId={environmentId}
+            orgId={orgId}
+            viewerPersonId={props.viewerPersonId}
+            chats={props.chats}
+            label={
+              rows.find((row) => row.open.type === "ask" && row.open.askId === ask)?.detail ?? ""
+            }
+            open
+            onOpenChange={(open) => {
+              if (!open) setAsk(null);
+            }}
+          />
+        </KinLazy>
       )}
       <KinAttentionHandled rows={props.handled} asides={props.asides} handler={handler} />
       {handler.problem === null ? null : (

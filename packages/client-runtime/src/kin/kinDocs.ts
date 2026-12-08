@@ -687,6 +687,13 @@ export const kinDocsUnderFilter = (under: KinDocsUnder): KinDocsFilter => ({
   show: { _tag: "under", under },
 });
 
+/**
+ * Whether Docs leads with its Lists group: on the full view, under Mine and Everyone alike, so a
+ * list someone just made is there when they come back from it.
+ */
+export const kinDocsListsShown = (filter: KinDocsFilter, lists: number) =>
+  filter.show._tag === "all" && lists > 0;
+
 /** The one removable chip: what the filter narrows to, or null when it shows everything current. */
 export function kinDocsChip(filter: KinDocsFilter): string | null {
   const shown = filter.show._tag === "all" ? null : showLabel(filter.show);

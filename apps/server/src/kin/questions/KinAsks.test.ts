@@ -36,7 +36,14 @@ import { DAY_MS } from "../durations.ts";
 import { closeSubject } from "../open/closeSubject.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import type { CardDraw, PaymentPlan } from "../widgets/cardPlans.ts";
-import { askTurnText, inheritAskPrivacy, type KinAsks, newAskId, openAskLines } from "./KinAsks.ts";
+import {
+  answerLine,
+  askTurnText,
+  inheritAskPrivacy,
+  type KinAsks,
+  newAskId,
+  openAskLines,
+} from "./KinAsks.ts";
 
 import {
   agentId,
@@ -1452,6 +1459,24 @@ it.effect("a two-field card names its fields even when the optional one is left 
     assert.strictEqual(tap.answer, "Account: NW-2231");
   }).pipe(Effect.provide(layer)),
 );
+
+it("a filled card whose fields can't be named reads as its button, then as what was typed", () => {
+  const values = { "value-1": "NW-2231" };
+  // Blocks that don't read (an older or newer card) leave no field to name.
+  assert.strictEqual(answerLine({ values, button: "Send" }, null), "Send");
+  assert.strictEqual(answerLine({ values }, null), "NW-2231");
+  assert.strictEqual(
+    answerLine({ words: "Use the west bay.", values, button: "Send" }, null),
+    "Use the west bay.",
+  );
+  const blocks = {
+    v: 1,
+    show: [],
+    ask: [field("value-1", "Account")],
+    buttons: [{ id: "submit", label: "Send", does: "submit" }],
+  } as const;
+  assert.strictEqual(answerLine({ values, button: "Send" }, blocks), "NW-2231");
+});
 
 it.effect("a card submitted with every field blank reads as its button, not a stray comma", () =>
   Effect.gen(function* () {
@@ -3413,5 +3438,87 @@ it.effect(
       );
       assert.isEmpty(zoyaHistory.widgets);
       assert.notInclude(JSON.stringify(zoyaHistory), "44,000");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "an owner's agent asking a non-owner-level person in their own chat posts for that chat (directly and when redirected from a group)",
+  () =>
+    Effect.gen(function* () {
+      const { asks, chat, records, repo, arjun, zoya, groupId } = yield* seed;
+      const arjunDirect = yield* chat.createDirect(arjun, { orgId, agentId });
+      const directAsk = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: arjunDirect.chatId,
+        to: { personId: arjun.personId },
+        about: [],
+        clientId: "direct-to-arjun",
+        render: () => ({
+          question: "Which warehouse bay is free tomorrow?",
+          options: [{ label: "West bay" }, { label: "East bay" }],
+        }),
+      });
+      assert.strictEqual((yield* asks.read(directAsk.askId, [arjun])).chatId, arjunDirect.chatId);
+
+      // Even when redirected out of a group (Zoya cannot read Arjun's private task), the card
+      // posts in Arjun's own chat with forChat instead of failing ownerOnly.
+      yield* repo.addMember({
+        orgId,
+        chatId: groupId,
+        memberId: KinMemberId.make("m:zoya-forchat"),
+        principal: { _tag: "person", personId: zoya.personId },
+        role: "member",
+        joinedAt: at,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      const writer = { _tag: "agent" as const, agentId, name: "Finance" };
+      const { row: arjunTask } = yield* records.create(orgId, writer, {
+        title: "Arjun personal handover checklist",
+        originKey: "arjun-private-handover",
+        owner: { _tag: "person", personId: arjun.personId },
+      });
+      const redirected = yield* asks.open({
+        source: "host",
+        orgId,
+        agentId,
+        askerChatId: groupId,
+        to: { personId: arjun.personId },
+        about: [arjunTask.key],
+        clientId: "group-redirect-to-arjun",
+        render: () => ({
+          question: `Mark ${arjunTask.key} done?`,
+          options: [{ label: "Done" }, { label: "Keep open" }],
+          plans: [
+            {
+              plan: {
+                kind: "done" as const,
+                draw,
+                recordId: arjunTask.recordId,
+                key: arjunTask.key,
+                title: arjunTask.title,
+                rev: arjunTask.rev,
+              },
+              label: "Done",
+              line: `Mark ${arjunTask.key} done`,
+            },
+          ],
+        }),
+      });
+      assert.strictEqual((yield* asks.read(redirected.askId, [arjun])).chatId, arjunDirect.chatId);
+      const arjunHistory = yield* chat.history([arjun], {
+        chatId: arjunDirect.chatId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.isAtLeast(arjunHistory.widgets.length, 2);
+      const zoyaGroup = yield* chat.history([zoya], {
+        chatId: groupId,
+        beforeSeq: 100,
+        limit: 20,
+      });
+      assert.notInclude(JSON.stringify(zoyaGroup), arjunTask.key);
     }).pipe(Effect.provide(layer)),
 );

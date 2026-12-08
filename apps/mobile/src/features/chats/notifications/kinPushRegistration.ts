@@ -109,14 +109,15 @@ export function createKinPushFence() {
 
 /**
  * Whether leaving took this phone's alerts back: `nothing` when the host names no org of
- * this person's, `confirmed` when every org answered, else `unconfirmed`.
+ * this person's or the phone has no push token (so no host can hold one), `confirmed` when
+ * every org answered, else `unconfirmed`.
  */
 export function kinPushLeaveOutcome(input: {
   readonly orgs: number;
-  /** One per org; null when it timed out or couldn't be sent. */
-  readonly answers: ReadonlyArray<boolean | null> | null;
+  /** One per org; null when it timed out or couldn't be sent; `no token` when there was none to send. */
+  readonly answers: ReadonlyArray<boolean | null> | "no token" | null;
 }): KinPushLeave {
-  if (input.orgs === 0) return "nothing";
+  if (input.orgs === 0 || input.answers === "no token") return "nothing";
   return input.answers !== null &&
     input.answers.length === input.orgs &&
     input.answers.every((ok) => ok === true)
