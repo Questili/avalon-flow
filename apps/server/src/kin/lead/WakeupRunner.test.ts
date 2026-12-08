@@ -9660,11 +9660,13 @@ describe("WakeupRunner", () => {
         // The owner's own message or reaction in a room a teammate reads is shared: the turn
         // answers there, so it gets that room's folder, never the lead's.
         const ownerId = "owner-ask-team-room";
+        const [room] = yield* sql<{ seq: number }>`SELECT last_seq + 1 AS seq FROM kin_chats
+          WHERE org_id = ${orgId} AND chat_id = 'team-room'`;
         yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
             author_member_id, author_role, kind, body, mentions_json, status, created_at)
-          VALUES (${ownerId}, ${orgId}, 'team-room', 2, 'human', 'owner', 'owner-in-team-room',
+          VALUES (${ownerId}, ${orgId}, 'team-room', ${room!.seq}, 'human', 'owner', 'owner-in-team-room',
             'owner', 'text', 'Invented owner question', '[]', 'posted', ${at})`;
-        yield* sql`UPDATE kin_chats SET last_seq = 2 WHERE org_id = ${orgId} AND chat_id = 'team-room'`;
+        yield* sql`UPDATE kin_chats SET last_seq = ${room!.seq} WHERE org_id = ${orgId} AND chat_id = 'team-room'`;
         yield* (yield* Floor.KinFloor).open(
           Option.getOrThrow(
             yield* repo.getMessage({ orgId, messageId: KinMessageId.make(ownerId) }),
@@ -9679,13 +9681,20 @@ describe("WakeupRunner", () => {
         assert.deepStrictEqual(moreOwner, []);
         assert.notStrictEqual(ownerFolder, leadFolder);
         assert.deepStrictEqual(yield* filesIn(ownerFolder!), []);
-        yield* queue.enqueue({
-          ...laneMessage("owner-reaction", "task-room", "owner", "owner-in-task-room"),
-          _tag: "chat.reaction",
-          messageId: KinMessageId.make("teammate-ask-task-room"),
-          emoji: "👍",
-          receivedAt: yield* DateTime.now,
-        });
+        yield* queue.enqueue(
+          decodeEvent({
+            _tag: "chat.reaction",
+            orgId,
+            agentId,
+            eventId: "owner-reaction",
+            receivedAt: DateTime.formatIso(yield* DateTime.now),
+            dedupeKey: "owner-reaction",
+            provenance: { _tag: "human", personId: "owner", memberId: "owner-in-task-room" },
+            chatId: "task-room",
+            messageId: "teammate-ask-task-room",
+            emoji: "👍",
+          }),
+        );
         const [reactionFolder, ...moreReaction] = yield* settle(8);
         assert.deepStrictEqual(moreReaction, []);
         assert.notStrictEqual(reactionFolder, leadFolder);
