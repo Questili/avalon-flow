@@ -7372,6 +7372,31 @@ describe("the company profile", () => {
 
       const replaced = yield* set(yield* upload("new.png", pngOf(200, 200)));
       assert.deepStrictEqual([replaced.logo?.name, replaced.logo?.width], ["new.png", 200]);
+
+      // A member is refused before their upload is touched; a co-owner may set it.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('co-owner', ${orgId}, 'co', 'Co', ${at}, 'co_owner'),
+          ('mate', ${orgId}, 'mate', 'Mate', ${at}, 'member')`;
+      const as = (personId: string, logo: KinAttachment) =>
+        Effect.gen(function* () {
+          const { rev } = yield* OwnerMoney.companyProfile(people, { orgId });
+          return yield* OwnerMoney.setCompanyProfile(
+            [{ _tag: "person" as const, orgId, personId: KinPersonId.make(personId) }],
+            { orgId, rev, logo },
+            TEST_UPLOAD_OWNER,
+          );
+        });
+      const members = yield* upload("mate.png", pngOf(60, 60));
+      yield* Effect.flip(as("mate", members));
+      assert.isTrue(yield* fs.exists(`${attachmentsDir}/${attachmentRelativePath(members)}`));
+      assert.strictEqual(
+        (yield* OwnerMoney.companyProfile(people, { orgId })).logo?.name,
+        "new.png",
+      );
+      const cos = yield* as("co-owner", yield* upload("co.png", pngOf(80, 80)));
+      assert.strictEqual(cos.logo?.name, "co.png");
+
       assert.isNull((yield* set(null)).logo);
     }).pipe(
       Effect.provide(

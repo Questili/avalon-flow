@@ -9,6 +9,7 @@ const host = vi.hoisted(() => ({
   released: [] as Array<string>,
   refusal: null as string | null,
   profile: null as unknown,
+  allowed: true,
 }));
 
 vi.mock(import("../lib/attachmentUploadQueue"), async (importOriginal) => ({
@@ -50,14 +51,14 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
   const real = await importOriginal();
   const { Atom: A } = await import("effect/reactivity");
   const { fail, suspend, sync } = await import("effect/Effect");
-  const allowed = A.make(true);
+  const [allowed, refused] = [A.make(true), A.make(false)];
   return {
     ...real,
     kinClient: {
       ...real.kinClient,
       companyProfileSet: {
         ...real.kinClient.companyProfileSet,
-        permissionAtom: () => allowed,
+        permissionAtom: () => (host.allowed ? allowed : refused),
         run: (_registry: unknown, request: { readonly input: unknown }) =>
           suspend(() =>
             host.refusal === null
@@ -122,6 +123,7 @@ const kept: KinCompanyProfile["logo"] = {
 };
 
 function setup(logo: KinCompanyProfile["logo"] = null) {
+  host.allowed = true;
   host.saved.length = 0;
   host.started.length = 0;
   host.released.length = 0;
@@ -200,6 +202,18 @@ describe("Settings → Company details → Brand logo", () => {
     expect(host.saved).toEqual([]);
     // A refused upload is let go of, so it doesn't linger on the host.
     expect(host.released).toHaveLength(1);
+  });
+
+  it("shows a member the logo without the controls to change it", async () => {
+    setup(kept);
+    host.allowed = false;
+    await using screen = await mount(host.profile as KinCompanyProfile);
+    await expect.element(page.getByText("ambermill.png")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Replace logo" }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+    expect(screen.container.querySelector("input[type=file]")).toBeNull();
   });
 
   it("removes the logo after asking", async () => {
