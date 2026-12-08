@@ -357,6 +357,22 @@ install_units() {
     install -m 0755 "$1/ops/kin/host/kin" "$HOME/.local/bin/kin" || return 1
 }
 
+# Installs the pinned sandbox-runtime inside the build's isolated ops/kin/agent package
+# and symlinks the build's mise Node there so kin-agent@.service runs it read-only via
+# /opt/kin-agent. Applies a+rX so kin-agent can read and execute it under strict umasks.
+install_agent_sandbox() {
+  local build="$1" node_version="$2" agent_dir="$1/ops/kin/agent" node_bin node_dir
+  [ -f "$agent_dir/package-lock.json" ] || return 0
+  (cd "$agent_dir" && mise exec "node@$node_version" -- npm ci --ignore-scripts --omit=dev --no-audit --no-fund) || return 1
+  node_bin="$(mise exec "node@$node_version" -- sh -c 'command -v node')" || return 1
+  node_bin="$(readlink -f "$node_bin" 2>/dev/null || echo "$node_bin")"
+  [ -x "$node_bin" ] || { say "couldn't locate mise node executable ($node_bin)."; return 1; }
+  ln -sfn "$node_bin" "$agent_dir/node" || return 1
+  chmod -R a+rX "$agent_dir" || return 1
+  node_dir="$(dirname "$(dirname "$node_bin")")"
+  if [ -d "$node_dir" ]; then chmod -R a+rX "$node_dir" 2>/dev/null || true; fi
+}
+
 # Back to the previous build's env file, units and link after a failure. Returns 1 if any step fails.
 restore_previous() {
   local previous="$1" ok=0
@@ -512,6 +528,7 @@ main() {
   cd "$BUILD"
   # Unattended, like scripts/setup-worktree.ts: a stale lockfile must fail, not be rewritten.
   mise exec "node@$node_version" -- vp i --frozen-lockfile -- --yes </dev/null
+  install_agent_sandbox "$BUILD" "$node_version"
   (cd apps/server && mise exec "node@$node_version" -- vp test run kin-contract)
   # Brand the served web app and host diagnostics without moving service or data identities.
   mise exec "node@$node_version" -- node scripts/kin-brand.ts --scope web --scope host --in-place

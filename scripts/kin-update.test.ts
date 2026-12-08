@@ -429,6 +429,53 @@ printf 'T3CODE_LAN=true\\nexport T3CODE_PORT="4100"\\n' >"$SERVICE_ENV"
 server_url`);
     expect(out).toEqual(["http://127.0.0.1:4100"]);
   });
+
+  it("installs the pinned agent sandbox-runtime with npm ci --ignore-scripts and chmod a+rX under strict umask", () => {
+    const { out, said } = onFakeHost(`
+umask 077
+BUILD="$HOME/kin-builds/agent-build"
+FAKE_NODE_DIR="$HOME/.local/share/mise/installs/node/26.14.0"
+mkdir -p "$BUILD/ops/kin/agent" "$FAKE_NODE_DIR/bin"
+printf '#!/bin/sh\\nexit 0\\n' >"$FAKE_NODE_DIR/bin/node"
+chmod 0700 "$FAKE_NODE_DIR/bin/node"
+echo '{}' >"$BUILD/ops/kin/agent/package.json"
+echo '{}' >"$BUILD/ops/kin/agent/package-lock.json"
+touch "$BUILD/ops/kin/agent/runner.ts"
+mise() {
+  if [ "$1" = exec ]; then
+    shift 3
+    case "$*" in
+      "npm ci --ignore-scripts --omit=dev --no-audit --no-fund")
+        echo "npm-ci: $*"
+        mkdir -p node_modules/@anthropic-ai/sandbox-runtime
+        echo '{"version":"0.0.83"}' >node_modules/@anthropic-ai/sandbox-runtime/package.json
+        return 0 ;;
+      "sh -c command -v node")
+        echo "$FAKE_NODE_DIR/bin/node"
+        return 0 ;;
+    esac
+  fi
+  return 1
+}
+install_agent_sandbox "$BUILD" "26.14.0"
+echo "status $?"
+echo "link $(readlink "$BUILD/ops/kin/agent/node" | sed "s|$HOME|~|")"
+# World-read/exec bits must be set despite umask 077 so kin-agent can read /opt/kin-agent and mise node.
+echo "pkg-mode $(test -r "$BUILD/ops/kin/agent/node_modules/@anthropic-ai/sandbox-runtime/package.json" && stat -c '%a' "$BUILD/ops/kin/agent/node_modules/@anthropic-ai/sandbox-runtime/package.json" 2>/dev/null || stat -f '%Lp' "$BUILD/ops/kin/agent/node_modules/@anthropic-ai/sandbox-runtime/package.json")"
+echo "node-mode $(stat -c '%a' "$FAKE_NODE_DIR/bin/node" 2>/dev/null || stat -f '%Lp' "$FAKE_NODE_DIR/bin/node")"
+# Without ops/kin/agent/package-lock.json, install_agent_sandbox is a clean no-op.
+mkdir -p "$HOME/kin-builds/pre-fence"
+install_agent_sandbox "$HOME/kin-builds/pre-fence" "26.14.0"
+echo "pre-fence $?"`);
+    expect(out, said).toEqual([
+      "npm-ci: npm ci --ignore-scripts --omit=dev --no-audit --no-fund",
+      "status 0",
+      "link ~/.local/share/mise/installs/node/26.14.0/bin/node",
+      "pkg-mode 644",
+      "node-mode 755",
+      "pre-fence 0",
+    ]);
+  });
 });
 
 describe("kin retire-workers.sh", () => {

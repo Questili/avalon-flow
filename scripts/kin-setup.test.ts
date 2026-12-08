@@ -44,26 +44,23 @@ describe("kin setup.sh agent fence", () => {
     expect(stdout).toContain(
       "+ install -d -m 2750 -o kintestdry -g kinagentdry /var/lib/kin-agent/in",
     );
-    expect(stdout).toContain("/etc/kin-agent/firewall.nft");
     expect(stdout).toContain("/etc/kin-agent/version");
-    expect(stdout).toContain("/etc/systemd/system/kin-agent-firewall.service");
+    expect(stdout).toContain("/etc/systemd/system/kin-agent.slice");
     expect(stdout).toContain("/etc/systemd/system/kin-agent.socket");
     expect(stdout).toContain("/etc/systemd/system/kin-agent@.service");
+    expect(stdout).not.toContain("kin-agent-firewall.service");
+    expect(stdout).not.toContain("firewall.nft");
     expect(stdout).toContain("+ systemctl daemon-reload");
-    expect(stdout).toContain(
-      "+ systemctl enable --now kin-agent-firewall.service kin-agent.socket",
-    );
+    expect(stdout).toContain("+ systemctl enable --now kin-agent.socket");
     expect(stdout).toContain("agent user kinagentdry exists, no login, no extra groups");
     expect(stdout).toContain("agent folders owned correctly (/var/lib/kin-agent)");
     expect(stdout).toContain(
       "agent runner socket listening (/run/kin-agent/runner.sock, kintestdry only)",
     );
+    expect(stdout).toMatch(/sandbox tools installed \(bubblewrap.*socat; ripgrep\)/);
+    expect(stdout).toMatch(/sandbox can start here \(AppArmor: .*; nested sandboxes refused\)/);
     expect(stdout).toContain(
-      "agent firewall loaded (agents reach only port 3773 on this computer)",
-    );
-    expect(stdout).toMatch(/Landlock on \((setpriv|kernel) can fence a folder/);
-    expect(stdout).toContain(
-      "fence self-test: an agent run can't read ~kintestdry/.t3, can't reach 127.0.0.1:<other port>, can write its own folder",
+      "fence self-test: an agent run can't read ~kintestdry/.t3 or another job's folder, can't reach this computer's services, reaches Avalon's MCP port and the internet, can't start a sandbox of its own",
     );
     expect(stdout).toContain("Dry run: nothing was changed.");
   });
@@ -88,58 +85,62 @@ describe("kin setup.sh agent fence", () => {
     }
   });
 
-  it("ships consistent fence templates and version file", () => {
+  it("ships consistent fence units matching the F1'-F2' contract and no legacy firewall files", () => {
+    expect(NodeFS.existsSync(NodePath.join(HOST_DIR, "kin-agent.nft"))).toBe(false);
+    expect(NodeFS.existsSync(NodePath.join(HOST_DIR, "kin-agent-firewall.service"))).toBe(false);
+
     const version = NodeFS.readFileSync(NodePath.join(HOST_DIR, "fence-version"), "utf8").trim();
     expect(version).toBe("FENCE_VERSION=1");
 
-    const nft = NodeFS.readFileSync(NodePath.join(HOST_DIR, "kin-agent.nft"), "utf8");
-    expect(nft).toContain("table inet kin_agent {");
-    expect(nft).toContain("type filter hook output priority -150; policy accept;");
-    expect(nft).toContain(
-      'meta skuid "@AGENT_USER@" ip daddr 127.0.0.1 tcp dport @T3CODE_PORT@ accept',
-    );
-    expect(nft).toContain(
-      'meta skuid "@AGENT_USER@" ip daddr 127.0.0.53 meta l4proto { udp, tcp } th dport 53 accept',
-    );
-    expect(nft).toContain('meta skuid "@AGENT_USER@" fib daddr type local reject');
-    expect(nft).toContain('meta skuid "@AGENT_USER@" oifname { "docker0", "br-*" } reject');
-    expect(nft).toContain('meta skuid "@AGENT_USER@" ip daddr 169.254.0.0/16 reject');
-    expect(nft).toContain('meta skuid "@AGENT_USER@" ip6 daddr fd00:ec2::254 reject');
-    expect(nft).toContain('meta skuid "@AGENT_USER@" jump internet');
-    expect(nft).toMatch(/chain internet \{\s*\}/);
+    const slice = NodeFS.readFileSync(NodePath.join(HOST_DIR, "kin-agent.slice"), "utf8");
+    expect(slice).toContain("CPUWeight=10");
+    expect(slice).toContain("IOWeight=10");
+    expect(slice).toContain("MemoryMax=75%");
+    expect(slice).toContain("TasksMax=25%");
 
     const socket = NodeFS.readFileSync(NodePath.join(HOST_DIR, "kin-agent.socket"), "utf8");
-    expect(socket).toContain("Requires=kin-agent-firewall.service");
+    expect(socket).not.toContain("kin-agent-firewall.service");
     expect(socket).toContain("ListenStream=/run/kin-agent/runner.sock");
     expect(socket).toContain("Accept=yes");
     expect(socket).toContain("SocketUser=@KIN_USER@");
     expect(socket).toContain("SocketMode=0600");
 
     const service = NodeFS.readFileSync(NodePath.join(HOST_DIR, "kin-agent@.service"), "utf8");
+    expect(service).not.toContain("kin-agent-firewall.service");
+    expect(service).not.toMatch(/^ProcSubset=/m);
+    expect(service).not.toMatch(/^ProtectKernelTunables=/m);
+    expect(service).not.toMatch(/^InaccessiblePaths=.*\/mnt/m);
+    expect(service).toContain("ConditionPathExists=@KIN_HOME@/kin-current/ops/kin/agent/runner.ts");
     expect(service).toContain("User=@AGENT_USER@");
     expect(service).toContain("Group=@AGENT_USER@");
-    expect(service).toContain("ExecStart=/usr/bin/python3 -I /opt/kin-agent/runner.py");
+    expect(service).toContain("ExecStart=/opt/kin-agent/node /opt/kin-agent/runner.ts");
     expect(service).toContain("KillMode=control-group");
+    expect(service).toContain("Slice=kin-agent.slice");
+    expect(service).toContain("OOMPolicy=continue");
+    expect(service).toContain("Environment=KIN_MCP_PORT=@T3CODE_PORT@");
+    expect(service).toContain("Environment=TMPDIR=/tmp/kin-runner");
+    expect(service).toContain("Environment=PATH=/usr/bin:/bin");
+    expect(service).toContain("Environment=KIN_AGENT_ROOT=/var/lib/kin-agent");
+    expect(service).toContain("Environment=KIN_HOST_HOME=@KIN_HOME@");
     expect(service).toContain("ProtectHome=tmpfs");
     expect(service).toContain("ProtectSystem=strict");
     expect(service).toContain("TemporaryFileSystem=/run:ro");
     expect(service).toContain(
       "BindReadOnlyPaths=-/run/systemd/resolve/stub-resolv.conf -/run/systemd/resolve/resolv.conf",
     );
+    expect(service).toContain("TemporaryFileSystem=/mnt:ro");
+    expect(service).toContain("BindReadOnlyPaths=-/mnt/wsl/resolv.conf");
     expect(service).toContain("ReadWritePaths=/var/lib/kin-agent/work /var/lib/kin-agent/homes");
     expect(service).toContain("PrivateTmp=yes");
     expect(service).toContain("PrivateIPC=yes");
     expect(service).toContain("NoNewPrivileges=yes");
     expect(service).toContain("ProtectProc=invisible");
-    expect(service).toContain("ProcSubset=pid");
-    expect(service).toContain("RestrictNamespaces=yes");
-    expect(service).toContain("RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6");
-    expect(service).toContain("InaccessiblePaths=-/mnt -/media -/run/WSL");
-
-    const fw = NodeFS.readFileSync(NodePath.join(HOST_DIR, "kin-agent-firewall.service"), "utf8");
-    expect(fw).toContain("After=local-fs.target nftables.service");
-    expect(fw).toContain("PartOf=nftables.service");
-    expect(fw).toContain("Before=kin-agent.socket");
-    expect(fw).toContain("ExecStart=/usr/sbin/nft -f /etc/kin-agent/firewall.nft");
+    expect(service).toContain("RestrictNamespaces=user net mnt pid");
+    expect(service).toContain("RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK");
+    expect(service).toContain(
+      "SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register request_key ptrace process_vm_readv process_vm_writev",
+    );
+    expect(service).toContain("SystemCallErrorNumber=EPERM");
+    expect(service).toContain("InaccessiblePaths=-/media -/run/WSL");
   });
 });

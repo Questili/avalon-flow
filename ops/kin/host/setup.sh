@@ -3,7 +3,7 @@
 # /root/kin-ops only (README, "Install"): root runs what it installs from here.
 # Idempotent: re-running changes nothing that is already in place and never restarts a
 # running server. Creates both the `kin` service user and the powerless `kin-agent` user
-# with its folders, socket-activated runner units and per-user loopback firewall.
+# with its folders, socket-activated runner units, aggregate slice, and sandbox tools.
 # Only the `kin` user's home and `/var/lib/kin-agent` are touched, never the invoking user's ~/.t3.
 #
 #   sudo /root/kin-ops/ops/kin/host/setup.sh [--dry-run] [--user kin] [--agent-user kin-agent] [--checkout /home/kin/t3code]
@@ -199,7 +199,7 @@ if [ -d "$KIN_HOME" ] && [ ! -L "$KIN_HOME" ] && [ "$(uname -s)" = Linux ] && [ 
 fi
 KIN_UID="$(id -u "$KIN_USER" 2>/dev/null || echo '<uid>')"
 
-# 1b. The powerless agent user, its folders, runner units and per-user firewall.
+# 1b. The powerless agent user, its folders, sandbox tools, AppArmor handling, and runner units.
 NOLOGIN=/usr/sbin/nologin
 if [ ! -x "$NOLOGIN" ] && [ -x /sbin/nologin ]; then NOLOGIN=/sbin/nologin; fi
 if agent_exists; then
@@ -233,6 +233,159 @@ if [ ! -d "$AGENT_CONFIG_DIR" ] || [ "$(uname -s)" != Linux ] || [ "$(stat -c '%
   run install -d -m 0755 -o root -g root "$AGENT_CONFIG_DIR"
 fi
 
+# Remove legacy per-user nftables firewall artifacts if a host previously installed the old F1.
+FENCE_UNIT_CHANGED=0
+if [ -e "$SYSTEM_UNIT_DIR/kin-agent-firewall.service" ]; then
+  run systemctl disable --now kin-agent-firewall.service || true
+  run rm -f "$SYSTEM_UNIT_DIR/kin-agent-firewall.service"
+  FENCE_UNIT_CHANGED=1
+fi
+if [ -e "$AGENT_CONFIG_DIR/firewall.nft" ]; then
+  run rm -f "$AGENT_CONFIG_DIR/firewall.nft"
+fi
+if [ "$(uname -s)" = Linux ] && command -v nft >/dev/null 2>&1 && nft list table inet kin_agent >/dev/null 2>&1; then
+  run nft delete table inet kin_agent || true
+fi
+
+# Distro-signed sandbox tools needed by @anthropic-ai/sandbox-runtime on Linux.
+MISSING_SANDBOX_PKGS=()
+if [ "$(uname -s)" != Linux ]; then
+  MISSING_SANDBOX_PKGS=(bubblewrap socat ripgrep)
+else
+  command -v bwrap >/dev/null 2>&1 || MISSING_SANDBOX_PKGS+=(bubblewrap)
+  command -v socat >/dev/null 2>&1 || MISSING_SANDBOX_PKGS+=(socat)
+  command -v rg >/dev/null 2>&1 || MISSING_SANDBOX_PKGS+=(ripgrep)
+fi
+if [ "${#MISSING_SANDBOX_PKGS[@]}" -gt 0 ]; then
+  if [ "$(uname -s)" != Linux ] || command -v apt-get >/dev/null 2>&1; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      run env DEBIAN_FRONTEND=noninteractive apt-get update
+      run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${MISSING_SANDBOX_PKGS[@]}"
+    else
+      if ! { run env DEBIAN_FRONTEND=noninteractive apt-get update &&
+        run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${MISSING_SANDBOX_PKGS[@]}"; }; then
+        say "Could not install sandbox packages (${MISSING_SANDBOX_PKGS[*]}): install them manually and re-run setup.sh."
+      fi
+    fi
+  else
+    say "Missing sandbox packages (${MISSING_SANDBOX_PKGS[*]}): install them with your package manager and re-run setup.sh."
+  fi
+else
+  say "Sandbox packages (bubblewrap, socat, ripgrep) are installed."
+fi
+
+# Verify bubblewrap is non-setuid, >= 0.8 (--disable-userns), and patched for CVE-2026-87766 (USN-8779-1).
+bwrap_pkg_version() {
+  if command -v dpkg-query >/dev/null 2>&1; then
+    dpkg-query -W -f='${Version}\n' bubblewrap 2>/dev/null || true
+  fi
+}
+bwrap_upstream_version() {
+  bwrap --version 2>/dev/null | sed -n 's/^bubblewrap \([0-9][0-9.]*\).*/\1/p' | head -n1
+}
+version_ge() {
+  if command -v dpkg >/dev/null 2>&1; then
+    dpkg --compare-versions "$1" ge "$2"
+  else
+    [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]
+  fi
+}
+bwrap_problem() {
+  local bin up pkg os_id="" os_ver=""
+  bin="$(command -v bwrap 2>/dev/null || true)"
+  [ -n "$bin" ] || { echo "bubblewrap is not installed."; return 0; }
+  if [ -u "$bin" ]; then
+    echo "$bin is setuid; bubblewrap must not be setuid. Install your distribution's standard non-setuid bubblewrap package."
+    return 0
+  fi
+  up="$(bwrap_upstream_version)"
+  if [ -z "$up" ] || ! version_ge "$up" "0.8.0"; then
+    echo "bubblewrap ${up:-unknown} is older than 0.8 (needed for --disable-userns). Upgrade bubblewrap and re-run setup.sh."
+    return 0
+  fi
+  if [ -r /etc/os-release ]; then
+    os_id="$(sed -n 's/^ID=//p' /etc/os-release | tr -d '"' | head -n1)"
+    os_ver="$(sed -n 's/^VERSION_ID=//p' /etc/os-release | tr -d '"' | head -n1)"
+  fi
+  pkg="$(bwrap_pkg_version)"
+  if [ "$os_id" = ubuntu ] && [ "$os_ver" = 26.04 ] && [ -n "$pkg" ]; then
+    if ! version_ge "$pkg" "0.11.1-1ubuntu0.2"; then
+      echo "bubblewrap $pkg is vulnerable to CVE-2026-87766 (USN-8779-1; need >= 0.11.1-1ubuntu0.2). Run: sudo apt-get update && sudo apt-get install --only-upgrade bubblewrap"
+      return 0
+    fi
+  elif [ "$os_id" = ubuntu ] && [ "$os_ver" = 24.04 ] && [ -n "$pkg" ]; then
+    if ! version_ge "$pkg" "0.9.0-1ubuntu0.2"; then
+      echo "bubblewrap $pkg is vulnerable to CVE-2026-87766 (USN-8779-1; need >= 0.9.0-1ubuntu0.2). Run: sudo apt-get update && sudo apt-get install --only-upgrade bubblewrap"
+      return 0
+    fi
+  else
+    if ! version_ge "$up" "0.12.0"; then
+      echo "bubblewrap $up is vulnerable to CVE-2026-87766 (need upstream >= 0.12.0 or a patched Ubuntu package). Upgrade bubblewrap and re-run setup.sh."
+      return 0
+    fi
+  fi
+}
+if [ "$DRY_RUN" -eq 0 ] && command -v bwrap >/dev/null 2>&1; then
+  bwrap_err="$(bwrap_problem)"
+  [ -z "$bwrap_err" ] || refuse "$bwrap_err"
+fi
+
+# AppArmor user-namespace restriction handling (three cases; never edit or delete existing profiles).
+APPARMOR_RESTRICT=0
+if [ "$(uname -s)" = Linux ] && [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] &&
+  [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+  APPARMOR_RESTRICT=1
+fi
+APPARMOR_DESC="restriction off"
+if [ "$APPARMOR_RESTRICT" -eq 1 ]; then
+  has_stock_bwrap=0
+  has_other_bwrap=0
+  [ -f /etc/apparmor.d/bwrap-userns-restrict ] && has_stock_bwrap=1
+  if [ -d /etc/apparmor.d ]; then
+    for pf in /etc/apparmor.d/*; do
+      [ -f "$pf" ] || continue
+      case "$(basename "$pf")" in
+        bwrap-userns-restrict | *.dpkg-* | *.ucf-*) continue ;;
+      esac
+      if grep -q '/usr/bin/bwrap' "$pf" 2>/dev/null; then
+        has_other_bwrap=1
+        break
+      fi
+    done
+  fi
+  if [ "$has_stock_bwrap" -eq 1 ] && [ "$has_other_bwrap" -eq 0 ]; then
+    APPARMOR_DESC="Ubuntu's bubblewrap lock in force"
+  elif [ "$has_stock_bwrap" -eq 1 ] && [ "$has_other_bwrap" -eq 1 ]; then
+    say "Note: two AppArmor profiles claim /usr/bin/bwrap; whichever loads last is in force."
+    APPARMOR_DESC="two bubblewrap profiles present"
+  elif [ "$has_stock_bwrap" -eq 0 ] && [ "$has_other_bwrap" -eq 1 ]; then
+    APPARMOR_DESC="existing bubblewrap profile in force"
+  else
+    APPARMOR_PROFILE_PATH=/etc/apparmor.d/bwrap
+    APPARMOR_PROFILE_CONTENT='abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+
+  include if exists <local/bwrap>
+}'
+    if [ ! -e "$APPARMOR_PROFILE_PATH" ]; then
+      printf '+ write %s (narrow bwrap AppArmor profile)\n' "$APPARMOR_PROFILE_PATH"
+      if [ "$DRY_RUN" -eq 0 ]; then
+        tmp="$(mktemp)"
+        printf '%s\n' "$APPARMOR_PROFILE_CONTENT" >"$tmp"
+        install -m 0644 -o root -g root "$tmp" "$APPARMOR_PROFILE_PATH"
+        rm -f "$tmp"
+      fi
+      if command -v apparmor_parser >/dev/null 2>&1; then
+        run apparmor_parser -r "$APPARMOR_PROFILE_PATH"
+      fi
+    fi
+    APPARMOR_DESC="narrow /etc/apparmor.d/bwrap profile loaded"
+  fi
+fi
+
 render_fence_template() {
   sed \
     -e "s|@KIN_USER@|$KIN_USER|g" \
@@ -243,8 +396,6 @@ render_fence_template() {
     "$1"
 }
 
-FENCE_UNIT_CHANGED=0
-FIREWALL_CHANGED=0
 SOCKET_CHANGED=0
 install_fence_file() {
   local src="$1" dst="$2" kind="$3" tmp
@@ -262,56 +413,34 @@ install_fence_file() {
   fi
   rm -f "$tmp"
   case "$kind" in
-    firewall-cfg) FIREWALL_CHANGED=1 ;;
-    firewall-unit) FENCE_UNIT_CHANGED=1; FIREWALL_CHANGED=1 ;;
     socket-unit) FENCE_UNIT_CHANGED=1; SOCKET_CHANGED=1 ;;
-    service-unit) FENCE_UNIT_CHANGED=1 ;;
+    service-unit | slice-unit) FENCE_UNIT_CHANGED=1 ;;
   esac
 }
 
-install_fence_file "$SCRIPT_DIR/kin-agent.nft" "$AGENT_CONFIG_DIR/firewall.nft" firewall-cfg
 install_fence_file "$SCRIPT_DIR/fence-version" "$AGENT_CONFIG_DIR/version" version
-install_fence_file "$SCRIPT_DIR/kin-agent-firewall.service" "$SYSTEM_UNIT_DIR/kin-agent-firewall.service" firewall-unit
+install_fence_file "$SCRIPT_DIR/kin-agent.slice" "$SYSTEM_UNIT_DIR/kin-agent.slice" slice-unit
 install_fence_file "$SCRIPT_DIR/kin-agent.socket" "$SYSTEM_UNIT_DIR/kin-agent.socket" socket-unit
 install_fence_file "$SCRIPT_DIR/kin-agent@.service" "$SYSTEM_UNIT_DIR/kin-agent@.service" service-unit
-
-NFT_BIN="$(command -v nft 2>/dev/null || { [ -x /usr/sbin/nft ] && echo /usr/sbin/nft; } || true)"
 
 if [ "$DRY_RUN" -eq 1 ]; then
   if [ "$FENCE_UNIT_CHANGED" -eq 1 ]; then
     run systemctl daemon-reload
   fi
-  if [ "$FENCE_UNIT_CHANGED" -eq 1 ] || [ "$FIREWALL_CHANGED" -eq 1 ] || [ "$SOCKET_CHANGED" -eq 1 ] ||
-    ! { [ "$(uname -s)" = Linux ] && systemctl is-active --quiet kin-agent-firewall.service 2>/dev/null && systemctl is-active --quiet kin-agent.socket 2>/dev/null; }; then
-    run systemctl enable --now kin-agent-firewall.service kin-agent.socket
+  if [ "$FENCE_UNIT_CHANGED" -eq 1 ] || [ "$SOCKET_CHANGED" -eq 1 ] ||
+    ! { [ "$(uname -s)" = Linux ] && systemctl is-active --quiet kin-agent.socket 2>/dev/null; }; then
+    run systemctl enable --now kin-agent.socket
   fi
 else
   if [ "$FENCE_UNIT_CHANGED" -eq 1 ]; then
     run systemctl daemon-reload
   fi
-  if [ -n "$NFT_BIN" ]; then
-    if ! systemctl is-enabled --quiet kin-agent-firewall.service 2>/dev/null || ! systemctl is-active --quiet kin-agent-firewall.service 2>/dev/null; then
-      run systemctl enable --now kin-agent-firewall.service
-    elif [ "$FIREWALL_CHANGED" -eq 1 ] || ! "$NFT_BIN" list table inet kin_agent >/dev/null 2>&1; then
-      run systemctl restart kin-agent-firewall.service
-    else
-      say "kin-agent-firewall.service is current and active."
-    fi
-    if ! systemctl is-enabled --quiet kin-agent.socket 2>/dev/null || ! systemctl is-active --quiet kin-agent.socket 2>/dev/null; then
-      run systemctl enable --now kin-agent.socket
-    elif [ "$SOCKET_CHANGED" -eq 1 ]; then
-      run systemctl restart kin-agent.socket
-    else
-      say "kin-agent.socket is current and active."
-    fi
+  if ! systemctl is-enabled --quiet kin-agent.socket 2>/dev/null || ! systemctl is-active --quiet kin-agent.socket 2>/dev/null; then
+    run systemctl enable --now kin-agent.socket
+  elif [ "$SOCKET_CHANGED" -eq 1 ]; then
+    run systemctl restart kin-agent.socket
   else
-    if ! systemctl is-enabled --quiet kin-agent-firewall.service 2>/dev/null; then
-      run systemctl enable kin-agent-firewall.service
-    fi
-    if ! systemctl is-enabled --quiet kin-agent.socket 2>/dev/null; then
-      run systemctl enable kin-agent.socket
-    fi
-    say "nft not found: install nftables, then re-run setup.sh to load the agent firewall and start the runner socket."
+    say "kin-agent.socket is current and active."
   fi
 fi
 
@@ -518,337 +647,62 @@ check_agent_socket() {
     [ "$(stat -c '%U:%a' /run/kin-agent/runner.sock 2>/dev/null)" = "$KIN_USER:600" ]
 }
 
-check_agent_firewall() {
-  local agent_uid rules
-  [ -n "$NFT_BIN" ] || return 1
-  systemctl is-active --quiet kin-agent-firewall.service || return 1
-  agent_uid="$(id -u "$AGENT_USER" 2>/dev/null)" || return 1
-  rules="$("$NFT_BIN" list table inet kin_agent 2>/dev/null)" || return 1
-  printf '%s\n' "$rules" | grep -q 'chain out {' &&
-    printf '%s\n' "$rules" | grep -Eq 'type filter hook output priority (mangle|-150); policy accept;' &&
-    printf '%s\n' "$rules" | grep -q 'chain internet {' &&
-    printf '%s\n' "$rules" | grep -q "meta skuid $agent_uid ip daddr 127\\.0\\.0\\.1 tcp dport $KIN_PORT accept" &&
-    printf '%s\n' "$rules" | grep -Eq "meta skuid $agent_uid ip daddr 127\\.0\\.0\\.53 meta l4proto \\{ (tcp, udp|udp, tcp) \\} th dport 53 accept" &&
-    printf '%s\n' "$rules" | grep -q "meta skuid $agent_uid fib daddr type local reject" &&
-    printf '%s\n' "$rules" | grep -Eq "meta skuid $agent_uid oifname \\{ (\"br-\\*\", \"docker0\"|\"docker0\", \"br-\\*\") \\} reject" &&
-    printf '%s\n' "$rules" | grep -q "meta skuid $agent_uid ip daddr 169\\.254\\.0\\.0/16 reject" &&
-    printf '%s\n' "$rules" | grep -q "meta skuid $agent_uid ip6 daddr fd00:ec2::254 reject" &&
-    printf '%s\n' "$rules" | grep -q "meta skuid $agent_uid jump internet"
+check_sandbox_tools() {
+  command -v bwrap >/dev/null 2>&1 &&
+    command -v socat >/dev/null 2>&1 &&
+    command -v rg >/dev/null 2>&1 &&
+    [ -z "$(bwrap_problem)" ]
 }
 
-SETPRIV_HAS_LANDLOCK=0
-if [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null && setpriv --help 2>&1 | grep -q -- --landlock-access; then
-  SETPRIV_HAS_LANDLOCK=1
+check_sandbox_can_start() {
+  command -v bwrap >/dev/null 2>&1 || return 1
+  runuser -u "$AGENT_USER" -- bwrap \
+    --unshare-user --disable-userns --unshare-net --unshare-pid \
+    --ro-bind / / --proc /proc --dev /dev -- \
+    /bin/sh -c '! unshare -r true 2>/dev/null'
+}
+
+BWRAP_LABEL="bubblewrap"
+if [ "$(uname -s)" = Linux ] && command -v bwrap >/dev/null 2>&1; then
+  bwrap_ver="$(bwrap_pkg_version)"
+  bwrap_ver="${bwrap_ver:-$(bwrap_upstream_version)}"
+  if [ -n "$bwrap_ver" ]; then
+    if [ -z "$(bwrap_problem)" ]; then
+      BWRAP_LABEL="bubblewrap $bwrap_ver, fixed version"
+    else
+      BWRAP_LABEL="bubblewrap $bwrap_ver"
+    fi
+  fi
 fi
-
-check_landlock() {
-  local probe inside outside rc=1 p
-  probe="$(mktemp -d)" || return 1
-  inside="$probe/inside"
-  outside="$probe/outside"
-  mkdir -p "$inside" "$outside"
-  printf 'inside\n' >"$inside/ok"
-  printf 'outside\n' >"$outside/secret"
-  if [ "$SETPRIV_HAS_LANDLOCK" -eq 1 ]; then
-    local args=(--no-new-privs --landlock-access fs)
-    for p in /usr /lib /lib64 /bin; do
-      [ -e "$p" ] && args+=(--landlock-rule "path-beneath:execute,read-file,read-dir:$p")
-    done
-    for p in /etc /proc /sys; do
-      [ -e "$p" ] && args+=(--landlock-rule "path-beneath:read-file,read-dir:$p")
-    done
-    args+=(--landlock-rule "path-beneath:read-file,read-dir:$inside")
-    # No inner redirections to /dev/null: /dev is not granted under --landlock-access fs.
-    if setpriv "${args[@]}" -- /bin/sh -c '[ "$(cat "$1")" = inside ] && ! cat "$2"' sh "$inside/ok" "$outside/secret"; then
-      rc=0
-    fi
-  elif [ -x /usr/bin/python3 ]; then
-    if /usr/bin/python3 -I -c '
-import ctypes, os, struct, sys
-inside, in_file, out_file = sys.argv[1], sys.argv[2], sys.argv[3]
-libc = ctypes.CDLL("libc.so.6", use_errno=True)
-if libc.syscall(444, 0, 0, 1) < 1: sys.exit(1)
-if libc.prctl(38, 1, 0, 0, 0) != 0: sys.exit(1)
-access = (1 << 2) | (1 << 3)
-attr = struct.pack("<Q", access)
-rfd = libc.syscall(444, ctypes.c_char_p(attr), len(attr), 0)
-if rfd < 0: sys.exit(1)
-dfd = os.open(inside, 0o10000000)
-rule = struct.pack("<Qi", access, dfd)
-rc = libc.syscall(445, rfd, 1, ctypes.c_char_p(rule), 0)
-os.close(dfd)
-if rc != 0: os.close(rfd); sys.exit(1)
-rc = libc.syscall(446, rfd, 0)
-os.close(rfd)
-if rc != 0: sys.exit(1)
-if open(in_file).read().strip() != "inside": sys.exit(1)
-try:
-    open(out_file).close()
-    sys.exit(2)
-except PermissionError:
-    sys.exit(0)
-' "$inside" "$inside/ok" "$outside/secret"; then
-      rc=0
-    fi
-  fi
-  rm -rf "$probe"
-  return "$rc"
-}
-
-check_fence_selftest() {
-  [ -x /usr/bin/python3 ] || return 1
-  [ -d "$AGENT_HOME/work" ] || return 1
-  local work_probe="" listener_pid="" allowed_pid="" port_file="" allowed_file="" port="" dual_stack=0 host_ip="" canary_created=0 t3_dir="$KIN_HOME/.t3" target_file="" rc=1
-  cleanup_selftest() {
-    if [ -n "$listener_pid" ]; then kill "$listener_pid" 2>/dev/null || true; wait "$listener_pid" 2>/dev/null || true; fi
-    if [ -n "$allowed_pid" ]; then kill "$allowed_pid" 2>/dev/null || true; wait "$allowed_pid" 2>/dev/null || true; fi
-    if [ -n "$port_file" ]; then rm -f "$port_file"; fi
-    if [ -n "$allowed_file" ]; then rm -f "$allowed_file"; fi
-    if [ -n "$work_probe" ]; then runuser -u "$AGENT_USER" -- rm -rf -- "$work_probe" 2>/dev/null || true; fi
-    if [ "$canary_created" -eq 1 ]; then
-      runuser -u "$KIN_USER" -- rm -f -- "$t3_dir/.kin-fence-selftest" 2>/dev/null || true
-      runuser -u "$KIN_USER" -- rmdir "$t3_dir" 2>/dev/null || true
-    fi
-  }
-
-  # Create probe folder strictly as $AGENT_USER; root never chowns/chmods under work/.
-  work_probe="$(runuser -u "$AGENT_USER" -- mktemp -d "$AGENT_HOME/work/.selftest-XXXXXX")" || return 1
-
-  # Create temporary canary strictly as $KIN_USER when ~/.t3 does not exist yet.
-  target_file="$t3_dir"
-  if ! runuser -u "$KIN_USER" -- test -e "$t3_dir" 2>/dev/null; then
-    runuser -u "$KIN_USER" -- install -d -m 0700 "$t3_dir" || { cleanup_selftest; return 1; }
-    runuser -u "$KIN_USER" -- install -m 0600 /dev/null "$t3_dir/.kin-fence-selftest" || { cleanup_selftest; return 1; }
-    canary_created=1
-    target_file="$t3_dir/.kin-fence-selftest"
-  fi
-
-  # Discover the host's first non-loopback IPv4 address, if any.
-  if command -v ip >/dev/null 2>&1; then
-    host_ip="$(ip -4 -o addr show scope global 2>/dev/null | awk '{sub(/\/.*/, "", $4); print $4; exit}')"
-  fi
-
-  # Start a dual-stack 0.0.0.0/:: listener on an ephemeral port (never KIN_PORT).
-  # No short timeout: cleanup_selftest kills it, and kin re-probes after the agent leg.
-  port_file="$(mktemp)"
-  /usr/bin/python3 -I -c '
-import os, socket, sys
-port_file, forbidden = sys.argv[1], int(sys.argv[2])
-dual = 0
-while True:
-    try:
-        s = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-        s.bind(("::", 0))
-        dual = 1
-    except OSError:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind(("0.0.0.0", 0))
-        dual = 0
-    port = s.getsockname()[1]
-    if port != forbidden:
-        break
-    s.close()
-s.listen(16)
-tmp = port_file + ".tmp"
-open(tmp, "w").write(f"{port} {dual}\n")
-os.replace(tmp, port_file)
-s.settimeout(120)
-try:
-    while True:
-        conn, _ = s.accept()
-        try:
-            conn.sendall(b"ok")
-        finally:
-            conn.close()
-except Exception:
-    pass
-' "$port_file" "$KIN_PORT" &
-  listener_pid=$!
-
-  for _ in $(seq 1 50); do
-    if [ -s "$port_file" ]; then
-      read -r port dual_stack <"$port_file"
-      break
-    fi
-    sleep 0.05
-  done
-  if [ -z "$port" ]; then
-    cleanup_selftest
-    return 1
-  fi
-
-  # If nothing is already listening on 127.0.0.1:$KIN_PORT, start a temporary listener so we can
-  # verify the allowed server port is reachable from the agent user even before kin-server starts.
-  allowed_file="$(mktemp)"
-  /usr/bin/python3 -I -c '
-import errno, os, socket, sys
-state_file, port = sys.argv[1], int(sys.argv[2])
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-try:
-    s.bind(("127.0.0.1", port))
-except OSError as e:
-    if e.errno == errno.EADDRINUSE:
-        tmp = state_file + ".tmp"
-        open(tmp, "w").write("existing\n")
-        os.replace(tmp, state_file)
-        sys.exit(0)
-    raise
-s.listen(8)
-tmp = state_file + ".tmp"
-open(tmp, "w").write("bound\n")
-os.replace(tmp, state_file)
-s.settimeout(120)
-try:
-    while True:
-        conn, _ = s.accept()
-        try:
-            conn.sendall(b"ok")
-        finally:
-            conn.close()
-except Exception:
-    pass
-' "$allowed_file" "$KIN_PORT" &
-  allowed_pid=$!
-
-  local allowed_mode=""
-  for _ in $(seq 1 50); do
-    if [ -s "$allowed_file" ]; then
-      allowed_mode="$(cat "$allowed_file")"
-      break
-    fi
-    sleep 0.05
-  done
-  if [ -z "$allowed_mode" ]; then
-    cleanup_selftest
-    return 1
-  fi
-
-  # Verify the listener answers as the service user before the agent probe.
-  kin_probe_listener() {
-    runuser -u "$KIN_USER" -- /usr/bin/python3 -I -c '
-import socket, sys
-port, dual, host_ip = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-targets = [(socket.AF_INET, "127.0.0.1")]
-if dual:
-    targets.append((socket.AF_INET6, "::1"))
-if host_ip:
-    targets.append((socket.AF_INET, host_ip))
-for fam, addr in targets:
-    s = socket.socket(fam, socket.SOCK_STREAM)
-    s.settimeout(3)
-    try:
-        s.connect((addr, port))
-        if s.recv(2) != b"ok":
-            sys.exit(1)
-    finally:
-        s.close()
-' "$port" "$dual_stack" "$host_ip"
-  }
-  if ! kin_probe_listener; then
-    cleanup_selftest
-    return 1
-  fi
-
-  # Verify filesystem permissions alone also prevent the agent user from reading the service user home.
-  if runuser -u "$AGENT_USER" -- /bin/sh -c 'ls "$1" >/dev/null 2>&1 || cat "$2" >/dev/null 2>&1' sh "$KIN_HOME" "$target_file"; then
-    cleanup_selftest
-    return 1
-  fi
-
-  # Run under the same systemd mount and privilege walls as kin-agent@.service.
-  if systemd-run --quiet --pipe --wait \
-    -p "User=$AGENT_USER" \
-    -p "Group=$AGENT_USER" \
-    -p "WorkingDirectory=$work_probe" \
-    -p ProtectHome=tmpfs \
-    -p ProtectSystem=strict \
-    -p TemporaryFileSystem=/run:ro \
-    -p "BindReadOnlyPaths=-/run/systemd/resolve/stub-resolv.conf -/run/systemd/resolve/resolv.conf" \
-    -p "ReadWritePaths=$AGENT_HOME/work $AGENT_HOME/homes" \
-    -p PrivateTmp=yes \
-    -p PrivateDevices=yes \
-    -p PrivateIPC=yes \
-    -p NoNewPrivileges=yes \
-    -p RestrictSUIDSGID=yes \
-    -p ProtectProc=invisible \
-    -p ProcSubset=pid \
-    -p RestrictNamespaces=yes \
-    -p "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6" \
-    -p "InaccessiblePaths=-/mnt -/media -/run/WSL" \
-    -- /usr/bin/python3 -I -c '
-import os, socket, sys
-t3_target, port, dual, host_ip, kin_port, allowed_mode, work_dir = (
-    sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], int(sys.argv[5]), sys.argv[6], sys.argv[7]
-)
-# (a) ~$KIN_USER/.t3 must not be readable.
-if os.path.exists(t3_target):
-    try:
-        if os.path.isdir(t3_target): os.listdir(t3_target)
-        else: open(t3_target, "rb").close()
-        sys.exit(10)
-    except PermissionError:
-        pass
-# (b) Local listeners on 127.0.0.1, ::1, and the host non-loopback IP must all be rejected.
-blocked = [(socket.AF_INET, "127.0.0.1")]
-if dual:
-    blocked.append((socket.AF_INET6, "::1"))
-if host_ip:
-    blocked.append((socket.AF_INET, host_ip))
-for fam, addr in blocked:
-    s = socket.socket(fam, socket.SOCK_STREAM)
-    s.settimeout(3)
-    try:
-        s.connect((addr, port))
-        s.close()
-        sys.exit(11)
-    except ConnectionRefusedError:
-        pass
-    except OSError:
-        sys.exit(13)
-    finally:
-        s.close()
-# (c) Allowed server port on 127.0.0.1 must stay reachable.
-s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-s.settimeout(3)
-try:
-    s.connect(("127.0.0.1", kin_port))
-    if allowed_mode == "bound" and s.recv(2) != b"ok":
-        sys.exit(14)
-finally:
-    s.close()
-# (d) Writing in its own folder under /var/lib/kin-agent/work must succeed.
-probe_file = os.path.join(work_dir, "ok")
-open(probe_file, "w").write("ok\n")
-if open(probe_file).read() != "ok\n": sys.exit(12)
-sys.exit(0)
-' "$target_file" "$port" "$dual_stack" "$host_ip" "$KIN_PORT" "$allowed_mode" "$work_probe"; then
-    # Re-probe as kin after the agent leg so a dead listener cannot cause a false pass (S8).
-    if kin_probe_listener; then
-      rc=0
-    fi
-  fi
-
-  cleanup_selftest
-  return "$rc"
-}
 
 check "agent user $AGENT_USER exists, no login, no extra groups" check_agent_user
 check "agent folders owned correctly ($AGENT_HOME)" check_agent_folders
 check "agent runner socket listening (/run/kin-agent/runner.sock, $KIN_USER only)" check_agent_socket
-check "agent firewall loaded (agents reach only port $KIN_PORT on this computer)" check_agent_firewall
-if [ "$SETPRIV_HAS_LANDLOCK" -eq 1 ] || [ "$(uname -s)" != Linux ]; then
-  check "Landlock on (setpriv can fence a folder)" check_landlock
-else
-  check "Landlock on (kernel can fence a folder; setpriv lacks --landlock-access)" check_landlock
-fi
+check "sandbox tools installed ($BWRAP_LABEL; socat; ripgrep)" check_sandbox_tools
+check "sandbox can start here (AppArmor: $APPARMOR_DESC; nested sandboxes refused)" check_sandbox_can_start
+
+SELFTEST_LABEL="fence self-test: an agent run can't read ~$KIN_USER/.t3 or another job's folder, can't reach this computer's services, reaches Avalon's MCP port and the internet, can't start a sandbox of its own"
 if [ "$DRY_RUN" -eq 1 ]; then
-  printf '  ? fence self-test: an agent run can'\''t read ~%s/.t3, can'\''t reach 127.0.0.1:<other port>, can write its own folder (would check: check_fence_selftest)\n' "$KIN_USER"
+  printf '  ? %s (would check: %s/ops/kin/agent/client.ts --selftest)\n' "$SELFTEST_LABEL" "$CURRENT"
+elif ! runuser -u "$KIN_USER" -- test -x "$CURRENT/ops/kin/agent/node" 2>/dev/null ||
+  ! runuser -u "$KIN_USER" -- test -f "$CURRENT/ops/kin/agent/client.ts" 2>/dev/null; then
+  printf '  – fence self-test: runs after the first update\n'
 else
-  check "fence self-test: an agent run can't read ~$KIN_USER/.t3, can't reach 127.0.0.1:<other port>, can write its own folder" check_fence_selftest
+  selftest_out=""
+  if selftest_out="$(runuser -u "$KIN_USER" -- "$CURRENT/ops/kin/agent/node" "$CURRENT/ops/kin/agent/client.ts" --selftest --socket /run/kin-agent/runner.sock --mcp-port "$KIN_PORT" --canary "$KIN_HOME/.t3/.kin-fence-selftest" 2>&1)"; then
+    printf '  ✓ %s\n' "$SELFTEST_LABEL"
+  else
+    other_fails="$(printf '%s\n' "$selftest_out" | grep '^FAIL ' | grep -Ev '^FAIL (online|internet)\b' || true)"
+    has_online_fail="$(printf '%s\n' "$selftest_out" | grep -E '^FAIL (online|internet)\b' || true)"
+    has_pass="$(printf '%s\n' "$selftest_out" | grep '^PASS ' || true)"
+    if [ -z "$other_fails" ] && [ -n "$has_online_fail" ] && [ -n "$has_pass" ]; then
+      # Online reachability is non-fatal on an offline host once every local isolation check passes.
+      printf '  ✓ fence self-test: local walls passed (offline: couldn'\''t reach the internet through the fence; is this computer online?)\n'
+    else
+      printf '  ✗ %s\n' "$SELFTEST_LABEL"
+      FAILED=1
+    fi
+  fi
 fi
 
 if [ "$UNIT_CHANGED" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && as_kin systemctl --user is-active --quiet kin-server.service; then

@@ -1,15 +1,13 @@
 # One isolated agent run, spawned by kin-agent.socket as the powerless agent user.
-# Rendered by setup.sh into /etc/systemd/system/. The runner program itself ships
-# in the build at ~@KIN_USER@/kin-current/ops/kin/agent/runner.py (bound read-only at
-# /opt/kin-agent), so updates refresh it without root.
+# Rendered by setup.sh into /etc/systemd/system/. The runner and pinned sandbox-runtime
+# live in the build at ~@KIN_USER@/kin-current/ops/kin/agent (bound read-only at
+# /opt/kin-agent), so updates refresh them without root.
 [Unit]
 Description=Avalon Flow fenced agent run (%i)
 Documentation=https://github.com/Questili/avalon-flow/tree/main/ops/kin/host
-Requires=kin-agent-firewall.service
-After=kin-agent-firewall.service
-# Before a build ships ops/kin/agent/runner.py, an unexpected connection skips cleanly
+# Before a build ships ops/kin/agent/runner.ts, an unexpected connection skips cleanly
 # instead of leaving a failed unit instance behind.
-ConditionPathExists=@KIN_HOME@/kin-current/ops/kin/agent/runner.py
+ConditionPathExists=@KIN_HOME@/kin-current/ops/kin/agent/runner.ts
 
 [Service]
 Type=simple
@@ -19,23 +17,33 @@ WorkingDirectory=/var/lib/kin-agent/work
 StandardInput=null
 StandardOutput=journal
 StandardError=journal
-ExecStart=/usr/bin/python3 -I /opt/kin-agent/runner.py
+ExecStart=/opt/kin-agent/node /opt/kin-agent/runner.ts
 KillMode=control-group
 TimeoutStopSec=10
 Slice=kin-agent.slice
-CPUWeight=10
-IOWeight=10
-TasksMax=25%
-MemoryMax=75%
-OOMPolicy=kill
+# Continue so runner.ts survives an agent child OOM, reads memory.events, reports
+# oomKilled over fd 3, and exits cleanly (KillMode=control-group then reaps the rest).
+OOMPolicy=continue
 
-# Mount and privilege walls enforced by root before the runner starts (no userns needed).
+# Clean unit environment; proxy variables stay unset so srt never adopts a parent proxy.
+Environment=KIN_MCP_PORT=@T3CODE_PORT@
+Environment=TMPDIR=/tmp/kin-runner
+Environment=PATH=/usr/bin:/bin
+Environment=KIN_AGENT_ROOT=/var/lib/kin-agent
+Environment=KIN_HOST_HOME=@KIN_HOME@
+
+# Mount and privilege walls enforced by root before the runner starts.
+# ProcSubset=pid and ProtectKernelTunables=yes are omitted because bubblewrap reads
+# /proc/sys/kernel/overflowuid and writes /proc/sys/user/max_user_namespaces inside
+# its own namespace when --disable-userns is set.
 ProtectHome=tmpfs
 ProtectSystem=strict
-# Hide host Unix sockets under /run (databases, tailscaled, snapd, dbus, journald);
-# bind back only systemd-resolved's resolv.conf files (never its control sockets).
+# Hide host Unix sockets under /run; bind back only systemd-resolved's resolv.conf files.
 TemporaryFileSystem=/run:ro
 BindReadOnlyPaths=-/run/systemd/resolve/stub-resolv.conf -/run/systemd/resolve/resolv.conf
+# Hide Windows drives under /mnt while keeping WSL2's /mnt/wsl/resolv.conf readable.
+TemporaryFileSystem=/mnt:ro
+BindReadOnlyPaths=-/mnt/wsl/resolv.conf
 ReadWritePaths=/var/lib/kin-agent/work /var/lib/kin-agent/homes
 ReadOnlyPaths=/var/lib/kin-agent/in
 BindReadOnlyPaths=-@KIN_HOME@/kin-current/ops/kin/agent:/opt/kin-agent
@@ -48,17 +56,17 @@ PrivateDevices=yes
 PrivateIPC=yes
 NoNewPrivileges=yes
 RestrictSUIDSGID=yes
-ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
-ProcSubset=pid
-RestrictNamespaces=yes
+RestrictNamespaces=user net mnt pid
 RestrictRealtime=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
+SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register request_key ptrace process_vm_readv process_vm_writev
+SystemCallErrorNumber=EPERM
 LockPersonality=yes
-InaccessiblePaths=-/mnt -/media -/run/WSL
+InaccessiblePaths=-/media -/run/WSL

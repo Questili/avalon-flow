@@ -4,8 +4,6 @@
 [Unit]
 Description=Avalon Flow agent runner socket
 Documentation=https://github.com/Questili/avalon-flow/tree/main/ops/kin/host
-Requires=kin-agent-firewall.service
-After=kin-agent-firewall.service
 
 [Socket]
 ListenStream=/run/kin-agent/runner.sock
