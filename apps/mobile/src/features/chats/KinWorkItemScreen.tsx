@@ -166,7 +166,7 @@ import {
 import { useKinWorkLink } from "./state/kinWorkLink";
 import { useKinGate, useKinHostAt } from "./state/useKinHost";
 import { KinGateView } from "./components/KinWorkPieces";
-import { kinLines, useKinTextGrows } from "./components/kinTextGrows";
+import { kinLines, useKinTextGrows, useKinTimeStacks } from "./components/kinTextGrows";
 import {
   kinEntryLookedUpTo,
   kinEntrySinceLooked,
@@ -1856,6 +1856,7 @@ function useKinLeadChatId(target: KinWorkTarget, agentId: KinAgentId | null) {
 
 /** A list entry's history, as it read before tasks had Activity. */
 function KinWorkHistory({ view }: { readonly view: KinWorkItemView }) {
+  const stacked = useKinTimeStacks();
   if (view.history.length === 0) return null;
   return (
     <View className="gap-2 px-2">
@@ -1863,11 +1864,15 @@ function KinWorkHistory({ view }: { readonly view: KinWorkItemView }) {
         History
       </Text>
       {view.history.map((line) => (
-        <View key={line.key} className="flex-row gap-3">
-          <Text textRole="footnote" className="w-16 text-foreground-muted">
+        <View key={line.key} className={stacked ? "gap-0.5" : "flex-row gap-3"}>
+          {/* A time keeps its width: "12:30 AM" never breaks before its M. */}
+          <Text
+            textRole="footnote"
+            className={cn("text-foreground-muted", !stacked && "max-w-[50%] min-w-16")}
+          >
             {line.when}
           </Text>
-          <Text textRole="footnote" className="min-w-0 flex-1 text-foreground">
+          <Text textRole="footnote" className={cn("text-foreground", !stacked && "min-w-0 flex-1")}>
             {line.text}
           </Text>
         </View>

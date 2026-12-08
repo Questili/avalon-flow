@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { I18nManager, Platform, Pressable, View } from "react-native";
+import { I18nManager, Platform, Pressable, useWindowDimensions, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useDerivedValue,
@@ -8,6 +8,8 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { segmentedControlColors } from "./segmentedControlColors";
+import { segmentLabelScale, segmentRows, segmentSlop } from "./segmentFit";
+import { useScaledTextRole } from "../../features/settings/appearance/useScaledTextRole";
 import { AppText } from "./AppText";
 import { useControlTheme } from "./useControlTheme";
 import type { SegmentedControlProps } from "./SegmentedControl.types";
@@ -40,18 +42,24 @@ export function SegmentedControl<Value extends string | number>(
     themeId,
   );
   const minHeight = props.size === "compact" ? 32 : Platform.OS === "android" ? 40 : 36;
+  const slop = segmentSlop(Platform.OS, minHeight);
+  const footnote = useScaledTextRole("footnote").fontSize;
+  const fontSize = footnote * useWindowDimensions().fontScale;
+  // Labels that don't fit even at the floor size go on two rows rather than shrink further.
+  const rows = segmentRows(props.options, width, fontSize);
+  const stacked = rows.length > 1;
 
   return (
     <View collapsable={false} className={props.className}>
       <View
         onLayout={(event) => setLayout(event.nativeEvent.layout)}
-        className="flex-row rounded-full p-[3px]"
+        className={stacked ? "gap-[3px] rounded-[20px] p-[3px]" : "rounded-full p-[3px]"}
         style={{
           minHeight,
           backgroundColor: trackColor,
         }}
       >
-        {selectedIndex >= 0 && width > 0 ? (
+        {!stacked && selectedIndex >= 0 && width > 0 ? (
           <Animated.View
             pointerEvents="none"
             className="absolute bottom-[3px] start-[3px] top-[3px] rounded-full"
@@ -63,32 +71,47 @@ export function SegmentedControl<Value extends string | number>(
             ]}
           />
         ) : null}
-        {props.options.map((option) => {
-          const selected = option.value === props.selected;
-          return (
-            <Pressable
-              key={`${typeof option.value}:${option.value}`}
-              accessibilityRole={props.role ?? "button"}
-              accessibilityLabel={option.accessibilityLabel ?? option.label}
-              accessibilityState={{ selected }}
-              onPress={() => props.onSelect(option.value)}
-              className="flex-1 items-center justify-center rounded-full px-2 py-1 active:opacity-70"
-              style={{ minHeight: minHeight - 6 }}
-              // The track draws shorter than a 44pt touch target; the slop makes up the rest.
-              hitSlop={{ top: (50 - minHeight) / 2, bottom: (50 - minHeight) / 2 }}
-            >
-              <AppText
-                textRole="footnote"
-                className={selected ? "font-t3-bold" : "font-t3-medium"}
-                style={{
-                  color: selected ? selectedTextColor : mutedColor,
-                }}
-              >
-                {option.label}
-              </AppText>
-            </Pressable>
-          );
-        })}
+        {rows.map((row, rowIndex) => (
+          <View key={row.map((option) => String(option.value)).join(":")} className="flex-row">
+            {row.map((option, _index, all) => {
+              const scale = segmentLabelScale(all, width, fontSize);
+              const selected = option.value === props.selected;
+              return (
+                <Pressable
+                  key={`${typeof option.value}:${option.value}`}
+                  accessibilityRole={props.role ?? "button"}
+                  accessibilityLabel={option.accessibilityLabel ?? option.label}
+                  accessibilityState={{ selected }}
+                  onPress={() => props.onSelect(option.value)}
+                  className="flex-1 items-center justify-center rounded-full px-2 py-1 active:opacity-70"
+                  style={{
+                    minHeight: minHeight - 6,
+                    ...(stacked && selected ? { backgroundColor: selectedColor } : {}),
+                  }}
+                  // The track draws shorter than a touch target; the slop makes up the rest.
+                  hitSlop={{
+                    top: rowIndex === 0 ? slop : 0,
+                    bottom: rowIndex === rows.length - 1 ? slop : 0,
+                  }}
+                >
+                  <AppText
+                    textRole="footnote"
+                    // One line, sized here: Android's own shrink-to-fit measures before layout
+                    // and shrinks labels that fit, so only a label too wide for its segment shrinks.
+                    numberOfLines={1}
+                    className={selected ? "font-t3-bold" : "font-t3-medium"}
+                    style={{
+                      color: selected ? selectedTextColor : mutedColor,
+                      ...(scale < 1 ? { fontSize: footnote * scale } : {}),
+                    }}
+                  >
+                    {option.label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
       </View>
     </View>
   );
