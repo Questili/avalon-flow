@@ -79,7 +79,6 @@ describe("notification landings", () => {
       _tag: "record",
       recordKind: "task",
       key: "W-1",
-      commentIds: ["comment-1"],
       fallback: { chatId: "chat_dm", messageId: "m_1" },
     },
     { _tag: "record", recordKind: "deal", key: "D-1" },
@@ -87,7 +86,7 @@ describe("notification landings", () => {
       _tag: "set",
       title: "Work updates",
       records: [
-        { recordKind: "task", key: "W-1", commentIds: ["comment-1"] },
+        { recordKind: "task", key: "W-1" },
         { recordKind: "project", key: "P-1" },
       ],
     },

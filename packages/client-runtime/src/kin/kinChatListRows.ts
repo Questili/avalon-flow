@@ -229,13 +229,28 @@ export function kinChatListFold(
     const sentMs = Date.parse(row.view.sentAt);
     return !Number.isNaN(sentMs) && now - sentMs < settleWindowMs;
   };
-  const comesUp = (row: KinChatListRow) =>
-    row.view.unread > 0 ||
-    row.quietNew ||
-    row.needsYou ||
-    row.working ||
-    recent(row) ||
-    options.keptUp?.has(row.chat.chatId) === true;
+  const taskSettled = (row: KinChatListRow) => {
+    const task = row.chat.task;
+    if (task === undefined) return false;
+    if (task.state !== "done" && task.state !== "dropped") return false;
+    if (row.view.unread > 0 && task.closedAt !== null && row.view.sentAt !== null) {
+      const closedMs = Date.parse(task.closedAt);
+      const sentMs = Date.parse(row.view.sentAt);
+      if (!Number.isNaN(closedMs) && !Number.isNaN(sentMs) && sentMs > closedMs) return false;
+    }
+    return true;
+  };
+  const comesUp = (row: KinChatListRow) => {
+    if (taskSettled(row)) return false;
+    return (
+      row.view.unread > 0 ||
+      row.quietNew ||
+      row.needsYou ||
+      row.working ||
+      (row.chat.task === undefined && recent(row)) ||
+      options.keptUp?.has(row.chat.chatId) === true
+    );
+  };
   const loose = rest.filter((row) => row.pinnedAt === null);
   const up = [...fixed, ...pinned, ...loose.filter(comesUp)];
   const settled = loose.filter((row) => !comesUp(row));
@@ -291,6 +306,16 @@ export function kinChatListRowPinnable(
 ): boolean {
   return !fixed.has(row.chat.chatId) && !row.retired && kinPeopleChatWith(row.chat, me) === null;
 }
+
+/** Beside Pin: puts a read chat back to unread for this person; opening it reads it again. */
+export const KIN_CHATS_UNREAD = {
+  mark: msg("Mark unread"),
+  failed: "Marking this chat unread",
+} as const;
+
+/** A read chat with something in it; the host moves the mark back to the last message from someone else. */
+export const kinChatListRowMarksUnread = (row: KinChatListRow): boolean =>
+  row.view.unread === 0 && !row.fresh;
 
 /** The line over the settled chats on web; T3's shelf header on the phone draws its own. */
 export const KIN_CHATS_SETTLED = "Settled";

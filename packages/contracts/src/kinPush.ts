@@ -18,7 +18,7 @@ import {
   KinWidgetId,
   type KinMessageLink,
 } from "./kinChat.ts";
-import { KinRecordComment, KinRecordKey } from "./kinWork.ts";
+import { KinRecordKey } from "./kinWork.ts";
 
 /**
  * A native APNs device token in lowercase hex (Apple says not to fix the length; today it is 32
@@ -85,7 +85,6 @@ export type KinPushSubject = typeof KinPushSubject.Type;
 const landingRecord = {
   recordKind: Schema.Literals(["task", "client", "project", "doc", "deal", "entry"]),
   key: KinRecordKey,
-  commentIds: Schema.optional(Schema.Array(KinRecordComment.fields.commentId)),
 };
 
 const noticeAnchor = { chatId: KinChatId, messageId: KinMessageId };

@@ -1,7 +1,8 @@
-import { KinMemberId, type KinChatId, type KinOrgId } from "@t3tools/contracts";
+import { KinMemberId, KinPersonId, type KinChatId, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { actorCanSeeChat } from "./memberAccess.ts";
 import { linkableText } from "./messageLinks.ts";
 
 export interface MentionCandidate {
@@ -74,10 +75,15 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
   body: string,
 ) {
   if (!body.includes("@")) return [] as ReadonlyArray<KinMemberId>;
+  const [linked] = yield* sql<{ taskRecordId: string | null }>`SELECT
+      task_record_id AS "taskRecordId"
+    FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${chatId} LIMIT 1`;
+  const taskRecordId = linked?.taskRecordId ?? null;
   const rows = yield* sql<{
     memberId: string;
     name: string;
     handle: string | null;
+    personId: string | null;
   }>`SELECT m.member_id AS "memberId",
       CASE m.principal_kind
         WHEN 'agent' THEN a.display_name
@@ -86,7 +92,8 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
       CASE m.principal_kind
         WHEN 'person' THEN p.handle
         ELSE NULL
-      END AS handle
+      END AS handle,
+      COALESCE(m.person_id, a.owner_person_id) AS "personId"
     FROM kin_chat_members m
     LEFT JOIN kin_agents a ON m.principal_kind = 'agent'
       AND a.org_id = m.org_id AND a.agent_id = m.agent_id
@@ -98,6 +105,14 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
     ORDER BY m.joined_at, CASE m.principal_kind WHEN 'agent' THEN 0 ELSE 1 END, m.member_id`;
   const candidates: Array<MentionCandidate> = [];
   for (const row of rows) {
+    if (taskRecordId !== null) {
+      if (row.personId === null) continue;
+      const canSee = yield* actorCanSeeChat(
+        { _tag: "person", orgId, personId: KinPersonId.make(row.personId) },
+        { chatId, teamId: null, taskRecordId },
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      if (!canSee) continue;
+    }
     const memberId = KinMemberId.make(row.memberId);
     candidates.push({ memberId, name: row.name });
     if (

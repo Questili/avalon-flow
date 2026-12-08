@@ -98,6 +98,7 @@ import { useKinWorkLink } from "./state/kinWorkLink";
 import { useKinOpenPlace } from "./state/kinHomeTab";
 import { useKinIsOwnerLevel } from "./state/kinChatOnly";
 import { useUnadjustedBottomInset } from "../../components/ui/useBarInset";
+import { useKinTaskRowChat } from "./components/KinTaskDiscuss";
 
 export type KinProjectParams = {
   readonly environmentId: string;
@@ -649,6 +650,7 @@ function KinProjectTasksSection(
   },
 ) {
   const { view } = props;
+  const rowChat = useKinTaskRowChat(props.environmentId, props.orgId);
   const read = useKinProjectTasks(props, view.key, KIN_PROJECT_SHOWN.phone.tasks);
   const tasks = kinProjectTasks(read, view.openTasks);
   const next = view.nextMilestone;
@@ -670,6 +672,7 @@ function KinProjectTasksSection(
             key={record.key}
             inset
             row={kinWorkRow(record, props.names, props.now, { party: null, project: view.ref })}
+            discussion={rowChat(record.key, record.discussion)}
             saving={false}
             onPress={() => props.onOpenTask(record.key)}
             onAct={null}

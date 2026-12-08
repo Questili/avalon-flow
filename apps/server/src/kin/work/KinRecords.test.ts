@@ -110,8 +110,7 @@ import * as OwnerDocs from "./ownerDocs.ts";
 import * as OwnerMoney from "./ownerMoney.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import { makeKinWorkHandlers } from "./rpcHandlers.ts";
-import { comment } from "./workComments.ts";
-import * as WorkComments from "./workComments.ts";
+import { discuss } from "./taskDiscuss.ts";
 import * as WorkStream from "./workStream.ts";
 import { defineList, proposalFor, presetDefinition, presetList } from "./registers.ts";
 import { ensureBankList, findBankList } from "./statements/bankList.ts";
@@ -1185,10 +1184,10 @@ const keptForPerson = [
       // Blank words write nothing, and say nothing was noted.
       const blank = yield* scene.write(given!.eventId, { notes: "  " });
       assert.include(blank, { notesKept: LeadWork.NOTES_KEPT_BLANK });
-      // New words at a revision since changed are refused, and noted nowhere.
+      // A stale revision on a real field change is refused; notes stay the person's.
       assert.include(
         yield* Effect.flip(
-          scene.write(given!.eventId, { notes: "Invented: stale", expectedRev: seen }),
+          scene.write(given!.eventId, { title: "Invented: stale", expectedRev: seen }),
         ),
         { reason: "conflict" },
       );
@@ -1201,20 +1200,7 @@ const keptForPerson = [
       const noted = yield* scene.sql<{ authorKind: string; authorId: string; body: string }>`
         SELECT author_kind AS "authorKind", author_id AS "authorId", body
         FROM kin_record_comments WHERE org_id = ${orgId} ORDER BY seq`;
-      assert.deepStrictEqual(noted, [
-        { authorKind: "agent", authorId: lead, body: "Invented: drafted, waiting on prices" },
-      ]);
-      // Stopped and resumed, its turn writes the same words for the same event once; new words
-      // are a new note.
-      yield* scene.resume();
-      yield* scene.write(given!.eventId, { notes: status.notes });
-      yield* scene.write(given!.eventId, { notes: "Invented: prices are in" });
-      const bodies = yield* scene.sql<{ body: string }>`SELECT body FROM kin_record_comments
-        WHERE org_id = ${orgId} ORDER BY seq`;
-      assert.deepStrictEqual(
-        bodies.map((one) => one.body),
-        [status.notes, "Invented: prices are in"],
-      );
+      assert.deepStrictEqual(noted, []);
       // Notes the agent wrote itself it may write over, as before.
       yield* scene.sql`UPDATE kin_records SET notes = '' WHERE org_id = ${orgId} AND key = 'W-1'`;
       yield* scene.write(given!.eventId, { notes: "Invented: its own status" });
@@ -1904,10 +1890,8 @@ it.effect(
         "kin.work.update",
         // Whoever may change the task, through the same write (`ownerWork.tickStep`).
         "kin.work.tickStep",
-        // Anyone who sees the entry; its author or the owner level removes one.
-        "kin.work.comment",
-        "kin.work.commentRemove",
-        "kin.work.comments",
+        // Anyone who sees the task opens or creates its discussion chat.
+        "kin.work.discuss",
         // Whoever may edit the entry; the service checks `can.edit`.
         "kin.work.linkAdd",
         "kin.work.linkRemove",
@@ -1932,7 +1916,7 @@ it.effect(
         ...Object.values(KIN_WORK_WS_METHODS),
         ...KinFinanceRpcs.map((rpc) => rpc._tag),
       ];
-      assert.lengthOf(methods, 58);
+      assert.lengthOf(methods, 56);
       for (const method of methods)
         assert.strictEqual(kinRpcAccess(method) === "person", teammate.has(method), method);
     }).pipe(Effect.provide(layer)),
@@ -2466,13 +2450,9 @@ it.effect("a non-holder on a private project task can only read, comment or leav
       repeat: false,
       links: false,
     });
-    assert.isTrue(
-      (yield* comment([mate], {
-        ...input,
-        body: "Invented: ready for review.",
-        clientRequestId: "with-comment",
-      })).created,
-    );
+    const discussed = yield* discuss([mate], input);
+    assert.strictEqual(discussed._tag, "chat");
+    assert.isTrue(discussed.created);
     const left = yield* OwnerWork.update([mate], {
       ...input,
       alsoOn: [person(devId), person(zoyaId)],
@@ -2486,7 +2466,11 @@ it.effect("a non-holder on a private project task can only read, comment or leav
 
     yield* OwnerWork.assign([owner], { orgId, key: task.key, to: person(mateId) });
     assert.strictEqual((yield* OwnerDocs.get([mate], docInput)).key, doc.key);
-  }).pipe(Effect.provide(layer)),
+  }).pipe(
+    Effect.provide(
+      Layer.provideMerge(ChatHub.layer, Layer.provideMerge(ChatRepository.layer, layer)),
+    ),
+  ),
 );
 
 it.effect("owner level, the holder and the giver can still add and remove With", () =>
@@ -2681,15 +2665,8 @@ it.effect(
         yield* turnPeople({ orgId, agentId: lead, wakeupId: "mate-joined-turn" }),
         { people: [mateId], askers: [] },
       );
-      // Its head start goes on the task: its progress, a comment and its own draft lines.
+      // Its head start goes on the task: its progress and its own draft lines.
       yield* records.update(orgId, helper, task.key, { state: "doing" });
-      assert.include(
-        yield* WorkComments.leadComment(scopeOf(lead), {
-          key: task.key,
-          body: "Invented: two quotes drafted",
-        }),
-        { key: task.key },
-      );
       // A person's own word in the turn lets it, and the tools take who is on it by name. Kin's
       // private copy of their group words, an agent's relay or another chat's message does not.
       const say = Effect.fn(function* (
@@ -3201,57 +3178,6 @@ it.effect(
           assert.strictEqual(row.confirmed, 0, row.title);
         }
       }
-    }).pipe(Effect.provide(layer)),
-);
-
-it.effect(
-  "a task made on the owner's own comment is kept and given at once; through a coding agent it is also kept without the in-person authority",
-  () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      const records = yield* KinRecords.KinRecords;
-      const held = (yield* records.create(orgId, ownerWrites, {
-        originKey: "reimburse",
-        title: "Invented: tally partner reimbursements",
-        owner: toLead,
-      })).row;
-      // His comment on it, by his own hand or through his coding agent, wakes its holder.
-      const commentTurn = (seq: number, codingAgentKey: string | null) =>
-        Effect.gen(function* () {
-          yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq,
-              author_kind, author_id, body, request_hash, created_at, coding_agent_key)
-            VALUES (${orgId}, ${`c-${seq}`}, ${held.recordId}, ${seq}, 'person', ${ownerId},
-              'Get the other lead to build it if it is not possible today', ${`h-${seq}`}, 0,
-              ${codingAgentKey})`;
-          yield* records.commented(orgId, ownerId, held, seq, "Build it");
-          const wakeupId = `wake-${seq}`;
-          yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE status = 'running'`;
-          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
-              started_at, status, event_ids, audience)
-            VALUES (${wakeupId}, ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'running', '[]',
-              'owner_only')`;
-          yield* sql`UPDATE kin_events SET wakeup_id = ${wakeupId}, state = 'claimed'
-            WHERE wakeup_id IS NULL AND agent_id = ${lead}
-              AND json_extract(json, '$.reason') = 'commented'`;
-          const [event] = yield* sql<{ id: string }>`SELECT event_id AS id FROM kin_events
-            WHERE wakeup_id = ${wakeupId} ORDER BY event_id`;
-          return LeadWork.create(scopeOf(lead), {
-            sourceEventId: event!.id,
-            records: [{ title: `Invented: build the reimbursement tag ${seq}`, owner: other }],
-          });
-        });
-      const own = yield* yield* commentTurn(1, null);
-      assert.notProperty(own.records[0], "suggested");
-      assert.include(yield* leadInOf("wake-1"), IN_PERSON);
-      const viaKey = yield* yield* commentTurn(2, "invented-key");
-      assert.notProperty(viaKey.records[0], "suggested");
-      assert.notInclude(yield* leadInOf("wake-2"), IN_PERSON);
-      // Only the comment with a human assigner starts the other lead.
-      assert.deepStrictEqual(
-        (yield* wakes).filter((wake) => wake[0] === other),
-        [[other, "assigned", own.records[0]!.key, ownerId]],
-      );
     }).pipe(Effect.provide(layer)),
 );
 

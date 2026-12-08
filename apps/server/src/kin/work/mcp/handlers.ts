@@ -127,8 +127,11 @@ export const handlers = McpToolAccess.toLayer(KinWorkToolkit, {
     }, failure),
   ),
   record_comment: McpToolAccess.actsAsCaller(
-    Effect.fn("KinWorkToolkit.comment")(function* (input) {
-      return yield* Comments.leadComment(yield* McpInvocationContext, input);
+    Effect.fn("KinWorkToolkit.commentRemoved")(function* (input) {
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message: `record_comment was removed. Use kin_chat_post with task: "${input.key}" instead.`,
+      });
     }, failure),
   ),
   record_link: McpToolAccess.actsAsCaller(
