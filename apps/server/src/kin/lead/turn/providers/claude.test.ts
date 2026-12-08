@@ -1490,12 +1490,14 @@ it.effect(
           },
         },
       ]);
-      // Unseen links, query/path extensions, and query-only links are refused with PAGE_NOT_GIVEN.
+      // Unseen links, query/path extensions, query-only and commentary-only links are refused with PAGE_NOT_GIVEN.
       for (const badUrl of [
         "https://example.com/compare",
         "https://vendor.example/docs?d=private-data",
         "https://vendor.example/docs/private-data",
         "https://query-only.example/leak",
+        // Appears only in the search model's commentary, which can repeat the agent's own query.
+        "https://vendor.example/summary",
       ]) {
         assert.strictEqual(
           yield* Effect.promise(() => hookDenial(full, "WebFetch", { url: badUrl })),
@@ -2045,7 +2047,8 @@ it.effect(
           },
         },
       ]);
-      // Links returned in a fetched page are recorded too.
+      // A fetch's processed result is model-written (it can repeat an address from the agent's own
+      // prompt), so an address that appears only there is never opened.
       yield* hookOutputs(child!, {
         ...hookBase,
         hook_event_name: "PostToolUse",
@@ -2061,7 +2064,10 @@ it.effect(
         },
         tool_use_id: "tool-del-fetch",
       });
-      assert.isUndefined(yield* denial(child, "WebFetch", { url: "https://example.com/specs" }));
+      assert.strictEqual(
+        yield* denial(child, "WebFetch", { url: "https://example.com/specs" }),
+        PAGE_NOT_GIVEN,
+      );
       assert.strictEqual(
         yield* denial(child, "WebFetch", { url: "https://example.com/docs?d=secret" }),
         PAGE_NOT_GIVEN,

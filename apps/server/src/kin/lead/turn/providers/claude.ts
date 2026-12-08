@@ -361,20 +361,15 @@ const refused = (reason?: string) => ({
 const extractClaudeWebLinks = (toolName: string, response: unknown) => {
   const urls: Array<string> = [];
   const texts: Array<string> = [];
-  if (typeof response === "string") {
-    texts.push(response);
-    return { urls, texts };
-  }
+  // Model-written text (a bare string response, search commentary, a fetch's processed result) can
+  // repeat an address the agent itself put in its query or prompt, so it never counts as shown.
+  if (typeof response === "string") return { urls, texts };
   if (!Predicate.isObject(response) || Array.isArray(response)) return { urls, texts };
   const record = response as Record<string, unknown>;
   if (toolName === "WebSearch") {
-    // Only extract from search results, never from `query` (which the model wrote).
+    // Only the search hits themselves: never `query`, never the string entries (model commentary).
     if (Array.isArray(record.results)) {
       for (const entry of record.results) {
-        if (typeof entry === "string") {
-          texts.push(entry);
-          continue;
-        }
         if (Predicate.isObject(entry) && Array.isArray((entry as { content?: unknown }).content)) {
           for (const hit of (entry as { content: ReadonlyArray<unknown> }).content) {
             if (!Predicate.isObject(hit)) continue;
@@ -390,8 +385,6 @@ const extractClaudeWebLinks = (toolName: string, response: unknown) => {
   }
   if (toolName === "WebFetch") {
     if (typeof record.url === "string") urls.push(record.url);
-    if (typeof record.result === "string") texts.push(record.result);
-    if (typeof record.content === "string") texts.push(record.content);
   }
   return { urls, texts };
 };

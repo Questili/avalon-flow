@@ -168,12 +168,9 @@ const option = (request: AcpSchema.RequestPermissionRequest, kind: "allow" | "re
 type TerminalApproval = { sessionId: string; command: string; cwd: string };
 
 const ACP_FETCH_URL_KEYS: ReadonlySet<string> = new Set(["url", "Url", "URL"]);
-const ACP_FETCH_STRING_KEYS: ReadonlySet<string> = new Set([
-  "prompt",
-  "format",
-  "variant",
-  "toolSummary",
-]);
+// No `prompt` or `toolSummary`: with one, the fetch's output is model-written and could repeat an
+// address the agent built, which would then count as shown.
+const ACP_FETCH_STRING_KEYS: ReadonlySet<string> = new Set(["format", "variant"]);
 const ACP_FETCH_NUMBER_KEYS: ReadonlySet<string> = new Set([
   "timeout",
   "offset",
