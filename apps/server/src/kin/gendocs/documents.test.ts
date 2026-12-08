@@ -252,16 +252,20 @@ const toolchain = Layer.succeed(KinToolchain, {
   present: () => Effect.undefined,
   fonts: () => Effect.undefined,
 });
-const layer = renderer.pipe(
-  Layer.provideMerge(toolchain),
-  Layer.provideMerge(Workspace.layer),
-  Layer.provideMerge(Vcs.layer),
-  Layer.provideMerge(chat),
-  Layer.provideMerge(base),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-documents-" })),
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, PlatformCrypto.layer)),
-  withFixtureClock(Date.parse("2026-11-12T06:00:00.000Z")),
-);
+const makeLayer = (
+  baseDirOrPrefix: string | { readonly prefix: string } = { prefix: "kin-documents-" },
+) =>
+  renderer.pipe(
+    Layer.provideMerge(toolchain),
+    Layer.provideMerge(Workspace.layer),
+    Layer.provideMerge(Vcs.layer),
+    Layer.provideMerge(chat),
+    Layer.provideMerge(base),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDirOrPrefix)),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, PlatformCrypto.layer)),
+    withFixtureClock(Date.parse("2026-11-12T06:00:00.000Z")),
+  );
+const layer = makeLayer();
 
 const git = (cwd: string, ...args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -4140,8 +4144,20 @@ describe("files the agent makes", () => {
       assert.match(bare.message, /give its full path in file/);
       assert.sameMembers([...new Set(shownCards)], ["D-1"]);
       // A screenshot a delegated run left in its Scratch folder is filed as an image with its card.
-      const shots = `${config.baseDir}/scratch/review-run/shots`;
+      const sql = yield* SqlClient.SqlClient;
+      const reviewRunDir = `${config.baseDir}/scratch/review-run`;
+      const shots = `${reviewRunDir}/shots`;
       yield* fs.makeDirectory(shots, { recursive: true });
+      yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        VALUES ('proj-scratch-review', 'Scratch', ${`${config.baseDir}/scratch`}, '[]', ${at}, ${at})`;
+      yield* sql`INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json
+        ) VALUES
+          ('review-run', 'proj-scratch-review', 'Review run', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: reviewRunDir })})`;
+      yield* sql`INSERT INTO orchestration_v2_projection_subagents (
+          subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json
+        ) VALUES
+          ('sub-review', 'lead-thread', 'run-1', 'node-1', 'claude', 'review-run', 'app_owned', 'completed', ${at}, '{}')`;
       const png = `${shots}/phone-390-save-alert.png`;
       yield* fs.writeFile(png, Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0));
       const shot = yield* AgentFiles.fileDocument(scope, {
@@ -4161,220 +4177,325 @@ describe("files the agent makes", () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
+  const runProductionLayoutCheck = (tmpDirValue: string) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const fs = yield* FileSystem.FileSystem;
+      const sql = yield* SqlClient.SqlClient;
+      const config = yield* ServerConfig;
+      const previousTmpdir = Reflect.get(process.env, "TMPDIR") as string | undefined;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          Reflect.set(process.env, "TMPDIR", tmpDirValue);
+        }),
+        () =>
+          Effect.sync(() => {
+            if (previousTmpdir === undefined) {
+              Reflect.deleteProperty(process.env, "TMPDIR");
+            } else {
+              Reflect.set(process.env, "TMPDIR", previousTmpdir);
+            }
+          }),
+      );
+
+      const pdfBytes = "%PDF-1.7\n1 0 obj\n<< /Type /Page >>\nendobj\n%%EOF\n";
+      const pngBytes = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0);
+
+      const ownLeadDir = `${config.stateDir}/kin/${encodeURIComponent(orgId)}/memory-read-${lead}`;
+      const otherLeadDir = `${config.stateDir}/kin/${encodeURIComponent(orgId)}/memory-read-other-lead`;
+      const otherOrgDir = `${config.stateDir}/kin/other-org/memory-read-${lead}`;
+      const writerDir = `${config.stateDir}/kin/${encodeURIComponent(orgId)}/memory`;
+      const ownScratch = `${config.baseDir}/scratch/own-delegated-task`;
+      const otherScratch = `${config.baseDir}/scratch/other-person-task`;
+      const ownWorktree = `${config.worktreesDir}/repo/own-branch`;
+      const otherWorktree = `${config.worktreesDir}/repo/other-branch`;
+      const clerkDir = `${config.stateDir}/clerk`;
+      const relayClientsDir = `${config.stateDir}/relay-clients`;
+      for (const dir of [
+        config.browserArtifactsDir,
+        config.secretsDir,
+        ownLeadDir,
+        otherLeadDir,
+        otherOrgDir,
+        writerDir,
+        ownScratch,
+        otherScratch,
+        ownWorktree,
+        otherWorktree,
+        clerkDir,
+        relayClientsDir,
+      ]) {
+        yield* fs.makeDirectory(dir, { recursive: true });
+      }
+
+      // Seed this lead's own thread and its delegated Scratch + worktree child threads.
+      yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        VALUES ('proj-lead', 'Lead', ${ownLeadDir}, '[]', ${at}, ${at}),
+               ('proj-scratch', 'Scratch', ${`${config.baseDir}/scratch`}, '[]', ${at}, ${at}),
+               ('proj-repo', 'Repo', ${`${config.worktreesDir}/repo`}, '[]', ${at}, ${at})`;
+      yield* sql`INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json
+        ) VALUES
+          ('lead-thread', 'proj-lead', 'Lead turn', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: null })}),
+          ('child-scratch', 'proj-scratch', 'Own scratch', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: ownScratch })}),
+          ('child-worktree', 'proj-repo', 'Own worktree', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: ownWorktree })}),
+          ('other-scratch', 'proj-scratch', 'Other scratch', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: otherScratch })})`;
+      yield* sql`INSERT INTO orchestration_v2_projection_subagents (
+          subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json
+        ) VALUES
+          ('sub-1', 'lead-thread', 'run-1', 'node-1', 'claude', 'child-scratch', 'app_owned', 'completed', ${at}, '{}'),
+          ('sub-2', 'lead-thread', 'run-1', 'node-1', 'claude', 'child-worktree', 'app_owned', 'completed', ${at}, '{}')`;
+
+      // 1. Preview screenshot under browserArtifactsDir -> works.
+      const shotPath = `${config.browserArtifactsDir}/preview-shot.png`;
+      yield* fs.writeFile(shotPath, pngBytes);
+      const shotRes = yield* AgentFiles.fileDocument(scope, {
+        title: "Preview screenshot",
+        file: shotPath,
+        sourceEventId: "event-3",
+      });
+      assert.lengthOf(shotRes.documents, 1);
+
+      // 2. File in the calling lead's own working folder -> works.
+      const ownPdf = `${ownLeadDir}/own-brief.pdf`;
+      yield* fs.writeFileString(ownPdf, pdfBytes);
+      const ownRes = yield* AgentFiles.fileDocument(scope, {
+        title: "Lead folder report",
+        file: ownPdf,
+        sourceEventId: "event-3",
+      });
+      assert.lengthOf(ownRes.documents, 1);
+
+      // 3. File in /tmp -> works.
+      const slashTmpPdf = `/tmp/kin-round3-${NodeCrypto.randomBytes(6).toString("hex")}.pdf`;
+      yield* Effect.acquireRelease(fs.writeFileString(slashTmpPdf, pdfBytes), () =>
+        fs.remove(slashTmpPdf, { force: true }).pipe(Effect.ignore),
+      );
+      const tmpRes = yield* AgentFiles.fileDocument(scope, {
+        title: "Slash tmp report",
+        file: slashTmpPdf,
+        sourceEventId: "event-3",
+      });
+      assert.lengthOf(tmpRes.documents, 1);
+
+      // 4. Files in this lead's own delegated Scratch and worktree -> work.
+      const ownScratchShot = `${ownScratch}/screen.png`;
+      yield* fs.writeFile(ownScratchShot, pngBytes);
+      const ownWtPdf = `${ownWorktree}/summary.pdf`;
+      yield* fs.writeFileString(ownWtPdf, pdfBytes);
+      assert.lengthOf(
+        (yield* AgentFiles.fileDocument(scope, {
+          title: "Own delegated scratch",
+          file: ownScratchShot,
+          sourceEventId: "event-3",
+        })).documents,
+        1,
+      );
+      assert.lengthOf(
+        (yield* AgentFiles.fileDocument(scope, {
+          title: "Own delegated worktree",
+          file: ownWtPdf,
+          sourceEventId: "event-3",
+        })).documents,
+        1,
+      );
+
+      // 5. Server secrets, state/token/db files, other agents/people, and other tasks' folders -> refused directly and through links.
+      const dbFile = config.dbPath;
+      const dbWal = `${config.dbPath}-wal`;
+      const ownerDb = `${config.stateDir}/server-owner.sqlite`;
+      const secretKeyPdf = `${config.secretsDir}/signing-key.pdf`;
+      const settingsJson = config.settingsPath;
+      const clerkTokensJson = `${clerkDir}/clerk-tokens.json`;
+      const shellCacheJson = `${config.stateDir}/shell-environment-cache.json`;
+      const catalogJson = `${config.stateDir}/connection-catalog.json`;
+      const relayClientJson = `${relayClientsDir}/client-1.json`;
+      const attachmentPdf = `${config.attachmentsDir}/owner-upload.pdf`;
+      const otherLeadPdf = `${otherLeadDir}/other-agent.pdf`;
+      const otherOrgPdf = `${otherOrgDir}/other-person.pdf`;
+      const writerPdf = `${writerDir}/writer-copy.pdf`;
+      const otherScratchPdf = `${otherScratch}/foreign.pdf`;
+      const otherWorktreePdf = `${otherWorktree}/foreign.pdf`;
+      for (const [target, content] of [
+        [dbFile, pdfBytes],
+        [dbWal, pdfBytes],
+        [ownerDb, pdfBytes],
+        [secretKeyPdf, pdfBytes],
+        [settingsJson, '{"secret":"invented"}'],
+        [clerkTokensJson, '{"token":"invented-clerk"}'],
+        [shellCacheJson, '{"env":"invented-shell"}'],
+        [catalogJson, '{"host":"invented-catalog"}'],
+        [relayClientJson, '{"relay":"invented-relay"}'],
+        [attachmentPdf, pdfBytes],
+        [otherLeadPdf, pdfBytes],
+        [otherOrgPdf, pdfBytes],
+        [writerPdf, pdfBytes],
+        [otherScratchPdf, pdfBytes],
+        [otherWorktreePdf, pdfBytes],
+      ] as const) {
+        yield* fs.writeFileString(target, content);
+      }
+
+      const directRefusals = [
+        secretKeyPdf,
+        settingsJson,
+        clerkTokensJson,
+        shellCacheJson,
+        catalogJson,
+        relayClientJson,
+        attachmentPdf,
+        otherLeadPdf,
+        otherOrgPdf,
+        writerPdf,
+        otherScratchPdf,
+        otherWorktreePdf,
+      ];
+      for (const blocked of directRefusals) {
+        const err = yield* AgentFiles.fileDocument(scope, {
+          title: "Blocked direct",
+          file: blocked,
+          sourceEventId: "event-3",
+        }).pipe(Effect.flip);
+        assert.match(err.message, /isn't in an allowed folder/);
+      }
+      // Database paths are refused (unsupported extension directly, and symlinked with .pdf name).
+      for (const dbTarget of [dbFile, dbWal, ownerDb]) {
+        const directErr = yield* AgentFiles.fileDocument(scope, {
+          title: "Blocked db direct",
+          file: dbTarget,
+          sourceEventId: "event-3",
+        }).pipe(Effect.flip);
+        assert.match(directErr.message, /^Nothing was filed/);
+      }
+
+      // Symlinks planted inside the lead's own allowed folder pointing to every secret/foreign path -> refused.
+      const linkTargets = [
+        ["db-link.pdf", dbFile],
+        ["db-wal-link.pdf", dbWal],
+        ["owner-db-link.pdf", ownerDb],
+        ["key-link.pdf", secretKeyPdf],
+        ["settings-link.json", settingsJson],
+        ["clerk-link.json", clerkTokensJson],
+        ["shell-cache-link.json", shellCacheJson],
+        ["catalog-link.json", catalogJson],
+        ["relay-link.json", relayClientJson],
+        ["attachment-link.pdf", attachmentPdf],
+        ["other-lead-link.pdf", otherLeadPdf],
+        ["other-org-link.pdf", otherOrgPdf],
+        ["writer-link.pdf", writerPdf],
+        ["other-scratch-link.pdf", otherScratchPdf],
+        ["other-wt-link.pdf", otherWorktreePdf],
+      ] as const;
+      for (const [linkName, target] of linkTargets) {
+        const linkPath = `${ownLeadDir}/${linkName}`;
+        yield* fs.symlink(target, linkPath);
+        const err = yield* AgentFiles.fileDocument(scope, {
+          title: `Blocked ${linkName}`,
+          file: linkPath,
+          sourceEventId: "event-3",
+        }).pipe(Effect.flip);
+        assert.match(err.message, /it's a link/);
+      }
+
+      // Symlinked parent folder inside ownLeadDir pointing to secrets / another agent -> refused.
+      yield* fs.symlink(config.secretsDir, `${ownLeadDir}/secrets-dir-link`);
+      yield* fs.symlink(otherLeadDir, `${ownLeadDir}/other-lead-dir-link`);
+      for (const viaDirLink of [
+        `${ownLeadDir}/secrets-dir-link/signing-key.pdf`,
+        `${ownLeadDir}/other-lead-dir-link/other-agent.pdf`,
+      ]) {
+        const err = yield* AgentFiles.fileDocument(scope, {
+          title: "Blocked parent link",
+          file: viaDirLink,
+          sourceEventId: "event-3",
+        }).pipe(Effect.flip);
+        assert.match(err.message, /it's a link/);
+      }
+    });
+
   it.effect(
-    "allows screenshots, the lead's own folder, /tmp, and own delegated tasks while refusing secrets and other folders in production layout",
+    "allows screenshots, the lead's own folder, /tmp, and own delegated tasks while refusing secrets and other folders in production layout (both under /tmp and outside it)",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        // 1. Server baseDir sits inside /tmp with TMPDIR=/tmp (CI / Linux temp-root layout).
+        const baseInsideTmp = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "kin-docs-intmp-" }),
+        );
+        yield* runProductionLayoutCheck("/tmp").pipe(Effect.provide(makeLayer(baseInsideTmp)));
+
+        // 2. Server baseDir sits outside /tmp with a disjoint TMPDIR (production layout).
+        const baseOutsideTmp = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ directory: "/var/tmp", prefix: "kin-docs-ext-" }),
+        );
+        const disjointTmp = yield* fs.makeTempDirectoryScoped({
+          directory: "/tmp",
+          prefix: "kin-agent-tmp-",
+        });
+        yield* runProductionLayoutCheck(disjointTmp).pipe(
+          Effect.provide(makeLayer(baseOutsideTmp)),
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "never falls back to Scratch's project root when a delegated child has no worktreePath yet",
     () =>
       Effect.gen(function* () {
         yield* seed;
         const fs = yield* FileSystem.FileSystem;
         const sql = yield* SqlClient.SqlClient;
         const config = yield* ServerConfig;
-        const agentTmp = yield* fs.makeTempDirectoryScoped({ prefix: "kin-agent-tmp-" });
-        const previousTmpdir = Reflect.get(process.env, "TMPDIR") as string | undefined;
-        yield* Effect.acquireRelease(
-          Effect.sync(() => {
-            Reflect.set(process.env, "TMPDIR", agentTmp);
-          }),
-          () =>
-            Effect.sync(() => {
-              if (previousTmpdir === undefined) {
-                Reflect.deleteProperty(process.env, "TMPDIR");
-              } else {
-                Reflect.set(process.env, "TMPDIR", previousTmpdir);
-              }
-            }),
-        );
-
         const pdfBytes = "%PDF-1.7\n1 0 obj\n<< /Type /Page >>\nendobj\n%%EOF\n";
-        const pngBytes = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0);
 
-        // Production folder layout under config.baseDir (disjoint from os.tmpdir() and /tmp).
-        const ownLeadDir = `${config.stateDir}/kin/${encodeURIComponent(orgId)}/memory-read-${lead}`;
-        const otherLeadDir = `${config.stateDir}/kin/${encodeURIComponent(orgId)}/memory-read-other-lead`;
-        const otherOrgDir = `${config.stateDir}/kin/other-org/memory-read-${lead}`;
-        const writerDir = `${config.stateDir}/kin/${encodeURIComponent(orgId)}/memory`;
-        const ownScratch = `${config.baseDir}/scratch/own-delegated-task`;
-        const otherScratch = `${config.baseDir}/scratch/other-person-task`;
-        const ownWorktree = `${config.worktreesDir}/repo/own-branch`;
-        const otherWorktree = `${config.worktreesDir}/repo/other-branch`;
-        for (const dir of [
-          config.browserArtifactsDir,
-          config.secretsDir,
-          ownLeadDir,
-          otherLeadDir,
-          otherOrgDir,
-          writerDir,
-          ownScratch,
-          otherScratch,
-          ownWorktree,
-          otherWorktree,
-        ]) {
+        const scratchRoot = `${config.baseDir}/scratch`;
+        const ownReadyScratch = `${scratchRoot}/person-a-ready-task`;
+        const otherPersonScratch = `${scratchRoot}/person-b-private-task`;
+        for (const dir of [ownReadyScratch, otherPersonScratch]) {
           yield* fs.makeDirectory(dir, { recursive: true });
         }
 
-        // Seed this lead's own thread and its delegated Scratch + worktree child threads.
+        // Person A's lead has two delegated Scratch children: one still preparing (worktreePath: null,
+        // as written by Orchestrator.dispatchDelegatedTaskRequest before defer_start completes) and
+        // one with its own folder. Person B has a separate Scratch task under the same Scratch project.
         yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
-          VALUES ('proj-lead', 'Lead', ${ownLeadDir}, '[]', ${at}, ${at}),
-                 ('proj-scratch', 'Scratch', ${`${config.baseDir}/scratch`}, '[]', ${at}, ${at}),
-                 ('proj-repo', 'Repo', ${`${config.worktreesDir}/repo`}, '[]', ${at}, ${at})`;
+          VALUES ('proj-scratch', 'No project', ${scratchRoot}, '[]', ${at}, ${at})`;
         yield* sql`INSERT INTO orchestration_v2_projection_threads (
             thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json
           ) VALUES
-            ('lead-thread', 'proj-lead', 'Lead turn', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: null })}),
-            ('child-scratch', 'proj-scratch', 'Own scratch', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: ownScratch })}),
-            ('child-worktree', 'proj-repo', 'Own worktree', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: ownWorktree })}),
-            ('other-scratch', 'proj-scratch', 'Other scratch', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: otherScratch })})`;
+            ('child-a-pending', 'proj-scratch', 'Person A pending scratch', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: null })}),
+            ('child-a-ready', 'proj-scratch', 'Person A ready scratch', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: ownReadyScratch })}),
+            ('child-b-scratch', 'proj-scratch', 'Person B scratch', 'claude', 'full-access', 'default', ${at}, ${at}, ${JSON.stringify({ worktreePath: otherPersonScratch })})`;
         yield* sql`INSERT INTO orchestration_v2_projection_subagents (
             subagent_id, thread_id, run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json
           ) VALUES
-            ('sub-1', 'lead-thread', 'run-1', 'node-1', 'claude', 'child-scratch', 'app_owned', 'completed', ${at}, '{}'),
-            ('sub-2', 'lead-thread', 'run-1', 'node-1', 'claude', 'child-worktree', 'app_owned', 'completed', ${at}, '{}')`;
+            ('sub-a-pending', 'lead-thread', 'run-1', 'node-1', 'claude', 'child-a-pending', 'app_owned', 'running', ${at}, '{}'),
+            ('sub-a-ready', 'lead-thread', 'run-1', 'node-1', 'claude', 'child-a-ready', 'app_owned', 'completed', ${at}, '{}')`;
 
-        // 1. Preview screenshot under browserArtifactsDir -> works.
-        const shotPath = `${config.browserArtifactsDir}/preview-shot.png`;
-        yield* fs.writeFile(shotPath, pngBytes);
-        const shotRes = yield* AgentFiles.fileDocument(scope, {
-          title: "Preview screenshot",
-          file: shotPath,
-          sourceEventId: "event-3",
-        });
-        assert.lengthOf(shotRes.documents, 1);
-
-        // 2. File in the calling lead's own working folder -> works.
-        const ownPdf = `${ownLeadDir}/own-brief.pdf`;
+        const ownPdf = `${ownReadyScratch}/report-a.pdf`;
+        const otherPdf = `${otherPersonScratch}/report-b.pdf`;
+        const rootPdf = `${scratchRoot}/shared-root.pdf`;
         yield* fs.writeFileString(ownPdf, pdfBytes);
-        const ownRes = yield* AgentFiles.fileDocument(scope, {
-          title: "Lead folder report",
+        yield* fs.writeFileString(otherPdf, pdfBytes);
+        yield* fs.writeFileString(rootPdf, pdfBytes);
+
+        // Person A can file from their own ready child's Scratch folder.
+        const ok = yield* AgentFiles.fileDocument(scope, {
+          title: "Person A report",
           file: ownPdf,
           sourceEventId: "event-3",
         });
-        assert.lengthOf(ownRes.documents, 1);
+        assert.lengthOf(ok.documents, 1);
 
-        // 3. File in /tmp (distinct from os.tmpdir() on macOS) -> works.
-        const slashTmpPdf = `/tmp/kin-round2-${NodeCrypto.randomBytes(6).toString("hex")}.pdf`;
-        yield* Effect.acquireRelease(fs.writeFileString(slashTmpPdf, pdfBytes), () =>
-          fs.remove(slashTmpPdf, { force: true }).pipe(Effect.ignore),
-        );
-        const tmpRes = yield* AgentFiles.fileDocument(scope, {
-          title: "Slash tmp report",
-          file: slashTmpPdf,
-          sourceEventId: "event-3",
-        });
-        assert.lengthOf(tmpRes.documents, 1);
-
-        // 4. Files in this lead's own delegated Scratch and worktree -> work.
-        const ownScratchShot = `${ownScratch}/screen.png`;
-        yield* fs.writeFile(ownScratchShot, pngBytes);
-        const ownWtPdf = `${ownWorktree}/summary.pdf`;
-        yield* fs.writeFileString(ownWtPdf, pdfBytes);
-        assert.lengthOf(
-          (yield* AgentFiles.fileDocument(scope, {
-            title: "Own delegated scratch",
-            file: ownScratchShot,
-            sourceEventId: "event-3",
-          })).documents,
-          1,
-        );
-        assert.lengthOf(
-          (yield* AgentFiles.fileDocument(scope, {
-            title: "Own delegated worktree",
-            file: ownWtPdf,
-            sourceEventId: "event-3",
-          })).documents,
-          1,
-        );
-
-        // 5. Server secrets, database files, other agents/people, and other tasks' folders -> refused directly and through links.
-        const dbFile = config.dbPath;
-        const dbWal = `${config.dbPath}-wal`;
-        const secretKeyPdf = `${config.secretsDir}/signing-key.pdf`;
-        const settingsJson = config.settingsPath;
-        const attachmentPdf = `${config.attachmentsDir}/owner-upload.pdf`;
-        const otherLeadPdf = `${otherLeadDir}/other-agent.pdf`;
-        const otherOrgPdf = `${otherOrgDir}/other-person.pdf`;
-        const writerPdf = `${writerDir}/writer-copy.pdf`;
-        const otherScratchPdf = `${otherScratch}/foreign.pdf`;
-        const otherWorktreePdf = `${otherWorktree}/foreign.pdf`;
-        for (const [target, content] of [
-          [dbFile, pdfBytes],
-          [dbWal, pdfBytes],
-          [secretKeyPdf, pdfBytes],
-          [settingsJson, '{"secret":"invented"}'],
-          [attachmentPdf, pdfBytes],
-          [otherLeadPdf, pdfBytes],
-          [otherOrgPdf, pdfBytes],
-          [writerPdf, pdfBytes],
-          [otherScratchPdf, pdfBytes],
-          [otherWorktreePdf, pdfBytes],
-        ] as const) {
-          yield* fs.writeFileString(target, content);
-        }
-
-        const directRefusals = [
-          secretKeyPdf,
-          settingsJson,
-          attachmentPdf,
-          otherLeadPdf,
-          otherOrgPdf,
-          writerPdf,
-          otherScratchPdf,
-          otherWorktreePdf,
-        ];
-        for (const blocked of directRefusals) {
+        // Person A cannot file Person B's Scratch file or a file directly in Scratch's root,
+        // even though Person A has a preparing Scratch child with worktreePath: null.
+        for (const blocked of [otherPdf, rootPdf]) {
           const err = yield* AgentFiles.fileDocument(scope, {
-            title: "Blocked direct",
+            title: "Blocked cross-person scratch",
             file: blocked,
             sourceEventId: "event-3",
           }).pipe(Effect.flip);
           assert.match(err.message, /isn't in an allowed folder/);
-        }
-        // Database paths are refused (unsupported extension directly, and symlinked with .pdf name).
-        for (const dbTarget of [dbFile, dbWal]) {
-          const directErr = yield* AgentFiles.fileDocument(scope, {
-            title: "Blocked db direct",
-            file: dbTarget,
-            sourceEventId: "event-3",
-          }).pipe(Effect.flip);
-          assert.match(directErr.message, /^Nothing was filed/);
-        }
-
-        // Symlinks planted inside the lead's own allowed folder pointing to every secret/foreign path -> refused.
-        const linkTargets = [
-          ["db-link.pdf", dbFile],
-          ["db-wal-link.pdf", dbWal],
-          ["key-link.pdf", secretKeyPdf],
-          ["settings-link.json", settingsJson],
-          ["attachment-link.pdf", attachmentPdf],
-          ["other-lead-link.pdf", otherLeadPdf],
-          ["other-org-link.pdf", otherOrgPdf],
-          ["writer-link.pdf", writerPdf],
-          ["other-scratch-link.pdf", otherScratchPdf],
-          ["other-wt-link.pdf", otherWorktreePdf],
-        ] as const;
-        for (const [linkName, target] of linkTargets) {
-          const linkPath = `${ownLeadDir}/${linkName}`;
-          yield* fs.symlink(target, linkPath);
-          const err = yield* AgentFiles.fileDocument(scope, {
-            title: `Blocked ${linkName}`,
-            file: linkPath,
-            sourceEventId: "event-3",
-          }).pipe(Effect.flip);
-          assert.match(err.message, /it's a link/);
-        }
-
-        // Symlinked parent folder inside ownLeadDir pointing to secrets / another agent -> refused.
-        yield* fs.symlink(config.secretsDir, `${ownLeadDir}/secrets-dir-link`);
-        yield* fs.symlink(otherLeadDir, `${ownLeadDir}/other-lead-dir-link`);
-        for (const viaDirLink of [
-          `${ownLeadDir}/secrets-dir-link/signing-key.pdf`,
-          `${ownLeadDir}/other-lead-dir-link/other-agent.pdf`,
-        ]) {
-          const err = yield* AgentFiles.fileDocument(scope, {
-            title: "Blocked parent link",
-            file: viaDirLink,
-            sourceEventId: "event-3",
-          }).pipe(Effect.flip);
-          assert.match(err.message, /it's a link/);
         }
       }).pipe(Effect.scoped, Effect.provide(layer)),
   );

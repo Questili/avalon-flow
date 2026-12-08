@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeWorkerThreads from "node:worker_threads";
 
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { assert, describe, it } from "@effect/vitest";
@@ -207,7 +208,7 @@ describe("readContainedFile", () => {
         NodeFS.mkdirSync(outside, { recursive: true });
         NodeFS.writeFileSync(NodePath.join(sub, "data.txt"), "safe-inside");
         NodeFS.writeFileSync(NodePath.join(outside, "data.txt"), "leaked-outside");
-        const realSub = NodeFS.realpathSync(sub);
+        const subStat = NodeFS.lstatSync(sub, { bigint: true });
 
         let swapped = false;
         const realOpen = NodeFS.promises.open.bind(NodeFS.promises);
@@ -215,10 +216,13 @@ describe("readContainedFile", () => {
           .spyOn(NodeFS.promises, "open")
           .mockImplementation(async (target: NodeFS.PathLike, flags?: string | number) => {
             const handle = await realOpen(target, flags);
-            if (!swapped && String(target) === realSub) {
-              swapped = true;
-              NodeFS.renameSync(sub, `${sub}-old`);
-              NodeFS.symlinkSync(outside, sub);
+            if (!swapped) {
+              const info = await handle.stat({ bigint: true });
+              if (info.dev === subStat.dev && info.ino === subStat.ino) {
+                swapped = true;
+                NodeFS.renameSync(sub, `${sub}-old`);
+                NodeFS.symlinkSync(outside, sub);
+              }
             }
             return handle;
           });
@@ -227,10 +231,8 @@ describe("readContainedFile", () => {
           readContainedFile(NodePath.join(sub, "data.txt"), { allowedRoots: [allowed] }),
         );
         assert.isTrue(swapped);
-        // Linux reads safely through the open directory fd; elsewhere the post-check refuses it.
-        if (result._tag === "ok") {
-          assert.strictEqual(Buffer.from(result.bytes).toString("utf8"), "safe-inside");
-        } else {
+        assert.strictEqual(result._tag, "refused");
+        if (result._tag === "refused") {
           assert.include(["changed", "symlink"], result.code);
         }
       }).pipe(Effect.scoped),
@@ -255,10 +257,14 @@ describe("readContainedFile", () => {
         let restored = false;
         const realOpen = NodeFS.promises.open.bind(NodeFS.promises);
         const realRealpath = NodeFS.promises.realpath.bind(NodeFS.promises);
+        const isFileOpenTarget = (target: NodeFS.PathLike) => {
+          const text = String(target);
+          return text === realFile || /^\/proc\/self\/fd\/\d+\/data\.txt$/.test(text);
+        };
         using _open = vi
           .spyOn(NodeFS.promises, "open")
           .mockImplementation(async (target: NodeFS.PathLike, flags?: string | number) => {
-            if (!swapped && String(target) === realFile) {
+            if (!swapped && isFileOpenTarget(target)) {
               swapped = true;
               NodeFS.renameSync(sub, `${sub}-orig`);
               NodeFS.symlinkSync(outside, sub);
@@ -279,17 +285,94 @@ describe("readContainedFile", () => {
         const result = yield* Effect.promise(() =>
           readContainedFile(insideFile, { allowedRoots: [allowed] }),
         );
-        // On Linux (/proc/self/fd), the open targets the fd path instead of `realFile`, so the read
-        // stays safely on the original directory; elsewhere swap->read->restore hits `changed`.
-        if (swapped) {
-          assert.isTrue(restored);
-          assert.deepStrictEqual(result, { _tag: "refused", code: "changed" });
+        assert.isTrue(swapped);
+        assert.isTrue(restored);
+        // On Linux (/proc/self/fd), the open targets the pinned directory fd so the read stays on
+        // the original inside file; elsewhere swap->read->restore is caught by post-read lstat.
+        if (result._tag === "ok") {
+          assert.strictEqual(Buffer.from(result.bytes).toString("utf8"), "safe-inside");
         } else {
-          assert.strictEqual(result._tag, "ok");
-          if (result._tag === "ok") {
-            assert.strictEqual(Buffer.from(result.bytes).toString("utf8"), "safe-inside");
-          }
+          assert.deepStrictEqual(result, { _tag: "refused", code: "changed" });
         }
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "never returns an outside canary during a real concurrent parent-directory swap race",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* tempDir;
+        const allowed = NodePath.join(root, "allowed");
+        const sub = NodePath.join(allowed, "sub");
+        const subAlt = NodePath.join(allowed, "sub-orig");
+        const outside = NodePath.join(root, "outside");
+        NodeFS.mkdirSync(sub, { recursive: true });
+        NodeFS.mkdirSync(outside, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(sub, "data.txt"), "safe-inside");
+        NodeFS.writeFileSync(NodePath.join(outside, "data.txt"), "CANARY-OUTSIDE-SECRET");
+
+        const shared = new Int32Array(new SharedArrayBuffer(8));
+        const workerCode = `
+          const fs = require("node:fs");
+          const { parentPort, workerData } = require("node:worker_threads");
+          const { sub, subAlt, outside, shared } = workerData;
+          const arr = new Int32Array(shared);
+          let isLink = false;
+          let signalled = false;
+          while (Atomics.load(arr, 0) === 0) {
+            if (!isLink) {
+              fs.renameSync(sub, subAlt);
+              fs.symlinkSync(outside, sub);
+              isLink = true;
+            } else {
+              fs.unlinkSync(sub);
+              fs.renameSync(subAlt, sub);
+              isLink = false;
+            }
+            const swaps = Atomics.add(arr, 1, 1) + 1;
+            if (!signalled && swaps >= 5) {
+              signalled = true;
+              parentPort.postMessage("ready");
+            }
+          }
+          if (isLink) {
+            fs.unlinkSync(sub);
+            fs.renameSync(subAlt, sub);
+          }
+        `;
+        const worker = new NodeWorkerThreads.Worker(workerCode, {
+          eval: true,
+          workerData: { sub, subAlt, outside, shared: shared.buffer },
+        });
+        const ready = new Promise<void>((resolve, reject) => {
+          worker.once("message", () => resolve());
+          worker.once("error", reject);
+        });
+        yield* Effect.ensuring(
+          Effect.promise(async () => {
+            await ready;
+            const target = NodePath.join(sub, "data.txt");
+            let canaryLeaks = 0;
+            for (let i = 0; i < 1000; i += 1) {
+              const res = await readContainedFile(target, { allowedRoots: [allowed] });
+              if (res._tag === "ok") {
+                const text = Buffer.from(res.bytes).toString("utf8");
+                if (text !== "safe-inside") canaryLeaks += 1;
+              }
+            }
+            assert.strictEqual(canaryLeaks, 0);
+            assert.isAbove(Atomics.load(shared, 1), 0);
+          }),
+          Effect.promise(async () => {
+            Atomics.store(shared, 0, 1);
+            await new Promise<void>((resolve, reject) => {
+              worker.on("exit", (code) =>
+                code === 0 ? resolve() : reject(new Error(`race worker exited ${code}`)),
+              );
+              worker.on("error", reject);
+            });
+          }),
+        );
       }).pipe(Effect.scoped),
   );
 });

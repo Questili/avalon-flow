@@ -412,7 +412,7 @@ it.effect("takeFile refuses a parent folder swapped to a symlink between check a
     NodeFS.mkdirSync(state, { recursive: true });
     NodeFS.writeFileSync(NodePath.join(sub, "settings.json"), '{"safe":true}');
     NodeFS.writeFileSync(NodePath.join(state, "settings.json"), '{"secret":"invented-token"}');
-    const realSub = NodeFS.realpathSync(sub);
+    const subStat = NodeFS.lstatSync(sub, { bigint: true });
 
     let swapped = false;
     const open = NodeFS.promises.open.bind(NodeFS.promises);
@@ -420,10 +420,13 @@ it.effect("takeFile refuses a parent folder swapped to a symlink between check a
       .spyOn(NodeFS.promises, "open")
       .mockImplementation(async (target: NodeFS.PathLike, flags?: string | number) => {
         const handle = await open(target, flags);
-        if (!swapped && String(target) === realSub) {
-          swapped = true;
-          NodeFS.renameSync(sub, `${sub}-old`);
-          NodeFS.symlinkSync(state, sub);
+        if (!swapped) {
+          const info = await handle.stat({ bigint: true });
+          if (info.dev === subStat.dev && info.ino === subStat.ino) {
+            swapped = true;
+            NodeFS.renameSync(sub, `${sub}-old`);
+            NodeFS.symlinkSync(state, sub);
+          }
         }
         return handle;
       });
@@ -432,12 +435,6 @@ it.effect("takeFile refuses a parent folder swapped to a symlink between check a
       allowedRoots: [allowed],
     });
     assert.isTrue(swapped);
-    if ("bytes" in result) {
-      assert.notInclude(
-        Buffer.from(result.bytes).toString("utf8"),
-        "invented-token",
-        "must never read the swapped-in state file",
-      );
-    }
+    assert.isFalse("bytes" in result, "swapped parent directory must be refused");
   }).pipe(Effect.scoped),
 );

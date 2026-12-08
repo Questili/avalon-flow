@@ -1123,6 +1123,9 @@ describe("kin fence adversarial suite (build plan v3 §D.6)", () => {
             },
           }).pipe(Effect.provide(assetAccessLayer(ctx.config)), Effect.flip);
           assert.strictEqual(sshAssetError._tag, "AssetWorkspaceAssetNotFoundError");
+          if (sshAssetError._tag === "AssetWorkspaceAssetNotFoundError") {
+            assert.isUndefined(sshAssetError.checkedPath);
+          }
         }),
     );
 

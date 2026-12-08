@@ -4,6 +4,7 @@ import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFSP from "node:fs/promises";
 import { ThreadId } from "@t3tools/contracts";
+import * as SharedPath from "@t3tools/shared/path";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -21,6 +22,7 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { ASSET_ROUTE_PREFIX, issueAssetUrl, resolveAsset } from "./AssetAccess.ts";
+import { mayFollowOutsideWorkspaceLink } from "../kin/containedFile.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
@@ -28,6 +30,11 @@ import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFSP>();
   return { ...actual, open: vi.fn(actual.open), realpath: vi.fn(actual.realpath) };
+});
+
+vi.mock("@t3tools/shared/path", async (importOriginal) => {
+  const actual = await importOriginal<typeof SharedPath>();
+  return { ...actual, isNetworkPath: vi.fn(actual.isNetworkPath) };
 });
 
 const layerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
@@ -359,6 +366,123 @@ describe("AssetAccess workspace symlink containment", () => {
         } finally {
           openSpy.mockImplementation(actualOpen);
         }
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "refuses a workspace symlink targeting a network share even for inline previews in an ordinary workspace",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const base = yield* fs.makeTempDirectoryScoped({ prefix: "kin-asset-share-" });
+        const workspace = path.join(base, "workspace");
+        const ownShare = path.join(base, "own-share");
+        const remoteShare = path.join(base, "remote-share");
+        yield* fs.makeDirectory(workspace);
+        yield* fs.makeDirectory(ownShare);
+        yield* fs.makeDirectory(remoteShare);
+
+        const pngHeader = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        const remotePng = path.join(remoteShare, "x.png");
+        const ownSharePng = path.join(ownShare, "ok.png");
+        yield* fs.writeFile(remotePng, pngHeader);
+        yield* fs.writeFile(ownSharePng, pngHeader);
+        yield* fs.symlink(remotePng, path.join(workspace, "share-link.png"));
+        yield* fs.symlink(remotePng, path.join(ownShare, "escape-share-link.png"));
+
+        const realOwnShare = yield* fs.realPath(ownShare);
+        const realRemoteShare = yield* fs.realPath(remoteShare);
+
+        const networkSpy = vi.mocked(SharedPath.isNetworkPath);
+        const actualIsNetworkPath = networkSpy.getMockImplementation()!;
+        networkSpy.mockImplementation(
+          (candidate) =>
+            actualIsNetworkPath(candidate) ||
+            candidate === ownShare ||
+            candidate.startsWith(`${ownShare}${path.sep}`) ||
+            candidate === realOwnShare ||
+            candidate.startsWith(`${realOwnShare}${path.sep}`) ||
+            candidate === remoteShare ||
+            candidate.startsWith(`${remoteShare}${path.sep}`) ||
+            candidate === realRemoteShare ||
+            candidate.startsWith(`${realRemoteShare}${path.sep}`),
+        );
+        try {
+          // Ordinary local workspace symlink -> network share target must be refused even for inline previews.
+          for (const resource of [
+            {
+              _tag: "workspace-file" as const,
+              threadId: ThreadId.make("thread-1"),
+              path: "share-link.png",
+            },
+            {
+              _tag: "media-file" as const,
+              threadId: ThreadId.make("thread-1"),
+              path: path.join(workspace, "share-link.png"),
+            },
+          ]) {
+            const err = yield* issueAssetUrl({ resource, workspaceRoot: workspace }).pipe(
+              Effect.flip,
+            );
+            expect(err._tag).toBe("AssetWorkspaceAssetNotFoundError");
+            if (err._tag === "AssetWorkspaceAssetNotFoundError") {
+              expect(err.checkedPath).toBeUndefined();
+            }
+          }
+
+          // A symlink from one network-share workspace to a different network share is refused.
+          const crossShareErr = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-1"),
+              path: "escape-share-link.png",
+            },
+            workspaceRoot: ownShare,
+          }).pipe(Effect.flip);
+          expect(crossShareErr._tag).toBe("AssetWorkspaceAssetNotFoundError");
+
+          // A normal file inside the thread's own network-share workspace still works.
+          const okOwnShare = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-1"),
+              path: "ok.png",
+            },
+            workspaceRoot: ownShare,
+          });
+          expect(okOwnShare.relativeUrl).toContain(ASSET_ROUTE_PREFIX);
+        } finally {
+          networkSpy.mockImplementation(actualIsNetworkPath);
+        }
+
+        // Direct Windows-shaped UNC targets outside the workspace are refused by the link guard.
+        const inlineWorkspaceResource = {
+          _tag: "workspace-file" as const,
+          threadId: ThreadId.make("thread-1"),
+          path: "link.png",
+        };
+        expect(
+          yield* mayFollowOutsideWorkspaceLink(
+            { workspaceRoot: workspace, resource: inlineWorkspaceResource },
+            path.join(workspace, "link.png"),
+            "\\\\attacker.test\\share\\x.png",
+          ),
+        ).toBe(false);
+        expect(
+          yield* mayFollowOutsideWorkspaceLink(
+            { workspaceRoot: workspace, resource: inlineWorkspaceResource },
+            path.join(workspace, "link.png"),
+            "//attacker.test/share/x.png",
+          ),
+        ).toBe(false);
+        expect(
+          yield* mayFollowOutsideWorkspaceLink(
+            { workspaceRoot: "//nas.test/share/project", resource: inlineWorkspaceResource },
+            "//nas.test/share/project/link.png",
+            "//nas.test/share/project/sub/x.png",
+          ),
+        ).toBe(true);
       }).pipe(Effect.provide(layerTest)),
   );
 });

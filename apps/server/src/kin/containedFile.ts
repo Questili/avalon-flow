@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import type { AssetResource } from "@t3tools/contracts";
+import { isNetworkPath } from "@t3tools/shared/path";
 import * as Effect from "effect/Effect";
 
 import * as ServerConfig from "../config.ts";
@@ -118,8 +119,9 @@ const resolveOsTopPrefix = async (resolvedPath: string): Promise<string> => {
 
 /**
  * Whether a workspace asset request through a symlink escaping `workspaceRoot` may be served:
- * never for `disposition: "attachment"` downloads (`draft-workspace-file` or `media-file`), and
- * never for Avalon Flow workspaces (`<stateDir>` or `<worktreesDir>/kin-documents`).
+ * never when `canonicalFile` targets a network/UNC share outside `workspaceRoot`, never for
+ * `disposition: "attachment"` downloads (`draft-workspace-file` or `media-file`), and never for
+ * Avalon Flow workspaces (`<stateDir>` or `<worktreesDir>/kin-documents`).
  */
 export const mayFollowOutsideWorkspaceLink = Effect.fn(
   "KinContainedFile.mayFollowOutsideWorkspaceLink",
@@ -129,6 +131,15 @@ export const mayFollowOutsideWorkspaceLink = Effect.fn(
   canonicalFile?: string,
 ) {
   const { workspaceRoot, resource } = input;
+  if (
+    canonicalFile !== undefined &&
+    isNetworkPath(canonicalFile) &&
+    (workspaceRoot === undefined ||
+      !isNetworkPath(workspaceRoot) ||
+      !isWithinRealRoot(NodePath.resolve(canonicalFile), NodePath.resolve(workspaceRoot)))
+  ) {
+    return false;
+  }
   if (workspaceRoot === undefined) return true;
   const config = yield* ServerConfig.ServerConfig;
   const [resolvedRoot, stateDir, worktreesDir] = yield* Effect.promise(() =>

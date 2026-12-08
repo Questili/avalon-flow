@@ -202,10 +202,13 @@ const fileDocumentRoots = Effect.fn("KinAgentFiles.fileDocumentRoots")(function*
 
   let addedOwnThreadRoot = false;
   for (const row of threadRoots) {
+    // Delegated children only allow their own worktree/Scratch folder, never the shared project root.
     const candidate =
       typeof row.worktreePath === "string" && row.worktreePath.trim().length > 0
         ? row.worktreePath
-        : row.workspaceRoot;
+        : row.depth === 0
+          ? row.workspaceRoot
+          : null;
     if (typeof candidate === "string" && candidate.trim().length > 0) {
       addRoot(allowedRoots, candidate);
       if (row.depth === 0) addedOwnThreadRoot = true;
@@ -218,27 +221,17 @@ const fileDocumentRoots = Effect.fn("KinAgentFiles.fileDocumentRoots")(function*
   addRoot(allowedRoots, NodeOS.tmpdir());
   addRoot(allowedRoots, "/tmp");
 
+  // Deny the server install root so wider temp roots (/tmp, TMPDIR) cannot reach other people's
+  // folders or state files when baseDir sits under /tmp; specific allowed folders inside baseDir
+  // win by longest-prefix match, and secrets/DB stay denied even inside an inner root.
   for (const denied of [
+    config.baseDir,
+    config.stateDir,
     config.secretsDir,
     config.dbPath,
     `${config.dbPath}-wal`,
     `${config.dbPath}-shm`,
     `${config.dbPath}-journal`,
-    path.join(config.stateDir, "state.sqlite"),
-    path.join(config.stateDir, "state.sqlite-wal"),
-    path.join(config.stateDir, "state.sqlite-shm"),
-    path.join(config.stateDir, "state.sqlite-journal"),
-    config.settingsPath,
-    config.keybindingsConfigPath,
-    config.serverRuntimeStatePath,
-    config.anonymousIdPath,
-    config.environmentIdPath,
-    config.logsDir,
-    config.attachmentsDir,
-    path.join(config.stateDir, "kin-dev-backup.env"),
-    path.join(config.stateDir, "kin-dev-space.json"),
-    path.join(config.stateDir, "kin-cache-daily"),
-    path.join(config.stateDir, "kin"),
   ]) {
     addRoot(deniedRoots, denied);
   }
