@@ -85,15 +85,15 @@ export function ListBoard(props: Drawn) {
         >
           <h3 className="flex min-h-8 items-center gap-2 px-2 pb-1 text-sm">
             <GroupLabel drawn={props} value={column.value} />
-            <span className="text-xs tabular-nums text-foreground/60">{column.rows.length}</span>
+            <span className="text-xs tabular-nums text-foreground/70">{column.rows.length}</span>
             <Amount
               text={props.sum(column.rows) ?? ""}
-              className="ms-auto text-xs font-semibold text-foreground [&>span]:text-foreground/60"
+              className="ms-auto text-xs font-semibold text-foreground [&>span]:text-foreground/70"
             />
           </h3>
           <ul className="flex min-h-20 flex-1 flex-col gap-1.5">
             {column.rows.length === 0 ? (
-              <li className="flex min-h-20 flex-1 items-center justify-center rounded-lg border border-dashed border-foreground/15 text-xs text-foreground/60">
+              <li className="flex min-h-20 flex-1 items-center justify-center rounded-lg border border-dashed border-foreground/15 text-xs text-foreground/70">
                 {kit.m(KIN_SPACE_COPY.nothing)}
               </li>
             ) : null}

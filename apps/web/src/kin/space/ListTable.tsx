@@ -41,7 +41,7 @@ export function ListTable(props: Drawn) {
       <table className="w-full text-sm max-sm:block">
         <thead
           className={cn(
-            "border-b text-xs text-muted-foreground max-sm:sr-only",
+            "border-b text-xs text-foreground/70 max-sm:sr-only",
             SPACE_WELL,
             SPACE_HAIRLINE,
           )}
@@ -76,12 +76,10 @@ export function ListTable(props: Drawn) {
                   >
                     <span className="flex w-full items-center gap-2">
                       <GroupLabel drawn={props} value={group.value} />
-                      <span className="tabular-nums text-muted-foreground">
-                        {group.rows.length}
-                      </span>
+                      <span className="tabular-nums text-foreground/70">{group.rows.length}</span>
                       <Amount
                         text={props.sum(group.rows) ?? ""}
-                        className="ms-auto font-semibold text-foreground"
+                        className="ms-auto font-semibold text-foreground [&>span]:text-foreground/70"
                       />
                     </span>
                   </th>
