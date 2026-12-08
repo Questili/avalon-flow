@@ -5,9 +5,10 @@ import { useNowMinuteMs } from "./useKinClock";
 import { useKinMoneyLive } from "./useKinMoneyLive";
 import { useKinOpenChat } from "./useKinOpenChat";
 import { kinWorkChoicesAtom, kinWorkLiveAtom, type KinWorkTarget } from "./useKinWork";
-import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult, Atom } from "effect/reactivity";
 
-const NO_TARGET = { environmentId: "" as EnvironmentId, orgId: "" as KinOrgId };
+import { kinClient } from "./kinClient";
 
 export {
   kinListsOf,
@@ -52,8 +53,16 @@ export const {
  * company shares with the team, so their read decides. The nav and the palette ask the same.
  */
 export function useKinListsReach(target: KinWorkTarget | null, hasMoney: boolean) {
-  const lists = useKinLists(target ?? NO_TARGET, {
-    enabled: target !== null && !hasMoney,
-  });
-  return target !== null && (hasMoney || lists.state._tag === "ready");
+  // Only a real company is read: a stand-in id fails the connection's own checks.
+  const lists = useAtomValue(
+    target === null || hasMoney
+      ? noListsRead
+      : kinClient.workLists({
+          environmentId: target.environmentId,
+          input: { orgId: target.orgId },
+        }),
+  );
+  return target !== null && (hasMoney || AsyncResult.isSuccess(lists));
 }
+
+const noListsRead = Atom.make(AsyncResult.initial<never, never>());
