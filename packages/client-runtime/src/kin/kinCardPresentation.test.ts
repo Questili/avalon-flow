@@ -933,6 +933,47 @@ describe("choice cards", () => {
     // An event or a plain call keeps Confirm and Cancel only.
     expect(mail({ action: "event" }).send?.edit).toBeNull();
     expect(mail({ action: "call" }).send?.edit).toBeNull();
+    // A connected tool's call reads in words: the service, what the tool does, each argument.
+    const call = (send: Record<string, unknown>, question: string) =>
+      choice({
+        state: {
+          ...choiceState(),
+          question,
+          send: {
+            service: "Ledgerly",
+            action: "call",
+            from: null,
+            to: [],
+            cc: [],
+            subject: "create_invoice",
+            body: JSON.stringify(
+              { customer_id: "C-12", lineItems: [1, 2], memo: "x".repeat(140), paid: false },
+              null,
+              2,
+            ),
+            attachments: [],
+            outcome: null,
+            ...send,
+          },
+        },
+      });
+    const plain = call({}, "Run create_invoice on Ledgerly? Drafted after reading text from Mail.");
+    expect(plain.question).toBe("Do this in Ledgerly? Drafted after reading text from Mail.");
+    expect(plain.send?.heading).toBe("Ledgerly");
+    expect(plain.send?.lines).toEqual([{ label: "Action", value: "Create invoice" }]);
+    expect(plain.send?.args).toEqual([
+      { label: "Customer id", value: "C-12", long: false },
+      { label: "Line items", value: "1, 2", long: false },
+      { label: "Memo", value: "x".repeat(140), long: true },
+      { label: "Paid", value: "false", long: false },
+    ]);
+    expect(
+      call({ does: "Creates a draft invoice." }, "Run create_invoice on Ledgerly?").send?.lines,
+    ).toEqual([{ label: "Action", value: "Creates a draft invoice." }]);
+    // Arguments that aren't an object show as sent; mail and a calendar delete have none.
+    expect(call({ body: "[1]" }, "Run create_invoice on Ledgerly?").send?.args).toBeNull();
+    expect(open.send?.args).toBeNull();
+    expect(mail({ action: "call", calendarDelete: true }).send?.args).toBeNull();
     // A mail's words fold under Read the whole email; an event's time and a call's tool don't.
     expect(open.send?.folds).toBe(true);
     expect(mail({ action: "event" }).send?.folds).toBe(false);

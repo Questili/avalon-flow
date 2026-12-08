@@ -254,6 +254,38 @@ it("uses the chat's language for a scheduled run with nothing new", async () => 
   await expect.element(screen.getByText(/Nichts Neues zu berichten \(/)).toBeVisible();
 });
 
+it("a held connection call reads in words, and a long value opens in place", async () => {
+  setup();
+  const memo = "Invented: " + "two dozen cupcakes for the spring fair, ".repeat(6);
+  const call = mail({
+    send: {
+      service: "Ledgerly",
+      action: "call",
+      from: null,
+      account: null,
+      to: [],
+      subject: "create_invoice",
+      does: "Creates a draft invoice.",
+      body: JSON.stringify({ customer_id: "C-12", memo }, null, 2),
+      attachments: [],
+    },
+  });
+  const drawn = call.state as { question: string };
+  await using screen = await render(
+    view({ ...call, state: { ...drawn, question: "Run create_invoice on Ledgerly?" } } as never),
+  );
+  await expect.element(screen.getByText("Do this in Ledgerly?")).toBeVisible();
+  await expect.element(screen.getByText("Creates a draft invoice.")).toBeVisible();
+  await expect.element(screen.getByText("Customer id")).toBeVisible();
+  expect(screen.container.textContent).not.toMatch(/create_invoice|customer_id|[{}]/);
+  const value = page.getByRole("button", { name: memo.trim() });
+  await expect.element(value).toHaveAttribute("aria-expanded", "false");
+  const clipped = (value.element() as HTMLElement).clientHeight;
+  await userEvent.click(value);
+  await expect.element(value).toHaveAttribute("aria-expanded", "true");
+  expect((value.element() as HTMLElement).clientHeight).toBeGreaterThan(clipped);
+});
+
 /** The From line, as the card's term and its value. */
 const fromLine = () => page.getByRole("definition").filter({ hasText: "ambermill.example" });
 

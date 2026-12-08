@@ -1518,6 +1518,45 @@ function KinSendLines(props: {
   );
 }
 
+/** A call's arguments, one labelled line each; a long value shows two lines until pressed. */
+function KinSendArgs(props: {
+  readonly args: NonNullable<NonNullable<KinChoiceCardView["send"]>["args"]>;
+}) {
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md bg-muted/40 px-3 py-2 text-xs">
+      {props.args.map((arg) => (
+        <div key={arg.label} className="contents">
+          <dt className="text-muted-foreground">{arg.label}</dt>
+          <dd className="min-w-0">
+            {arg.long ? (
+              <KinSendArgValue value={arg.value} />
+            ) : (
+              <span className="break-words text-foreground">{arg.value}</span>
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function KinSendArgValue(props: { readonly value: string }) {
+  const [whole, setWhole] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-expanded={whole}
+      onClick={() => setWhole((current) => !current)}
+      className={cn(
+        "min-w-0 max-w-full rounded-sm text-start wrap-anywhere text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        whole ? "whitespace-pre-wrap" : "line-clamp-2",
+      )}
+    >
+      {props.value}
+    </button>
+  );
+}
+
 /** The mail's words as they go, with the earlier message quoted below them. */
 function KinSendMessage(props: {
   readonly label: string;
@@ -1630,7 +1669,11 @@ function KinSendDetail(props: {
           {pickFrom.problem}
         </p>
       )}
-      <KinSendMessage label="Message" body={send.body} quoted={send.quoted} />
+      {send.args === null ? (
+        <KinSendMessage label="Message" body={send.body} quoted={send.quoted} />
+      ) : send.args.length === 0 ? null : (
+        <KinSendArgs args={send.args} />
+      )}
       {props.edited === null ? null : (
         <p className="text-xs text-muted-foreground">{props.edited}</p>
       )}
