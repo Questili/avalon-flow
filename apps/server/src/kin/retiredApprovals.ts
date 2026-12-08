@@ -73,10 +73,10 @@ export const makeKinRetiredApprovalHandlers = Effect.fn("makeKinRetiredApprovalH
           Effect.provideContext(kin.value),
           Effect.orElseSucceed(() => false),
         ));
-      if (identity.owner.orgId !== orgId || !level) {
+      if (identity.owner.orgId !== orgId || !level || person === undefined) {
         return yield* new KinApprovalError({ reason: "not_owner", message: "Owner only." });
       }
-      return audit;
+      return { audit, viewerPersonId: person.personId };
     });
     return group.of({
       "kin.approvals.list": () => Stream.fromEffect(unavailable),
@@ -93,11 +93,13 @@ export const makeKinRetiredApprovalHandlers = Effect.fn("makeKinRetiredApprovalH
       "kin.levels.raise": () => levelUnavailable,
       "kin.audit.list": (input) =>
         asOwner(input.orgId).pipe(
-          Effect.flatMap((owner) => owner.list(input).pipe(Effect.mapError(failed))),
+          Effect.flatMap(({ audit: owner, viewerPersonId }) =>
+            owner.list(input, viewerPersonId).pipe(Effect.mapError(failed)),
+          ),
         ),
       "kin.audit.verify": (input) =>
         asOwner(input.orgId).pipe(
-          Effect.flatMap((owner) => owner.verify(input).pipe(Effect.mapError(failed))),
+          Effect.flatMap(({ audit: owner }) => owner.verify(input).pipe(Effect.mapError(failed))),
         ),
     });
   },

@@ -248,7 +248,7 @@ import { SECRET_REQUEST_REFUSAL } from "../lead/SharedTools.ts";
 export const SHARED_CONNECTIONS =
   "I don't use the company's connected services in chats with other people.";
 export const OWNER_ONLY_TOOL = (toolName: string) =>
-  `${toolName} can only be run by an owner or co-owner in their own chat.`;
+  `${toolName} can only be run in an owner-level chat.`;
 export const ALWAYS_ASK =
   "This tool sends something out of the company: it can be Off or Ask me, never Read.";
 const sendOptions = [
@@ -3856,7 +3856,9 @@ const make = Effect.gen(function* () {
     }, settle);
 
   const toolVisibleToTurn = (row: ConnectionRow, tool: ToolRow, ownerOnly: boolean) =>
-    ownerOnly || !requiresOwnerLevelTool(tool.marksJson, row.kind === "builtin");
+    ownerOnly ||
+    row.personId != null ||
+    !requiresOwnerLevelTool(tool.marksJson, row.kind === "builtin");
   const readable = (orgId: KinOrgId, row: ConnectionRow, ownerOnly: boolean) =>
     toolsOf(orgId, row.connectionId).pipe(
       provideSql,
@@ -4025,12 +4027,25 @@ const make = Effect.gen(function* () {
       return {
         note: `${tool.name} is off. Only the owner can turn it on.`,
       };
-    if (!toolVisibleToTurn(row, tool, ownerOnly))
+    if (!toolVisibleToTurn(row, tool, ownerOnly)) {
+      const opMark = operationMarkFromTool(
+        tool.marksJson,
+        tool.ownerMarksJson,
+        row.kind === "builtin" && MAIL_SEND_TOOL_NAMES.has(tool.name),
+        tool.pinDigest,
+      );
       return yield* refuse(
         turn,
-        { ...entry, connectionId: row.connectionId, toolName: tool.name, mode: tool.mode },
+        {
+          ...entry,
+          connectionId: row.connectionId,
+          toolName: tool.name,
+          mode: tool.mode,
+          mark: opMark,
+        },
         fail("not_allowed", OWNER_ONLY_TOOL(tool.name)),
       );
+    }
     const definition = stored(tool.definitionJson);
     yield* mark;
     const voice = (yield* voices([row])).get(connectionId);

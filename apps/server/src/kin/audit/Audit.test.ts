@@ -31,6 +31,7 @@ import * as Operations from "../operations/Operations.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import K277BackfillConnectionCalls from "../persistence/migrations/K277_BackfillConnectionCalls.ts";
 import { makeKinRetiredApprovalHandlers } from "../retiredApprovals.ts";
+import { sha256Hex } from "../shortHash.ts";
 import { KinAudit, kinAuditHash, layer as auditLayer } from "./Audit.ts";
 
 const database = Layer.provideMerge(KinPersistence.layer, Sqlite.layerMemory);
@@ -357,6 +358,200 @@ describe("KinAudit", () => {
         assert.include(listed.entries[2]!.result ?? "", '"mark":"changesAccess"');
         assert.include(listed.entries[2]!.result ?? "", '"via":"secret-card"');
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "H1 & H2: private calls seal only non-private facts + digest, list filters per caller like Recent use, and raw error text never enters kin_audit",
+    () =>
+      Effect.gen(function* () {
+        const audit = yield* seed;
+        const ops = yield* Operations.Operations;
+        const sql = yield* SqlClient.SqlClient;
+        const coOwner = KinPersonId.make("meera");
+        const zoya = KinPersonId.make("zoya");
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${coOwner}, ${org}, 'meera', 'Meera', '2026-11-07T00:00:00.000Z', 'co_owner'),
+                 (${zoya}, ${org}, 'zoya', 'Zoya', '2026-11-07T00:00:00.000Z', 'member')`;
+        yield* sql`INSERT INTO kin_connections (org_id, connection_id, label, kind, url_host, auth,
+            reach, state, created_at, updated_at, person_id)
+          VALUES (${org}, 'conn_co', 'Stripe', 'remote', 'api.stripe.example', 'key', 'open', 'active', 0, 0, NULL),
+                 (${org}, 'conn_zoya', 'Zoya Mail', 'builtin', 'mail.example', 'oauth', 'open', 'active', 0, 0, ${zoya}),
+                 (${org}, 'conn_rhea', 'Rhea Mail', 'builtin', 'mail.example', 'oauth', 'open', 'active', 0, 0, ${ownerPerson})`;
+
+        // 1. Public company call with secret-echoing raw error (H2).
+        const secretError = "Vendor rejected token sk_live_INVENTED_SECRET_999888 on /refund";
+        yield* ops.record({
+          orgId: org,
+          opId: "op_co_err",
+          operation: "mcp:conn_co/refund_payment",
+          mark: "sendsMoney",
+          actor: { kind: "agent", agentId: "chief" as never },
+          via: "turn:w-pub",
+          target: "conn_co",
+          status: "error",
+          error: secretError,
+        });
+        // 2. Private-turn call on company connection (visible to Rhea in Recent use, hidden from Meera).
+        yield* ops.record({
+          orgId: org,
+          opId: "op_co_rhea_priv",
+          operation: "mcp:conn_co/list_orders",
+          mark: "read",
+          actor: { kind: "agent", agentId: "chief" as never },
+          via: "turn:w-rhea-priv",
+          target: "conn_co",
+          status: "ok",
+          privateTo: ownerPerson,
+        });
+        // 3. Zoya's own personal mailbox send (hidden from everyone in company Recent use).
+        yield* ops.record({
+          orgId: org,
+          opId: "op_zoya_own",
+          operation: "mail.send",
+          mark: "sendsMail",
+          actor: { kind: "agent", agentId: "chief" as never },
+          via: "turn:w-zoya-own",
+          target: "conn_zoya",
+          status: "ok",
+          tappedBy: zoya,
+          privateTo: zoya,
+        });
+        // 4. Rhea's own personal mailbox send (hidden from Meera and from company Recent use).
+        yield* ops.record({
+          orgId: org,
+          opId: "op_rhea_own",
+          operation: "mail.send",
+          mark: "sendsMail",
+          actor: { kind: "agent", agentId: "chief" as never },
+          via: "turn:w-rhea-own",
+          target: "conn_rhea",
+          status: "ok",
+          tappedBy: ownerPerson,
+          privateTo: ownerPerson,
+        });
+
+        // H2: kin_operations keeps readable error; kin_audit never holds raw error text.
+        const [opErrRow] = yield* sql<{ error: string | null }>`
+          SELECT error FROM kin_operations WHERE org_id = ${org} AND op_id = 'op_co_err'`;
+        assert.strictEqual(opErrRow?.error, secretError);
+        const rawAuditRows = yield* sql<{ seq: number; entry_json: string }>`
+          SELECT seq, entry_json FROM kin_audit WHERE org_id = ${org} ORDER BY seq`;
+        assert.lengthOf(rawAuditRows, 4);
+        for (const r of rawAuditRows) {
+          assert.notInclude(r.entry_json, "sk_live_INVENTED_SECRET_999888");
+        }
+        const errEntry = JSON.parse(JSON.parse(rawAuditRows[0]!.entry_json).result);
+        assert.strictEqual(errEntry.errorClass, "error");
+        assert.strictEqual(errEntry.errorDigest, sha256Hex(secretError));
+        assert.isUndefined(errEntry.error);
+
+        // H1: private rows seal non-private facts + rowDigest only (no via/tappedBy/actorId).
+        const zoyaSealed = JSON.parse(JSON.parse(rawAuditRows[2]!.entry_json).result);
+        assert.strictEqual(zoyaSealed.private, true);
+        assert.strictEqual(zoyaSealed.owner, zoya);
+        assert.strictEqual(zoyaSealed.target, "conn_zoya");
+        assert.strictEqual(zoyaSealed.tool, "mail_send");
+        assert.strictEqual(zoyaSealed.status, "ok");
+        assert.match(zoyaSealed.rowDigest, /^[0-9a-f]{64}$/);
+        assert.isUndefined(zoyaSealed.via);
+        assert.isUndefined(zoyaSealed.tappedBy);
+        assert.isUndefined(zoyaSealed.actorId);
+
+        // H1: kin.audit.list returns for each owner-level caller what Recent use shows them.
+        const handlersFor = (personId: KinPersonId) =>
+          Layer.build(
+            Layer.merge(
+              Layer.mock(KinIdentity)({
+                owner: { _tag: "person" as const, orgId: org, personId: ownerPerson },
+                resolve: () => Effect.succeed([{ _tag: "person" as const, orgId: org, personId }]),
+                isAgentThread: () => false,
+                isLeadThread: () => false,
+              }),
+              Layer.succeed(SqlClient.SqlClient, sql),
+            ),
+          ).pipe(
+            Effect.flatMap((services) =>
+              makeKinRetiredApprovalHandlers(
+                {
+                  sessionId,
+                  subject: "browser",
+                  method: "browser-session-cookie",
+                  scopes: AuthStandardClientScopes,
+                },
+                Option.some(services),
+              ),
+            ),
+          );
+        const rheaHandlers = yield* handlersFor(ownerPerson);
+        const meeraHandlers = yield* handlersFor(coOwner);
+        const rheaList = yield* rheaHandlers["kin.audit.list"]({ orgId: org, limit: 10 });
+        const meeraList = yield* meeraHandlers["kin.audit.list"]({ orgId: org, limit: 10 });
+        const opIdsOf = (entries: ReadonlyArray<KinAuditEntry | { readonly corrupt: true }>) =>
+          entries.map((e) => ("corrupt" in e ? "corrupt" : JSON.parse(e.result ?? "{}").opId));
+        assert.deepStrictEqual(opIdsOf(rheaList.entries), ["op_co_err", "op_co_rhea_priv"]);
+        assert.deepStrictEqual(opIdsOf(meeraList.entries), ["op_co_err"]);
+        // Pagination skips hidden private rows without reporting false hasMore.
+        const meeraPage1 = yield* meeraHandlers["kin.audit.list"]({ orgId: org, limit: 1 });
+        assert.deepStrictEqual(opIdsOf(meeraPage1.entries), ["op_co_err"]);
+        assert.isFalse(meeraPage1.hasMore);
+        const rheaPage1 = yield* rheaHandlers["kin.audit.list"]({ orgId: org, limit: 1 });
+        assert.deepStrictEqual(opIdsOf(rheaPage1.entries), ["op_co_err"]);
+        assert.isTrue(rheaPage1.hasMore);
+        const rheaPage2 = yield* rheaHandlers["kin.audit.list"]({
+          orgId: org,
+          limit: 1,
+          afterSeq: rheaPage1.entries[0]!.seq,
+        });
+        assert.deepStrictEqual(opIdsOf(rheaPage2.entries), ["op_co_rhea_priv"]);
+        assert.isFalse(rheaPage2.hasMore);
+
+        // verify still covers all 4 rows and catches edited, deleted, or inserted rows.
+        assert.deepStrictEqual(yield* rheaHandlers["kin.audit.verify"]({ orgId: org }), {
+          ok: true,
+          checked: 4,
+          firstBadSeq: null,
+        });
+        const [origRow3] = yield* sql<{
+          id: string;
+          org_id: string;
+          seq: number;
+          at: number;
+          event: string;
+          entry_json: string;
+          prev_hash: string;
+          hash: string;
+        }>`SELECT * FROM kin_audit WHERE org_id = ${org} AND seq = 3`;
+        yield* allowTampering(sql);
+        // 1. Edited private row.
+        yield* sql`UPDATE kin_audit SET entry_json = replace(entry_json, 'mail_send', 'mail_tampered')
+          WHERE org_id = ${org} AND seq = 3`;
+        assert.deepStrictEqual(yield* audit.verify({ orgId: org }), {
+          ok: false,
+          checked: 2,
+          firstBadSeq: 3,
+        });
+        // 2. Deleted private row.
+        yield* sql`DELETE FROM kin_audit WHERE org_id = ${org} AND seq = 3`;
+        assert.deepStrictEqual(yield* audit.verify({ orgId: org }), {
+          ok: false,
+          checked: 2,
+          firstBadSeq: 3,
+        });
+        // 3. Restored private row + inserted forged row at seq 5.
+        yield* sql`INSERT INTO kin_audit ${sql.insert(origRow3!)}`;
+        assert.deepStrictEqual(yield* audit.verify({ orgId: org }), {
+          ok: true,
+          checked: 4,
+          firstBadSeq: null,
+        });
+        yield* sql`INSERT INTO kin_audit (id, org_id, seq, at, event, entry_json, prev_hash, hash)
+          VALUES ('aud_forged', ${org}, 5, 9999, 'execution_finished', '{}', ${origRow3!.hash}, 'badhash')`;
+        assert.deepStrictEqual(yield* audit.verify({ orgId: org }), {
+          ok: false,
+          checked: 4,
+          firstBadSeq: 5,
+        });
+      }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
   it.effect(

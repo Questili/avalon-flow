@@ -197,10 +197,19 @@ const makeLayer = (fetch: typeof globalThis.fetch, decisionModel?: KinDecisionMo
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, PlatformCrypto.layer)),
   );
   const conn = connectionsLayer.pipe(
-    Layer.provide(ConnectionSecrets.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+    Layer.provideMerge(ConnectionSecrets.layer.pipe(Layer.provide(ServerSecretStore.layer))),
     Layer.provide(McpGateway.layer.pipe(Layer.provide(http))),
     Layer.provide(http),
-    Layer.provide(Layer.mock(KinLevelGate)({})),
+    Layer.provide(
+      Layer.mock(KinLevelGate)({
+        ask: (_agent, input, bind) =>
+          Effect.gen(function* () {
+            const widget = { widgetId: `choice:${input.clientMessageId}` } as never;
+            if (bind !== undefined) yield* bind(widget).pipe(Effect.orDie);
+            return widget;
+          }),
+      }),
+    ),
     Layer.provideMerge(KinAsks.layer),
     Layer.provideMerge(core),
   );
@@ -787,6 +796,7 @@ describe("Spaces Backbone Step 1 proofs", () => {
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
           { name: "list_orders", description: "List recent customer orders." },
+          { name: "refund_payment", description: "Refund a customer payment back to their card." },
           { name: "grant_admin", description: "Grant admin role to a workspace user." },
           { name: "purge_archive", description: "Permanently delete archived snapshots." },
           { name: "uncertain_access", description: "Manage workspace policy." },
@@ -796,6 +806,12 @@ describe("Spaces Backbone Step 1 proofs", () => {
           {
             list_orders: {
               sendsMoney: "no",
+              sendsMail: "no",
+              changesAccess: "no",
+              irreversibleDelete: "no",
+            },
+            refund_payment: {
+              sendsMoney: "yes",
               sendsMail: "no",
               changesAccess: "no",
               irreversibleDelete: "no",
@@ -971,8 +987,9 @@ describe("Spaces Backbone Step 1 proofs", () => {
             assert.strictEqual(refused.reason, "not_allowed");
           }
 
-          // Even on a connection reachable in the member's own turn, owner-level tools are not
-          // offered and calls are refused with a plain line saying an owner can run them.
+          // R1: On a teammate's OWN personal connection (`person_id = memberId`), their own tools
+          // are offered and run in their own direct chat whatever their access/delete marks;
+          // money/mail leaving still waits for their own tap.
           const memberConnId = "conn_member_scoped";
           yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url,
               url_host, auth, auth_header, reach, state, created_at, updated_at, listed_at, person_id)
@@ -986,27 +1003,52 @@ describe("Spaces Backbone Step 1 proofs", () => {
               accepted_digest, mode, suggested_mode, open_world, first_seen_at, changed_at, accepted_at,
               removed_at, marks_json, owner_marks_json
             FROM kin_connection_tools WHERE org_id = ${orgId} AND connection_id = ${companyId}`;
+          yield* ConnectionSecrets.KinConnectionSecrets.pipe(
+            Effect.flatMap((secrets) =>
+              secrets.set(memberConnId, Redacted.make({ header: "Authorization", key: KEY })),
+            ),
+          );
 
           const memberListed = yield* connections.tools(memberScope, { connection: memberConnId });
-          assert.include(memberListed.quoted ?? "", "list_orders");
-          for (const withheld of [
+          for (const ownTool of [
+            "list_orders",
             "grant_admin",
             "purge_archive",
             "uncertain_access",
             "uncertain_delete",
           ]) {
-            assert.notInclude(memberListed.quoted ?? "", withheld);
-            const inspectRefused = yield* connections
-              .tools(memberScope, { connection: memberConnId, tool: withheld })
-              .pipe(Effect.flip);
-            assert.strictEqual(inspectRefused.reason, "not_allowed");
-            assert.include(inspectRefused.message.toLowerCase(), "owner");
-            const callRefused = yield* connections
-              .call(memberScope, { connection: memberConnId, tool: withheld })
-              .pipe(Effect.flip);
-            assert.strictEqual(callRefused.reason, "not_allowed");
-            assert.include(callRefused.message.toLowerCase(), "owner");
+            assert.include(memberListed.quoted ?? "", ownTool);
           }
+          // Member's own connection is closed-reach or direct call (clear outside stamp from tools() first).
+          yield* sql`DELETE FROM kin_wakeup_outside_reads
+            WHERE org_id = ${orgId} AND wakeup_id = 'wake-member'`;
+          for (const ownTool of [
+            "grant_admin",
+            "purge_archive",
+            "uncertain_access",
+            "uncertain_delete",
+          ]) {
+            const out = yield* connections.call(memberScope, {
+              connection: memberConnId,
+              tool: ownTool,
+            });
+            assert.include(out.quoted ?? "", `${ownTool}:ok`);
+          }
+          // Money leaving on the member's own connection still waits for their own tap.
+          const memberRefundBefore = fakeMcp.calls.filter(
+            (c) => c.tool === "refund_payment",
+          ).length;
+          const memberRefund = yield* connections.call(memberScope, {
+            connection: memberConnId,
+            tool: "refund_payment",
+            arguments: { amount: 25 },
+          });
+          assert.isString(memberRefund.note);
+          assert.strictEqual(
+            fakeMcp.calls.filter((c) => c.tool === "refund_payment").length,
+            memberRefundBefore,
+          );
+          const callsAfterMemberOwn = fakeMcp.calls.length;
 
           // 3. Co-owner's own direct turn IS owner-level and runs grant_admin / purge_archive.
           const coOwnerId = KinPersonId.make("meera");
@@ -1032,9 +1074,101 @@ describe("Spaces Backbone Step 1 proofs", () => {
             "grant_admin:ok",
           );
           const callsAfterCoOwner = fakeMcp.calls.length;
-          assert.strictEqual(callsAfterCoOwner, callsBeforeNonOwner + 1);
+          assert.strictEqual(callsAfterCoOwner, callsAfterMemberOwn + 1);
 
-          // 4. Group turn (owner + member in same chat) cannot run grant_admin / purge_archive.
+          // 4. H3: A group of ONLY owner + co-owner has owner_only audience and runs company
+          //    access/delete tools; once a teammate joins that group, a later turn is refused.
+          const ownerGroupScope = yield* seedTurn({
+            chatId: "owner-coowner-group",
+            kind: "team_group",
+            directKey: null,
+            members: [
+              { id: "cm-og-owner", personId: ownerId, role: "owner" },
+              { id: "cm-og-coowner", personId: coOwnerId, role: "member" },
+            ],
+            authorPersonId: ownerId,
+            authorMemberId: "cm-og-owner",
+            authorRole: "owner",
+            threadId: "og-thread-1",
+            wakeupId: "wake-og-1",
+            runId: "run-og-1",
+            eventId: "evt-og-1",
+            messageId: "msg-og-1",
+          });
+          assert.include(
+            (yield* connections.call(ownerGroupScope, {
+              connection: companyId,
+              tool: "grant_admin",
+            })).quoted ?? "",
+            "grant_admin:ok",
+          );
+          assert.include(
+            (yield* connections.call(ownerGroupScope, {
+              connection: companyId,
+              tool: "purge_archive",
+            })).quoted ?? "",
+            "purge_archive:ok",
+          );
+          const callsAfterOwnerGroup = fakeMcp.calls.length;
+          assert.strictEqual(callsAfterOwnerGroup, callsAfterCoOwner + 2);
+
+          // Teammate (member) joins that same group afterwards -> later turn is refused.
+          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+            VALUES ('cm-og-member', ${orgId}, 'owner-coowner-group', 'person', ${memberId}, 'member', ${at})`;
+          yield* sql`UPDATE kin_wakeups SET status = 'completed'
+            WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
+          yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, chat_id)
+            VALUES (${orgId}, 'og-thread-2', ${agentId}, ${at}, 'owner-coowner-group')`;
+          yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+              author_member_id, author_role, kind, body, mentions_json, status, created_at)
+            VALUES ('msg-og-2', ${orgId}, 'owner-coowner-group', 2, 'human', ${ownerId},
+              'cm-og-owner', 'owner', 'text', 'Run again', '[]', 'posted', ${at})`;
+          yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+              event_ids, audience, run_id, reply_chat_id)
+            VALUES ('wake-og-2', ${orgId}, ${agentId}, 'og-thread-2', 'test', 0, 'running',
+              '["evt-og-2"]', 'owner_only', 'run-og-2', 'owner-coowner-group')`;
+          yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id, thread_id, ordinal, provider,
+              status, requested_at, payload_json)
+            VALUES ('run-og-2', 'og-thread-2', 1, 'claude', 'running', ${at},
+              '{"userMessageId":"kin-wakeup-msg:wake-og-2"}')`;
+          yield* sql`INSERT INTO orchestration_v2_projection_messages (message_id, thread_id, run_id, role,
+              streaming, created_at, updated_at, payload_json)
+            VALUES ('kin-wakeup-msg:wake-og-2', 'og-thread-2', 'run-og-2', 'user', 0, ${at}, ${at},
+              '{"createdBy":"system","creationSource":"server"}')`;
+          yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+              queued_at, state, wakeup_id)
+            VALUES ('evt-og-2', ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify({
+              _tag: "chat.message",
+              orgId,
+              agentId,
+              eventId: "evt-og-2",
+              receivedAt: at,
+              dedupeKey: null,
+              provenance: { _tag: "human", personId: ownerId, memberId: "cm-og-owner" },
+              chatId: "owner-coowner-group",
+              messageId: "msg-og-2",
+            })}, 0, 0, 'claimed', 'wake-og-2')`;
+          const ownerGroupAfterJoinScope: McpInvocationScope = {
+            environmentId: EnvironmentId.make("test"),
+            requestNamespace: "test",
+            issuedAt: 0,
+            capabilities: new Set(),
+            client: undefined,
+            thread: {
+              threadId: ThreadId.make("og-thread-2"),
+              providerSessionId: "test",
+              providerInstanceId: ProviderInstanceId.make("claude"),
+            },
+          };
+          for (const tool of ["grant_admin", "purge_archive"]) {
+            const refused = yield* connections
+              .call(ownerGroupAfterJoinScope, { connection: companyId, tool })
+              .pipe(Effect.flip);
+            assert.strictEqual(refused.reason, "not_allowed");
+          }
+          assert.strictEqual(fakeMcp.calls.length, callsAfterOwnerGroup);
+
+          // 5. Group turn created with owner + member in same chat cannot run grant_admin / purge_archive.
           const groupScope = yield* seedTurn({
             chatId: "group-chat",
             kind: "team_group",
@@ -1058,27 +1192,16 @@ describe("Spaces Backbone Step 1 proofs", () => {
               .pipe(Effect.flip);
             assert.strictEqual(refused.reason, "not_allowed");
           }
-          // Defense-in-depth: even allowPersonalMailbox=true on Operations.checkAccess cannot
-          // bypass owner_level for changesAccess / irreversibleDelete.
-          const ops = yield* Operations.Operations;
-          const bypassAttempt = yield* ops
-            .checkAccess(
-              "connection.call",
-              {
-                orgId,
-                actor: { kind: "agent", agentId },
-                via: "turn:wake-group",
-                wakeupId: "wake-group",
-              },
-              { mark: "changesAccess", allowPersonalMailbox: true },
-            )
-            .pipe(Effect.exit);
-          assert.isTrue(Exit.isFailure(bypassAttempt));
-          assert.strictEqual(fakeMcp.calls.length, callsAfterCoOwner);
+          assert.strictEqual(fakeMcp.calls.length, callsAfterOwnerGroup);
+          assert.isAbove(callsAfterMemberOwn, callsBeforeNonOwner);
 
-          // 5. Re-mark on vendor change never loosens a judged unsure mark to no.
+          // 6. Re-mark on vendor change never loosens a judged unsure mark to no.
           yield* fakeMcp.setTools([
             { name: "list_orders", description: "List recent customer orders." },
+            {
+              name: "refund_payment",
+              description: "Refund a customer payment back to their card.",
+            },
             { name: "grant_admin", description: "Grant admin role to a workspace user." },
             { name: "purge_archive", description: "Permanently delete archived snapshots." },
             {

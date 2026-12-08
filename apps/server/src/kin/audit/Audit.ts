@@ -42,6 +42,8 @@ export interface SettledOperationAuditRow {
   readonly target: string | null;
   readonly status: string;
   readonly tappedBy: string | null;
+  readonly privateTo: string | null;
+  readonly personalConnectionOwner?: string | null | undefined;
   readonly error: string | null;
 }
 
@@ -99,6 +101,25 @@ const rowIsIntact = (row: AuditRow, expectedSeq: number, prevHash: string): bool
 const cleanAuditText = (text: string | null, max: number): string | null =>
   text === null ? null : text.replaceAll("\0", "").slice(0, max);
 
+const toolNameOf = (operation: string): string => {
+  if (operation.startsWith("mcp:")) {
+    const slash = operation.indexOf("/");
+    if (slash >= 0) return operation.slice(slash + 1);
+  }
+  if (operation.startsWith("connection:offer:")) return operation.slice(17);
+  if (operation.startsWith("connection:")) return operation.slice(11);
+  if (operation === "mail.send") return "mail_send";
+  return operation;
+};
+
+const errorClassOf = (row: SettledOperationAuditRow): "none" | "refused" | "error" => {
+  if (row.error === null) return "none";
+  return row.status === "refused" ? "refused" : "error";
+};
+
+const errorDigestOf = (row: SettledOperationAuditRow): string | null =>
+  row.error === null ? null : sha256Hex(row.error);
+
 const operationAuditEvent = (row: SettledOperationAuditRow): KinAuditEntry["event"] =>
   row.operation === "watches.again" && row.status === "ok"
     ? "watch_restarted"
@@ -106,8 +127,41 @@ const operationAuditEvent = (row: SettledOperationAuditRow): KinAuditEntry["even
       ? "action_rejected"
       : "execution_finished";
 
-const operationAuditResult = (row: SettledOperationAuditRow): string =>
-  stableStringify({
+const operationAuditResult = (row: SettledOperationAuditRow): string => {
+  const errorClass = errorClassOf(row);
+  const errorDigest = errorDigestOf(row);
+  const personalConnectionOwner = row.personalConnectionOwner ?? null;
+  const privateOwner = personalConnectionOwner ?? row.privateTo;
+  if (privateOwner !== null) {
+    const rowDigest = sha256Hex(
+      stableStringify({
+        opId: row.opId.replaceAll("\0", ""),
+        at: Math.max(0, Math.trunc(row.at)),
+        operation: row.operation.replaceAll("\0", ""),
+        mark: row.mark,
+        actorKind: row.actorKind,
+        actorId: cleanAuditText(row.actorId, 200),
+        via: row.via.replaceAll("\0", "").slice(0, 200),
+        target: cleanAuditText(row.target, 200),
+        status: row.status,
+        tappedBy: cleanAuditText(row.tappedBy, 200),
+        privateTo: cleanAuditText(privateOwner, 200),
+        errorClass,
+        errorDigest,
+      }),
+    );
+    return stableStringify({
+      private: true,
+      personalConnection: personalConnectionOwner !== null,
+      owner: cleanAuditText(privateOwner, 200),
+      opId: row.opId.replaceAll("\0", ""),
+      target: cleanAuditText(row.target, 200),
+      tool: toolNameOf(row.operation).replaceAll("\0", "").slice(0, 200),
+      status: row.status,
+      rowDigest,
+    });
+  }
+  return stableStringify({
     opId: row.opId.replaceAll("\0", ""),
     operation: row.operation.replaceAll("\0", ""),
     mark: row.mark,
@@ -117,8 +171,24 @@ const operationAuditResult = (row: SettledOperationAuditRow): string =>
     target: cleanAuditText(row.target, 200),
     status: row.status,
     tappedBy: cleanAuditText(row.tappedBy, 200),
-    error: cleanAuditText(row.error, 500),
+    errorClass,
+    errorDigest,
   });
+};
+
+/** Mirrors Recent use (`ConnectionsService.calls`): hides personal-connection rows and other people's private rows. */
+const entryVisibleToViewer = (
+  entry: KinAuditEntry | { readonly seq: number; readonly corrupt: true },
+  viewerPersonId?: string,
+): boolean => {
+  if ("corrupt" in entry || entry.result === undefined) return true;
+  const parsed = parseJson(entry.result);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return true;
+  const record = parsed as Record<string, unknown>;
+  if (record.private !== true) return true;
+  if (record.personalConnection === true) return false;
+  return viewerPersonId !== undefined && record.owner === viewerPersonId;
+};
 
 /**
  * Appends one entry to `kin_audit` on `sql`, joining the caller's transaction when one is active.
@@ -187,7 +257,10 @@ export class KinAudit extends Context.Service<
      * MCP tool reaches it.
      */
     readonly append: (input: KinAuditAppendInput) => Effect.Effect<KinAuditEntry, Errors>;
-    readonly list: (input: KinAuditListInput) => Effect.Effect<KinAuditListResult, Errors>;
+    readonly list: (
+      input: KinAuditListInput,
+      viewerPersonId?: string,
+    ) => Effect.Effect<KinAuditListResult, Errors>;
     /** Recomputes the chain from seq 1 and reports the first entry that doesn't hold. */
     readonly verify: (input: {
       readonly orgId: KinOrgId;
@@ -206,19 +279,31 @@ export const make = Effect.gen(function* () {
   );
 
   const list = Effect.fn("KinAudit.list")(
-    function* (input: KinAuditListInput) {
-      const rows = yield* sql<{ seq: number; entry_json: string }>`
-        SELECT seq, entry_json FROM kin_audit
-        WHERE org_id = ${input.orgId} AND seq > ${input.afterSeq ?? 0}
-        ORDER BY seq LIMIT ${input.limit + 1}`;
-      // One bad row becomes a marker instead of failing every page that includes it.
-      const entries = rows.slice(0, input.limit).map((row) =>
-        Option.getOrElse(decodeEntryOption(parseJson(row.entry_json)), () => ({
-          seq: row.seq,
-          corrupt: true as const,
-        })),
-      );
-      return { entries, hasMore: rows.length > input.limit };
+    function* (input: KinAuditListInput, viewerPersonId?: string) {
+      const batchSize = Math.max(input.limit + 1, 100);
+      let lastSeq = input.afterSeq ?? 0;
+      const visible: Array<KinAuditListResult["entries"][number]> = [];
+      while (visible.length <= input.limit) {
+        const rows = yield* sql<{ seq: number; entry_json: string }>`
+          SELECT seq, entry_json FROM kin_audit
+          WHERE org_id = ${input.orgId} AND seq > ${lastSeq}
+          ORDER BY seq LIMIT ${batchSize}`;
+        if (rows.length === 0) break;
+        for (const row of rows) {
+          lastSeq = row.seq;
+          // One bad row becomes a marker instead of failing every page that includes it.
+          const decoded = Option.getOrElse(decodeEntryOption(parseJson(row.entry_json)), () => ({
+            seq: row.seq,
+            corrupt: true as const,
+          }));
+          if (entryVisibleToViewer(decoded, viewerPersonId)) {
+            visible.push(decoded);
+            if (visible.length > input.limit) break;
+          }
+        }
+        if (rows.length < batchSize) break;
+      }
+      return { entries: visible.slice(0, input.limit), hasMore: visible.length > input.limit };
     },
     Effect.mapError(toError("KinAudit.list")),
   );

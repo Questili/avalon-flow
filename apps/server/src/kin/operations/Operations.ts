@@ -28,7 +28,6 @@ import { accessOf } from "../people/KinAccess.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import {
   OPERATION_REGISTRY,
-  requiresOwnerLevelMark,
   requiresTap,
   type OperationMark,
   type OperationName,
@@ -174,16 +173,25 @@ const newOpId = () => `op_${SecureRandom.uuidV4Unsafe()}`;
 const settledReturning = (sql: SqlClient.SqlClient) =>
   sql`RETURNING org_id AS "orgId", op_id AS "opId", at, operation, mark,
     actor_kind AS "actorKind", actor_id AS "actorId", via, target, status,
-    tapped_by AS "tappedBy", error`;
+    tapped_by AS "tappedBy", private_to AS "privateTo", error`;
 
 const sealSettled = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   rows: ReadonlyArray<Audit.SettledOperationAuditRow>,
 ) {
   for (const row of rows) {
-    if (row.status !== "held") {
-      yield* Audit.appendOperation(sql, row).pipe(Effect.orDie);
-    }
+    if (row.status === "held") continue;
+    const [conn] =
+      row.target === null
+        ? []
+        : yield* sql<{ personId: string | null }>`SELECT person_id AS "personId"
+            FROM kin_connections WHERE org_id = ${row.orgId} AND connection_id = ${row.target}`.pipe(
+            Effect.orElseSucceed(() => []),
+          );
+    yield* Audit.appendOperation(sql, {
+      ...row,
+      personalConnectionOwner: conn?.personId ?? null,
+    }).pipe(Effect.orDie);
   }
 });
 
@@ -329,11 +337,7 @@ const make = Effect.gen(function* () {
         ? rpcRefusal(message)
         : new KinChatError({ reason: "not_allowed", message });
     }
-    if (
-      entry.access === "person" ||
-      (options?.allowPersonalMailbox === true && !requiresOwnerLevelMark(mark))
-    )
-      return;
+    if (entry.access === "person" || options?.allowPersonalMailbox === true) return;
     if (
       "humanOnly" in entry &&
       entry.humanOnly === true &&

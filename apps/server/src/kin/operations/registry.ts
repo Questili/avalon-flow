@@ -111,7 +111,3 @@ export type OperationName = keyof typeof OPERATION_REGISTRY;
 /** Money leaving, mail leaving, and unjudged tools wait for a person's tap on a sealed card. */
 export const requiresTap = (mark: OperationMark): boolean =>
   mark === "sendsMoney" || mark === "sendsMail" || mark === "unknown";
-
-/** Access changes and irreversible deletes are owner-level sources (no tap in an owner-level turn). */
-export const requiresOwnerLevelMark = (mark: OperationMark): boolean =>
-  mark === "changesAccess" || mark === "irreversibleDelete";
