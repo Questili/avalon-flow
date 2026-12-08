@@ -92,7 +92,8 @@ export function FigureBlock(props: {
       {summed?.note === undefined ? null : (
         <p className="mt-0.5 text-xs text-muted-foreground">{summed.note}</p>
       )}
-      {groups.length === 0 ? null : (
+      {/* With nothing to break down, a breakdown is only noise. */}
+      {groups.length === 0 || kept.length === 0 ? null : (
         <div className="mt-3 flex flex-col gap-2.5">
           {whole > 0 ? (
             <div aria-hidden className="flex h-1.5 gap-0.5 overflow-hidden rounded-full">

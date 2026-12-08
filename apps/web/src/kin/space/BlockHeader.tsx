@@ -97,7 +97,10 @@ export function ShapeMenu(props: {
               aria-label={`${kit.m(KIN_SPACE_COPY.showAs)}: ${title}, ${shapes.names[shapes.current]}`}
             >
               <Icon />
-              <span className="max-sm:hidden">{shapes.names[shapes.current]}</span>
+              {/* A figure's tile is often narrow; its button keeps to the icon. */}
+              {props.reveal === "figure" ? null : (
+                <span className="max-sm:hidden">{shapes.names[shapes.current]}</span>
+              )}
               <ChevronDownIcon />
             </Button>
           }
@@ -113,8 +116,10 @@ export function ShapeMenu(props: {
                 const ItemIcon = SHAPE_ICONS[to];
                 return (
                   <MenuRadioItem key={to} value={to} closeOnClick>
-                    <ItemIcon />
-                    {shapes.names[to]}
+                    <span className="flex items-center gap-2">
+                      <ItemIcon className="size-4 text-muted-foreground" />
+                      {shapes.names[to]}
+                    </span>
                   </MenuRadioItem>
                 );
               })}

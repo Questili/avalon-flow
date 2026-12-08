@@ -88,11 +88,13 @@ describe("FigureBlock", () => {
     expect(hidden?.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("None");
   });
 
-  it("draws a rule, not a bare 0, for a money sum with nothing to add", async () => {
+  it("draws a rule, not a bare 0, for a money sum with nothing to add, and no breakdown", async () => {
     await using screen = await render(<Figure rows={[]} />);
     await expect.element(screen.getByRole("heading", { name: "Open pipeline" })).toBeVisible();
     const big = screen.container.querySelector("[data-kin-layout=figure] > div:nth-child(2)");
     expect(big?.textContent).toBe("");
     expect(big?.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("None");
+    // Every stage of nothing would read "0" with no currency to name: the breakdown is left out.
+    expect(screen.container.querySelector("dl")).toBeNull();
   });
 });
