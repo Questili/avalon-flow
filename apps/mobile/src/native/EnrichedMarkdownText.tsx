@@ -29,7 +29,7 @@ import { useAppearancePreferences } from "../features/settings/appearance/Appear
 import { Menu } from "../components/ui/Menu";
 import { useEnrichedLinkVariants } from "./useEnrichedLinkVariants";
 import { useRetryingImageSource } from "./useRetryingImageSource";
-import { useKinRemoteImages } from "../features/chats/components/KinRemoteImage";
+import { kinNoImages, useKinRemoteImages } from "../features/chats/components/KinRemoteImage";
 import * as Dialog from "../components/ui/Dialog";
 import { attachComposerContextClipboard } from "../lib/composerContextClipboard";
 import { notifyClipboardWriteStart } from "../lib/clipboardWriteObserver";
@@ -192,7 +192,6 @@ function codeBlockElement(
   scheme: HighlightScheme,
   accessibilityLabels: AccessibilityLabels,
   selectionMenuConfig: TextSelectionMenuConfig,
-  resolveNativeImageSource: ReturnType<typeof useRetryingImageSource>,
 ): ReactElement | undefined {
   const renderer = codeFenceRenderer(block.language, mathRenderingEnabled);
   if (renderer.kind === "mermaid") {
@@ -215,7 +214,7 @@ function codeBlockElement(
         onSelectionCopy={notifyClipboardWriteStart}
         accessibilityLabels={accessibilityLabels}
         selectionMenuConfig={selectionMenuConfig}
-        resolveImageSource={resolveNativeImageSource}
+        resolveImageSource={kinNoImages}
       />
     ) : undefined;
   }
@@ -425,7 +424,6 @@ export function MobileEnrichedMarkdownText(input: SelectableMarkdownTextProps) {
         themeAppearance,
         accessibilityLabels,
         selectionMenuConfig,
-        resolveNativeImageSource,
       ),
   };
   const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);

@@ -13,6 +13,9 @@ import { KinOutsideCard, kinOutsideAddress, kinWaitsForTap } from "./KinOutsideC
 // An empty source keeps the renderer's placeholder and requests nothing.
 const NO_REQUEST = { uri: "" };
 
+/** A math block's own view: it holds no picture, so it loads none, whatever an agent wrote. */
+export const kinNoImages = () => NO_REQUEST;
+
 /**
  * The image props every phone markdown view renders with. An image from outside the app gets no
  * request: in a sentence, list or table it keeps the renderer's placeholder, and on a line of its

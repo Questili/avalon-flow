@@ -76,7 +76,7 @@ describe("phone markdown has one path, and it loads no outside picture without a
     // The main view and the math fence's nested view.
     expect(elements.length).toBeGreaterThanOrEqual(2);
     for (const element of elements) {
-      expect(element).toMatch(/\bresolveImageSource=\{resolveNativeImageSource\}/);
+      expect(element).toMatch(/\bresolveImageSource=\{(?:resolveNativeImageSource|kinNoImages)\}/);
       expect(element).not.toMatch(/\{\s*\.\.\./);
     }
     // Used only as those elements (and their closing tags): never passed on as a value.

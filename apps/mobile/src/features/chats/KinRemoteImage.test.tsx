@@ -185,7 +185,7 @@ describe("outside pictures on the phone", () => {
         />,
       );
       await act(async () => {});
-      // The fence's own view drew the image, and asked the gate, which answered "nothing".
+      // The fence's own view drew the image and loads nothing for it.
       expect(
         screen.container.querySelector(
           '[data-image-placeholder^="https://attacker.example/m.png"]',
