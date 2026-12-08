@@ -46,7 +46,6 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
-import * as Schedule from "effect/Schedule";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
@@ -609,15 +608,14 @@ const textOf = (item: AnswerItem, projection?: Pick<OrchestrationV2ThreadProject
 /** Cards that show a chart, visual or file but say nothing: the turn still owes a line. */
 const SHOWS_ONLY = ["chart", KIN_VISUAL_CARD_TYPE, KIN_DOC_CARD];
 /**
- * A company turn's secret files go when it ends (`settleLine`); a restart, a hung turn or a missed
- * stream event leaves them. At start and hourly, files of a company thread with no running turn
- * go, for requests of the last day (T3's own sweep removes anything older).
+ * A company turn's secret files go when it ends (`settleLine`). No reply survives a restart, so at
+ * start every company request of the last day loses its files; T3's own sweep takes older ones,
+ * and a turn that never ends.
  */
 const sweepSecretFiles = Effect.fn("KinReplyBridge.sweepSecretFiles")(
   function* (
     sql: SqlClient.SqlClient,
     secretRequests: Option.Option<SecretRequests.SecretRequests["Service"]>,
-    atStart: boolean,
   ) {
     if (Option.isNone(secretRequests)) return;
     const since = DateTime.formatIso(
@@ -627,9 +625,7 @@ const sweepSecretFiles = Effect.fn("KinReplyBridge.sweepSecretFiles")(
       SELECT i.thread_id AS "threadId", i.turn_item_id AS "turnItemId"
       FROM orchestration_v2_projection_turn_items i
       WHERE i.type = 'secret_request' AND i.updated_at >= ${since}
-        AND (i.thread_id LIKE 'kin:%' OR i.thread_id LIKE 'kin-shared:%')
-        AND (${atStart ? 1 : 0} = 1 OR NOT EXISTS (SELECT 1 FROM kin_wakeups w
-          WHERE w.thread_id = i.thread_id AND w.status = 'running'))`;
+        AND (i.thread_id LIKE 'kin:%' OR i.thread_id LIKE 'kin-shared:%')`;
     for (const one of left) yield* secretRequests.value.removeFiles(one);
     if (left.length > 0)
       yield* Effect.logDebug("Kin swept secret files", { requests: left.length });
@@ -2357,10 +2353,24 @@ const make = Effect.gen(function* () {
             ),
           );
         wake.secrets.clear();
-        // A value the turn asked for lives only as long as the turn, not T3's 24 hours.
-        if (Option.isSome(secretRequests))
-          for (const [turnItemId, threadId] of wake.secretItems)
+        // A value the turn asked for lives only as long as the turn, not T3's 24 hours. Read from
+        // the thread too: a request whose event a reconnect missed is still this turn's.
+        if (Option.isSome(secretRequests)) {
+          const asked = yield* sql<{ turnItemId: string }>`SELECT turn_item_id AS "turnItemId"
+            FROM orchestration_v2_projection_turn_items
+            WHERE thread_id = ${wake.threadId} AND type = 'secret_request'
+              AND updated_at >= ${iso(wake.startedAt)}`.pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Kin couldn't list a turn's secret requests", { cause }).pipe(
+                Effect.as([]),
+              ),
+            ),
+          );
+          const items = new Map(wake.secretItems);
+          for (const one of asked) items.set(one.turnItemId, wake.threadId);
+          for (const [turnItemId, threadId] of items)
             yield* secretRequests.value.removeFiles({ threadId, turnItemId });
+        }
         wake.secretItems.clear();
         yield* presence.clear(wake.orgId, wake.lane.chatId, wake.agentId);
       }),
@@ -3127,12 +3137,7 @@ const make = Effect.gen(function* () {
 
   // No reply outlives the process, so at start every company card's file goes, even when its
   // turn still reads as running.
-  yield* sweepSecretFiles(sql, secretRequests, true);
-  yield* sweepSecretFiles(sql, secretRequests, false).pipe(
-    Effect.delay(Duration.hours(1)),
-    Effect.repeat(Schedule.spaced(Duration.hours(1))),
-    Effect.forkIn(scope),
-  );
+  yield* sweepSecretFiles(sql, secretRequests);
 
   return KinReplyBridge.of({
     lane,

@@ -58,7 +58,10 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { CLAUDE_PROVIDER } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
-import type { ProjectionRecordFilter } from "../../orchestration-v2/ProjectionStore.ts";
+import {
+  encodeTurnItemPayload,
+  type ProjectionRecordFilter,
+} from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
 import { KinGroups } from "../chat/KinGroups.ts";
@@ -5688,7 +5691,7 @@ describe("T3's secret request in a company chat", () => {
   );
 
   it.effect(
-    "company cards' files go at start even mid-turn, then hourly once their turn ends",
+    "every company card's file of the last day goes at start, even one whose turn reads as running",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -5714,34 +5717,44 @@ describe("T3's secret request in a company chat", () => {
         yield* running("crashed-turn", "kin:owner-chat:crashed");
         const removedSecrets: Array<string> = [];
         yield* setup({ ask: "Anything.", removedSecrets });
+        // T3's coding threads keep T3's own rules.
         assert.sameMembers(removedSecrets, ["left-company", "left-mid-turn"]);
-
-        removedSecrets.length = 0;
-        yield* item("hung-turn", "kin:owner-chat:hung");
-        yield* running("hung-wake", "kin:owner-chat:hung");
-        yield* item("ended-turn", "kin:owner-chat:ended");
-        yield* TestClock.adjust(Duration.hours(1));
-        assert.includeMembers(removedSecrets, ["ended-turn"]);
-        assert.notInclude(removedSecrets, "hung-turn");
-        assert.notInclude(removedSecrets, "left-coding");
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("the owner's own card's value goes when the turn ends too", () =>
-    Effect.gen(function* () {
-      const removedSecrets: Array<string> = [];
-      const { fake, runId, complete, services } = yield* setup({
-        ask: "File the GST return.",
-        removedSecrets,
-      });
-      fake.items = [text("a", 3, "Filed.", runId)];
-      const done = yield* settled(Context.get(services, KinChatHub), true);
-      yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
-      yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
-      yield* Fiber.join(done);
-      yield* complete;
-      assert.deepStrictEqual(removedSecrets, ["secret-1"]);
-    }).pipe(Effect.provide(layer)),
+  it.effect(
+    "the owner's own card's value goes when the turn ends, even one whose event was missed",
+    () =>
+      Effect.gen(function* () {
+        const removedSecrets: Array<string> = [];
+        const { fake, runId, complete, services, sql } = yield* setup({
+          ask: "File the GST return.",
+          removedSecrets,
+        });
+        fake.items = [text("a", 3, "Filed.", runId)];
+        const done = yield* settled(Context.get(services, KinChatHub), true);
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "pending")));
+        yield* Queue.offer(fake.live, itemEvent(secretItem(runId, "saved")));
+        yield* Fiber.join(done);
+        // A request whose event a reconnect missed, and one from a turn before this one.
+        const now = yield* Clock.currentTimeMillis;
+        for (const [id, at, ordinal] of [
+          ["secret-missed", now, 9],
+          ["secret-earlier", now - 3_600_000, 10],
+        ] as const) {
+          const payload = yield* encodeTurnItemPayload({
+            ...secretItem(runId, "saved"),
+            id: TurnItemId.make(id),
+            ordinal,
+          });
+          yield* sql`INSERT INTO orchestration_v2_projection_turn_items (
+            turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+            VALUES (${id}, ${threadId}, ${runId}, ${ordinal}, 'secret_request', 'completed',
+              ${DateTime.formatIso(DateTime.makeUnsafe(at))}, ${payload})`;
+        }
+        yield* complete;
+        assert.sameMembers(removedSecrets, ["secret-1", "secret-missed"]);
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("no card is drawn where no one person started the turn in their own chat", () =>
