@@ -5,7 +5,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_MEMORY_EMPTY,
-  KIN_MEMORY_FORGET,
   KIN_MEMORY_FORGOTTEN,
   KIN_MEMORY_LOAD_FAILED,
   KIN_MEMORY_NO_EDITS,
@@ -40,7 +39,6 @@ import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { confirm as confirmDialog } from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -499,15 +497,7 @@ function KinMemoryItem(props: {
           label={item.forget.label}
           accessibilityLabel={item.forget.accessibilityLabel}
           disabled={item.busy}
-          onPress={() =>
-            confirmDialog({
-              title: KIN_MEMORY_FORGET.title,
-              message: KIN_MEMORY_FORGET.body(item.title),
-              confirmText: KIN_MEMORY_FORGET.action,
-              destructive: true,
-              onConfirm: () => void props.actions.forget(props.list, item.itemId),
-            })
-          }
+          onPress={() => void props.actions.forget(props.list, item.itemId)}
         />
       </View>
     </View>
