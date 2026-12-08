@@ -4,7 +4,7 @@
 # runner's Ubuntu mirror is sometimes so slow (50 kB/s) that `apt-get update` alone takes minutes,
 # so each download try is time-boxed, and the second one uses other mirrors. What it downloads is
 # left in <deb-dir> for the job to save.
-#   install-apt-packages.sh <deb-dir> <package>...
+#   scripts/kin-install-apt-packages.sh <deb-dir> <package>...
 set -uo pipefail
 
 debs=$1
