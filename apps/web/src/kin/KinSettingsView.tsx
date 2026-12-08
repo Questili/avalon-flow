@@ -28,14 +28,13 @@ import {
   TrendingUpIcon,
   BrainIcon,
   ScrollTextIcon,
-  SettingsIcon,
   BotIcon,
   UsersIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
 
-import { AppRouteModal, AppRouteModalClose } from "../components/AppRouteModal";
+import { AppRouteModalClose } from "../components/AppRouteModal";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -55,13 +54,10 @@ import { KinCheckInsPage } from "./KinCheckIns";
 import { KinConnectServer } from "./KinConnectServer";
 import { kinClient } from "./kinClient";
 import { KinSettingsNotifications } from "./KinNotifications";
-import { kinNewLeadTarget } from "./KinNewLeadButton";
 import { kinSettingsShown } from "./kinNoCode";
 import { KinRecommendationsSettings } from "./KinRecommendations";
 import {
-  closeKinSettings,
   kinMovedSettingsSearch,
-  kinSettingsSectionIn,
   openKinSettings,
   useKinSettingLanding,
 } from "./kinSettingsAddress";
@@ -86,10 +82,9 @@ import {
 import { KinRulesPage } from "./settings/KinRulesPage";
 import { KinProfilePage } from "./settings/KinProfilePage";
 import { KinWatchLogPage } from "./settings/KinWatchLogPage";
+import { KIN_SETTINGS_TITLE, KinSettingsModalFrame } from "./settings/KinSettingsModalFrame";
 import { KinSettingsTrail } from "./settings/KinSettingsSubpage";
 import type { KinSettingsTarget } from "./settings/kinSettingsTarget";
-
-const KIN_SETTINGS_TITLE = "Settings";
 
 const PAGE_ICON: Record<KinSettingsPage, LucideIcon> = {
   profile: CircleUserIcon,
@@ -147,23 +142,6 @@ function useKinSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<KinSe
   });
 }
 
-/** The gear on Chats on a narrow window, where there is no sidebar corner for it. */
-export function KinSettingsButton() {
-  const router = useRouter();
-  const target = kinNewLeadTarget(useKinHost());
-  if (target === null) return null;
-  return (
-    <Button
-      size="icon-xs"
-      variant="ghost"
-      aria-label={KIN_SETTINGS_TITLE}
-      onClick={() => openKinSettings(router.history)}
-    >
-      <SettingsIcon />
-    </Button>
-  );
-}
-
 /**
  * An old settings address opens the current Settings page once the host has named a company.
  */
@@ -193,23 +171,14 @@ const KIN_FOUND_MARK =
  * for the same company while its host is offline, so a dropped connection never closes what is
  * being typed; each page says it is offline its own way.
  */
-export function KinSettingsModalHost() {
-  const section = useLocation({ select: (location) => kinSettingsSectionIn(location.searchStr) });
-  const router = useRouter();
+export function KinSettingsModalBody({ section }: { readonly section: string }) {
   const host = useKinHost();
   const target = kinHostKeptTarget(host);
-  if (section === null) return null;
   if (target !== null) return <KinSettingsModal target={target} section={section} />;
   return (
-    <AppRouteModal label={KIN_SETTINGS_TITLE} onClose={() => closeKinSettings(router.history)}>
-      <header className="flex h-12 shrink-0 items-center justify-between border-b ps-5 pe-2">
-        <h1 className="text-sm font-medium">{KIN_SETTINGS_TITLE}</h1>
-        <AppRouteModalClose />
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <KinSettingsHostUnavailable host={host} />
-      </div>
-    </AppRouteModal>
+    <KinSettingsModalFrame>
+      <KinSettingsHostUnavailable host={host} />
+    </KinSettingsModalFrame>
   );
 }
 
@@ -260,73 +229,69 @@ function KinSettingsModal(props: { readonly target: KinSettingsTarget; readonly 
   const [trailSlot, setTrailSlot] = useState<HTMLElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   return (
-    <AppRouteModal label={KIN_SETTINGS_TITLE} onClose={() => closeKinSettings(router.history)}>
-      <div className="relative flex min-h-0 flex-1">
-        <nav
-          aria-label="Settings sections"
+    <div className="relative flex min-h-0 flex-1">
+      <nav
+        aria-label="Settings sections"
+        className={cn(
+          "flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground max-md:w-full max-md:border-e-0",
+          atIndex ? null : "max-md:hidden",
+        )}
+      >
+        <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2 md:hidden">
+          <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{KIN_SETTINGS_TITLE}</h1>
+          <AppRouteModalClose />
+        </header>
+        <SidebarContent className="overflow-x-hidden">
+          <SidebarGroup>
+            <KinSettingsMenu groups={groups} active={page} onOpen={(section) => show(section)} />
+          </SidebarGroup>
+        </SidebarContent>
+      </nav>
+      <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", atIndex ? "max-md:hidden" : null)}>
+        <header className="group/kin-settings-header flex h-12 shrink-0 items-center gap-2 border-b ps-2 pe-2 md:has-[[data-kin-settings-back]]:ps-2 md:ps-5">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Back to Settings"
+            className="md:hidden group-has-[[data-kin-settings-back]]/kin-settings-header:hidden"
+            onClick={() => show("")}
+          >
+            <ArrowLeftIcon />
+          </Button>
+          <span ref={setBackSlot} className="contents" />
+          <WorkspaceBreadcrumb ariaLabel={KIN_SETTINGS_TITLE}>
+            <WorkspaceBreadcrumbItem>
+              <span className="truncate">{KIN_SETTINGS_TITLE}</span>
+            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbSeparator />
+            <WorkspaceBreadcrumbItem current>
+              <h2 className="truncate">{KIN_SETTINGS_PAGE_TITLES[page]}</h2>
+            </WorkspaceBreadcrumbItem>
+            <span ref={setTrailSlot} className="contents" />
+          </WorkspaceBreadcrumb>
+          <div className="ms-auto flex shrink-0 items-center">
+            <AppRouteModalClose />
+          </div>
+        </header>
+        <div
+          ref={(node) => {
+            landing(node);
+            setScroller(node);
+          }}
           className={cn(
-            "flex w-60 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground max-md:w-full max-md:border-e-0",
-            atIndex ? null : "max-md:hidden",
+            // A stable gutter, so a page tall enough to scroll keeps its column where the rest have it.
+            "flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]",
+            KIN_FOUND_MARK,
+            KIN_SEGMENTED_CONTRAST,
           )}
         >
-          <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2 md:hidden">
-            <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{KIN_SETTINGS_TITLE}</h1>
-            <AppRouteModalClose />
-          </header>
-          <SidebarContent className="overflow-x-hidden">
-            <SidebarGroup>
-              <KinSettingsMenu groups={groups} active={page} onOpen={(section) => show(section)} />
-            </SidebarGroup>
-          </SidebarContent>
-        </nav>
-        <div
-          className={cn("flex min-h-0 min-w-0 flex-1 flex-col", atIndex ? "max-md:hidden" : null)}
-        >
-          <header className="group/kin-settings-header flex h-12 shrink-0 items-center gap-2 border-b ps-2 pe-2 md:has-[[data-kin-settings-back]]:ps-2 md:ps-5">
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Back to Settings"
-              className="md:hidden group-has-[[data-kin-settings-back]]/kin-settings-header:hidden"
-              onClick={() => show("")}
-            >
-              <ArrowLeftIcon />
-            </Button>
-            <span ref={setBackSlot} className="contents" />
-            <WorkspaceBreadcrumb ariaLabel={KIN_SETTINGS_TITLE}>
-              <WorkspaceBreadcrumbItem>
-                <span className="truncate">{KIN_SETTINGS_TITLE}</span>
-              </WorkspaceBreadcrumbItem>
-              <WorkspaceBreadcrumbSeparator />
-              <WorkspaceBreadcrumbItem current>
-                <h2 className="truncate">{KIN_SETTINGS_PAGE_TITLES[page]}</h2>
-              </WorkspaceBreadcrumbItem>
-              <span ref={setTrailSlot} className="contents" />
-            </WorkspaceBreadcrumb>
-            <div className="ms-auto flex shrink-0 items-center">
-              <AppRouteModalClose />
-            </div>
-          </header>
-          <div
-            ref={(node) => {
-              landing(node);
-              setScroller(node);
-            }}
-            className={cn(
-              // A stable gutter, so a page tall enough to scroll keeps its column where the rest have it.
-              "flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]",
-              KIN_FOUND_MARK,
-              KIN_SEGMENTED_CONTRAST,
-            )}
-          >
-            <KinSettingsTrail value={{ back: backSlot, trail: trailSlot, scroller }}>
-              {/* Keyed by page, so a drill-in left open on one page never shows on the next. */}
-              {waiting ? null : <KinSettingsPageBody key={page} page={page} target={target} />}
-            </KinSettingsTrail>
-          </div>
+          <KinSettingsTrail value={{ back: backSlot, trail: trailSlot, scroller }}>
+            {/* Keyed by page, so a drill-in left open on one page never shows on the next. */}
+            {waiting ? null : <KinSettingsPageBody key={page} page={page} target={target} />}
+          </KinSettingsTrail>
         </div>
       </div>
-    </AppRouteModal>
+    </div>
   );
 }
 
