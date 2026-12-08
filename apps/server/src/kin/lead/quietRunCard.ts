@@ -21,6 +21,7 @@ import { isClaudeThinkingItem } from "../reply/claudeThinkingItem.ts";
 import type { Lane } from "../reply/replyLane.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { sealPlans, type QuietPlan } from "../widgets/cardPlans.ts";
+import { groupStopRefused, kinStopRule } from "./groupStop.ts";
 import { KinStop } from "./KinStop.ts";
 import { turnRecords } from "./wakeupRuns.ts";
 
@@ -49,7 +50,7 @@ export const quietShown = (plan: QuietPlan) =>
             ? "It keeps working; Avalon Flow asks again if it stays quiet for an hour"
             : "It keeps working; Avalon Flow doesn't ask again",
       }
-    : { label: "Stop", line: "It stops; what it had done so far stays" };
+    : { label: "Stop", line: "It stops; what it had done so far stays", stopsAgent: true as const };
 
 const clientId = (wakeupId: KinWakeupId, ask: 1 | 2) => `kin-quiet-run:${wakeupId}:${ask}`;
 const truncate = (text: string, max: number) => {
@@ -203,6 +204,16 @@ export const postQuietRunCard = Effect.fn("KinQuietRun.postCard")(function* (
 
 export const runQuiet = Effect.fn("KinQuietRun.run")(function* (tap: ActionTap, plan: QuietPlan) {
   const { orgId, personId } = tap;
+  // Its Stop follows the one stopping rule; Keep going stops nothing, so whom it asked may tap it.
+  if (
+    plan.kind === "quiet_stop" &&
+    (yield* kinStopRule({
+      orgId,
+      personId,
+      target: { wakeupId: KinWakeupId.make(plan.wakeupId) },
+    })) === "refused"
+  )
+    return yield* groupStopRefused;
   if (!plan.askers.includes(personId) && !(yield* ownerLevel(orgId, personId)))
     return yield* new KinChatError({
       reason: "not_allowed",

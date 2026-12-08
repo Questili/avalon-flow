@@ -51,6 +51,7 @@ import * as KinToolGate from "../mcp/KinToolGate.ts";
 import * as Handoff from "../lead/Handoff.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinStop } from "../lead/KinStop.ts";
+import { GROUP_STOP_REFUSAL } from "../lead/groupStop.ts";
 import { wakeEvent } from "../lead/ChatWake.ts";
 import { agentChanges, ownerLevelUndoAgentChange } from "../lead/agentChanges.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
@@ -485,6 +486,119 @@ it.effect("quiet run cards keep going or let only an asker or owner stop that wa
       assert.deepStrictEqual(yield* readStatus(finished), [{ status: "completed" }]);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
+);
+
+// The stalled-run card's Stop follows the one stopping rule; Keep going stops nothing.
+it.effect(
+  "in a group the stalled-run card's Stop is only for the owner, a co-owner, or the creator alone",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(MON),
+      Effect.gen(function* () {
+        const kin = yield* ambermill;
+        const { orgId, sql, owner } = kin;
+        const chatId = kin.chatOf("finance");
+        const dev = kin.person("dev");
+        const zoya = kin.person("zoya");
+        const agentId = KinAgentId.make("finance");
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${zoya.personId}, ${orgId}, 'zoya', 'Zoya', ${at}, 'member')`;
+        for (const person of [dev, zoya])
+          yield* kin.repo.addMember({
+            orgId,
+            chatId,
+            memberId: KinMemberId.make(`${person.personId}-in-finance`),
+            principal: { _tag: "person", personId: person.personId },
+            role: "member",
+            joinedAt: at,
+            leftAt: null,
+            mutedUntil: null,
+          });
+        // The owner made this group; Dev and Zoya are members.
+        yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL
+        WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+        const stop = Context.get(kin.services, KinStop);
+        const queue = Context.get(kin.services, KinEventQueue.KinEventQueue);
+        const stopped: Array<string> = [];
+        yield* stop.attach({
+          pause: () => Effect.void,
+          resume: () => Effect.void,
+          interrupt: (orgId, wakeupId) =>
+            queue
+              .finish({ orgId, wakeupId, status: "interrupted" })
+              .pipe(
+                Effect.orDie,
+                Effect.andThen(Effect.sync(() => stopped.push(wakeupId))),
+                Effect.as("requested" as const),
+              ),
+        });
+        const post = Effect.fn("test.quietCard")(function* (wakeupId: string, ask: 1 | 2) {
+          const widget = yield* kin.chats.ask(
+            {
+              _tag: "agent",
+              hostPosted: true,
+              orgId,
+              agentId,
+              ownerPersonId: owner.personId,
+              threadId: ThreadId.make("finance-thread"),
+            },
+            {
+              chatId,
+              clientMessageId: `kin-quiet-run:${wakeupId}:${ask}`,
+              question:
+                "Still working on this: no sign of progress for 15 minutes. Keep going or stop?",
+              options: [{ label: "Keep going" }, { label: "Stop" }],
+              untilAnswered: true,
+              forChat: true,
+            },
+          );
+          for (const [option, kind] of [
+            ["option-1", "quiet_keep"],
+            ["option-2", "quiet_stop"],
+          ]) {
+            const plan = JSON.stringify({ kind, wakeupId, agentId, askers: [dev.personId], ask });
+            yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json, created_at)
+          VALUES (${orgId}, ${widget.widgetId}, ${option}, ${chatId}, ${plan}, ${MON})`;
+          }
+          return widget.widgetId;
+        });
+        const readStatus = (id: string) =>
+          sql`SELECT status FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${id}`;
+        const stopsAs = Effect.fn("test.stopsAs")(function* (who: typeof dev, tag: string) {
+          const wakeup = yield* kin.turn("finance", chatId, `Invented request ${tag}`, dev);
+          const ask = yield* post(wakeup, 1);
+          yield* kin.tap(who, ask, "option-2", `stop-${tag}`);
+          assert.strictEqual(card(yield* kin.widget(ask)).outcome?.title, "Stopped");
+          assert.deepStrictEqual(yield* readStatus(wakeup), [{ status: "interrupted" }]);
+        });
+
+        // Dev asked, but is a member: Stop is refused and nothing stops; Keep going is his to tap.
+        const wakeup = yield* kin.turn("finance", chatId, "An invented request", dev);
+        const ask = yield* post(wakeup, 1);
+        assert.include(yield* kin.tap(dev, ask, "option-2", "member-stop").pipe(Effect.flip), {
+          reason: "not_allowed",
+          message: GROUP_STOP_REFUSAL,
+        });
+        assert.isNull((yield* kin.widget(ask)).closedAt);
+        assert.deepStrictEqual(yield* readStatus(wakeup), [{ status: "running" }]);
+        assert.deepStrictEqual(stopped, []);
+        yield* kin.tap(dev, ask, "option-1", "member-keep");
+        assert.strictEqual(card(yield* kin.widget(ask)).outcome?.title, "Kept going");
+        yield* queue.finish({ orgId, wakeupId: wakeup, status: "completed" });
+
+        yield* stopsAs(owner, "owner");
+        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = ${zoya.personId}`;
+        yield* stopsAs(zoya, "co-owner");
+        yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${zoya.personId}`;
+
+        // Dev made the group and no owner or co-owner is left in it: now his Stop works.
+        yield* sql`UPDATE kin_chat_members SET left_at = ${at}
+        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${owner.personId}`;
+        yield* sql`UPDATE kin_chat_members SET role = 'owner'
+        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${dev.personId}`;
+        yield* stopsAs(dev, "creator");
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+    ),
 );
 
 // One tap marks the task done in server code: the card shows the server's own line, the tap is

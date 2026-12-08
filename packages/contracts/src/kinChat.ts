@@ -510,7 +510,13 @@ export const KinChoiceOption = Schema.Struct({
   // Marks the yes/no pair a 👍/👎 reaction can answer.
   kind: Schema.optional(Schema.Literals(["yes", "no"])),
   /** Set by the server when a tap on this option runs a fixed action: what it does, in its words. */
-  action: Schema.optionalKey(Schema.Struct({ line: KinText.check(Schema.isMaxLength(200)) })),
+  action: Schema.optionalKey(
+    Schema.Struct({
+      line: KinText.check(Schema.isMaxLength(200)),
+      /** It stops a working agent: only someone who may stop agents in the chat can use it. */
+      stopsAgent: Schema.optionalKey(Schema.Literal(true)),
+    }),
+  ),
 });
 export type KinChoiceOption = typeof KinChoiceOption.Type;
 /**

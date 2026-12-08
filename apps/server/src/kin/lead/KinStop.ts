@@ -48,7 +48,7 @@ import { ownerLevelSql } from "../people/KinAccess.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import { checkLeadNoticeNow } from "../hostBackup.ts";
 import { laneFor, stopStarter } from "../reply/replyLane.ts";
-import { groupStopRefused, mayStopInChat, mayStopWakeup } from "./groupStop.ts";
+import { groupStopRefused, kinStopRule } from "./groupStop.ts";
 import * as Queue from "./KinEventQueue.ts";
 import { isOrgOwner, isOrgPaused, STOP_REASON } from "./orgState.ts";
 import { unansweredNotice } from "./queueForMessage.ts";
@@ -591,8 +591,14 @@ const make = Effect.gen(function* () {
     interrupt: Effect.fn("KinStop.interrupt")(function* (people, input) {
       const person = yield* member(people, input.orgId);
       const may = yield* Effect.gen(function* () {
-        const owner = yield* isOrgOwner(input.orgId, person.personId);
-        return yield* mayStopWakeup(input.orgId, input.wakeupId, person.personId, owner);
+        const rule = yield* kinStopRule({
+          orgId: input.orgId,
+          personId: person.personId,
+          target: { wakeupId: input.wakeupId },
+        });
+        if (rule !== "own_turns") return rule;
+        const starter = yield* stopStarter(input.orgId, input.wakeupId);
+        return starter?.personId === person.personId ? "allowed" : "not_theirs";
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       if (may === "refused") return yield* groupStopRefused;
       if (may === "not_theirs") return yield* notTheirTurn;
@@ -629,15 +635,13 @@ const make = Effect.gen(function* () {
           AND principal_kind = 'person' AND person_id = ${person.personId} AND left_at IS NULL
         ORDER BY member_id LIMIT 1`;
       if (inChat === undefined) return yield* notFound;
-      const group = yield* mayStopInChat(found.orgId, input.chatId, person.personId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
-      if (group === "refused") return yield* groupStopRefused;
-      const stopsAny =
-        group === "allowed" ||
-        (yield* isOrgOwner(found.orgId, person.personId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        ));
+      const rule = yield* kinStopRule({
+        orgId: found.orgId,
+        personId: person.personId,
+        target: { chatId: input.chatId },
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      if (rule === "refused") return yield* groupStopRefused;
+      const stopsAny = rule === "allowed";
       const messageFilter = input.messageId ?? null;
       const { cancelled, agents, running } = yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -956,15 +960,13 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
         WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} AND status = 'running'
           AND thread_id IS NOT NULL AND (${quietCard ? 1 : 0} = 0 OR aborted_at IS NULL)
         ORDER BY wakeup_id`.pipe(Effect.mapError(failed));
+      const rule = yield* kinStopRule({ orgId, personId, target: { wakeupId } }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(failed),
+      );
+      if (rule === "refused") return false;
       if (row === undefined) {
-        if (
-          quietCard ||
-          !(yield* isOrgOwner(orgId, personId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(failed),
-          ))
-        )
-          return false;
+        if (quietCard || rule !== "allowed") return false;
         // Not running: a turn a trouble holds for later is dropped instead, and its notice redrawn.
         const dropped = yield* queue.dropHeld(orgId, wakeupId).pipe(Effect.mapError(failed));
         if (dropped > 0 && Option.isSome(care)) yield* care.value.refresh(orgId);
@@ -991,16 +993,14 @@ export const makeFanOut = Effect.fn("KinStop.makeFanOut")(function* (
       const requested = yield* Effect.gen(function* () {
         const marked = yield* sql.withTransaction(
           Effect.gen(function* () {
-            if (
-              !quietCard &&
-              (yield* mayStopWakeup(
-                orgId,
-                wakeupId,
-                personId,
-                yield* isOrgOwner(orgId, personId),
-              )) !== "allowed"
-            )
-              return false;
+            // The rule again inside the claim, so a change of access since the request counts.
+            const now = yield* kinStopRule({ orgId, personId, target: { wakeupId } });
+            if (now === "refused") return false;
+            // The stalled-run card checked whom it asked; any other Stop is its starter's.
+            if (now === "own_turns" && !quietCard) {
+              const starter = yield* stopStarter(orgId, wakeupId);
+              if (starter?.personId !== personId) return false;
+            }
             if (yield* Queue.wasPersonStopped({ orgId, wakeupId })) return false;
             // A run with nowhere to say so is still stopped; it only gets no line.
             const lane = Option.getOrUndefined(

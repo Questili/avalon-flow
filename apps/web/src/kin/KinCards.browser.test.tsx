@@ -50,6 +50,8 @@ const state = vi.hoisted(() => ({
   /** What `kin.asks.get` gives this reader, by ask id; any other id is a line. */
   asks: new Map<string, { readonly chatId: string; readonly widget: KinWidget }>(),
   askReads: [] as Array<string>,
+  /** Chats whose members (and the host's word on stopping there) a card read. */
+  membersRead: [] as Array<string>,
 }));
 
 vi.mock(import("~/state/use-atom-command"), async () => {
@@ -121,6 +123,17 @@ vi.mock(import("./kinClient"), async () => {
       connectionSaveEdited: { label: "kin:connection:saveEdited", permissionAtom: () => canEdit },
       billsKeepRead: { label: "kin:bills:keepRead", permissionAtom: () => allowed },
       people: () => people,
+      // A member of "group-member" may not stop agents there; the owner of "group-owner" may.
+      chatMembers: (target: { readonly input: { readonly chatId: string } }) => {
+        state.membersRead.push(target.input.chatId);
+        return Atom.make(
+          AsyncResult.success({
+            chat: { chatId: target.input.chatId },
+            members: [],
+            canStopAgents: target.input.chatId !== "group-member",
+          }),
+        );
+      },
       askCard: (target: { readonly input: { readonly askId: string } }) => {
         const id = target.input.askId;
         const known =
@@ -168,6 +181,7 @@ function setup() {
   state.keepGate = null;
   state.asks.clear();
   state.askReads.length = 0;
+  state.membersRead.length = 0;
   kinSendEditHold(kinSendEditHeldKey("env-1", KinPersonId.make("rhea"), "choice:m1"), null);
 }
 
@@ -1381,5 +1395,64 @@ describe("an ask card in a chat others read", () => {
     // In the person's own chat with the agent, no one else reads it.
     await screen.rerender(view(oneAsk(paymentBlocks), true));
     await expect.element(screen.getByText(line)).not.toBeInTheDocument();
+  });
+});
+
+// The card Avalon Flow posts when a run has been quiet: its Stop follows the one stopping rule.
+const stalled = (chatId: string): KinWidget =>
+  ({
+    ...mail(),
+    chatId,
+    widgetId: `choice:${chatId}`,
+    state: {
+      question:
+        "Still working on “the float”: no sign of progress for 15 minutes. Keep going or stop?",
+      detail:
+        "Keep going: It keeps working; Avalon Flow asks again if it stays quiet for an hour\nStop: It stops; what it had done so far stays",
+      options: [
+        {
+          optionId: "option-1",
+          label: "Keep going",
+          action: {
+            line: "It keeps working; Avalon Flow asks again if it stays quiet for an hour",
+          },
+        },
+        {
+          optionId: "option-2",
+          label: "Stop",
+          action: { line: "It stops; what it had done so far stays", stopsAgent: true },
+        },
+      ],
+      untilAnswered: true,
+      answer: null,
+    },
+  }) as never;
+
+describe("a stalled run's card", () => {
+  it("offers a group member Keep going and says who can stop it, with no Stop to be refused", async () => {
+    setup();
+    await using _screen = await render(view(stalled("group-member")));
+    await expect.element(page.getByRole("button", { name: "Keep going" })).toBeVisible();
+    await expect
+      .element(page.getByText("Only the owner or this group's creator can stop it."))
+      .toBeVisible();
+    expect(page.getByRole("button", { name: "Stop", exact: true }).query()).toBeNull();
+    expect(page.getByText("It stops; what it had done so far stays").query()).toBeNull();
+  });
+
+  it("offers Stop to whoever may stop agents in the group", async () => {
+    setup();
+    await using _screen = await render(view(stalled("group-owner")));
+    await expect.element(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    expect(
+      page.getByText("Only the owner or this group's creator can stop it.").query(),
+    ).toBeNull();
+  });
+
+  it("keeps Stop in a direct chat without asking who may stop", async () => {
+    setup();
+    await using _screen = await render(view(stalled("direct-rhea"), true));
+    await expect.element(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    expect(state.membersRead).toEqual([]);
   });
 });

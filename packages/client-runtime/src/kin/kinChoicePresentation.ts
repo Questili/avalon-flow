@@ -60,6 +60,8 @@ export interface KinChoiceCardView {
     readonly action: string | null;
     /** The yes or no of a yes/no pair, such as a send card's Confirm and Cancel. */
     readonly kind: "yes" | "no" | null;
+    /** It stops a working agent, which only someone who may stop agents in the chat can do. */
+    readonly stopsAgent: boolean;
   }>;
   /** A picture of what is asked about, such as a new logo: a file in the card's chat. */
   readonly image: { readonly attachmentId: string; readonly mimeType: string } | null;
@@ -459,6 +461,7 @@ export function kinChoiceCardView(
     label: line(option.label),
     action: option.action === undefined ? null : line(option.action.line),
     kind: option.kind ?? null,
+    stopsAgent: option.action?.stopsAgent === true,
   }));
   // The server repeats each option's action line in `detail` for older clients; shown here once.
   const note = kinChoiceActionNote(card.options);

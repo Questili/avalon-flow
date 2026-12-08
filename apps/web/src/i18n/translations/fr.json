@@ -3259,6 +3259,7 @@
   "d1e37949be64f38d": "Fermer",
   "91f2605ea8d7f345": ["Impossible d’arrêter ", ["name"], "."],
   "00fb0bbe5db598a6": "Impossible de les arrêter.",
+  "76e7eb8c2850b6ce": "Seul le propriétaire ou la personne qui a créé ce groupe peut l’arrêter.",
   "c406c37af4f11a8f": "Ce lien sera refusé parce qu’il commence par http://. Ouvrez Avalon Flow à une adresse qui commence par https://, puis créez le lien à cette adresse.",
   "678c81cbe272c5a2": "Gets invoices",
   "8e2b545288d1034f": "Gets the invoices",
