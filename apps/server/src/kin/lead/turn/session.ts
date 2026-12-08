@@ -171,6 +171,19 @@ class GitHubGuardUnavailable extends Schema.TaggedError<
   }
 }
 
+export const ENDED_THREAD_MESSAGE =
+  "This was an Avalon Flow agent's thread and it has ended, so it can be read but not continued. To carry on, ask the agent in Avalon Flow.";
+
+/** An agent thread Kin ended, or work under one it no longer vouches for: no provider opens it. */
+export class KinEndedThread extends Schema.TaggedError<
+  KinEndedThread,
+  { readonly brand: unique symbol }
+>()("KinEndedThread", {}) {
+  override get message() {
+    return ENDED_THREAD_MESSAGE;
+  }
+}
+
 /**
  * Decides, once and for every provider, what a Kin session is: which turn it serves, what it may
  * use and what it is told. A provider's descriptor only applies the plan to its own session.
@@ -186,7 +199,7 @@ export class KinSessions extends Context.Service<
       readonly driver: string;
       /** The PATH the provider would give its shell. */
       readonly path: string | undefined;
-    }) => Effect.Effect<KinSessionPlan | undefined, GitHubGuardUnavailable>;
+    }) => Effect.Effect<KinSessionPlan | undefined, GitHubGuardUnavailable | KinEndedThread>;
   }
 >()("t3/kin/lead/turn/session/KinSessions") {
   static readonly layer = Layer.effect(
@@ -286,16 +299,15 @@ export class KinSessions extends Context.Service<
           (within(kinDirectory, path.resolve(cwd)) ||
             within(yield* real(kinDirectory), yield* real(cwd)));
         const isDream = thread.startsWith(dreamThreadPrefix);
-        // A lead's delegated task runs wherever T3 put it, usually a Scratch folder.
-        const delegated =
-          !isDream && Option.isSome(policy) && (yield* policy.value.delegated(thread));
-        // An agent thread Kin ended keeps the seat its prefix gives, with no turn to admit tools.
-        const former =
-          !isKin &&
-          !delegated &&
-          Option.isSome(policy) &&
-          (yield* policy.value.former?.(thread) ?? Effect.succeed(false));
-        if (!isKin && !delegated && !former) return undefined;
+        // What the thread is to the company decides the seat, wherever its folder now is.
+        const work = isDream
+          ? "dream"
+          : Option.isSome(policy)
+            ? yield* policy.value.work(thread)
+            : "none";
+        if (work === "ended") return yield* new KinEndedThread();
+        if (work === "none" && !isKin) return undefined;
+        const delegated = work === "task";
         const recorder = Option.getOrUndefined(policy)?.recordRefusal;
         const base = {
           thread,

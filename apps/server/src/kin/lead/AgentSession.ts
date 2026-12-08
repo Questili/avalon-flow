@@ -1,10 +1,11 @@
-import type { KinAgentId, KinOrgId, ThreadId } from "@t3tools/contracts";
+import type { KinAgentId, KinOrgId, KinPersonId, ThreadId } from "@t3tools/contracts";
 import * as Brand from "effect/Brand";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import * as KinShell from "../shell/KinShell.ts";
@@ -37,7 +38,12 @@ import { KinServer } from "../KinServer.ts";
 import { approvalOf } from "../questions/approval.ts";
 import { aborted, effectiveAudience, SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "./Audience.ts";
 import { markFileRead, markOutside, outsideRead, OUTSIDE_TOOLS } from "./OutsideContent.ts";
-import { KinAgentSessionPolicy } from "./sessionPolicy.ts";
+import {
+  COMPANY_THREAD_PREFIXES,
+  type CompanyWork,
+  KinAgentSessionPolicy,
+} from "./sessionPolicy.ts";
+import { threadPrefix as dreamThreadPrefix } from "../dreaming/DreamIsolation.ts";
 import { isLeadTool, listedOnSharedThread } from "./SharedTools.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts";
 import { TRIAGE_REFUSAL, TRIAGE_THREAD_PREFIX, TRIAGE_TOOLS } from "./outsideTriage.ts";
@@ -94,61 +100,115 @@ export const toolAttempt = (name: string) =>
 
 type Turn = { orgId: KinOrgId; agentId: KinAgentId; wakeupId: string };
 
-/** An agent's thread Kin stopped using; its row stays, so it never reads as a person's own. */
-const endedAgentThread = Effect.fnUntraced(function* (threadId: string) {
+/** What `companyWork` found, the company turn the thread's tools follow, and its agent if known. */
+export type Work = {
+  readonly work: CompanyWork;
+  readonly turn: Turn | undefined;
+  readonly agent?: Agent | undefined;
+};
+
+type Agent = {
+  readonly orgId: KinOrgId;
+  readonly agentId: KinAgentId;
+  readonly personId: KinPersonId | undefined;
+};
+
+const NONE: Work = { work: "none", turn: undefined };
+
+const companyId = (threadId: string) =>
+  COMPANY_THREAD_PREFIXES.some((prefix) => threadId.startsWith(prefix));
+
+/** A thread Kin started, by its agent-thread row or wake-ups; `ended` once Kin stopped using it. */
+const agentThread = Effect.fnUntraced(function* (threadId: string) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`SELECT 1 FROM kin_agent_threads
-    WHERE thread_id = ${threadId} AND ended_at IS NOT NULL LIMIT 1`;
-  return rows.length > 0;
+  const [row] = yield* sql<Agent & { personId: KinPersonId | null; ended: number }>`
+    SELECT t.org_id AS "orgId", t.agent_id AS "agentId", a.owner_person_id AS "personId",
+      t.ended_at IS NOT NULL AS ended
+    FROM kin_agent_threads t
+    LEFT JOIN kin_agents a ON a.org_id = t.org_id AND a.agent_id = t.agent_id
+    WHERE t.thread_id = ${threadId} LIMIT 1`;
+  if (row !== undefined)
+    return {
+      ended: row.ended === 1,
+      agent: { orgId: row.orgId, agentId: row.agentId, personId: row.personId ?? undefined },
+    };
+  const woken = yield* sql`SELECT 1 FROM kin_wakeups WHERE thread_id = ${threadId} LIMIT 1`;
+  return woken.length > 0 || companyId(threadId) ? { ended: false, agent: undefined } : undefined;
 });
 
-/**
- * Where a thread's task links lead, and the Kin turn its built-in tools follow: its own running
- * wake-up (`lead`), a plain T3 tree (`ordinary`), a task under a lead's thread at any depth (`kin`,
- * the wake-up of the run that asked for its first link), a tree under an agent thread Kin ended
- * (`former`, confined with no turn), or links that never reach a root.
- */
-const governingTurn = Effect.fnUntraced(function* (threadId: ThreadId) {
+/** Whether a person, not an agent or Kin, sent the message that started the thread's latest run. */
+const personLed = Effect.fnUntraced(function* (threadId: string) {
   const sql = yield* SqlClient.SqlClient;
-  const [own] = yield* sql<Turn>`
+  const [run] = yield* sql<{ createdBy: string | null }>`
+    SELECT json_extract(m.payload_json, '$.createdBy') AS "createdBy"
+    FROM orchestration_v2_projection_runs r
+    LEFT JOIN orchestration_v2_projection_messages m ON m.thread_id = r.thread_id
+      AND m.message_id = json_extract(r.payload_json, '$.userMessageId')
+    WHERE r.thread_id = ${threadId} ORDER BY r.ordinal DESC LIMIT 1`;
+  return run?.createdBy !== "agent" && run?.createdBy !== "system";
+});
+
+const findWork = Effect.fnUntraced(function* (
+  threadId: ThreadId,
+): Effect.fn.Return<Work, SqlError, SqlClient.SqlClient> {
+  if (threadId.startsWith(dreamThreadPrefix)) return { work: "dream", turn: undefined };
+  const sql = yield* SqlClient.SqlClient;
+  const own = yield* agentThread(threadId);
+  if (own?.ended === true) return { work: "ended", turn: undefined, agent: own.agent };
+  const [running] = yield* sql<Turn>`
     SELECT org_id AS "orgId", agent_id AS "agentId", wakeup_id AS "wakeupId" FROM kin_wakeups
     WHERE thread_id = ${threadId} AND status = 'running'
     ORDER BY started_at, wakeup_id LIMIT 1`;
-  if (own !== undefined) return { lineage: "lead", delegated: false, turn: own } as const;
-  const seen = new Set<string>([threadId]);
-  let current: string = threadId;
+  if (own !== undefined || running !== undefined)
+    return { work: "agent", turn: running, agent: own?.agent };
+  const chain = [threadId as string];
   for (;;) {
-    const [link] = yield* sql<{ threadId: string; runId: string | null; lead: number }>`
-      SELECT s.thread_id AS "threadId", s.run_id AS "runId",
-        EXISTS (SELECT 1 FROM kin_wakeups w WHERE w.thread_id = s.thread_id) AS lead
+    const current = chain.at(-1)!;
+    const [link] = yield* sql<{ threadId: string; runId: string | null }>`
+      SELECT s.thread_id AS "threadId", s.run_id AS "runId"
       FROM orchestration_v2_projection_subagents s
       WHERE s.child_thread_id = ${current} AND s.origin = 'app_owned' ORDER BY s.subagent_id LIMIT 1`;
-    if (link === undefined)
-      return (yield* endedAgentThread(current))
-        ? ({ lineage: "former", delegated: true, turn: undefined } as const)
-        : ({ lineage: "ordinary", delegated: false, turn: undefined } as const);
-    if (link.lead === 1) {
-      const [turn] =
-        link.runId === null
-          ? []
-          : yield* wakeupOfRuns(
-              sql,
-              sql`SELECT run_id, thread_id, ordinal, payload_json FROM orchestration_v2_projection_runs
-                WHERE run_id = ${link.runId} AND thread_id = ${link.threadId}`,
-              sql`w.thread_id = ${link.threadId}`,
-            );
-      return {
-        lineage: "kin",
-        delegated: true,
-        turn,
-      } as const;
+    if (link === undefined) return NONE;
+    if (chain.includes(link.threadId)) return { work: "ended", turn: undefined };
+    const root = yield* agentThread(link.threadId);
+    if (root === undefined) {
+      chain.push(link.threadId);
+      continue;
     }
-    if (seen.has(link.threadId))
-      return { lineage: "unresolved", delegated: true, turn: undefined } as const;
-    seen.add(link.threadId);
-    current = link.threadId;
+    // Under an agent thread Kin ended, a task keeps its turn only for work a company caller started.
+    if (root.ended)
+      for (const thread of chain)
+        if (yield* personLed(thread)) return { work: "ended", turn: undefined, agent: root.agent };
+    const [turn] =
+      link.runId === null
+        ? []
+        : yield* wakeupOfRuns(
+            sql,
+            sql`SELECT run_id, thread_id, ordinal, payload_json FROM orchestration_v2_projection_runs
+              WHERE run_id = ${link.runId} AND thread_id = ${link.threadId}`,
+            sql`w.thread_id = ${link.threadId}`,
+          );
+    return { work: "task", turn, agent: root.agent };
   }
 });
+
+/**
+ * What a thread is to the company, from facts that never change: a thread Kin started (its id, its
+ * agent-thread row, its wake-ups), or one delegated from such a thread at any depth. Every adapter's
+ * session plan and the tool gate ask this. A lookup that fails answers `ended`, the strictest.
+ */
+export const companyWork = Effect.fn("KinAgentSession.companyWork")(
+  findWork,
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Kin couldn't tell whose work a thread is; treating it as ended", {
+      cause,
+    }).pipe(Effect.as<Work>({ work: "ended", turn: undefined })),
+  ),
+);
+
+/** The company turn a thread's built-in tools follow, if any. */
+const governingTurn = (threadId: ThreadId) =>
+  Effect.map(companyWork(threadId), (found) => found.turn);
 
 const ANSWER_REFUSAL =
   "Blocked. This turn carries a question answer from outside the owner's own conversation. Ask the owner to start the work in a fresh turn.";
@@ -183,7 +243,7 @@ const followsOthersAnswer = Effect.fn("KinAgentSession.followsOthersAnswer")(fun
  */
 export const fullSessionRefusal = Effect.fn("KinAgentSession.fullSessionRefusal")(
   function* (threadId: ThreadId) {
-    const { turn } = yield* governingTurn(threadId);
+    const turn = yield* governingTurn(threadId);
     if (turn === undefined) return SESSION_REFUSAL.none;
     if ((yield* approvalOf(turn))._tag !== "none") return SESSION_REFUSAL.approved;
     if (yield* aborted(turn)) return SESSION_REFUSAL.aborted;
@@ -206,7 +266,7 @@ export const fullSessionRefusal = Effect.fn("KinAgentSession.fullSessionRefusal"
  */
 export const webSearchRefusal = Effect.fn("KinAgentSession.webSearchRefusal")(
   function* (threadId: ThreadId, host?: string) {
-    const { turn } = yield* governingTurn(threadId);
+    const turn = yield* governingTurn(threadId);
     if (turn === undefined) return SESSION_REFUSAL.none;
     if (yield* aborted(turn)) return SESSION_REFUSAL.aborted;
     yield* markOutside(turn, host === undefined ? "web search" : `web:${host.slice(0, 120)}`);
@@ -218,32 +278,6 @@ export const webSearchRefusal = Effect.fn("KinAgentSession.webSearchRefusal")(
     ),
   ),
 );
-
-/** Whether a thread is a task delegated, at any depth, from a lead, and the turn it follows. */
-export const delegatedTurn = Effect.fn("KinAgentSession.delegatedTurn")(
-  (threadId: ThreadId) => governingTurn(threadId),
-  // Unknown lineage still gets Kin's hook, which then admits nothing it can't prove.
-  Effect.catchCause((cause) =>
-    Effect.logWarning("Kin delegation lineage failed; confining", { cause }).pipe(
-      Effect.as({ lineage: "unresolved", delegated: true, turn: undefined } as const),
-    ),
-  ),
-);
-
-/** Whether a thread is a task delegated, at any depth, from a Kin lead's thread. */
-export const delegatedFromLead = Effect.fn("KinAgentSession.delegatedFromLead")(function* (
-  threadId: ThreadId,
-) {
-  const { lineage, delegated } = yield* delegatedTurn(threadId);
-  return delegated && lineage !== "former";
-});
-
-/** Whether a thread is, or descends from, an agent thread Kin ended. */
-export const formerAgentThread = Effect.fn("KinAgentSession.formerAgentThread")(function* (
-  threadId: ThreadId,
-) {
-  return (yield* delegatedTurn(threadId)).lineage === "former";
-});
 
 export const workerToolScope = (name: string) => {
   if (codingT3Tools.has(name)) return "engineering";
@@ -297,7 +331,7 @@ export const leadNameOf = Effect.fn("KinAgentSession.leadNameOf")(
       JOIN kin_leads l ON l.org_id = w.org_id AND l.agent_id = w.agent_id
       WHERE w.thread_id = ${threadId} ORDER BY w.started_at DESC, w.wakeup_id LIMIT 1`;
     if (own !== undefined) return own.name;
-    const { turn } = yield* governingTurn(threadId);
+    const turn = yield* governingTurn(threadId);
     if (turn === undefined) return undefined;
     const [lead] = yield* sql<{ name: string }>`SELECT name FROM kin_leads
       WHERE org_id = ${turn.orgId} AND agent_id = ${turn.agentId} ORDER BY agent_id`;
@@ -428,9 +462,7 @@ const recordHiddenTool = Effect.fn("KinAgentSession.recordHiddenTool")(
     if (Option.isNone(services)) return;
     const sql = Context.get(services.value, SqlClient.SqlClient);
     const identity = Context.get(services.value, KinIdentity);
-    const { turn } = yield* governingTurn(thread).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    );
+    const turn = yield* governingTurn(thread).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     yield* Effect.gen(function* () {
       yield* KinBlocks.record({
         ...turn,
@@ -451,8 +483,8 @@ const recordHiddenTool = Effect.fn("KinAgentSession.recordHiddenTool")(
 
 export const recordRefusal = Effect.fn("KinAgentSession.recordRefusal")(
   function* (thread: ThreadId, attempted: string, why: string | undefined, hostOrgId?: KinOrgId) {
-    const { turn, delegated } = yield* governingTurn(thread);
-    const orgId = turn?.orgId ?? hostOrgId;
+    const { work, turn, agent } = yield* companyWork(thread);
+    const orgId = turn?.orgId ?? agent?.orgId ?? hostOrgId;
     if (orgId === undefined) return;
     const confined = confinedPlace(thread);
     const reason = (["none", "approved", "aborted", "shared", "outside"] as const).find(
@@ -462,16 +494,18 @@ export const recordRefusal = Effect.fn("KinAgentSession.recordRefusal")(
     const rule =
       confined ??
       (why === ANSWER_REFUSAL ? "answer" : (reason ?? (why === undefined ? "shared" : "other")));
-    const place = delegated
-      ? "delegated"
-      : (confined ??
-        (thread.startsWith(SHARED_THREAD_PREFIX) || rule === "shared" || rule === "aborted"
-          ? "shared"
-          : "owner"));
+    const place =
+      work === "task" || work === "ended"
+        ? "delegated"
+        : (confined ??
+          (thread.startsWith(SHARED_THREAD_PREFIX) || rule === "shared" || rule === "aborted"
+            ? "shared"
+            : "owner"));
     yield* KinBlocks.record({
+      agentId: agent?.agentId,
       ...turn,
       orgId,
-      personId: turn === undefined ? undefined : yield* KinBlocks.turnAsker(turn),
+      personId: turn === undefined ? agent?.personId : yield* KinBlocks.turnAsker(turn),
       threadId: thread,
       rule: `session.${rule}`,
       detail:
@@ -519,7 +553,7 @@ export const sessionPolicyLayer = Layer.effect(
       ),
       fileRead: Effect.fn("KinAgentSessionPolicy.fileRead")(
         function* (threadId: ThreadId) {
-          const { turn } = yield* governingTurn(threadId);
+          const turn = yield* governingTurn(threadId);
           if (turn === undefined) return SESSION_REFUSAL.none;
           yield* markFileRead(turn, "file");
           return undefined;
@@ -531,11 +565,11 @@ export const sessionPolicyLayer = Layer.effect(
           ),
         ),
       ),
-      delegated: Effect.fn("KinAgentSessionPolicy.delegated")((threadId: ThreadId) =>
-        delegatedFromLead(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-      ),
-      former: Effect.fn("KinAgentSessionPolicy.former")((threadId: ThreadId) =>
-        formerAgentThread(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      work: Effect.fn("KinAgentSessionPolicy.work")((threadId: ThreadId) =>
+        companyWork(threadId).pipe(
+          Effect.map(({ work }) => work),
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
       ),
       toolDirectories: [login.ghDirectory, ...toolDirectories(config.baseDir)],
       agentName: Effect.fn("KinAgentSessionPolicy.agentName")((threadId: ThreadId) =>

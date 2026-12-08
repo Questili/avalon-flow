@@ -36,7 +36,7 @@ import { BILLS_SEAT_INSTRUCTIONS, kinInstructions, REVIEW_SEAT_INSTRUCTIONS } fr
 import { KinSessionContext } from "../sessionContext.ts";
 import { ownerOnlyWakeup, wakeupRun } from "../../Audience.testkit.ts";
 import {
-  delegatedFromLead,
+  companyWork,
   fullSessionRefusal,
   recordRefusal,
   leadNameOf,
@@ -112,7 +112,7 @@ const withPreparedContext = <A, E>(
     const policy = KinAgentSessionPolicy.of({
       refusal: () => Effect.undefined,
       webSearch: () => Effect.undefined,
-      delegated: () => Effect.succeed(false),
+      work: () => Effect.succeed("none"),
       toolDirectories: [],
       agentName: () => Effect.undefined,
     });
@@ -192,7 +192,7 @@ it.effect("every seat's options match Kin byte for byte", () =>
       KinAgentSessionPolicy.of({
         refusal: () => Effect.undefined,
         webSearch: () => Effect.undefined,
-        delegated: (threadId) => Effect.succeed(threadId === "task-from-lead"),
+        work: (threadId) => Effect.succeed(threadId === "task-from-lead" ? "task" : "none"),
         toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
         agentName: () => Effect.succeed("Tech lead"),
       }),
@@ -442,7 +442,7 @@ const ownerPolicyFixture = Layer.succeed(KinServer, {
     Context.make(KinAgentSessionPolicy, {
       refusal: () => Effect.undefined,
       webSearch: () => Effect.undefined,
-      delegated: () => Effect.succeed(false),
+      work: () => Effect.succeed("none"),
       toolDirectories: [],
       agentName: () => Effect.undefined,
     }) as Context.Context<KinServices>,
@@ -549,7 +549,7 @@ it.effect("only a PDF or picture the owner seat reads marks its turn for bills_a
                 refusal: () => Effect.undefined,
                 webSearch: () => Effect.undefined,
                 fileRead: (thread) => Effect.sync(() => void marked.push(thread)),
-                delegated: () => Effect.succeed(false),
+                work: () => Effect.succeed("none"),
                 toolDirectories: [],
                 agentName: () => Effect.undefined,
               }) as Context.Context<KinServices>,
@@ -941,8 +941,11 @@ it.effect(
             fullSessionRefusal(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           webSearch: (threadId, host) =>
             webSearchRefusal(threadId, host).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-          delegated: (threadId) =>
-            delegatedFromLead(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          work: (threadId) =>
+            companyWork(threadId).pipe(
+              Effect.map(({ work }) => work),
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
           toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
           agentName: (threadId) =>
             Effect.succeed(threadId === "kin:tech" ? "Tech lead" : undefined),
@@ -1456,8 +1459,11 @@ it.effect(
             fullSessionRefusal(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           webSearch: (threadId, host) =>
             webSearchRefusal(threadId, host).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-          delegated: (threadId) =>
-            delegatedFromLead(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          work: (threadId) =>
+            companyWork(threadId).pipe(
+              Effect.map(({ work }) => work),
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
           toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
           agentName: (threadId) =>
             leadNameOf(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
@@ -1675,8 +1681,11 @@ it.effect(
             fullSessionRefusal(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
           webSearch: (threadId, host) =>
             webSearchRefusal(threadId, host).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-          delegated: (threadId) =>
-            delegatedFromLead(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          work: (threadId) =>
+            companyWork(threadId).pipe(
+              Effect.map(({ work }) => work),
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
           toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
           agentName: (threadId) =>
             leadNameOf(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),

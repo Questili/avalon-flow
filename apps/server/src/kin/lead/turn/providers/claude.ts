@@ -1,6 +1,7 @@
 import type { HookCallback, HookCallbackMatcher, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -18,7 +19,13 @@ import { claudeQueryRunner } from "../../../dreaming/DreamIsolation.ts";
 import { claudePromptCache } from "./claudePromptCache.ts";
 import { cacheSessionsOf } from "../../../host/cacheSessions.ts";
 import { KinServer } from "../../../KinServer.ts";
-import { GITHUB_GUARD_UNAVAILABLE_MESSAGE, type KinSessionPlan, KinSessions } from "../session.ts";
+import {
+  ENDED_THREAD_MESSAGE,
+  GITHUB_GUARD_UNAVAILABLE_MESSAGE,
+  KinEndedThread,
+  type KinSessionPlan,
+  KinSessions,
+} from "../session.ts";
 import * as SessionContext from "../sessionContext.ts";
 import { OWNER_FORK_THREAD_PREFIX } from "../../sessionAudience.ts";
 import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
@@ -364,9 +371,12 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
   ],
 });
 
-class ClaudeGitHubGuardUnavailable extends ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError {
+const isEndedThread = Schema.is(KinEndedThread);
+
+/** Kin wouldn't open the session: its own words, not the SDK's generic failure. */
+class ClaudeKinSessionRefused extends ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError {
   override get message() {
-    return GITHUB_GUARD_UNAVAILABLE_MESSAGE;
+    return isEndedThread(this.cause) ? ENDED_THREAD_MESSAGE : GITHUB_GUARD_UNAVAILABLE_MESSAGE;
   }
 }
 
@@ -400,14 +410,13 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapterV2.ClaudeAgentSdkQueryRunn
               path: (input.options.env ?? environment).PATH,
             })
             .pipe(
-              Effect.mapError(
-                (cause) => new ClaudeGitHubGuardUnavailable({ method: "open", cause }),
-              ),
+              Effect.mapError((cause) => new ClaudeKinSessionRefused({ method: "open", cause })),
             );
+          // A fork lives for one wake; outside it, it is read like any ended agent thread.
           if (forkThread && (disposable === undefined || plan?.seat !== "owner"))
-            return yield* new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+            return yield* new ClaudeKinSessionRefused({
               method: "open",
-              cause: { _tag: "KinDisposableWakeNotPrepared" },
+              cause: new KinEndedThread(),
             });
           if (plan === undefined) return yield* runner.open(input);
           if (

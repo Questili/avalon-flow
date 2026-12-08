@@ -15,7 +15,9 @@ import {
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -28,12 +30,7 @@ import { kinSecretVariables } from "../../claudeConfinement.testkit.ts";
 import { KinServer, type Services as KinServices } from "../../KinServer.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
-import {
-  delegatedFromLead,
-  formerAgentThread,
-  fullSessionRefusal,
-  recordRefusal,
-} from "../AgentSession.ts";
+import { companyWork, fullSessionRefusal, recordRefusal } from "../AgentSession.ts";
 import { SESSION_REFUSAL } from "../Audience.ts";
 import { approvedWakeup, ownerOnlyWakeup } from "../Audience.testkit.ts";
 import { APPLICATION_NOTES, instructionVersion, renderInstructions } from "../instructions.ts";
@@ -47,6 +44,7 @@ import { codexFake } from "./providers/codex.testkit.ts";
 import {
   BILLS_SEAT_INSTRUCTIONS,
   CONFINED_WEB_SEARCH,
+  ENDED_THREAD_MESSAGE,
   kinInstructions,
   KinSessions,
   leadThreadInstructions,
@@ -71,8 +69,7 @@ const kin = (
   webRead?: (thread: ThreadId, host: string | undefined) => Effect.Effect<string | undefined>,
   record?: KinAgentSessionPolicy["Service"]["recordRefusal"],
   catalog?: string,
-  delegated?: KinAgentSessionPolicy["Service"]["delegated"],
-  former?: KinAgentSessionPolicy["Service"]["former"],
+  work?: KinAgentSessionPolicy["Service"]["work"],
 ) =>
   Layer.succeed(KinServer, {
     taskCardUpdater: Layer.empty,
@@ -84,12 +81,13 @@ const kin = (
           ...(catalog === undefined ? {} : { toolCatalog: () => Effect.succeed(catalog) }),
           refusal: (thread) => policy?.(thread) ?? Effect.sync(() => refusal(thread)),
           webSearch: webRead ?? ((thread) => Effect.sync(() => refusal(thread))),
-          delegated: (thread) =>
+          work: (thread) =>
             Effect.suspend(() => {
               onPlan?.();
-              return delegated?.(thread) ?? Effect.succeed(thread === "task-from-lead");
+              return (
+                work?.(thread) ?? Effect.succeed(thread === "task-from-lead" ? "task" : "none")
+              );
             }),
-          ...(former === undefined ? {} : { former }),
           toolDirectories: [PINNED],
           agentName: () => Effect.succeed(AGENT),
         }),
@@ -112,8 +110,7 @@ const open = <Session extends Observed>(
     readonly webRead?: Parameters<typeof kin>[3];
     readonly record?: Parameters<typeof kin>[4];
     readonly catalog?: string;
-    readonly delegated?: Parameters<typeof kin>[6];
-    readonly former?: Parameters<typeof kin>[7];
+    readonly work?: Parameters<typeof kin>[6];
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -135,8 +132,7 @@ const open = <Session extends Observed>(
           options.webRead,
           options.record,
           options.catalog,
-          options.delegated,
-          options.former,
+          options.work,
         ),
         ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: options.enabled ?? true })),
       ),
@@ -694,39 +690,35 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
   );
 
   it.effect(
-    "an agent thread Kin ended, opened again anywhere: Kin's seat for its kind, none of the user's own config, a shell step and a read refused with no turn",
+    "an agent thread Kin ended, opened again anywhere: no session starts, and the person reads plainly that it can be read but not continued",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const orgId = KinOrgId.make("org-rotated");
         const agentId = KinAgentId.make("tech");
         yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "wake-rotated" });
-        for (const thread of ["kin:tech:rotated", "kin-shared:tech:rotated"])
+        const ended = ["kin:tech:rotated", "kin-shared:tech:rotated", "kin:owner-fork:tech:1"];
+        for (const thread of ended)
           yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, ended_at)
             VALUES (${orgId}, ${thread}, ${agentId}, '', '2026-12-08T09:00:00.000Z')`;
-        const checked =
-          <A>(check: (thread: ThreadId) => Effect.Effect<A, never, SqlClient.SqlClient>) =>
-          (thread: ThreadId) =>
-            check(thread).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         const kinChecks = {
-          policy: checked(fullSessionRefusal),
-          delegated: checked(delegatedFromLead),
-          former: checked(formerAgentThread),
+          policy: (thread: ThreadId) =>
+            fullSessionRefusal(thread).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          work: (thread: ThreadId) =>
+            companyWork(thread).pipe(
+              Effect.map(({ work }) => work),
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
         };
-        for (const [thread, seat] of [
-          ["kin:tech:rotated", "owner"],
-          ["kin-shared:tech:rotated", "confined"],
-        ] as const)
+        for (const thread of ended)
           for (const cwd of [() => "/work/project", undefined]) {
-            const old = yield* open(fake, thread, {
+            const opened = yield* open(fake, thread, {
               ...(cwd === undefined ? {} : { cwd }),
               ...kinChecks,
-            });
-            assert.isTrue(old.changed, thread);
-            assert.strictEqual(old.instructions, kinInstructions(seat, driver).text, thread);
-            assert.strictEqual(old.personalConfig, limited(driver, "ownConfigLoads"), thread);
-            assert.notStrictEqual(yield* asked(old.askShell), "allowed", thread);
-            assert.notStrictEqual(yield* asked(old.askRead), "allowed", thread);
+            }).pipe(Effect.exit);
+            assert.isTrue(Exit.isFailure(opened), `${thread} must not open`);
+            if (Exit.isFailure(opened))
+              assert.include(Cause.pretty(opened.cause), ENDED_THREAD_MESSAGE, thread);
           }
         // A person's own thread in the same folder stays as T3 made it.
         const own = yield* open(fake, "rhea-coding-thread", {
@@ -758,6 +750,36 @@ describe.each(FAKES.map((fake) => [fake.driver, fake] as const))("Kin on %s", (d
             );
           }
       }).pipe(Effect.provide(layer(`kin-conformance-lookup-${driver}-`))),
+  );
+
+  it.effect(
+    "a live lead's thread handed off out of Kin's folder keeps its seat: the plan follows the thread, not its folder",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const thread = "kin:tech:moved";
+        const orgId = KinOrgId.make("org-moved");
+        yield* ownerOnlyWakeup({ orgId, agentId: KinAgentId.make("tech"), wakeupId: "wake-moved" });
+        yield* sql`INSERT INTO kin_agent_threads (org_id, thread_id, agent_id, started_at, ended_at)
+          VALUES (${orgId}, ${thread}, 'tech', '', NULL)`;
+        const work = (threadId: ThreadId) =>
+          companyWork(threadId).pipe(
+            Effect.map((found) => found.work),
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+        for (const cwd of [() => "/worktrees/lead-branch", () => "/work/project"]) {
+          const moved = yield* open(fake, thread, { cwd, work });
+          assert.isTrue(moved.changed, cwd());
+          assert.strictEqual(moved.instructions, kinInstructions("owner", driver).text, cwd());
+        }
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layer(`kin-conformance-moved-${driver}-`),
+            KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+          ),
+        ),
+      ),
   );
 
   it.effect("any other thread, and every thread with Kin off, is left as T3 made it", () =>

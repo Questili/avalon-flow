@@ -80,7 +80,7 @@ const kinServer = Layer.succeed(KinServer, {
       KinAgentSessionPolicy.of({
         refusal: () => Effect.undefined,
         webSearch: () => Effect.undefined,
-        delegated: (threadId) => Effect.succeed(threadId === "task-from-lead"),
+        work: (threadId) => Effect.succeed(threadId === "task-from-lead" ? "task" : "none"),
         toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
         agentName: () => Effect.succeed("Tech lead"),
       }),
@@ -314,7 +314,7 @@ it.effect(
             ),
           webSearch: (thread, host) =>
             webSearchRefusal(thread, host).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-          delegated: () => Effect.succeed(false),
+          work: () => Effect.succeed("none"),
           toolDirectories: ["/kin-home/kin-tools/gh-pinned"],
           agentName: () => Effect.succeed("Tech lead"),
         }),

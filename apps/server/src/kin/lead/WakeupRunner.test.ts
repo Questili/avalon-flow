@@ -419,7 +419,7 @@ const readCarryHook = (threadId: ThreadId, current?: KinSessionContext["Service"
   const policy = KinAgentSessionPolicy.of({
     refusal: () => Effect.undefined,
     webSearch: () => Effect.undefined,
-    delegated: () => Effect.succeed(false),
+    work: () => Effect.succeed("none"),
     toolDirectories: [],
     agentName: () => Effect.undefined,
   });

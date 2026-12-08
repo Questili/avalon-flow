@@ -1,6 +1,8 @@
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
@@ -96,8 +98,8 @@ export const captureClaudeOptions = (
         assertComplete: Effect.void,
       }),
     );
-    yield* Effect.gen(function* () {
-      yield* (yield* Runner)
+    const exit = yield* Effect.gen(function* () {
+      return yield* (yield* Runner)
         .open({
           threadId: ThreadId.make(thread),
           providerSessionId: ProviderSessionId.make("session"),
@@ -111,7 +113,10 @@ export const captureClaudeOptions = (
         );
     }).pipe(Effect.provide(claude.install(base)), Effect.orDie);
     const input = opened.at(-1);
-    if (input === undefined) return yield* Effect.die("Claude did not open");
+    if (input === undefined)
+      return yield* Effect.die(
+        Exit.isFailure(exit) ? Cause.squash(exit.cause) : "Claude did not open",
+      );
     return {
       original,
       options: input.options,

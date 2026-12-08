@@ -155,10 +155,10 @@ export const KIN_BLOCK_RULES: Readonly<Record<KinBlockRuleId, KinBlockRule>> &
     stops: "Tools a delegated task wasn't given.",
     shown: "That tool isn't part of this work.",
   },
-  "tool.thread_reach": {
-    name: "Thread outside the work",
+  "tool.outside_work": {
+    name: "Outside the company's work",
     stops:
-      "An agent or its task sending to, reading or listing a thread that isn't its own or a task it started, such as a person's own coding thread.",
+      "An agent or its task reaching past its own work: a thread that isn't its own or a task it started (such as a person's own coding thread), moving work elsewhere, changing projects or settings that run later, or using a person's browser profile.",
     shown:
       "That thread isn't part of this work, so nothing was sent or read. Use your own thread and the tasks you started; for anything else, ask the person in chat.",
   },
@@ -400,6 +400,27 @@ const invoices = sectionCopy("invoices");
 const docs = sectionCopy("docs");
 
 export const KIN_BLOCK_DETAILS = {
+  "tool.outside_work": {
+    thread: says(
+      "That thread isn't part of this work, so nothing was sent or read. Use your own thread and the tasks you started; for anything else, ask the person in chat.",
+    ),
+    move: title(
+      "Moving work elsewhere",
+      "Company work stays in its own thread and checkout, so nothing was moved or handed off. Keep working here; if it belongs somewhere else, ask the person in chat.",
+    ),
+    config: title(
+      "Changing projects or settings",
+      "Company work can't change projects, environments, tool servers or scheduled tasks, so nothing was changed. Say what you'd change and ask the person in chat to do it.",
+    ),
+    browser_profile: title(
+      "A person's browser profile",
+      "Company work browses only in a clean browser, so nothing opened. Call preview_open again with profileId set to incognito.",
+    ),
+    ended_thread: title(
+      "Ended agent thread",
+      "This was an Avalon Flow agent's thread and it has ended, so its tools no longer run. It can be read but not continued.",
+    ),
+  },
   role: {
     owner_level: title("Owner or co-owner needed", ownerLevel),
     org_owner: title("Owner only", ownerLevel),
