@@ -1201,7 +1201,14 @@ const make = Effect.gen(function* () {
             LIMIT 1`).length > 0);
       if (personTyped)
         yield* sql`UPDATE kin_records SET outside_cleared_seq = ${seq}
-          WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+          WHERE org_id = ${orgId} AND record_id = ${row.recordId}
+            AND EXISTS (
+              SELECT 1 FROM kin_record_changes c
+              JOIN kin_wakeup_outside_reads wor
+                ON wor.org_id = c.org_id AND wor.wakeup_id = c.wakeup_id
+              WHERE c.org_id = kin_records.org_id AND c.record_id = kin_records.record_id
+                AND c.seq > COALESCE(kin_records.outside_cleared_seq, 0)
+            )`;
     }
     // Who sees it as this change leaves it, and what else of theirs it showed or hid (`personSees`).
     const [stored] = yield* sql<{ registerId: string; projectKey: string | null }>`SELECT
