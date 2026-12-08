@@ -1,5 +1,7 @@
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_PROJECT_NOTE, KIN_TASK_RECORD } from "@t3tools/client-runtime/kin/kinTaskRecord";
+import { useMessages } from "gt-react-native";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   KIN_RECORD_COMMENT_MAX,
@@ -31,6 +33,7 @@ export function KinProjectNoteSection(props: {
   readonly canEdit: boolean;
   readonly onChanged: () => void;
 }) {
+  const m = useMessages();
   const save = useAtomCommand(kinClient.workProjectNote, { reportFailure: false });
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -80,13 +83,25 @@ export function KinProjectNoteSection(props: {
     >
       <View className="gap-2.5 px-4 py-3.5">
         {draft === null ? (
-          <Text
-            textRole="body"
-            selectable
-            className={props.note === null ? "text-foreground-muted" : "text-foreground"}
-          >
-            {props.note?.body ?? KIN_PROJECT_NOTE.empty}
-          </Text>
+          <>
+            <Text
+              textRole="body"
+              selectable
+              className={props.note === null ? "text-foreground-muted" : "text-foreground"}
+            >
+              {props.note?.body ?? KIN_PROJECT_NOTE.empty}
+            </Text>
+            {props.note?.afterReading === undefined ? null : (
+              <View className="flex-row flex-wrap items-center gap-1.5">
+                <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
+                  {m(KIN_FILES.fromOutside)}
+                </Text>
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {m(KIN_FILES.savedAfterReading(props.note.afterReading))}
+                </Text>
+              </View>
+            )}
+          </>
         ) : (
           <>
             <TextInput

@@ -59,7 +59,13 @@ import { KinHandoff } from "./Handoff.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
 import { ownerOnlyWakeup } from "./Audience.testkit.ts";
-import { markOutside, outsideToolAllowed, stampReads, storedStamp } from "./OutsideContent.ts";
+import {
+  markOutside,
+  outsideStamp,
+  outsideToolAllowed,
+  stampReads,
+  storedStamp,
+} from "./OutsideContent.ts";
 import * as Lead from "./LeadMemory.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { recordingSchedules } from "../triggers/kinSchedules.testkit.ts";
@@ -2043,5 +2049,257 @@ it.live(
         Clock.Clock,
         shiftedClock(Date.parse("2026-11-20T00:00:00.000Z")),
       ),
+    ),
+);
+
+it.effect(
+  "0c-label: memory_write after a mail read stores the label, search/read return it without marking the turn, and a person-typed update clears it",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const vcs = yield* Vcs.VcsProcess;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "kin-lead-0c-label-" });
+      const seed = `${root}/seed`;
+      const remote = `${root}/remote.git`;
+      const git = (cwd: string, args: ReadonlyArray<string>) =>
+        vcs
+          .run({
+            operation: "test.lead.0c",
+            command: "git",
+            cwd,
+            args: cwd.endsWith(".git") ? [`--git-dir=${cwd}`, ...args] : args,
+          })
+          .pipe(Effect.map((r) => r.stdout));
+      yield* fs.makeDirectory(seed);
+      yield* git(seed, ["init", "-b", "main"]);
+      yield* fs.writeFileString(`${seed}/README.md`, "# Memory\n");
+      yield* git(seed, ["add", "--", "."]);
+      yield* git(seed, [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        "init",
+      ]);
+      yield* git(root, ["clone", "--bare", seed, remote]);
+
+      const kin = yield* Kin.KinServer;
+      const services = Option.getOrThrow(kin.services);
+      const identity = Context.get(services, KinIdentity);
+      const chats = Context.get(services, KinChatService);
+      yield* pairSession(AuthSessionId.make("owner-0c"));
+      const [owner] = yield* identity.resolve({
+        sessionId: AuthSessionId.make("owner-0c"),
+        subject: "browser",
+        method: "browser-session-cookie",
+        scopes: AuthStandardClientScopes,
+      });
+      const orgId = owner!.orgId;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${agentId}, ${orgId}, 'Fixture Lead', 'lead', ${owner!.personId}, '2026-11-08T00:00:00.000Z')`;
+      const chat = yield* chats.createDirect(owner!, { orgId, agentId });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level, level_since, thread_id, models_json, worker_projects_json, owner_chat_id)
+        VALUES (${agentId}, ${orgId}, 'Fixture Lead', 'L1', 0, ${threadId}, '{}', '[]', ${chat.chatId})`;
+      yield* identity.registerAgentThread({ orgId, agentId, threadId });
+
+      const mailWake = KinWakeupId.make("wake-mail-0c");
+      const mailRun = yield* startWakeupRun(threadId, mailWake);
+      const ownerMsg = yield* chats.send(owner!, {
+        chatId: chat.chatId,
+        body: "Invented check: look at the supplier email and take a note.",
+        clientMessageId: "owner-0c-1",
+      });
+      const mailEvent = {
+        _tag: "chat.message",
+        orgId,
+        agentId,
+        eventId: "event-mail-0c",
+        receivedAt: "2026-11-08T00:00:00.000Z",
+        dedupeKey: null,
+        provenance: ownerMsg.author,
+        chatId: chat.chatId,
+        messageId: ownerMsg.messageId,
+        body: ownerMsg.body,
+        senderName: "Owner",
+      };
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids, audience)
+        VALUES (${mailWake}, ${orgId}, ${agentId}, ${threadId}, ${mailRun.id}, 'fixture', 1794096000000, 'running', '["event-mail-0c"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        VALUES ('event-mail-0c', ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify(mailEvent)}, 0, 0, 'claimed', ${mailWake})`;
+      yield* markOutside({ orgId, wakeupId: mailWake }, "conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Lena Rao <lena@brightwell.example>",
+          subject: "Freight surcharge",
+        },
+      ]);
+
+      const recovery = Layer.succeed(Memory.MemoryRecoveryHooks, { notify: () => Effect.void });
+      const memoryLayer = Memory.layer.pipe(
+        Layer.provide(recovery),
+        Layer.provide(
+          TriggerService.syncHooksLayer.pipe(
+            Layer.provide(TriggerService.layer),
+            Layer.provide(KinChatRepository.layer),
+          ),
+        ),
+        Layer.provide(Cache.layer),
+        Layer.provide(
+          Layer.succeed(MemoryConfig, {
+            baseDirectory: `${root}/state`,
+            directMainPush: true,
+            repositories: [{ orgId, path: "a", repoUrl: remote }],
+          }),
+        ),
+      );
+      const writerLayer = Writer.layer.pipe(
+        Layer.provide(Layer.succeed(MemoryLanderHooks, { settled: () => Effect.void })),
+        Layer.provideMerge(Lead.authority),
+        Layer.provide(Cache.layer),
+        Layer.provide(Scan.layer),
+        Layer.provide(Layer.succeed(Writer.MemoryWriterHooks, { notify: () => Effect.void })),
+        Layer.provide(recovery),
+      );
+      const layer = Lead.layer.pipe(
+        Layer.provideMerge(writerLayer),
+        Layer.provideMerge(memoryLayer),
+        Layer.provideMerge(Registry.layer),
+        Layer.provide(recordingSchedules([], [])),
+        Layer.provide(Layer.succeedContext(services)),
+        Layer.provide(
+          Layer.succeed(MemoryConfig, {
+            baseDirectory: `${root}/state`,
+            directMainPush: true,
+            repositories: [{ orgId, path: "a", repoUrl: remote }],
+          }),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* Lead.LeadMemory;
+        const writer = yield* Writer.MemoryWriter;
+        const memory = yield* Memory.Memory;
+        const registry = yield* Registry.KinLeadRegistry;
+
+        // 1. memory_write after reading a mail stages and commits the outside_source label.
+        const written = yield* Effect.gen(function* () {
+          yield* registry.register(threadId, {
+            orgId,
+            agentId,
+            wakeupId: mailWake,
+            level: "L1",
+          });
+          yield* memory.prepareWakeup(orgId, mailWake);
+          const writeInput = yield* decodeWrite({
+            op: "create",
+            sourceEventId: "event-mail-0c",
+            quote: "look at the supplier email and take a note",
+            item: {
+              kind: "claim",
+              title: "Invented freight surcharge",
+              status: "open",
+              due: null,
+              trust: "owner",
+              links: ["supplier:brightwell"],
+              sensitive: false,
+              body: "Supplier asked for a 15% freight surcharge starting next month.",
+            },
+          });
+          const res = yield* service.write(scope, writeInput);
+          yield* writer.commitWakeup(orgId, mailWake, "completed");
+          return res;
+        }).pipe(Effect.scoped);
+
+        const [labelRow] = yield* sql<{ outsideSource: string | null }>`
+          SELECT outside_source AS "outsideSource" FROM kin_memory_labels
+          WHERE org_id = ${orgId} AND item_id = ${written.itemId}`;
+        assert.include(labelRow?.outsideSource ?? "", "lena@brightwell.example");
+
+        // 2. Next clean owner turn: search & read return the label AND do NOT mark the turn.
+        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${mailWake}`;
+        yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("interrupt:wake-mail-0c"),
+          threadId,
+          runId: mailRun.id,
+        });
+        const cleanWake = KinWakeupId.make("wake-clean-0c");
+        const cleanRun = yield* startWakeupRun(threadId, cleanWake);
+        const ownerEditMsg = yield* chats.send(owner!, {
+          chatId: chat.chatId,
+          body: "I verified the freight surcharge myself: keep it at 10%.",
+          clientMessageId: "owner-0c-2",
+        });
+        const cleanEvent = {
+          _tag: "chat.message",
+          orgId,
+          agentId,
+          eventId: "event-clean-0c",
+          receivedAt: "2026-11-08T01:00:00.000Z",
+          dedupeKey: null,
+          provenance: ownerEditMsg.author,
+          chatId: chat.chatId,
+          messageId: ownerEditMsg.messageId,
+          body: ownerEditMsg.body,
+          senderName: "Owner",
+        };
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids, audience)
+          VALUES (${cleanWake}, ${orgId}, ${agentId}, ${threadId}, ${cleanRun.id}, 'fixture', 1794099600000, 'running', '["event-clean-0c"]', 'owner_only')`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES ('event-clean-0c', ${orgId}, ${agentId}, 'chat.message', 'P0', ${JSON.stringify(cleanEvent)}, 0, 0, 'claimed', ${cleanWake})`;
+        yield* registry.register(threadId, {
+          orgId,
+          agentId,
+          wakeupId: cleanWake,
+          level: "L1",
+        });
+        yield* memory.prepareWakeup(orgId, cleanWake);
+
+        const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Freight surcharge";
+        const found = yield* service.search(scope, { text: "freight" });
+        const hit = found.find((h) => h.id === written.itemId);
+        assert.strictEqual(hit?.afterReading, expectedDetail);
+        const opened = yield* service.read(scope, { id: written.itemId });
+        assert.strictEqual(opened.afterReading, expectedDetail);
+        assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: cleanWake }));
+
+        // 3. A later person-typed update in a clean turn clears the label on the item.
+        const editInput = yield* decodeWrite({
+          op: "update",
+          sourceEventId: "event-clean-0c",
+          quote: "I verified the freight surcharge myself: keep it at 10%",
+          item: {
+            id: written.itemId,
+            kind: "claim",
+            title: "Invented freight surcharge",
+            status: "done",
+            due: null,
+            trust: "owner",
+            links: ["supplier:brightwell"],
+            sensitive: false,
+            body: "Supplier asked for a 15% freight surcharge starting next month.",
+          },
+        });
+        yield* service.write(scope, editInput);
+        yield* writer.commitWakeup(orgId, cleanWake, "completed");
+
+        const [clearedRow] = yield* sql<{ outsideSource: string | null }>`
+          SELECT outside_source AS "outsideSource" FROM kin_memory_labels
+          WHERE org_id = ${orgId} AND item_id = ${written.itemId}`;
+        assert.isNull(clearedRow?.outsideSource ?? null);
+        const afterEdit = yield* service.read(scope, { id: written.itemId });
+        assert.isUndefined(afterEdit.afterReading);
+      }).pipe(Effect.provide(layer));
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(runtime, Vcs.layer).pipe(
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+      Effect.scoped,
     ),
 );

@@ -15,11 +15,12 @@ import {
   kinTaskLinkProblem,
   kinActivityTail,
 } from "@t3tools/client-runtime/kin/kinTaskRecord";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import type { KinWorkNames } from "@t3tools/client-runtime/kin/kinWork";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { KinRecordDetail, KinRecordKey } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   CalendarIcon,
   ChevronDownIcon,
@@ -313,6 +314,7 @@ function KinProjectNoteRow(props: {
   readonly line: ReturnType<typeof kinProjectNoteLine>;
   readonly onOpenProject: (key: KinRecordKey) => void;
 }) {
+  const m = useMessages();
   const { line } = props;
   return (
     <div aria-label={KIN_TASK_RECORD.fromProject} className="flex gap-2.5 text-sm">
@@ -330,6 +332,14 @@ function KinProjectNoteRow(props: {
           </span>
         </p>
         <p className="whitespace-pre-wrap wrap-break-word text-foreground">{line.body}</p>
+        {line.afterReading === null ? null : (
+          <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <Badge size="sm" variant="warning">
+              {m(KIN_FILES.fromOutside)}
+            </Badge>
+            <span>{m(KIN_FILES.savedAfterReading(line.afterReading))}</span>
+          </p>
+        )}
       </div>
     </div>
   );

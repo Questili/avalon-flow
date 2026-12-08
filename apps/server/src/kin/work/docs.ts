@@ -62,6 +62,7 @@ import {
   type KinViewer,
 } from "./teamView.ts";
 import { SensitiveRefusal } from "./sensitiveReads.ts";
+import { renderSource } from "../lead/OutsideContent.ts";
 
 /**
  * Docs over the records engine: a doc is a `docs` entry, so owner, client, project, label, links
@@ -76,6 +77,16 @@ export type Provenance = {
     readonly author: KinWorkPrincipal;
   };
   readonly audience?: "owner_only" | "shared";
+  /**
+   * Stamp from an outside read during the writing turn (`string`), `null` to explicitly clear any
+   * inherited outside label (e.g. a person's own edit), or `undefined` to preserve the prior one.
+   */
+  readonly outsideSource?: string | null;
+};
+
+export type SourceViewer = {
+  readonly detailed: boolean;
+  readonly reader?: string;
 };
 
 type VersionRow = {
@@ -98,6 +109,7 @@ type VersionRow = {
   readonly audience: "owner_only" | "shared" | null;
   readonly bodyKind: "markdown" | "file";
   readonly fileJson: string | null;
+  readonly outsideSource: string | null;
   readonly createdAt: number;
 };
 
@@ -162,17 +174,23 @@ const selectVersion = (sql: SqlClient.SqlClient) => sql`SELECT version, title, b
     restored_from AS "restoredFrom", actor_kind AS "actorKind", actor_id AS "actorId", via,
     wakeup_id AS "wakeupId", chat_id AS "chatId", answered_message_id AS "answeredMessageId",
     answered_author_kind AS "answeredAuthorKind", answered_author_id AS "answeredAuthorId",
-    audience, body_kind AS "bodyKind", file_json AS "fileJson", created_at AS "createdAt"
+    audience, body_kind AS "bodyKind", file_json AS "fileJson",
+    outside_source AS "outsideSource", created_at AS "createdAt"
   FROM kin_doc_versions`;
 
-export const toVersion = (row: VersionRow): KinDocVersion => {
+export const toVersionFor = (row: VersionRow, viewer?: SourceViewer): KinDocVersion => {
   const answeredBy = principal(row.answeredAuthorKind, row.answeredAuthorId);
   const file =
     row.bodyKind === "file" && row.fileJson !== null
       ? Option.getOrUndefined(decodeFile(row.fileJson))
       : undefined;
+  const afterReading =
+    row.outsideSource === null
+      ? undefined
+      : renderSource(row.outsideSource, viewer?.detailed ?? false, viewer?.reader);
   return {
     ...(file === undefined ? {} : { file }),
+    ...(afterReading === undefined ? {} : { afterReading }),
     version: row.version,
     at: iso(row.createdAt),
     kind: row.kind,
@@ -205,6 +223,7 @@ export const toVersion = (row: VersionRow): KinDocVersion => {
     },
   };
 };
+export const toVersion = (row: VersionRow): KinDocVersion => toVersionFor(row);
 
 /** A version of a doc in this org; the latest when `version` is absent. */
 export const versionOf = Effect.fn("KinDocs.version")(function* (
@@ -333,12 +352,16 @@ export const versionsSinceLooked = Effect.fn("KinLooks.docChanges")(function* (
     ${visible} AND pv.created_at <= ${mark}`;
   if (base?.version == null) return undefined;
   const rows = yield* sql<
-    Pick<VersionRow, "version" | "createdAt" | "kind" | "summary" | "actorKind" | "actorId"> & {
+    Pick<
+      VersionRow,
+      "version" | "createdAt" | "kind" | "summary" | "actorKind" | "actorId" | "outsideSource"
+    > & {
       total: number;
       askedBy: string | null;
     }
   >`SELECT pv.version, pv.created_at AS "createdAt", pv.kind, pv.summary,
       pv.actor_kind AS "actorKind", pv.actor_id AS "actorId",
+      pv.outside_source AS "outsideSource",
       CASE WHEN pv.actor_kind = 'agent' AND pv.answered_author_kind = 'person'
         AND pv.answered_message_id IS NOT NULL THEN pv.answered_author_id END AS "askedBy",
       COUNT(*) OVER () AS total
@@ -357,6 +380,11 @@ export const versionsSinceLooked = Effect.fn("KinLooks.docChanges")(function* (
       summary: row.summary,
       provenance: { by: actorOf(row.actorKind, row.actorId) },
       ...(row.askedBy === null ? {} : { askedBy: KinPersonId.make(row.askedBy) }),
+      ...(row.outsideSource === null
+        ? {}
+        : {
+            afterReading: renderSource(row.outsideSource, viewer._tag === "ownerLevel", personId),
+          }),
     })),
   };
 });
@@ -441,7 +469,12 @@ export const projectFilingAllowed = (
   );
 };
 
-export const toDocRow = (row: RecordRow, latest: VersionRow, now: number): KinDocRow => {
+export const toDocRow = (
+  row: RecordRow,
+  latest: VersionRow,
+  now: number,
+  viewer?: SourceViewer,
+): KinDocRow => {
   const record = toRecord(row, now);
   return {
     recordId: record.recordId,
@@ -457,7 +490,7 @@ export const toDocRow = (row: RecordRow, latest: VersionRow, now: number): KinDo
     ...(record.shared === true ? { shared: true as const } : {}),
     archived: row.state === "dropped",
     bodyKind: latest.bodyKind,
-    latest: toVersion(latest),
+    latest: toVersionFor(latest, viewer),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     rev: record.rev,
@@ -493,6 +526,7 @@ const insertVersion = Effect.fn("KinDocs.insertVersion")(function* (
     readonly originKey: string;
     readonly now: number;
     readonly file?: KinDocFile;
+    readonly outsideSource?: string | null;
   },
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -504,11 +538,15 @@ const insertVersion = Effect.fn("KinDocs.insertVersion")(function* (
         ? writer.actor.personId
         : null;
   const answered = provenance.answered;
+  const outsideSource =
+    version.outsideSource !== undefined
+      ? version.outsideSource
+      : (provenance.outsideSource ?? null);
   if (file === undefined) yield* keepDocFiles(orgId, recordId, writer, version.body);
   yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
       summary, operations_json, base_version, restored_from, actor_kind, actor_id, via, wakeup_id,
       chat_id, answered_message_id, answered_author_kind, answered_author_id, audience, origin_key,
-      created_at, file_json, file_attachment_id, worker_id)
+      created_at, file_json, file_attachment_id, worker_id, outside_source)
     VALUES (${orgId}, ${recordId}, ${version.version}, ${file === undefined ? "markdown" : "file"},
       ${version.body}, ${version.title},
       ${version.kind}, ${version.summary}, ${yield* encodeOperations(version.operations)},
@@ -518,7 +556,7 @@ const insertVersion = Effect.fn("KinDocs.insertVersion")(function* (
       ${answered === undefined ? null : answered.author._tag === "person" ? answered.author.personId : answered.author.agentId},
       ${provenance.audience ?? null}, ${version.originKey}, ${version.now},
       ${file === undefined ? null : yield* encodeFile(file)}, ${file?.attachmentId ?? null},
-      ${file?.workerId ?? null})`;
+      ${file?.workerId ?? null}, ${outsideSource})`;
   yield* (yield* KinDocMirror).written(orgId, recordId);
 });
 
@@ -630,16 +668,24 @@ const revise = Effect.fn("KinDocs.revise")(function* (
     readonly restoredFrom?: number;
     readonly originKey: string;
     readonly file?: KinDocFile;
+    readonly outsideSource?: string | null;
   },
 ) {
   const records = yield* KinRecords;
   const now = yield* Clock.currentTimeMillis;
   const version = current.version + 1;
+  const outsideSource =
+    next.outsideSource !== undefined
+      ? next.outsideSource
+      : provenance.outsideSource !== undefined
+        ? provenance.outsideSource
+        : current.outsideSource;
   yield* insertVersion(orgId, row.recordId, writer, provenance, {
     ...next,
     version,
     baseVersion: current.version,
     now,
+    outsideSource,
   });
   yield* records.update(
     orgId,
@@ -885,16 +931,23 @@ export const editSectionByHand = Effect.fn("KinDocs.editSectionByHand")(function
         askedBy: personId,
         ...(ownerLevel ? {} : { teammate: true }),
       };
-      return yield* revise(orgId, writer, {}, row, current, {
-        title: row.title,
-        body: applied.body,
-        kind: "edited",
-        summary: `Changed ${section.id === "top" ? "the introduction" : `"${section.title}"`} ${
-          isKeyRequest(input.originKey) ? "through their coding agent" : "by hand"
-        }`,
-        operations: [{ op: "replace_section", section: section.id }],
-        originKey: input.originKey,
-      });
+      return yield* revise(
+        orgId,
+        writer,
+        isKeyRequest(input.originKey) ? {} : { outsideSource: null },
+        row,
+        current,
+        {
+          title: row.title,
+          body: applied.body,
+          kind: "edited",
+          summary: `Changed ${section.id === "top" ? "the introduction" : `"${section.title}"`} ${
+            isKeyRequest(input.originKey) ? "through their coding agent" : "by hand"
+          }`,
+          operations: [{ op: "replace_section", section: section.id }],
+          originKey: input.originKey,
+        },
+      );
     }),
   );
 });
@@ -940,6 +993,8 @@ export const restore = Effect.fn("KinDocs.restore")(function* (
         operations: [{ op: "restore" }],
         restoredFrom: old.version,
         originKey: input.originKey,
+        outsideSource:
+          provenance.outsideSource !== undefined ? provenance.outsideSource : old.outsideSource,
       });
     }),
   );
@@ -1308,7 +1363,8 @@ export const latestOf = Effect.fn("KinDocs.latestOf")(function* (
       v.actor_kind AS "actorKind", v.actor_id AS "actorId", v.via, v.wakeup_id AS "wakeupId",
       v.chat_id AS "chatId", v.answered_message_id AS "answeredMessageId",
       v.answered_author_kind AS "answeredAuthorKind", v.answered_author_id AS "answeredAuthorId",
-      v.audience, v.body_kind AS "bodyKind", v.file_json AS "fileJson", v.created_at AS "createdAt"
+      v.audience, v.body_kind AS "bodyKind", v.file_json AS "fileJson",
+      v.outside_source AS "outsideSource", v.created_at AS "createdAt"
     FROM kin_doc_versions v
     WHERE v.org_id = ${orgId} AND v.record_id IN ${sql.in(recordIds)}
       AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w

@@ -1,11 +1,14 @@
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { KIN_PROJECT_NOTE, KIN_TASK_RECORD } from "@t3tools/client-runtime/kin/kinTaskRecord";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_RECORD_COMMENT_MAX, type KinProjectNote, type KinRecordKey } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { PencilIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Textarea } from "../components/ui/textarea";
 import { randomUUID } from "../lib/utils";
@@ -26,6 +29,7 @@ export function KinProjectNoteSection(
     readonly onChanged: () => void;
   },
 ) {
+  const m = useMessages();
   const save = useAtomCommand(kinClient.workProjectNote, { reportFailure: false });
   const { canEdit } = props;
   const [draft, setDraft] = useState<string | null>(null);
@@ -85,6 +89,14 @@ export function KinProjectNoteSection(
           >
             {props.note?.body ?? KIN_PROJECT_NOTE.empty}
           </p>
+          {props.note?.afterReading === undefined ? null : (
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <Badge size="sm" variant="warning">
+                {m(KIN_FILES.fromOutside)}
+              </Badge>
+              <span>{m(KIN_FILES.savedAfterReading(props.note.afterReading))}</span>
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">{KIN_PROJECT_NOTE.hint}</p>
         </>
       ) : (

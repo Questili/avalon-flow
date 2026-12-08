@@ -198,6 +198,11 @@ export interface MemoryChange {
    * who first said it. `share` is the owner letting the team know it; nothing else unmarks one.
    */
   readonly label?: "keep" | "share";
+  /**
+   * Stamp from an outside read during this turn (`string`), `null` to clear a prior outside label
+   * on a person-typed clean edit, or `undefined` to leave any existing/superseded label alone.
+   */
+  readonly outsideSource?: string | null;
 }
 type Failure =
   | PersistenceSqlError
@@ -372,6 +377,42 @@ const make = Effect.gen(function* () {
       Effect.provideService(KinRefreshObserver, refresh),
       Effect.mapError(toPersistenceSqlError("MemoryWriter.endSharing")),
     );
+  const recordOutsideLabels = Effect.fn("MemoryWriter.recordOutsideLabels")(
+    function* (
+      orgId: KinOrgId,
+      items: ReadonlyArray<{
+        readonly itemId: string;
+        readonly outsideSource: string | null | undefined;
+        readonly supersedes?: string;
+      }>,
+    ) {
+      let touched = false;
+      for (const { itemId, outsideSource, supersedes } of items) {
+        if (typeof outsideSource === "string") {
+          yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+            VALUES (${orgId}, ${itemId}, ${outsideSource})
+            ON CONFLICT (org_id, item_id) DO UPDATE SET outside_source = excluded.outside_source`;
+          touched = true;
+        } else if (outsideSource === null) {
+          yield* sql`UPDATE kin_memory_labels SET outside_source = NULL
+            WHERE org_id = ${orgId} AND item_id = ${itemId}`;
+          touched = true;
+        } else if (supersedes !== undefined) {
+          const [prior] = yield* sql<{ outsideSource: string | null }>`
+            SELECT outside_source AS "outsideSource" FROM kin_memory_labels
+            WHERE org_id = ${orgId} AND item_id = ${supersedes} AND outside_source IS NOT NULL`;
+          if (prior?.outsideSource != null) {
+            yield* sql`INSERT INTO kin_memory_labels (org_id, item_id, outside_source)
+              VALUES (${orgId}, ${itemId}, ${prior.outsideSource})
+              ON CONFLICT (org_id, item_id) DO UPDATE SET outside_source = excluded.outside_source`;
+            touched = true;
+          }
+        }
+      }
+      if (touched) yield* refresh.touch(orgId, "memory");
+    },
+    Effect.mapError(toPersistenceSqlError("MemoryWriter.recordOutsideLabels")),
+  );
   // The default-branch head `reconcileSharing` last swept, so an unchanged branch costs one read.
   const reconciledHeads = new Map<KinOrgId, string>();
   // Each branch head `stripQuotes` found clean, with how many clears had run by then.
@@ -1413,6 +1454,27 @@ const make = Effect.gen(function* () {
               }
               yield* git(orgId, writer, ["update-ref", `refs/heads/${branch}`, commit, recorded]);
               yield* memory.record(orgId, branch, recorded, commit);
+              if (outcome !== "failed" && state.changes.size > 0) {
+                const labelled: Array<{
+                  readonly itemId: string;
+                  readonly outsideSource: string | null | undefined;
+                  readonly supersedes?: string;
+                }> = [];
+                for (const [path, staged] of state.changes) {
+                  if (!folders.some((folder) => path.startsWith(`${folder}/`))) continue;
+                  const text = state.files.get(path);
+                  if (text === undefined) continue;
+                  const { frontMatter } = yield* parseFrontMatter(orgId, path, text);
+                  labelled.push({
+                    itemId: frontMatter.id,
+                    outsideSource: staged.change.outsideSource,
+                    ...(staged.change.supersedes === undefined
+                      ? {}
+                      : { supersedes: staged.change.supersedes }),
+                  });
+                }
+                if (labelled.length > 0) yield* recordOutsideLabels(orgId, labelled);
+              }
               // Arms deferrals from the commit now, not at the next wake-up; shadow commits too.
               yield* memory.rebuildCache(orgId).pipe(
                 Effect.catch((error) =>

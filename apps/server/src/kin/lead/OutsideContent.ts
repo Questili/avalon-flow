@@ -603,9 +603,12 @@ export const firstOutsideChange = Effect.fn("KinOutsideContent.firstOutsideChang
     kind: string;
     source: string;
   }>`SELECT c.kind, o.outside_from AS source
-    FROM kin_record_changes c JOIN kin_event_outside o ON o.org_id = c.org_id
+    FROM kin_record_changes c
+    JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
+    JOIN kin_event_outside o ON o.org_id = c.org_id
       AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
     WHERE c.org_id = ${orgId} AND c.record_id = ${recordId} AND c.actor_kind = 'agent'
+      AND c.seq > COALESCE(r.outside_cleared_seq, 0)
     ORDER BY c.seq LIMIT 1`;
   return first;
 });

@@ -1,4 +1,6 @@
 import { KIN_DOCS } from "@t3tools/client-runtime/kin/kinDocs";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { useMessages } from "gt-react-native";
 import { useKinIsOwnerLevel, useKinOpensClients } from "./state/kinChatOnly";
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -298,6 +300,7 @@ function KinWorkItemGate(props: ItemTarget) {
 }
 
 function KinWorkItemBody(props: ItemTarget) {
+  const m = useMessages();
   const titleField = useRef<ComponentRef<typeof TextInput>>(null);
   const briefField = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
@@ -857,11 +860,26 @@ function KinWorkItemBody(props: ItemTarget) {
             {setLine}
           </Text>
         )}
-        {view.remarks.map((line) => (
-          <Text key={line} textRole="footnote" className="text-foreground-muted">
-            {line}
-          </Text>
-        ))}
+        {view.remarks.map((line) => {
+          const isAfterReading =
+            item.afterReading !== undefined &&
+            line ===
+              `${item.afterReading.made ? "Made" : "Changed"} after reading: ${item.afterReading.source}`;
+          return isAfterReading ? (
+            <View key={line} className="flex-row flex-wrap items-center gap-1.5">
+              <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
+                {m(KIN_FILES.fromOutside)}
+              </Text>
+              <Text textRole="footnote" className="text-foreground-muted">
+                {line}
+              </Text>
+            </View>
+          ) : (
+            <Text key={line} textRole="footnote" className="text-foreground-muted">
+              {line}
+            </Text>
+          );
+        })}
       </View>
       <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={itemKey} />
       <KinSinceLookedLine view={sinceLooked} onPress={jumpToHistory} className="px-1" />
@@ -1475,6 +1493,7 @@ function KinActivity(props: {
   readonly projectNote?: ReturnType<typeof kinProjectNoteLine>;
   readonly onOpenProject: (key: KinRecordKey) => void;
 }) {
+  const m = useMessages();
   const pinned = props.projectNote;
   return (
     <View className="gap-3">
@@ -1514,6 +1533,16 @@ function KinActivity(props: {
             <Text textRole="body" selectable className="mt-1 text-foreground">
               {pinned.body}
             </Text>
+            {pinned.afterReading === null ? null : (
+              <View className="mt-1 flex-row flex-wrap items-center gap-1.5">
+                <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
+                  {m(KIN_FILES.fromOutside)}
+                </Text>
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {m(KIN_FILES.savedAfterReading(pinned.afterReading))}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
       )}

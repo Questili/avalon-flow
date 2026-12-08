@@ -2076,6 +2076,37 @@ export class KinLeadPrompt extends Context.Service<
                   Effect.logWarning("Kin reaction feedback unavailable", cause).pipe(Effect.as([])),
                 ),
               );
+        const outsideMemoryIds = Effect.fn("KinLeadPrompt.outsideMemoryIds")(function* () {
+          const rows = yield* sql<{ itemId: string }>`
+            SELECT item_id AS "itemId" FROM kin_memory_labels
+            WHERE org_id = ${orgId} AND outside_source IS NOT NULL`;
+          return new Set(rows.map((row) => row.itemId));
+        });
+        const omitIndexPaths = (index: string, hidden: ReadonlySet<string>): string => {
+          if (hidden.size === 0) return index;
+          const kept = index
+            .split("\n")
+            .filter(
+              (line) =>
+                ![...hidden].some(
+                  (path) => line.endsWith(`(${path})`) || line.includes(`(${path}) `),
+                ),
+            );
+          const pruned: string[] = [];
+          for (let i = 0; i < kept.length; i++) {
+            const line = kept[i]!;
+            if (line.startsWith("## ")) {
+              let next = i + 1;
+              while (next < kept.length && kept[next] === "") next++;
+              if (next >= kept.length || kept[next]!.startsWith("## ")) {
+                if (pruned.at(-1) === "") pruned.pop();
+                continue;
+              }
+            }
+            pruned.push(line);
+          }
+          return pruned.join("\n");
+        };
         const snapshot = ownerOnly
           ? yield* Effect.gen(function* () {
               const read = yield* memory.readPromptSnapshot(
@@ -2084,15 +2115,16 @@ export class KinLeadPrompt extends Context.Service<
                 { lead: agentId, wakeup: input.wakeupId },
                 input.rulesHead,
               );
-              const hidden = yield* sharedOrigins(orgId, agentId);
+              const hidden = new Set(yield* sharedOrigins(orgId, agentId));
+              const outside = yield* outsideMemoryIds();
+              if (outside.size > 0) {
+                for (const item of read.items) if (outside.has(item.id)) hidden.add(item.path);
+              }
               return hidden.size === 0
                 ? read
                 : {
                     ...read,
-                    index: read.index
-                      .split("\n")
-                      .filter((line) => ![...hidden].some((path) => line.endsWith(`(${path})`)))
-                      .join("\n"),
+                    index: omitIndexPaths(read.index, hidden),
                   };
             }).pipe(
               Effect.mapError(
@@ -2115,14 +2147,17 @@ export class KinLeadPrompt extends Context.Service<
                 { lead: agentId, wakeup: input.wakeupId },
                 input.rulesHead,
               );
-              const items = yield* reaching(
+              const outside = yield* outsideMemoryIds();
+              const items = (yield* reaching(
                 orgId,
                 audience,
                 read.items.flatMap((head) => {
                   const body = read.bodies.get(head.path);
                   return body === undefined ? [] : [{ head, body }];
                 }),
-              ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+              ).pipe(Effect.provideService(SqlClient.SqlClient, sql))).filter(
+                (item) => !outside.has(item.head.id),
+              );
               if (items.length === 0) return "";
               return buildTeamIndex(
                 items.map((item) => {

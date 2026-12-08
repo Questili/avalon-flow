@@ -54,8 +54,11 @@ import { resolveLead } from "../lead/LeadMemory.ts";
 import {
   codingAgentSource,
   codingAgentTextShown,
+  entryAfterReading,
   expenseFileRefusal,
+  renderSource,
 } from "../lead/OutsideContent.ts";
+import { privateTo } from "../connections/privateTurn.ts";
 import { inCompanyChat, toolRefusal } from "../lead/SharedTools.ts";
 import { heldUntil } from "../triggers/quietHold.ts";
 import { ownerLevel, ownerLevelAsked } from "../people/KinAccess.ts";
@@ -420,6 +423,7 @@ const Row = Schema.Struct({
     ),
   ),
   urgent: Schema.optional(Schema.Literal(true)),
+  afterReading: Schema.optional(Schema.String),
   rev: Schema.Number,
 });
 export const QueryResult = Schema.Struct({
@@ -580,6 +584,7 @@ export const GetResult = Schema.Struct({
         via: Schema.optional(Schema.String),
         text: Schema.String,
         files: Schema.optional(Schema.Array(Schema.String)),
+        afterReading: Schema.optional(Schema.String),
       }),
     ),
   ),
@@ -592,6 +597,7 @@ export const GetResult = Schema.Struct({
       from: Schema.String,
       text: Schema.String,
       via: Schema.optional(Schema.String),
+      afterReading: Schema.optional(Schema.String),
     }),
   ),
 });
@@ -2497,10 +2503,33 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
     return { asOf: iso(now), total: page.total, records: [], ...keys, ...next };
   const view = yield* viewFor(lead, page.rows);
   const deals = keys === undefined ? yield* dealsShown(lead, team, view, page.rows) : undefined;
+  const reader = (yield* privateTo(lead).pipe(Effect.orElseSucceed(() => null))) ?? undefined;
+  const afterByRecord = new Map<string, string>();
+  if (deals !== undefined && page.rows.length > 0) {
+    const sql = yield* SqlClient.SqlClient;
+    const ids = page.rows.map((row) => row.recordId);
+    const stamped = yield* sql<{ recordId: string; source: string }>`
+      SELECT c.record_id AS "recordId", o.outside_from AS source
+      FROM kin_record_changes c
+      JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
+      JOIN kin_event_outside o ON o.org_id = c.org_id
+        AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
+      WHERE c.org_id = ${lead.orgId} AND c.record_id IN ${sql.in(ids)}
+        AND c.actor_kind = 'agent' AND c.seq > COALESCE(r.outside_cleared_seq, 0)
+      ORDER BY c.record_id, c.seq`;
+    for (const one of stamped) {
+      if (!afterByRecord.has(one.recordId))
+        afterByRecord.set(one.recordId, renderSource(one.source, team === undefined, reader));
+    }
+  }
+  const withAfterReading = <A extends typeof Row.Type>(row: RecordRow, shown: A): A => {
+    const afterReading = afterByRecord.get(row.recordId);
+    return afterReading === undefined ? shown : { ...shown, afterReading };
+  };
   if (team !== undefined && deals !== undefined) {
     const records = [];
     for (const row of page.rows) {
-      const shown = rowFor(view, row, now);
+      const shown = withAfterReading(row, rowFor(view, row, now));
       records.push(withDeal(deals, (yield* viewWhole(lead, team, row)) ? shown : teamRow(shown)));
     }
     const shown: typeof QueryResult.Type = {
@@ -2532,7 +2561,9 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
     asOf: iso(now),
     total: page.total,
     records:
-      deals === undefined ? [] : page.rows.map((row) => withDeal(deals, rowFor(view, row, now))),
+      deals === undefined
+        ? []
+        : page.rows.map((row) => withDeal(deals, withAfterReading(row, rowFor(view, row, now)))),
     ...keys,
     ...next,
     ...withoutText,
@@ -2833,6 +2864,7 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
       attachmentsJson: string | null;
       clientMessageId: string | null;
       keyLabel: string | null;
+      outsideSource: string | null;
     }>`SELECT m.created_at AS "createdAt", m.author_kind AS "authorKind",
         m.author_person_id AS "authorPersonId", m.author_agent_id AS "authorAgentId",
         m.body, m.attachments_json AS "attachmentsJson",
@@ -2844,8 +2876,11 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
               ${KEY_SENT_STORED.length + 1},
               instr(substr(m.client_message_id, ${KEY_SENT_STORED.length + 1}), ':') - 1
             )
-          LIMIT 1) AS "keyLabel"
+          LIMIT 1) AS "keyLabel",
+        wor.source AS "outsideSource"
       FROM kin_messages m
+      LEFT JOIN kin_wakeup_outside_reads wor ON wor.org_id = m.org_id
+        AND wor.wakeup_id = m.source_wakeup_id AND m.author_kind = 'agent'
       WHERE m.org_id = ${lead.orgId} AND m.chat_id = ${chat.chatId}
         AND m.status = 'posted' AND m.kind = 'text'
       ORDER BY m.seq DESC LIMIT ${COMMENTS_SHOWN}`;
@@ -2866,10 +2901,18 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
         body: msg.body,
         files,
         ...(codingAgent === undefined ? {} : { codingAgent }),
+        ...(msg.outsideSource === null ? {} : { outsideSource: msg.outsideSource }),
       };
     });
     return { comments: items, older: Math.max(0, total - items.length) };
   });
+  const reader = (yield* privateTo(lead).pipe(Effect.orElseSucceed(() => null))) ?? undefined;
+  const recordAfterReading = (yield* entryAfterReading(
+    lead.orgId,
+    row.recordId,
+    team === undefined,
+    reader,
+  ))?.source;
   const keyed = [...said.comments, ...detail.changes].find((one) => one.codingAgent !== undefined);
   if (keyed?.codingAgent !== undefined)
     yield* codingAgentTextShown(lead, codingAgentSource(keyed.codingAgent));
@@ -2893,6 +2936,9 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
             ...viaKey(one),
             text: one.body,
             ...(one.files.length === 0 ? {} : { files: one.files.map((file) => file.name) }),
+            ...(one.outsideSource === undefined
+              ? {}
+              : { afterReading: renderSource(one.outsideSource, team === undefined, reader) }),
           })),
         }),
     ...(said.older === 0 ? {} : { olderComments: said.older }),
@@ -2904,7 +2950,7 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
     noteFrom === null ||
     (team !== undefined && !(yield* viewVisible(lead.orgId, team.people, noteFrom)))
       ? undefined
-      : yield* projectNoteOf(lead.orgId, noteFrom);
+      : yield* projectNoteOf(lead.orgId, noteFrom, { detailed: team === undefined, reader });
   if (note?.codingAgent !== undefined)
     yield* codingAgentTextShown(lead, codingAgentSource(note.codingAgent));
   const fromProject =
@@ -2915,6 +2961,7 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
             from: `${note.project.key} ${note.project.title}`,
             text: note.body,
             ...viaKey(note),
+            ...(note.afterReading === undefined ? {} : { afterReading: note.afterReading }),
           },
         };
   const whole = team !== undefined && (yield* viewWhole(lead, team, row));
@@ -2932,6 +2979,7 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
   if (team !== undefined && !whole) {
     const shown: typeof GetResult.Type = {
       ...withDeal(deals, teamRow(rowFor(view, row, now))),
+      ...(recordAfterReading === undefined ? {} : { afterReading: recordAfterReading }),
       notes: detail.notes,
       ...(assignedBy === undefined ? {} : { assignedBy }),
       links: detail.links.flatMap((link) =>
@@ -2988,6 +3036,7 @@ const runGet = Effect.fnUntraced(function* (lead: Lead, input: typeof GetInput.T
     (yield* agentWrote(lead.orgId, row.recordId));
   return {
     ...withDeal(deals, rowFor(view, row, now)),
+    ...(recordAfterReading === undefined ? {} : { afterReading: recordAfterReading }),
     ...(notBank ? { notBankWord: NOT_BANK_WORD } : {}),
     ...(mailed.length === 0 ? {} : { mailed }),
     ...(goal === undefined ? {} : { progress: goalLine(goal) }),

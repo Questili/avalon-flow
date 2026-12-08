@@ -48,6 +48,7 @@ import { cutText, oneLine } from "../text.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
+import { renderSource } from "../lead/OutsideContent.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
@@ -231,24 +232,43 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.provideService(KinRefreshObserver, refresh),
     );
+  const outsideOf = Effect.fn("KinMemoryChanges.outsideOf")(
+    function* (orgId: KinOrgId, person: KinPersonId, items: ReadonlyArray<MemoryItem>) {
+      if (items.length === 0) return new Map<string, string>();
+      const rows = yield* sql<{ itemId: string; outsideSource: string }>`
+        SELECT item_id AS "itemId", outside_source AS "outsideSource"
+        FROM kin_memory_labels
+        WHERE org_id = ${orgId} AND item_id IN ${sql.in(items.map((item) => item.head.id))}
+          AND outside_source IS NOT NULL`;
+      return new Map(
+        rows.map((row) => [row.itemId, renderSource(row.outsideSource, true, person)] as const),
+      );
+    },
+    Effect.mapError(toPersistenceSqlError("KinMemoryChanges.outside")),
+  );
   /** Shown as turns treat it: only a stored authorisation of what it says now lets the team know. */
   const listed = (
     item: MemoryItem,
     labels: StoredLabels,
     provenance: (item: MemoryItem) => Provenance,
-  ): KinMemoryListItem => ({
-    itemId: item.head.id,
-    kind: item.head.kind,
-    title: item.head.title,
-    preview: previewOf(item),
-    visibility: visibility(item, labels),
-    from:
-      item.head.shared_from === undefined
-        ? null
-        : { name: item.head.shared_from.name, chatName: item.head.shared_from.chat_name },
-    provenance: provenance(item),
-    version: fingerprint(item),
-  });
+    outside: ReadonlyMap<string, string>,
+  ): KinMemoryListItem => {
+    const afterReading = outside.get(item.head.id);
+    return {
+      itemId: item.head.id,
+      kind: item.head.kind,
+      title: item.head.title,
+      preview: previewOf(item),
+      visibility: visibility(item, labels),
+      from:
+        item.head.shared_from === undefined
+          ? null
+          : { name: item.head.shared_from.name, chatName: item.head.shared_from.chat_name },
+      provenance: provenance(item),
+      version: fingerprint(item),
+      ...(afterReading === undefined ? {} : { afterReading }),
+    };
+  };
   /**
    * Who said each item and when, with the words it quotes, only from a message the owner can
    * open in chat now (`readableSources`): one deleted, or in a chat he left, gives neither.
@@ -550,6 +570,9 @@ const make = Effect.gen(function* () {
       const provenance = yield* provenanceOf(input.orgId, person.personId, items).pipe(
         NodeSqliteClient.readOnly,
       );
+      const outside = yield* outsideOf(input.orgId, person.personId, items).pipe(
+        NodeSqliteClient.readOnly,
+      );
       const [run] = yield* sql<{ ownerDate: string; failure: string | null }>`
         SELECT owner_date AS "ownerDate", failure FROM kin_dream_runs
         WHERE org_id = ${input.orgId} AND status = 'succeeded'
@@ -559,7 +582,7 @@ const make = Effect.gen(function* () {
         run?.failure?.split("\n").filter((line) => line.startsWith(DREAM_LEFT_OUT_PREFIX)).length ??
         0;
       return {
-        items: items.map((item) => listed(item, labels, provenance)),
+        items: items.map((item) => listed(item, labels, provenance, outside)),
         teamMemory: labels.teamMemory,
         ...(run !== undefined && count > 0
           ? { nightlyLeftOut: { ownerDate: run.ownerDate, count } }
@@ -593,6 +616,7 @@ const make = Effect.gen(function* () {
           next,
           yield* storedLabels(input.orgId).pipe(provideSql),
           yield* provenanceOf(input.orgId, person.personId, [next]),
+          yield* outsideOf(input.orgId, person.personId, [next]),
         ),
       };
     }, failed),
@@ -630,7 +654,8 @@ const make = Effect.gen(function* () {
       }
       const after = yield* storedLabels(input.orgId).pipe(provideSql);
       const provenance = yield* provenanceOf(input.orgId, person.personId, confirmed);
-      return { items: confirmed.map((item) => listed(item, after, provenance)) };
+      const outside = yield* outsideOf(input.orgId, person.personId, confirmed);
+      return { items: confirmed.map((item) => listed(item, after, provenance, outside)) };
     }, failed),
     forget: Effect.fn("KinMemoryChanges.forget")(function* (people, input) {
       const { port } = yield* ownerOf(people, input.orgId);

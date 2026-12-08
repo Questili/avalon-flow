@@ -42,7 +42,9 @@ import { effectiveAudience, turnChat, turnPeople } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import { docHeadStart } from "../pulse/draftWake.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import { markOutside } from "../lead/OutsideContent.ts";
+import { markOutside, outsideStamp, renderSource } from "../lead/OutsideContent.ts";
+import { ownTypedSql } from "../lead/awaySet.ts";
+import { privateTo } from "../connections/privateTurn.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { DOC_BODY_MAX, outlineOf, sectionsOf, WHOLE_DOC } from "./docBody.ts";
 import * as Docs from "./docs.ts";
@@ -193,6 +195,7 @@ export const ReadResult = Schema.Struct({
   client: Schema.optional(Schema.String),
   project: Schema.optional(Schema.String),
   archived: Schema.optional(Schema.Literal(true)),
+  afterReading: Schema.optional(Schema.String),
   ...Marks,
 });
 
@@ -288,6 +291,7 @@ export const SearchResult = Schema.Struct({
       snippet: Schema.String,
       section: Schema.optional(Schema.Struct({ id: Schema.String, title: Schema.String })),
       closed: Schema.optional(Schema.Literal(true)),
+      afterReading: Schema.optional(Schema.String),
       ...Marks,
     }),
   ),
@@ -313,6 +317,7 @@ export const HistoryResult = Schema.Struct({
       summary: Schema.String,
       restoredFrom: Schema.optional(Schema.Number),
       sections: Schema.optional(Schema.Array(Schema.String)),
+      afterReading: Schema.optional(Schema.String),
     }),
   ),
   ...Marks,
@@ -367,6 +372,32 @@ const answering = Effect.fn("KinDocTools.answering")(function* (lead: Lead, even
 });
 
 /** Writer and provenance for a doc write, both from stored rows; nothing in `input` reaches them. */
+const outsideSourceForWrite = Effect.fn("KinDocTools.outsideSource")(function* (
+  lead: Lead,
+  sourceEventId: string,
+) {
+  const stamp = yield* outsideStamp(lead);
+  if (stamp !== undefined) return stamp;
+  const sql = yield* SqlClient.SqlClient;
+  const [typed] = yield* sql`SELECT 1 FROM kin_events e
+    JOIN kin_messages m ON m.org_id = e.org_id
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND m.message_id = json_extract(e.json, '$.messageId')
+    WHERE e.org_id = ${lead.orgId} AND e.event_id = ${sourceEventId}
+      AND e.wakeup_id = ${lead.wakeupId} AND e.tag = 'chat.message'
+      AND ${sql.literal(ownTypedSql("m"))}
+    LIMIT 1`;
+  return typed === undefined ? undefined : null;
+});
+
+const sourceViewerForTurn = Effect.fn("KinDocTools.sourceViewer")(function* (
+  lead: Lead,
+  detailed: boolean,
+): Effect.fn.Return<Docs.SourceViewer, never, SqlClient.SqlClient> {
+  const reader = (yield* privateTo(lead).pipe(Effect.orElseSucceed(() => null))) ?? undefined;
+  return { detailed, ...(reader === undefined ? {} : { reader }) };
+});
+
 const writeContext = Effect.fn("KinDocTools.context")(function* (
   lead: Lead,
   tool: string,
@@ -379,11 +410,13 @@ const writeContext = Effect.fn("KinDocTools.context")(function* (
   const owned = yield* writerFor(lead);
   const writer = team === undefined ? owned : viewWriter(owned, team);
   const audience = yield* effectiveAudience(lead);
+  const outsideSource = yield* outsideSourceForWrite(lead, input.sourceEventId);
   const provenance: Docs.Provenance = {
     audience,
     ...(answered === undefined
       ? {}
       : { answered: { messageId: answered.messageId, author: answered.author } }),
+    ...(outsideSource === undefined ? {} : { outsideSource }),
   };
   const { card: _card, ...identity } = input;
   return {
@@ -543,6 +576,7 @@ const runStartOfferings = Effect.fnUntraced(function* (lead: Lead, input: typeof
   if (behind === undefined || behind.people.length > 0)
     return yield* new KinChatError({ reason: "not_allowed", message: OFFERINGS_OWNERS });
   const answered = yield* answering(lead, input.sourceEventId);
+  const outsideSource = yield* outsideSourceForWrite(lead, input.sourceEventId);
   const started = yield* startOfferings(lead.orgId, yield* writerFor(lead), behind.owner, {
     body: input.body,
     ...(input.summary === undefined ? {} : { summary: input.summary }),
@@ -551,6 +585,7 @@ const runStartOfferings = Effect.fnUntraced(function* (lead: Lead, input: typeof
       ...(answered === undefined
         ? {}
         : { answered: { messageId: answered.messageId, author: answered.author } }),
+      ...(outsideSource === undefined ? {} : { outsideSource }),
     },
   });
   const version = yield* Docs.versionOf(lead.orgId, started.row.recordId);
@@ -870,6 +905,7 @@ const mailAttachmentShown = (lead: Lead) =>
   markOutside(lead, "mail-attachment", [{ k: "service", label: "a mail attachment" }]);
 
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof ReadInput.Type) {
+  const team = yield* viewOf(lead);
   const { row, seen } = yield* readable(lead, input.key);
   const latest = yield* Docs.versionOf(lead.orgId, row.recordId);
   const found = yield* Docs.versionOf(lead.orgId, row.recordId, input.version);
@@ -892,7 +928,8 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof ReadInput
             : { id: found.id, title: found.title, hash: found.hash, text: found.text };
         });
   const whole = asked === undefined && version.body.length <= WHOLE_DOC;
-  const docVersion = Docs.toVersion(version);
+  const sourceViewer = yield* sourceViewerForTurn(lead, team === undefined);
+  const docVersion = Docs.toVersionFor(version, sourceViewer);
   const by = docVersion.provenance.by;
   const mail = docVersion.file?.source?.kind === "mail";
   if (mail) yield* mailAttachmentShown(lead);
@@ -917,6 +954,7 @@ const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof ReadInput
       by: by._tag === "system" ? "Avalon Flow" : (name(by) ?? "someone"),
       summary: version.summary,
     },
+    ...(docVersion.afterReading === undefined ? {} : { afterReading: docVersion.afterReading }),
     outline: [...outlineOf(version.body)],
     ...(whole ? { body: version.body } : {}),
     ...(asked === undefined ? {} : { sections: asked }),
@@ -1100,33 +1138,52 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
     hits.map((hit) => hit.key),
   );
   const docs = hits.flatMap((hit) => (hit.kind === "docs" ? [hit.recordId] : []));
+  const sourceViewer = yield* sourceViewerForTurn(lead, team === undefined);
+  const docOutside = new Map<string, string>();
   if (docs.length > 0) {
     const sql = yield* SqlClient.SqlClient;
-    const [mail] = yield* sql`SELECT 1 FROM kin_doc_versions v
+    const latestDocs = yield* sql<{
+      recordId: string;
+      isMailFile: number;
+      outsideSource: string | null;
+    }>`SELECT v.record_id AS "recordId",
+        CASE WHEN v.body_kind = 'file' AND json_valid(v.file_json)
+          AND json_extract(v.file_json, '$.source.kind') = 'mail' THEN 1 ELSE 0 END AS "isMailFile",
+        v.outside_source AS "outsideSource"
+      FROM kin_doc_versions v
       WHERE v.org_id = ${lead.orgId} AND v.record_id IN ${sql.in(docs)}
         AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
-          WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
-        AND v.body_kind = 'file'
-        AND CASE WHEN json_valid(v.file_json) THEN json_extract(v.file_json, '$.source.kind') END = 'mail'
-      LIMIT 1`;
-    if (mail !== undefined) yield* mailAttachmentShown(lead);
+          WHERE w.org_id = v.org_id AND w.record_id = v.record_id)`;
+    if (latestDocs.some((one) => one.isMailFile === 1)) yield* mailAttachmentShown(lead);
+    for (const one of latestDocs) {
+      if (one.outsideSource !== null)
+        docOutside.set(
+          one.recordId,
+          renderSource(one.outsideSource, sourceViewer.detailed, sourceViewer.reader),
+        );
+    }
   }
   return {
     ...(widened ? { widened: WIDENED } : {}),
-    hits: hits.map((hit) => ({
-      key: hit.key,
-      kind: hit.kind,
-      title: hit.title,
-      snippet: hit.snippet,
-      ...(hit.section === undefined ? {} : { section: hit.section }),
-      ...(hit.closed ? { closed: true as const } : {}),
-      ...(hit.sensitive ? { sensitive: true as const } : {}),
-    })),
+    hits: hits.map((hit) => {
+      const afterReading = docOutside.get(hit.recordId);
+      return {
+        key: hit.key,
+        kind: hit.kind,
+        title: hit.title,
+        snippet: hit.snippet,
+        ...(hit.section === undefined ? {} : { section: hit.section }),
+        ...(hit.closed ? { closed: true as const } : {}),
+        ...(afterReading === undefined ? {} : { afterReading }),
+        ...(hit.sensitive ? { sensitive: true as const } : {}),
+      };
+    }),
   };
 });
 export const searchTool = leadTool("KinDocTools.search", runSearch);
 
 const runHistory = Effect.fnUntraced(function* (lead: Lead, input: typeof HistoryInput.Type) {
+  const team = yield* viewOf(lead);
   const { row, seen } = yield* readable(lead, input.key);
   const latest = yield* Docs.versionOf(lead.orgId, row.recordId);
   if (latest === undefined) return yield* Docs.docNotFound(input.key);
@@ -1135,13 +1192,14 @@ const runHistory = Effect.fnUntraced(function* (lead: Lead, input: typeof Histor
     limit: input.limit ?? 10,
   });
   const name = yield* namer(lead);
+  const sourceViewer = yield* sourceViewerForTurn(lead, team === undefined);
   return {
     key: row.key,
     latestVersion: latest.version,
     versions: rows
       .filter((one) => seen(one.version))
       .map((one) => {
-        const version = Docs.toVersion(one);
+        const version = Docs.toVersionFor(one, sourceViewer);
         const sections = version.operations.flatMap((op) =>
           op.section === undefined ? [] : [op.section],
         );
@@ -1156,6 +1214,7 @@ const runHistory = Effect.fnUntraced(function* (lead: Lead, input: typeof Histor
           summary: version.summary,
           ...(version.restoredFrom === null ? {} : { restoredFrom: version.restoredFrom }),
           ...(sections.length === 0 ? {} : { sections: [...new Set(sections)] }),
+          ...(version.afterReading === undefined ? {} : { afterReading: version.afterReading }),
         };
       }),
     ...(sensitiveOf(row) ? { sensitive: true as const } : {}),

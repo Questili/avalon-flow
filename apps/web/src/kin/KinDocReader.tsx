@@ -31,9 +31,12 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { kinDocFileId, kinDocMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { useMessages } from "gt-react";
 import ChatMarkdown from "../components/ChatMarkdown";
 import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
   Menu,
@@ -252,6 +255,7 @@ export function KinDocReader(
     names,
     now,
   );
+  const m = useMessages();
   const old = doc.version.version !== doc.latest.version;
   const previous = kinDocPrevious(doc.version);
   const shell = useKinShell(props.environmentId);
@@ -458,6 +462,14 @@ export function KinDocReader(
                 </>
               )}
             </p>
+            {doc.version.afterReading === undefined ? null : (
+              <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Badge size="sm" variant="warning">
+                  {m(KIN_FILES.fromOutside)}
+                </Badge>
+                <span>{m(KIN_FILES.savedAfterReading(doc.version.afterReading))}</span>
+              </p>
+            )}
             {old ? null : (
               <KinSinceLookedLine
                 view={props.sinceLooked ?? null}

@@ -85,6 +85,7 @@ import {
   markFileRead,
   markOutside,
   outsideRead,
+  outsideStamp,
   renderSource,
 } from "../lead/OutsideContent.ts";
 import * as Numbers from "../gendocs/numbering.ts";
@@ -93,6 +94,7 @@ import * as KinRecords from "./KinRecords.ts";
 import * as LeadDocs from "./leadDocs.ts";
 import * as LeadMoney from "./leadMoney.ts";
 import * as LeadWork from "./leadWork.ts";
+import * as RecordReads from "./recordReads.ts";
 import { dayIn } from "./money.ts";
 import {
   KIN_OWNER_LEVEL,
@@ -530,8 +532,80 @@ it.effect(
       // Written before the read and not since: nothing to name.
       assert.isUndefined((yield* sheet(untouched)).afterReading);
 
-      // The reading turn gives the saved task to another agent without making it the owner's ask.
+      // Owner, co-owner and member views on the same labelled record (created for mate by the mail-reading turn).
       const sql = yield* SqlClient.SqlClient;
+      const coOwnerId = KinPersonId.make("co-owner");
+      const coOwner = { _tag: "person" as const, orgId, personId: coOwnerId };
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+        VALUES (${coOwnerId}, ${orgId}, 'coowner', 'Co-owner', 'co_owner', ${at})`;
+      const sharedAfter = (yield* LeadWork.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        records: [{ title: "Invented: share Ravi's schedule with Mate", owner: mateId }],
+      })).records[0]!.key;
+      assert.deepStrictEqual(
+        (yield* OwnerWork.get([owner], { orgId, key: sharedAfter })).afterReading,
+        {
+          made: true,
+          source: read,
+        },
+      );
+      assert.deepStrictEqual(
+        (yield* OwnerWork.get([coOwner], { orgId, key: sharedAfter })).afterReading,
+        {
+          made: true,
+          source: read,
+        },
+      );
+      assert.deepStrictEqual(
+        (yield* OwnerWork.get([mate], { orgId, key: sharedAfter })).afterReading,
+        {
+          made: true,
+          source: "a mail",
+        },
+      );
+
+      // A clean agent turn reading the labelled record gets the label and is NOT marked outside-read.
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('clean-ask', ${orgId}, 'other-chat', 1, 'human', ${ownerId}, 'other-chat-owner',
+          'owner', 'text', 'Check the task', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('clean-read-wake', ${orgId}, ${other}, ${`${other}-thread`}, 'test', 1, 'running',
+          '["clean-read-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('clean-read-event', ${orgId}, ${other}, 'chat.message', 'P0', ${JSON.stringify({
+          _tag: "chat.message",
+          orgId,
+          agentId: other,
+          eventId: "clean-read-event",
+          receivedAt: at,
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: ownerId, memberId: "other-chat-owner" },
+          chatId: "other-chat",
+          messageId: "clean-ask",
+        })}, 0, 0, 'claimed', 'clean-read-wake')`;
+      const gotByAgent = yield* RecordReads.get(scopeOf(other), { key: after });
+      assert.strictEqual(gotByAgent.afterReading, read);
+      const queriedByAgent = yield* RecordReads.query(scopeOf(other), { keys: [after] });
+      assert.strictEqual(queriedByAgent.records[0]?.afterReading, read);
+      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-read-wake" }));
+
+      // A person's own edit later clears the record's outside label.
+      const beforeEdit = yield* OwnerWork.get([owner], { orgId, key: after });
+      const edited = yield* OwnerWork.update([owner], {
+        orgId,
+        key: after,
+        rev: beforeEdit.rev,
+        title: "Invented: call Ravi on Tuesday",
+      });
+      assert.isUndefined(edited.afterReading);
+      assert.isUndefined((yield* OwnerWork.get([owner], { orgId, key: after })).afterReading);
+      assert.isUndefined((yield* RecordReads.get(scopeOf(other), { key: after })).afterReading);
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'clean-read-wake'`;
+
+      // The reading turn gives the saved task to another agent without making it the owner's ask.
       yield* LeadWork.create(scopeOf(lead), {
         sourceEventId: "ask-event",
         records: [{ title: "Invented: check Tidewater Freight’s instructions", owner: other }],

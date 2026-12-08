@@ -46,6 +46,7 @@ import { sha256Hex, shortHash } from "../shortHash.ts";
 import type { ClosedSubject } from "../open/closeSubject.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
+import { ownTypedSql } from "../lead/awaySet.ts";
 import { teammatesLimited } from "../lead/KinBudget.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -1170,13 +1171,38 @@ const make = Effect.gen(function* () {
       ${sql.insert(values)} RETURNING seq`;
     const seq = change?.seq ?? 0;
     // What the agent's turn had read from outside when it wrote this, for the entry's sheet.
-    if (writer.actor._tag === "agent" && writer.outside !== undefined)
-      yield* stampEvent(orgId, changeStampKey(row.recordId, seq), writer.outside).pipe(provideSql);
-    else if (writer.actor._tag === "agent" && writer.wakeupId !== undefined)
-      yield* outsideStamp({ orgId, wakeupId: writer.wakeupId }).pipe(
-        Effect.flatMap((source) => stampEvent(orgId, changeStampKey(row.recordId, seq), source)),
-        provideSql,
-      );
+    const turnOutside =
+      writer.actor._tag !== "agent"
+        ? undefined
+        : (writer.outside ??
+          (writer.wakeupId === undefined
+            ? undefined
+            : yield* outsideStamp({ orgId, wakeupId: writer.wakeupId }).pipe(provideSql)));
+    if (turnOutside !== undefined) {
+      yield* stampEvent(orgId, changeStampKey(row.recordId, seq), turnOutside).pipe(provideSql);
+    } else if (
+      kind === "updated" &&
+      fields.some(
+        (one) => !["confirmed", "shared", "sensitive", "alsoOn", "owner"].includes(one.field),
+      )
+    ) {
+      // A person's own non-key edit (or a clean agent turn answering their own typed message)
+      // clears an earlier outside-read label from this change forward.
+      const personTyped =
+        (writer.actor._tag === "person" && values.coding_agent_key === null) ||
+        (writer.actor._tag === "agent" &&
+          writer.wakeupId !== undefined &&
+          (yield* sql`SELECT 1 FROM kin_events e
+            JOIN kin_messages m ON m.org_id = e.org_id
+              AND m.chat_id = json_extract(e.json, '$.chatId')
+              AND m.message_id = json_extract(e.json, '$.messageId')
+            WHERE e.org_id = ${orgId} AND e.wakeup_id = ${writer.wakeupId}
+              AND e.tag = 'chat.message' AND ${sql.literal(ownTypedSql("m"))}
+            LIMIT 1`).length > 0);
+      if (personTyped)
+        yield* sql`UPDATE kin_records SET outside_cleared_seq = ${seq}
+          WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+    }
     // Who sees it as this change leaves it, and what else of theirs it showed or hid (`personSees`).
     const [stored] = yield* sql<{ registerId: string; projectKey: string | null }>`SELECT
         r.register_id AS "registerId", p.key AS "projectKey"

@@ -59,7 +59,13 @@ const projectNoteBy = Effect.fn("KinWorkComments.projectNote")(function* (
       body: input.body,
       now: yield* Clock.currentTimeMillis,
     });
-    return { note: (yield* projectNoteOf(input.orgId, project.recordId)) ?? null };
+    return {
+      note:
+        (yield* projectNoteOf(input.orgId, project.recordId, {
+          detailed: owners,
+          reader: author._tag === "person" ? author.personId : undefined,
+        })) ?? null,
+    };
   }).pipe(sql.withTransaction, workFailure);
 });
 export const projectNote = (people: ReadonlyArray<PersonIdentity>, input: KinProjectNoteInput) =>

@@ -5777,3 +5777,25 @@ it.effect("K178 counts a send under way at the upgrade as started, and nothing e
     assert.deepStrictEqual(yield* runKinMigrations(), []);
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("K277 adds nullable outside-source label columns and is safe to run twice", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runKinMigrations();
+    yield* sql`ALTER TABLE kin_memory_labels DROP COLUMN outside_source`;
+    yield* sql`ALTER TABLE kin_doc_versions DROP COLUMN outside_source`;
+    yield* sql`ALTER TABLE kin_record_comments DROP COLUMN outside_source`;
+    yield* sql`ALTER TABLE kin_records DROP COLUMN outside_cleared_seq`;
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 277`;
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    yield* sql`INSERT INTO kin_memory_labels (org_id, item_id) VALUES ('org', 'legacy-item')`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(277));
+    const [row] = yield* sql<{ outside_source: string | null }>`
+      SELECT outside_source FROM kin_memory_labels WHERE org_id = 'org' AND item_id = 'legacy-item'`;
+    assert.isNull(row?.outside_source);
+    // Safe to run a second time without dropping or touching existing columns.
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 277`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(277));
+    assert.deepStrictEqual(yield* runKinMigrations(), []);
+  }).pipe(Effect.provide(layer)),
+);

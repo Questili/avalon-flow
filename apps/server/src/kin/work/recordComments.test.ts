@@ -28,7 +28,13 @@ import * as ChatRepository from "../chat/KinChatRepository.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import { inheritOutside, outsideStamp, renderSource, stampKey } from "../lead/OutsideContent.ts";
+import {
+  inheritOutside,
+  markOutside,
+  outsideStamp,
+  renderSource,
+  stampKey,
+} from "../lead/OutsideContent.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { setProjectNote } from "../tasksKey/acts.ts";
@@ -40,6 +46,7 @@ import * as LeadWork from "./leadWork.ts";
 import * as OwnerClients from "./ownerClients.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import { turnSensitive } from "./sensitiveReads.ts";
+import { writeProjectNote } from "./recordComments.ts";
 import * as Comments from "./workComments.ts";
 import { buildWorkSection } from "./workPrompt.ts";
 
@@ -1068,4 +1075,92 @@ it.effect(
       );
       assert.isTrue(yield* turnSensitive(orgId, "given-turn"));
     }).pipe(Effect.provide(Layer.provideMerge(ChatRepository.layer, layer))),
+);
+
+it.effect(
+  "0c-label: a record comment (project note) written after a mail read carries its label by reader, does not mark readers, and clears on a person's edit",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const coOwnerId = KinPersonId.make("co-owner");
+      const coOwner = person(coOwnerId);
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+        VALUES (${coOwnerId}, ${orgId}, 'coowner', 'Co-owner', 'co_owner', ${at})`;
+      const site = yield* OwnerClients.createProject([rhea], {
+        orgId,
+        name: "Invented site",
+        clientRequestId: "site-0c",
+      });
+      yield* OwnerClients.projectPeople([rhea], {
+        orgId,
+        key: site.key,
+        add: [{ _tag: "person", personId: zoyaId }],
+      });
+      const hero = yield* task("hero banner", {
+        project: site.key,
+        owner: { _tag: "person", personId: zoyaId },
+      });
+      yield* rheaTurn;
+      const mail = {
+        k: "mail" as const,
+        id: "conn-mail",
+        from: "Lena Rao <lena@brightwell.example>",
+        subject: "Color palette",
+      };
+      const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Color palette";
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [mail]);
+      yield* writeProjectNote({
+        orgId,
+        projectId: site.recordId,
+        by: toChief,
+        wakeupId: "wake",
+        requestId: "agent-after-mail",
+        body: "Invented: brand green is #228833",
+        now: 100,
+      });
+      // Owner and co-owner see full detail; member sees kind only.
+      assert.strictEqual(
+        (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
+        expectedDetail,
+      );
+      assert.strictEqual(
+        (yield* OwnerWork.get([coOwner], { orgId, key: hero.key })).projectNote?.afterReading,
+        expectedDetail,
+      );
+      assert.strictEqual(
+        (yield* OwnerWork.get([zoya], { orgId, key: hero.key })).projectNote?.afterReading,
+        "a mail",
+      );
+      assert.strictEqual(
+        (yield* OwnerClients.project([rhea], { orgId, key: site.key })).note?.afterReading,
+        expectedDetail,
+      );
+      assert.strictEqual(
+        (yield* OwnerClients.project([zoya], { orgId, key: site.key })).note?.afterReading,
+        "a mail",
+      );
+      // Clean agent turn reading the task sees the label and is NOT marked outside-read.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('clean-note-wake', ${orgId}, ${chief}, 'chief-thread', 'test', 1, 'running', '["clean-note-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        SELECT 'clean-note-event', org_id, agent_id, tag, priority, json, received_at, queued_at, 'claimed', 'clean-note-wake'
+        FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+      const leadView = yield* LeadWork.get(scope, { key: hero.key });
+      assert.strictEqual(leadView.projectNote?.afterReading, expectedDetail);
+      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-note-wake" }));
+      // A person's own edit clears the label on the new standing note.
+      yield* Comments.projectNote([rhea], {
+        orgId,
+        key: site.key,
+        clientRequestId: "rhea-own-edit",
+        body: "Invented: brand green is #228833 (confirmed)",
+      });
+      assert.isUndefined(
+        (yield* OwnerWork.get([rhea], { orgId, key: hero.key })).projectNote?.afterReading,
+      );
+      assert.isUndefined((yield* LeadWork.get(scope, { key: hero.key })).projectNote?.afterReading);
+    }).pipe(Effect.provide(layer)),
 );

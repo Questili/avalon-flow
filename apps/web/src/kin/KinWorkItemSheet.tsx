@@ -59,6 +59,7 @@ import {
   kinTaskWithout,
   type KinNextStepAct,
 } from "@t3tools/client-runtime/kin/kinTaskRecord";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import { kinNotesVersions } from "@t3tools/client-runtime/kin/kinTemplates";
 import {
   KIN_WORK_COPY,
@@ -124,7 +125,10 @@ import {
   kinEntrySinceLooked,
   type KinSinceLookedView,
 } from "@t3tools/client-runtime/kin/kinSinceLooked";
+import { useMessages } from "gt-react";
 import { useId, useRef, useState, type ComponentProps } from "react";
+
+import { Badge } from "../components/ui/badge";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { PullRequestGlyph } from "../components/pullRequest/pullRequestIcons";
@@ -800,6 +804,7 @@ function KinWorkItem(
     else change?.(action);
   };
   const moved = edit === null ? null : kinWorkEditMoved(edit, props.item);
+  const m = useMessages();
   const titleId = useId();
   const titleCountId = useId();
   const notesId = useId();
@@ -993,11 +998,27 @@ function KinWorkItem(
           {edit !== null || setLine === null ? null : (
             <p className="text-sm text-muted-foreground">{setLine}</p>
           )}
-          {view.remarks.map((remark) => (
-            <p key={remark} className="text-xs text-muted-foreground">
-              {remark}
-            </p>
-          ))}
+          {view.remarks.map((remark) => {
+            const isAfterReading =
+              props.item.afterReading !== undefined &&
+              remark ===
+                `${props.item.afterReading.made ? "Made" : "Changed"} after reading: ${props.item.afterReading.source}`;
+            return isAfterReading ? (
+              <p
+                key={remark}
+                className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+              >
+                <Badge size="sm" variant="warning">
+                  {m(KIN_FILES.fromOutside)}
+                </Badge>
+                <span>{remark}</span>
+              </p>
+            ) : (
+              <p key={remark} className="text-xs text-muted-foreground">
+                {remark}
+              </p>
+            );
+          })}
           <KinWatchLine environmentId={environmentId} orgId={orgId} recordKey={view.key} />
           <KinSinceLookedLine
             view={props.sinceLooked}

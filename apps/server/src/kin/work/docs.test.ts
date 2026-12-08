@@ -35,6 +35,7 @@ import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
+import { markOutside, outsideStamp } from "../lead/OutsideContent.ts";
 import { SHARED_TOOLS, sharedToolAllowed } from "../lead/SharedTools.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
@@ -4462,4 +4463,72 @@ it.effect("a teammate with Docs reads What we sell, and their turn's agent can't
     assert.strictEqual(reasonOf(edited), "not_allowed");
     assert.strictEqual((yield* Docs.versionOf(orgId, doc.recordId))!.version, 1);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "0c-label: a doc version written after a mail read carries its label by reader, does not mark readers, and clears on a person's hand edit",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const coOwnerId = KinPersonId.make("co-owner");
+      const coOwner = { _tag: "person" as const, orgId, personId: coOwnerId };
+      const mate = { _tag: "person" as const, orgId, personId: mateId };
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
+        VALUES (${coOwnerId}, ${orgId}, 'coowner', 'Co-owner', 'co_owner', ${at})`;
+      yield* sql`UPDATE kin_people SET sees_docs = 1 WHERE org_id = ${orgId} AND person_id = ${mateId}`;
+      yield* turn();
+      const mail = {
+        k: "mail" as const,
+        id: "conn-mail",
+        from: "Lena Rao <lena@brightwell.example>",
+        subject: "Launch terms",
+      };
+      const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Launch terms";
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [mail]);
+      const made = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented launch brief",
+        body: "# Plan\n\nShip on Tuesday.",
+      });
+      yield* Work.share([owner], { orgId, keys: [made.key], shared: true });
+      // Owner and co-owner see full detail; member sees kind only.
+      const ownerDoc = yield* OwnerDocs.get([owner], { orgId, key: made.key });
+      const coOwnerDoc = yield* OwnerDocs.get([coOwner], { orgId, key: made.key });
+      const mateDoc = yield* OwnerDocs.get([mate], { orgId, key: made.key });
+      assert.strictEqual(ownerDoc.version.afterReading, expectedDetail);
+      assert.strictEqual(coOwnerDoc.version.afterReading, expectedDetail);
+      assert.strictEqual(mateDoc.version.afterReading, "a mail");
+      // History and list carry the same per-reader label.
+      const ownerHist = yield* OwnerDocs.history([owner], { orgId, key: made.key });
+      const mateHist = yield* OwnerDocs.history([mate], { orgId, key: made.key });
+      assert.strictEqual(ownerHist.versions[0]?.afterReading, expectedDetail);
+      assert.strictEqual(mateHist.versions[0]?.afterReading, "a mail");
+      // A clean agent turn reading the labelled doc sees the label and is NOT marked outside-read (0c-label only).
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('clean-wake', ${orgId}, ${lead}, 'lead-thread', 'test', 1, 'running', '["clean-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        SELECT 'clean-event', org_id, agent_id, tag, priority, json, received_at, queued_at, 'claimed', 'clean-wake'
+        FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+      const readBack = yield* LeadDocs.read(scopeOf(lead), { key: made.key });
+      assert.strictEqual(readBack.afterReading, expectedDetail);
+      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "clean-wake" }));
+      // A person's hand edit creates v2 with the label cleared, while v1 in history keeps its label.
+      const section = ownerDoc.outline[0]!;
+      const edited = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: section.id,
+        hash: section.hash,
+        text: "Ship on Wednesday.",
+        clientRequestId: "owner-hand-edit",
+      });
+      assert.strictEqual(edited.version.version, 2);
+      assert.isUndefined(edited.version.afterReading);
+      const afterHist = yield* OwnerDocs.history([owner], { orgId, key: made.key });
+      assert.isUndefined(afterHist.versions[0]?.afterReading);
+      assert.strictEqual(afterHist.versions[1]?.afterReading, expectedDetail);
+    }).pipe(Effect.provide(layer)),
 );

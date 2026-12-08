@@ -46,6 +46,8 @@ import {
   type KinDocEditOpened,
 } from "@t3tools/client-runtime/kin/kinDocs";
 import { kinDocLookedUpTo, kinDocSinceLooked } from "@t3tools/client-runtime/kin/kinSinceLooked";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { useMessages } from "gt-react-native";
 import { KIN_DOC_COMPANY, KIN_DOC_SHARE } from "@t3tools/client-runtime/kin/kinWork";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
@@ -383,6 +385,7 @@ function KinDocBody(
   const sinceLooked = !isLatestView
     ? null
     : kinDocSinceLooked(doc, pinnedLook?.lookedAt, pinnedLook?.sinceLooked, names, now);
+  const m = useMessages();
   const styles = useMarkdownPreviewStyles();
   const openLink = useOpenPullRequest();
   const restore = useKinDocRestore(target, doc.key, doc);
@@ -876,6 +879,16 @@ function KinDocBody(
                     }
                   : {})}
               />
+            )}
+            {doc.version.afterReading === undefined ? null : (
+              <View className="flex-row flex-wrap items-center gap-2">
+                <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
+                  {m(KIN_FILES.fromOutside)}
+                </Text>
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {m(KIN_FILES.savedAfterReading(doc.version.afterReading))}
+                </Text>
+              </View>
             )}
             {props.stale ? <Notice message="Offline. Showing the last copy read." /> : null}
             {restore.problem === null ? null : (
