@@ -1322,7 +1322,7 @@ features:
     proof:
       - apps/server/src/kin/work/listNew.test.ts
       - packages/client-runtime/src/kin/kinListNew.test.ts
-      - apps/web/src/kin/KinDocsList.browser.test.tsx
+      - apps/web/src/kin/KinListsPage.browser.test.tsx
 
   - id: draft-cards
     name: Each draft its own card, kept in Docs, sent up to the owner
@@ -2208,12 +2208,15 @@ unlisted:
   "tool:files_read": On every host; listed with the Files place, as files_list.
   "tool:files_save": On every host; listed with the Files place, as files_list.
   "web:files": On every host; listed as the place Docs was once the web and phone screens make it so (Files replaces Docs).
+  "web:lists": The Lists page that left Docs; listed with the Files place when its feature text changes (agent-facing, with its eval).
+  "web:?folder": Files' open folder, listed with "web:files".
+  "web:?view": Files' Trash, listed with "web:files".
+  "web:?file": A file open in place in Files, listed with "web:files".
   "phone:KinFiles": The phone's Files, listed with "web:files", for the same reason.
   "phone:KinFileName": Files' New folder and Rename sheet on the phone, listed with "web:files".
   "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, listed with "web:files".
   "rpc:kin.files.setAudience": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:kin.files.label": Served on every host; the web and phone Files screens don't use it yet.
-  "rpc:kin.files.activity": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:kin.files.chips": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:kin.files.reach": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:kin.files.check": Served on every host; the web and phone Files screens don't use it yet.

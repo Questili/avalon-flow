@@ -586,10 +586,6 @@ export const kinFileViewerSearch = (target: KinFileViewerTarget) =>
     ? { file: target.id }
     : { doc: target.key, ...(target.section === undefined ? {} : { section: target.section }) };
 
-/** How the viewer shows an item: a written doc in its reader, anything else as a preview. */
-export const kinFileViewerMode = (item: Pick<KinFileItem, "kind" | "doc">) =>
-  item.doc !== undefined ? "doc" : item.kind === "folder" ? "folder" : "preview";
-
 export interface KinFileVersionView {
   readonly id: string;
   readonly at: string;
