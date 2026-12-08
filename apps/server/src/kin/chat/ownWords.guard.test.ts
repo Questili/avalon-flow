@@ -77,8 +77,9 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/why/triggerSources.ts": [1, 0, 0, SHOWN],
   "kin/why/turnWrites.ts": [1, 0, 0, SHOWN],
   "kin/work/bills.ts": [1, 2, 0, OWN_WORD],
+  // `fileNamed` finds the owner's own file, a take-private copy's too; the password is the word.
   // `hideTyped` hides a typed value wherever it stands; hiding more is the safe side.
-  "kin/work/leadStatements.ts": [1, 0, 1, OWN_WORD],
+  "kin/work/leadStatements.ts": [2, 0, 2, OWN_WORD],
   // `askedBy` drops a key's events; the task history labels what a key sent.
   "kin/work/leadWork.ts": [1, 2, 5, OWN_WORD],
   "kin/work/recordRows.ts": [0, 2, 0, OWN_WORD],

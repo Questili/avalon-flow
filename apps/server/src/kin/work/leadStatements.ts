@@ -195,7 +195,8 @@ const fileNamed = Effect.fn("KinStatements.fileNamed")(function* (
     FROM kin_messages m JOIN kin_agents a ON a.org_id = m.org_id AND a.agent_id = ${lead.agentId},
       json_each(COALESCE(m.attachments_json, '[]')) f
     WHERE m.org_id = ${lead.orgId} AND m.chat_id = ${chatId} AND m.status <> 'deleted'
-      AND ${typedBy(sql, "m", sql.literal("a.owner_person_id"), chatId)}
+      AND m.author_kind = 'human' AND m.author_person_id = a.owner_person_id
+      AND NOT ${sql.literal(keySentSql("m.client_message_id"))}
     ORDER BY m.seq DESC`;
   const row = namedIn(earlier, named);
   if (row === undefined)
