@@ -25,7 +25,12 @@ import { type CompanyWork, KinAgentSessionPolicy, workOfId } from "./sessionPoli
 import { isLeadTool, listedOnSharedThread } from "./SharedTools.ts";
 import { BILLS_REFUSAL, BILLS_THREAD_PREFIX, BILLS_TOOLS } from "./billsOnly.ts";
 import { TRIAGE_REFUSAL, TRIAGE_THREAD_PREFIX, TRIAGE_TOOLS } from "./outsideTriage.ts";
-import { REVIEW_SEARCH_REFUSAL, REVIEW_THREAD_PREFIX, REVIEW_TOOLS } from "./outsideReview.ts";
+import {
+  REVIEW_ASKED_THREAD_PREFIX,
+  REVIEW_SEARCH_REFUSAL,
+  REVIEW_THREAD_PREFIX,
+  REVIEW_TOOLS,
+} from "./outsideReview.ts";
 import { CODING_T3_TOOLS, isEngineeringDomain, LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { isT3Tool } from "./t3Calls.ts";
 import { isDiscoveryTool } from "./toolCatalog.ts";
@@ -329,7 +334,8 @@ export const visibleOnKinEndpoint = Effect.fn("KinAgentSession.visible")(functio
   const shared = threadId.startsWith(SHARED_THREAD_PREFIX);
   if (
     threadId.startsWith(REVIEW_THREAD_PREFIX)
-      ? !REVIEW_TOOLS.has(name)
+      ? !REVIEW_TOOLS.has(name) &&
+        !(threadId.startsWith(REVIEW_ASKED_THREAD_PREFIX) && name === "kin_send")
       : shared && !listedOnSharedThread(name)
   )
     return false;

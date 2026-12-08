@@ -45,7 +45,7 @@ import {
   REPO_READ_REFUSAL,
   stampKey,
 } from "../lead/OutsideContent.ts";
-import { SHARED_TOOLS } from "../lead/SharedTools.ts";
+import { SHARED_TOOLS, toolAdmitted } from "../lead/SharedTools.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
@@ -73,6 +73,7 @@ import { KinRecords } from "../work/KinRecords.ts";
 import { signed } from "./agentMark.ts";
 import {
   blocksLine,
+  chatOnlyLine,
   outsideBlocksLine,
   outsideLine,
   postedLine,
@@ -88,8 +89,8 @@ import { ownerFlagKey, triagedKey } from "./boundIssue.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { REVIEW_REFUSAL } from "../lead/outsideReview.ts";
 import { isOutsideTriage } from "../lead/outsideTriage.ts";
-import { headKey, POSTING } from "./boundReview.ts";
-import { checkAuthorLinked } from "./headChecks.ts";
+import { blocksKey, headKey, POSTING } from "./boundReview.ts";
+import { CHECKS_OFFER, checkAuthorLinked } from "./headChecks.ts";
 import * as People from "../people/KinPeople.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { READ_NEXT, READ_REFUSAL } from "./repoRead.ts";
@@ -1343,13 +1344,21 @@ it.effect(
       yield* ask("dev", devChat, "Review my PRs again");
       assert.deepStrictEqual(
         outcomes((yield* review({ repo: APP })).value),
-        [1, 2, 3].map((number) => [refOf(number), "queued"]),
+        [1, 2, 3].map((number) => [
+          refOf(number),
+          number === failed
+            ? `queued\n\nChecks at ${headOf(github, APP, failed).slice(0, 7)}: none ran on this change.`
+            : "queued",
+        ]),
       );
       assert.lengthOf(github.world.reviews, 2);
       // Explicit re-review of an already-reviewed head runs and posts a fresh review.
       yield* ask("dev", devChat, "Re-review the third PR");
       assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number: failed })).value), [
-        [refOf(failed), "queued"],
+        [
+          refOf(failed),
+          `queued\n\nChecks at ${headOf(github, APP, failed).slice(0, 7)}: none ran on this change.`,
+        ],
       ]);
       const reReviewEvent = (yield* githubEvents).at(-1)!;
       yield* end("completed");
@@ -1508,7 +1517,7 @@ it.effect.each([
 
       yield* ask("dev", chat, `Did PR ${index} get a review?`);
       assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
-        [`${APP}#${number}`, "queued"],
+        [`${APP}#${number}`, `queued\n\n${checks}`],
       ]);
       yield* end("completed");
     }
@@ -1562,7 +1571,7 @@ it.effect.each([
     ]);
     yield* ask("dev", chat, "Was dispatch reviewed?");
     assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
-      [`${APP}#${number}`, "queued"],
+      [`${APP}#${number}`, `queued\n\n${checks}`],
     ]);
     yield* end("completed");
 
@@ -1888,6 +1897,268 @@ it.effect(
           url: blockedUrl,
         }),
       ]);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "a member with no confirmed username asks for a stranger's public repo: review runs for chat only and nothing posts on GitHub",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const STRANGER = "stranger-org/public-tool";
+      github.addRepo({
+        full_name: STRANGER,
+        private: false,
+        roles: { "stranger-author": "admin" },
+      });
+      const number = github.openItem({
+        repo: STRANGER,
+        pull: true,
+        author: "stranger-author",
+        association: "OWNER",
+        title: "Add helper",
+      });
+      const head = headOf(github, STRANGER, number);
+      const { review, ask, end, runReview, told, handled, directOf, githubEvents, sql, orgId } =
+        yield* ambermill(github);
+      const zoyaChat = yield* directOf("zoya");
+      yield* ask("zoya", zoyaChat, `Review ${STRANGER}#${number}`);
+      const queued = yield* review({ repo: STRANGER, number });
+      assert.isTrue(queued.ok, JSON.stringify(queued.value));
+      assert.deepStrictEqual(outcomes(queued.value), [[`${STRANGER}#${number}`, "queued"]]);
+      assert.include(
+        String(queued.value.next),
+        "the review comes to this chat; nothing is posted on that repository",
+      );
+      assert.notInclude(String(queued.value.next), "when its review is posted");
+      const [event] = yield* githubEvents;
+      assert.isFalse(event!.trigger.inside);
+      yield* end("completed");
+
+      yield* runReview(event!.eventId);
+      const [turn] = yield* sql<{ wakeupId: KinWakeupId }>`SELECT wakeup_id AS "wakeupId"
+        FROM kin_events WHERE org_id = ${orgId} AND event_id = ${event!.eventId}`;
+      assert.isTrue(
+        yield* toolAdmitted({ orgId, agentId: tech, wakeupId: turn!.wakeupId }, "kin_send", {
+          text: "Findings for your chat.",
+          level: "quiet",
+        }),
+      );
+      const beforePosts = github.requests.length;
+      const attempt = yield* callAs("tech", "kin_github_review", {
+        repo: STRANGER,
+        number,
+        body: "Should never post publicly.",
+        event: "COMMENT",
+      });
+      assert.isFalse(attempt.ok);
+      assert.include(String(attempt.value.message), "nothing is posted on that repository");
+      assert.deepStrictEqual(github.world.reviews, []);
+      assert.deepStrictEqual(
+        github.requests.slice(beforePosts).filter((req) => req.call.startsWith("POST ")),
+        [],
+      );
+      yield* end("completed");
+      assert.deepStrictEqual(yield* told(zoyaChat), [chatOnlyLine(`${STRANGER}#${number}`, head)]);
+      assert.deepStrictEqual(yield* handled(event!.trigger.key), [{ outcome: "woke", url: null }]);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect("an unwatched repo under the company's own account is still reviewed and posted", () => {
+  const { github, layer } = harness();
+  return Effect.gen(function* () {
+    const number = github.openItem({
+      repo: FORK,
+      pull: true,
+      author: "dev-gh",
+      association: "MEMBER",
+      title: "Backport patch",
+    });
+    const head = headOf(github, FORK, number);
+    const { review, ask, end, runReview, told, directOf, githubEvents } = yield* ambermill(github);
+    const zoyaChat = yield* directOf("zoya");
+    yield* ask("zoya", zoyaChat, `Review ${FORK}#${number}`);
+    const queued = yield* review({ repo: FORK, number });
+    assert.isTrue(queued.ok, JSON.stringify(queued.value));
+    assert.deepStrictEqual(outcomes(queued.value), [[`${FORK}#${number}`, "queued"]]);
+    assert.include(String(queued.value.next), "when its review is posted");
+    const [event] = yield* githubEvents;
+    yield* end("completed");
+
+    yield* runReview(event!.eventId);
+    const posted = yield* callAs("tech", "kin_github_review", {
+      repo: FORK,
+      number,
+      body: "Reads cleanly.",
+      event: "COMMENT",
+    });
+    assert.isTrue(posted.ok, JSON.stringify(posted.value));
+    yield* end("completed");
+    assert.deepStrictEqual(
+      github.world.reviews.map((one) => [one.repo, one.number, one.commit_id]),
+      [[FORK, number, head]],
+    );
+    assert.deepStrictEqual(yield* told(zoyaChat), [
+      `${postedLine(`${FORK}#${number}`, head, String(posted.value.url))}\n\nChecks at ${head.slice(0, 7)}: none ran on this change.\n\n${CHECKS_OFFER}`,
+    ]);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect(
+  "a re-ask on a head with changes requested keeps the block and receipt on failure or cap, and replaces them only when posted",
+  () => {
+    const { github, layer } = harness();
+    return Effect.gen(function* () {
+      const number = github.openItem({
+        repo: APP,
+        pull: true,
+        author: "dev-gh",
+        association: "MEMBER",
+        title: "Close the ledger",
+      });
+      const head = headOf(github, APP, number);
+      const ref = `${APP}#${number}`;
+      const key = headKey(APP, number, head);
+      const block = blocksKey(key);
+      const checks = `Checks at ${head.slice(0, 7)}: none ran on this change.`;
+      const {
+        review,
+        ask,
+        end,
+        runReview,
+        told,
+        handled,
+        directOf,
+        githubEvents,
+        owner,
+        sql,
+        orgId,
+      } = yield* ambermill(github);
+      const devChat = yield* directOf("dev");
+      const ownerChat = yield* directOf(owner.personId);
+
+      // First review posts REQUEST_CHANGES and records receipt + block.
+      yield* ask("dev", devChat, "Review my ledger PR");
+      assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
+        [ref, "queued"],
+      ]);
+      yield* end("completed");
+      yield* runReview((yield* githubEvents).at(-1)!.eventId);
+      const first = yield* callAs("tech", "kin_github_review", {
+        repo: APP,
+        number,
+        body: "Drops cents on rounding.",
+        event: "REQUEST_CHANGES",
+      });
+      assert.isTrue(first.ok, JSON.stringify(first.value));
+      const url1 = String(first.value.url);
+      yield* end("completed");
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url1 }]);
+      assert.deepStrictEqual(yield* handled(block), [{ outcome: "blocks", url: null }]);
+      assert.lengthOf(yield* told(ownerChat), 1);
+
+      // Re-ask #1: keeps earlier receipt + block while queued and after failure; carries checks line.
+      yield* ask("dev", devChat, "Review it again");
+      const reask1 = yield* review({ repo: APP, number });
+      assert.isTrue(reask1.ok, JSON.stringify(reask1.value));
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url1 }]);
+      assert.deepStrictEqual(yield* handled(block), [{ outcome: "blocks", url: null }]);
+      assert.deepStrictEqual(outcomes(reask1.value), [[ref, `queued\n\n${checks}`]]);
+      const failedEvent = (yield* githubEvents).at(-1)!;
+      assert.strictEqual(failedEvent.dedupeKey, `ask:${key}:#1`);
+      yield* end("completed");
+      yield* runReview(failedEvent.eventId);
+      github.world.refusing = [`repos/${APP}/pulls/${number}/reviews`];
+      assert.isFalse(
+        (yield* callAs("tech", "kin_github_review", {
+          repo: APP,
+          number,
+          body: "Still broken.",
+          event: "COMMENT",
+        })).ok,
+      );
+      github.world.refusing = [];
+      // Final attempt fails -> queue marks the event failed and settles it.
+      yield* sql`UPDATE kin_events SET attempts = 3 WHERE org_id = ${orgId} AND event_id = ${failedEvent.eventId}`;
+      yield* end("failed");
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url1 }]);
+      assert.deepStrictEqual(yield* handled(block), [{ outcome: "blocks", url: null }]);
+      assert.strictEqual((yield* told(devChat)).at(-1), unfinishedLine(ref));
+      assert.lengthOf(yield* told(ownerChat), 1);
+
+      // Re-ask while capped: refuses with capped and leaves earlier receipt + block untouched.
+      const now = yield* Clock.currentTimeMillis;
+      for (let i = 0; i < 5; i++)
+        yield* sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id, outcome, at)
+          VALUES (${orgId}, ${`cap-fill:${i}`}, ${APP}, ${number}, ${tech}, 'woke', ${now})`;
+      yield* ask("dev", devChat, "Review while capped");
+      assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
+        [ref, PULL_REFUSAL.capped],
+      ]);
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url1 }]);
+      assert.deepStrictEqual(yield* handled(block), [{ outcome: "blocks", url: null }]);
+      yield* end("completed");
+      yield* TestClock.adjust(60 * 60_000 + 1);
+
+      // Re-ask #2: posts a clean COMMENT, replacing the receipt and clearing the old block.
+      yield* ask("dev", devChat, "Review one more time");
+      assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
+        [ref, `queued\n\n${checks}`],
+      ]);
+      const postedEvent = (yield* githubEvents).at(-1)!;
+      assert.strictEqual(postedEvent.dedupeKey, `ask:${key}:#2`);
+      yield* end("completed");
+      yield* runReview(postedEvent.eventId);
+      const second = yield* callAs("tech", "kin_github_review", {
+        repo: APP,
+        number,
+        body: "Actually fine.",
+        event: "COMMENT",
+      });
+      assert.isTrue(second.ok, JSON.stringify(second.value));
+      const url2 = String(second.value.url);
+      assert.notStrictEqual(url2, url1);
+      assert.strictEqual(
+        (yield* callAs("tech", "kin_github_review", {
+          repo: APP,
+          number,
+          body: "Duplicate in same turn.",
+          event: "COMMENT",
+        })).value.message,
+        POST_REFUSAL.again(ref),
+      );
+      yield* end("completed");
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url2 }]);
+      assert.deepStrictEqual(yield* handled(block), []);
+      assert.strictEqual(
+        (yield* told(devChat)).at(-1),
+        `${postedLine(ref, head, url2)}\n\n${checks}`,
+      );
+      assert.lengthOf(yield* told(ownerChat), 1);
+
+      // Re-ask #3: posts REQUEST_CHANGES again, restoring the block and notifying the owner.
+      yield* ask("dev", devChat, "Review once more");
+      assert.deepStrictEqual(outcomes((yield* review({ repo: APP, number })).value), [
+        [ref, `queued\n\n${checks}`],
+      ]);
+      const thirdEvent = (yield* githubEvents).at(-1)!;
+      assert.strictEqual(thirdEvent.dedupeKey, `ask:${key}:#3`);
+      yield* end("completed");
+      yield* runReview(thirdEvent.eventId);
+      const third = yield* callAs("tech", "kin_github_review", {
+        repo: APP,
+        number,
+        body: "Missed another overflow.",
+        event: "REQUEST_CHANGES",
+      });
+      assert.isTrue(third.ok, JSON.stringify(third.value));
+      const url3 = String(third.value.url);
+      yield* end("completed");
+      assert.deepStrictEqual(yield* handled(key), [{ outcome: "woke", url: url3 }]);
+      assert.deepStrictEqual(yield* handled(block), [{ outcome: "blocks", url: null }]);
+      assert.lengthOf(yield* told(ownerChat), 2);
     }).pipe(Effect.provide(layer));
   },
 );

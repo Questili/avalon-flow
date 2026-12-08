@@ -19,6 +19,7 @@ import { escapeMarkdown } from "../lead/routines.ts";
 import { mayActAsOwner } from "../people/KinAccess.ts";
 import { commentFailKey, ownerFlagKey } from "./boundIssue.ts";
 import { blocksKey, headKey, receiptOf } from "./boundReview.ts";
+import { companyRepo } from "./githubWatchStore.ts";
 import { CHECKS_OFFER, claimChecksOffer } from "./headChecks.ts";
 
 /** A trigger's key as handled for an ask whose turn didn't finish: asking again retries it. */
@@ -26,6 +27,8 @@ export const UNFINISHED = "unfinished";
 
 export const postedLine = (ref: string, head: string, url: string) =>
   `Review posted on ${ref} at ${head.slice(0, 7)}: ${url}`;
+export const chatOnlyLine = (ref: string, head: string) =>
+  `Review of ${ref}${head === "" ? "" : ` at ${head.slice(0, 7)}`} stays in this chat; nothing is posted on that repository.`;
 export const reviewAccessRefused = (ref: string) =>
   `Avalon Flow couldn't confirm GitHub access to ${ref}. Ask again once access is restored.`;
 export const unfinishedLine = (ref: string) =>
@@ -201,6 +204,11 @@ export const settleReviews = Effect.fn("KinGitHubReviewAsk.settle")(function* (
     author: string | null;
     askerName: string | null;
     accessRefused: number;
+    reask: number;
+    eventUrl: string | null;
+    eventBlocks: number | null;
+    eventState: string;
+    wakeupStatus: string | null;
     checks: string | null;
     offer: number | null;
   }>`SELECT e.event_id AS "eventId", e.agent_id AS "agentId",
@@ -217,9 +225,15 @@ export const settleReviews = Effect.fn("KinGitHubReviewAsk.settle")(function* (
       p.display_name AS "askerName",
       json_extract(e.json, '$._reviewAccessRefusedIn') IS e.wakeup_id
         AND e.wakeup_id IS NOT NULL AS "accessRefused",
+      json_extract(e.json, '$._reask') IS 1 AS reask,
+      json_extract(e.json, '$._reviewReceipt') AS "eventUrl",
+      json_extract(e.json, '$._reviewBlocks') AS "eventBlocks",
+      e.state AS "eventState",
+      w.status AS "wakeupStatus",
       json_extract(e.json, '$._reviewChecks.line') AS checks,
       json_extract(e.json, '$._reviewChecks.offer') AS offer
     FROM kin_events e
+    LEFT JOIN kin_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id
     LEFT JOIN kin_leads l ON l.org_id = e.org_id AND l.agent_id = e.agent_id
     LEFT JOIN kin_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
     LEFT JOIN kin_people p ON p.org_id = e.org_id AND p.person_id = json_extract(e.json, '$.askedBy')
@@ -236,10 +250,21 @@ export const settleReviews = Effect.fn("KinGitHubReviewAsk.settle")(function* (
     const key = event.head === null ? event.key : headKey(event.repo, event.number, event.head);
     const [row] = yield* sql<{ url: string | null }>`SELECT review_url AS url
       FROM kin_github_handled WHERE org_id = ${orgId} AND trigger_key = ${key}`;
-    const receipt = receiptOf(row?.url ?? null);
-    const [blocks] = yield* sql`SELECT 1 AS present FROM kin_github_handled
-      WHERE org_id = ${orgId} AND trigger_key = ${blocksKey(key)}`;
-    if (event.personId !== null && receipt._tag === "none")
+    const receipt = event.reask === 1 ? receiptOf(event.eventUrl) : receiptOf(row?.url ?? null);
+    const [blocks] =
+      event.reask === 1
+        ? []
+        : yield* sql`SELECT 1 AS present FROM kin_github_handled
+            WHERE org_id = ${orgId} AND trigger_key = ${blocksKey(key)}`;
+    const hasBlocks = event.reask === 1 ? event.eventBlocks === 1 : blocks !== undefined;
+    const chatOnly =
+      event.personId !== null && (yield* companyRepo(orgId, event.repo)) === undefined;
+    const chatOnlyDone =
+      chatOnly &&
+      event.accessRefused !== 1 &&
+      event.eventState === "done" &&
+      (event.wakeupStatus === "completed" || event.wakeupStatus === null);
+    if (event.personId !== null && event.reask !== 1 && receipt._tag === "none" && !chatOnlyDone)
       yield* sql`UPDATE kin_github_handled SET outcome = ${UNFINISHED}
         WHERE org_id = ${orgId} AND trigger_key = ${event.key} AND outcome = 'woke'
           AND review_url IS NULL`;
@@ -252,7 +277,7 @@ export const settleReviews = Effect.fn("KinGitHubReviewAsk.settle")(function* (
         ? undefined
         : receipt._tag !== "posted"
           ? outsideLine(ref, receipt, event.pullUrl)
-          : blocks === undefined
+          : !hasBlocks
             ? undefined
             : outsideBlocksLine({
                 agent: event.agentName ?? "The agent",
@@ -277,7 +302,7 @@ export const settleReviews = Effect.fn("KinGitHubReviewAsk.settle")(function* (
     // A block is the owner's to hear when nobody at his level asked: he holds the merge.
     if (
       receipt._tag === "posted" &&
-      blocks !== undefined &&
+      hasBlocks &&
       event.ownerChatId !== null &&
       !(yield* mayActAsOwner(orgId, personId, { personId: event.ownerPersonId ?? "" }))
     )
@@ -334,7 +359,9 @@ export const settleReviews = Effect.fn("KinGitHubReviewAsk.settle")(function* (
               ? unsureLine(ref)
               : event.accessRefused === 1
                 ? reviewAccessRefused(ref)
-                : unfinishedLine(ref),
+                : chatOnlyDone
+                  ? chatOnlyLine(ref, event.head ?? "")
+                  : unfinishedLine(ref),
         now,
       },
     );

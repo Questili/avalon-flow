@@ -104,3 +104,19 @@ it.each([
     expect(text).not.toMatch(/\bgh |Read with your shell|delegate_task|run the tests/);
   },
 );
+
+it("an asked review on a repository outside the company instructs chat-only delivery and never posting on GitHub", () => {
+  for (const inside of [false, true]) {
+    const text = githubTriggerText(
+      "stranger-org/public-tool",
+      { ...pull, kind: "review_request", inside },
+      "Zoya Sheikh",
+      true,
+    );
+    expect(text).toContain("the review comes to this chat; nothing is posted on that repository");
+    expect(text).toContain("kin_send");
+    expect(text).toContain("do not call kin_github_review");
+    expect(text).not.toContain("posts your review on GitHub");
+    expect(text).not.toContain("ending with the review's link from kin_github_review");
+  }
+});
