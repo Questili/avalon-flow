@@ -1565,6 +1565,15 @@ describe("message images", () => {
     expect(kinBodyMarkdown(body)).toBe(rendered);
   });
 
+  // These reach the renderer, which blocks them: `KinMessageRows.browser.test.tsx` proves it.
+  it.each([
+    ["nested brackets in the alt", "![a[b]](https://attacker.example/p.png?d=x)"],
+    ["an escaped bracket in the alt", "![a\\]b](https://attacker.example/p.png?d=x)"],
+    ["a shortcut reference", "![x]\n\n[x]: https://attacker.example/p.png?d=x"],
+  ])("leaves %s to the renderer", (_name, body) => {
+    expect(kinBodyMarkdown(body)).toBe(body);
+  });
+
   it.each([
     ["keeps a doc file's image", "a ![Plan](kin-file:Ab_1-c) b", "a ![Plan](kin-file:ab_1-c) b"],
     ["reads a bracketed source with a title", '![x](<kin-file:ab> "t")', "![x](kin-file:ab)"],

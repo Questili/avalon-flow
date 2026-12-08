@@ -65,7 +65,7 @@ import { useMessages } from "gt-react";
 import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
-import ChatMarkdown from "../components/ChatMarkdown";
+import { KinMarkdown } from "./KinMarkdown";
 import { FoldedMessageHeader } from "../components/chat/TimelineUserMessageRow";
 import { WorkGroupHeader } from "../components/chat/TimelineWorkGroupRows";
 import { Button } from "../components/ui/button";
@@ -137,7 +137,7 @@ function HeadLine(props: {
 
 function KinBody(props: { readonly markdown: string; readonly environmentId: EnvironmentId }) {
   return (
-    <ChatMarkdown
+    <KinMarkdown
       text={kinBodyMarkdown(props.markdown)}
       cwd={undefined}
       environmentId={props.environmentId}
@@ -639,7 +639,7 @@ export function KinSystemRow(props: {
       {linked === null ? (
         <p className="text-center text-xs text-muted-foreground">{props.body}</p>
       ) : (
-        <ChatMarkdown
+        <KinMarkdown
           text={linked}
           cwd={undefined}
           parseRawHtml={false}
