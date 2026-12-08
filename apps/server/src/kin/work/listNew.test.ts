@@ -135,11 +135,17 @@ describe("a list made with New list", () => {
       yield* OwnerMoney.defineList(as(ownerId), leave);
       assert.match(
         yield* refusal(OwnerMoney.defineList(as(ownerId), leave)),
-        /^There is already a list Leave requests/,
+        /^There is already a list called Leave requests\. Choose another name\.$/,
       );
       assert.strictEqual(
         yield* refusal(OwnerMoney.defineList(as(ownerId), { orgId, name: "Leads", fields: [] })),
-        "The key prefix LEA is taken. Propose the list with another prefix.",
+        "Leave requests already numbers its entries LEA-1, LEA-2 and on, and a new list takes its numbers from its name. Choose a name that starts with different letters.",
+      );
+      assert.match(
+        yield* refusal(
+          OwnerMoney.defineList(as(ownerId), { orgId, name: "  leave REQUESTS ", fields: [] }),
+        ),
+        /^There is already a list called Leave requests/,
       );
       assert.isUndefined(yield* listDef(orgId, "leads"));
       assert.strictEqual(

@@ -910,7 +910,7 @@ export const keyFor = (label: string) => {
   return isFieldKey(key) ? key : undefined;
 };
 /** `Leave requests` is `leave_requests`. */
-const idFor = (name: string) => {
+export const idFor = (name: string) => {
   const id = name
     .normalize("NFKD")
     .toLowerCase()
