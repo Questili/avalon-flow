@@ -36,6 +36,7 @@ import {
   kinDocFilingProjects,
   kinDocLibrary,
   kinDocsChip,
+  kinDocsListsShown,
   kinDocsMine,
   kinDocsMineHeld,
   kinDocsQuery,
@@ -430,6 +431,12 @@ describe("kinDocLibrary", () => {
       files: true,
     });
     expect(kinDocsChip(KIN_DOCS_DEFAULT_FILTER)).toBeNull();
+    // Lists lead the full view whichever side, Mine or Everyone, is showing.
+    expect(kinDocsListsShown(KIN_DOCS_DEFAULT_FILTER, 1)).toBe(true);
+    expect(kinDocsListsShown(KIN_DOCS_DEFAULT_FILTER, 0)).toBe(false);
+    expect(kinDocsListsShown({ ...KIN_DOCS_DEFAULT_FILTER, show: { _tag: "company" } }, 1)).toBe(
+      false,
+    );
     expect(
       kinDocsChip({ ...KIN_DOCS_DEFAULT_FILTER, archived: true, show: { _tag: "company" } }),
     ).toBe("Company · Deleted");

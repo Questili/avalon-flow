@@ -24,6 +24,7 @@ import {
   kinDocsPinned,
   kinDocUnfiled,
   kinDocsChip,
+  kinDocsListsShown,
   kinDocsFooter,
   kinDocsSameShow,
   kinSearchHit,
@@ -618,23 +619,21 @@ export function KinDocsList(
       ? [{ type: "whatWeSell", id: "what-we-sell" }]
       : [];
   const shownLists = allLists ? listRows : listRows.slice(0, LISTS_FOLDED);
-  // The lists people keep are the company's, so they show under Everyone.
-  const listItems: ReadonlyArray<Item> =
-    !everything || onMine || listRows.length === 0
-      ? []
-      : [
-          { type: "group", id: "group:lists", title: `${KIN_LISTS.title} · ${listRows.length}` },
-          ...shownLists.map((row): Item => ({ type: "list", id: `list:${row.list}`, row })),
-          ...(listRows.length > LISTS_FOLDED
-            ? [
-                {
-                  type: "moreLists" as const,
-                  id: "more-lists",
-                  label: allLists ? KIN_DOC_HOMES.fewerLists : KIN_DOC_HOMES.seeAllLists,
-                },
-              ]
-            : []),
-        ];
+  const listItems: ReadonlyArray<Item> = !kinDocsListsShown(filter, listRows.length)
+    ? []
+    : [
+        { type: "group", id: "group:lists", title: `${KIN_LISTS.title} · ${listRows.length}` },
+        ...shownLists.map((row): Item => ({ type: "list", id: `list:${row.list}`, row })),
+        ...(listRows.length > LISTS_FOLDED
+          ? [
+              {
+                type: "moreLists" as const,
+                id: "more-lists",
+                label: allLists ? KIN_DOC_HOMES.fewerLists : KIN_DOC_HOMES.seeAllLists,
+              },
+            ]
+          : []),
+      ];
   // A shelf or a kind is one flat list; everything is filed under its home.
   const docItems: ReadonlyArray<Item> = refused
     ? []
