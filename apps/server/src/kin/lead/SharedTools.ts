@@ -264,6 +264,10 @@ export const SHARED_TOOLS = {
   company_profile: "refused",
   // How Kin is set up for the company is the owner level's to change.
   company_sections: "refused",
+  // A space is one person's own page: read and shaped only in their own chat with the agent.
+  space_read: ownDirectTurn,
+  space_shape: ownDirectTurn,
+  space_catalogue: ownDirectTurn,
   numbers_watch: "refused",
   // A statement is the owner's bank account; reading one marks the turn as a sensitive read.
   statement_read: "refused",

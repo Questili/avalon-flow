@@ -25,9 +25,9 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { keySentClientId } from "../chat/keySent.ts";
-import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { CATCH_UP_WINDOW, wakeEvent } from "../lead/ChatWake.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
+import { sha256Hex } from "../shortHash.ts";
 import { connectionReaches } from "../work/codingAgent.ts";
 import { KinRecords, requestHashOf } from "../work/KinRecords.ts";
 import { personSeesRecord } from "../work/recordSight.ts";
@@ -264,7 +264,6 @@ export const chatHistory = Effect.fn("KinTasksKeyChat.history")(function* (
   return yield* keyed(holder, () =>
     Effect.gen(function* () {
       let chatId = input.chat;
-      let useRepoFallback = false;
       if (input.task !== undefined) {
         const key = input.task;
         const { connection } = asPerson(holder);
@@ -285,32 +284,17 @@ export const chatHistory = Effect.fn("KinTasksKeyChat.history")(function* (
           return { messages: [], more: false, next: null, material: MATERIAL };
         }
         chatId = found.value.chatId;
-        const active = yield* repo
-          .activeMember({ orgId: holder.orgId, chatId, principal: personOf(holder) })
-          .pipe(workFailure);
-        useRepoFallback = Option.isNone(active);
       }
-      if (
-        useRepoFallback &&
-        !(yield* actorCanSeeChat(personOf(holder), { chatId: chatId!, teamId: null }).pipe(
-          workFailure,
-        ))
-      )
-        return yield* notFound;
-      const page = useRepoFallback
-        ? yield* repo
-            .history({
-              orgId: holder.orgId,
-              chatId: chatId!,
-              beforeSeq,
-              limit: input.limit ?? 10,
-            })
-            .pipe(workFailure)
-        : yield* service.history(personOf(holder), {
-            chatId: chatId!,
-            beforeSeq,
-            limit: input.limit ?? 10,
-          });
+      const page = yield* service.history(
+        personOf(holder),
+        {
+          chatId: chatId!,
+          beforeSeq,
+          limit: input.limit ?? 10,
+        },
+        undefined,
+        input.task === undefined ? undefined : { allowTaskViewer: true },
+      );
       const messages = yield* Effect.forEach(page.messages.toReversed(), (m) =>
         projectMessage(holder, m, page.widgets),
       );
@@ -495,19 +479,42 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
     targetChatId = input.chat!;
   }
 
+  const decodedFiles: Array<{
+    readonly name: string;
+    readonly mimeType: string;
+    readonly bytes: Uint8Array;
+    readonly hash: string;
+  }> = [];
+  for (const file of files) {
+    const cleaned = file.dataBase64.replace(/\s+/g, "");
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned) || cleaned.length % 4 !== 0) {
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message: `File ${file.name} is not valid base64.`,
+      });
+    }
+    const bytes = new Uint8Array(Buffer.from(cleaned, "base64"));
+    decodedFiles.push({
+      name: file.name,
+      mimeType: file.mimeType,
+      bytes,
+      hash: sha256Hex(bytes),
+    });
+  }
+
   const request = {
     clientRequestId: "",
     kind: input.task !== undefined ? "task-chat" : "chat",
     target: input.task ?? targetChatId,
     requestId: input.requestId ?? "",
     text,
-    files: files.map((f) => `${f.name}:${f.mimeType}:${f.dataBase64.length}`),
+    files: decodedFiles.map((f) => `${f.name}:${f.mimeType}:${f.hash}`),
   };
   const clientMessageId = keySentClientId(holder.sessionId, requestHashOf(request).slice(0, 40));
 
   // Decode and store files outside the send transaction, skipping if this retry already committed.
   let storedAttachments: Array<KinAttachment> = [];
-  if (files.length > 0) {
+  if (decodedFiles.length > 0) {
     const member = yield* repo
       .activeMember({ orgId: holder.orgId, chatId: targetChatId, principal: me })
       .pipe(workFailure);
@@ -522,7 +529,9 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
           })
           .pipe(workFailure)
       : Option.none();
-    if (Option.isNone(existing)) {
+    if (Option.isSome(existing)) {
+      storedAttachments = [...(existing.value.attachments ?? [])];
+    } else {
       if (Option.isNone(storeOpt))
         return yield* new KinChatError({
           reason: "unavailable",
@@ -530,18 +539,9 @@ export const sendMessage = Effect.fn("KinTasksKeyChat.send")(function* (
         });
       const store = storeOpt.value;
       const saved: Array<KinAttachment> = [];
-      for (const file of files) {
-        const cleaned = file.dataBase64.replace(/\s+/g, "");
-        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned) || cleaned.length % 4 !== 0) {
-          if (saved.length > 0) yield* store.remove(saved.map((a) => a.id));
-          return yield* new KinChatError({
-            reason: "invalid_state",
-            message: `File ${file.name} is not valid base64.`,
-          });
-        }
-        const bytes = new Uint8Array(Buffer.from(cleaned, "base64"));
+      for (const file of decodedFiles) {
         const attachment = yield* store
-          .storeUpload({ bytes, name: file.name, mimeType: file.mimeType })
+          .storeUpload({ bytes: file.bytes, name: file.name, mimeType: file.mimeType })
           .pipe(
             Effect.onError(() =>
               saved.length > 0 ? store.remove(saved.map((a) => a.id)) : Effect.void,

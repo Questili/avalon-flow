@@ -404,6 +404,18 @@
       "desc": 257,
       "schema": 105
     },
+    "space_catalogue": {
+      "desc": 310,
+      "schema": 149
+    },
+    "space_read": {
+      "desc": 414,
+      "schema": 249
+    },
+    "space_shape": {
+      "desc": 952,
+      "schema": 3478
+    },
     "statement_read": {
       "desc": 1389,
       "schema": 1980
@@ -439,7 +451,7 @@
     "groupReply": 3108,
     "teamRoom": 2761
   },
-  "kinToolIndexBytes": 9014,
+  "kinToolIndexBytes": 9183,
   "kinTurnStartBytes": {
     "claudeAgent": 32377,
     "codex": 32253,

@@ -193,7 +193,10 @@ import TaskDiscussChats from "./migrations/K270_TaskDiscussChats.ts";
 import RunningChatKey from "./migrations/K271_RunningChatKey.ts";
 import MessageGroupManager from "./migrations/K272_MessageGroupManager.ts";
 import MailRuleEditedBy from "./migrations/K273_MailRuleEditedBy.ts";
-import MessagePostingTurn from "./migrations/K274_MessagePostingTurn.ts";
+import SpaceShapes from "./migrations/K274_SpaceShapes.ts";
+import SoloTaskCommentsToChats from "./migrations/K275_SoloTaskCommentsToChats.ts";
+import BackfillConnectionCalls from "./migrations/K276_BackfillConnectionCalls.ts";
+import MessagePostingTurn from "./migrations/K277_MessagePostingTurn.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -470,7 +473,10 @@ const migrations = {
   "271_RunningChatKey": RunningChatKey,
   "272_MessageGroupManager": MessageGroupManager,
   "273_MailRuleEditedBy": MailRuleEditedBy,
-  "274_MessagePostingTurn": MessagePostingTurn,
+  "274_SpaceShapes": SpaceShapes,
+  "275_SoloTaskCommentsToChats": SoloTaskCommentsToChats,
+  "276_BackfillConnectionCalls": BackfillConnectionCalls,
+  "277_MessagePostingTurn": MessagePostingTurn,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

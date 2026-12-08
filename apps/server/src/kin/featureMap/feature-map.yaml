@@ -937,6 +937,21 @@ features:
       - apps/server/src/kin/work/crm.test.ts
       - packages/client-runtime/src/kin/kinWorkClients.test.ts
 
+  - id: space-prospects
+    name: Prospects, a space each person arranges for themselves, by a tap or through their agent
+    tab: clients
+    web: [home, "button:Prospects"]
+    roles: { owner: web, co_owner: web, lead: web, member: web }
+    note: >-
+      Opens from the dock at /space/prospects. Each person has their own layout, starting from
+      the starter one; the screen switches a part's view, undoes, or goes back to the starter.
+      What it shows is only what that person's Clients and Deals already let them read.
+    tools: [space_catalogue, space_read, space_shape]
+    proof:
+      - apps/server/src/kin/spaces/KinSpaces.test.ts
+      - apps/server/src/kin/spaces/patch.test.ts
+      - packages/contracts/src/kinSpaceOutline.test.ts
+
   - id: client
     name: A client
     tab: clients
@@ -2184,6 +2199,7 @@ features:
       - apps/server/src/kin/numbers/KinNumbers.test.ts
 
 unlisted:
+  "rpc:kin.spaces.catalogue": Served; agents read it through space_catalogue, and the screen derives the same fits from its view.
   "tool:kin_place": Reads paths across this whole map, not one feature in it.
   "phone:KinCompanyChats": Landing for a retired approval notification; opens Chats for that company.
   "web:numbers": Old address; Numbers left the app, and it opens Avalon Flow's home.
@@ -2222,8 +2238,8 @@ unlisted:
   "rpc:kin.approvals.registerKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
   "rpc:kin.approvals.revokeKey": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
   "rpc:kin.approvals.listKeys": Retired; returns empty keys and activity to an old phone during the same compatibility window.
-  "rpc:kin.audit.list": Retired; answers no-longer-available after owner-level check (replaced by kin_operations).
-  "rpc:kin.audit.verify": Retired; answers no-longer-available after owner-level check (replaced by kin_operations).
+  "rpc:kin.audit.list": Served behind owner-level check; lists entries from kin_audit's sealed hash chain.
+  "rpc:kin.audit.verify": Served behind owner-level check; verifies kin_audit's per-company hash chain.
   "rpc:kin.levels.get": Served; no client shows levels yet.
   "rpc:kin.levels.lower": Served; no client changes levels yet.
   "rpc:kin.levels.raise": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.

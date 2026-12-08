@@ -508,6 +508,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_record_payments_paid" },
           { name: "idx_kin_record_payments_rate" },
           { name: "idx_kin_record_payments_record" },
+          { name: "idx_kin_records_clients_updated" },
           { name: "idx_kin_records_date" },
           { name: "idx_kin_records_due" },
           { name: "idx_kin_records_number" },
@@ -3616,11 +3617,11 @@ describe("Kin migrations", () => {
   );
 
   it.effect(
-    "K274 names each old agent message's turn once, by its own turn first and none for Kin's own posts",
+    "K277 names each old agent message's turn once, by its own turn first and none for Kin's own posts",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* migrateThrough(273);
+        yield* migrateThrough(276);
         yield* sql`INSERT INTO kin_orgs VALUES ('org', 'Fixture company', ${timestamp})`;
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('owner', 'org', 'owner', 'Owner', ${timestamp})`;
@@ -3661,7 +3662,7 @@ describe("Kin migrations", () => {
             ${kind === "agent" ? "lead" : null}, ${kind === "agent" ? "owner" : null}, ${thread},
             ${kind === "agent" ? "agent-member" : "owner-member"}, 'member', 'text', 'Invented.',
             '[]', 'posted', ${at(ms)}, ${source})`;
-        assert.deepStrictEqual(yield* migrateThrough(274), [[274, "MessagePostingTurn"]]);
+        assert.deepStrictEqual(yield* migrateThrough(277), [[277, "MessagePostingTurn"]]);
         const posted = sql`SELECT message_id AS id, posting_wakeup_id AS turn FROM kin_messages
         ORDER BY message_id`;
         const expected = [
@@ -3678,8 +3679,8 @@ describe("Kin migrations", () => {
         ];
         assert.deepStrictEqual(yield* posted, expected);
         // A rerun changes nothing, and the backfill's working index is gone.
-        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 274`;
-        yield* migrateThrough(274);
+        yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 277`;
+        yield* migrateThrough(277);
         assert.deepStrictEqual(yield* posted, expected);
         assert.deepStrictEqual(
           yield* sql`SELECT name FROM sqlite_master WHERE name = 'kin_wakeups_thread_started_backfill'`,
