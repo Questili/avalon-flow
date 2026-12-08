@@ -411,6 +411,33 @@ describe("a task row's chat line", () => {
     expect(opened).toEqual([taskChat]);
   });
 
+  it("on a list that doesn't carry the chat (a client's, a deal's, sub-tasks), finds it by the task's key", async () => {
+    await setup();
+    await inbox([{ chatId: taskChat, unread: 0, task: { key } }]);
+    const opened: Array<string> = [];
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <KinTaskRowChat
+          environmentId={env}
+          task={{ key, title }}
+          onOpen={(chatId) => void opened.push(chatId)}
+        />
+        <KinTaskRowChat
+          environmentId={env}
+          task={{ key: "W-99", title: "Other" }}
+          onOpen={() => {}}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(page.getByRole("button")).not.toBeInTheDocument();
+    await inbox([{ chatId: taskChat, unread: 2, task: { key } }]);
+    const line = page.getByRole("button", { name: `2 new in the chat about ${title}` });
+    await expect.element(line).toBeVisible();
+    expect(page.getByRole("button").elements()).toHaveLength(1);
+    await userEvent.click(line);
+    expect(opened).toEqual([taskChat]);
+  });
+
   it("on a 200-task list, a new message redraws only its own row and asks the window nothing", async () => {
     await setup();
     const chats = Array.from({ length: 200 }, (_, at) => KinChatId.make(`chat-${at}`));

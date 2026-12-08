@@ -39,7 +39,7 @@ import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { KinPeoplePickerMenu } from "./KinPeoplePicker";
 import { kinSideRoomNow, openKinSide } from "./kinSideStore";
-import { kinTaskChatLive } from "./kinTaskChatLive";
+import { kinTaskChatIdOf, kinTaskChatLive } from "./kinTaskChatLive";
 import { useKinChatOpensIn } from "./useKinChatOpensIn";
 import { useKinOpenAgentChat, useKinOpenChat } from "./useKinOpenChat";
 
@@ -279,12 +279,23 @@ export function KinTaskDiscussCard(
 export function KinTaskRowChat(props: {
   readonly environmentId: EnvironmentId;
   readonly task: TaskOf;
-  readonly discussion: KinTaskDiscussion;
+  /** Absent where the list doesn't carry it: the inbox's chat for the task's key stands in. */
+  readonly discussion?: KinTaskDiscussion | undefined;
   readonly onOpen: (chatId: KinChatId, task: TaskOf) => void;
 }) {
   const gt = useGT();
-  const live = useAtomValue(kinTaskChatLive(props.environmentId, props.discussion.chatId));
-  const talk = kinTaskRowDiscussion(props.discussion, live?.unread, live);
+  const known = props.discussion?.chatId == null ? undefined : props.discussion;
+  const found = useAtomValue(
+    kinTaskChatIdOf(props.environmentId, known === undefined ? props.task.key : null),
+  );
+  const chatId = known?.chatId ?? found;
+  const live = useAtomValue(kinTaskChatLive(props.environmentId, chatId));
+  const discussion =
+    known ??
+    (chatId === null || live === null
+      ? undefined
+      : { chatId, unread: live.unread, lastMessage: null });
+  const talk = kinTaskRowDiscussion(discussion, live?.unread, live);
   if (talk === null) return null;
   return (
     <button

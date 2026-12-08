@@ -1266,7 +1266,7 @@ export function KinWorkRow(props: {
             </Badge>
           )}
         </button>
-        {props.chat === undefined || discussion === undefined ? null : (
+        {props.chat === undefined ? null : (
           <KinTaskRowChat
             {...props.chat}
             discussion={discussion}

@@ -18,6 +18,30 @@ const taskChatsAtom = Atom.family((environmentId: EnvironmentId) =>
   }).pipe(Atom.withLabel(`kin:task-chats:${environmentId}`)),
 );
 
+const taskChatIdsAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): ReadonlyMap<string, KinChatId> => {
+    const ids = new Map<string, KinChatId>();
+    for (const chat of get(taskChatsAtom(environmentId)).values())
+      if (chat.task !== undefined) ids.set(chat.task.key, chat.chatId);
+    return ids;
+  }).pipe(Atom.withLabel(`kin:task-chat-ids:${environmentId}`)),
+);
+
+const kinTaskChatIdAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.family((taskKey: string) =>
+    Atom.make((get): KinChatId | null => get(taskChatIdsAtom(environmentId)).get(taskKey) ?? null),
+  ),
+);
+
+const noChatIdAtom = Atom.make<KinChatId | null>(null);
+
+/**
+ * The reader's chat about a task, found by the task's key in the inbox, for lists whose rows
+ * don't carry it (a client's, a deal's, a task's sub-tasks). Null when they have none.
+ */
+export const kinTaskChatIdOf = (environmentId: EnvironmentId, taskKey: string | null) =>
+  taskKey === null ? noChatIdAtom : kinTaskChatIdAtom(environmentId)(taskKey);
+
 const sameLive = (a: KinTaskChatLive | null, b: KinTaskChatLive | null) =>
   a === b ||
   (a !== null &&
