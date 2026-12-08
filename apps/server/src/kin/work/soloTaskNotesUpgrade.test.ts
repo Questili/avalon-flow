@@ -23,7 +23,7 @@ import { authorityLayer, authorityLayerWithDatabase } from "../chat/WakeupAuthor
 import * as Kin from "../layer.ts";
 import { kinSecretsTest } from "../lead/layer.testkit.ts";
 import { kinMigrationLoader, runKinMigrations } from "../persistence/KinMigrations.ts";
-import { migrateSoloTaskCommentsToChats } from "../persistence/migrations/K276_SoloTaskCommentsToChats.ts";
+import { migrateSoloTaskCommentsToChats } from "../persistence/migrations/K275_SoloTaskCommentsToChats.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as TasksKeyChat from "../tasksKey/chat.ts";
 import * as TasksKeyTasks from "../tasksKey/tasks.ts";
@@ -142,7 +142,7 @@ it.effect(
           VALUES (${orgId}, ${fileId}, 'cmt_solo_1')`;
 
         // Also seed a 2-person task (Rhea + Arjun) in the same pre-K270 DB so K270 migrates it
-        // and K276 migrates only the solo task without duplicating the K270 one.
+        // and K275 migrates only the solo task without duplicating the K270 one.
         yield* sql`INSERT INTO kin_records (
             org_id, record_id, register_id, key, title, owner_kind, owner_id,
             created_by_kind, created_by_id, asked_by_person_id, origin_key,
@@ -193,7 +193,7 @@ it.effect(
               reach: "tasks" as const,
             };
 
-            // Both pre-K270 two-person task (migrated by K270) and solo task (migrated by K276)
+            // Both pre-K270 two-person task (migrated by K270) and solo task (migrated by K275)
             // coexist cleanly with zero duplicates.
             const duoKey = KinRecordKey.make("W-2");
             const duoSheet = yield* OwnerWork.get([rhea], { orgId, key: duoKey });
@@ -276,7 +276,7 @@ it.effect(
               WHERE org_id = ${orgId} AND record_id = ${recordId}`;
             assert.strictEqual(kept[0]?.n, 2);
 
-            // Running K276 a second time is a no-op (no duplicate chats, members, messages, or files).
+            // Running K275 a second time is a no-op (no duplicate chats, members, messages, or files).
             const counts = Effect.gen(function* () {
               const [c] = yield* sql<{
                 n: number;
@@ -299,7 +299,7 @@ it.effect(
 );
 
 it.effect(
-  "K276 recovers zero-active-person tasks (agent-only & removed-author) and private teammate solo tasks without granting sight to outsiders",
+  "K275 recovers zero-active-person tasks (agent-only & removed-author) and private teammate solo tasks without granting sight to outsiders",
   () =>
     Effect.andThen(
       TestClock.setTime(NOW),
@@ -729,7 +729,7 @@ it.effect(
     ),
 );
 
-it.effect("H1: K276 does not resurrect notes or files an owner cleared from a K270 task chat", () =>
+it.effect("H1: K275 does not resurrect notes or files an owner cleared from a K270 task chat", () =>
   Effect.andThen(
     TestClock.setTime(NOW),
     Effect.gen(function* () {
@@ -773,7 +773,7 @@ it.effect("H1: K276 does not resurrect notes or files an owner cleared from a K2
             (${orgId}, 'cmt_clr_2', 'rec-cleared-1', 2, 'person', ${arjunId},
               'Invented: cleared note 2', '[]', 'hclr2', ${t2}, NULL)`;
 
-      // Run through K273 (includes K270, before K276).
+      // Run through K273 (includes K270, before K275).
       yield* migrateKinThrough(273);
 
       const [chatRow] = yield* sql<{ chatId: string; lastSeq: number }>`SELECT
@@ -788,7 +788,7 @@ it.effect("H1: K276 does not resurrect notes or files an owner cleared from a K2
       yield* sql`UPDATE kin_chats SET cleared_seq = last_seq, last_message_at = NULL
           WHERE org_id = ${orgId} AND chat_id = ${chatRow!.chatId}`;
 
-      // Now run K276.
+      // Now run K275.
       yield* migrateSoloTaskCommentsToChats();
 
       const [msgs] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_messages

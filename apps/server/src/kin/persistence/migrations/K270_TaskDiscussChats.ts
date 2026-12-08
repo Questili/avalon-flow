@@ -208,7 +208,7 @@ const migrateCommentsIntoChat = Effect.fn("K270_TaskDiscussChats.migrateTask")(f
     }
   }
 
-  // Preserved K270 behavior: never create a one-member group chat inside K270 itself; K276
+  // Preserved K270 behavior: never create a one-member group chat inside K270 itself; K275
   // migrates the remaining deferred tasks into their own task chats.
   if (existingChat === undefined && visibleActivePeople.length < 2) {
     options.skipped.soloDeferred += comments.length;
