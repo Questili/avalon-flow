@@ -56,6 +56,7 @@ import * as Schema from "effect/Schema";
 import { BellOffIcon, ChevronDownIcon, ChevronRightIcon, BotIcon, PinIcon } from "lucide-react";
 import { msg, useMessages } from "gt-react";
 import { type MouseEvent as ReactMouseEvent, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
@@ -83,8 +84,9 @@ import { useKinProfiles } from "./kinPictures";
 import { kinNewLeadTarget, openKinLeadForm } from "./KinNewLeadButton";
 import type { KinLeadFormTarget } from "./kinLeadForm";
 import { useNowMinuteMs } from "./useKinClock";
-import { KinAskDialog, KinWaitingAsk } from "./KinWaitingAsk";
 import { kinWaiting } from "./kinWaiting";
+import { kinLazy, KinLazy } from "./KinLazy";
+import { KinLoadingLine } from "./KinPageLine";
 import { KinWaitsForFolds } from "./KinWaitsFor";
 import { kinWaitingAskView } from "@t3tools/client-runtime/kin/kinWaitingAsk";
 import { KinStandInLine } from "./KinStandInLine";
@@ -101,6 +103,17 @@ const OFFLINE_COPY = {
   title: KIN_HOST_OFFLINE,
   detail: "Your chats come back when the connection does.",
 };
+
+const KinAskDialog = kinLazy(() =>
+  import("./KinWaitingAsk").then((module) => ({ default: module.KinAskDialog })),
+);
+// The row's card opens the ask dialog from the same file: ready by then, it draws at once.
+const KinWaitingAsk = kinLazy(() =>
+  import("./KinWaitingAsk").then((module) => {
+    void KinAskDialog.load();
+    return { default: module.KinWaitingAsk };
+  }),
+);
 
 /** Every Kin chat in one list. It is the sidebar in Kin, and the page itself on a narrow window. */
 export function KinChatList() {
@@ -738,7 +751,13 @@ export function KinWaiting(props: {
         aria-expanded={open}
         aria-label={banner.accessibilityLabel}
         className="justify-start"
-        onClick={() => setOpen((current) => !current)}
+        // Its asks' code first, then the rows in one synchronous update, as a click would: drawn
+        // while the code arrives or on a deferred update, an ask is read from the host twice.
+        onClick={() =>
+          open
+            ? setOpen(false)
+            : void KinWaitingAsk.load().then(() => flushSync(() => setOpen(true)))
+        }
       >
         {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
         <span className="flex min-w-0 flex-1 flex-col items-start text-start">
@@ -806,14 +825,16 @@ export function KinWaiting(props: {
                   </button>
                 )}
                 {ask === null ? null : (
-                  <KinWaitingAsk
-                    ask={ask}
-                    item={item}
-                    viewerPersonId={props.meIn(item.orgId)}
-                    environmentId={props.environmentId}
-                    chats={props.chats}
-                    onReread={props.onReread}
-                  />
+                  <KinLazy fallback={<KinLoadingLine />}>
+                    <KinWaitingAsk
+                      ask={ask}
+                      item={item}
+                      viewerPersonId={props.meIn(item.orgId)}
+                      environmentId={props.environmentId}
+                      chats={props.chats}
+                      onReread={props.onReread}
+                    />
+                  </KinLazy>
                 )}
               </li>
             );
@@ -824,21 +845,23 @@ export function KinWaiting(props: {
         <KinWaitsForFolds groups={props.waitsFor} chats={props.chats} directory={props.directory} />
       ) : null}
       {inPlace?.askId === undefined ? null : (
-        <KinAskDialog
-          askId={inPlace.askId}
-          environmentId={props.environmentId}
-          orgId={inPlace.orgId}
-          viewerPersonId={props.meIn(inPlace.orgId)}
-          chats={props.chats}
-          label={
-            inPlace.question ??
-            kinWaitingRowView(inPlace, props.chats, props.directory.agentNames).label
-          }
-          open
-          onOpenChange={(next) => {
-            if (!next) setInPlace(null);
-          }}
-        />
+        <KinLazy line fallback={<KinLoadingLine />} onDismiss={() => setInPlace(null)}>
+          <KinAskDialog
+            askId={inPlace.askId}
+            environmentId={props.environmentId}
+            orgId={inPlace.orgId}
+            viewerPersonId={props.meIn(inPlace.orgId)}
+            chats={props.chats}
+            label={
+              inPlace.question ??
+              kinWaitingRowView(inPlace, props.chats, props.directory.agentNames).label
+            }
+            open
+            onOpenChange={(next) => {
+              if (!next) setInPlace(null);
+            }}
+          />
+        </KinLazy>
       )}
     </div>
   );
