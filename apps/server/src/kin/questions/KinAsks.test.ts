@@ -3997,7 +3997,7 @@ it.effect("withheld person-recipient ask does not mislabel askRef as ownerLevel"
     assert.isUndefined(zoyaMsg!.askRef);
     assert.strictEqual(arjunMsg!.kind, "system");
     assert.strictEqual(arjunMsg!.askRef?.askId, priced.askId);
-    assert.isUndefined(arjunMsg!.askRef?.ownerLevel);
+    assert.isFalse("ownerLevel" in (arjunMsg!.askRef ?? {}));
   }).pipe(Effect.provide(layer)),
 );
 
