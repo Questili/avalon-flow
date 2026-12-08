@@ -17,18 +17,14 @@ vi.mock("react-native", () => ({
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
-vi.mock("../../../components/ui/Button", () => ({
-  Button: ({ label, onPress }: Props) => (
-    <button type="button" onClick={onPress as () => void}>
-      {String(label)}
-    </button>
-  ),
-}));
 vi.mock("../../../lib/fontFamilies", () => ({ MOBILE_MONO_FONT_FAMILIES: { system: "Menlo" } }));
 
 import { KinVisualHostAsk } from "./KinVisualHostAsk";
 
-async function card(answer: () => Promise<{ readonly ok: true } | { readonly cause: unknown }>) {
+async function card(
+  answer: () => Promise<{ readonly ok: true } | { readonly cause: unknown }>,
+  name = "tiles.example.com",
+) {
   const asked: string[] = [];
   let declined = 0;
   const host = document.createElement("div");
@@ -36,7 +32,7 @@ async function card(answer: () => Promise<{ readonly ok: true } | { readonly cau
   await act(async () =>
     root.render(
       <KinVisualHostAsk
-        host="tiles.example.com"
+        host={name}
         allow={(name) => {
           asked.push(name);
           return answer();
@@ -60,42 +56,49 @@ async function card(answer: () => Promise<{ readonly ok: true } | { readonly cau
   };
 }
 
-it("allows nothing until the reader has read the warning and confirmed it", async () => {
+it("shows the warning before the one tap that allows the host", async () => {
   await using screen = await card(async () => ({ ok: true }));
   expect(screen.host.textContent).toContain(`${KIN_CARD_COPY.asksToLoadFrom} tiles.example.com.`);
-  await screen.press("Allow");
-  expect(screen.asked).toEqual([]);
   // The phone's translated words are the shared English web shows.
   expect(screen.host.textContent).toContain(KIN_CARD_COPY.allowHostTitle);
   expect(screen.host.textContent).toContain(KIN_CARD_COPY.allowHostDetail);
-  expect(screen.buttons()).toEqual([KIN_CARD_COPY.visualAllowAll, "Cancel"]);
-  await screen.press("Cancel");
+  expect(screen.buttons()).toEqual([KIN_CARD_COPY.visualAllowAll, "Not now"]);
   expect(screen.asked).toEqual([]);
-  expect(screen.declined()).toBe(0);
-  expect(screen.buttons()).toEqual(["Allow", "Not now"]);
-  await screen.press("Allow");
-  await screen.press("Allow for every visual");
+  await screen.press(KIN_CARD_COPY.visualAllowAll);
   expect(screen.asked).toEqual(["tiles.example.com"]);
+  expect(screen.declined()).toBe(0);
+});
+
+it("names a look-alike host the way it reads beside the address", async () => {
+  await using screen = await card(async () => ({ ok: true }), "xn--pple-43d.com");
+  expect(screen.host.textContent).toContain("xn--pple-43d.com");
+  expect(screen.host.textContent).toContain("(shown as “аpple.com”)");
+  expect(screen.host.textContent).toContain(KIN_CARD_COPY.allowHostDetail);
+});
+
+it("declines without allowing anything", async () => {
+  await using screen = await card(async () => ({ ok: true }));
+  await screen.press("Not now");
+  expect(screen.declined()).toBe(1);
+  expect(screen.asked).toEqual([]);
 });
 
 it("after a refusal says why and offers only Not now, never Allow again", async () => {
   await using screen = await card(async () => ({
     cause: new KinChatError({ reason: "not_allowed", message: "Only the owner can allow hosts." }),
   }));
-  await screen.press("Allow");
-  await screen.press("Allow for every visual");
+  await screen.press(KIN_CARD_COPY.visualAllowAll);
   expect(screen.host.textContent).toContain("Only the owner can allow hosts.");
   expect(screen.buttons()).toEqual(["Not now"]);
   await screen.press("Not now");
   expect(screen.declined()).toBe(1);
 });
 
-it("after no answer offers Try again, which shows the warning again before asking", async () => {
+it("after no answer offers Try again, which asks again in one tap with the warning still shown", async () => {
   await using screen = await card(async () => ({ cause: new Error("socket closed") }));
-  await screen.press("Allow");
-  await screen.press("Allow for every visual");
+  await screen.press(KIN_CARD_COPY.visualAllowAll);
   expect(screen.buttons()).toEqual(["Try again", "Not now"]);
+  expect(screen.host.textContent).toContain(KIN_CARD_COPY.allowHostDetail);
   await screen.press("Try again");
-  expect(screen.asked).toHaveLength(1);
-  expect(screen.host.textContent).toContain("Allow this host for every visual?");
+  expect(screen.asked).toEqual(["tiles.example.com", "tiles.example.com"]);
 });

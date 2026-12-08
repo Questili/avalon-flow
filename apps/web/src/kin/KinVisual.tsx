@@ -227,7 +227,7 @@ function KinVisualHostName(props: { readonly host: string }) {
 
 /**
  * Owner only: the host a page asks to load from, and the one tap that allows it. The page can
- * raise this by itself, so it reads as the page's request and the confirm says what allowing does.
+ * raise this by itself, so it reads as the page's request and the warning sits before the tap.
  */
 function KinVisualBlockedHost(props: {
   readonly host: string;
@@ -237,60 +237,41 @@ function KinVisualBlockedHost(props: {
   readonly onDismiss: () => void;
 }) {
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
-  const [state, setState] = useState<"idle" | "confirm" | "saving">("idle");
+  const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const run = async () => {
-    setState("saving");
+    setSaving(true);
     setProblem(null);
     const result = await allow({
       environmentId: props.environmentId,
       input: { orgId: props.orgId, host: props.host },
     });
-    setState("idle");
+    setSaving(false);
     if (AsyncResult.isSuccess(result)) props.onAllowed();
     else setProblem(kinFailureText(squashAtomCommandFailure(result), KIN_VISUAL_HOSTS.allowFailed));
   };
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+    <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
       <p className="min-w-0">
         {KIN_CARD_COPY.asksToLoadFrom} <KinVisualHostName host={props.host} />.
       </p>
-      <Button
-        size="xs"
-        variant="outline"
-        disabled={state === "saving"}
-        onClick={() => setState("confirm")}
-      >
-        {state === "saving" ? "Allowing…" : "Allow"}
-      </Button>
-      <Button size="xs" variant="ghost" disabled={state === "saving"} onClick={props.onDismiss}>
-        Not now
-      </Button>
-      {problem ? (
-        <span role="alert" className="text-destructive-foreground">
-          {problem}
-        </span>
-      ) : null}
-      <AlertDialog
-        open={state === "confirm"}
-        onOpenChange={(open) => {
-          if (!open) setState((held) => (held === "confirm" ? "idle" : held));
-        }}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{KIN_CARD_COPY.allowHostTitle}</AlertDialogTitle>
-            <AlertDialogDescription>{KIN_CARD_COPY.allowHostDetail}</AlertDialogDescription>
-            <p className="rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-              <KinVisualHostName host={props.host} />
-            </p>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
-            <Button onClick={() => void run()}>{KIN_CARD_COPY.visualAllowAll}</Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+      <p className="min-w-0">
+        <span className="font-medium text-foreground">{KIN_CARD_COPY.allowHostTitle}</span>{" "}
+        {KIN_CARD_COPY.allowHostDetail}
+      </p>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Button size="xs" variant="outline" disabled={saving} onClick={() => void run()}>
+          {saving ? "Allowing…" : KIN_CARD_COPY.visualAllowAll}
+        </Button>
+        <Button size="xs" variant="ghost" disabled={saving} onClick={props.onDismiss}>
+          Not now
+        </Button>
+        {problem ? (
+          <span role="alert" className="text-destructive-foreground">
+            {problem}
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }

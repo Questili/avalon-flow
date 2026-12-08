@@ -7,12 +7,11 @@ import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { MOBILE_MONO_FONT_FAMILIES } from "../../../lib/fontFamilies";
-import { KinInlineConfirm } from "../components/KinInlineConfirm";
 import { kinAllowTap } from "./kinRefusal";
 
 /**
- * A visual's request to load from another host. Allow and Try again both open the warning first,
- * so nothing is allowed until the reader has read what it means; a refusal hides the tap.
+ * A visual's request to load from another host. The warning sits above the one tap that allows it,
+ * so it is read before anything is allowed; a refusal hides the tap.
  */
 export function KinVisualHostAsk(props: {
   readonly host: string;
@@ -23,7 +22,6 @@ export function KinVisualHostAsk(props: {
 }) {
   const gt = useGT();
   const { host } = props;
-  const [asking, setAsking] = useState(false);
   const [allowing, setAllowing] = useState(false);
   const [problem, setProblem] = useState<KinFailure | null>(null);
   const unicode = kinVisualHostUnicode(host);
@@ -31,7 +29,6 @@ export function KinVisualHostAsk(props: {
   const tap = kinAllowTap(problem);
 
   const allowHost = async () => {
-    setAsking(false);
     setAllowing(true);
     setProblem(null);
     const result = await props.allow(host);
@@ -43,16 +40,6 @@ export function KinVisualHostAsk(props: {
     props.onAllowed();
   };
 
-  if (asking)
-    return (
-      <KinInlineConfirm
-        title={gt`Allow this host for every visual?`}
-        message={`${host}${shownAs === "" ? "" : `\n${shownAs}`}\n\n${gt`The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.`}`}
-        confirmText={gt`Allow for every visual`}
-        onConfirm={() => void allowHost()}
-        onCancel={() => setAsking(false)}
-      />
-    );
   return (
     <View className="gap-1">
       <Text textRole="caption" className="text-foreground-muted">
@@ -72,6 +59,12 @@ export function KinVisualHostAsk(props: {
         </T>
         {shownAs === "" ? "" : ` ${shownAs}`}
       </Text>
+      <Text textRole="footnote" className="text-foreground-secondary">
+        <Text textRole="footnote" className="font-t3-medium text-foreground">
+          {gt`Allow this host for every visual?`}
+        </Text>{" "}
+        {gt`The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.`}
+      </Text>
       {problem === null ? null : (
         <Text accessibilityRole="alert" textRole="footnote" className="text-danger-foreground">
           {problem.text}
@@ -82,11 +75,11 @@ export function KinVisualHostAsk(props: {
           <Pressable
             accessibilityRole="button"
             disabled={allowing}
-            onPress={() => setAsking(true)}
+            onPress={() => void allowHost()}
             className="min-h-11 justify-center active:opacity-70"
           >
             <Text textRole="footnote" className="font-t3-medium text-primary-text">
-              {allowing ? gt`Allowing…` : tap === "allow" ? gt`Allow` : KIN_RETRY}
+              {allowing ? gt`Allowing…` : tap === "allow" ? gt`Allow for every visual` : KIN_RETRY}
             </Text>
           </Pressable>
         )}
