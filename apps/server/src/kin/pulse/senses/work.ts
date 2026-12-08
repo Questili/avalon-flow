@@ -58,9 +58,9 @@ const hasLinkedOutput = (sql: SqlClient.SqlClient, alias: string) =>
     WHERE l.org_id = ${sql.literal(alias)}.org_id
       AND l.record_id = ${sql.literal(alias)}.record_id
       AND l.relation = 'evidence'
-      AND (l.kind <> 'url' OR l.target NOT LIKE 'kin://file/%'
-        OR EXISTS (SELECT 1 FROM kin_files f WHERE f.org_id = l.org_id
-          AND f.file_id = substr(l.target, 12) AND f.trashed_at IS NULL))
+      AND l.kind = 'url' AND l.target LIKE 'kin://file/%'
+      AND EXISTS (SELECT 1 FROM kin_files f WHERE f.org_id = l.org_id
+        AND f.file_id = substr(l.target, 12) AND f.trashed_at IS NULL)
   )`;
 
 export const workSenses = Effect.fn("KinPulse.workSenses")(function* (ctx: SenseContext) {

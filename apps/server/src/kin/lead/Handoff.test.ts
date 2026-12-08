@@ -3095,7 +3095,7 @@ it.effect("burst relays from one teammate fold into one tracked item with answer
       assert.lengthOf(openFacts, 1);
       assert.strictEqual(openFacts[0]!.state, "open");
 
-      // Owner answers: the teammate's agent immediately reads "answered: …" even before resolution.
+      // What the owner types next in their own chat is theirs: the asker's turn never quotes it.
       yield* TestClock.adjust("2 minutes");
       const reply = yield* chats.send(owner, {
         chatId: chiefChat,
@@ -3109,8 +3109,15 @@ it.effect("burst relays from one teammate fold into one tracked item with answer
         personId: mate.meera.personId,
       });
       assert.lengthOf(answeredBeforeResolve, 1);
+      assert.strictEqual(answeredBeforeResolve[0]!.state, "open");
+      // The owner's own agent still reads the reply beside the ask.
+      const ownSide = yield* relaysFor({
+        orgId,
+        agentId: chief,
+        now: Date.UTC(1970, 0, 1, 12, 8),
+      });
       assert.strictEqual(
-        answeredBeforeResolve[0]!.state,
+        ownSide[0]!.state,
         "answered: Yes to both — extend staging and invite QA.",
       );
       yield* sql`UPDATE kin_waiting SET resolved_at = ${reply.createdAt}, resolution = 'answered'
@@ -3122,10 +3129,7 @@ it.effect("burst relays from one teammate fold into one tracked item with answer
         personId: mate.meera.personId,
       });
       assert.lengthOf(answeredFacts, 1);
-      assert.strictEqual(
-        answeredFacts[0]!.state,
-        "answered: Yes to both — extend staging and invite QA.",
-      );
+      assert.strictEqual(answeredFacts[0]!.state, "answered");
 
       // Once answered, a new relay from Zoya opens a fresh tracked item.
       yield* nextTurn("chief-wake-3", "burst-3", "One more: which branch do we tag?");

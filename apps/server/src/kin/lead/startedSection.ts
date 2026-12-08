@@ -81,6 +81,10 @@ export const relaysFor = Effect.fn("KinLeadPrompt.relays")(function* (input: {
     let state: string;
     if (row.resolvedAt !== null && row.resolution !== "answered") {
       state = row.resolution ?? "closed";
+    } else if (personId !== undefined) {
+      // The asker never gets the other person's words from here: nothing ties what they typed
+      // next in their own chat to this ask.
+      state = row.resolvedAt === null ? "open" : "answered";
     } else {
       const [reply] = yield* sql<{ body: string }>`SELECT m.body FROM kin_messages m
         WHERE m.org_id = ${orgId} AND ${typedBy(sql, "m", row.personId, row.chatId)}

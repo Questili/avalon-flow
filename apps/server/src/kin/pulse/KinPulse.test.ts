@@ -3204,6 +3204,13 @@ describe("KinPulse", () => {
       assert.lengthOf(keyed(before, "task_late", "W-80"), 1);
       assert.lengthOf(keyed(before, "task_stalled", "W-80"), 1);
 
+      // A web link as evidence is not saved output: the task is still late.
+      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
+        VALUES (${orgId}, 'r-W-80', 'url', 'https://example.invalid/draft', 'evidence', 'Draft', ${B + 2 * DAY})`;
+      const linkOnly = (yield* read(at)).facts;
+      assert.lengthOf(keyed(linkOnly, "task_late", "W-80"), 1);
+      assert.lengthOf(keyed(linkOnly, "task_stalled", "W-80"), 1);
+
       // Linking saved output on the task clears both late and stalled checks.
       yield* sql`INSERT INTO kin_files (file_id, org_id, serial, kind, parent_id, name, name_key, disk_name, disk_key,
           owners_only, untrusted, created_at, changed_at, changed_by_kind, changed_by_id) VALUES
