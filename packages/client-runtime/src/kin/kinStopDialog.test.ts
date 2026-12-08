@@ -8,6 +8,7 @@ import {
   kinCardStopOptions,
   kinStopDialogCopy,
   kinStopDialogView,
+  kinStopOutcome,
   kinStopRefusal,
 } from "./kinStopDialog.ts";
 
@@ -119,5 +120,18 @@ describe("kinCardStopOptions", () => {
   it("keeps every option where the host allows it or has not said", () => {
     expect(kinCardStopOptions(options, true)).toEqual({ options, stopNote: false });
     expect(kinCardStopOptions(options, undefined)).toEqual({ options, stopNote: false });
+  });
+});
+
+describe("kinStopOutcome", () => {
+  it("says a group's refusal in its Stop dialog, never as a Stop that failed", () => {
+    const refused = {
+      refused: "Only an owner here or whoever manages this group can stop agents.",
+    };
+    expect(kinStopOutcome(refused, false)).toBe("refused");
+    expect(kinStopOutcome(refused, true)).toBe("failed");
+    expect(kinStopOutcome(refused, undefined)).toBe("failed");
+    expect(kinStopOutcome(true, false)).toBe("sent");
+    expect(kinStopOutcome(false, false)).toBe("failed");
   });
 });
