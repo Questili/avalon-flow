@@ -2329,6 +2329,54 @@ export const KIN_PLACES = [
     "form": false
   },
   {
+    "id": "own-key-connection",
+    "name": "Add a key connection of your own",
+    "synonyms": [
+      "Connect a service of your own",
+      "Add my own connection"
+    ],
+    "web": [
+      "settings",
+      "section:Your own connections",
+      "dialog:Add a connection of your own"
+    ],
+    "phone": [
+      "SettingsKin",
+      "KinMyMailbox",
+      "KinOwnConnectionAdd"
+    ],
+    "roles": {
+      "owner": "none",
+      "co_owner": "none",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "A lead or member adds a service by key; only their own agent uses it, in their own chat with it. The owner level sees it and can switch it off or remove it, never read or use the key.",
+    "form": true
+  },
+  {
+    "id": "own-key-connection-key",
+    "name": "Replace the key of your own connection",
+    "web": [
+      "settings",
+      "section:Your own connections",
+      "dialog:Replace key"
+    ],
+    "phone": [
+      "SettingsKin",
+      "KinMyMailbox",
+      "KinOwnConnectionKey"
+    ],
+    "roles": {
+      "owner": "none",
+      "co_owner": "none",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Their agent can also ask for a new key on a card only they answer, in their own chat.",
+    "form": true
+  },
+  {
     "id": "social-accounts",
     "name": "Social accounts, our own and each client's",
     "web": [
