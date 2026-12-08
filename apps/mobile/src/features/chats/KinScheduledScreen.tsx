@@ -7,7 +7,6 @@ import {
   kinScheduledEmpty,
   kinScheduledLine,
   kinScheduledOffersEveryone,
-  kinScheduledPauseNote,
   kinScheduledPauseNoteShown,
   kinScheduledRefusal,
   kinScheduledRepeat,
@@ -76,7 +75,6 @@ const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeOrgId = Schema.decodeUnknownOption(KinOrgId);
 const decodeId = Schema.decodeUnknownOption(KinScheduledId);
 const quiet = { reportFailure: false } as const;
-const PAUSE_NOTE_MAX = 240;
 
 const STATUS_CLASS: Record<NonNullable<KinScheduledStatus>["tone"], string> = {
   paused: "text-warning-foreground",
@@ -394,26 +392,7 @@ function KinScheduledItem(props: KinWorkTarget & { readonly id: KinScheduledId }
         said={kinScheduledSaidShown(said, detail.item)}
         onDismissProblem={() => setProblem(null)}
         onResume={() => void act(() => run.resume(key), m(KIN_SCHEDULED.resumed), false)}
-        onPause={() =>
-          Dialog.prompt({
-            title: m(KIN_SCHEDULED.pauseTitle),
-            message: `${m(KIN_SCHEDULED.pauseDetail)} ${m(KIN_SCHEDULED.pauseNoteHelp)}`,
-            placeholder: m(KIN_SCHEDULED.pauseNoteLabel),
-            initialValue: "",
-            cancelText: m(KIN_SCHEDULED.cancel),
-            confirmText: m(KIN_SCHEDULED.pause),
-            onConfirm: (note) =>
-              void act(
-                () =>
-                  run.pause({
-                    environmentId,
-                    input: { orgId, id, ...kinScheduledPauseNote(note.slice(0, PAUSE_NOTE_MAX)) },
-                  }),
-                m(KIN_SCHEDULED.paused),
-                true,
-              ),
-          })
-        }
+        onPause={() => void act(() => run.pause(key), m(KIN_SCHEDULED.paused), true)}
         onDelete={() =>
           Dialog.confirm({
             title: m(KIN_SCHEDULED.deleteTitle),

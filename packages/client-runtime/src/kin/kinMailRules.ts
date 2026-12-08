@@ -98,8 +98,6 @@ export const KIN_MAIL_RULES = {
   removeDetail: "It won't run again. To have it back, ask an agent in chat to set it up again.",
   removeConfirm: "Remove rule",
   resumeTitle: "Resume this mail rule?",
-  resumeDetail: (lead: string) =>
-    `From now on it runs for you, and its runs post in your chat with ${lead}.`,
   resumeChoose:
     "Choose the lead that runs it from now on. Its runs post in your chat with that lead.",
   resumeNoLeads: "There's no active lead to run it. Add or restore a lead first.",

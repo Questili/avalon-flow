@@ -10,7 +10,6 @@ import {
   kinScheduledEmpty,
   kinScheduledLine,
   kinScheduledOffersEveryone,
-  kinScheduledPauseNote,
   kinScheduledPauseNoteShown,
   kinScheduledRefusal,
   kinScheduledRepeat,
@@ -281,7 +280,7 @@ function ScheduledRow(props: {
   );
 }
 
-type Asking = "pause" | "delete" | "edit" | null;
+type Asking = "delete" | "edit" | null;
 
 /** One item: its saved words, last runs and the actions its `can` allows. */
 function ScheduledItemSheet(
@@ -305,7 +304,6 @@ function ScheduledItemSheet(
     edit: useAtomCommand(kinScheduled.edit, { reportFailure: false }),
   };
   const [asking, setAsking] = useState<Asking>(null);
-  const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"change" | "run" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<KinScheduledSaid | null>(null);
@@ -372,10 +370,7 @@ function ScheduledItemSheet(
         starting={busy === "run"}
         problem={problem}
         said={detail.item.runState === undefined ? kinScheduledSaidShown(said, detail.item) : null}
-        onPause={() => {
-          setNote("");
-          setAsking("pause");
-        }}
+        onPause={() => void act(run.pause, m(KIN_SCHEDULED.paused), false, true)}
         onResume={() => void act(run.resume, m(KIN_SCHEDULED.resumed), false, false)}
         onRunNow={() => void act(run.runNow, m(KIN_SCHEDULED.running))}
         onEdit={() => setAsking("edit")}
@@ -403,51 +398,18 @@ function ScheduledItemSheet(
       </SheetPopup>
       <KinConfirm
         ask={
-          asking === "pause"
+          asking === "delete"
             ? {
-                title: m(KIN_SCHEDULED.pauseTitle),
-                detail: m(KIN_SCHEDULED.pauseDetail),
-                action: m(KIN_SCHEDULED.pause),
+                title: m(KIN_SCHEDULED.deleteTitle),
+                detail: m(KIN_SCHEDULED.deleteDetail),
+                action: m(KIN_SCHEDULED.delete),
+                destructive: true,
               }
-            : asking === "delete"
-              ? {
-                  title: m(KIN_SCHEDULED.deleteTitle),
-                  detail: m(KIN_SCHEDULED.deleteDetail),
-                  action: m(KIN_SCHEDULED.delete),
-                  destructive: true,
-                }
-              : null
+            : null
         }
-        onConfirm={() => {
-          if (asking === "delete") void act(run.delete, m(KIN_SCHEDULED.deleted), true);
-          else {
-            setBusy("change");
-            setProblem(null);
-            setSaid(null);
-            void run
-              .pause({ environmentId, input: { orgId, id, ...kinScheduledPauseNote(note) } })
-              .then((answer) => settle(answer, m(KIN_SCHEDULED.paused), false, true));
-          }
-        }}
+        onConfirm={() => void act(run.delete, m(KIN_SCHEDULED.deleted), true)}
         onClose={() => setAsking(null)}
-      >
-        {asking === "pause" ? (
-          <KinSettingsField
-            label={m(KIN_SCHEDULED.pauseNoteLabel)}
-            help={m(KIN_SCHEDULED.pauseNoteHelp)}
-          >
-            {(ids) => (
-              <Input
-                id={ids.control}
-                value={note}
-                maxLength={240}
-                autoComplete="off"
-                onChange={(event) => setNote(event.target.value)}
-              />
-            )}
-          </KinSettingsField>
-        ) : null}
-      </KinConfirm>
+      />
       {asking === "edit" && draft !== null && item !== null ? (
         <EditDialog
           draft={draft}

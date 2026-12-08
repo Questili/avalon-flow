@@ -19,7 +19,6 @@ import { Linking, View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
-import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
 import { useKinImageTile } from "../state/kinAttachmentTile";
 import { downloadAndShareAttachment } from "../../../lib/attachmentDownload";
 import { useNowMinuteMs } from "../../../lib/clock";
@@ -241,59 +240,47 @@ export function KinSocialWeekCard(props: {
           />
         ))}
       </View>
-      {review === null ? null : (
-        <View className="gap-2 border-t border-border pt-3">
-          <View className="min-h-11 flex-row items-center justify-between gap-3">
-            <Text textRole="footnote" className="flex-1 text-foreground">
-              {review.label}
-            </Text>
-            <ThemedSwitch
-              accessibilityLabel={review.label}
-              value={review.ok}
-              disabled={!canAct || pending !== null || week.confirm === null}
-              onValueChange={(value) => void press("client_ok", { actionId: "client_ok", value })}
+      {review === null ||
+      ((sharePreview === null || review.preview === null) &&
+        !(canAct && review.canPreview) &&
+        !review.making) ? null : (
+        <View className="flex-row flex-wrap items-center gap-2 border-t border-border pt-3">
+          {sharePreview === null || review.preview === null ? null : (
+            <Button
+              label={`Send ${review.preview.name}`}
+              icon="square.and.arrow.up"
+              tone="outline"
+              size="compact"
+              onPress={sharePreview}
             />
-          </View>
-          <View className="flex-row flex-wrap items-center gap-2">
-            {sharePreview === null || review.preview === null ? null : (
-              <Button
-                label={`Send ${review.preview.name}`}
-                icon="square.and.arrow.up"
-                tone="outline"
-                size="compact"
-                onPress={sharePreview}
-              />
-            )}
-            {canAct && review.canPreview ? (
-              <Button
-                label={named(review.previewLabel)}
-                tone="text"
-                size="compact"
-                disabled={pending !== null}
-                loading={pending === "preview"}
-                onPress={() => void press("preview", { actionId: "preview", value: null })}
-              />
-            ) : review.making ? (
-              <Text textRole="caption" className="text-foreground-muted">
-                {named(review.previewLabel)}
-              </Text>
-            ) : null}
-          </View>
+          )}
+          {canAct && review.canPreview ? (
+            <Button
+              label={named(review.previewLabel)}
+              tone="text"
+              size="compact"
+              disabled={pending !== null}
+              loading={pending === "preview"}
+              onPress={() => void press("preview", { actionId: "preview", value: null })}
+            />
+          ) : review.making ? (
+            <Text textRole="caption" className="text-foreground-muted">
+              {named(review.previewLabel)}
+            </Text>
+          ) : null}
         </View>
       )}
       <NoticeText notice={notice} />
       <View className="gap-2 border-t border-border pt-3">
         <Text textRole="caption" className="text-foreground-muted">
-          {week.confirm !== null && !week.confirm.ready && review !== null
-            ? `Turn on "${review.label}" to confirm.`
-            : week.status}
+          {week.status}
         </Text>
         {week.confirm === null || !canAct ? null : (
           <Button
             label={week.confirm.label}
             tone={kinMainButtonTone(notice)}
             fullWidth
-            disabled={pending !== null || !week.confirm.ready}
+            disabled={pending !== null}
             loading={pending === "confirm"}
             onPress={() =>
               week.confirm !== null &&

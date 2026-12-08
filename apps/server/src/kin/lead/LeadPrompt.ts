@@ -115,7 +115,7 @@ import {
   promptLine as connectionsLine,
 } from "../connections/ConnectionRows.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
-import { companyAccounts } from "../github/githubWatchStore.ts";
+import { companyAccounts, companyRepo } from "../github/githubWatchStore.ts";
 import {
   inheritOutside,
   itemSource,
@@ -1149,12 +1149,19 @@ export class KinLeadPrompt extends Context.Service<
                     WHERE org_id = ${orgId} AND person_id = ${event.askedBy}`.pipe(
                     Effect.orElseSucceed(() => []),
                   );
+            const chatOnly =
+              event.askedBy !== undefined &&
+              (yield* companyRepo(orgId, event.repo).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.orElseSucceed(() => undefined),
+              )) === undefined;
             events.push(
               githubTriggerEvent(
                 event.eventId,
                 event.repo,
                 trigger,
                 event.askedBy === undefined ? undefined : (asker?.name ?? "Someone in the company"),
+                chatOnly,
               ),
             );
             continue;
@@ -4610,8 +4617,9 @@ export const githubTriggerEvent = (
   repo: string,
   { ownerAuthored, ...trigger }: KinGithubTrigger,
   askedBy?: string,
+  chatOnly = false,
 ) =>
-  `${githubTriggerText(repo, { ...trigger, ownerAuthored }, askedBy)}\n\n${quote(
+  `${githubTriggerText(repo, { ...trigger, ownerAuthored }, askedBy, chatOnly)}\n\n${quote(
     trigger.inside ? QUOTE_LABELS.githubTrigger : QUOTE_LABELS.githubTriggerOutside,
     { event: eventId, repo, ...trigger },
   )}`;

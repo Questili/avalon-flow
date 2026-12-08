@@ -326,6 +326,7 @@ const runner = Layer.effectDiscard(
       if (Option.isSome(native) && Option.isSome(scheduled))
         yield* scheduled.value.attach(native.value);
       const startRunner = (initialPass?.chatReady ?? Effect.void).pipe(
+        Effect.withSpan("KinLead.waitForChatReady"),
         Effect.timeoutOrElse({
           duration: "1 minute",
           orElse: () => Effect.logWarning("Kin chat catch-up did not finish before runner startup"),

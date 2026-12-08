@@ -684,8 +684,9 @@ export default function ChatView(props: ChatViewProps) {
   const threadDetailLoading = threadSyncPhase === "loading";
   // Held back briefly, so a quick sync does not flash a status line at the end of the timeline.
   const delayedThreadSyncPhase = useDelayedStatus(routeThreadKey, threadSyncPhase);
+  const activeProviderThreadId = serverProjection?.thread.activeProviderThreadId;
   const activeProviderThread = serverProjection?.providerThreads.find(
-    (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
+    (thread) => thread.id === activeProviderThreadId,
   );
   const activeThreadLiveTokenUsage = latestProviderTurnTokenUsage(
     serverProjection?.providerTurns ?? [],
@@ -733,13 +734,11 @@ export default function ChatView(props: ChatViewProps) {
   const committedServerMessageIds = deriveCommittedServerUserMessageIds(serverVisibleTurnItems);
   // Queued messages have no turn item until starting, so cancellation must retire their optimistic rows
   // separately.
-  const serverAcknowledgedUserMessageIds = (() => {
-    const ids = new Set(committedServerMessageIds);
-    for (const message of serverProjection?.messages ?? []) {
-      if (message.role === "user") ids.add(message.id);
-    }
-    return ids;
-  })();
+  // Plain loops below keep serverProjection out of ChatView's V8 closure context so long-lived effects never pin old thread structures.
+  const serverAcknowledgedUserMessageIds = new Set(committedServerMessageIds);
+  for (const message of serverProjection?.messages ?? []) {
+    if (message.role === "user") serverAcknowledgedUserMessageIds.add(message.id);
+  }
   const settings = useEnvironmentSettings(environmentId);
   const clientSettingsHydrated = useClientSettingsHydrated();
   const timestampFormat = settings.timestampFormat;
@@ -1250,20 +1249,17 @@ export default function ChatView(props: ChatViewProps) {
   }
   const timelineAnchorMessageId = timelineAnchor.messageId;
   // LegendList never recomputes anchored end-space geometry, leaving phantom scroll range after content fits.
-  const anchorRunSettled = (() => {
-    if (timelineAnchorMessageId === null) return false;
-    const anchorRun = serverProjection?.runs.find(
-      (run) => run.userMessageId === timelineAnchorMessageId,
-    );
-    if (anchorRun === undefined) return false;
-    return (
-      anchorRun.status !== "preparing" &&
-      anchorRun.status !== "queued" &&
-      anchorRun.status !== "starting" &&
-      anchorRun.status !== "running" &&
-      anchorRun.status !== "waiting"
-    );
-  })();
+  const anchorRun =
+    timelineAnchorMessageId === null
+      ? undefined
+      : serverProjection?.runs.find((run) => run.userMessageId === timelineAnchorMessageId);
+  const anchorRunSettled =
+    anchorRun !== undefined &&
+    anchorRun.status !== "preparing" &&
+    anchorRun.status !== "queued" &&
+    anchorRun.status !== "starting" &&
+    anchorRun.status !== "running" &&
+    anchorRun.status !== "waiting";
   if (anchorRunSettled) {
     setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
   }
@@ -3608,13 +3604,19 @@ export default function ChatView(props: ChatViewProps) {
   const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
   // The queue control is mounted for every server thread but joins the footer only while it shows
   // something, by its own rule: an optimistic message stops counting once the server has it.
-  const hasQueuedTurns =
-    queuedRunCount > 0 ||
-    optimisticUserMessages.some(
-      (message) =>
+  let hasQueuedTurns = queuedRunCount > 0;
+  if (!hasQueuedTurns && optimisticUserMessages.length > 0) {
+    const committedMessages = serverProjection?.messages;
+    for (const message of optimisticUserMessages) {
+      if (
         message.inputIntent === "queued_turn" &&
-        !serverProjection?.messages.some((committed) => committed.id === message.id),
-    );
+        !committedMessages?.some((committed) => committed.id === message.id)
+      ) {
+        hasQueuedTurns = true;
+        break;
+      }
+    }
+  }
   const scrollToEndSummary =
     [
       childInputNow?.waitingLabel ?? null,

@@ -263,7 +263,7 @@ export const draftsOfGroup = Effect.fn("KinSocialRows.drafts")(function* (
   const sql = yield* SqlClient.SqlClient;
   return yield* sql<PostRow>`SELECT ${postColumns(sql)} FROM kin_social_posts
     WHERE org_id = ${orgId} AND group_id = ${groupId} AND kind = 'post'
-      AND state IN ('draft', 'proposed') AND at_ms >= ${since}
+      AND state IN ('draft', 'proposed') AND at_ms > ${since}
     ORDER BY at_ms, post_id LIMIT 40`;
 });
 
@@ -282,8 +282,6 @@ export const calendarPosts = Effect.fn("KinSocialRows.calendar")(function* (
 const READ_AFTER_MS = 2 * 60_000;
 const REREAD_MS = 10 * 60_000;
 const GIVE_UP_READING_MS = 24 * 60 * 60_000;
-/** Confirm needs a post's time at least this far ahead: a past time would post at once. */
-export const CONFIRM_LEAD_MS = 10 * 60_000;
 /** Undo closes this long before the time, so the service hasn't started sending it. */
 export const UNDO_CLOSES_MS = 5 * 60_000;
 /** A post Kin couldn't hand over by its time, after a restart, is not sent late on its own. */

@@ -24,7 +24,7 @@ import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { isOwnerHimself, KIN_OWN_REFUSAL, kinOwnTurn, mayActAsOwner } from "../people/KinAccess.ts";
 import { cutText } from "../text.ts";
-import { reviewAccessRefused, UNFINISHED } from "./askedFor.ts";
+import { reviewAccessRefused } from "./askedFor.ts";
 import { blocksKey, boundReview, headKey, POSTING, receiptOf } from "./boundReview.ts";
 import {
   type ApiAnswer,
@@ -44,7 +44,14 @@ import {
   writesTo,
 } from "./GitHubWatch.ts";
 import type { Trigger } from "./githubTriggers.ts";
-import { checkAuthorLinked, checksAt, checksFollowUp, checksLine } from "./headChecks.ts";
+import {
+  CHECKS_OFFER,
+  checkAuthorLinked,
+  checksAt,
+  checksFollowUp,
+  checksLine,
+  claimChecksOffer,
+} from "./headChecks.ts";
 import { companyRepo, isMemoryRepo, repoList } from "./githubWatchStore.ts";
 
 /**
@@ -104,6 +111,8 @@ export const POST_REFUSAL = {
   other: (ref: string) =>
     `This turn reviews only ${ref}, the pull request someone asked for. Nothing was posted.`,
   only: (ref: string) => `This turn reviews only ${ref}. Nothing was posted.`,
+  chatOnly: (repo: string) =>
+    `${repo} isn't one of the company's repositories, so nothing is posted on that repository. Send the review in chat with kin_send instead.`,
   again: (ref: string) => `The review of ${ref} is already posted. Nothing more was posted.`,
   unsure: (ref: string) =>
     `A review of ${ref} was sent and GitHub never said whether it took it, so Avalon Flow sends no other. Nothing was posted.`,
@@ -355,11 +364,13 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
     login === null ? ASK_REFUSAL.noLogin(asker.name) : ASK_REFUSAL.unreadable(repo);
   const known = yield* repoList(orgId);
   const repos: Array<string> = [];
+  let chatOnly = false;
   if (input.repo !== undefined) {
     const repo = input.repo.trim();
     if (!validRepo(repo)) return yield* refuse(notAllowed(repo));
     if (yield* isMemoryRepo(repo)) return yield* refuse(ASK_REFUSAL.memory(repo));
     const entry = known.find((one) => one.repo.toLowerCase() === repo.toLowerCase());
+    chatOnly = entry === undefined;
     const target = entry?.repo ?? repo;
     const may = yield* mayAsk(target);
     if (may === "error") return yield* refuse(ASK_REFUSAL.unreachable);
@@ -408,14 +419,40 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
     if (row === undefined || reclaimable(row, now, yield* agentWorkLimits)) return undefined;
     if (row.outcome === "capped") return PULL_REFUSAL.capped;
     // The watch's first look at a PR holds its head under the PR's own first-review key.
-    const ran = row.outcome === FIRST_REVIEW_HEAD ? `review:${repo.toLowerCase()}#${number}` : key;
+    const keys =
+      row.outcome === FIRST_REVIEW_HEAD ? [key, `review:${repo.toLowerCase()}#${number}`] : [key];
     const [event] = yield* sql<{ state: string }>`
       SELECT state FROM kin_events
-      WHERE org_id = ${orgId} AND tag = 'github' AND json_extract(json, '$.trigger.key') = ${ran}
+      WHERE org_id = ${orgId} AND tag = 'github' AND json_extract(json, '$.trigger.key') IN ${sql.in(keys)}
       ORDER BY queued_at DESC, rowid DESC LIMIT 1`;
     return event?.state === "queued" || event?.state === "claimed"
       ? PULL_REFUSAL.underWay
       : undefined;
+  });
+  /** The checks line recorded by an earlier posted review of this head, for re-asks. */
+  const priorChecksOf = Effect.fn("KinGitHubReviewAsk.priorChecks")(function* (
+    repo: string,
+    number: number,
+    head: string,
+  ) {
+    const key = headKey(repo, number, head);
+    const [row] = yield* sql<{ outcome: string; url: string | null }>`
+      SELECT outcome, review_url AS url FROM kin_github_handled
+      WHERE org_id = ${orgId} AND trigger_key = ${key}`;
+    if (row === undefined || receiptOf(row.url)._tag !== "posted") return undefined;
+    const keys =
+      row.outcome === FIRST_REVIEW_HEAD ? [key, `review:${repo.toLowerCase()}#${number}`] : [key];
+    const [event] = yield* sql<{ checks: string | null; offer: number | null }>`
+      SELECT json_extract(json, '$._reviewChecks.line') AS checks,
+        json_extract(json, '$._reviewChecks.offer') AS offer
+      FROM kin_events
+      WHERE org_id = ${orgId} AND tag = 'github'
+        AND json_extract(json, '$.trigger.key') IN ${sql.in(keys)}
+        AND json_extract(json, '$._reviewChecks.line') IS NOT NULL
+      ORDER BY queued_at DESC, rowid DESC LIMIT 1`;
+    if (event?.checks == null) return undefined;
+    const offer = event.offer === 1 && (yield* claimChecksOffer(orgId, repo));
+    return `${event.checks}${offer ? `\n\n${CHECKS_OFFER}` : ""}`;
   });
   const pulls: Array<(typeof AskResult.Type)["pulls"][number]> = [];
   let queued = 0;
@@ -464,8 +501,9 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       continue;
     }
     const inside =
-      thread.author.toLowerCase() === account.login.toLowerCase() ||
-      (yield* writesTo(get, thread.repo, thread.author)) === true;
+      !chatOnly &&
+      (thread.author.toLowerCase() === account.login.toLowerCase() ||
+        (yield* writesTo(get, thread.repo, thread.author)) === true);
     const trigger: Trigger = {
       key: headKey(thread.repo, thread.number, pull.headSha),
       kind: "review_request",
@@ -500,41 +538,16 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
       );
       replyChat = direct.chatId;
     }
-    const firstKey = `review:${thread.repo.toLowerCase()}#${thread.number}`;
-    let claimNow = now;
-    yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const [existing] = yield* sql<{ outcome: string; at: number }>`SELECT outcome, at
-          FROM kin_github_handled WHERE org_id = ${orgId} AND trigger_key = ${trigger.key}`;
-        if (existing === undefined || existing.outcome === "capped") return;
-        if (!reclaimable(existing, now, yield* agentWorkLimits)) {
-          const ran = existing.outcome === FIRST_REVIEW_HEAD ? firstKey : trigger.key;
-          const [active] = yield* sql<{ state: string }>`SELECT state FROM kin_events
-            WHERE org_id = ${orgId} AND tag = 'github'
-              AND json_extract(json, '$.trigger.key') = ${ran}
-              AND state IN ('queued', 'claimed')
-            LIMIT 1`;
-          if (active !== undefined) return;
-          yield* sql`UPDATE kin_github_handled SET outcome = ${UNFINISHED}, review_url = NULL
-            WHERE org_id = ${orgId} AND trigger_key = ${trigger.key}`;
-          yield* sql`DELETE FROM kin_github_handled
-            WHERE org_id = ${orgId} AND trigger_key = ${blocksKey(trigger.key)}`;
-        }
-        const [prior] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM kin_events
-          WHERE org_id = ${orgId} AND tag = 'github'
-            AND dedupe_key LIKE ${`ask:${trigger.key}:%`}`;
-        if ((prior?.count ?? 0) > 0) claimNow = now + (prior?.count ?? 0);
-      }),
-    );
+    const priorChecks = yield* priorChecksOf(thread.repo, thread.number, pull.headSha);
     const outcome = yield* claimTrigger({
       orgId,
       thread,
       trigger,
       ownerLogin: account.login,
       agentId,
-      now: claimNow,
+      now,
       woken: 0,
-      happenedAt: claimNow,
+      happenedAt: now,
       diff,
       askedBy: asker.personId,
       asked: { chatId: replyChat, wakeupId: KinWakeupId.make(lead.wakeupId) },
@@ -542,7 +555,9 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
     if (outcome === "woke") queued += 1;
     facts(
       outcome === "woke"
-        ? QUEUED
+        ? priorChecks === undefined
+          ? QUEUED
+          : `${QUEUED}\n\n${priorChecks}`
         : outcome === "seen"
           ? ((yield* told(thread.repo, thread.number, pull.headSha)) ?? PULL_REFUSAL.underWay)
           : PULL_REFUSAL.capped,
@@ -563,13 +578,16 @@ export const askReview = Effect.fn("KinGitHubReviewAsk.ask")(function* (
     cut.length === 0
       ? ""
       : ` ${cut.join(", ")} has more than ${LIST_PAGE} open pull requests and Avalon Flow read only the newest ${LIST_PAGE}: for another, ask by number.`;
+  const where = asker.group ? "their direct chat with you" : "this chat";
   return {
     pulls,
     next:
       (pulls.length === 0
         ? `${asker.name} has no open pull requests there. ${NOTHING}`
         : queued > 0
-          ? `Tell them each line as it reads. You haven't read a queued one yet: Avalon Flow tells them in ${asker.group ? "their direct chat with you" : "this chat"} when its review is posted, or that it didn't finish.`
+          ? chatOnly
+            ? `Tell them each line as it reads. You haven't read a queued one yet: the review comes to ${where}; nothing is posted on that repository.`
+            : `Tell them each line as it reads. You haven't read a queued one yet: Avalon Flow tells them in ${where} when its review is posted, or that it didn't finish.`
           : "Tell them each line as it reads.") +
       refusedNote +
       cutNote,
@@ -694,16 +712,28 @@ export const postReview = Effect.fn("KinGitHubReviewAsk.post")(function* (
       : bound.outside
         ? yield* refuse(POST_REFUSAL.only(ref))
         : yield* ownerGitHubReview(lead, input);
-  const receipt = receiptOf(bound.url);
+  const ours = yield* companyRepo(lead.orgId, bound.repo);
+  if (ours === undefined)
+    return yield* refuse(
+      bound.asked
+        ? POST_REFUSAL.chatOnly(bound.repo)
+        : "That repo isn't the company's. Ask the owner in chat before posting there, then post with gh in a turn the owner started.",
+    );
+  const receipt = bound.reask ? receiptOf(bound.eventUrl) : receiptOf(bound.url);
   if (receipt._tag !== "none")
     return yield* refuse(
       receipt._tag === "posted" ? POST_REFUSAL.again(ref) : POST_REFUSAL.unsure(ref),
     );
   if (bound.head === undefined || bound.head === "")
     return yield* refuse("Avalon Flow couldn't read the pull request's head. Nothing was posted.");
-  const claimed = yield* sql`UPDATE kin_github_handled SET review_url = ${POSTING}
-    WHERE org_id = ${lead.orgId} AND trigger_key = ${bound.key} AND review_url IS NULL
-    RETURNING trigger_key`;
+  const claimed = bound.reask
+    ? yield* sql`UPDATE kin_events SET json = json_set(json, '$._reviewReceipt', ${POSTING})
+        WHERE org_id = ${lead.orgId} AND event_id = ${bound.eventId}
+          AND json_extract(json, '$._reviewReceipt') IS NULL
+        RETURNING event_id`
+    : yield* sql`UPDATE kin_github_handled SET review_url = ${POSTING}
+        WHERE org_id = ${lead.orgId} AND trigger_key = ${bound.key} AND review_url IS NULL
+        RETURNING trigger_key`;
   if (claimed.length === 0) return yield* refuse(POST_REFUSAL.again(ref));
   // The queue sees the turn acted, so a failure after this isn't run again.
   yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
@@ -711,29 +741,36 @@ export const postReview = Effect.fn("KinGitHubReviewAsk.post")(function* (
       ${input.event ?? "COMMENT"})
     ON CONFLICT DO NOTHING`;
   // What the agent meant, by the head, which a requeued event keeps: a block is told (`askedFor.ts`).
-  if (input.event === "REQUEST_CHANGES")
+  // On a re-ask, keep the earlier block intact until the replacement review is actually posted.
+  if (!bound.reask && input.event === "REQUEST_CHANGES")
     yield* sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id, outcome, at)
       VALUES (${lead.orgId}, ${blocksKey(bound.key)}, ${bound.repo.toLowerCase()}, ${bound.number},
         ${lead.agentId}, 'blocks', ${yield* Clock.currentTimeMillis})
       ON CONFLICT DO NOTHING`;
-  const giveBack = sql`UPDATE kin_github_handled SET review_url = NULL
-    WHERE org_id = ${lead.orgId} AND trigger_key = ${bound.key} AND review_url = ${POSTING}`.pipe(
-    Effect.andThen(
-      sql`DELETE FROM kin_lead_tool_calls WHERE org_id = ${lead.orgId}
-        AND wakeup_id = ${lead.wakeupId} AND call_key = ${`github-review:${bound.eventId}`}`,
-    ),
-    Effect.andThen(
-      sql`DELETE FROM kin_github_handled WHERE org_id = ${lead.orgId}
-        AND trigger_key = ${blocksKey(bound.key)}`,
-    ),
-  );
+  const giveBack = bound.reask
+    ? sql`UPDATE kin_events SET json = json_remove(json, '$._reviewReceipt')
+        WHERE org_id = ${lead.orgId} AND event_id = ${bound.eventId}
+          AND json_extract(json, '$._reviewReceipt') = ${POSTING}`.pipe(
+        Effect.andThen(
+          sql`DELETE FROM kin_lead_tool_calls WHERE org_id = ${lead.orgId}
+            AND wakeup_id = ${lead.wakeupId} AND call_key = ${`github-review:${bound.eventId}`}`,
+        ),
+      )
+    : sql`UPDATE kin_github_handled SET review_url = NULL
+        WHERE org_id = ${lead.orgId} AND trigger_key = ${bound.key} AND review_url = ${POSTING}`.pipe(
+        Effect.andThen(
+          sql`DELETE FROM kin_lead_tool_calls WHERE org_id = ${lead.orgId}
+            AND wakeup_id = ${lead.wakeupId} AND call_key = ${`github-review:${bound.eventId}`}`,
+        ),
+        Effect.andThen(
+          sql`DELETE FROM kin_github_handled WHERE org_id = ${lead.orgId}
+            AND trigger_key = ${blocksKey(bound.key)}`,
+        ),
+      );
   // Nothing left this server before a failure here: the head is given back. An outsider's pull
   // request gets a comment only; whether it blocks is kept above, for the owner.
-  const ours = yield* companyRepo(lead.orgId, bound.repo).pipe(Effect.tapError(() => giveBack));
   const checks =
-    ours === undefined || input.body === undefined
-      ? undefined
-      : yield* checksAt(lead.orgId, ours.repo, bound.head);
+    input.body === undefined ? undefined : yield* checksAt(lead.orgId, ours.repo, bound.head);
   const [event] = yield* sql<{ author: string | null }>`
     SELECT json_extract(json, '$.trigger.author') AS author FROM kin_events
     WHERE org_id = ${lead.orgId} AND event_id = ${bound.eventId}
@@ -743,7 +780,6 @@ export const postReview = Effect.fn("KinGitHubReviewAsk.post")(function* (
   const inside = event?.author != null && (yield* checkAuthorLinked(lead.orgId, event.author));
   const line = checks === undefined ? undefined : checksLine(checks, bound.head, inside);
   const offer =
-    ours !== undefined &&
     checks !== undefined &&
     (yield* checksFollowUp({ ...lead, repo: ours.repo, headSha: bound.head, checks }));
   const sent = yield* sendReview(
@@ -760,19 +796,38 @@ export const postReview = Effect.fn("KinGitHubReviewAsk.post")(function* (
     return undefined;
   }
   switch (sent._tag) {
-    case "posted":
+    case "posted": {
+      const postedAt = yield* Clock.currentTimeMillis;
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`UPDATE kin_github_handled SET review_url = ${sent.url}
-          WHERE org_id = ${lead.orgId} AND trigger_key = ${bound.key}`;
+          if (bound.reask) {
+            yield* sql`UPDATE kin_github_handled
+              SET outcome = 'woke', agent_id = ${lead.agentId}, at = ${postedAt}, review_url = ${sent.url}
+              WHERE org_id = ${lead.orgId} AND trigger_key = ${bound.key}`;
+            if (input.event === "REQUEST_CHANGES")
+              yield* sql`INSERT INTO kin_github_handled (org_id, trigger_key, repo, number, agent_id, outcome, at)
+                VALUES (${lead.orgId}, ${blocksKey(bound.key)}, ${bound.repo.toLowerCase()}, ${bound.number},
+                  ${lead.agentId}, 'blocks', ${postedAt})
+                ON CONFLICT (org_id, trigger_key) DO UPDATE SET agent_id = excluded.agent_id, at = excluded.at`;
+            else
+              yield* sql`DELETE FROM kin_github_handled
+                WHERE org_id = ${lead.orgId} AND trigger_key = ${blocksKey(bound.key)}`;
+            yield* sql`UPDATE kin_events
+              SET json = json_set(json, '$._reviewReceipt', ${sent.url}, '$._reviewBlocks', ${input.event === "REQUEST_CHANGES" ? 1 : 0})
+              WHERE org_id = ${lead.orgId} AND event_id = ${bound.eventId}`;
+          } else {
+            yield* sql`UPDATE kin_github_handled SET review_url = ${sent.url}
+              WHERE org_id = ${lead.orgId} AND trigger_key = ${bound.key}`;
+          }
           if (line !== undefined)
             yield* sql`UPDATE kin_events
-            SET json = json_set(json, '$._reviewChecks', json_object('line', ${line}, 'offer',
-              ${offer ? 1 : 0} AND json_extract(json, '$.trigger.inside') = 1))
-            WHERE org_id = ${lead.orgId} AND event_id = ${bound.eventId}`;
+              SET json = json_set(json, '$._reviewChecks', json_object('line', ${line}, 'offer',
+                ${offer ? 1 : 0} AND json_extract(json, '$.trigger.inside') = 1))
+              WHERE org_id = ${lead.orgId} AND event_id = ${bound.eventId}`;
         }),
       );
       return postedResult(sent, bound.asked ? "asked" : bound.outside ? "outside" : "kins", line);
+    }
     case "refused":
       yield* giveBack;
       return yield* new KinChatError({ reason: sent.reason, message: sent.message });
