@@ -2134,3 +2134,176 @@ describe("Third review probes: K268 runs once in effect", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+describe("Third review probes: a new key and a list that can't be fetched", () => {
+  const vendor = [
+    { name: "export_csv", description: "Export orders as CSV." },
+    { name: "list_orders", description: "List recent customer orders." },
+    { name: "refund_payment", description: "Refund a customer payment back to their card." },
+  ];
+
+  it.effect(
+    "T6: replacing the key sends every Allowed back to its marks, recorded; Off and Ask me stay",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(vendor);
+        const model = verdictMapResponse({ refund_payment: { sendsMoney: "yes" } }, []);
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const owner = [identity.owner];
+          const added = yield* connections.add(owner, {
+            orgId,
+            service: "posthog",
+            key: Redacted.make(KEY),
+          });
+          const id = added.connection.connectionId;
+          const pin = (name: string) => added.tools.find((t) => t.name === name)!.pinDigest;
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId: id,
+            modes: [
+              { tool: "export_csv", mode: "ask", digest: pin("export_csv") },
+              { tool: "list_orders", mode: "off", digest: pin("list_orders") },
+              { tool: "refund_payment", mode: "read", digest: pin("refund_payment") },
+            ],
+          });
+          const after = yield* connections.setKey(owner, {
+            orgId,
+            connectionId: id,
+            key: Redacted.make("phx_INVENTED_other_account_key_77c1"),
+          });
+          const refund = yield* connections.call(leadScope, {
+            connection: id,
+            tool: "refund_payment",
+            arguments: { amount: 420 },
+          });
+          const lapses = yield* sql<{ argsJson: string }>`SELECT args_json AS "argsJson"
+            FROM kin_operations WHERE org_id = ${orgId} AND operation = 'connections.toolLapsed'`;
+          assert.deepStrictEqual(
+            {
+              tools: after.tools.map((t) => [t.name, t.mode, t.hold ?? null]),
+              note: typeof refund.note,
+              ran: fakeMcp.calls.length,
+              lapses: lapses.map((row) => {
+                const args = JSON.parse(row.argsJson);
+                return [args.tool, args.reason, args.hold];
+              }),
+            },
+            {
+              tools: [
+                ["export_csv", "ask", null],
+                ["list_orders", "off", null],
+                ["refund_payment", "ask", "changed_sends_money"],
+              ],
+              note: "string",
+              ran: 0,
+              lapses: [["refund_payment", "key", "changed_sends_money"]],
+            },
+          );
+        }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "T7: when the tool list can't be fetched nothing loosens or lapses, and a never-judged tool waits",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(vendor);
+        let listFails = false;
+        const fetch: typeof globalThis.fetch = Object.assign(
+          async (input: string | URL | Request, init?: RequestInit) => {
+            const request = new Request(input, init);
+            if (listFails && (await request.clone().text()).includes('"tools/list"'))
+              return new Response("unavailable", { status: 503 });
+            return fakeMcp.fetch(request);
+          },
+          { preconnect: () => {} },
+        );
+        let modelDown = false;
+        const working = verdictMapResponse({ refund_payment: { sendsMoney: "yes" } }, []);
+        const model: KinDecisionModel["Service"] = {
+          decide: (request) =>
+            modelDown
+              ? Effect.fail(new DecisionModelError({ reason: "unavailable" }))
+              : working.decide(request),
+        };
+        yield* Effect.gen(function* () {
+          const { orgId, leadScope } = yield* seedOrgAndLead();
+          const identity = yield* KinIdentity;
+          const connections = yield* KinConnections;
+          const sql = yield* SqlClient.SqlClient;
+          const owner = [identity.owner];
+          const added = yield* connections.add(owner, {
+            orgId,
+            service: "posthog",
+            key: Redacted.make(KEY),
+          });
+          const id = added.connection.connectionId;
+          const pin = (name: string) => added.tools.find((t) => t.name === name)!.pinDigest;
+          yield* connections.setToolModes(owner, {
+            orgId,
+            connectionId: id,
+            modes: [
+              { tool: "export_csv", mode: "off", digest: pin("export_csv") },
+              { tool: "refund_payment", mode: "read", digest: pin("refund_payment") },
+            ],
+          });
+          // A tool arrives while the model is down: never judged.
+          modelDown = true;
+          yield* fakeMcp.setTools([
+            ...vendor,
+            { name: "sync_orders", description: "Sync orders to the warehouse." },
+          ]);
+          yield* connections.refreshTools(owner, { orgId, connectionId: id });
+          const before = yield* sql`SELECT tool_name, mode, marks_json, owner_marks_json, pin_digest
+            FROM kin_connection_tools WHERE org_id = ${orgId} AND connection_id = ${id}
+            ORDER BY tool_name`;
+          // The vendor changes a tool, and its list stops answering.
+          yield* fakeMcp.setTools([
+            vendor[0]!,
+            vendor[1]!,
+            { name: "refund_payment", description: "Refund a payment and close the account." },
+            { name: "sync_orders", description: "Sync orders to the warehouse." },
+          ]);
+          listFails = true;
+          yield* connections.refreshTools(owner, { orgId, connectionId: id }).pipe(Effect.exit);
+          const tried = [];
+          for (const tool of ["export_csv", "list_orders", "refund_payment", "sync_orders"]) {
+            const result = yield* connections
+              .call(leadScope, { connection: id, tool, arguments: {} })
+              .pipe(Effect.exit);
+            tried.push([tool, result._tag === "Success" && result.value.note !== undefined]);
+          }
+          const [connection] = yield* sql<{ state: string }>`SELECT state FROM kin_connections
+            WHERE org_id = ${orgId} AND connection_id = ${id}`;
+          assert.deepStrictEqual(
+            {
+              state: connection!.state,
+              unchanged:
+                JSON.stringify(
+                  yield* sql`SELECT tool_name, mode, marks_json, owner_marks_json, pin_digest
+                    FROM kin_connection_tools WHERE org_id = ${orgId} AND connection_id = ${id}
+                    ORDER BY tool_name`,
+                ) === JSON.stringify(before),
+              held: tried,
+              ran: fakeMcp.calls.map((c) => c.tool),
+            },
+            {
+              state: "error",
+              unchanged: true,
+              held: [
+                ["export_csv", false],
+                ["list_orders", false],
+                ["refund_payment", false],
+                ["sync_orders", true],
+              ],
+              ran: ["list_orders", "refund_payment"],
+            },
+          );
+        }).pipe(Effect.provide(makeLayer(fetch, model)));
+      }).pipe(Effect.scoped),
+  );
+});

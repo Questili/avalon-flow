@@ -2164,6 +2164,58 @@ const make = Effect.gen(function* () {
       );
       yield* sql`UPDATE kin_connections SET sign_in_gen = sign_in_gen + 1
         WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}`;
+      // An Allowed was chosen for the old key's account: it lapses as on a vendor's change, and
+      // each tool follows its marks again. Off and Ask me only hold, so they stay.
+      const allowed = yield* sql<{
+        toolName: string;
+        marksJson: string | null;
+        pinDigest: string;
+      }>`SELECT tool_name AS "toolName", marks_json AS "marksJson", pin_digest AS "pinDigest"
+        FROM kin_connection_tools
+        WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
+          AND removed_at IS NULL AND json_extract(owner_marks_json, '$.mode') = 'read'`;
+      for (const tool of allowed) {
+        const marks =
+          tool.marksJson === null
+            ? undefined
+            : Option.getOrUndefined(decodeStoredMarks(tool.marksJson));
+        const nextMode =
+          marks === undefined
+            ? "ask"
+            : suggestedModeFromMarks(marks, alwaysAsk(row, tool.toolName));
+        const marksJson =
+          marks === undefined || nextMode !== "ask"
+            ? tool.marksJson
+            : encodeStoredMarks({ ...marks, lapsedFromAllowed: true });
+        yield* sql`UPDATE kin_connection_tools
+          SET owner_marks_json = NULL, mode = ${nextMode}, marks_json = ${marksJson}
+          WHERE org_id = ${input.orgId} AND connection_id = ${row.connectionId}
+            AND tool_name = ${tool.toolName}`;
+        yield* ops
+          .run(
+            "connections.toolLapsed",
+            { orgId: input.orgId, actor: { kind: "system" }, via: "setKey" },
+            {
+              target: row.connectionId,
+              args: {
+                tool: tool.toolName,
+                reason: "key",
+                previousMode: "read",
+                nextMode,
+                hold:
+                  toolHold({
+                    mode: nextMode,
+                    marksJson,
+                    ownerMarksJson: null,
+                    pinDigest: tool.pinDigest,
+                    alwaysAsk: alwaysAsk(row, tool.toolName),
+                  }) ?? null,
+              },
+              execute: () => Effect.void,
+            },
+          )
+          .pipe(Effect.ignore);
+      }
       yield* gateway.invalidate(row.connectionId);
       yield* relist(input.orgId, row).pipe(Effect.ignore);
       return yield* detail(input.orgId, row.connectionId);
@@ -4108,6 +4160,8 @@ const make = Effect.gen(function* () {
         { ...base, connectionId: row.connectionId },
         fail("unavailable", signedOut(row.label)),
       );
+    // A list that couldn't be fetched (`state` "error") changes nothing here: calls keep the last
+    // known modes and marks, so nothing loosens and nothing lapses, and a never-judged tool waits.
     const [tool] = (yield* toolsOf(turn.orgId, row.connectionId).pipe(provideSql)).filter(
       (candidate) => candidate.name === input.tool,
     );
