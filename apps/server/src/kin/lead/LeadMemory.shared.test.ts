@@ -626,10 +626,13 @@ it.effect("a teammate's turn sets their own reminder, in their own chat, and not
         ...fields,
       }).pipe(Effect.flatMap((input) => service.defer(scopeOf(leads.a), input)));
     assert.isString((yield* defer({})).itemId);
-    assert.deepStrictEqual(staged, [`wake-${leads.a}`]);
+    assert.isString(
+      (yield* defer({ onDue: "start", what: "Invented: check back on mockups" })).itemId,
+    );
+    assert.deepStrictEqual(staged, [`wake-${leads.a}`, `wake-${leads.a}`]);
     const others: ReadonlyArray<Partial<typeof Lead.DeferInput.Encoded>> = [
       { chatId: "owner-chat" },
-      { onDue: "start" },
+      { onDue: "chase" },
     ];
     for (const other of others) {
       const refused = yield* defer({ ...other, what: `Invented ${JSON.stringify(other)}` }).pipe(
@@ -641,7 +644,7 @@ it.effect("a teammate's turn sets their own reminder, in their own chat, and not
         JSON.stringify(other),
       );
     }
-    assert.lengthOf(staged, 1);
+    assert.lengthOf(staged, 2);
 
     // Moving or cancelling: only a reminder of hers, set in this same chat with this agent.
     yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
@@ -733,8 +736,8 @@ it.effect("a teammate's turn sets their own reminder, in their own chat, and not
       assert.strictEqual(moved.message, SHARED_REFUSAL, other);
       assert.strictEqual((yield* Effect.flip(cancel(other))).message, SHARED_REFUSAL, other);
     }
-    // Her replacement and her two cancels, nothing for anyone else.
-    assert.lengthOf(staged, 5);
+    // Her reminder, self-wake check-back, replacement and two cancels, nothing for anyone else.
+    assert.lengthOf(staged, 6);
   }).pipe(Effect.provide(layer)),
 );
 

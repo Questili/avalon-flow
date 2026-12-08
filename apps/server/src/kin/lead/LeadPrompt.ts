@@ -1318,8 +1318,29 @@ export class KinLeadPrompt extends Context.Service<
             const ids = memoryIds(event);
             const known = new Set<string>();
             for (const id of ids) if (Option.isSome(yield* admitted(id))) known.add(id);
+            const ownDue =
+              event._tag === "deferral.due" &&
+              event.subject.type === "deferral" &&
+              event.chatId !== undefined
+                ? Option.getOrUndefined(yield* dueItem(orgId, event.subject.itemId))
+                : undefined;
+            const selfWake =
+              ownDue !== undefined &&
+              ownDue.head.trust === "member" &&
+              ownDue.head.for_chat !== true &&
+              ownDue.head.chat === event.chatId
+                ? {
+                    item: ownDue.head.id,
+                    what: ownDue.head.what ?? ownDue.head.title,
+                    ...(ownDue.head.due === undefined ? {} : { due: ownDue.head.due }),
+                  }
+                : undefined;
             events.push(
-              `${quote(QUOTE_LABELS.eventData, sharedEventFacts(event, known), true)}${outsideText(event)}`,
+              `${quote(
+                QUOTE_LABELS.eventData,
+                { ...sharedEventFacts(event, known), ...selfWake },
+                true,
+              )}${outsideText(event)}`,
             );
             continue;
           }

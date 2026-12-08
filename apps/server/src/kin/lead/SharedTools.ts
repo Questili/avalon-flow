@@ -75,7 +75,9 @@ const inAskedChat: Condition = Effect.fnUntraced(function* (turn, args) {
  */
 const ownReminder: Condition = Effect.fnUntraced(function* (turn, args) {
   const chatId = field(args, "chatId");
-  if (field(args, "onDue") !== "remind") return false;
+  const onDue = field(args, "onDue");
+  if (onDue !== "remind" && onDue !== "ask" && onDue !== "start") return false;
+  if (onDue !== "remind" && field(args, "ask") !== undefined) return false;
   return typeof chatId === "string" && (yield* askersDirectChat(turn, chatId));
 });
 
@@ -93,9 +95,10 @@ const sharedAsked = Effect.fnUntraced(function* (turn: Turn, chatId: unknown) {
  * the asker alone; `LeadMemory.placeFor` checks the speaker and source in the write.
  */
 const chatReminder: Condition = Effect.fnUntraced(function* (turn, args) {
+  if (yield* ownReminder(turn, args)) return true;
   if (field(args, "onDue") !== "remind") return false;
   if (field(args, "alone") === true) return true;
-  return (yield* ownReminder(turn, args)) || (yield* sharedAsked(turn, field(args, "chatId")));
+  return yield* sharedAsked(turn, field(args, "chatId"));
 });
 
 /** A routine for the chat it was asked in, or the asker alone; who may set one is `LeadMemory`'s. */

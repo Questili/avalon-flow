@@ -1234,12 +1234,16 @@ it.effect("a teammate sets a reminder for themselves, in their own chat, and not
       const set = yield* defer({});
       assert.isTrue(set.ok, JSON.stringify(set.value));
       assert.strictEqual(set.value.itemId, "def-Send the Lumen mockups");
-      // Anything that would message someone else or start work: refused.
+      // Self-wake check-backs in her own direct chat are allowed.
+      for (const onDue of ["ask", "start"] as const) {
+        const checkBack = yield* defer({ onDue, what: `Check back (${onDue})` });
+        assert.isTrue(checkBack.ok, JSON.stringify(checkBack.value));
+      }
+      // Anything that would message someone else or reach another chat: refused.
       for (const other of [
         { chatId: ownerChat },
-        { onDue: "start" },
         { onDue: "chase" },
-        { onDue: "ask" },
+        { onDue: "ask", ask: "Owner" },
       ]) {
         const refused = yield* defer({ ...other, what: `Other ${JSON.stringify(other)}` }).pipe(
           Effect.flip,
