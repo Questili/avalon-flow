@@ -204,19 +204,20 @@ export const postQuietRunCard = Effect.fn("KinQuietRun.postCard")(function* (
 
 export const runQuiet = Effect.fn("KinQuietRun.run")(function* (tap: ActionTap, plan: QuietPlan) {
   const { orgId, personId } = tap;
-  // Its Stop follows the one stopping rule; Keep going stops nothing, so whom it asked may tap it.
-  if (
-    plan.kind === "quiet_stop" &&
-    ["refused", "hidden"].includes(
-      yield* kinStopRule({
-        orgId,
-        personId,
-        target: { wakeupId: KinWakeupId.make(plan.wakeupId) },
-      }),
-    )
-  )
-    return yield* groupStopRefused;
-  if (!plan.askers.includes(personId) && !(yield* ownerLevel(orgId, personId)))
+  // Its Stop is the one stopping rule's alone; outside groups that rule leaves it to whom it asked.
+  // Keep going stops nothing, so whom it asked, or an owner or co-owner, may tap it.
+  const may =
+    plan.kind === "quiet_stop"
+      ? yield* kinStopRule({
+          orgId,
+          personId,
+          target: { wakeupId: KinWakeupId.make(plan.wakeupId) },
+        })
+      : yield* ownerLevel(orgId, personId).pipe(
+          Effect.map((owner) => (owner ? "allowed" : "own_turns")),
+        );
+  if (may === "refused" || may === "hidden") return yield* groupStopRefused;
+  if (may === "own_turns" && !plan.askers.includes(personId))
     return yield* new KinChatError({
       reason: "not_allowed",
       message: "Only the person it was asked of can answer this question.",

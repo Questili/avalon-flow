@@ -532,7 +532,11 @@ it.effect(
                 Effect.as("requested" as const),
               ),
         });
-        const post = Effect.fn("test.quietCard")(function* (wakeupId: string, ask: 1 | 2) {
+        const post = Effect.fn("test.quietCard")(function* (
+          wakeupId: string,
+          ask: 1 | 2,
+          askers: ReadonlyArray<string> = [dev.personId],
+        ) {
           const widget = yield* kin.chats.ask(
             {
               _tag: "agent",
@@ -556,7 +560,7 @@ it.effect(
             ["option-1", "quiet_keep"],
             ["option-2", "quiet_stop"],
           ]) {
-            const plan = JSON.stringify({ kind, wakeupId, agentId, askers: [dev.personId], ask });
+            const plan = JSON.stringify({ kind, wakeupId, agentId, askers, ask });
             yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json, created_at)
           VALUES (${orgId}, ${widget.widgetId}, ${option}, ${chatId}, ${plan}, ${MON})`;
           }
@@ -564,9 +568,13 @@ it.effect(
         });
         const readStatus = (id: string) =>
           sql`SELECT status FROM kin_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${id}`;
-        const stopsAs = Effect.fn("test.stopsAs")(function* (who: typeof dev, tag: string) {
-          const wakeup = yield* kin.turn("finance", chatId, `Invented request ${tag}`, dev);
-          const ask = yield* post(wakeup, 1);
+        const stopsAs = Effect.fn("test.stopsAs")(function* (
+          who: typeof dev,
+          tag: string,
+          starter: typeof dev = dev,
+        ) {
+          const wakeup = yield* kin.turn("finance", chatId, `Invented request ${tag}`, starter);
+          const ask = yield* post(wakeup, 1, [starter.personId]);
           yield* kin.tap(who, ask, "option-2", `stop-${tag}`);
           assert.strictEqual(card(yield* kin.widget(ask)).outcome?.title, "Stopped");
           assert.deepStrictEqual(yield* readStatus(wakeup), [{ status: "interrupted" }]);
@@ -597,6 +605,8 @@ it.effect(
         yield* sql`UPDATE kin_chat_members SET role = 'owner'
         WHERE org_id = ${orgId} AND chat_id = ${chatId} AND person_id = ${dev.personId}`;
         yield* stopsAs(dev, "creator");
+        // The rule alone decides: the creator stops a run the card asked someone else about.
+        yield* stopsAs(dev, "creator-of-zoyas-run", zoya);
       }).pipe(Effect.scoped, Effect.provide(layer)),
     ),
 );
