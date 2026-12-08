@@ -1735,10 +1735,10 @@ describe("KinEventQueue", () => {
         if (visible === "a post")
           yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_agent_id,
               author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body, mentions_json,
-              status, created_at)
+              status, created_at, posting_wakeup_id)
             VALUES ('a', 'chat-lead-a', 'half-answer', 1, 'agent', 'lead-a', 'person-lead-a', 'thread',
               'agent-member-lead-a', 'member', 'text', 'Working on it', '[]', 'posted',
-              ${DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis))})`;
+              ${DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis))}, 'visible')`;
         const finished = yield* queue.finish({ ...claimed, status: "failed" });
         assert.strictEqual(finished.stranded, visible === "a post" ? 1 : 0);
         assert.deepStrictEqual(

@@ -3,11 +3,13 @@ import { kinWorkListsMoved } from "@t3tools/client-runtime/kin/kinWorkStream";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { retryKinAccess } from "./kinClient";
 import { KinNeedsYou } from "./KinNeedsYou";
 import { useKinNextTaskCode } from "./kinNextCode";
 import { kinPlaceOfRecord } from "./kinPlaces";
+import { SPACE_CANVAS, SPACE_VARS } from "./space/surfaces";
 import { useKinMyDueTasks } from "./useKinPlaces";
 import { kinWorkLiveAtom, useKinWork, useKinWorkDirectory, type KinWorkTarget } from "./useKinWork";
 
@@ -40,35 +42,37 @@ export function KinToday(props: KinWorkTarget & { readonly fallback: React.React
   const blocked = ready && state.stale && mine.records === null;
   const workState: KinReadState = !ready ? state : blocked ? { _tag: "failed" } : { _tag: "ready" };
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-6 py-8">
-      <KinNeedsYou
-        environmentId={environmentId}
-        orgId={orgId}
-        directory={directory}
-        // Nothing else is read until Work is.
-        mine={ready && !blocked ? mine : WAITING_FOR_WORK}
-        work={{
-          state: workState,
-          retry: () => {
-            retryKinAccess(environmentId);
-            appAtomRegistry.refresh(kinWorkLiveAtom({ environmentId, orgId }));
-          },
-        }}
-        onOpenTask={(task) =>
-          void navigate({ to: "/kin/$environmentId/$orgId/tasks", params, search: { task } })
-        }
-        onOpenList={(open) =>
-          void navigate({
-            to:
-              kinPlaceOfRecord({ list: open.list }) === "money"
-                ? "/kin/$environmentId/$orgId/money"
-                : "/kin/$environmentId/$orgId/docs",
-            params,
-            search: { list: open.list },
-          })
-        }
-        onOpenMoney={() => void navigate({ to: "/kin/$environmentId/$orgId/money", params })}
-      />
+    <div className={cn("min-h-full w-full self-start", SPACE_CANVAS)} style={SPACE_VARS}>
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-6 py-8">
+        <KinNeedsYou
+          environmentId={environmentId}
+          orgId={orgId}
+          directory={directory}
+          // Nothing else is read until Work is.
+          mine={ready && !blocked ? mine : WAITING_FOR_WORK}
+          work={{
+            state: workState,
+            retry: () => {
+              retryKinAccess(environmentId);
+              appAtomRegistry.refresh(kinWorkLiveAtom({ environmentId, orgId }));
+            },
+          }}
+          onOpenTask={(task) =>
+            void navigate({ to: "/kin/$environmentId/$orgId/tasks", params, search: { task } })
+          }
+          onOpenList={(open) =>
+            void navigate({
+              to:
+                kinPlaceOfRecord({ list: open.list }) === "money"
+                  ? "/kin/$environmentId/$orgId/money"
+                  : "/kin/$environmentId/$orgId/docs",
+              params,
+              search: { list: open.list },
+            })
+          }
+          onOpenMoney={() => void navigate({ to: "/kin/$environmentId/$orgId/money", params })}
+        />
+      </div>
     </div>
   );
 }

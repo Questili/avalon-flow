@@ -99,14 +99,12 @@ export const settleRuleWakes = Effect.fn("KinMailRules.settleWakes")(function* (
         SELECT MAX(CASE WHEN m.widget_id IS NULL THEN 1 ELSE 2 END)
         FROM kin_messages m WHERE m.org_id = e.org_id AND m.author_kind = 'agent'
           AND m.author_agent_id = e.agent_id AND m.chat_id = e.chat_id AND m.status = 'posted'
-          AND (m.source_wakeup_id = e.wakeup_id OR
-            (m.source_wakeup_id IS NULL AND m.author_thread_id = w.thread_id
-              AND m.created_at > strftime('%Y-%m-%dT%H:%M:%fZ', w.started_at / 1000.0, 'unixepoch')))
+          AND m.posting_wakeup_id = e.wakeup_id
       ), 0) AS message, EXISTS (
         SELECT 1 FROM kin_connection_asks a WHERE a.org_id = e.org_id
           AND a.wakeup_id = e.wakeup_id AND a.widget_id IS NOT NULL
       ) AS confirm
-      FROM ended e LEFT JOIN kin_wakeups w ON w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id
+      FROM ended e
     ), outcomes AS (
       SELECT event_id, wakeup_id, CASE
         WHEN confirm OR message = 2 THEN 'raised_card'
