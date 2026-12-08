@@ -307,8 +307,8 @@ export class Memory extends Context.Service<
     /**
      * A shared turn's folder, `memory-read-<lead>-c<chat>`: the chat's own, made fresh and empty
      * for each of its turns. A shared turn reads memory only through `reaches`, so it holds none.
-     * No live turn loses it: one agent never runs two turns in one chat, and a turn with no chat
-     * (all of which share `chat` "") runs alone (`overlapBlockerSql` in KinEventQueue).
+     * No live turn loses it: one agent never runs two turns in one chat (`overlapBlockerSql` in
+     * KinEventQueue), and every turn has a chat to answer, the owner's when no event names one.
      */
     readonly chatCheckout: (
       orgId: KinOrgId,

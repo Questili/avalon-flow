@@ -2305,7 +2305,6 @@ it.effect.each([
   ],
   ["a message another lead passed on waits", "owner-dm", "mate-dm", "passed-on", false],
   ["a second message in the same chat waits for its turn", "mate-dm", "mate-dm", "", false],
-  ["a turn with no chat to answer runs alone", "owner-dm", "mate-dm", "no-chat-running", false],
 ] as const)("with two turns allowed, %s", ([, running, next, twist, overlaps]) =>
   Effect.gen(function* () {
     yield* seed();
@@ -2345,20 +2344,14 @@ it.effect.each([
         };
       });
     // Background work (a scheduled run) answers the owner's chat.
-    yield* sql`UPDATE kin_leads SET owner_chat_id = ${twist === "no-chat-running" ? null : "owner-dm"}
-        WHERE agent_id = 'lead-a'`;
+    yield* sql`UPDATE kin_leads SET owner_chat_id = 'owner-dm' WHERE agent_id = 'lead-a'`;
     yield* queue.enqueue(
-      twist === "background-running" || twist === "no-chat-running"
+      twist === "background-running"
         ? yield* event("first", "routine")
         : yield* message("first", running),
     );
     yield* TestClock.adjust("20 seconds");
     yield* Effect.scoped(queue.claim(input("running")));
-    if (twist === "no-chat-running")
-      assert.deepStrictEqual(
-        yield* sql`SELECT reply_chat_id AS "chatId" FROM kin_wakeups WHERE wakeup_id = 'running'`,
-        [{ chatId: null }],
-      );
     if (twist === "older-group") yield* queue.enqueue(yield* message("group", "chat-lead-a"));
     yield* TestClock.adjust("1 second");
     const asked = yield* message("next", next);
