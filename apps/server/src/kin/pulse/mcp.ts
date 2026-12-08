@@ -445,7 +445,7 @@ export const KinPulseToolkit = Toolkit.make(
   Tool.make("pulse_nudge", {
     ...shared,
     description:
-      "Nudge a teammate about one of their open Work facts: Avalon Flow posts your one line in their chat with you. Only with a concrete consequence (a date missed, someone blocked, a client waiting). Refused while your last nudge to them is unanswered: then replan, take it over or tell the owner.",
+      "Nudge a teammate about one of their open Work facts: Avalon Flow posts your one line in their chat with you. Only with a concrete consequence (a date missed, someone blocked, a client waiting). At most one nudge per person per day; refused if they turned down a nudge about this task.",
     parameters: PulseNudgeInput,
     success: PulseNudgeResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

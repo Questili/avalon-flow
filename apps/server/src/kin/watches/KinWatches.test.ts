@@ -543,6 +543,64 @@ describe("Kin watches", () => {
   );
 
   it.effect(
+    "any teammate who sees a person-set work watch can stop it (owner, co-owner, visible member), while a hidden watch returns not_found",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const stamp = "2026-10-01T00:00:00.000Z";
+        const coOwnerId = KinPersonId.make("dev");
+        const zoyaId = KinPersonId.make("zoya");
+        const coOwner: WatchReads.WatchReader = { personId: coOwnerId, viewer: KIN_OWNER_LEVEL };
+        const zoya: WatchReads.WatchReader = {
+          personId: zoyaId,
+          viewer: viewerOfPeople([zoyaId]),
+        };
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${coOwnerId}, ${orgId}, 'dev', 'Dev', ${stamp}, 'co_owner'),
+                 (${zoyaId}, ${orgId}, 'zoya', 'Zoya', ${stamp}, 'member')`;
+        // Team-visible task W-1 (both Meera and Zoya see it) and private task W-2 (only Zoya/owner see it).
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+            owner_id, side, confirmed, team_shared, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
+          VALUES (${orgId}, 'r-W-1', 'work', 'W-1', 'Invented team task', 'open', 'person', ${zoyaId},
+            'ours', 1, 1, 'person', ${zoyaId}, 'origin-w1', 0, 0, '{}'),
+                 (${orgId}, 'r-W-2', 'work', 'W-2', 'Invented private task', 'open', 'person', ${zoyaId},
+            'ours', 1, 0, 'person', ${zoyaId}, 'origin-w2', 0, 0, '{}')`;
+        yield* sql`INSERT INTO kin_watches (org_id, watch_id, kind, source, source_key, record_id,
+            subject_ref, about, closes_when, agent_id, audience, why, set_by_kind, set_by_id,
+            for_person_id, next_look_at, interval_ms, state, created_at, updated_at)
+          VALUES (${orgId}, 'w-team', 'task_out', 'person', 'r-W-1', 'r-W-1', 'W-1',
+            'Invented team watch', 'When W-1 closes', 'chief', 'person', 'Asked', 'person', ${zoyaId},
+            ${zoyaId}, ${T0}, ${45 * MINUTE}, 'open', ${T0}, ${T0}),
+                 (${orgId}, 'w-priv', 'task_out', 'person', 'r-W-2', 'r-W-2', 'W-2',
+            'Invented secret watch', 'When W-2 closes', 'chief', 'owner', 'Asked', 'person', ${zoyaId},
+            ${zoyaId}, ${T0}, ${45 * MINUTE}, 'open', ${T0}, ${T0})`;
+        // Member who can see the team watch (Meera, NOT the setter Zoya) can stop it.
+        const byMember = yield* KinWatches.stop(orgId, member, "w-team");
+        assert.deepInclude(byMember.watch, {
+          state: "stopped",
+          closedBy: { kind: "person", name: "Meera", you: true },
+        });
+        yield* KinWatches.again(orgId, member, "w-team");
+        // Co-owner and owner can stop watches too.
+        assert.strictEqual(
+          (yield* KinWatches.stop(orgId, coOwner, "w-team")).watch.state,
+          "stopped",
+        );
+        yield* KinWatches.again(orgId, coOwner, "w-team");
+        assert.strictEqual((yield* KinWatches.stop(orgId, owner, "w-team")).watch.state, "stopped");
+        // Member who cannot see the private watch (Meera) gets not_found, revealing nothing.
+        const denied = yield* Effect.flip(KinWatches.stop(orgId, member, "w-priv"));
+        assert.deepInclude(denied, {
+          reason: "not_found",
+          message: "Avalon Flow isn't watching that.",
+        });
+        // Zoya (who sees W-2) can still stop her private watch.
+        assert.strictEqual((yield* KinWatches.stop(orgId, zoya, "w-priv")).watch.state, "stopped");
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
     "the log folds runs of nothing-new looks, pages by day, and looks go after 30 days",
     () =>
       Effect.gen(function* () {

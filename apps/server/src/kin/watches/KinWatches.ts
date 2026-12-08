@@ -320,11 +320,8 @@ const seenWatch = Effect.fn("KinWatches.seen")(function* (
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
     state: string;
-    source: string;
-    setByKind: string;
-    setById: string | null;
     retired: number;
-  }>`SELECT w.state, w.source, w.set_by_kind AS "setByKind", w.set_by_id AS "setById",
+  }>`SELECT w.state,
       EXISTS (SELECT 1 FROM kin_agents a WHERE a.org_id = w.org_id
         AND a.agent_id = w.agent_id AND a.retired_at IS NOT NULL) AS retired
     FROM kin_watches w
@@ -369,8 +366,7 @@ export const look = Effect.fn("KinWatches.look")(function* (
 });
 
 /**
- * Stop watching. A watch a person asked for stops only on their own tap or the owner level's
- * (code evidence closes it otherwise).
+ * Stop watching. Anyone who can see the watch may stop it (and re-open it with Watch again).
  */
 export const stop = Effect.fn("KinWatches.stop")(function* (
   orgId: KinOrgId,
@@ -386,15 +382,6 @@ export const stop = Effect.fn("KinWatches.stop")(function* (
         return yield* new KinChatError({
           reason: "invalid_state",
           message: "Avalon Flow isn't watching this now.",
-        });
-      if (
-        reader.viewer._tag === "people" &&
-        watch.source === "person" &&
-        watch.setById !== reader.personId
-      )
-        return yield* new KinChatError({
-          reason: "not_allowed",
-          message: "Only the person who asked for this watch, or an owner, can stop it.",
         });
       yield* sql`UPDATE kin_watches SET state = 'stopped', closed_at = ${at}, closed_how = NULL,
           closed_by_kind = 'person', closed_by_id = ${reader.personId}, asked_look_at = NULL,

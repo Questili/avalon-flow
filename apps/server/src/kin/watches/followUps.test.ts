@@ -47,7 +47,25 @@ const deferral = (id: string, overrides: Partial<MemoryItemHead> = {}) =>
 const own = deferral("def-1");
 const other = deferral("def-2", { said_by: "arjun", due: "2026-11-25T09:40:00.000Z" });
 const held = deferral("def-3", { title: "Check C-1", said_by: "arjun" });
-const heads = [other, held, own];
+const shared = deferral("def-4", {
+  title: "Invented shared follow-up",
+  said_by: "zoya",
+  source: "kin:chat:chat-group:message:msg-group-1",
+  on_due: "remind",
+  for_chat: true,
+  chat: KinChatId.make("chat-group"),
+  due: "2026-11-25T10:40:00.000Z",
+});
+const sharedHidden = deferral("def-5", {
+  title: "Check C-1 in group",
+  said_by: "zoya",
+  source: "kin:chat:chat-group:message:msg-group-1",
+  on_due: "remind",
+  for_chat: true,
+  chat: KinChatId.make("chat-group"),
+  due: "2026-11-25T11:40:00.000Z",
+});
+const heads = [other, held, own, shared, sharedHidden];
 const testLayer = FollowUps.rememberSnapshots.pipe(
   Layer.provide(TriggerService.syncHooksLayer),
   Layer.provideMerge(TriggerService.layer),
@@ -72,6 +90,18 @@ const setup = Effect.fn("test.followUpsSetup")(function* () {
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, access, created_at)
       VALUES (${person.personId}, ${orgId}, ${person.personId}, ${name}, ${access}, ${dueAt})`;
   }
+  yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
+    VALUES ('chat-group', ${orgId}, 'team_group', 'Invented group', 0, '2026-11-24T00:00:00.000Z')`;
+  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+    VALUES ('cg-rhea', ${orgId}, 'chat-group', 'person', ${rhea.personId}, 'owner', '2026-11-24T00:00:00.000Z'),
+           ('cg-zoya', ${orgId}, 'chat-group', 'person', ${zoya.personId}, 'member', '2026-11-24T00:00:00.000Z'),
+           ('cg-arjun', ${orgId}, 'chat-group', 'person', ${arjun.personId}, 'member', '2026-11-24T00:00:00.000Z')`;
+  yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+    VALUES ('cg-lead', ${orgId}, 'chat-group', 'agent', 'lead-a', 'member', '2026-11-24T00:00:00.000Z')`;
+  yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+      author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+    VALUES ('msg-group-1', ${orgId}, 'chat-group', 1, 'human', ${zoya.personId}, 'cg-zoya',
+      'member', 'text', 'Remind us later about the draft', '[]', 'posted', '2026-11-24T12:00:00.000Z')`;
   yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
     VALUES (${orgId}, '[{"id":"clients","on":false}]', 1, ${rhea.personId}, 0)`;
   yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
@@ -96,7 +126,7 @@ it.effect(
       const all = (yield* FollowUps.list(orgId, rhea)).followUps;
       assert.deepStrictEqual(
         all.map((one) => one.itemId),
-        [own.id, held.id, other.id],
+        [own.id, held.id, other.id, shared.id, sharedHidden.id],
       );
       assert.deepInclude(all[0], {
         title: own.title,
@@ -116,13 +146,20 @@ it.effect(
       );
       assert.deepStrictEqual((yield* FollowUps.list(orgId, zoya)).followUps, [
         { ...all[0], title: "" },
+        all[3],
+        { ...all[4], title: "" },
       ]);
+      // Arjun (not the asker) sees the shared follow-up with no hidden refs, not own or sharedHidden.
+      assert.deepStrictEqual(
+        (yield* FollowUps.list(orgId, arjun)).followUps.map((one) => one.itemId),
+        [held.id, other.id, shared.id],
+      );
       assert.deepStrictEqual((yield* FollowUps.list(otherOrg, rhea)).followUps, []);
     }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
-  "stops only an own or owner-level follow-up, leaving the card and memory cancelled once",
+  "stops an own, visible shared, or owner-level follow-up, refusing hidden ones with not_found",
   () =>
     Effect.gen(function* () {
       yield* setup();
@@ -134,10 +171,17 @@ it.effect(
       });
       const run = sql`SELECT state, updated_at FROM kin_deferral_runs WHERE org_id = ${orgId}
       AND item_id = ${own.id} ORDER BY item_id`;
-      assert.include(yield* FollowUps.stop(orgId, arjun, own.id).pipe(Effect.flip), {
-        reason: "not_allowed",
-        message: "Only the person who asked for this, or an owner, can stop it.",
+      // Arjun cannot see own (private chat-a) or sharedHidden (references hidden client C-1): not_found, nothing revealed.
+      assert.deepInclude(yield* FollowUps.stop(orgId, arjun, own.id).pipe(Effect.flip), {
+        reason: "not_found",
+        message: "No such follow-up here.",
       });
+      assert.deepInclude(yield* FollowUps.stop(orgId, arjun, sharedHidden.id).pipe(Effect.flip), {
+        reason: "not_found",
+        message: "No such follow-up here.",
+      });
+      // Arjun CAN stop shared (in chat-group, visible to him, no hidden refs) even though Zoya asked for it.
+      yield* FollowUps.stop(orgId, arjun, shared.id);
       const events = yield* (yield* KinChatHub).subscribeAll;
       yield* FollowUps.stop(orgId, zoya, own.id);
       const closed = Option.getOrThrow(yield* widget);
@@ -158,7 +202,10 @@ it.effect(
         ],
       );
       assert.equal((yield* withRuns(orgId, [own]))[0]?.status, "cancelled");
-      assert.deepStrictEqual((yield* FollowUps.list(orgId, zoya)).followUps, []);
+      assert.deepStrictEqual(
+        (yield* FollowUps.list(orgId, zoya)).followUps.map((one) => one.itemId),
+        [sharedHidden.id],
+      );
       yield* TestClock.setTime(Date.parse(dueAt) + 1);
       yield* FollowUps.stop(orgId, zoya, own.id);
       assert.deepStrictEqual(yield* run, stopped);
@@ -167,7 +214,9 @@ it.effect(
         yield* FollowUps.stop(otherOrg, reader("owner-b", true), other.id).pipe(Effect.flip),
         { reason: "not_found" },
       );
+      // Co-owner (meera) and owner (rhea) can stop any org follow-up.
       yield* FollowUps.stop(orgId, meera, other.id);
+      yield* FollowUps.stop(orgId, rhea, sharedHidden.id);
       assert.deepStrictEqual(
         (yield* FollowUps.list(orgId, rhea)).followUps.map((one) => one.itemId),
         [held.id],

@@ -187,7 +187,6 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
     )
       continue;
     const askedBy = yield* asker(sql, orgId, head, run);
-    if (!owner && askedBy?.personId !== reader.personId) continue;
     const refs = recordReferences(head);
     const card = cardOf(run);
     const canShowTitle =
@@ -196,6 +195,7 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
         ? (yield* readableSources(orgId, reader.personId, [head.source])).has(head.source)
         : run.cardReadable === 1 && card?.title === head.title) &&
         (yield* titleMayName(orgId, reader, refs)));
+    if (!owner && askedBy?.personId !== reader.personId && !canShowTitle) continue;
     let held: KinFollowUp["held"];
     if (canShowTitle && run.dueAt <= now && shell !== undefined && !KinShell.builtInsOn(shell)) {
       const sectionOf = yield* resolveSections(orgId, refs, KIN_OWNER_LEVEL);
@@ -257,11 +257,14 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
       )
         return yield* notFound();
       const askedBy = yield* asker(sql, orgId, head, run);
-      if (!kinOwnerLevel(person.access) && askedBy?.personId !== reader.personId)
-        return yield* new KinChatError({
-          reason: "not_allowed",
-          message: "Only the person who asked for this, or an owner, can stop it.",
-        });
+      if (!kinOwnerLevel(person.access) && askedBy?.personId !== reader.personId) {
+        const refs = recordReferences(head);
+        const canRead =
+          run.card === null
+            ? (yield* readableSources(orgId, reader.personId, [head.source])).has(head.source)
+            : run.cardReadable === 1;
+        if (!canRead || !(yield* titleMayName(orgId, reader, refs))) return yield* notFound();
+      }
       if (!deferralOpen(head) || !activeStates.includes(run.state) || !matchesDue(head, run))
         return;
       const now = yield* Clock.currentTimeMillis;
