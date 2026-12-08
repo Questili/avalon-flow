@@ -55,12 +55,7 @@ import {
 } from "../lead/approvedDraft.ts";
 import { TURN_EVENT_TOOLS, TURN_ONLY_EVENT_TOOLS } from "../lead/eventIds.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
-import {
-  confinedPlace,
-  delegatedTurn,
-  toolAttempt,
-  workerToolScope,
-} from "../lead/AgentSession.ts";
+import { confinedPlace, companyWork, toolAttempt, workerToolScope } from "../lead/AgentSession.ts";
 import { helperModelRefusal, isDevServer, kinHelperProviders } from "../lead/leadModels.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -74,6 +69,8 @@ import {
   type SectionId,
 } from "../shell/sections.ts";
 import * as ReadTools from "./readTools.ts";
+import { isT3Tool, t3CallArguments } from "../lead/t3Calls.ts";
+import { actsOutsideWork, outsideWork, outsideWorkRefusal } from "../lead/outsideWork.ts";
 
 type Check = (
   turn: Parameters<typeof toolAdmitted>[0],
@@ -578,6 +575,25 @@ const sectionAdmitted = McpToolPolicy.toolCallRefusal(
   recordTool("tool.section"),
 );
 
+/** A lead's T3 tools stay inside its own work (`outsideWork`). */
+const outsideWorkGate = Effect.fn("KinToolGate.outsideWork")(function* (
+  tool: string,
+  args: unknown,
+) {
+  if (!isT3Tool(tool) || !actsOutsideWork(tool, args)) return undefined;
+  // The other-machine gate refuses and records a call that names another machine.
+  if (yield* namesOtherMachine(args)) return undefined;
+  const kin = yield* Effect.serviceOption(KinServer);
+  if (Option.isNone(kin) || Option.isNone(kin.value.services)) return outsideWork("thread");
+  const caller = Option.getOrUndefined(yield* Effect.serviceOption(McpInvocationContext));
+  return yield* outsideWorkRefusal(caller?.thread?.threadId, tool, args).pipe(
+    Effect.provideService(
+      SqlClient.SqlClient,
+      Context.get(kin.value.services.value, SqlClient.SqlClient),
+    ),
+  );
+});
+
 /** A turn that read someone's own mailbox writes only where `privateRefusal` lets it. */
 const privateGate = Effect.fn("KinToolGate.private")(
   function* (tool: string, args: unknown) {
@@ -623,10 +639,9 @@ const kinChecks = [
 ] as const;
 
 /**
- * Kin's policy for T3's own endpoint. A task delegated, at any depth, from a lead (or one whose
- * lineage can't be read) lists, finds and may call only its lead's T3 tools, never on another
- * machine, each through the checks a call from the turn that asked for it passes
- * (`delegatedTurn`, as its shell follows). Every other thread's list and calls are T3's.
+ * Kin's policy for T3's own endpoint. Company work (`companyWork`) lists, finds and may call only
+ * its lead's T3 tools, never on another machine, each through the checks a call from the turn
+ * that asked for it passes, as its shell follows. Every other thread's list and calls are T3's.
  */
 export const workerPolicy = (services: Context.Context<Services>, host: HelperModelHost) => {
   const sql = Context.get(services, SqlClient.SqlClient);
@@ -634,8 +649,8 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
   const rosters = new WeakMap<object, "ordinary" | "engineering" | "helper">();
   const lineage = (thread: McpThreadCaller | undefined) =>
     thread === undefined
-      ? Effect.succeed({ lineage: "ordinary", delegated: false, turn: undefined } as const)
-      : delegatedTurn(thread.threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      ? Effect.succeed({ work: "none", turn: undefined } as const)
+      : companyWork(thread.threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   const caller = Effect.map(Effect.serviceOption(McpInvocationContext), Option.getOrUndefined);
   const asking = Effect.flatMap(caller, (scope) => lineage(scope?.thread));
   const engineering = Effect.fn("KinToolGate.workerEngineeringSeat")(
@@ -652,8 +667,9 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
     const scope = yield* caller;
     const cached = scope === undefined ? undefined : rosters.get(scope);
     if (cached !== undefined) return cached;
-    const { delegated, turn } = yield* lineage(scope?.thread);
-    const seat = !delegated ? "ordinary" : (yield* engineering(turn)) ? "engineering" : "helper";
+    const { work, turn } = yield* lineage(scope?.thread);
+    const seat =
+      work === "none" ? "ordinary" : (yield* engineering(turn)) ? "engineering" : "helper";
     if (scope !== undefined) rosters.set(scope, seat);
     return seat;
   });
@@ -667,26 +683,28 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
       settings: Parameters<typeof kinHelperProviders>[0],
       providers: Parameters<typeof kinHelperProviders>[1],
     ) =>
-      Effect.map(asking, ({ delegated }) =>
-        delegated ? kinHelperProviders(settings, providers) : providers,
+      Effect.map(asking, ({ work }) =>
+        work === "none" ? providers : kinHelperProviders(settings, providers),
       ),
     refusal: Effect.fn("KinToolGate.workerRefusal")(
       function* (name: string, input: unknown) {
-        const { delegated, turn } = yield* asking;
-        if (!delegated) return undefined;
+        const { work, turn, agent } = yield* asking;
+        if (work === "none") return undefined;
         const deny = Effect.fnUntraced(
-          function* (rule: KinBlockRuleId, message: string, attempted = name) {
-            const personId = turn === undefined ? undefined : yield* KinBlocks.turnAsker(turn);
+          function* (rule: KinBlockRuleId, refusal: McpToolPolicy.ToolRefusal, attempted = name) {
+            const personId =
+              turn === undefined ? agent?.personId : yield* KinBlocks.turnAsker(turn);
             yield* KinBlocks.record({
-              orgId: Context.get(services, KinIdentity).owner.orgId,
+              orgId: agent?.orgId ?? Context.get(services, KinIdentity).owner.orgId,
+              agentId: agent?.agentId,
               ...turn,
               rule,
-              detail: detailOf(rule, attempted, message, true),
+              detail: detailOf(rule, attempted, refusal, true),
               attempted: toolAttempt(attempted),
               place: "delegated",
               personId,
             });
-            return message;
+            return typeof refusal === "string" ? refusal : refusal.message;
           },
           Effect.provideService(SqlClient.SqlClient, sql),
         );
@@ -696,7 +714,7 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
           if (!Predicate.isReadonlyObject(input) || typeof input.name !== "string")
             return yield* deny("tool.worker", WORKER_REFUSAL);
           tool = input.name.trim();
-          args = input.arguments;
+          args = t3CallArguments(tool, input.arguments);
           if (
             tool === TOOL_CALL ||
             tool === TOOL_SEARCH ||
@@ -707,6 +725,8 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
         }
         const reach = workerToolScope(tool);
         const attempted = tool;
+        if (work === "ended")
+          return yield* deny("tool.outside_work", outsideWork("ended_thread"), attempted);
         if (reach === "none") return yield* deny("tool.worker", WORKER_REFUSAL, attempted);
         if (yield* namesOtherMachine(args))
           return yield* deny("tool.other_machine", REMOTE_REFUSAL, attempted);
@@ -718,6 +738,12 @@ export const workerPolicy = (services: Context.Context<Services>, host: HelperMo
             return yield* deny(rule, refusal, attempted);
         if (reach === "engineering" && !(yield* engineering(turn)))
           return yield* deny("tool.worker", WORKER_REFUSAL, attempted);
+        const outside = yield* outsideWorkRefusal(
+          (yield* caller)?.thread?.threadId,
+          tool,
+          args,
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        if (outside !== undefined) return yield* deny("tool.outside_work", outside, attempted);
         const model = yield* helperModelRefused(tool, args, host);
         return model === undefined ? undefined : yield* deny("tool.helper_model", model, attempted);
       },
@@ -762,6 +788,8 @@ export const layer = ReadTools.layer.pipe(
   // Built last, so outermost: a read tool's gates read on the reader too.
   Layer.provideMerge(
     Layer.mergeAll(
+      // First, so innermost: a confined turn's own refusal answers before this one.
+      leadCallRefusal(Effect.succeed(outsideWorkGate), recordTool("tool.outside_work")),
       callCounts,
       turnEvents,
       McpToolPolicy.toolCallGate(

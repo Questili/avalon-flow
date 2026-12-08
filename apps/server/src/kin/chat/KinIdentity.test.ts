@@ -7,6 +7,7 @@ import {
   KinAgentId,
   KinOrgId,
   KinPersonId,
+  KinWakeupId,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -416,6 +417,8 @@ describe("KinIdentity", () => {
           caller: caller().thread,
           ...input,
           ownerPersonId: owner.personId,
+          // The turn the call belongs to, from its own run: what task-chat sight acts for.
+          turnWakeupId: KinWakeupId.make("identity-wakeup"),
         });
         assert.include(yield* Effect.flip(identity.resolveAgent(caller(threadId, true))), {
           _tag: "KinChatError",
@@ -494,6 +497,8 @@ describe("KinIdentity", () => {
           caller: caller().thread,
           ...input,
           ownerPersonId: owner.personId,
+          // The turn the call belongs to, from its own run: what task-chat sight acts for.
+          turnWakeupId: KinWakeupId.make("identity-wakeup"),
         });
         yield* sql`UPDATE kin_wakeups SET status = 'completed', ended_at = 1000 WHERE wakeup_id = 'identity-wakeup'`;
         assert.include(yield* restarted.resolveAgent(caller()).pipe(Effect.flip), {
@@ -532,6 +537,7 @@ describe("KinIdentity", () => {
           ...input,
           threadId: secondThreadId,
           ownerPersonId: owner.personId,
+          turnWakeupId: KinWakeupId.make("identity-wakeup"),
         });
       }).pipe(Effect.provide(repositoryLayer)),
   );

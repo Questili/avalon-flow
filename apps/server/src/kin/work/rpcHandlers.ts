@@ -49,6 +49,7 @@ import * as Statements from "./ownerStatements.ts";
 import * as Bills from "./bills.ts";
 import * as Work from "./ownerWork.ts";
 import * as Operations from "../operations/Operations.ts";
+import * as TaskDiscuss from "./taskDiscuss.ts";
 import * as Comments from "./workComments.ts";
 import * as WorkStream from "./workStream.ts";
 
@@ -144,16 +145,8 @@ export const makeKinWorkHandlers = Effect.fn("makeKinWorkHandlers")(function* (
       "kin.work.nudge": Effect.fn("KinWork.rpc.nudge")(function* (input) {
         return yield* call((people) => Work.nudge(people, input));
       }),
-      "kin.work.comment": Effect.fn("KinWork.rpc.comment")(function* (input) {
-        return yield* call((people) =>
-          Comments.comment(people, input, sessionUploadOwner(session)),
-        );
-      }),
-      "kin.work.commentRemove": Effect.fn("KinWork.rpc.commentRemove")(function* (input) {
-        return yield* call((people) => Comments.removeOne(people, input));
-      }),
-      "kin.work.comments": Effect.fn("KinWork.rpc.comments")(function* (input) {
-        return yield* call((people) => Comments.page(people, input));
+      "kin.work.discuss": Effect.fn("KinWork.rpc.discuss")(function* (input) {
+        return yield* call((people) => TaskDiscuss.discuss(people, input));
       }),
       "kin.work.linkAdd": Effect.fn("KinWork.rpc.linkAdd")(function* (input) {
         return yield* call((people) => Work.addLink(people, input));

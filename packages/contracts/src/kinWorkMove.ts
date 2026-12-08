@@ -25,6 +25,8 @@ export interface KinWorkMoveFacts {
   readonly askedToday?: boolean;
   /** People and agents on it besides its holder. */
   readonly alsoOn?: ReadonlyArray<KinWorkPrincipal>;
+  /** Unread message from someone else in the task's linked discussion chat. */
+  readonly unreadDiscussion?: boolean;
 }
 
 /**
@@ -53,9 +55,14 @@ export function kinWorkMove(
   if (!task.confirmed && reader.ownerLevel) return "needsYou";
   const waitingOn = task.state === "waiting" ? task.waitingOn : null;
   if (isPerson(waitingOn, me)) return "needsYou";
-  if (isPerson(task.owner, me)) return waitingOn !== null && !task.late ? "waiting" : "needsYou";
-  if (task.alsoOn?.some((who) => isPerson(who, me))) return task.late ? "needsYou" : "waiting";
-  if (task.askedBy === me || isPerson(task.givenBy, me)) return task.late ? "needsYou" : "waiting";
+  if (isPerson(task.owner, me)) {
+    if (task.unreadDiscussion === true) return "needsYou";
+    return waitingOn !== null && !task.late ? "waiting" : "needsYou";
+  }
+  if (task.alsoOn?.some((who) => isPerson(who, me)))
+    return task.late || task.unreadDiscussion === true ? "needsYou" : "waiting";
+  if (task.askedBy === me || isPerson(task.givenBy, me))
+    return task.late || task.unreadDiscussion === true ? "needsYou" : "waiting";
   return "rest";
 }
 
@@ -73,7 +80,8 @@ export function kinWorkMoveUnder(
   at: number,
 ): KinWorkMoveUnder | null {
   if (task.card || task.late || kinWorkMove(task, reader) !== "needsYou") return null;
-  if (task.handedBackOpen === true || task.askedToday === true) return null;
+  if (task.handedBackOpen === true || task.askedToday === true || task.unreadDiscussion === true)
+    return null;
   if (!task.confirmed && reader.ownerLevel) return null;
   if (task.state === "waiting" && isPerson(task.waitingOn, reader.personId)) return null;
   if (!isPerson(task.owner, reader.personId)) return null;

@@ -27,7 +27,23 @@ it.each([
   ["apps/server/src/kin/work/mcp/docTools.ts", ["budgets", "wire", "kinTree", "serverTree"]],
   ["apps/server/src/kin/work/leadWork.ts", ["budgets", "wire", "kinTree", "serverTree"]],
   ["apps/server/src/kin/mcp/agentContextBudget.json", ["budgets", "wire", "kinTree", "serverTree"]],
-  ["apps/server/src/mcp/toolkits/thread/tools.ts", ["budgets", "serverTree", "toolkits"]],
+  ["apps/server/src/mcp/toolkits/thread/tools.ts", ["budgets", "seats", "serverTree", "toolkits"]],
+  ["apps/server/src/kin/mcp/KinToolGate.ts", ["budgets", "wire", "seats", "kinTree", "serverTree"]],
+  [
+    "apps/server/src/kin/lead/AgentSession.ts",
+    ["budgets", "wire", "seats", "kinTree", "serverTree"],
+  ],
+  ["apps/server/src/kin/lead/t3Calls.ts", ["budgets", "wire", "seats", "kinTree", "serverTree"]],
+  [
+    "apps/server/src/kin/lead/turn/providers/acp.ts",
+    ["budgets", "wire", "seats", "kinTree", "serverTree"],
+  ],
+  [
+    "apps/server/src/kin/lead/turn/providers/acp.testkit.ts",
+    ["budgets", "wire", "seats", "kinTree", "serverTree"],
+  ],
+  ["packages/provider-acp/src/server/adapter.ts", ["seats"]],
+  ["apps/server/src/provider/ProviderSessionManager.ts", ["seats", "serverTree"]],
   ["packages/contracts/src/kinChat.ts", ["budgets", "wire"]],
   ["packages/contracts/src/kinRpcs.ts", ["budgets", "wire", "rpc"]],
   ["evals/mcp-tool-use/cases/kin-fixture.ndjson", ["pattern", "case"]],
@@ -94,6 +110,14 @@ it.each([
       "apps/server/src/kin/lead/sharedChatTools.test.ts",
     ],
     releaseCheck: ["scripts/kin-release-check.test.ts"],
+    seats: [
+      "apps/server/src/kin/mcp/outsideWork.test.ts",
+      "apps/server/src/kin/mcp/KinToolGate.test.ts",
+      "apps/server/src/kin/lead/AgentSession.test.ts",
+      "apps/server/src/kin/lead/turn/conformance.test.ts",
+      // A folder: every seat snapshot test beside the adapters.
+      "apps/server/src/kin/lead/turn/providers/",
+    ],
     outboxMobile: ["apps/mobile/src/state/use-composer-drafts.kin.test.ts"],
     kinTree: [
       "apps/server/src/kin/agentWorkLimits.inventory.test.ts",

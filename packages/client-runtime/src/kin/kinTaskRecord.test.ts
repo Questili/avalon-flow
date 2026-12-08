@@ -896,17 +896,17 @@ describe("a long task folds", () => {
     const lines = Array.from({ length: 30 }, (_, index) => index + 1);
     const shut = kinTaskActivityFold(lines, { open: false, older: 0 });
     expect(shut.lines).toEqual([28, 29, 30]);
-    expect(shut.earlier).toEqual({ label: "Earlier notes · 27", loads: false });
+    expect(shut.earlier).toEqual({ label: "Earlier changes · 27", loads: false });
     expect(shut.hide).toBeNull();
     // The host's older ones are in the count, and opening reads them only once all held show.
     expect(kinTaskActivityFold(lines, { open: false, older: 12 }).earlier?.label).toBe(
-      "Earlier notes · 39",
+      "Earlier changes · 39",
     );
     const opened = kinTaskActivityFold(lines, { open: true, older: 12 });
     expect(opened.lines).toHaveLength(30);
     expect(opened).toMatchObject({
-      earlier: { label: "Earlier notes · 12", loads: true },
-      hide: "Hide earlier notes",
+      earlier: { label: "Earlier changes · 12", loads: true },
+      hide: "Hide earlier changes",
     });
     expect(kinTaskActivityFold([1, 2], { open: false, older: 0 })).toMatchObject({
       lines: [1, 2],
@@ -915,7 +915,7 @@ describe("a long task folds", () => {
     });
     // An older host only flags more notes: the control still shows, without a count.
     expect(kinTaskActivityFold([1, 2], { open: false, older: null }).earlier?.label).toBe(
-      "Show earlier notes",
+      "Show earlier changes",
     );
   });
 

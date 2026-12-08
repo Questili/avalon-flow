@@ -1,9 +1,11 @@
+import type { KinRecordState } from "@t3tools/contracts";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { kinSentences, type KinAvatarView } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { KinFace } from "./KinAgentFace";
 import { KinAvatar } from "./KinAvatar";
+import { KIN_TASK_MARK_SIZE, KinTaskChatMark } from "./KinWorkStateSymbol";
 
 /**
  * The chat's title in the bar: who the chat is with, and open tasks on a second line. With
@@ -14,6 +16,8 @@ export function KinChatTitle(props: {
   readonly avatar: KinAvatarView;
   /** A direct chat's agent, alive while its chat is open. */
   readonly face?: KinFace | undefined;
+  /** A task's chat shows where its task stands in place of the avatar. */
+  readonly task?: { readonly state: KinRecordState; readonly late: boolean } | null;
   /** Open tasks, such as "Working on 2 tasks"; null hides the second line. */
   readonly detail: string | null;
   readonly maxWidth?: number;
@@ -29,7 +33,15 @@ export function KinChatTitle(props: {
       className="flex-row items-center gap-2"
       style={{ maxWidth: props.maxWidth }}
     >
-      <KinAvatar avatar={props.avatar} size="bar" face={props.face} />
+      {props.task == null ? (
+        <KinAvatar avatar={props.avatar} size="bar" face={props.face} />
+      ) : (
+        <KinTaskChatMark
+          state={props.task.state}
+          late={props.task.late}
+          size={KIN_TASK_MARK_SIZE.bar}
+        />
+      )}
       <View className="shrink">
         <Text
           textRole="body"

@@ -19,7 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../../config.ts";
 import { ServerSettingsService } from "../../../serverSettings.ts";
-import { threadPrefix as dreamThreadPrefix } from "../../dreaming/DreamIsolation.ts";
+import { TOOL_CALL } from "../../../mcp/McpToolExposure.ts";
 import { agentShellScripts, GH_APP_FOLDER } from "../../github/ghSign.ts";
 import { KinEnabled, layer as kinEnabledLayer } from "../../KinEnabled.ts";
 import { KinServer } from "../../KinServer.ts";
@@ -35,7 +35,9 @@ import { REVIEW_SEARCH_REFUSAL, REVIEW_THREAD_PREFIX } from "../outsideReview.ts
 import { TOOL_DISCOVERY_NOTE, withCatalog } from "../toolCatalog.ts";
 import { instructionVersion, renderInstructions } from "../instructions.ts";
 import { instructionPlacement, type InstructionPlacement } from "./providers/provider.ts";
-import { KinAgentSessionPolicy } from "../sessionPolicy.ts";
+import { KinAgentSessionPolicy, workOfId } from "../sessionPolicy.ts";
+import { isLeadTool } from "../SharedTools.ts";
+import { isT3Tool } from "../t3Calls.ts";
 
 /** Where an agent's `gh`, `git` and `kin-as-owner` (`ghSign.ts`) live under Kin's state folder. */
 const GH_SIGN_FOLDER = "gh-sign";
@@ -172,6 +174,40 @@ class GitHubGuardUnavailable extends Schema.TaggedError<
 }
 
 /**
+ * The only tool servers a company seat loads, on every provider and every way a session starts
+ * (start, load, resume, fork): T3's own. Not T3's Tools settings, nor the person's own config.
+ */
+export const COMPANY_SEAT_SERVERS: ReadonlySet<string> = new Set(["t3-code", "t3-code-direct"]);
+
+/**
+ * Whether a provider's name for a tool (`<prefix><server><separator><tool>`) calls T3's own
+ * server: one of COMPANY_SEAT_SERVERS by its exact name, and a tool that server serves. agy joins
+ * with "_", which a server's own name may carry, so `mcp_t3-code_evil_x` is another server's.
+ */
+export const isT3ServerTool = (name: string, prefix: string, separator: string) =>
+  [...COMPANY_SEAT_SERVERS].some((server) => {
+    const head = `${prefix}${server}${separator}`;
+    const tool = name.slice(head.length);
+    return name.startsWith(head) && (isLeadTool(tool) || isT3Tool(tool) || tool === TOOL_CALL);
+  });
+
+/** What a company seat reads when it asks to run another server's tool. */
+export const OTHER_SERVER_REFUSAL = "Only Avalon Flow's own tools run in company work.";
+
+export const ENDED_THREAD_MESSAGE =
+  "This was an Avalon Flow agent's thread and it has ended, so it can be read but not continued. To carry on, ask the agent in Avalon Flow.";
+
+/** An agent thread Kin ended, or work under one it no longer vouches for: no provider opens it. */
+export class KinEndedThread extends Schema.TaggedError<
+  KinEndedThread,
+  { readonly brand: unique symbol }
+>()("KinEndedThread", {}) {
+  override get message() {
+    return ENDED_THREAD_MESSAGE;
+  }
+}
+
+/**
  * Decides, once and for every provider, what a Kin session is: which turn it serves, what it may
  * use and what it is told. A provider's descriptor only applies the plan to its own session.
  */
@@ -182,11 +218,10 @@ export class KinSessions extends Context.Service<
     /** Undefined for a session that isn't Kin's: the provider leaves it as T3 made it. */
     readonly plan: (input: {
       readonly threadId: ThreadId;
-      readonly cwd: string | undefined;
       readonly driver: string;
       /** The PATH the provider would give its shell. */
       readonly path: string | undefined;
-    }) => Effect.Effect<KinSessionPlan | undefined, GitHubGuardUnavailable>;
+    }) => Effect.Effect<KinSessionPlan | undefined, GitHubGuardUnavailable | KinEndedThread>;
   }
 >()("t3/kin/lead/turn/session/KinSessions") {
   static readonly layer = Layer.effect(
@@ -212,11 +247,6 @@ export class KinSessions extends Context.Service<
       });
       const kinDirectory = path.join(config.stateDir, "kin");
       const signDirectory = path.join(kinDirectory, GH_SIGN_FOLDER);
-      const real = (target: string) => fs.realPath(target).pipe(Effect.orElseSucceed(() => target));
-      const within = (parent: string, child: string) => {
-        const relative = path.relative(parent, child);
-        return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
-      };
       const kin = yield* Effect.serviceOption(KinServer);
       const policy = Option.flatMap(kin, (server) =>
         Option.flatMap(server.services, (services) =>
@@ -276,20 +306,16 @@ export class KinSessions extends Context.Service<
       });
       const plan = Effect.fn("KinSessions.plan")(function* (input: {
         readonly threadId: ThreadId;
-        readonly cwd: string | undefined;
         readonly driver: string;
         readonly path: string | undefined;
       }) {
-        const { threadId: thread, cwd } = input;
-        const isKin =
-          cwd !== undefined &&
-          (within(kinDirectory, path.resolve(cwd)) ||
-            within(yield* real(kinDirectory), yield* real(cwd)));
-        const isDream = thread.startsWith(dreamThreadPrefix);
-        // A lead's delegated task runs wherever T3 put it, usually a Scratch folder.
-        const delegated =
-          !isDream && Option.isSome(policy) && (yield* policy.value.delegated(thread));
-        if (!isKin && !delegated) return undefined;
+        const thread = input.threadId;
+        // What the thread is to the company (`companyWork`) decides the seat, never its folder.
+        const work = Option.isSome(policy) ? yield* policy.value.work(thread) : workOfId(thread);
+        if (work === "ended") return yield* new KinEndedThread();
+        if (work === "none") return undefined;
+        const isDream = work === "dream";
+        const delegated = work === "task";
         const recorder = Option.getOrUndefined(policy)?.recordRefusal;
         const base = {
           thread,

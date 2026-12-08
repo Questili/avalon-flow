@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { McpSchema, McpServer } from "effect/ai";
+import { t3CallArguments } from "../lead/t3Calls.ts";
 import {
   McpProvidersOffered,
   McpToolPolicy,
@@ -31,7 +32,11 @@ const toolCallGateFn =
       ? effect
       : refusal(
           target,
-          Predicate.hasProperty(payload, "arguments") ? payload.arguments : undefined,
+          // Kin judges what the tool will act on, whatever shape the caller gave it in.
+          t3CallArguments(
+            target,
+            Predicate.hasProperty(payload, "arguments") ? payload.arguments : undefined,
+          ),
         ).pipe(
           Effect.tap((message) =>
             message === undefined ? Effect.void : (record?.(target, message) ?? Effect.void),

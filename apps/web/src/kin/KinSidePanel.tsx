@@ -27,18 +27,16 @@ import { focusAfterPageLine } from "./KinPageLine";
 import { KIN_PLACE_PATH, kinRecordPlace } from "./kinPlaces";
 import { KinWorkItemSheet } from "./KinWorkItemSheet";
 import {
-  KIN_SIDE_EMPTY,
   kinSideActive,
   kinSideClose,
   kinSideIdOf,
   kinSideItemId,
-  kinSideOpen,
   kinSideScope,
   kinSideShown,
   kinSideSurface,
   type KinSideItem,
-  type KinSideState,
 } from "./kinSidePanelState";
+import { kinSideStore, openKinSide } from "./kinSideStore";
 import { useKinChatOpensIn } from "./useKinChatOpensIn";
 import {
   useKinWork,
@@ -55,22 +53,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
-let state: KinSideState = KIN_SIDE_EMPTY;
-const listeners = new Set<() => void>();
-const set = (next: KinSideState) => {
-  state = next;
-  for (const listener of listeners) listener();
-};
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
-
 type Here = { readonly environmentId: EnvironmentId; readonly orgId: string };
-
-/** Opens the item beside this host's and company's chat as the front tab. */
-export const openKinSide = (here: Here, item: KinSideItem) =>
-  set(kinSideOpen(state, kinSideScope(here.environmentId, here.orgId), item));
 
 // What the main view shows rides on the chat's address, as Settings does over a page: Back
 // closes it, Forward brings it back, and another chat's address has none.
@@ -104,13 +87,13 @@ function useKinSide(here: Here) {
       if (main) address(kinSideItemId(item));
     },
     activate: (id: string) => {
-      set({ ...state, active: id });
+      kinSideStore.set({ ...kinSideStore.get(), active: id });
       if (main) address(id);
     },
     close: (ids: ReadonlySet<string>) => {
-      const next = kinSideClose(state, ids);
+      const next = kinSideClose(kinSideStore.get(), ids);
       const pressed = document.activeElement;
-      set(next);
+      kinSideStore.set(next);
       if (main && opened !== null && ids.has(opened)) return address(next.active);
       // Closing the last tab takes the panel, and the focus inside it, away: the composer gets it.
       if (next.items.length === 0 && pressed instanceof HTMLElement)
@@ -125,7 +108,7 @@ const useKinSideRoom = () => useMediaQuery("lg");
 
 const useKinSideShown = (here: Here) =>
   kinSideShown(
-    useSyncExternalStore(subscribe, () => state),
+    useSyncExternalStore(kinSideStore.subscribe, kinSideStore.get),
     kinSideScope(here.environmentId, here.orgId),
   );
 
