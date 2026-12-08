@@ -36,6 +36,8 @@ const FORWARDED_DIVIDER =
   /^[ \t]*-{2,}[ \t]*(?:original message|forwarded message|begin forwarded message)[ \t]*-*[ \t]*$/i;
 const FORWARDED_INTRO = /^[ \t]*(?:begin[ \t]+)?forwarded message:[ \t]*$/i;
 const FROM_HEADER = /^[ \t]*from:(?:[ \t]|$)/i;
+const MAIL_HEADER_STRONG = /^[ \t]*(?:sent|date|reply-to):(?:[ \t]|$)/i;
+const MAIL_HEADER_ANY = /^[ \t]*(?:from|sent|date|to|cc|subject|reply-to):(?:[ \t]|$)/i;
 const ON_WROTE_LINE = /^[ \t]*on\b.+\bwrote:[ \t]*$/i;
 const ON_START = /^[ \t]*on\b/i;
 const WROTE_END = /\bwrote:[ \t]*$/i;
@@ -47,9 +49,10 @@ const stripFragment = (address: string) => {
 
 // Pasted emails land in `kin_messages.body` as plain text, so skip `>` quotes and fenced blocks
 // and stop at forwarded/reply markers (anything below has no reliable end delimiter).
-const ownTypedText = (body: string) => {
+const splitTypedText = (body: string) => {
   const lines = body.split(/\r?\n/);
   const kept: Array<string> = [];
+  let hasQuoted = false;
   let fence: { readonly char: string; readonly length: number } | undefined;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
@@ -64,9 +67,13 @@ const ownTypedText = (body: string) => {
         fence = undefined;
       continue;
     }
-    if (QUOTE_LINE.test(line)) continue;
+    if (QUOTE_LINE.test(line)) {
+      hasQuoted = true;
+      continue;
+    }
     const open = FENCE_LINE.exec(line)?.[1];
     if (open !== undefined) {
+      hasQuoted = true;
       fence = { char: open[0]!, length: open.length };
       continue;
     }
@@ -75,48 +82,64 @@ const ownTypedText = (body: string) => {
       FORWARDED_INTRO.test(line) ||
       FROM_HEADER.test(line) ||
       ON_WROTE_LINE.test(line)
-    )
+    ) {
+      hasQuoted = true;
       break;
+    }
     const next = lines[i + 1];
     if (
-      ON_START.test(line) &&
       next !== undefined &&
-      next.trim() !== "" &&
-      !QUOTE_LINE.test(next) &&
-      WROTE_END.test(next)
-    )
+      ((ON_START.test(line) &&
+        next.trim() !== "" &&
+        !QUOTE_LINE.test(next) &&
+        WROTE_END.test(next)) ||
+        (MAIL_HEADER_ANY.test(line) &&
+          MAIL_HEADER_ANY.test(next) &&
+          (MAIL_HEADER_STRONG.test(line) || MAIL_HEADER_STRONG.test(next))))
+    ) {
+      hasQuoted = true;
       break;
+    }
     kept.push(line);
   }
-  return kept.join("\n");
+  return { typedText: kept.join("\n"), hasQuoted };
 };
 
-const typedAddresses = (body: string): ReadonlySet<string> =>
-  new Set(extractWebLinks(ownTypedText(body)));
-
-/** Whether a person's own unquoted message that woke this turn carries the address as a token. */
-const personGave = Effect.fnUntraced(function* (lead: Lead, address: string) {
-  const wanted = normalizeWebAddress(address);
-  if (wanted === undefined) return false;
+/** Chat messages that woke this turn, split into the person's own text and any pasted/quoted part. */
+const wakingMessages = Effect.fnUntraced(function* (lead: Lead) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
+  const rows = yield* sql<{ body: string; typed: number }>`SELECT m.body,
+      CASE WHEN ${typedBy(sql, "m", sql.literal("json_extract(e.json, '$.provenance.personId')"), sql.literal("json_extract(e.json, '$.chatId')"))}
+        THEN 1 ELSE 0 END AS typed
+    FROM kin_events e
     JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
       AND m.chat_id = json_extract(e.json, '$.chatId')
     WHERE e.org_id = ${lead.orgId} AND e.agent_id = ${lead.agentId}
-      AND e.wakeup_id = ${lead.wakeupId} AND e.tag = 'chat.message'
-      AND ${typedBy(sql, "m", sql.literal("json_extract(e.json, '$.provenance.personId')"), sql.literal("json_extract(e.json, '$.chatId')"))}`;
-  return rows.some((row) => typedAddresses(row.body).has(wanted));
+      AND e.wakeup_id = ${lead.wakeupId} AND e.tag = 'chat.message'`;
+  return rows.map((row) => ({ ...splitTypedText(row.body), typed: row.typed === 1 }));
 });
 
 /**
  * One public page, read through the guard; the turn is marked outside-read before its text
- * returns. After outside text, an address could carry what the turn knows to whoever owns the
- * site, so only one a person typed this turn or a link something this turn read gave, goes.
+ * returns. Once outside text is in the turn — read by a tool or pasted/forwarded into chat — an
+ * address could carry what the turn knows to whoever owns the site, so only one a person typed
+ * this turn outside quoted blocks or a link something this turn read gave, goes.
  */
 const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPageInput.Type) {
   const address = stripFragment(input.url.trim());
-  if ((yield* outsideRead(lead)) && !pageSeen(lead, address) && !(yield* personGave(lead, address)))
-    return yield* new KinChatError({ reason: "not_allowed", message: PAGE_NOT_GIVEN });
+  if (!pageSeen(lead, address)) {
+    const outside = yield* outsideRead(lead);
+    const messages = yield* wakingMessages(lead);
+    if (outside || messages.some((message) => message.hasQuoted)) {
+      const wanted = normalizeWebAddress(address);
+      const gave =
+        wanted !== undefined &&
+        messages.some(
+          (message) => message.typed && extractWebLinks(message.typedText).includes(wanted),
+        );
+      if (!gave) return yield* new KinChatError({ reason: "not_allowed", message: PAGE_NOT_GIVEN });
+    }
+  }
   const page = yield* (yield* KinWebPages).read(address);
   yield* markOutside(lead, `web:${new URL(page.url).hostname.slice(0, 120)}`);
   yield* rememberPages(lead, [address, page.url, ...page.links, ...extractWebLinks(page.text)]);
