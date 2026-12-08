@@ -40,7 +40,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 
-import ChatMarkdown from "../components/ChatMarkdown";
+import { KinMarkdown } from "./KinMarkdown";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import {
@@ -598,7 +598,7 @@ function AgentCharacter(props: {
     );
   const shown = (text: string) => (
     <div className="max-h-96 overflow-y-auto rounded-md border border-border px-3 py-2 text-sm">
-      <ChatMarkdown text={kinDocMarkdown(text)} cwd={undefined} environmentId={environmentId} />
+      <KinMarkdown text={kinDocMarkdown(text)} cwd={undefined} environmentId={environmentId} />
     </div>
   );
 
@@ -649,7 +649,7 @@ function AgentCharacter(props: {
               </span>
             </summary>
             <div className="mt-2 max-h-96 overflow-y-auto">
-              <ChatMarkdown
+              <KinMarkdown
                 text={kinDocMarkdown(parts.kin)}
                 cwd={undefined}
                 environmentId={environmentId}

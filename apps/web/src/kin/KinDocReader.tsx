@@ -32,7 +32,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "r
 import { createPortal } from "react-dom";
 
 import { kinDocFileId, kinDocMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
-import ChatMarkdown from "../components/ChatMarkdown";
+import { KinMarkdown } from "./KinMarkdown";
 import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import {
@@ -518,7 +518,7 @@ export function KinDocReader(
             >
               {kinDocPieces(doc.body, doc).map((piece, index) =>
                 piece.type === "text" ? (
-                  <ChatMarkdown
+                  <KinMarkdown
                     key={kinDocPieceKey(piece, index)}
                     text={kinDocMarkdown(piece.text, fileImageSource)}
                     cwd={undefined}
