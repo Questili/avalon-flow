@@ -2,7 +2,7 @@ import type { AppRouter } from "../router";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { kinListAt } from "./kinListSwitch";
 
-type CodingService = (router: AppRouter) => Promise<void>;
+type CodingService = (router: AppRouter) => Promise<unknown>;
 
 const CODING_SERVICES: ReadonlyArray<CodingService> = [
   () =>
