@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import { mFallback, msg, type M } from "gt-i18n";
 
 import { KIN_RETIRED_LABEL } from "./kinAgentRetire.ts";
+import { kinAskRefStatus } from "./kinAskBlocks.ts";
 import { kinAgentAvatar, type KinAvatarView } from "./kinScreenState.ts";
 import { kinFailureText } from "./kinAnswers.ts";
 
@@ -28,13 +29,19 @@ type GroupMember = KinChatMembersResult["members"][number];
 
 /** A system line as its reader reads it: Kin's "now manages this group" line in their language. */
 export function kinSystemLineText(
-  row: { readonly message: Pick<KinMessage, "groupManager">; readonly text: string },
+  row: {
+    readonly message: Pick<KinMessage, "groupManager" | "askRef">;
+    readonly text: string;
+  },
   resolve: M = mFallback,
 ): string {
   const manager = row.message.groupManager;
-  if (manager === undefined) return row.text;
-  const { name } = manager;
-  return resolve(msg`${{ name }} now manages this group.`);
+  if (manager !== undefined) {
+    const { name } = manager;
+    return resolve(msg`${{ name }} now manages this group.`);
+  }
+  const askStatus = kinAskRefStatus(row.message);
+  return askStatus === null ? row.text : `${row.text} · ${askStatus}`;
 }
 
 /** Whether its owner may add to this group: the host refuses every add to the Team room. */

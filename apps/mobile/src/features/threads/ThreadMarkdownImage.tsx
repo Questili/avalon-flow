@@ -8,6 +8,7 @@ import { T, useGT } from "gt-react-native";
 import { createContext, useContext, useId, useState } from "react";
 import { fetch } from "expo/fetch";
 import { parse, SvgAst, type JsxAST } from "react-native-svg";
+import { kinSealSvg } from "../chats/kinSvgSeal";
 import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -82,7 +83,7 @@ const svgDocumentAtom = Atom.family((uri: string) =>
       try: async (signal): Promise<SvgDocument> => {
         const xml = await readSvgXml(uri, signal);
         signal.throwIfAborted();
-        const ast = parse(xml);
+        const ast = parse(xml, kinSealSvg);
         if (!ast) throw new Error("SVG has no root element");
         return { ast, size: resolveSvgImageSize(ast.props) };
       },

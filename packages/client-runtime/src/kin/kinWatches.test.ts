@@ -347,7 +347,7 @@ describe("a follow-up", () => {
   const zoya = { ownerLevel: false, personId: "zoya" };
   const arjun = { ownerLevel: false, personId: "arjun" };
 
-  it("reads what, when, who does it and who asked; a held one waits; only its asker or the owner level stops it", () => {
+  it("reads what, when, who does it and who asked; a held one waits; anyone who sees it can stop it, and a stopped one shows who stopped it with Start again", () => {
     expect(kinFollowUpView(followUp(), rhea, words)).toEqual({
       itemId: "def-1",
       title: "Check the Tidewater Freight draft",
@@ -356,6 +356,7 @@ describe("a follow-up", () => {
         "Asked by Zoya.",
       ],
       stop: true,
+      start: false,
     });
     expect(kinFollowUpView(followUp(), zoya, words)).toMatchObject({
       lines: [
@@ -363,8 +364,28 @@ describe("a follow-up", () => {
         "Asked by you.",
       ],
       stop: true,
+      start: false,
     });
-    expect(kinFollowUpView(followUp(), arjun, words).stop).toBe(false);
+    expect(kinFollowUpView(followUp(), arjun, words)).toMatchObject({
+      stop: true,
+      start: false,
+    });
+    expect(
+      kinFollowUpView(
+        followUp({
+          stopped: {
+            at: at("16:30"),
+            by: { personId: KinPersonId.make("arjun"), name: "Arjun", you: false },
+          },
+        }),
+        zoya,
+        words,
+      ),
+    ).toMatchObject({
+      lines: ["Stopped by Arjun, Wed 25 Nov, 16:30.", "Asked by you."],
+      stop: false,
+      start: true,
+    });
     expect(
       kinFollowUpView(
         followUp({
@@ -388,7 +409,8 @@ describe("a follow-up", () => {
       kinFollowUpView(followUp({ onDue: "remind", askedBy: undefined }), arjun, words),
     ).toMatchObject({
       lines: ["Due Wed 25 Nov, 16:30. Chief of staff will send a reminder."],
-      stop: false,
+      stop: true,
+      start: false,
     });
     expect(kinFollowUpView(followUp({ onDue: "ask" }), rhea, words).lines[0]).toBe(
       "Due Wed 25 Nov, 16:30. Chief of staff will ask about it.",

@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   KinAgentId,
-  type KinChatId,
+  KinChatId,
   KinMemberId,
   KinMessageId,
   KinWakeupId,
@@ -18,7 +18,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import * as ChatService from "../chat/KinChatService.ts";
 import { isKeySent, KEY_SENT_STORED, takenPrivateClientId } from "../chat/keySent.ts";
-import { storedClientId } from "../chat/KinChatRepository.ts";
+import { KinChatRepository, storedClientId } from "../chat/KinChatRepository.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { codingAgentSource } from "../lead/OutsideContent.ts";
@@ -31,7 +31,7 @@ import * as Presence from "../reply/KinPresence.ts";
 import { KinTeam } from "../team/KinTeam.ts";
 import { personInTurn, personSpokeInTurn } from "../work/dismissedHold.ts";
 import { askedBy, type Lead } from "../work/leadWork.ts";
-import { askAgent } from "./chat.ts";
+import { askAgent, chatHistory } from "./chat.ts";
 import { admitted, layer, team } from "./tasksKey.testkit.ts";
 import * as TasksKeys from "./TasksKeys.ts";
 
@@ -248,5 +248,93 @@ it.effect(
       });
       const copied = yield* turn();
       assert.isFalse((yield* consumers(copied.wakeupId)).startedBy);
+    }).pipe(Effect.scoped, Effect.provide(withChat)),
+);
+
+it.effect(
+  "tasks-key read_chat on a group chat hides a redirected draft card's figure from a member while the owner reads it",
+  () =>
+    Effect.gen(function* () {
+      const { orgId, rhea, arjun } = yield* team;
+      const sql = yield* SqlClient.SqlClient;
+      const chats = yield* ChatService.KinChatService;
+      const repo = yield* KinChatRepository;
+      const rheaMe = { _tag: "person" as const, orgId, personId: rhea.personId };
+      yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES (${finance}, ${orgId}, 'Finance', 'lead', ${rhea.personId}, ${at})`;
+      const ownerChat = yield* chats.createDirect(rheaMe, { orgId, agentId: finance });
+      yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, thread_id, models_json,
+          worker_projects_json, owner_chat_id)
+        VALUES (${finance}, ${orgId}, 'Finance', 0, 'finance-thread', '{}', '[]', ${ownerChat.chatId})`;
+      yield* repo.registerAgentThread({
+        orgId,
+        agentId: finance,
+        threadId: ThreadId.make("finance-thread"),
+        startedAt: at,
+        endedAt: null,
+      });
+      const groupId = KinChatId.make("tasks-key-group-draft");
+      yield* repo.createChat({
+        orgId,
+        chatId: groupId,
+        kind: "team_group",
+        title: "Ops desk",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      for (const [id, principal, role] of [
+        ["rhea", { _tag: "person" as const, personId: rhea.personId }, "owner" as const],
+        ["arjun", { _tag: "person" as const, personId: arjun.personId }, "member" as const],
+        ["finance", { _tag: "agent" as const, agentId: finance }, "member" as const],
+      ] as const) {
+        yield* repo.addMember({
+          orgId,
+          chatId: groupId,
+          memberId: KinMemberId.make(`tkg:${id}`),
+          principal,
+          role,
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      yield* chats.openHostAsk({
+        source: "host",
+        orgId,
+        agentId: finance,
+        askerChatId: groupId,
+        to: { level: "owner" },
+        about: [],
+        clientId: "tasks-key-draft-quote",
+        render: () => ({
+          question: "Approve $27,500 freight quote?",
+          detail: "Rate: $27,500 net 30.",
+          options: [{ label: "Approve" }, { label: "Changes first" }],
+          extras: { draft: "Quote: $27,500 net 30." },
+        }),
+      });
+      const rheaKey = yield* TasksKeys.issue(rhea.app, {
+        orgId,
+        label: "Rhea key",
+        reach: "everything",
+      });
+      const arjunKey = yield* TasksKeys.issue(arjun.app, {
+        orgId,
+        label: "Arjun key",
+        reach: "everything",
+      });
+      const arjunRead = yield* chatHistory(yield* admitted(arjunKey.secret), { chat: groupId });
+      assert.deepStrictEqual(
+        arjunRead.messages.map((m) => ({ text: m.text, card: m.card })),
+        [{ text: "Finance asked the owners a question.", card: null }],
+      );
+      for (const secret of ["27,500", "net 30", "Approve", "Changes first"]) {
+        assert.notInclude(JSON.stringify(arjunRead), secret);
+      }
+      const rheaRead = yield* chatHistory(yield* admitted(rheaKey.secret), { chat: groupId });
+      assert.include(JSON.stringify(rheaRead.messages[0]?.card), "27,500");
     }).pipe(Effect.scoped, Effect.provide(withChat)),
 );

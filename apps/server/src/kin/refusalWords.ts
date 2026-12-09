@@ -6,6 +6,8 @@ export const REFUSAL_WORDS = {
   confirmSend: "Only the owner or a co-owner confirms what Avalon Flow sends, so nothing was sent.",
   confirmPayment: "Only the owner or a co-owner confirms money received.",
   shareItem: "Only the owner lets the team know an item",
+  askUnreadable:
+    "That person can't read what this card shows; ask the owner or a co-owner instead.",
   cardChanged: "This card changed or was answered. Look at it again.",
   expenseOnly: "Only money out can be recorded as an expense.",
   unsupportedPhoto: "Avalon Flow can't read this kind of photo: add it as a JPEG or PNG.",

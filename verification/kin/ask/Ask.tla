@@ -321,9 +321,13 @@ Migrate(a) ==
                  ring, rings,
                  answer, outbox, mem, inflight>>
 
-(* Who may read an ask's content: a personal ask, its person; an owner-level ask, anyone owner
-   level at the read (from their own Waiting on you, never another person's chat). *)
-Readable(p, a) == IF person[a] = Owners THEN role[p] \in OwnerLevel ELSE p = person[a]
+(* Who may read an ask's content: a personal ask, its person when they may still read what it
+   shows (not a demoted person on a protected card); an owner-level ask, anyone owner level at
+   the read (from their own Waiting on you, never another person's chat). *)
+Readable(p, a) ==
+  IF person[a] = Owners
+    THEN role[p] \in OwnerLevel
+    ELSE p = person[a] /\ (act[a] = "prot" => role[p] \in OwnerLevel)
 
 (* kin.asks.get: the client asks for the card by id to draw it in place where the group line is.
    Only someone who may read it gets it; anyone else gets not_found. *)
@@ -332,6 +336,7 @@ ReadById(p, a) ==
   /\ \/ Readable(p, a)
      \/ Broken = "read-by-membership" /\ where[a] = "group" /\ person[a] # Owners
      \/ Broken = "teammate-reads-owners" /\ person[a] = Owners
+     \/ Broken = "read-unreadable-person" /\ p = person[a] /\ act[a] = "prot"
   /\ leak' = [leak EXCEPT ![a] = TRUE]
   /\ UNCHANGED <<world, st, shape, ring, rings, msg, runs, ranStale, via, byWho, byRole, outbox, mem,
                  inflight>>

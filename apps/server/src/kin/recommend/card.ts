@@ -18,7 +18,7 @@ import { isOrgPaused } from "../lead/orgState.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import * as BankSenders from "../work/statements/bankSenders.ts";
 import type { RecommendPlan } from "../widgets/cardPlans.ts";
-import { DECLINE_QUIET_MS, onlyOwner, ruleContext, storedRows } from "./ledger.ts";
+import { onlyOwner, ruleContext, storedRows } from "./ledger.ts";
 import { accountList } from "./bankSenderCopy.ts";
 import { type RecommendChange, agentNow, connectionNow, limitNow, ruleFor } from "./rules.ts";
 
@@ -290,12 +290,7 @@ export const runRecommend = Effect.fn("KinRecommendCard.run")(function* (
         };
   }
   if (plan.answer === "not_now") {
-    const [declined] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
-      FROM kin_recommendations WHERE org_id = ${orgId} AND rule = ${row.rule}
-        AND subject = ${row.subject} AND state = 'declined'`;
-    const times = declined?.count ?? 0;
-    const until = times < DECLINE_QUIET_MS.length ? now + DECLINE_QUIET_MS[times]! : null;
-    yield* settle("declined", until);
+    yield* settle("declined", null);
     // The card stays in the chat as history: it says what the tap did, not what holds now.
     return { title: NOT_NOW, text: LEFT_AS_IS };
   }
