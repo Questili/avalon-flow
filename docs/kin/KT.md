@@ -108,9 +108,9 @@ Set up the repo as upstream's [development runbook](../operations/00_development
      --model claudeAgent:<model>
    ```
 
-   **A lead must run on Claude.** Only Claude sessions get the lead's no-shell tool set, so creation refuses any other provider. Delegated tasks can use any provider.
+   Leads and delegated helper tasks follow the same provider allowlist: Claude by default, plus OpenAI once **Agents on other providers** is on in Settings → Agents (a dev server also allows the dev-only ones; see [docs/kin/providers.md](providers.md)).
 
-Real lead turns cost money. Use the cheapest Claude model while developing.
+Real lead turns cost money. Use an inexpensive model on a supported provider while developing.
 
 To verify without a model, `node scripts/kin-verify.ts up` starts an isolated, seeded Avalon Flow whose leads run on a scripted no-model agent (allowed only on a dev server); `.agents/skills/verify-kin/SKILL.md` covers it and its lifecycle scripts.
 Every Avalon Flow route, pane, phone screen and agent tool belongs to a feature in `apps/server/src/kin/featureMap/feature-map.yaml`; `featureMap.test.ts` fails when one is unlisted, a proof file is missing, or a path breaks the depth rule without a reason, and `node apps/server/scripts/kin-feature-map.ts <out.md>` renders it.

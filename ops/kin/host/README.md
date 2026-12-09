@@ -137,7 +137,7 @@ KIN_ENABLED=true node ~/kin-current/apps/server/dist/bin.mjs kin lead create --b
   --model claudeAgent:<model>
 ```
 
-The lead starts at L0 with a direct chat to you. Models are `<provider instance id>:<model>`, and both must be Claude instances: a lead runs only on Claude. Instead of `--session` you can pass `--person kin-default-owner`. Either one has to resolve to the Avalon Flow owner.
+The lead starts at L0 with a direct chat to you. `--model` takes `<provider instance id>:<model>` on a supported provider (Claude by default, or OpenAI once **Agents on other providers** is on in Settings → Agents; see [docs/kin/providers.md](../../../docs/kin/providers.md)). Instead of `--session` you can pass `--person kin-default-owner`. Either one has to resolve to the Avalon Flow owner.
 
 A charter says what the lead does, in the words the lead should use with you. Write what it does itself, not what it hands away: a lead told it "never does another lead's work" will send you to ask someone else. For a chief of staff, something like: "The owner's chief of staff and front door. Takes any request and answers it from what it can read: repos, PRs, CI and memory. Keeps one agenda across leads, runs reminders and routines, and sends a short daily brief." Change one later with `kin lead charter <agent id> --charter <text>`; it applies at the lead's next turn.
 
