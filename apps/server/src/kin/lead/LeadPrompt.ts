@@ -2021,9 +2021,7 @@ export class KinLeadPrompt extends Context.Service<
             (message) =>
               message.seq >= from &&
               message.status === "posted" &&
-              (ownerOnly ||
-                !isAgentHandoff(message) ||
-                message.messageId.startsWith("kin-forwarded-context-")) &&
+              (ownerOnly || !isAgentHandoff(message)) &&
               (message.author._tag !== "system" ||
                 isOutcomeLine(message.messageId) ||
                 (continued && ownerOnly && message.messageId.startsWith("bills:"))) &&
@@ -2322,7 +2320,7 @@ export class KinLeadPrompt extends Context.Service<
         // In a teammate's direct chat, show only the status of relays that teammate asked for.
         const personRelays =
           ownerOnly || lane === undefined
-            ? []
+            ? { relays: [], more: [] }
             : yield* Effect.gen(function* () {
                 const people = yield* sql<{
                   personId: KinPersonId;
@@ -2332,11 +2330,11 @@ export class KinLeadPrompt extends Context.Service<
                   WHERE c.org_id = ${orgId} AND c.chat_id = ${lane.chatId} AND c.kind = 'direct'
                     AND m.principal_kind = 'person' AND m.left_at IS NULL
                   LIMIT 2`;
-                if (people.length !== 1) return [];
+                if (people.length !== 1) return { relays: [], more: [] };
                 return yield* relaysFor({ orgId, agentId, now, personId: people[0]!.personId });
               }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.orElseSucceed(() => []),
+                Effect.orElseSucceed(() => ({ relays: [], more: [] })),
               );
         // Kin's facts on what needs attention, on turns a fact or the morning brief woke; owner-only.
         const pulseWoke = input.events.flatMap((event) =>
@@ -3319,7 +3317,7 @@ export class KinLeadPrompt extends Context.Service<
                   ownerPart("message", STARTED_RULE),
                   ownerPart("message", quote(QUOTE_LABELS.started, started, true)),
                 ]),
-          ...(personRelays.length === 0
+          ...(personRelays.relays.length === 0
             ? []
             : [
                 sharedPart("message", PROMPT_HEADINGS.started),
@@ -3327,7 +3325,11 @@ export class KinLeadPrompt extends Context.Service<
                   "message",
                   quote(
                     QUOTE_LABELS.started,
-                    { asOf: DateTime.formatIso(DateTime.makeUnsafe(now)), relays: personRelays },
+                    {
+                      asOf: DateTime.formatIso(DateTime.makeUnsafe(now)),
+                      relays: personRelays.relays,
+                      ...(personRelays.more.length === 0 ? {} : { more: personRelays.more }),
+                    },
                     true,
                   ),
                 ),
