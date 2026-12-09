@@ -567,32 +567,42 @@ describe("readContainedFile", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses a hard link under an agent root even when the caller allows them", () =>
-    Effect.gen(function* () {
-      const root = NodeFS.realpathSync(yield* tempDir);
-      const agentRoot = NodePath.join(root, "agent");
-      const serverRoot = NodePath.join(root, "server");
-      NodeFS.mkdirSync(agentRoot);
-      NodeFS.mkdirSync(serverRoot);
-      const outsideSecret = NodePath.join(root, "secret.txt");
-      NodeFS.writeFileSync(outsideSecret, "CANARY-OUTSIDE");
-      NodeFS.linkSync(outsideSecret, NodePath.join(agentRoot, "linked.txt"));
-      NodeFS.linkSync(outsideSecret, NodePath.join(serverRoot, "linked.txt"));
+  it.effect(
+    "refuses a hard link under an agent root, even when the caller allows them, only while the agent sandbox is on",
+    () =>
+      Effect.gen(function* () {
+        const root = NodeFS.realpathSync(yield* tempDir);
+        const agentRoot = NodePath.join(root, "agent");
+        const serverRoot = NodePath.join(root, "server");
+        NodeFS.mkdirSync(agentRoot);
+        NodeFS.mkdirSync(serverRoot);
+        const outsideSecret = NodePath.join(root, "secret.txt");
+        NodeFS.writeFileSync(outsideSecret, "CANARY-OUTSIDE");
+        NodeFS.linkSync(outsideSecret, NodePath.join(agentRoot, "linked.txt"));
+        NodeFS.linkSync(outsideSecret, NodePath.join(serverRoot, "linked.txt"));
+        const read = (fence: "on" | "off") =>
+          Effect.acquireUseRelease(
+            Effect.sync(() => vi.stubEnv("KIN_AGENT_FENCE", fence)),
+            () =>
+              Effect.promise(async () => ({
+                agent: await readContainedFile(NodePath.join(agentRoot, "linked.txt"), {
+                  allowedRoots: [{ kind: "agent", path: agentRoot, trustedParent: root }],
+                  singleLink: false,
+                }),
+                server: await readContainedFile(NodePath.join(serverRoot, "linked.txt"), {
+                  allowedRoots: [{ kind: "server", path: serverRoot }],
+                  singleLink: false,
+                }),
+              })),
+            () => Effect.sync(() => vi.unstubAllEnvs()),
+          );
 
-      const underAgent = yield* Effect.promise(() =>
-        readContainedFile(NodePath.join(agentRoot, "linked.txt"), {
-          allowedRoots: [{ kind: "agent", path: agentRoot, trustedParent: root }],
-          singleLink: false,
-        }),
-      );
-      assert.deepStrictEqual(underAgent, { _tag: "refused", code: "hard_link" });
-      const underServer = yield* Effect.promise(() =>
-        readContainedFile(NodePath.join(serverRoot, "linked.txt"), {
-          allowedRoots: [{ kind: "server", path: serverRoot }],
-          singleLink: false,
-        }),
-      );
-      assert.strictEqual(underServer._tag, "ok");
-    }).pipe(Effect.scoped),
+        const on = yield* read("on");
+        assert.deepStrictEqual(on.agent, { _tag: "refused", code: "hard_link" });
+        assert.strictEqual(on.server._tag, "ok");
+        const off = yield* read("off");
+        assert.strictEqual(off.agent._tag, "ok");
+        assert.strictEqual(off.server._tag, "ok");
+      }).pipe(Effect.scoped),
   );
 });

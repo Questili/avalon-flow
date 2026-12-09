@@ -11,6 +11,7 @@ import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceVideoPreviewPath,
 } from "@t3tools/shared/filePreview";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import { isNetworkPath } from "@t3tools/shared/path";
 import * as ByteSize from "effect/ByteSize";
@@ -24,6 +25,7 @@ import * as Stream from "effect/Stream";
 import { base64UrlDecodeUtf8 } from "../auth/utils.ts";
 import { openMediaFile, type OpenMediaFile } from "../assets/MediaFile.ts";
 import * as ServerConfig from "../config.ts";
+import { agentFenceSwitchedOn } from "./fence/switch.ts";
 import { descriptorBackend, descriptorPath, openRelative } from "./openBeneath.ts";
 
 export type ContainedFileRefusalCode =
@@ -84,7 +86,8 @@ export interface ReadContainedFileOptions {
   readonly maxBytes?: number | undefined;
   /**
    * Require `nlink === 1` (reject hard links). Defaults to `true`, and is always `true` under an
-   * `"agent"` root: an agent can link a file it may not read into a folder it writes.
+   * `"agent"` root while the agent sandbox is on: a sandboxed agent could link a file it may not
+   * read into a folder it writes.
    */
   readonly singleLink?: boolean | undefined;
 }
@@ -342,13 +345,15 @@ const checkVerifiedRootMatchesPath = async (
 /**
  * Opens `relativePath` beneath a verified open workspace root handle (`openBeneath.ts`),
  * verifies `fstat` matches `canonicalFile`, and re-checks the workspace root's identity after.
+ * With `singleLink`, a file with a second hard link is refused as `"hard_link"`.
  */
 const openFileBoundToVerifiedRoot = async (
   verified: Extract<VerifiedWorkspaceRoot, { readonly _tag: "dir" }>,
   canonicalRoot: string,
   relativePath: string,
   canonicalFile: string,
-): Promise<OpenMediaFile | null> => {
+  singleLink: boolean,
+): Promise<OpenMediaFile | "hard_link" | null> => {
   if (!(await checkVerifiedRootMatchesPath(verified, canonicalRoot))) return null;
   const directExpected = NodePath.resolve(canonicalRoot, relativePath) === canonicalFile;
   const segments = relativePath.split(/[\\/]/).filter((segment) => segment.length > 0);
@@ -358,6 +363,7 @@ const openFileBoundToVerifiedRoot = async (
 
   const walkedDirs: Array<AnchoredDirectory> = [];
   let handle: NodeFS.promises.FileHandle | null = null;
+  let leafDir: Pick<AnchoredDirectory, "handle"> | null = null;
   try {
     if (directExpected) {
       let current = verified.rootDir;
@@ -367,6 +373,7 @@ const openFileBoundToVerifiedRoot = async (
         walkedDirs.push(opened);
         current = opened;
       }
+      leafDir = current;
       handle = await openBeneathAnchor(
         current,
         segments[segments.length - 1]!,
@@ -387,8 +394,9 @@ const openFileBoundToVerifiedRoot = async (
     let kept = false;
     try {
       const info = await handle.stat({ bigint: true });
-      // A second link may name a file outside the workspace, which an agent can make there.
-      if (!info.isFile() || info.ino === 0n || info.nlink !== 1n) return null;
+      if (!info.isFile() || info.ino === 0n) return null;
+      // A second link may name a file outside the workspace, which a sandboxed agent could make.
+      if (singleLink && info.nlink !== 1n) return "hard_link";
       const matchesCanonical = async () => {
         const canonicalStat = await NodeFS.promises
           .lstat(canonicalFile, { bigint: true })
@@ -408,7 +416,14 @@ const openFileBoundToVerifiedRoot = async (
           descriptorPath(handle),
           descriptorPath(verified.rootDir.handle),
         ]);
-        if (fileReal !== canonicalFile || rootReal !== canonicalRoot) return null;
+        // macOS may name a hard-linked file by another of its links. The leaf was opened as one
+        // name without following a link, so the folder it was opened in names it as well.
+        const named =
+          fileReal === canonicalFile ||
+          (info.nlink > 1n &&
+            leafDir !== null &&
+            (await descriptorPath(leafDir.handle)) === NodePath.dirname(canonicalFile));
+        if (!named || rootReal !== canonicalRoot) return null;
       } else {
         const resolved = await NodeFS.promises
           .realpath(NodePath.join(canonicalRoot, relativePath))
@@ -454,6 +469,9 @@ export const bindWs = Effect.fn("KinContainedFile.bindWs")(function* (
 ) {
   if (Option.isNone(canonicalRoot) || Option.isNone(canonicalFile)) return false;
   const config = yield* ServerConfig.ServerConfig;
+  // At serve, `serveBoundAsset` refuses a hard link itself, and can say why.
+  const singleLink =
+    input.fromClaim !== true && agentFenceSwitchedOn(yield* HostProcess.Environment);
   return yield* Effect.promise(async () => {
     const verified = await openVerifiedWorkspaceRoot(input.workspaceRoot, config, {
       allowPersonRootLink: input.fromClaim !== true,
@@ -467,8 +485,9 @@ export const bindWs = Effect.fn("KinContainedFile.bindWs")(function* (
         canonicalRoot.value,
         resolved.relativePath,
         canonicalFile.value,
+        singleLink,
       );
-      if (bound === null) return false;
+      if (bound === null || bound === "hard_link") return false;
       await bound.handle.close().catch(() => {});
       return true;
     } finally {
@@ -521,6 +540,7 @@ export const mayFollowOutsideWorkspaceLink = Effect.fn(
   }
   if (workspaceRoot === undefined) return true;
   const config = yield* ServerConfig.ServerConfig;
+  const singleLink = agentFenceSwitchedOn(yield* HostProcess.Environment);
   return yield* Effect.promise(async () => {
     const verified = await openVerifiedWorkspaceRoot(workspaceRoot, config, {
       allowPersonRootLink: true,
@@ -554,8 +574,9 @@ export const mayFollowOutsideWorkspaceLink = Effect.fn(
             resolvedRoot,
             relFromWorkspace,
             canonicalFile,
+            singleLink,
           );
-          if (bound === null) return false;
+          if (bound === null || bound === "hard_link") return false;
           await bound.handle.close().catch(() => {});
         }
         const canonical = await realOrResolved(canonicalFile);
@@ -775,19 +796,21 @@ class OpenedFileRefusedError extends Schema.TaggedError<OpenedFileRefusedError>(
   { path: Schema.String },
 ) {
   override get message(): string {
-    return `'${this.path}' isn't a plain file with one link, or changed while it was opened.`;
+    return `'${this.path}' isn't a plain file (with one link while the agent sandbox is on), or changed while it was opened.`;
   }
 }
 
 /**
- * The whole of a regular file with one link, read through a descriptor opened without following a
- * link and without blocking, so a link or a FIFO swapped in at its path is refused, not followed.
+ * The whole of a regular file, read through a descriptor opened without following a link and
+ * without blocking, so a link or a FIFO swapped in at its path is refused, not followed. While the
+ * agent sandbox is on, a file with a second hard link is refused too.
  */
 export const readOpenedFile = Effect.fn("KinContainedFile.readOpenedFile")(function* (
   filePath: string,
 ) {
+  const singleLink = agentFenceSwitchedOn(yield* HostProcess.Environment);
   const file = yield* openMediaFile(filePath);
-  if (file === null || file.info.nlink !== 1n) {
+  if (file === null || (singleLink && file.info.nlink !== 1n)) {
     return yield* new OpenedFileRefusedError({ path: filePath });
   }
   return new Uint8Array(yield* Effect.promise(() => file.handle.readFile()));
@@ -905,6 +928,9 @@ type BoundAssetResponder<R, E> = (
  * workspace root handle before serving, never re-opening a swapped symlink by path.
  * Falls back to `respond` unchanged for non-workspace assets and user-chosen network roots.
  */
+export const HARD_LINK_REFUSED =
+  "Not Found: this file has a second hard link, and files like that aren't opened while the agent sandbox is on.";
+
 export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetResponder<R, E>) =>
   Effect.fn("KinContainedFile.serveBoundAsset")(function* (
     asset: BoundAssetFileInput,
@@ -949,6 +975,7 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
     if (relativePath === null) return yield* callRespond(asset);
 
     const config = yield* ServerConfig.ServerConfig;
+    const singleLink = agentFenceSwitchedOn(yield* HostProcess.Environment);
     const opened = yield* Effect.acquireRelease(
       Effect.promise(async () => {
         const verified = await openVerifiedWorkspaceRoot(workspaceRoot, config, {
@@ -965,8 +992,10 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
             workspaceRoot,
             relativePath,
             asset.path,
+            singleLink,
           );
           if (file === null) return { _tag: "refused" as const };
+          if (file === "hard_link") return { _tag: "hard_link" as const };
           if (!(await checkBoundRootPin(verified, workspaceRoot, claims))) {
             await file.handle.close().catch(() => {});
             return { _tag: "refused" as const };
@@ -985,6 +1014,9 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
     if (opened._tag === "network") return yield* callRespond(asset);
     if (opened._tag === "refused") {
       return HttpServerResponse.text("Not Found", { status: 404 });
+    }
+    if (opened._tag === "hard_link") {
+      return HttpServerResponse.text(HARD_LINK_REFUSED, { status: 404 });
     }
     const openFile = opened.file;
 
@@ -1367,7 +1399,9 @@ export const readContainedFile = async (
 
     const read = await readFromAnchoredDirectory(current, fileName, {
       maxBytes: options.maxBytes,
-      singleLink: agentWritable || options.singleLink,
+      singleLink:
+        (agentWritable && agentFenceSwitchedOn(HostProcess.Environment.defaultValue())) ||
+        options.singleLink,
     });
     if (read._tag === "refused") return read;
 

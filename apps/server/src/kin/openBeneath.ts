@@ -177,7 +177,7 @@ export const layerStartupProbe = Layer.effectDiscard(
       );
     } else if (backend === null && HostProcess.Platform.defaultValue() === "linux") {
       yield* Effect.logWarning(
-        "Files inside folders are checked by path on this system, which has no /proc/self/fd.",
+        "File reads on this host are not protected against a folder swapped while they are read: the safe way of opening files could not start (no working /proc/self/fd, or /usr is not a plain folder), so files are checked by path only.",
       );
     }
   }),

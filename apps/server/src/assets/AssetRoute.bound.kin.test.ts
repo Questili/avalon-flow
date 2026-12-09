@@ -6,6 +6,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import { ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { HTML_RENDER_FULLSCREEN_PARAM } from "@t3tools/shared/htmlRender";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { describe, expect, it } from "@effect/vitest";
@@ -21,6 +22,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { layerAssetRoute } from "../http.ts";
+import { HARD_LINK_REFUSED } from "../kin/containedFile.ts";
 import { aroundChildOpen, useDescriptorBackend } from "../kin/openBeneath.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
@@ -62,14 +64,20 @@ const claimKind = (relativeUrl: string) =>
     ) as { readonly kind?: string }
   ).kind;
 
+type Fence = "on" | "off";
+
 /** A served workspace with a handler for the asset route, and a folder outside it. */
-const servedWorkspace = Effect.gen(function* () {
+const servedWorkspaceWith = Effect.fn(function* (fence: Fence) {
   const clock = yield* Clock.Clock;
   const shared = yield* Layer.build(
     Layer.mergeAll(
       layerTest,
       Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
       Layer.succeed(Clock.Clock, clock),
+      Layer.succeed(HostProcess.Environment, {
+        ...HostProcess.Environment.defaultValue(),
+        KIN_AGENT_FENCE: fence,
+      }),
     ),
   );
   const fs = yield* FileSystem.FileSystem;
@@ -205,222 +213,290 @@ const beforeNodeReadStream = (target: string, run: () => void) =>
 
 const OUTSIDE = "CANARY-OUTSIDE-SECRET";
 
-describe.skipIf(!symlinksSupported)("asset route serves only the opened file", () => {
-  it.effect(
-    "a full-screen HTML page streams the opened file, not whatever its path names after the open",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const { shared, workspace, outside, get } = yield* servedWorkspace;
-          const page = `${workspace}/page.html`;
-          const secret = `${outside}/secret.txt`;
-          NodeFS.writeFileSync(page, "<html><body>safe-page</body></html>");
-          NodeFS.writeFileSync(secret, OUTSIDE);
+describe.skipIf(!symlinksSupported).each<Fence>(["off", "on"])(
+  "asset route serves only the opened file (agent sandbox %s)",
+  (fence) => {
+    const servedWorkspace = servedWorkspaceWith(fence);
 
-          const issued = yield* issueAssetUrl({
-            resource: { _tag: "draft-workspace-file", cwd: workspace, path: page },
-            workspaceRoot: workspace,
-          }).pipe(Effect.provide(shared));
-          expect(claimKind(issued.relativeUrl)).toBe("media-file-exact");
+    it.effect(
+      "a full-screen HTML page streams the opened file, not whatever its path names after the open",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { shared, workspace, outside, get } = yield* servedWorkspace;
+            const page = `${workspace}/page.html`;
+            const secret = `${outside}/secret.txt`;
+            NodeFS.writeFileSync(page, "<html><body>safe-page</body></html>");
+            NodeFS.writeFileSync(secret, OUTSIDE);
 
-          yield* swapAfterBoundOpen("page.html", () => {
-            NodeFS.unlinkSync(page);
-            NodeFS.symlinkSync(secret, page);
-          });
-          const served = yield* get(`${issued.relativeUrl}?${HTML_RENDER_FULLSCREEN_PARAM}=1`);
-          expect(served.text).not.toContain(OUTSIDE);
-          expect(served.status).toBe(200);
-          expect(served.text).toContain("safe-page");
-        }),
-      ).pipe(Effect.provide(layerTest)),
-  );
+            const issued = yield* issueAssetUrl({
+              resource: { _tag: "draft-workspace-file", cwd: workspace, path: page },
+              workspaceRoot: workspace,
+            }).pipe(Effect.provide(shared));
+            expect(claimKind(issued.relativeUrl)).toBe("media-file-exact");
 
-  it.effect(
-    "a preview file swapped for a link to a large outside file after the open serves the opened file",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const { shared, workspace, outside, get } = yield* servedWorkspace;
-          const script = `${workspace}/app.js`;
-          const large = `${outside}/large.bin`;
-          NodeFS.writeFileSync(`${workspace}/index.html`, '<script src="app.js"></script>');
-          NodeFS.writeFileSync(script, "console.log('safe-script');");
-          NodeFS.writeFileSync(large, `${OUTSIDE}${"x".repeat(6 * 1024 * 1024)}`);
+            yield* swapAfterBoundOpen("page.html", () => {
+              NodeFS.unlinkSync(page);
+              NodeFS.symlinkSync(secret, page);
+            });
+            const served = yield* get(`${issued.relativeUrl}?${HTML_RENDER_FULLSCREEN_PARAM}=1`);
+            expect(served.text).not.toContain(OUTSIDE);
+            expect(served.status).toBe(200);
+            expect(served.text).toContain("safe-page");
+          }),
+        ).pipe(Effect.provide(layerTest)),
+    );
 
-          const issued = yield* issueAssetUrl({
-            resource: {
-              _tag: "workspace-file",
-              threadId: ThreadId.make("thread-bound"),
-              path: "index.html",
-            },
-            workspaceRoot: workspace,
-          }).pipe(Effect.provide(shared));
-          const scriptUrl = `${issued.relativeUrl.slice(0, issued.relativeUrl.lastIndexOf("/"))}/app.js`;
+    it.effect(
+      "a preview file swapped for a link to a large outside file after the open serves the opened file",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { shared, workspace, outside, get } = yield* servedWorkspace;
+            const script = `${workspace}/app.js`;
+            const large = `${outside}/large.bin`;
+            NodeFS.writeFileSync(`${workspace}/index.html`, '<script src="app.js"></script>');
+            NodeFS.writeFileSync(script, "console.log('safe-script');");
+            NodeFS.writeFileSync(large, `${OUTSIDE}${"x".repeat(6 * 1024 * 1024)}`);
 
-          yield* swapAfterBoundRead("app.js", () => {
-            NodeFS.unlinkSync(script);
-            NodeFS.symlinkSync(large, script);
-          });
-          const served = yield* get(scriptUrl);
-          expect(served.text).not.toContain(OUTSIDE);
-          expect(served.status).toBe(200);
-          expect(served.text).toBe("console.log('safe-script');");
-        }),
-      ).pipe(Effect.provide(layerTest)),
-  );
+            const issued = yield* issueAssetUrl({
+              resource: {
+                _tag: "workspace-file",
+                threadId: ThreadId.make("thread-bound"),
+                path: "index.html",
+              },
+              workspaceRoot: workspace,
+            }).pipe(Effect.provide(shared));
+            const scriptUrl = `${issued.relativeUrl.slice(0, issued.relativeUrl.lastIndexOf("/"))}/app.js`;
 
-  it.effect(
-    "a preview file made large after the open and then linked to a small outside secret serves the opened file",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const { shared, workspace, outside, get } = yield* servedWorkspace;
-          const script = `${workspace}/app.js`;
-          const largeInside = `${workspace}/large-inside.bin`;
-          const secret = `${outside}/id_invented`;
-          NodeFS.writeFileSync(`${workspace}/index.html`, '<script src="app.js"></script>');
-          NodeFS.writeFileSync(script, "console.log('safe-script');");
-          NodeFS.writeFileSync(largeInside, "y".repeat(6 * 1024 * 1024));
-          NodeFS.writeFileSync(secret, OUTSIDE);
+            yield* swapAfterBoundRead("app.js", () => {
+              NodeFS.unlinkSync(script);
+              NodeFS.symlinkSync(large, script);
+            });
+            const served = yield* get(scriptUrl);
+            expect(served.text).not.toContain(OUTSIDE);
+            expect(served.status).toBe(200);
+            expect(served.text).toBe("console.log('safe-script');");
+          }),
+        ).pipe(Effect.provide(layerTest)),
+    );
 
-          const issued = yield* issueAssetUrl({
-            resource: {
-              _tag: "workspace-file",
-              threadId: ThreadId.make("thread-bound"),
-              path: "index.html",
-            },
-            workspaceRoot: workspace,
-          }).pipe(Effect.provide(shared));
-          const scriptUrl = `${issued.relativeUrl.slice(0, issued.relativeUrl.lastIndexOf("/"))}/app.js`;
+    it.effect(
+      "a preview file made large after the open and then linked to a small outside secret serves the opened file",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { shared, workspace, outside, get } = yield* servedWorkspace;
+            const script = `${workspace}/app.js`;
+            const largeInside = `${workspace}/large-inside.bin`;
+            const secret = `${outside}/id_invented`;
+            NodeFS.writeFileSync(`${workspace}/index.html`, '<script src="app.js"></script>');
+            NodeFS.writeFileSync(script, "console.log('safe-script');");
+            NodeFS.writeFileSync(largeInside, "y".repeat(6 * 1024 * 1024));
+            NodeFS.writeFileSync(secret, OUTSIDE);
 
-          // Large when its size is looked up by path; the secret when it is read by path.
-          yield* swapAfterBoundRead("app.js", () => {
-            NodeFS.unlinkSync(script);
-            NodeFS.symlinkSync(largeInside, script);
-          });
-          yield* beforeNodeReadStream(script, () => {
-            NodeFS.unlinkSync(script);
-            NodeFS.symlinkSync(secret, script);
-          });
-          const served = yield* get(scriptUrl);
-          expect(served.text).not.toContain(OUTSIDE);
-          expect(served.status).toBe(200);
-          expect(served.text).toBe("console.log('safe-script');");
-        }),
-      ).pipe(Effect.provide(layerTest)),
-  );
+            const issued = yield* issueAssetUrl({
+              resource: {
+                _tag: "workspace-file",
+                threadId: ThreadId.make("thread-bound"),
+                path: "index.html",
+              },
+              workspaceRoot: workspace,
+            }).pipe(Effect.provide(shared));
+            const scriptUrl = `${issued.relativeUrl.slice(0, issued.relativeUrl.lastIndexOf("/"))}/app.js`;
 
-  it.effect(
-    "a hard link inside a workspace to a file outside it is refused at mint and at serve",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const { shared, workspace, outside, get } = yield* servedWorkspace;
-          const secret = `${outside}/secret.css`;
-          NodeFS.writeFileSync(secret, OUTSIDE);
-          const mint = (resource: Parameters<typeof issueAssetUrl>[0]["resource"]) =>
-            issueAssetUrl({ resource, workspaceRoot: workspace }).pipe(
-              Effect.provide(shared),
-              Effect.option,
+            // Large when its size is looked up by path; the secret when it is read by path.
+            yield* swapAfterBoundRead("app.js", () => {
+              NodeFS.unlinkSync(script);
+              NodeFS.symlinkSync(largeInside, script);
+            });
+            yield* beforeNodeReadStream(script, () => {
+              NodeFS.unlinkSync(script);
+              NodeFS.symlinkSync(secret, script);
+            });
+            const served = yield* get(scriptUrl);
+            expect(served.text).not.toContain(OUTSIDE);
+            expect(served.status).toBe(200);
+            expect(served.text).toBe("console.log('safe-script');");
+          }),
+        ).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect.runIf(fence === "on")(
+      "a hard link inside a workspace to a file outside it is refused at mint and at serve",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { shared, workspace, outside, get } = yield* servedWorkspace;
+            const secret = `${outside}/secret.css`;
+            NodeFS.writeFileSync(secret, OUTSIDE);
+            const mint = (resource: Parameters<typeof issueAssetUrl>[0]["resource"]) =>
+              issueAssetUrl({ resource, workspaceRoot: workspace }).pipe(
+                Effect.provide(shared),
+                Effect.option,
+              );
+            const relink = (file: string) => {
+              NodeFS.unlinkSync(file);
+              NodeFS.linkSync(secret, file);
+            };
+
+            NodeFS.linkSync(secret, `${workspace}/linked.txt`);
+            NodeFS.linkSync(secret, `${workspace}/linked.pdf`);
+            const minted = {
+              download: yield* mint({
+                _tag: "draft-workspace-file",
+                cwd: workspace,
+                path: "linked.txt",
+                disposition: "attachment",
+              }),
+              preview: yield* mint({
+                _tag: "workspace-file",
+                threadId: ThreadId.make("thread-bound"),
+                path: "linked.pdf",
+              }),
+            };
+            expect({ download: minted.download._tag, preview: minted.preview._tag }).toEqual({
+              download: "None",
+              preview: "None",
+            });
+
+            NodeFS.writeFileSync(
+              `${workspace}/index.html`,
+              '<link rel="stylesheet" href="style.css">',
             );
-          const relink = (file: string) => {
-            NodeFS.unlinkSync(file);
-            NodeFS.linkSync(secret, file);
-          };
-
-          NodeFS.linkSync(secret, `${workspace}/linked.txt`);
-          NodeFS.linkSync(secret, `${workspace}/linked.pdf`);
-          const minted = {
-            download: yield* mint({
+            NodeFS.writeFileSync(`${workspace}/style.css`, "body{}");
+            NodeFS.writeFileSync(`${workspace}/doc.pdf`, "%PDF-1.7 safe");
+            NodeFS.writeFileSync(`${workspace}/notes.txt`, "safe-notes");
+            const page = yield* mint({
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-bound"),
+              path: "index.html",
+            });
+            const pdf = yield* mint({
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-bound"),
+              path: "doc.pdf",
+            });
+            const notes = yield* mint({
               _tag: "draft-workspace-file",
               cwd: workspace,
-              path: "linked.txt",
+              path: "notes.txt",
               disposition: "attachment",
-            }),
-            preview: yield* mint({
+            });
+            if (page._tag === "None" || pdf._tag === "None" || notes._tag === "None") {
+              return expect.unreachable("single-link files mint");
+            }
+            relink(`${workspace}/style.css`);
+            relink(`${workspace}/doc.pdf`);
+            relink(`${workspace}/notes.txt`);
+            const pageUrl = page.value.relativeUrl;
+            const served = [
+              yield* get(`${pageUrl.slice(0, pageUrl.lastIndexOf("/"))}/style.css`),
+              yield* get(pdf.value.relativeUrl),
+              yield* get(notes.value.relativeUrl),
+            ];
+            expect(served.map(({ status }) => status)).toEqual([404, 404, 404]);
+            expect(served.map(({ text }) => text).join("")).not.toContain(OUTSIDE);
+            // Opened under the workspace, so the route can say why; `notes.txt` fails its inode pin.
+            expect(served.map(({ text }) => text)).toEqual([
+              HARD_LINK_REFUSED,
+              HARD_LINK_REFUSED,
+              "Not Found",
+            ]);
+          }),
+        ).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect.runIf(fence === "off")(
+      "a file with a second hard link inside the workspace is minted and served",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { shared, workspace, get } = yield* servedWorkspace;
+            const mint = (resource: Parameters<typeof issueAssetUrl>[0]["resource"]) =>
+              issueAssetUrl({ resource, workspaceRoot: workspace }).pipe(Effect.provide(shared));
+            // Each file is made first under another name, as a package store is, and then linked
+            // in: macOS may then name the opened file by that first name.
+            const store = `${workspace}/node_modules/.pnpm/pkg`;
+            NodeFS.mkdirSync(store, { recursive: true });
+            NodeFS.writeFileSync(
+              `${workspace}/index.html`,
+              '<link rel="stylesheet" href="style.css">',
+            );
+            NodeFS.writeFileSync(`${store}/style.css`, "body{color:red}");
+            NodeFS.writeFileSync(`${store}/doc.pdf`, "%PDF-1.7 linked");
+            NodeFS.writeFileSync(`${store}/notes.txt`, "linked-notes");
+            for (const name of ["style.css", "doc.pdf", "notes.txt"]) {
+              NodeFS.statSync(`${store}/${name}`);
+              NodeFS.linkSync(`${store}/${name}`, `${workspace}/${name}`);
+              expect(NodeFS.statSync(`${workspace}/${name}`).nlink).toBe(2);
+            }
+
+            const page = yield* mint({
               _tag: "workspace-file",
               threadId: ThreadId.make("thread-bound"),
-              path: "linked.pdf",
-            }),
-          };
-          expect({ download: minted.download._tag, preview: minted.preview._tag }).toEqual({
-            download: "None",
-            preview: "None",
-          });
+              path: "index.html",
+            });
+            const pdf = yield* mint({
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-bound"),
+              path: "doc.pdf",
+            });
+            const notes = yield* mint({
+              _tag: "draft-workspace-file",
+              cwd: workspace,
+              path: "notes.txt",
+              disposition: "attachment",
+            });
+            const served = [
+              yield* get(
+                `${page.relativeUrl.slice(0, page.relativeUrl.lastIndexOf("/"))}/style.css`,
+              ),
+              yield* get(pdf.relativeUrl),
+              yield* get(notes.relativeUrl),
+            ];
+            expect(served).toEqual([
+              { status: 200, text: "body{color:red}" },
+              { status: 200, text: "%PDF-1.7 linked" },
+              { status: 200, text: "linked-notes" },
+            ]);
+          }),
+        ).pipe(Effect.provide(layerTest)),
+    );
 
-          NodeFS.writeFileSync(
-            `${workspace}/index.html`,
-            '<link rel="stylesheet" href="style.css">',
+    it.live("a favicon swapped for a FIFO after its checks is refused, not waited on", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { shared, workspace, get } = yield* servedWorkspace;
+          const png = `${workspace}/favicon.png`;
+          const icns = `${workspace}/icon.icns`;
+          NodeFS.writeFileSync(png, "invented-png");
+          NodeFS.writeFileSync(icns, "invented-icns");
+          yield* releaseFifo(png);
+          yield* releaseFifo(icns);
+
+          const minted = yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* afterRealPath(png, fifoInPlaceOf(png));
+              return yield* issueAssetUrl({
+                resource: { _tag: "project-favicon", cwd: workspace },
+              }).pipe(Effect.provide(shared), Effect.option, Effect.timeoutOption("5 seconds"));
+            }),
           );
-          NodeFS.writeFileSync(`${workspace}/style.css`, "body{}");
-          NodeFS.writeFileSync(`${workspace}/doc.pdf`, "%PDF-1.7 safe");
-          NodeFS.writeFileSync(`${workspace}/notes.txt`, "safe-notes");
-          const page = yield* mint({
-            _tag: "workspace-file",
-            threadId: ThreadId.make("thread-bound"),
-            path: "index.html",
-          });
-          const pdf = yield* mint({
-            _tag: "workspace-file",
-            threadId: ThreadId.make("thread-bound"),
-            path: "doc.pdf",
-          });
-          const notes = yield* mint({
-            _tag: "draft-workspace-file",
-            cwd: workspace,
-            path: "notes.txt",
-            disposition: "attachment",
-          });
-          if (page._tag === "None" || pdf._tag === "None" || notes._tag === "None") {
-            return expect.unreachable("single-link files mint");
-          }
-          relink(`${workspace}/style.css`);
-          relink(`${workspace}/doc.pdf`);
-          relink(`${workspace}/notes.txt`);
-          const pageUrl = page.value.relativeUrl;
-          const served = [
-            yield* get(`${pageUrl.slice(0, pageUrl.lastIndexOf("/"))}/style.css`),
-            yield* get(pdf.value.relativeUrl),
-            yield* get(notes.value.relativeUrl),
-          ];
-          expect(served.map(({ status }) => status)).toEqual([404, 404, 404]);
-          expect(served.map(({ text }) => text).join("")).not.toContain(OUTSIDE);
+          expect(NodeFS.lstatSync(png).isFIFO()).toBe(true);
+          expect(minted._tag).toBe("Some");
+
+          const icon = yield* issueAssetUrl({
+            resource: { _tag: "project-favicon", cwd: workspace },
+            projectFaviconPath: "icon.icns",
+          }).pipe(Effect.provide(shared));
+          expect(claimKind(icon.relativeUrl)).toBe("project-favicon");
+          yield* afterRealPath(icns, fifoInPlaceOf(icns));
+          const served = yield* get(icon.relativeUrl).pipe(Effect.timeoutOption("5 seconds"));
+          expect(NodeFS.lstatSync(icns).isFIFO()).toBe(true);
+          expect(served._tag).toBe("Some");
         }),
       ).pipe(Effect.provide(layerTest)),
-  );
-
-  it.live("a favicon swapped for a FIFO after its checks is refused, not waited on", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { shared, workspace, get } = yield* servedWorkspace;
-        const png = `${workspace}/favicon.png`;
-        const icns = `${workspace}/icon.icns`;
-        NodeFS.writeFileSync(png, "invented-png");
-        NodeFS.writeFileSync(icns, "invented-icns");
-        yield* releaseFifo(png);
-        yield* releaseFifo(icns);
-
-        const minted = yield* Effect.scoped(
-          Effect.gen(function* () {
-            yield* afterRealPath(png, fifoInPlaceOf(png));
-            return yield* issueAssetUrl({
-              resource: { _tag: "project-favicon", cwd: workspace },
-            }).pipe(Effect.provide(shared), Effect.option, Effect.timeoutOption("5 seconds"));
-          }),
-        );
-        expect(NodeFS.lstatSync(png).isFIFO()).toBe(true);
-        expect(minted._tag).toBe("Some");
-
-        const icon = yield* issueAssetUrl({
-          resource: { _tag: "project-favicon", cwd: workspace },
-          projectFaviconPath: "icon.icns",
-        }).pipe(Effect.provide(shared));
-        expect(claimKind(icon.relativeUrl)).toBe("project-favicon");
-        yield* afterRealPath(icns, fifoInPlaceOf(icns));
-        const served = yield* get(icon.relativeUrl).pipe(Effect.timeoutOption("5 seconds"));
-        expect(NodeFS.lstatSync(icns).isFIFO()).toBe(true);
-        expect(served._tag).toBe("Some");
-      }),
-    ).pipe(Effect.provide(layerTest)),
-  );
-});
+    );
+  },
+);
