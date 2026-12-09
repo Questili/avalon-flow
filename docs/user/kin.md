@@ -664,9 +664,10 @@ and nothing else: their code never runs, and that review is written knowing noth
 to its own posts, and a mention of you doesn't call it unless you tell it in chat to let mentions
 of you call it in a repo. Everything an agent posts on GitHub ends with its name ("_Tech lead, via
 Avalon Flow_"). It tells you once, in one line with the link; during quiet hours it arrives silently.
-Discretionary agent work limits are off by default; when the host enables them with
-`KIN_AGENT_WORK_LIMITS=true`, a thread that keeps calling an agent gets five turns an hour, then one
-comment saying it has stopped until the hour is up.
+Two limits keep an agent from looping on someone else's thread, whatever the host's settings: it
+works on one issue or pull request at most five times an hour, then posts one comment saying it has
+stopped until the hour is up; and on a new issue it answers people at most three times after its
+first comment. When either stops it, you get one line in your chat with that agent, with the link.
 
 Avalon Flow watches every repo yours or your organizations' unless you say "leave acme/site alone" in chat.
 **Settings → Connections → GitHub** shows how many repos it watches, when it last checked and how

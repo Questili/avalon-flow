@@ -1,4 +1,3 @@
-import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { KinChatError, type KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -67,7 +66,7 @@ const commentNext = (outside: boolean) =>
     : "Posted on the issue. Avalon Flow tells the owner itself when you set owner: end with kin_skip.";
 
 export const CommentInput = Schema.Struct({
-  body: Schema.String.annotate({ description: "Body in plain words, at most 2,000 characters." }),
+  body: Schema.String.annotate({ description: "Body in plain words." }),
   owner: Schema.optional(
     Schema.Literals(["security", "data_loss", "decision", "rule"]).annotate({
       description: "Only when the issue needs the owner.",
@@ -125,13 +124,7 @@ export const postIssueComment = Effect.fn("KinGitHubIssue.postComment")(function
         if (!comment.kin) people.add(comment.author.toLowerCase());
     }
   }
-  const comment = issueCommentText(
-    input.body,
-    agent?.name ?? "Agent",
-    repo,
-    people,
-    yield* agentWorkLimits,
-  );
+  const comment = issueCommentText(input.body, agent?.name ?? "Agent", repo, people);
 
   const claimed = yield* sql.withTransaction(
     Effect.gen(function* () {
