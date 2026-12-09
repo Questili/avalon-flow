@@ -14,11 +14,11 @@ import {
   kinConnectionStatus,
   kinIsMailConnection,
   kinSuggestedModes,
+  kinToolCopy,
   kinToolHoldCopy,
+  kinToolModeOptionLabel,
   kinToolRows,
   kinToolMark,
-  kinMailModeLabel,
-  kinToolModeLabel,
   type KinToolRow,
 } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_MAIL_RULES_IDLE } from "@t3tools/client-runtime/kin/kinMailRules";
@@ -80,7 +80,6 @@ function ConnectionRecord(props: {
 }) {
   const navigation = useNavigation();
   const m = useMessages();
-  const waitsForTap = m(COPY.modeWaitsForTap);
   const { environmentId, orgId } = props.target;
   const ref = { orgId, connectionId: props.connectionId };
   const detailAtom = kinClient.connection({ environmentId, input: ref });
@@ -282,7 +281,7 @@ function ConnectionRecord(props: {
 
           <ListSection
             title={COPY.toolsTitle}
-            footer={kinIsMailConnection(connection) ? COPY.toolsDetail : m(COPY.toolsDetailHeld)}
+            footer={kinIsMailConnection(connection) ? m(COPY.toolsDetail) : m(COPY.toolsDetailHeld)}
           >
             {changed.length > 1 ? (
               <ListActionRow
@@ -317,24 +316,26 @@ function ConnectionRecord(props: {
             ) : (
               rows.map((row) => {
                 const isMail = kinIsMailConnection(connection);
+                const rawCopy = isMail ? kinToolCopy(row) : { title: row.title, line: null };
+                const title = isMail ? m(rawCopy.title) : rawCopy.title;
+                const mailLine = isMail && rawCopy.line !== null ? m(rawCopy.line) : null;
                 const holdCopy = kinToolHoldCopy(row);
                 const reasonLine = holdCopy === null ? null : m(holdCopy);
                 return (
                   <View key={row.name}>
                     <View className="gap-1 bg-grouped-card pb-3">
-                      <ListRowLayout label={row.title} description={toolLine(row, reasonLine)} />
+                      <ListRowLayout
+                        label={title}
+                        description={toolLine(row, reasonLine, mailLine)}
+                      />
                       <View className="px-4">
                         <SegmentedControl
                           options={row.modes.map((mode) => {
-                            const label = isMail
-                              ? kinToolModeLabel(mode)
-                              : mode === "ask"
-                                ? waitsForTap
-                                : kinMailModeLabel(mode);
+                            const label = m(kinToolModeOptionLabel(mode, isMail));
                             return {
                               value: mode,
                               label,
-                              accessibilityLabel: `${row.title}: ${label}`,
+                              accessibilityLabel: `${title}: ${label}`,
                             };
                           })}
                           selected={row.mode}
@@ -487,9 +488,9 @@ function ConnectionRecord(props: {
   );
 }
 
-const toolLine = (row: KinToolRow, holdReasonLine: string | null) =>
+const toolLine = (row: KinToolRow, holdReasonLine: string | null, mailLine: string | null) =>
   [
-    row.change === null ? row.description : null,
+    row.change === null ? (mailLine ?? row.description) : null,
     row.state === "changed" ? COPY.changedTitle : null,
     holdReasonLine,
     row.alwaysAsk ? COPY.alwaysAsk : null,

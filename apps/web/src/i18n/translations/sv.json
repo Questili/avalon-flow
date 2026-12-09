@@ -3041,6 +3041,7 @@
     ]
   ],
   "216536fd25102307": ["Gör detta i ", ["service"], "?"],
+  "f9b2b1de6e5fba04": "Tillåtet",
   "f00478933da55caf": "Väntar på ditt tryck",
   "5ad9f5add8506f4d": "”Off”: agenter kan inte använda det. ”Allowed”: agenter använder det när de behöver. Väntar på ditt tryck: inget händer förrän du trycker på ”Confirm” på ett kort som visar exakt vad det kommer att göra.",
   "e414a44451c54eea": "Inte granskat än.",
@@ -3050,6 +3051,10 @@
   "843b64bbd73c0b0d": "Ändrat sedan du tillät det.",
   "677be0e3ca6860e2": "Ändrat sedan du tillät det, och skickar pengar. Med ”Allowed” körs det utan ditt tryck.",
   "e8fe244ac0b83be1": "Ändrat sedan du tillät det, och skickar e-post. Med ”Allowed” körs det utan ditt tryck.",
+  "009edb8f63cd2ae8": "En händelse i din huvudkalender utan annan gäst kan köras utan ditt tryck. En återkommande serie kan fortfarande fråga; allt med en annan gäst eller i en annan kalender frågar dig först.",
+  "7ccf96c0cc4cca88": "Ta bort en händelse",
+  "6643608ded5cc876": "Tacka nej till en inbjudan",
+  "c4ed44c663a8cb72": "Tacka nej till en händelse någon annan bjudit in dig till. Frågar dig alltid.",
   "a4518f47f78ddd8f": ["Loggar ut ", ["date"], " om den inte används"],
   "e80ac53c256085a3": "Filer",
   "4fb7ff89f6c5f46c": "Trash",

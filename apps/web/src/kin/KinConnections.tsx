@@ -1,5 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_BANK_SENDERS as BANK } from "@t3tools/client-runtime/kin/kinBankSenders";
 import { KIN_BILL_SENDERS as BILLS } from "@t3tools/client-runtime/kin/kinBillSenders";
@@ -212,6 +212,7 @@ function ConnectionsBody(
   const remove = useAtomCommand(kinClient.connectionRemove, { reportFailure: false });
   const signInStart = useAtomCommand(kinClient.connectionSignInStart, { reportFailure: false });
   const signInFinish = useAtomCommand(kinClient.connectionSignInFinish, { reportFailure: false });
+  const m = useMessages();
   const setSignInClient = useAtomCommand(kinClient.connectionSetSignInClient, {
     reportFailure: false,
   });
@@ -423,7 +424,7 @@ function ConnectionsBody(
         />
         <KinSettingsSection
           title={LIST.companyMail}
-          description={accounts.length === 0 ? undefined : LIST.companyMailDetail}
+          description={accounts.length === 0 ? undefined : m(LIST.companyMailDetail)}
           searchId={searchableSetting("kin-connections").id}
           action={
             mailServices.length === 0 ? undefined : (
