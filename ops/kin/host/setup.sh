@@ -699,9 +699,15 @@ profile kin-agent-bwrap $AGENT_OPT_DIR/bwrap flags=(unconfined) {
           [ "$(stat -c '%U:%G:%a' "$APPARMOR_PROFILE_PATH")" != "root:root:644" ]; then
           printf '+ write %s (scoped only to %s/bwrap)\n' "$APPARMOR_PROFILE_PATH" "$AGENT_OPT_DIR"
           install -m 0644 -o root -g root "$tmp_aa" "$APPARMOR_PROFILE_PATH"
+          aa_reload=1
         fi
         rm -f "$tmp_aa"
-        if run apparmor_parser -r "$APPARMOR_PROFILE_PATH"; then
+        # A second run changes nothing: reload only a profile that was just written or is not loaded.
+        if [ "${aa_reload:-0}" -eq 0 ] &&
+          grep -q '^kin-agent-bwrap ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+          FENCE_BWRAP_BIN="$AGENT_OPT_DIR/bwrap"
+          APPARMOR_DESC="profile scoped to $AGENT_OPT_DIR/bwrap"
+        elif run apparmor_parser -r "$APPARMOR_PROFILE_PATH"; then
           FENCE_BWRAP_BIN="$AGENT_OPT_DIR/bwrap"
           APPARMOR_DESC="profile scoped to $AGENT_OPT_DIR/bwrap"
         else
