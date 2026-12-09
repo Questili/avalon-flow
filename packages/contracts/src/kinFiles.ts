@@ -75,6 +75,8 @@ export const KinFileItem = Schema.Struct({
   mimeType: Schema.optional(KinTrimmedText),
   /** Came from outside the company, such as a mail attachment. */
   untrusted: Schema.optional(Schema.Literal(true)),
+  /** Rendered outside-read source when saved by an agent after reading outside text. */
+  afterReading: Schema.optional(Schema.String),
   changedAt: IsoDateTime,
   changedBy: KinFileBy,
   /** In Trash: who put it there and how many days it is kept. */
