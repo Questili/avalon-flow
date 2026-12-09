@@ -550,10 +550,9 @@ it.effect.each(["admission", "promotion"] as const)(
       const room = yield* team.ensureRoom(orgId);
       if (road === "promotion")
         yield* people.setAccess(ownerSession, { ...person("meera"), access: "member" });
-      const audience = road === "admission" ? "owner_only" : "shared";
-      const threadId = ThreadId.make(
-        road === "admission" ? "kin:owner-chat:team-fixture" : "kin-shared:team-fixture",
-      );
+      // Demoting Meera leaves the Team room row, so agent turns in the Team room stay owner_only.
+      const audience = "owner_only";
+      const threadId = ThreadId.make("kin:owner-chat:team-fixture");
       const agentId = KinAgentId.make("chief");
       yield* identity.registerAgentThread({ orgId, agentId, threadId, chatId: room.chatId });
       const ask = yield* chats.send(owner, {
