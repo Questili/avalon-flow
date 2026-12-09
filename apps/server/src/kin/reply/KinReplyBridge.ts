@@ -13,7 +13,6 @@ import {
   KinAgentMessageBody,
   KinChatId,
   KIN_TEAM_ROOM_TEAM_ID,
-  KinText,
   KinChatError,
   RunId,
   KinEvent,
@@ -332,7 +331,6 @@ class KinReplyUpdateError extends Schema.TaggedError<KinReplyUpdateError>()("Kin
     "already sent",
     "too long",
     "same",
-    "limit",
     "withheld",
   ]),
   why: Schema.optionalKey(Schema.String),
@@ -346,11 +344,8 @@ class KinReplyUpdateError extends Schema.TaggedError<KinReplyUpdateError>()("Kin
   }
 }
 
-const decodeCheckInText = Schema.decodeUnknownEffect(KinAgentMessageBody);
+const decodeSendText = Schema.decodeUnknownEffect(KinAgentMessageBody);
 const decodeStoredEvent = Schema.decodeEffect(Schema.fromJsonString(KinEvent));
-const decodeSendText = Schema.decodeUnknownEffect(
-  KinText.check(Schema.makeFilter((body) => body.trim() !== "")),
-);
 
 type SkipInput = {
   readonly orgId: KinOrgId;
@@ -1498,11 +1493,8 @@ const make = Effect.gen(function* () {
               silent: true,
               answers: false,
             });
-            if (result._tag === "withheld") {
-              if (result.reason === "limit")
-                return yield* new KinReplyUpdateError({ reason: "limit" });
+            if (result._tag === "withheld")
               return yield* new KinReplyUpdateError({ reason: "withheld", why: result.message });
-            }
             return { shown: true, messageId: result.messageId } satisfies UpdateResult;
           }),
         );
@@ -1554,8 +1546,7 @@ const make = Effect.gen(function* () {
               };
             }
             if (wake.done || byWakeup.get(input.wakeupId) !== wake) return yield* notRunning;
-            const decode = requestedLevel === "check_in" ? decodeCheckInText : decodeSendText;
-            const body = yield* decode(input.text).pipe(
+            const body = yield* decodeSendText(input.text).pipe(
               Effect.mapError(() => new KinReplySendError({ reason: "not posted" })),
             );
             const stored = yield* storedSend(wake, wake.lane.chatId);

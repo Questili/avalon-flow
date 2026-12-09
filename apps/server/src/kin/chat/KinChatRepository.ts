@@ -708,10 +708,6 @@ export class KinChatRepository extends Context.Service<
         readonly wakeupId: KinWakeupId;
       },
     ) => Effect.Effect<boolean, RepositoryError>;
-    /** What the running turn whose tool call this is, else the thread's, has posted in the chat. */
-    readonly wakeupPosts: (
-      input: ChatScope & { readonly agentId: KinAgentId; readonly threadId: ThreadId },
-    ) => Effect.Effect<{ readonly messages: number; readonly chars: number }, RepositoryError>;
     readonly findAgentThread: (
       threadId: ThreadId,
     ) => Effect.Effect<Option.Option<KinAgentThread>, RepositoryError>;
@@ -1406,21 +1402,6 @@ const make = Effect.gen(function* () {
       const thread = given ?? Option.getOrUndefined(scope)?.thread;
       return thread === undefined || thread.subagent === true ? undefined : thread.threadId;
     });
-  const wakeupPosts = Effect.fn("KinChatRepository.wakeupPosts")(
-    function* (input: ChatScope & { readonly agentId: KinAgentId; readonly threadId: ThreadId }) {
-      const threadId = (yield* callingThread()) ?? input.threadId;
-      const rows = yield* sql<{ messages: number; chars: number }>`
-        SELECT COUNT(m.message_id) AS messages, COALESCE(SUM(length(m.body)), 0) AS chars
-        FROM kin_wakeups w JOIN kin_messages m ON m.org_id = w.org_id AND m.chat_id = ${input.chatId}
-          AND m.posting_wakeup_id = w.wakeup_id
-        WHERE w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId}
-          AND w.thread_id = ${threadId} AND w.status = 'running'
-          AND NOT ${isContinuation(sql, "m")}
-        GROUP BY w.wakeup_id ORDER BY w.wakeup_id LIMIT 1`;
-      return { messages: rows[0]?.messages ?? 0, chars: rows[0]?.chars ?? 0 };
-    },
-    Effect.mapError(toRepositoryError("KinChatRepository.wakeupPosts")),
-  );
   const wakeupRunning = Effect.fn("KinChatRepository.wakeupRunning")(
     function* (input: Scope & { agentId: KinAgentId; threadId: ThreadId; wakeupId: KinWakeupId }) {
       const rows = yield* sql`SELECT 1 FROM kin_wakeups WHERE org_id = ${input.orgId}
@@ -1840,7 +1821,6 @@ const make = Effect.gen(function* () {
     hasRunningWakeup,
     runningWakeupOf,
     wakeupRunning,
-    wakeupPosts,
     getOrg: orgOne,
     getPerson: personOne,
     getAgent: agentOne,

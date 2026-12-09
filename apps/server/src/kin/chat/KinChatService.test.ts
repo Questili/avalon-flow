@@ -700,38 +700,29 @@ describe("KinChatService", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect(
-    "a 12-bubble reply group counts once toward the per-wakeup message limit and spends one notice",
-    () =>
-      Effect.gen(function* () {
-        const { service, repo, person, agent, chat } = yield* seed(true);
-        const sql = yield* SqlClient.SqlClient;
-        const paragraphs = Array.from({ length: 12 }, (_, i) => `Bubble ${i + 1}.`);
-        yield* sql.withTransaction(
-          Effect.forEach(paragraphs, (body, i) =>
-            service.send(agent, {
-              chatId: chat.chatId,
-              clientMessageId: i === 0 ? "reply:twelve" : `reply:twelve~b${i + 1}`,
-              body,
-              intent: "evidence",
-              ...(i > 0 ? { silent: true as const } : {}),
-              reply: true,
-            }),
-          ),
-        );
-        // Only 1 floor notice spent across all 12 bubbles, and only bubble 1 counts in wakeupPosts.
-        assert.deepStrictEqual(
-          yield* sql`SELECT COUNT(*) AS count FROM kin_floor_notices WHERE org_id = ${person.orgId}`,
-          [{ count: 1 }],
-        );
-        const used = yield* repo.wakeupPosts({
-          orgId: person.orgId,
-          chatId: chat.chatId,
-          agentId: agent.agentId,
-          threadId: agent.threadId,
-        });
-        assert.strictEqual(used.messages, 1);
-      }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
+  it.effect("a 12-bubble reply group spends one notice", () =>
+    Effect.gen(function* () {
+      const { service, person, agent, chat } = yield* seed(true);
+      const sql = yield* SqlClient.SqlClient;
+      const paragraphs = Array.from({ length: 12 }, (_, i) => `Bubble ${i + 1}.`);
+      yield* sql.withTransaction(
+        Effect.forEach(paragraphs, (body, i) =>
+          service.send(agent, {
+            chatId: chat.chatId,
+            clientMessageId: i === 0 ? "reply:twelve" : `reply:twelve~b${i + 1}`,
+            body,
+            intent: "evidence",
+            ...(i > 0 ? { silent: true as const } : {}),
+            reply: true,
+          }),
+        ),
+      );
+      // Only 1 floor notice spent across all 12 bubbles.
+      assert.deepStrictEqual(
+        yield* sql`SELECT COUNT(*) AS count FROM kin_floor_notices WHERE org_id = ${person.orgId}`,
+        [{ count: 1 }],
+      );
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
   it.effect("keeps a person's uploads with the message and takes them from nobody else", () =>
@@ -2325,58 +2316,29 @@ describe("KinChatService", () => {
       }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
-  it.effect.each([false, true])("wake-up post count and character caps enabled = %s", (limited) =>
+  it.effect("lets a turn post 12 messages and a 40,000-character message whole and in order", () =>
     Effect.gen(function* () {
       const { service, person, agent, chat } = yield* seed(false);
-      yield* startAgentWakeup({
-        orgId: person.orgId,
-        agentId: agent.agentId,
-        threadId: agent.threadId,
-      });
-      for (let i = 0; i < 8; i++)
+      const bodies = [...Array.from({ length: 12 }, (_, i) => `Post ${i + 1}`), "x".repeat(40_000)];
+      for (const [i, body] of bodies.entries())
         yield* service.send(agent, {
           chatId: chat.chatId,
           clientMessageId: `wake-post-${i}`,
-          body: `Post ${i}`,
+          body,
           intent: "evidence",
         });
-      const ninth = yield* Effect.result(
-        service.send(agent, {
-          chatId: chat.chatId,
-          clientMessageId: "wake-post-8",
-          body: "Post 8",
-          intent: "evidence",
-        }),
-      );
-      assert.strictEqual(ninth._tag, limited ? "Failure" : "Success");
-      if (limited && ninth._tag === "Failure") assert.include(ninth.failure, { reason: "limit" });
-
-      // Fresh wake-up for character cap (32,000 chars across posts).
-      yield* startAgentWakeup({
-        orgId: person.orgId,
-        agentId: agent.agentId,
-        threadId: agent.threadId,
+      const history = yield* service.history(person, {
+        chatId: chat.chatId,
+        beforeSeq: 100,
+        limit: 50,
       });
-      const big = "a".repeat(12_000);
-      for (let i = 0; i < 2; i++)
-        yield* service.send(agent, {
-          chatId: chat.chatId,
-          clientMessageId: `wake-big-${i}`,
-          body: big,
-          intent: "evidence",
-        });
-      const thirdBig = yield* Effect.result(
-        service.send(agent, {
-          chatId: chat.chatId,
-          clientMessageId: "wake-big-2",
-          body: big,
-          intent: "evidence",
-        }),
+      assert.deepStrictEqual(
+        history.messages
+          .filter((message) => message.author._tag === "agent")
+          .map((message) => message.body),
+        bodies,
       );
-      assert.strictEqual(thirdBig._tag, limited ? "Failure" : "Success");
-      if (limited && thirdBig._tag === "Failure")
-        assert.include(thirdBig.failure, { reason: "limit" });
-    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+    }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
   it.effect("feedback on questions and replies starts no reaction turn", () =>
