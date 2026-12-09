@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { KIN_FOLD_DETAIL } from "@t3tools/client-runtime/kin/kinFold";
+import { KinFoldText } from "../components/KinFold";
 import {
   kinCardView,
   kinTaskCardWithoutThread,
@@ -104,9 +106,13 @@ const KinGroupQuestion = memo(function KinGroupQuestion(props: {
         {choice.question}
       </Text>
       {expanded && choice.detail !== null ? (
-        <Text textRole="footnote" className="text-foreground-secondary">
-          {choice.detail}
-        </Text>
+        <KinFoldText text={choice.detail} fold={KIN_FOLD_DETAIL}>
+          {(shown) => (
+            <Text textRole="footnote" className="text-foreground-secondary">
+              {shown}
+            </Text>
+          )}
+        </KinFoldText>
       ) : null}
       {answered?.text == null ? null : (
         <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">

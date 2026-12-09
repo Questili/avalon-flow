@@ -1,4 +1,6 @@
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
+import { KIN_FOLD_DETAIL } from "@t3tools/client-runtime/kin/kinFold";
+import { KinFoldText } from "../components/KinFold";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
@@ -1195,9 +1197,13 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
             }
           />
         ) : choice.detail === null ? null : (
-          <Text textRole="footnote" className="text-foreground-secondary">
-            {choice.detail}
-          </Text>
+          <KinFoldText text={choice.detail} fold={KIN_FOLD_DETAIL}>
+            {(shown) => (
+              <Text textRole="footnote" className="text-foreground-secondary">
+                {shown}
+              </Text>
+            )}
+          </KinFoldText>
         )}
       </View>
       {choice.send !== null && shownEdit === null && choice.send.folds ? (

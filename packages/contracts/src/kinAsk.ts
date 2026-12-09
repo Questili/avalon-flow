@@ -13,7 +13,7 @@ const fallback = KinText.check(Schema.isMaxLength(600));
 const id = KinTrimmedText.check(Schema.isMaxLength(40));
 const label = KinTrimmedText.check(Schema.isMaxLength(80));
 const fieldValue = KinText.check(Schema.isMaxLength(200));
-const longText = KinText.check(Schema.isMaxLength(2000));
+const longText = KinText;
 const inputFields = { id, label, fallback };
 
 const showBlocks = [
@@ -96,14 +96,12 @@ export const KinAskBlocks = Schema.Struct({
   wordsOnly: Schema.optionalKey(Schema.Literal(true)),
   show: Schema.Array(KinAskBlock).check(Schema.isMaxLength(12)),
   ask: Schema.Array(KinAskBlock).check(
-    Schema.isMaxLength(4),
     Schema.makeFilter((blocks) => blocks.every((block) => !showTypes.has(block.type)), {
       expected: "input blocks or unknown blocks",
     }),
   ),
   buttons: Schema.Array(KinAskButton).check(
     Schema.isMinLength(1),
-    Schema.isMaxLength(5),
     Schema.makeFilter((buttons) => buttons.filter((button) => button.main).length <= 1, {
       expected: "at most one main button",
     }),

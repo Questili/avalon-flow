@@ -647,7 +647,7 @@ describe("KinPings", () => {
     }).pipe(Effect.provide(layer())),
   );
 
-  it.effect("bounds batches and delivers the remainder on the next sweep", () =>
+  it.effect("delivers every waiting ping in one sweep, past what 16,000 characters held", () =>
     Effect.gen(function* () {
       yield* seed;
       const pings = yield* Pings.KinPings;
@@ -665,20 +665,11 @@ describe("KinPings", () => {
         body: string;
       }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
       assert.lengthOf(first, 1);
-      assert.isAtMost(first[0]!.body.length, 16_000);
-      const delivered =
-        yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`;
-      assert.isAbove(delivered.length, 0);
-      assert.isBelow(delivered.length, 40);
-      for (let i = 0; i < 4; i++) yield* pings.sweep(orgId);
+      assert.isAbove(first[0]!.body.length, 16_000);
       assert.lengthOf(
         yield* sql`SELECT item_id FROM kin_ping_ledger WHERE org_id = ${orgId} ORDER BY item_id`,
         40,
       );
-      const messages = yield* sql<{
-        body: string;
-      }>`SELECT body FROM kin_messages WHERE org_id = ${orgId} ORDER BY seq`;
-      for (const message of messages) assert.isAtMost(message.body.length, 16_000);
     }).pipe(Effect.provide(layer())),
   );
 

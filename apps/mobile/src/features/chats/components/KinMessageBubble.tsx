@@ -1,4 +1,6 @@
 import { KinAttachmentImage } from "./KinAttachmentImage";
+import { KIN_FOLD_MESSAGE } from "@t3tools/client-runtime/kin/kinFold";
+import { KinFoldText } from "./KinFold";
 import {
   kinPageShape,
   KIN_REACTION_EMOJI,
@@ -478,21 +480,25 @@ function KinMessageBubbleRow(props: {
         )}
       >
         {hasBody ? (
-          <KinLinkedText
-            markdown={message.body}
-            links={message.links}
-            textStyle={
-              row.own
-                ? props.ownMarkdownStyle
-                : update
-                  ? props.updateMarkdownStyle
-                  : props.markdownStyle
-            }
-            // A long press opens the sheet, whose Select text offers selection instead.
-            selectable={onOpenActions === null}
-            onLinkPress={props.onLinkPress}
-            onOpenTarget={onOpenTarget}
-          />
+          <KinFoldText text={message.body} fold={KIN_FOLD_MESSAGE}>
+            {(shown) => (
+              <KinLinkedText
+                markdown={shown}
+                links={message.links}
+                textStyle={
+                  row.own
+                    ? props.ownMarkdownStyle
+                    : update
+                      ? props.updateMarkdownStyle
+                      : props.markdownStyle
+                }
+                // A long press opens the sheet, whose Select text offers selection instead.
+                selectable={onOpenActions === null}
+                onLinkPress={props.onLinkPress}
+                onOpenTarget={onOpenTarget}
+              />
+            )}
+          </KinFoldText>
         ) : deleted ? (
           <Text
             textRole="body"

@@ -69,14 +69,14 @@ function PinChip(props: {
       <button
         type="button"
         onClick={() => props.onOpen(target)}
-        className="flex min-w-0 max-w-xs flex-1 items-center gap-1.5 rounded-md border border-border/70 bg-card/60 px-2.5 py-1 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+        className="flex min-w-40 max-w-xs flex-1 items-center gap-1.5 rounded-md border border-border/70 bg-card/60 px-2.5 py-1 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
       >
         <PinChipContent view={view} />
       </button>
     );
   }
   return (
-    <div className="flex min-w-0 max-w-xs flex-1 items-center gap-1.5 rounded-md border border-border/50 bg-muted/40 px-2.5 py-1">
+    <div className="flex min-w-40 max-w-xs flex-1 items-center gap-1.5 rounded-md border border-border/50 bg-muted/40 px-2.5 py-1">
       <PinChipContent view={view} />
     </div>
   );
@@ -208,7 +208,7 @@ export function KinChatPinsStrip(props: {
       aria-label={KIN_PINS_COPY.stripLabel}
       className="flex min-w-0 items-center gap-2 border-b border-border px-4 py-1.5"
     >
-      <div className="hidden min-w-0 flex-1 items-center gap-2 md:flex">
+      <div className="hidden min-w-0 flex-1 items-center gap-2 overflow-x-auto md:flex">
         {strip.items.map((item) => (
           <PinChip key={item.pin.pinId} item={item} onOpen={openSource} />
         ))}
@@ -262,7 +262,7 @@ export function KinChatPinsStrip(props: {
               <div className="px-1 pb-2">
                 <PopoverTitle>{KIN_PINS_COPY.sheetTitle}</PopoverTitle>
               </div>
-              <ul className="flex flex-col divide-y divide-border/60">
+              <ul className="flex max-h-96 flex-col divide-y divide-border/60 overflow-y-auto">
                 {strip.items.map((item) => {
                   const opens = item.view.opens;
                   const rowProblem = problem?.pinId === item.pin.pinId ? problem.text : null;

@@ -71,6 +71,8 @@ import { FileTextIcon, MessagesSquareIcon, ReplyIcon, SmilePlusIcon } from "luci
 import { useEffect, useState, type ReactNode } from "react";
 
 import { KinMarkdown } from "./KinMarkdown";
+import { KinFoldText } from "./KinFold";
+import { KIN_FOLD_MESSAGE } from "@t3tools/client-runtime/kin/kinFold";
 import { KinOutsideMediaPlaceContext } from "./KinOutsideMedia";
 import { FoldedMessageHeader } from "../components/chat/TimelineUserMessageRow";
 import { WorkGroupHeader } from "../components/chat/TimelineWorkGroupRows";
@@ -374,16 +376,20 @@ export function KinMessageRow(props: {
               className={update ? UPDATE_LINE : row.own ? BUBBLE : OTHER_BUBBLE}
             >
               {hasBody ? (
-                <KinLinkedMarkdown
-                  markdown={
-                    props.mentionNames === undefined
-                      ? message.body
-                      : kinMentionMarkdown(message.body, props.mentionNames, message.mentions)
-                  }
-                  links={message.links}
-                  environmentId={props.environmentId}
-                  orgId={props.orgId}
-                />
+                <KinFoldText text={message.body} fold={KIN_FOLD_MESSAGE}>
+                  {(shown) => (
+                    <KinLinkedMarkdown
+                      markdown={
+                        props.mentionNames === undefined
+                          ? shown
+                          : kinMentionMarkdown(shown, props.mentionNames, message.mentions)
+                      }
+                      links={message.links}
+                      environmentId={props.environmentId}
+                      orgId={props.orgId}
+                    />
+                  )}
+                </KinFoldText>
               ) : deleted ? (
                 <p className="italic text-muted-foreground">Message deleted</p>
               ) : null}

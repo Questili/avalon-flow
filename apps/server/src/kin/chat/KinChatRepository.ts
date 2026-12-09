@@ -8,6 +8,7 @@ import {
   KIN_MONEY_SECTION,
   KIN_TEAM_ROOM_TEAM_ID,
   KIN_MESSAGE_FIGURES_MAX,
+  KIN_MESSAGE_PAGES_MAX,
   KIN_FIGURE_SCHEME,
   KinEmbed,
   KinWakeupId,
@@ -1517,9 +1518,17 @@ const make = Effect.gen(function* () {
     const candidates = new Map(figures.map((figure) => [figure.id, figure]));
     let body = prior + tail.replace(figureToken, (_token, title: string) => title);
     const placed = new Map<string, typeof StoredFigure.Type>();
+    // What one message holds; the rest stay staged and follow the reply in messages of their own.
     const room = KIN_MESSAGE_FIGURES_MAX - existing.length;
+    const pagesRoom =
+      KIN_MESSAGE_PAGES_MAX - existing.filter((embed) => embed._tag === "visual").length;
+    const pages = () => [...placed.values()].filter((one) => one.embed._tag === "visual").length;
     const accept = (next: string, figure: typeof StoredFigure.Type) => {
-      if (placed.size >= room || !kinDocBlocks(next).some((block) => block.content === figure.id))
+      if (
+        placed.size >= room ||
+        (figure.embed._tag === "visual" && pages() >= pagesRoom) ||
+        !kinDocBlocks(next).some((block) => block.content === figure.id)
+      )
         return false;
       body = next;
       placed.set(figure.id, figure);

@@ -177,6 +177,32 @@ it("redraws a numeric-only ask ID and keeps a letter in any position", () => {
 });
 
 it.effect(
+  "kin_ask takes a long question, a long detail and as many answers as the agent gives",
+  () =>
+    Effect.gen(function* () {
+      const { chat, direct } = yield* seed();
+      const lead = yield* askTurn("Which supplier?", direct.chatId, rhea);
+      const input = {
+        to: "Zoya",
+        // Past the 240 characters, 2,000 of detail and four answers once refused.
+        question:
+          `Which invented supplier should take the spring order? ${"They all quoted. ".repeat(20)}`.trim(),
+        detail: "Invented quotes and terms from each supplier. ".repeat(60).trim(),
+        answers: Array.from({ length: 9 }, (_, at) => ({ label: `Invented supplier ${at + 1}` })),
+      };
+      const opened = yield* inAskTurn(lead, "kin_ask", input, (turn, chatId) =>
+        askQuestion(turn, chatId, input),
+      );
+      assert.lengthOf(opened.buttons, 9);
+      const card = yield* chat.readAsk([zoya], opened.askId);
+      const state = card.widget.state as { question: string; detail: string; options: unknown[] };
+      assert.strictEqual(state.question, input.question);
+      assert.include(state.detail, input.detail);
+      assert.lengthOf(state.options, 9);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "the ask tool directs the card, closes only its own ask and retries without opening it again",
   () =>
     Effect.gen(function* () {

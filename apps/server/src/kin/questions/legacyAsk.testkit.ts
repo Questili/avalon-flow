@@ -97,12 +97,6 @@ const makeLegacyAsk = Effect.fn("Test.legacyAsk")(function* (
     actions: offered,
   };
   const options = ChoiceCard.choiceCardState(asked).options;
-  const room = ChoiceCard.detailRoom(options);
-  if (card.detail !== undefined && card.detail.trim() !== "" && card.detail.length > room)
-    return yield* new KinChatError({
-      reason: "invalid_state",
-      message: ChoiceCard.detailTooLong(card.detail.length, room),
-    });
   const plans = options.flatMap((option, index) => {
     const one = offered[index];
     return one === undefined ? [] : [{ optionId: option.optionId, plan: one.plan }];

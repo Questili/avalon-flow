@@ -2107,6 +2107,37 @@ it.effect.each(["reply", "standalone", "second bubble", "second part"] as const)
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("charts past what the reply holds follow it as messages, never dropped", () =>
+  Effect.gen(function* () {
+    const { chats, identity, owner, chatId, wakeupId, fake, runId, complete, posted, sql } =
+      yield* setup({ ask: "How were signups this week?" });
+    const lead = Option.getOrThrow(
+      yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
+    );
+    for (let at = 1; at <= 6; at += 1)
+      yield* chats.chart(lead, {
+        chatId,
+        clientMessageId: `signups-${at}`,
+        intent: "answer",
+        chart: "bar",
+        title: `Invented signups ${at}`,
+        unit: { kind: "count" },
+        labels: ["Mon", "Tue"],
+        series: [{ name: "Signups", values: [at, at + 1] }],
+      });
+    fake.items = [text("a", 1, "Signups doubled.", runId)];
+    yield* complete;
+    const rows = (yield* posted).filter((row) => row.authorKind === "agent");
+    assert.include(rows[0]?.body, "Signups doubled.");
+    // The reply holds four; the fifth and sixth are charts of their own after it.
+    assert.lengthOf(
+      rows.filter((row) => (row.widgetId ?? "").startsWith("chart:")),
+      2,
+    );
+    assert.lengthOf(yield* sql`SELECT 1 FROM kin_turn_figures WHERE message_id IS NOT NULL`, 6);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   { reply: "Noted.", ownOutcome: false, separate: false },
   { reply: "I wrote the checklist.", ownOutcome: false, separate: true, makesDoc: true },

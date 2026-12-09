@@ -8,7 +8,6 @@ import {
   KIN_SECRET_REQUEST_CARD,
   type KinSecretRequestCardState,
   KinWidgetId,
-  KIN_MESSAGE_BODY_MAX_LENGTH,
   KIN_REPLY_FAILURE_KIND,
   KinAgentMessageBody,
   KinChatId,
@@ -167,6 +166,8 @@ export { rescueMessageId };
 /** No turn-item or provider-turn update for this long shows the owner a stall and Stop. */
 const STALL_MS = 120_000;
 // Room left for the heading and for entry keys Kin replaces with longer names when it stores.
+/** Where a long reply turns into its next message: each part whole, in order, nothing cut. */
+const REPLY_PART_CHARS = 16_000;
 const MORNING_HEADROOM = 200;
 /** The morning page Kin posts when the turn wrote none: its one quiet line, under Needs you. */
 export const QUIET_PAGE = "## Needs you\n\nNothing new needs you.";
@@ -973,11 +974,7 @@ const make = Effect.gen(function* () {
       if (slot === undefined) {
         const waiting = yield* waitingOn(wake);
         const before = waiting.length > 0 ? 0 : yield* waitingBefore(wake);
-        const page = needsYouSection(
-          waiting,
-          before,
-          KIN_MESSAGE_BODY_MAX_LENGTH - MORNING_HEADROOM,
-        );
+        const page = needsYouSection(waiting, before, REPLY_PART_CHARS - MORNING_HEADROOM);
         const result = yield* deliver(wake, `kin-page:${wake.wakeupId}`, [page], -1);
         if (result._tag !== "posted") {
           wake.withheld ??= result;
@@ -1004,7 +1001,7 @@ const make = Effect.gen(function* () {
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         if (money.length === 0) return;
         const page = kinPageWithLines(slot.body, KIN_MONEY_SECTION, money);
-        if (page.length <= KIN_MESSAGE_BODY_MAX_LENGTH) {
+        if (page.length <= REPLY_PART_CHARS) {
           const result = yield* store(wake, slot, { body: page, money }, -1);
           if (result._tag === "posted") return;
           if (result.reason !== "not_found") {
@@ -1025,10 +1022,7 @@ const make = Effect.gen(function* () {
             chatId: wake.lane.chatId,
             now: yield* Clock.currentTimeMillis,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-          if (
-            slot.body.length + 2 + figures.length <=
-            KIN_MESSAGE_BODY_MAX_LENGTH - MORNING_HEADROOM
-          ) {
+          if (slot.body.length + 2 + figures.length <= REPLY_PART_CHARS - MORNING_HEADROOM) {
             const result = yield* appendTo(wake, slot, figures, -1);
             if (result._tag === "posted") return;
             if (result._tag === "withheld" && result.reason !== "not_found") {
@@ -1038,7 +1032,7 @@ const make = Effect.gen(function* () {
           }
           for (const [index, part] of fitParts(
             figures,
-            KIN_MESSAGE_BODY_MAX_LENGTH - MORNING_HEADROOM,
+            REPLY_PART_CHARS - MORNING_HEADROOM,
           ).entries()) {
             const result = yield* deliver(wake, `kin-week:${wake.wakeupId}:${index}`, [part], -1);
             if (result._tag === "withheld") {
@@ -1093,7 +1087,7 @@ const make = Effect.gen(function* () {
   const replyParts = Effect.fn("KinReplyBridge.replyParts")(function* (wake: Wake, text: string) {
     const body = yield* underMorningHeading(wake, text);
     const bubbles = (yield* wholeReply(wake)) ? [body] : kinReplyBubbles(body);
-    return bubbles.flatMap((bubble) => fitParts(bubble, KIN_MESSAGE_BODY_MAX_LENGTH));
+    return bubbles.flatMap((bubble) => fitParts(bubble, REPLY_PART_CHARS));
   });
 
   const sentWords = Effect.fn("KinReplyBridge.sentWords")(function* (
@@ -1308,8 +1302,7 @@ const make = Effect.gen(function* () {
             ? undefined
             : yield* askMessage(wake).pipe(Effect.orElseSucceed(() => undefined));
           const sameAsk =
-            earlier !== undefined &&
-            earlier.body.length + text.length + 2 <= KIN_MESSAGE_BODY_MAX_LENGTH;
+            earlier !== undefined && earlier.body.length + text.length + 2 <= REPLY_PART_CHARS;
           const cardId =
             author === undefined || sameAsk
               ? null
@@ -1874,7 +1867,8 @@ const make = Effect.gen(function* () {
       if (result._tag === "withheld") wake.withheld = { ...result, auxiliary: true };
     }
     if (!(yield* hasFigures(wake))) return;
-    if (wake.withheld === null && slot === undefined) {
+    // What the reply had no room for follows it, each in a message of its own, never dropped.
+    if (wake.withheld === null) {
       const posted = yield* gate
         .settleFigures(lead, wake.lane.chatId, wake.lane.mode === "reply" ? "answer" : "evidence")
         .pipe(

@@ -136,6 +136,8 @@ import {
 } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { KinMarkdown } from "./KinMarkdown";
+import { KinFoldText } from "./KinFold";
+import { KIN_FOLD_DETAIL } from "@t3tools/client-runtime/kin/kinFold";
 import { SecretRequestCard } from "../components/chat/SecretRequestCard";
 import { openKinDoc } from "./KinFilePreview";
 import type { KinPlaceSearch } from "./kinPlaces";
@@ -1115,7 +1117,9 @@ function KinChoiceCard(props: {
       ) : choice.draft !== null ? (
         <KinChoiceDraft draft={choice.draft} environmentId={environmentId} choice={choice} />
       ) : choice.detail === null ? null : (
-        <p className="whitespace-pre-line text-xs text-muted-foreground">{choice.detail}</p>
+        <KinFoldText text={choice.detail} fold={KIN_FOLD_DETAIL}>
+          {(shown) => <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>}
+        </KinFoldText>
       )}
       {choice.image === null ? null : (
         <KinChoiceImage environmentId={environmentId} image={choice.image} />

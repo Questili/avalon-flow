@@ -2034,6 +2034,49 @@ describe("KinChatService", () => {
   );
 
   it.effect(
+    "keeps every chart a turn makes: four ride on its reply and the rest follow it, none refused or dropped",
+    () =>
+      Effect.gen(function* () {
+        const { service, agent, chat, person } = yield* seed();
+        const sql = yield* SqlClient.SqlClient;
+        const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+          FROM kin_wakeups WHERE org_id = ${person.orgId} AND status = 'running'`;
+        const inTurn = { ...agent, wakeupId: KinWakeupId.make(turn!.wakeupId) };
+        // Past the four a reply once held: each is staged, none refused.
+        for (let at = 1; at <= 6; at += 1) {
+          const staged = yield* service.chart(inTurn, {
+            chatId: chat.chatId,
+            clientMessageId: `chart-${at}`,
+            intent: "answer" as const,
+            chart: "bar" as const,
+            title: `Invented signups ${at}`,
+            unit: { kind: "count" as const },
+            labels: ["Mon", "Tue"],
+            series: [{ name: "This week", values: [at, at + 1] }],
+          });
+          assert.property(staged, "figure");
+        }
+        const reply = yield* service.send(inTurn, {
+          chatId: chat.chatId,
+          body: "Signups by week.",
+          clientMessageId: "charts-reply",
+          placeReplyFigures: true,
+          intent: "answer",
+        });
+        assert.lengthOf(reply.embeds ?? [], 4);
+        yield* service.settleFigures(inTurn, chat.chatId, "answer");
+        const after = yield* sql<{ type: string }>`SELECT type FROM kin_widgets
+          WHERE org_id = ${person.orgId} AND chat_id = ${chat.chatId} AND type = 'chart'`;
+        assert.lengthOf(after, 2);
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM kin_turn_figures WHERE org_id = ${person.orgId}
+            AND message_id IS NULL`,
+          0,
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
     "puts a picture on the turn's reply as an image with its doc's chip, once per retry, and posts one with no reply alone",
     () =>
       Effect.gen(function* () {
@@ -2069,14 +2112,14 @@ describe("KinChatService", () => {
         };
         const first = { placed: "reply", attachmentId: "kin-chat-picture-1" };
         assert.deepStrictEqual(yield* service.picture(inTurn, input), first);
-        // Before a batch is made: how many fit, the one on the reply already included.
+        // Before a batch is made: every one asked for fits, past the four a reply once held.
         const batch = (count: number) => [
           "kin-picture:one",
           ...Array.from({ length: count }, (_, index) => `kin-picture:batch-${index}`),
         ];
         const room = (count: number) =>
           service.pictureRoom(inTurn, { chatId: chat.chatId, clientMessageIds: batch(count) });
-        assert.deepStrictEqual([yield* room(3), yield* room(4)], [4, 4]);
+        assert.deepStrictEqual([yield* room(3), yield* room(9)], [4, 10]);
         // A retry drew its image again; the first one is what the reply carries.
         assert.deepStrictEqual(
           yield* service.picture(inTurn, { ...input, attachment: image("kin-chat-picture-2") }),

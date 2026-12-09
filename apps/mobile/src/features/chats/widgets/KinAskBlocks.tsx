@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { KIN_FOLD_DETAIL } from "@t3tools/client-runtime/kin/kinFold";
+import { KinFoldText } from "../components/KinFold";
 import {
   KIN_ASK_FOR_COPY,
   KIN_ASK_WORDS_COPY,
@@ -126,17 +128,23 @@ export function KinAskShows(props: { readonly show: ReadonlyArray<KinAskShowView
     const key = showKey(block);
     switch (block.kind) {
       case "text":
-        return (
+        return block.heading ? (
           <Text
             key={key}
             textRole="footnote"
-            accessibilityRole={block.heading ? "header" : undefined}
-            className={
-              block.heading ? "pt-1 font-t3-medium text-foreground" : "text-foreground-secondary"
-            }
+            accessibilityRole="header"
+            className="pt-1 font-t3-medium text-foreground"
           >
             {block.text}
           </Text>
+        ) : (
+          <KinFoldText key={key} text={block.text} fold={KIN_FOLD_DETAIL}>
+            {(shown) => (
+              <Text textRole="footnote" className="text-foreground-secondary">
+                {shown}
+              </Text>
+            )}
+          </KinFoldText>
         );
       case "figure":
         return (

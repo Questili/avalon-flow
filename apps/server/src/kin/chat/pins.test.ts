@@ -228,41 +228,44 @@ it.effect("keeps a dropped task shown and an undone import gone", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("deduplicates, caps, removes and clears pins, while refusing a guest's writes", () =>
-  Effect.gen(function* () {
-    const { sql, rhea, meera, chats, pins, input, task } = yield* setup;
-    const [a, b, c, d] = yield* Effect.forEach(["a", "b", "c", "d"], (id) =>
-      task(`kin-task-${id}`),
-    );
-    const {
-      pins: [first],
-    } = yield* pins.pin([rhea], { ...input, key: a!.key });
-    assert.isDefined(first);
-    yield* pins.pin([rhea], { ...input, key: b!.key });
-    yield* pins.pin([rhea], { ...input, key: c!.key });
-    const repeat = yield* pins.pin([rhea], { ...input, key: a!.key });
-    assert.deepInclude(repeat.pins, first);
-    assert.lengthOf(repeat.pins, 3);
-    const fourth = yield* Effect.flip(pins.pin([rhea], { ...input, key: d!.key }));
-    assert.strictEqual(fourth.message, "This chat has three pins. Unpin one first.");
-    yield* sql`UPDATE kin_chat_members SET role = 'guest'
+it.effect(
+  "deduplicates, keeps any number of, removes and clears pins, while refusing a guest's writes",
+  () =>
+    Effect.gen(function* () {
+      const { sql, rhea, meera, chats, pins, input, task } = yield* setup;
+      const [a, b, c, d] = yield* Effect.forEach(["a", "b", "c", "d"], (id) =>
+        task(`kin-task-${id}`),
+      );
+      const {
+        pins: [first],
+      } = yield* pins.pin([rhea], { ...input, key: a!.key });
+      assert.isDefined(first);
+      yield* pins.pin([rhea], { ...input, key: b!.key });
+      yield* pins.pin([rhea], { ...input, key: c!.key });
+      const repeat = yield* pins.pin([rhea], { ...input, key: a!.key });
+      assert.deepInclude(repeat.pins, first);
+      assert.lengthOf(repeat.pins, 3);
+      // A fourth pin, past the three once refused, is kept beside them.
+      const fourth = yield* pins.pin([rhea], { ...input, key: d!.key });
+      assert.lengthOf(fourth.pins, 4);
+      yield* sql`UPDATE kin_chat_members SET role = 'guest'
       WHERE chat_id = ${input.chatId} AND person_id = ${meera.personId}`;
-    assert.strictEqual(
-      (yield* Effect.flip(pins.pin([meera], { ...input, key: a!.key }))).reason,
-      "not_allowed",
-    );
-    assert.strictEqual(
-      (yield* Effect.flip(pins.unpin([meera], { ...input, pinId: first.pinId }))).reason,
-      "not_allowed",
-    );
-    yield* sql`UPDATE kin_chat_members SET role = 'member'
+      assert.strictEqual(
+        (yield* Effect.flip(pins.pin([meera], { ...input, key: a!.key }))).reason,
+        "not_allowed",
+      );
+      assert.strictEqual(
+        (yield* Effect.flip(pins.unpin([meera], { ...input, pinId: first.pinId }))).reason,
+        "not_allowed",
+      );
+      yield* sql`UPDATE kin_chat_members SET role = 'member'
       WHERE chat_id = ${input.chatId} AND person_id = ${meera.personId}`;
-    assert.lengthOf((yield* pins.unpin([meera], { ...input, pinId: first.pinId })).pins, 2);
-    yield* chats.clear([rhea], { ...input, preview: true });
-    assert.lengthOf((yield* pins.list([rhea], input)).pins, 2);
-    yield* chats.clear([rhea], input);
-    assert.deepStrictEqual((yield* pins.list([rhea], input)).pins, []);
-  }).pipe(Effect.provide(layer)),
+      assert.lengthOf((yield* pins.unpin([meera], { ...input, pinId: first.pinId })).pins, 3);
+      yield* chats.clear([rhea], { ...input, preview: true });
+      assert.lengthOf((yield* pins.list([rhea], input)).pins, 3);
+      yield* chats.clear([rhea], input);
+      assert.deepStrictEqual((yield* pins.list([rhea], input)).pins, []);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("refuses Money goals and Money-shaped targets", () =>

@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { KIN_FOLD_DETAIL } from "@t3tools/client-runtime/kin/kinFold";
+import { KinFoldText } from "./KinFold";
 import {
   KIN_ASK_FOR_COPY,
   KIN_ASK_WORDS_COPY,
@@ -120,9 +122,11 @@ export function KinAskShows(props: {
             {block.text}
           </p>
         ) : (
-          <p key={key} className="whitespace-pre-line text-xs text-muted-foreground">
-            {block.text}
-          </p>
+          <KinFoldText key={key} text={block.text} fold={KIN_FOLD_DETAIL}>
+            {(shown) => (
+              <p className="whitespace-pre-line text-xs text-muted-foreground">{shown}</p>
+            )}
+          </KinFoldText>
         );
       case "figure":
         return (

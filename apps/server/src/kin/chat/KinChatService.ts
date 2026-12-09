@@ -14,8 +14,6 @@ import {
   KIN_CHOICE_DISMISS_ACTION,
   KIN_CHOICE_UNDISMISS_ACTION,
   KIN_CHOICE_UNDO_ACTION,
-  KIN_MESSAGE_FIGURES_MAX,
-  KIN_MESSAGE_PAGES_MAX,
   KIN_FIGURE_SCHEME,
   KinEmbed,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -839,8 +837,6 @@ const checkpointEvery = 100;
 const PREVIEW_LOOKBACK = 20;
 const BOOKKEEPING_TEXT = /^(?:(?:Remembered|Forgot|Updated|Replaced|Memory): |Deferred to )/;
 const deferralCardOption = Schema.decodeUnknownOption(KinDeferralCard);
-/** Pictures one reply carries; a message's images are drawn as one gallery. */
-const KIN_REPLY_PICTURES_MAX = 4;
 /** A person's mute with no end: it lasts until they unmute. */
 const KIN_MUTED_FOREVER = "9999-12-31T23:59:59.999Z";
 /** Guests never write; a muted agent stays silent until its mute ends. */
@@ -3377,16 +3373,6 @@ const make = Effect.gen(function* () {
     );
     const result = (id: string) => ({ figure: `![${title}](${KIN_FIGURE_SCHEME}${id})` });
     if (existing !== undefined) return { ...result(existing.id), kept: false };
-    const figures = rows.filter((row) => row.kind !== "picture");
-    if (
-      figures.length >= KIN_MESSAGE_FIGURES_MAX ||
-      (embed._tag === "visual" &&
-        rows.filter((row) => row.kind === "visual").length >= KIN_MESSAGE_PAGES_MAX)
-    )
-      return yield* new KinChatError({
-        reason: "limit",
-        message: `This reply already holds ${figures.length} figures; put more into one kin_visual page.`,
-      });
     const id = `f_${Buffer.from(SecureRandom.randomBytesUnsafe(8)).toString("base64url").slice(0, 10)}`;
     const json = yield* encodeEmbed(embed).pipe(Effect.mapError(cardTapError));
     yield* sql`INSERT INTO kin_turn_figures
@@ -3405,11 +3391,6 @@ const make = Effect.gen(function* () {
     const rows = yield* figureRows(agent, input.chatId, false);
     const earlier = rows.find((row) => row.clientId === input.clientMessageId);
     if (earlier !== undefined) return earlier.attachmentId ?? input.attachment.id;
-    if (rows.filter((row) => row.kind === "picture").length >= KIN_REPLY_PICTURES_MAX)
-      return yield* new KinChatError({
-        reason: "limit",
-        message: `This reply already holds ${KIN_REPLY_PICTURES_MAX} pictures, so this one wasn't added. Make the next in your next reply.`,
-      });
     const id = `f_${Buffer.from(SecureRandom.randomBytesUnsafe(8)).toString("base64url").slice(0, 10)}`;
     const json = yield* encodePicture({ attachment: input.attachment, doc: input.doc }).pipe(
       Effect.mapError(cardTapError),
@@ -5688,33 +5669,7 @@ const make = Effect.gen(function* () {
     pictureRoom: Effect.fn("KinChatService.pictureRoom")(function* (identity, input) {
       const member = yield* memberFor(identity, input.chatId);
       yield* canWrite(identity, member);
-      /** The first of the ids that fit: every one placed already, and up to `room` fresh ones. */
-      const fitting = (placedAlready: ReadonlySet<string>, room: number) => {
-        let fresh = 0;
-        let fit = 0;
-        for (const id of input.clientMessageIds) {
-          if (!placedAlready.has(id)) {
-            if (fresh >= room) break;
-            fresh += 1;
-          }
-          fit += 1;
-        }
-        return fit;
-      };
-      const wakeupId = yield* figureLane(identity, input.chatId);
-      if (wakeupId !== null) {
-        const rows = yield* figureRows({ ...identity, wakeupId }, input.chatId, false);
-        const room = KIN_REPLY_PICTURES_MAX - rows.filter((row) => row.kind === "picture").length;
-        const fit = fitting(
-          new Set(rows.flatMap((row) => (row.clientId === null ? [] : [row.clientId]))),
-          room,
-        );
-        if (fit > 0 || input.clientMessageIds.length === 0) return fit;
-        return yield* new KinChatError({
-          reason: "limit",
-          message: `This reply already holds ${KIN_REPLY_PICTURES_MAX} pictures, so nothing was made or counted. Make the next in your next reply.`,
-        });
-      }
+      // Every picture is kept: past what one reply message holds, the rest follow it.
       yield* requireRecord(repo.getChat(member));
       return input.clientMessageIds.length;
     }),

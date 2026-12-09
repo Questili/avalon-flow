@@ -248,6 +248,27 @@ describe("an agent's reply opens what it names from its words, never from button
     await expect.element(opens("Harbourline").button).not.toBeInTheDocument();
   });
 
+  it("shows a person's long message by its start, the whole of it a Show more away", async () => {
+    const lines = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`);
+    await using _screen = await drawn({
+      ...makeKinFixtureMessages(1)[0]!,
+      messageId: KinMessageId.make("kin-long-note"),
+      seq: 1,
+      author: { _tag: "human", personId: zoya, memberId: KinMemberId.make("member-zoya") },
+      kind: "text",
+      status: "posted",
+      body: lines.join("\n\n"),
+      links: [],
+    });
+    await expect.element(page.getByText("Invented site note 1.", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("Invented site note 60.", { exact: true }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Show more" }).click();
+    await expect.element(page.getByText("Invented site note 60.", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Show less" })).toBeVisible();
+  });
+
   it("loads no picture from outside the app; one our server doesn't send shows as its link", async () => {
     await using _screen = await drawn(
       reply(

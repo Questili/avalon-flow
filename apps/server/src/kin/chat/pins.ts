@@ -1,5 +1,4 @@
 import {
-  KIN_CHAT_PINS_MAX,
   KinChatError,
   KinChatPinId,
   type KinChatPin,
@@ -43,10 +42,6 @@ const notAllowed = new KinChatError({
 const notSeen = new KinChatError({
   reason: "not_allowed",
   message: "Not everyone in this chat can see this, so it can't be pinned here.",
-});
-const full = new KinChatError({
-  reason: "invalid_state",
-  message: "This chat has three pins. Unpin one first.",
 });
 const unavailable = new KinChatError({
   reason: "unavailable",
@@ -225,7 +220,7 @@ const make = Effect.gen(function* () {
       FROM kin_chat_pins p LEFT JOIN kin_people person
         ON person.org_id = p.org_id AND person.person_id = p.pinned_by_person_id
       WHERE p.org_id = ${input.orgId} AND p.chat_id = ${input.chatId}
-      ORDER BY p.pinned_at DESC, p.rowid DESC LIMIT ${KIN_CHAT_PINS_MAX}`;
+      ORDER BY p.pinned_at DESC, p.rowid DESC`;
   });
 
   const shownTo = Effect.fn("KinPins.shownTo")(function* (
@@ -296,7 +291,6 @@ const make = Effect.gen(function* () {
       if (!(yield* pinSeen(orgId, readers, row, goal))) return yield* notSeen;
       if (pins.some((pin) => pin.recordId === row.recordId))
         return yield* shownTo(person, pins, now);
-      if (pins.length >= KIN_CHAT_PINS_MAX) return yield* full;
       const pinId = SecureRandom.uuidV4Unsafe();
       yield* sql`INSERT INTO kin_chat_pins (org_id, chat_id, record_id, pinned_by_person_id, pinned_at, pin_id)
         VALUES (${orgId}, ${chatId}, ${row.recordId}, ${person.personId}, ${now}, ${pinId})`;

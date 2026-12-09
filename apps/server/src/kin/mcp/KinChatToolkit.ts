@@ -2,7 +2,6 @@ import {
   KinAgentIntent,
   KinChatError,
   KinChatId,
-  KIN_MESSAGE_BODY_MAX_LENGTH,
   KinMessage,
   KinMessageId,
   KinAgentMessageBody,
@@ -65,10 +64,10 @@ const {
 const AgentMessage = KinMessage.mapFields(Struct.omit(["fileRefs", "files"]));
 const forAgent = ({ fileRefs: _refs, files: _files, ...message }: KinMessage) => message;
 /**
- * The most of one body a read hands an agent: a person's message always fits, and a page of 100
- * stays the size it was when agents' messages were held to this too. The rest is a messageId away.
+ * The most of one body a page of reads hands an agent, so a page of 100 stays its size; the rest
+ * of a longer message is a messageId away.
  */
-export const READ_BODY_CHARS = KIN_MESSAGE_BODY_MAX_LENGTH;
+export const READ_BODY_CHARS = 16_000;
 export const clippedForAgent = (message: KinMessage) => {
   const shown = forAgent(message);
   if (shown.body.length <= READ_BODY_CHARS) return shown;

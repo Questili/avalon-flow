@@ -86,7 +86,6 @@ const isChatError = Schema.is(KinChatError);
 
 /** Why a group change didn't happen; a refusal in the host's words. `doing`: "rename this group". */
 export function kinGroupProblem(error: unknown, doing: string): string {
-  if (isChatError(error) && error.reason === "limit") return "This group is full.";
   if (isChatError(error) && error.reason === "disabled")
     return "Avalon Flow is turned off on this server.";
   return kinFailureText(error, `Couldn't ${doing}.`, {

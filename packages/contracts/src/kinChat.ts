@@ -661,8 +661,8 @@ export const KinSendCard = Schema.Struct({
 });
 export type KinSendCard = typeof KinSendCard.Type;
 export const KinChoiceCardState = Schema.Struct({
-  question: KinTrimmedText.check(Schema.isMaxLength(240)),
-  detail: Schema.NullOr(KinText.check(Schema.isMaxLength(2000))),
+  question: KinTrimmedText,
+  detail: Schema.NullOr(KinText),
   /** Decode separately with decodeKinAskBlocks; keep question, detail and options for older clients. */
   blocks: Schema.optionalKey(Schema.Unknown),
   /** The ask this card represents; absent on legacy cards. */
@@ -697,7 +697,7 @@ export const KinChoiceCardState = Schema.Struct({
   ),
   // An agent's kin_ask offers at most four; Kin's own cards, such as a statement's currency, up to eight.
   /** For one-button asks, include that button plus the ask's other option or "Reply in words". */
-  options: Schema.Array(KinChoiceOption).check(Schema.isMinLength(2), Schema.isMaxLength(8)),
+  options: Schema.Array(KinChoiceOption).check(Schema.isMinLength(2)),
   /** A picture of what is asked about, such as a new logo: a file in this card's chat. */
   image: Schema.optionalKey(
     Schema.Struct({
@@ -941,7 +941,7 @@ export const KinWaitingAsk = Schema.Struct({
       optionId: KinTrimmedText.check(Schema.isMaxLength(40)),
       label: KinTrimmedText.check(Schema.isMaxLength(80)),
     }),
-  ).check(Schema.isMaxLength(8)),
+  ),
 });
 export type KinWaitingAsk = typeof KinWaitingAsk.Type;
 export const KinWaitingItem = Schema.Struct({
@@ -1223,14 +1223,13 @@ export type KinChatsCreateDirectInput = typeof KinChatsCreateDirectInput.Type;
 export const KinChatsWithPersonInput = Schema.Struct({ orgId: KinOrgId, personId: KinPersonId });
 export type KinChatsWithPersonInput = typeof KinChatsWithPersonInput.Type;
 export const KIN_GROUP_TITLE_MAX_LENGTH = 60;
-export const KIN_GROUP_MAX_MEMBERS = 50;
 export const KinGroupTitle = KinTrimmedText.check(Schema.isMaxLength(KIN_GROUP_TITLE_MAX_LENGTH));
 /** A new group: its name and who is in it besides the owner. The first lead listed leads it. */
 export const KinChatsCreateGroupInput = Schema.Struct({
   orgId: KinOrgId,
   title: KinGroupTitle,
-  agentIds: Schema.Array(KinAgentId).check(Schema.isMaxLength(KIN_GROUP_MAX_MEMBERS)),
-  personIds: Schema.Array(KinPersonId).check(Schema.isMaxLength(KIN_GROUP_MAX_MEMBERS)),
+  agentIds: Schema.Array(KinAgentId),
+  personIds: Schema.Array(KinPersonId),
   /** Optional default answerer; pass `null` for a group where no agent answers unless named. */
   leadAgentId: Schema.optional(Schema.NullOr(KinAgentId)),
 });
@@ -1345,7 +1344,8 @@ export const KinChatHistoryResult = Schema.Struct({
   reactions: Schema.optional(Schema.Array(KinReaction)),
 });
 export type KinChatHistoryResult = typeof KinChatHistoryResult.Type;
-export const KIN_MESSAGE_BODY_MAX_LENGTH = 16_000;
+/** The wire's bound on one message's words, sized for the WebSocket; no typed message meets it. */
+export const KIN_MESSAGE_BODY_MAX_LENGTH = 1_000_000;
 /** What an agent may post: text, always. Only a person's message can be files alone. */
 export const KinAgentMessageBody = KinText.check(isNonBlankBody);
 export const KinMessagesSendInput = Schema.Struct({
@@ -1494,8 +1494,6 @@ export class KinChatError extends Schema.TaggedError<KinChatError>()("KinChatErr
 export const KinChatPinId = kinEntityId("KinChatPinId");
 export type KinChatPinId = typeof KinChatPinId.Type;
 
-export const KIN_CHAT_PINS_MAX = 3;
-
 const KinChatPinState = KinChatTaskState;
 const KinChatPinMeta = {
   pinId: KinChatPinId,
@@ -1552,7 +1550,7 @@ export type KinChatPinInput = typeof KinChatPinInput.Type;
 export const KinChatUnpinInput = Schema.Struct({ ...KinChatPinsInput.fields, pinId: KinChatPinId });
 export type KinChatUnpinInput = typeof KinChatUnpinInput.Type;
 export const KinChatPinsResult = Schema.Struct({
-  pins: Schema.Array(KinChatPin).check(Schema.isMaxLength(KIN_CHAT_PINS_MAX)),
+  pins: Schema.Array(KinChatPin),
 });
 export type KinChatPinsResult = typeof KinChatPinsResult.Type;
 
