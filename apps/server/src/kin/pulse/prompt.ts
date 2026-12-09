@@ -93,8 +93,6 @@ export const buildPulseSection = Effect.fn("KinLeadPrompt.pulse")(function* (inp
   readonly checkInEvents?: ReadonlyArray<string> | undefined;
   /** The own mailboxes this turn may use, its person's alone (`turnMailboxes`). */
   readonly ownAccounts?: ReadonlyArray<{ readonly connection: string; readonly account: string }>;
-  /** The turn reading this section: records read-backs of any outside-labelled items shown. */
-  readonly wakeupId?: string;
 }) {
   const tell = input.checkIn;
   const checkIn = tell !== undefined;
@@ -227,9 +225,9 @@ export const buildPulseSection = Effect.fn("KinLeadPrompt.pulse")(function* (inp
         : `${fact.scope.projectTitle ?? ""} (${fact.scope.projectKey})`.trim();
     groups.set(project, [...(groups.get(project) ?? []), row(fact)]);
   }
-  if (input.wakeupId !== undefined && shown.length > 0) {
+  if (shown.length > 0) {
     yield* markLabelledRecordsShown(
-      { orgId: input.orgId, wakeupId: input.wakeupId },
+      { orgId: input.orgId, agentId: input.agentId },
       {
         recordIds: shown.flatMap((fact) =>
           fact.subject.recordId === undefined ? [] : [fact.subject.recordId],

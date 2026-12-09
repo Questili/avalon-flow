@@ -65,8 +65,9 @@ import {
   codingAgentSource,
   firstOutsideChange,
   followsOutsideRead,
+  clearLabelledItemReads,
   isDirectPersonHandEdit,
-  labelledReadInTurn,
+  labelledReadByAgent,
   outsideRead,
   outsideStamp,
   stampEvent,
@@ -1205,7 +1206,7 @@ const make = Effect.gen(function* () {
       yield* stampEvent(orgId, changeStampKey(row.recordId, seq), turnOutside).pipe(provideSql);
     } else if (kind === "updated" && fields.length > 0) {
       // A person's own direct hand edit (or a clean agent turn where EVERY event was typed by a
-      // person and the agent did not read this labelled record back in this turn) clears an earlier
+      // person and the agent has never been shown this labelled record) clears an earlier
       // outside-read label only once every stamped content field has been replaced.
       const directPerson = isDirectPersonHandEdit(
         writer.actor._tag,
@@ -1220,8 +1221,8 @@ const make = Effect.gen(function* () {
           { orgId, wakeupId: writer.wakeupId },
           writer.sourceEventId,
         ).pipe(provideSql)) &&
-        !(yield* labelledReadInTurn(
-          { orgId, wakeupId: writer.wakeupId },
+        !(yield* labelledReadByAgent(
+          { orgId, agentId: writer.actor.agentId },
           "record",
           row.recordId,
         ).pipe(provideSql));
@@ -1298,9 +1299,11 @@ const make = Effect.gen(function* () {
               }
             }
           }
-          if (dirtyBeforeCurrent > 0 && dirty.size === 0)
+          if (dirtyBeforeCurrent > 0 && dirty.size === 0) {
             yield* sql`UPDATE kin_records SET outside_cleared_seq = ${seq}
               WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+            yield* clearLabelledItemReads(orgId, "record", row.recordId).pipe(provideSql);
+          }
         }
       }
     }

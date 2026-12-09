@@ -32,8 +32,9 @@ import { PreparedJson, shownMail } from "../connections/Sending.ts";
 import { readableChoiceWidgetIds } from "../chat/privateCards.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import {
+  clearLabelledItemReads,
   isDirectPersonHandEdit,
-  labelledReadInTurn,
+  labelledReadByAgent,
   outsideStamp,
   renderSource,
   stampedTextSurvives,
@@ -209,8 +210,8 @@ export const writeProjectNote = Effect.fn("KinRecordComments.writeProjectNote")(
     input.outsideSource === undefined &&
     keptPrior !== null &&
     (yield* turnAllTypedByPerson({ orgId: input.orgId, wakeupId: input.wakeupId })) &&
-    !(yield* labelledReadInTurn(
-      { orgId: input.orgId, wakeupId: input.wakeupId },
+    !(yield* labelledReadByAgent(
+      { orgId: input.orgId, agentId: input.by.agentId },
       "project_note",
       input.projectId,
     )) &&
@@ -227,6 +228,8 @@ export const writeProjectNote = Effect.fn("KinRecordComments.writeProjectNote")(
     SET removed_at = ${input.now}, removed_by_kind = ${input.by._tag}, removed_by_id = ${by}
     WHERE org_id = ${input.orgId} AND record_id = ${input.projectId} AND removed_at IS NULL
       AND substr(comment_id, 1, ${NOTE_ID.length}) = ${NOTE_ID}`;
+  if ((keptPrior !== null && outsideSource === null) || body === "")
+    yield* clearLabelledItemReads(input.orgId, "project_note", input.projectId);
   if (body === "" && codingAgentKey === null) return;
   yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq, author_kind,
       author_id, body, files_json, request_hash, created_at, coding_agent_key, outside_source,

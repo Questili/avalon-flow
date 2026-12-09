@@ -96,7 +96,8 @@ import {
   OUTSIDE_REFUSAL,
   OUTSIDE_SCHEDULE_REFUSAL,
   followsOutsideRead,
-  labelledReadInTurn,
+  labelledReadByAgent,
+  markLabelledRead,
   outsideRead,
   outsideStamp,
   outsideToolAllowed,
@@ -1582,13 +1583,13 @@ const make = Effect.gen(function* () {
         [prior.head.title, prior.body],
         [written.frontMatter.title, written.body],
       );
-    const readInTurn =
+    const readByAgent =
       prior !== undefined &&
-      (yield* labelledReadInTurn(ctx, "memory", prior.head.id).pipe(provideSql));
+      (yield* labelledReadByAgent(ctx, "memory", prior.head.id).pipe(provideSql));
     const outsideSource =
       turnStamp !== undefined
         ? turnStamp
-        : turnTypedByPerson && prior !== undefined && !survives && !readInTurn
+        : turnTypedByPerson && prior !== undefined && !survives && !readByAgent
           ? null
           : undefined;
     const first = yield* receipt(
@@ -1625,6 +1626,13 @@ const make = Effect.gen(function* () {
             ? Effect.fail(yield* sharedRefusal(ctx, audience, staged.failure))
             : Effect.fail(staged.failure);
         }
+        if (
+          prior !== undefined &&
+          prior.head.id !== fields.id &&
+          readByAgent &&
+          outsideSource === undefined
+        )
+          yield* markLabelledRead(ctx, "memory", fields.id).pipe(provideSql);
         // Who may know what was just written, from stored rows alone: the owner's own message
         // or a teammate's own words let the team know it; anything else only suggests it.
         if (sensitive) return;

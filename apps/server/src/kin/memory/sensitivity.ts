@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { TurnAudience } from "../lead/Audience.ts";
+import { clearLabelledItemReads } from "../lead/OutsideContent.ts";
 import { entropy, secretExceptions, secretRules } from "./secretScan.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 
@@ -342,11 +343,13 @@ export const retireLabels = Effect.fn("KinSensitivity.retireLabels")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   if (itemIds.length === 0) return;
+  const uniqueIds = [...new Set(itemIds)];
   yield* sql`UPDATE kin_memory_labels SET shared_content = NULL, shared_how = NULL,
       shared_at = NULL, suggested_content = NULL, suggested_at = NULL
-    WHERE org_id = ${orgId} AND item_id IN ${sql.in([...new Set(itemIds)])}
+    WHERE org_id = ${orgId} AND item_id IN ${sql.in(uniqueIds)}
       AND (shared_content IS NOT NULL OR shared_how IS NOT NULL OR shared_at IS NOT NULL
         OR suggested_content IS NOT NULL OR suggested_at IS NOT NULL)`;
+  for (const itemId of uniqueIds) yield* clearLabelledItemReads(orgId, "memory", itemId);
   yield* (yield* KinRefreshObserver).touch(orgId, "memory");
 });
 
@@ -374,6 +377,8 @@ export const recordOutsideLabels = Effect.fn("KinSensitivity.recordOutsideLabels
     } else if (outsideSource === null) {
       yield* sql`UPDATE kin_memory_labels SET outside_source = NULL
         WHERE org_id = ${orgId} AND item_id = ${itemId}`;
+      yield* clearLabelledItemReads(orgId, "memory", itemId);
+      if (supersedes !== undefined) yield* clearLabelledItemReads(orgId, "memory", supersedes);
       touched = true;
     } else if (supersedes !== undefined) {
       const [prior] = yield* sql<{ outsideSource: string | null }>`

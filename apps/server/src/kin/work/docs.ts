@@ -64,8 +64,9 @@ import {
 import { SensitiveRefusal } from "./sensitiveReads.ts";
 import { markedKey } from "./keyCall.ts";
 import {
+  clearLabelledItemReads,
   isDirectPersonHandEdit,
-  labelledReadInTurn,
+  labelledReadByAgent,
   renderSource,
   stampedTextSurvives,
 } from "../lead/OutsideContent.ts";
@@ -742,16 +743,16 @@ const revise = Effect.fn("KinDocs.revise")(function* (
     writer.actor._tag,
     isKeyRequest(next.originKey) || (yield* markedKey(writer)) !== undefined,
   );
-  const readInTurn =
+  const readByAgent =
     !isHandEdit &&
-    writer.wakeupId !== undefined &&
-    (yield* labelledReadInTurn({ orgId, wakeupId: writer.wakeupId }, "doc", row.recordId));
+    writer.actor._tag === "agent" &&
+    (yield* labelledReadByAgent({ orgId, agentId: writer.actor.agentId }, "doc", row.recordId));
   const outsideSource =
     requestedOutside === null
       ? current.outsideSource !== null &&
         next.kind !== "restored" &&
         next.file === undefined &&
-        (readInTurn ||
+        (readByAgent ||
           (yield* hasUnreplacedOutsideSection(orgId, row.recordId, next.body, !isHandEdit)))
         ? current.outsideSource
         : null
@@ -765,6 +766,8 @@ const revise = Effect.fn("KinDocs.revise")(function* (
     now,
     outsideSource,
   });
+  if (current.outsideSource !== null && outsideSource === null)
+    yield* clearLabelledItemReads(orgId, "doc", row.recordId);
   yield* records.update(
     orgId,
     writer,

@@ -1223,34 +1223,37 @@ export const isDirectPersonHandEdit = (actorKind: string, throughKey: boolean): 
 
 export type LabelledItemKind = "memory" | "record" | "project_note" | "doc";
 
-// A labelled read-back is recorded beside outside reads without marking the turn outside-read
-// (0c-label only) and without touching `kin_lead_tool_calls` (must not suppress wake recovery).
-const labelledReadKey = (wakeupId: string, kind: LabelledItemKind, id: string) =>
-  `read-labelled:${wakeupId}:${kind}:${id}`;
+// A labelled read-back is recorded per agent and item beside outside reads without marking the
+// turn outside-read (0c-label only) and without touching `kin_lead_tool_calls`. It stays across
+// wakeups (provider sessions carry context) until the item's label is cleared or the item is gone.
+const labelledReadPrefix = (kind: LabelledItemKind, id: string) =>
+  `read-labelled:${kind}:${encodeURIComponent(id)}:`;
+const labelledReadKey = (agentId: KinAgentId, kind: LabelledItemKind, id: string) =>
+  `${labelledReadPrefix(kind, id)}${encodeURIComponent(agentId)}`;
 
 export const markLabelledRead = Effect.fn("KinOutsideContent.markLabelledRead")(function* (
-  turn: Pick<Turn, "orgId" | "wakeupId">,
+  turn: Pick<Turn, "orgId" | "agentId">,
   kind: LabelledItemKind,
   id: string,
 ) {
-  yield* stampEvent(turn.orgId, labelledReadKey(turn.wakeupId, kind, id), kind);
+  yield* stampEvent(turn.orgId, labelledReadKey(turn.agentId, kind, id), kind);
 });
 
-export const labelledReadInTurn = Effect.fn("KinOutsideContent.labelledReadInTurn")(function* (
-  turn: Pick<Turn, "orgId" | "wakeupId">,
+export const labelledReadByAgent = Effect.fn("KinOutsideContent.labelledReadByAgent")(function* (
+  turn: Pick<Turn, "orgId" | "agentId">,
   kind: LabelledItemKind,
   id: string,
 ) {
-  return (yield* storedStamp(turn.orgId, labelledReadKey(turn.wakeupId, kind, id))) !== undefined;
+  return (yield* storedStamp(turn.orgId, labelledReadKey(turn.agentId, kind, id))) !== undefined;
 });
 
 /**
- * Renders an item's outside-source label for an agent turn AND records that the turn saw this
- * labelled item so it cannot later clear the label by rewording it in the same turn.
+ * Renders an item's outside-source label for an agent AND records that the agent saw this
+ * labelled item so its edits cannot later clear the label by rewording it in this or any turn.
  */
 export const renderLabelledForAgent = Effect.fn("KinOutsideContent.renderLabelledForAgent")(
   function* (input: {
-    readonly turn: Pick<Turn, "orgId" | "wakeupId">;
+    readonly turn: Pick<Turn, "orgId" | "agentId">;
     readonly kind: LabelledItemKind;
     readonly id: string;
     readonly stamp: string;
@@ -1269,7 +1272,7 @@ export const renderLabelledForAgent = Effect.fn("KinOutsideContent.renderLabelle
  */
 export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelledRecordsShown")(
   function* (
-    turn: Pick<Turn, "orgId" | "wakeupId">,
+    turn: Pick<Turn, "orgId" | "agentId">,
     shown: {
       readonly recordIds?: ReadonlyArray<string>;
       readonly keys?: ReadonlyArray<string>;
@@ -1308,15 +1311,15 @@ export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelle
   },
 );
 
-/** Drops per-wakeup `read-labelled:*` markers once the wakeup settles and can no longer write. */
-export const clearLabelledReads = Effect.fn("KinOutsideContent.clearLabelledReads")(function* (
-  turn: Pick<Turn, "orgId" | "wakeupId">,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const prefix = `read-labelled:${turn.wakeupId}:`;
-  yield* sql`DELETE FROM kin_event_outside
-    WHERE org_id = ${turn.orgId} AND substr(event_id, 1, ${prefix.length}) = ${prefix}`;
-});
+/** Drops all per-agent `read-labelled:*` markers for an item once its label is cleared or it is deleted. */
+export const clearLabelledItemReads = Effect.fn("KinOutsideContent.clearLabelledItemReads")(
+  function* (orgId: KinOrgId, kind: LabelledItemKind, id: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const prefix = labelledReadPrefix(kind, id);
+    yield* sql`DELETE FROM kin_event_outside
+      WHERE org_id = ${orgId} AND substr(event_id, 1, ${prefix.length}) = ${prefix}`;
+  },
+);
 
 /**
  * Whether EVERY event claimed by this agent wakeup is a person's own typed chat message (never a

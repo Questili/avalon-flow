@@ -550,7 +550,7 @@ export class KinLeadPrompt extends Context.Service<
       // Docs are the owner's until the teammate view, so a turn others read gets only the name.
       const quotedRef = Effect.fnUntraced(function* (
         orgId: KinOrgId,
-        wakeupId: string,
+        agentId: KinAgentId,
         ref: KinMessageRef,
         shown: boolean,
       ) {
@@ -588,7 +588,7 @@ export class KinLeadPrompt extends Context.Service<
           return `${quote(QUOTE_LABELS.docSection, named, true)}\n\nAvalon Flow couldn't read this version of the document this turn, so don't say it is gone or guess what it says.`;
         const [doc] = docs;
         if (doc !== undefined && doc.outsideSource !== null)
-          yield* markLabelledRead({ orgId, wakeupId }, "doc", doc.recordId).pipe(
+          yield* markLabelledRead({ orgId, agentId }, "doc", doc.recordId).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.ignore,
           );
@@ -1322,11 +1322,10 @@ export class KinLeadPrompt extends Context.Service<
                   WHERE org_id = ${orgId} AND item_id = ${started.value.head.id}
                     AND outside_source IS NOT NULL LIMIT 1`.pipe(Effect.orElseSucceed(() => []));
                 if (labelled.length > 0)
-                  yield* markLabelledRead(
-                    { orgId, wakeupId: input.wakeupId },
-                    "memory",
-                    started.value.head.id,
-                  ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.ignore);
+                  yield* markLabelledRead({ orgId, agentId }, "memory", started.value.head.id).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                    Effect.ignore,
+                  );
               }
               const handle = Option.match(started, {
                 onNone: () => undefined,
@@ -1492,12 +1491,7 @@ export class KinLeadPrompt extends Context.Service<
           }
           for (const ref of message.refs ?? [])
             events.push(
-              yield* quotedRef(
-                orgId,
-                input.wakeupId,
-                ref,
-                (owner || coOwner === true) && ownerOnly,
-              ),
+              yield* quotedRef(orgId, agentId, ref, (owner || coOwner === true) && ownerOnly),
             );
         }
         yield* sourcesShown({ orgId, wakeupId: input.wakeupId, eventIds: askedIn }).pipe(
@@ -2375,7 +2369,6 @@ export class KinLeadPrompt extends Context.Service<
                   connection: row.connectionId,
                   account: row.accountLabel ?? row.label,
                 })),
-                wakeupId: input.wakeupId,
               }).pipe(
                 Effect.tap((section) =>
                   section?.byProject.some((group) => group.facts.some((fact) => fact.sensitive))
@@ -2592,7 +2585,7 @@ export class KinLeadPrompt extends Context.Service<
           ),
         );
         yield* markLabelledRecordsShown(
-          { orgId, wakeupId: input.wakeupId },
+          { orgId, agentId },
           { recordIds: promptRecordIds, keys: promptKeys },
         ).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),

@@ -295,25 +295,20 @@ export const buildWorkSection = Effect.fn("KinWorkPrompt.build")(function* (inpu
       AND EXISTS (SELECT 1 FROM json_each(r.fields_json, '$.alsoOn') o
         WHERE o.value = ${`agent:${agentId}`})
     ORDER BY r.due_at IS NULL, r.due_at, r.key LIMIT ${CHANGED_CAP}`;
-  if (input.wakeupId !== undefined) {
-    const factKeys: string[] = [];
-    for (const fact of about.values()) {
-      for (const named of [fact.client, fact.project, ...(fact.contacts ?? [])]) {
-        const key = named?.match(/\(([^)]+)\)$/)?.[1];
-        if (key !== undefined) factKeys.push(key);
-      }
+  const factKeys: string[] = [];
+  for (const fact of about.values()) {
+    for (const named of [fact.client, fact.project, ...(fact.contacts ?? [])]) {
+      const key = named?.match(/\(([^)]+)\)$/)?.[1];
+      if (key !== undefined) factKeys.push(key);
     }
-    yield* markLabelledRecordsShown(
-      { orgId, wakeupId: input.wakeupId },
-      {
-        recordIds: [
-          ...shown.map(({ row }) => row.recordId),
-          ...helping.map((task) => task.recordId),
-        ],
-        keys: factKeys,
-      },
-    );
   }
+  yield* markLabelledRecordsShown(
+    { orgId, agentId },
+    {
+      recordIds: [...shown.map(({ row }) => row.recordId), ...helping.map((task) => task.recordId)],
+      keys: factKeys,
+    },
+  );
   const dueOf = (dueAt: number | null, allDay: boolean) =>
     dueAt === null ? null : allDay ? dayIn(dueAt, zone) : timeIn(dueAt, zone);
   return {
