@@ -582,6 +582,7 @@ install_opt_runner() {
       fi
       install -m 0644 -o root -g root "$AGENT_SRC/package.json" "$stage_dir/package.json"
       install -m 0644 -o root -g root "$AGENT_SRC/package-lock.json" "$stage_dir/package-lock.json"
+      say "Installing the pinned sandbox-runtime into $AGENT_OPT_DIR with npm ci ($root_npm)."
       if ! (cd "$stage_dir" && env PATH="$(dirname "$root_node"):/usr/bin:/bin" "$root_npm" ci --ignore-scripts --omit=dev --no-audit --no-fund --no-bin-links </dev/null); then
         rm -rf "$stage_dir"
         FENCE_SKIPPED_REASON="npm ci failed while installing pinned @anthropic-ai/sandbox-runtime into $AGENT_OPT_DIR."
