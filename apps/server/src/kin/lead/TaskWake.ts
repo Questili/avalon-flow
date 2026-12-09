@@ -9,10 +9,12 @@ import {
   type OrchestrationV2Run,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -97,6 +99,11 @@ export const taskChat = Effect.fn("KinTaskWake.taskChat")(function* (threadId: T
   return row === undefined ? undefined : { ...row, chatId: KinChatId.make(row.chatId) };
 });
 
+/** A pass queues at most this many waiting notices, oldest first; the rest wait for the next. */
+export const SCAN_BATCH = 50;
+/** How often a pass looks again for notices whose quick tries all failed. */
+export const SCAN_EVERY = "5 minutes";
+
 /**
  * T3 tells a thread when tasks it delegated end (`ProviderContinuationService`). On a lead's own
  * thread that notice becomes a `task.finished` event, so a Kin wake-up owns the run that answers
@@ -163,11 +170,14 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  // A notice T3 sent while this server was down, or re-sent when it started, still waits.
-  const scan = Effect.gen(function* () {
+  const passing = yield* Semaphore.make(1);
+  // A notice T3 sent while this server was down, re-sent when it started, or whose quick tries
+  // all failed, still waits. One pass runs at a time; one due while another runs is skipped.
+  const pass = Effect.gen(function* () {
     const live = yield* sql<{ threadId: string }>`
       SELECT DISTINCT thread_id AS "threadId" FROM kin_agent_threads
       WHERE ended_at IS NULL AND substr(thread_id, 1, 4) = 'kin:' ORDER BY thread_id`;
+    const waiting: Array<OrchestrationV2ConversationMessage> = [];
     for (const { threadId } of live) {
       // One thread that can't be read doesn't hold back the others' notices.
       const read = yield* threads
@@ -185,9 +195,26 @@ export const make = Effect.gen(function* () {
           message.delegatedCompletion !== undefined &&
           noticeState(records, message.id)._tag === "live"
         )
-          yield* deliver(message);
+          waiting.push(message);
     }
+    if (waiting.length === 0) return;
+    const queued = new Set(
+      (yield* sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM kin_events
+        WHERE event_id IN ${sql.in(waiting.map((message) => hashedEventId("task", message.id)))}`).map(
+        (row) => row.eventId,
+      ),
+    );
+    const oldest = waiting
+      .filter((message) => !queued.has(hashedEventId("task", message.id)))
+      .toSorted(
+        (a, b) =>
+          DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt) ||
+          a.id.localeCompare(b.id),
+      )
+      .slice(0, SCAN_BATCH);
+    for (const message of oldest) yield* deliver(message);
   });
+  const scan = pass.pipe(passing.withPermitsIfAvailable(1), Effect.asVoid);
 
   return { enqueue, deliver, scan };
 });
@@ -212,6 +239,16 @@ export const layer = Layer.effectDiscard(
         Effect.logWarning("Kin task notices stopped following", { cause }),
       ),
       reconnect("task notice"),
+      forkParked,
+    );
+    // Until the server stops: a pass every SCAN_EVERY, each logging its own failure.
+    yield* Effect.sleep(SCAN_EVERY).pipe(
+      Effect.andThen(wake.scan),
+      Effect.sandbox,
+      Effect.catch((cause) =>
+        Effect.logWarning("Kin couldn't look again for finished-task notices", { cause }),
+      ),
+      Effect.forever,
       forkParked,
     );
   }),
