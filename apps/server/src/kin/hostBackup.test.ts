@@ -1380,6 +1380,41 @@ describe("after Back up now's wait ends", () => {
     }),
   );
 
+  it.effect("backup.sh's own record, as it prints it in milliseconds, is read and kept", () =>
+    Effect.gen(function* () {
+      // ops/kin/host/backup.sh record(): ranAt and lastGoodAt from `date +%s%3N`, plus bytes.
+      const script =
+        '{"ranAt":6123,"ok":false,"lastGoodAt":1000,"bytes":null,"error":"destination /mnt/x does not exist."}\n';
+      const { outcome, record } = yield* settle(Effect.succeed(output(1)), false, script);
+      assert.strictEqual(outcome, "recorded");
+      assert.deepStrictEqual(record, {
+        ranAt: 6_123,
+        ok: false,
+        lastGoodAt: 1_000,
+        error: "destination /mnt/x does not exist.",
+      });
+    }),
+  );
+
+  it.effect("a status write that fails leaves no draft behind", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const folder = yield* fs.makeTempDirectoryScoped();
+      // The status file is a folder here, so renaming the draft over it fails.
+      const statusFile = `${folder}/${HostBackup.BACKUP_STATUS_FILE}`;
+      yield* fs.makeDirectory(`${statusFile}/blocked`, { recursive: true });
+      const failed = yield* HostBackup.settleTappedBackup({
+        orgId,
+        statusFile,
+        askedAt: asked,
+        run: Effect.succeed(output(1)),
+        stillRunning: Effect.succeed(false),
+      }).pipe(Effect.flip);
+      assert.strictEqual(failed._tag, "PlatformError");
+      assert.deepStrictEqual(yield* fs.readDirectory(folder), [HostBackup.BACKUP_STATUS_FILE]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("a run that ended with no record of its own shows as failed", () =>
     Effect.gen(function* () {
       const { outcome, record, files } = yield* settle(Effect.succeed(output(1)), false, good);

@@ -119,14 +119,29 @@ export const settleTappedBackup = Effect.fn("KinHostBackup.settleTappedBackup")(
   const record = unrecordedRun(yield* read, input.askedAt, yield* Clock.currentTimeMillis, error);
   if (record === undefined) return "recorded" as const;
   const temporary = `${input.statusFile}.${input.askedAt}.tmp`;
-  yield* fs.writeFileString(temporary, record);
-  // backup.sh may have finished in between: its record stands.
-  if (unrecordedRun(yield* read, input.askedAt, 0, error) === undefined) {
-    yield* fs.remove(temporary);
-    return "recorded" as const;
-  }
-  yield* fs.rename(temporary, input.statusFile);
-  return "failed" as const;
+  return yield* Effect.gen(function* () {
+    yield* fs.writeFileString(temporary, record);
+    // backup.sh may have finished in between: its record stands.
+    if (unrecordedRun(yield* read, input.askedAt, 0, error) === undefined) {
+      yield* fs.remove(temporary);
+      return "recorded" as const;
+    }
+    // A record backup.sh writes between that read and this rename is still lost; only a run
+    // that already ended gets here, so that is another run (the nightly timer) finishing.
+    yield* fs.rename(temporary, input.statusFile);
+    return "failed" as const;
+  }).pipe(
+    Effect.onError(() =>
+      fs.remove(temporary, { force: true }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't remove a backup status draft", {
+            orgId: input.orgId,
+            cause,
+          }),
+        ),
+      ),
+    ),
+  );
 });
 
 /**
