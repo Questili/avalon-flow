@@ -389,3 +389,100 @@ it.effect(
       assert.notInclude(digest!, "Invented deleted card");
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "buildAddedAgentGroupDigest judges a task chat's cards by a teammate put on the task later",
+  () =>
+    Effect.gen(function* () {
+      const { chat, repo, records, sql } = yield* seed();
+      const writer = {
+        actor: { _tag: "person", personId: rhea.personId },
+        via: "owner",
+        askedBy: rhea.personId,
+      } as const;
+      const owner = { _tag: "agent", agentId } as const;
+      // No teammate sees this task yet; only Zoya sees her own record.
+      const { row: task } = yield* records.create(orgId, writer, {
+        title: "Invented quiet task",
+        originKey: "digest-later-task",
+        owner,
+      });
+      const { row: zoyas } = yield* records.create(orgId, writer, {
+        title: "Invented Zoya task",
+        originKey: "digest-zoya-task",
+        owner,
+      });
+      yield* sql`UPDATE kin_records SET owner_kind = 'person', owner_id = ${zoya.personId}
+        WHERE org_id = ${orgId} AND record_id = ${zoyas.recordId}`;
+      const taskChatId = KinChatId.make("digest-later-chat");
+      yield* repo.createChat({
+        orgId,
+        chatId: taskChatId,
+        kind: "team_group",
+        title: "Invented quiet task",
+        teamId: null,
+        directKey: null,
+        lastMessageAt: null,
+        createdAt: at,
+        archivedAt: null,
+      });
+      yield* sql`UPDATE kin_chats SET task_record_id = ${task.recordId}, shared_from_seq = 1
+        WHERE org_id = ${orgId} AND chat_id = ${taskChatId}`;
+      for (const principal of [rhea, owner]) {
+        const id = principal._tag === "person" ? principal.personId : principal.agentId;
+        yield* repo.addMember({
+          orgId,
+          chatId: taskChatId,
+          memberId: KinMemberId.make(`later:${id}`),
+          principal,
+          role: id === "rhea" ? "owner" : "member",
+          joinedAt: at,
+          leftAt: null,
+          mutedUntil: null,
+        });
+      }
+      assert.isFalse(yield* actorCanSeeChat(arjun, taskChatId));
+      const card = Effect.fn("test.laterCard")(function* (
+        id: string,
+        state: Record<string, unknown>,
+      ) {
+        const anchor = yield* chat.send(rhea, {
+          chatId: taskChatId,
+          body: `Opened ${id}`,
+          clientMessageId: `digest-later-${id}-anchor`,
+        });
+        yield* repo.insertWidget({
+          orgId,
+          chatId: taskChatId,
+          widgetId: KinWidgetId.make(`digest-later-${id}`),
+          messageId: anchor.messageId,
+          widgetClass: "native",
+          type: "task",
+          state,
+          source: null,
+          feed: null,
+          awaiting: [],
+          pinnedAt: null,
+          closedAt: null,
+          updatedAt: at,
+          audience: "chat",
+        });
+      });
+      yield* card("own", { title: `Follow up on ${task.key}`, recordId: task.recordId });
+      yield* card("zoyas", { title: "Invented Zoya card", recordId: zoyas.recordId });
+      yield* card("priced", { title: "Confidential Q4 payroll run ($95,000)" });
+
+      yield* addMidGroupAgent(taskChatId);
+      const digest = yield* buildAddedAgentGroupDigest({
+        orgId,
+        chatId: taskChatId,
+        agentId: opsAgentId,
+        ownerOnly: false,
+      });
+
+      assert.isDefined(digest);
+      assert.include(digest!, `Follow up on ${task.key}`);
+      assert.notInclude(digest!, "Invented Zoya card");
+      assert.notInclude(digest!, "$95,000");
+    }).pipe(Effect.provide(layer)),
+);

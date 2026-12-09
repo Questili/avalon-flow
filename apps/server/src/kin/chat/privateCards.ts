@@ -6,7 +6,7 @@ import {
   type KinChatId,
   type KinMessage,
   type KinOrgId,
-  type KinPersonId,
+  KinPersonId,
   type KinWidget,
   type KinWidgetId,
 } from "@t3tools/contracts";
@@ -123,6 +123,14 @@ const isOwnerOnlyCard = (
   card.addressedTo?.kind === "owner_level" ||
   isMoneyOrMail(card, plans);
 
+type TaskSeen = { readonly recordId: string; readonly key: string | null };
+
+const withoutTaskKey = (text: string, task: TaskSeen | undefined) =>
+  task?.key == null ? text : text.split(task.key).join("");
+
+// A teammate with no access of their own: the strictest reader anyone later put on a task can be.
+const LATER_TEAMMATE = KinPersonId.make("kin:later-teammate");
+
 export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(function* (input: {
   readonly orgId: KinOrgId;
   readonly personId: KinPersonId;
@@ -130,6 +138,8 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
   readonly card: ChoiceCard;
   readonly ask: Pick<AskRowMeta, "recipient" | "personId" | "aboutJson"> | undefined;
   readonly plans: ReadonlyArray<CardPlan>;
+  /** A task they are on: its own record and key never hide a card from them. */
+  readonly onTask?: TaskSeen | undefined;
 }) {
   if (input.isOwner) return true;
   if (
@@ -142,13 +152,14 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
     return true;
   if (isOwnerOnlyCard(input.card, input.ask, input.plans)) return false;
   for (const recordId of cardRecordIds(input.card, input.plans)) {
+    if (recordId === input.onTask?.recordId) continue;
     if (!(yield* viewVisible(input.orgId, [input.personId], recordId))) return false;
   }
   const about =
     input.ask === undefined
       ? []
       : Option.getOrElse(decodeStringsJson(input.ask.aboutJson), () => []);
-  const text = cardVisibleText(input.card, about, input.plans);
+  const text = withoutTaskKey(cardVisibleText(input.card, about, input.plans), input.onTask);
   return (yield* unreadableBy(input.orgId, input.personId, text)) === undefined;
 });
 
@@ -243,16 +254,18 @@ const loadAsksByWidget = Effect.fn("KinPrivateCards.loadAsks")(function* (
 
 /**
  * Everyone below owner level who reads a shared turn in this chat: its active members, and for a
- * task chat everyone who can see the task (anyone of them may be put on it and read back).
+ * task chat everyone who can see the task plus `LATER_TEAMMATE`, since anyone put on the task later
+ * reads its chat from the start and talks to the same thread. They are on the task (`onTask`).
  */
 const nonOwnerReaders = Effect.fn("KinPrivateCards.nonOwnerReaders")(function* (
   orgId: KinOrgId,
   chatId: KinChatId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [chat] = yield* sql<{ taskRecordId: string | null }>`
-    SELECT task_record_id AS "taskRecordId" FROM kin_chats
-    WHERE org_id = ${orgId} AND chat_id = ${chatId} LIMIT 1`;
+  const [chat] = yield* sql<{ taskRecordId: string | null; taskKey: string | null }>`
+    SELECT c.task_record_id AS "taskRecordId", r.key AS "taskKey" FROM kin_chats c
+    LEFT JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
+    WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} LIMIT 1`;
   const rows = yield* sql<{ personId: KinPersonId; member: number }>`
     SELECT p.person_id AS "personId", EXISTS (SELECT 1 FROM kin_chat_members m
         WHERE m.org_id = p.org_id AND m.chat_id = ${chatId} AND m.principal_kind = 'person'
@@ -260,16 +273,19 @@ const nonOwnerReaders = Effect.fn("KinPrivateCards.nonOwnerReaders")(function* (
     FROM kin_people p
     WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND NOT ${sql.literal(isOwnerLevelSql("p"))}
     ORDER BY p.person_id`;
-  const readers: Array<KinPersonId> = [];
+  const onTask =
+    chat?.taskRecordId == null ? undefined : { recordId: chat.taskRecordId, key: chat.taskKey };
+  const people: Array<KinPersonId> = [];
   for (const row of rows) {
     if (
       row.member === 1 ||
-      (chat?.taskRecordId != null &&
+      (onTask !== undefined &&
         (yield* actorCanSeeChat({ _tag: "person", orgId, personId: row.personId }, chatId)))
     )
-      readers.push(row.personId);
+      people.push(row.personId);
   }
-  return readers;
+  if (onTask !== undefined) people.push(LATER_TEAMMATE);
+  return { people, onTask };
 });
 
 /**
@@ -322,8 +338,8 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
     const plans =
       (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId) ?? [];
     if (isOwnerOnlyCard(card, input.ask, plans)) return false;
-    const others = yield* nonOwnerReaders(input.orgId, input.chatId);
-    for (const personId of others) {
+    const { people, onTask } = yield* nonOwnerReaders(input.orgId, input.chatId);
+    for (const personId of people) {
       const readable = yield* canPersonReadCard({
         orgId: input.orgId,
         personId,
@@ -331,6 +347,7 @@ export const canChatAudienceReadWidget = Effect.fn("KinPrivateCards.canChatAudie
         card,
         ask: input.ask,
         plans,
+        onTask,
       });
       if (!readable) return false;
     }
@@ -411,12 +428,13 @@ export const canChatAudienceReadOpenCard = Effect.fn("KinPrivateCards.canChatAud
       if (meta?.key === undefined) return "other" as const;
       if ((yield* sensitiveDocs(input.orgId, [meta.key])).size > 0) return "other" as const;
     }
-    const others = yield* nonOwnerReaders(input.orgId, input.chatId);
-    for (const personId of others) {
-      if (meta?.recordId !== undefined) {
+    const { people, onTask } = yield* nonOwnerReaders(input.orgId, input.chatId);
+    for (const personId of people) {
+      if (meta?.recordId !== undefined && meta.recordId !== onTask?.recordId) {
         if (!(yield* viewVisible(input.orgId, [personId], meta.recordId))) return "other" as const;
       }
-      if ((yield* unreadableBy(input.orgId, personId, input.title)) !== undefined)
+      const title = withoutTaskKey(input.title, onTask);
+      if ((yield* unreadableBy(input.orgId, personId, title)) !== undefined)
         return "other" as const;
     }
     return "readable" as const;
