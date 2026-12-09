@@ -1,7 +1,6 @@
 // @effect-diagnostics globalDate:off - Pure view helpers format host ISO times for React render, outside an Effect runtime.
 import { kinNow } from "./kinNow.ts";
 import {
-  KIN_TASKS_KEY_LIMIT,
   KIN_TASKS_KEY_PATH,
   kinIsLocalOnlyHost,
   type KinTasksKey,
@@ -138,13 +137,6 @@ export function kinTasksKeyRows(
     reach: KIN_TASKS_KEY_REACH_LABELS[kinTasksKeyReachOf(key)],
     canRemove: key.canRevoke !== false,
   }));
-}
-
-/** Why "Make a key" is off, or null while another key fits. */
-export function kinTasksKeyMakeBlocked(count: number): string | null {
-  return count < KIN_TASKS_KEY_LIMIT
-    ? null
-    : `You have ${KIN_TASKS_KEY_LIMIT} keys, the most one person can hold. Remove one to make another.`;
 }
 
 /** The label as the host takes it, or why it can't be sent yet. */

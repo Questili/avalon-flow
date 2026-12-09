@@ -187,7 +187,6 @@ describe("the launch check", () => {
     const cases: ReadonlyArray<readonly [number | null, string]> = [
       [200, "joined"],
       [204, "joined"],
-      [409, "limit"],
       [400, "spent"],
       [410, "spent"],
       [500, "try-again"],

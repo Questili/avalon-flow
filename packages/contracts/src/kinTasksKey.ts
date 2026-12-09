@@ -12,8 +12,6 @@ import { KinChatError, KinOrgId, KinPersonId } from "./kinChat.ts";
 
 /** Where a person's coding agent reaches the tasks they hold, on the host their invite used. */
 export const KIN_TASKS_KEY_PATH = "/kin/you/mcp";
-/** Live keys one person may hold at once. */
-export const KIN_TASKS_KEY_LIMIT = 3;
 export const KIN_TASKS_KEY_LABEL_MAX_LENGTH = 60;
 
 export const KinTasksKeyReach = Schema.Literals(["tasks", "everything"]);

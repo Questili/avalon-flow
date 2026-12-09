@@ -60,7 +60,6 @@ type InviteStep =
   | "choose"
   | "accepted"
   | "spent"
-  | "limit"
   | "insecure"
   | "broken"
   | "unreachable"
@@ -146,13 +145,6 @@ function KinInviteView() {
     <StandalonePage>
       {step === "accepted" ? (
         <StandalonePageHeader title={<T>Opening your chats</T>} description={<T>One moment.</T>} />
-      ) : step === "limit" ? (
-        <StandalonePageHeader
-          title={<T>You already have 10 devices signed in</T>}
-          description={
-            <T>Remove one you no longer use in Your devices, then make a new link for this one.</T>
-          }
-        />
       ) : step === "insecure" ||
         step === "broken" ||
         step === "unreachable" ||

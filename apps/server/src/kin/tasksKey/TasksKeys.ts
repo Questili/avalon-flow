@@ -1,7 +1,6 @@
 import {
   AuthKinTasksScope,
   AuthSessionId,
-  KIN_TASKS_KEY_LIMIT,
   KIN_TASKS_KEY_PATH,
   KinChatError,
   type KinOrgId,
@@ -57,10 +56,6 @@ const missing = new KinChatError({ reason: "not_found", message: "No such coding
 const nobody = new KinChatError({
   reason: "not_allowed",
   message: "Sign in to Avalon Flow as yourself to manage your coding agent keys.",
-});
-const full = new KinChatError({
-  reason: "limit",
-  message: `You already have ${KIN_TASKS_KEY_LIMIT} coding agent keys. Remove one first.`,
 });
 const unavailable = new KinChatError({
   reason: "unavailable",
@@ -147,9 +142,8 @@ const caller = Effect.fn("KinTasksKeys.caller")(function* (
 });
 
 /**
- * Makes a key for the caller and no one else, at most `KIN_TASKS_KEY_LIMIT` live at once. Count,
- * session and key row commit together, so two at once can't make one too many; the secret is
- * returned this once and kept nowhere.
+ * Makes a key for the caller and no one else, as many as they like. Session and key row commit
+ * together; the secret is returned this once and kept nowhere.
  */
 export const issue = Effect.fn("KinTasksKeys.issue")(function* (
   session: AuthenticatedSession,
@@ -173,8 +167,6 @@ export const issue = Effect.fn("KinTasksKeys.issue")(function* (
       WHERE a.session_id = ${session.sessionId} AND a.revoked_at IS NULL
         AND a.expires_at > ${iso(now)}`;
     if (issuer.length === 0) return yield* nobody;
-    if ((yield* liveKeys(person.orgId, person.personId, now)).length >= KIN_TASKS_KEY_LIMIT)
-      return yield* full;
     const issued = yield* auth
       .issueSession({
         ttl: KEY_TTL,

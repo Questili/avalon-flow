@@ -47,7 +47,7 @@ alerts are set up for your team's Avalon Flow. If no notice reaches you, check *
 you didn't add.
 
 A linked device stays signed in while you use it; one left unused for 30 days signs out, and you
-link it again the same way. You can have 10 devices at a time. Remove a device from the same list to
+link it again the same way. You can link as many devices as you like. Remove a device from the same list to
 sign out only that device, cancel any open one-time device links it made, and end any coding agent
 keys made on it, without signing out your other devices. Signing a device out from **Sharing & access** does the same. On a phone, **Sign out of** your team under **Settings → This phone** forgets the team on that
 phone, on every computer the phone holds for it, and asks your team's Avalon Flow to stop that team's
@@ -335,7 +335,7 @@ Money figures leave those entries out and say when they did.
 To make one, open **Settings → Profile** and choose **Make a
 key** under **Coding agent keys**. Name it for the computer or tool it's for. Avalon Flow shows the key, its
 address and ready-to-paste setup for common coding agents once; copy them before you close it. You
-can hold three keys at a time, and each works for 30 days. If your coding agent's computer reaches
+can hold as many keys as you like, and each works for 30 days. If your coding agent's computer reaches
 Avalon Flow at a different address than the app you made the key in, use that address with the same ending.
 
 Each setup keeps the key in the coding agent's own settings, so it works in every session:

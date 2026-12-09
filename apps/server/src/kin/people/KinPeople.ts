@@ -4,7 +4,6 @@ import {
   AuthAccessWriteScope,
   AuthKinChatScope,
   AuthStandardClientScopes,
-  KIN_DEVICE_LIMIT,
   KIN_DEVICE_LINKED_NOTICE,
   KIN_DEVICE_LINK_TTL_MINUTES,
   KIN_INVITE_DEFAULT_TTL_HOURS,
@@ -144,10 +143,6 @@ const decodeSees = Schema.decodeUnknownOption(Schema.fromJsonString(KinPersonPla
   onExcessProperty: "error",
 });
 const hash = (secret: string) => NodeCrypto.createHash("sha256").update(secret).digest();
-const deviceLimit = new KinChatError({
-  reason: "limit",
-  message: `You have ${KIN_DEVICE_LIMIT} devices linked. Remove one in Your devices first.`,
-});
 const decodePersonRow = Schema.decodeUnknownSync(KinPerson);
 const decodePerson = (row: Record<string, unknown>) => decodePersonRow(row);
 const decodeProfileRow = Schema.decodeUnknownSync(KinPersonProfile);
@@ -633,22 +628,6 @@ export const make = Effect.gen(function* () {
     );
     return rows.length > 0;
   });
-  const devicesSignedIn = Effect.fn("KinPeople.devicesSignedIn")(function* (
-    orgId: string,
-    personId: string,
-    now: number,
-  ) {
-    const [{ devices } = { devices: 0 }] = yield* sql<{
-      devices: number;
-    }>`SELECT COUNT(*) AS devices
-      FROM kin_session_bindings b JOIN auth_sessions a ON a.session_id = b.session_id
-      WHERE b.org_id = ${orgId} AND b.person_id = ${personId}
-      AND b.revoked_at IS NULL AND a.revoked_at IS NULL
-      AND a.expires_at > ${DateTime.formatIso(DateTime.makeUnsafe(now))}`.pipe(
-      Effect.mapError(toPersistenceSqlError("KinPeople.countDevices")),
-    );
-    return devices;
-  });
   const accept = Effect.fn("KinPeople.accept")(function* (input: KinInviteAcceptRequest) {
     const parts = input.secret.split(".");
     if (parts.length !== 3 || parts[0] !== identity.owner.orgId) return yield* missing;
@@ -692,12 +671,6 @@ export const make = Effect.gen(function* () {
             )
               return yield* missing;
           }
-          // However a device joins an existing person, the limit holds.
-          if (
-            row.person_id !== null &&
-            (yield* devicesSignedIn(orgId, row.person_id, now)) >= KIN_DEVICE_LIMIT
-          )
-            return yield* deviceLimit;
           const consumed = yield* sql`UPDATE kin_people_invites SET consumed_at = ${now}
         WHERE org_id = ${orgId} AND invite_id = ${row.invite_id} AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ${now} RETURNING invite_id`.pipe(
             Effect.mapError(toPersistenceSqlError("KinPeople.consume")),
@@ -1291,8 +1264,6 @@ export const make = Effect.gen(function* () {
           if (!(yield* deviceLive(input.orgId, caller.personId, session.sessionId, now)))
             return yield* denied;
           const me = yield* person(input.orgId, caller.personId);
-          if ((yield* devicesSignedIn(input.orgId, caller.personId, now)) >= KIN_DEVICE_LIMIT)
-            return yield* deviceLimit;
           // One open link per device: a new one replaces the last this device made, and no
           // other device can cancel it.
           yield* sql`UPDATE kin_people_invites SET revoked_at = ${now}

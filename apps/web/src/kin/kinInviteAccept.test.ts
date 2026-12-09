@@ -6,7 +6,6 @@ describe("kinInviteOutcome", () => {
   it.each([
     [204, "joined", false],
     [400, "spent", false],
-    [409, "limit", false],
     // The host never read the link: wrong origin, wrong body, or an older host without the route.
     [403, "failed", true],
     [404, "failed", true],

@@ -7,7 +7,6 @@ import {
   kinTasksKeyGuide,
   kinTasksKeyLabelCheck,
   kinTasksKeyMade,
-  kinTasksKeyMakeBlocked,
   kinTasksKeyRemoveCopy,
   kinTasksKeyRows,
   type KinTasksKeyRow,
@@ -89,7 +88,6 @@ export function KinTasksKeysSection(
   const keys = listed?.keys ?? null;
   const live = keys?.filter((key) => !removed.has(key.sessionId)) ?? null;
   const rows = live === null ? null : kinTasksKeyRows(live);
-  const blocked = live === null ? null : kinTasksKeyMakeBlocked(live.length);
   const refresh = () => appAtomRegistry.refresh(query);
   const removal = asking === null ? null : kinTasksKeyRemoveCopy(asking.label, holder);
   const guide =
@@ -133,15 +131,16 @@ export function KinTasksKeysSection(
       description={
         folded
           ? undefined
-          : (blocked ??
-            (holder === null ? KIN_TASKS_KEYS_COPY.intro : KIN_TASKS_KEYS_COPY.theirsIntro(holder)))
+          : holder === null
+            ? KIN_TASKS_KEYS_COPY.intro
+            : KIN_TASKS_KEYS_COPY.theirsIntro(holder)
       }
       action={
         folded || !mayMake ? undefined : (
           <Button
             size="xs"
             variant="outline"
-            disabled={blocked !== null || rows === null}
+            disabled={rows === null}
             onClick={() => setMaking(true)}
           >
             <PlusIcon />
@@ -216,7 +215,7 @@ export function KinTasksKeysSection(
         <KinTasksKeyGuide
           guide={guide}
           onMake={
-            mayMake && rows?.length === 0 && blocked === null
+            mayMake && rows?.length === 0
               ? () => {
                   setGuiding(false);
                   setMaking(true);

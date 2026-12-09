@@ -1,11 +1,8 @@
 import {
-  KIN_DEVICE_LIMIT,
   KIN_DEVICE_LINK_TTL_MINUTES,
-  KinChatError,
   formatKinWhen,
   type KinPersonDevice,
 } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 import { mFallback, msg, type M } from "gt-i18n";
 
 import { kinFailureText } from "./kinAnswers.ts";
@@ -28,7 +25,6 @@ export const KIN_DEVICES_COPY = {
   scan: "Scan this with the new phone, or open the link in the new browser.",
   expired: "This link has run out",
   expiredDetail: `Links work for ${KIN_DEVICE_LINK_TTL_MINUTES} minutes. Make a new one for the device.`,
-  limit: `You have ${KIN_DEVICE_LIMIT} devices linked, the most Avalon Flow allows. Remove one you no longer use, then link the new one.`,
   remove: "Remove",
   thisDevice: "This device",
   ownerFooter: "Removing a device signs it out right away.",
@@ -139,11 +135,8 @@ export function kinDeviceLinkLeft(
   };
 }
 
-const isChatError = Schema.is(KinChatError);
-
 /** Why no link was made, in the person's words. */
 export function kinDeviceLinkProblem(error: unknown): string {
-  if (isChatError(error) && error.reason === "limit") return KIN_DEVICES_COPY.limit;
   return kinFailureText(error, "Couldn't make a link.", {
     refused: "Your account can't link devices here.",
   });
