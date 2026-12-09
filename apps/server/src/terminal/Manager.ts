@@ -2413,6 +2413,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       wake();
     });
     yield* Effect.gen(function* () {
+      // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- exited is set asynchronously by process.onExit
       while (!exited && session.process === process && session.status === "running") {
         const next = Deferred.makeUnsafe<void>();
         changed = next;

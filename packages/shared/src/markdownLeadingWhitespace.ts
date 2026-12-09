@@ -366,6 +366,7 @@ const enabledProcessors = new WeakSet<object>();
  * and the agent received it; agent replies and files keep CommonMark's reading.
  */
 export function remarkEnableLeadingWhitespace(this: object): undefined {
+  // oxlint-disable-next-line oxc/no-this-in-exported-function -- unified remark plugins receive the Processor via this
   enabledProcessors.add(this);
 }
 
@@ -375,7 +376,9 @@ export function keepsLeadingWhitespace(processor: object): boolean {
 
 /** Sits before plugins that split text without positions, and before list recovery. */
 export function remarkKeepLeadingWhitespace(this: object): Transformer<Root> {
+  // oxlint-disable-next-line oxc/no-this-in-exported-function -- unified remark plugins receive the Processor via this
+  const processor = this;
   return (tree, file) => {
-    if (enabledProcessors.has(this)) keepLeadingWhitespace(tree, String(file));
+    if (enabledProcessors.has(processor)) keepLeadingWhitespace(tree, String(file));
   };
 }

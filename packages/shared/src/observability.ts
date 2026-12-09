@@ -536,6 +536,7 @@ export const makeTraceSink = Effect.fn("makeTraceSink")(function* (options: Trac
   yield* Effect.forkScoped(
     Effect.gen(function* () {
       // Sleep while empty unless a non-disk-error backlog warning is waiting to report recovery.
+      // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- failureReported and writeFailing are updated by flush() across loop iterations
       while (buffer.length === 0 && (!failureReported || writeFailing)) {
         yield* Queue.take(wakeRequests);
       }

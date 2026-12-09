@@ -371,8 +371,9 @@ const moneyCase = (ops: ReadonlyArray<Op>) =>
         yield* Effect.exit(apply(op));
         const after = yield* records.seq(orgId);
         const ticks: Array<KinRecords.Tick> = [];
-        while (!ticks.some((tick) => tick.seq >= after) && after > before)
-          ticks.push(...(yield* pull));
+        if (after > before) {
+          while (!ticks.some((tick) => tick.seq >= after)) ticks.push(...(yield* pull));
+        }
         const demands = ticks.map(demandOfTick);
         for (const screen of screens) {
           // Even steps arrive as one burst, as the stream's window gathers them; odd ones singly.

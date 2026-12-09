@@ -164,30 +164,20 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
     baseSection?.kind === "turn" && turnText !== null
       ? { ...baseSection, diff: turnText }
       : baseSection;
-  const sectionKey = `${cwd ?? ""}:${section?.id ?? "none"}`;
-  const diffText = section?.diff;
-  const files = section?.files;
-  const truncated = section?.truncated;
-  const parsed = useMemo(
-    () =>
-      applyReviewDiffMetadata(buildReviewParsedDiff(diffText, sectionKey, m), {
-        ...(files === undefined ? {} : { files }),
-        ...(truncated === undefined ? {} : { truncated }),
-      }),
-    [diffText, files, truncated, sectionKey, m],
-  );
+  const sectionId = baseSection?.id;
+  const sectionKey = `${cwd ?? ""}:${sectionId ?? "none"}`;
+  const diffText = baseSection?.kind === "turn" && turnText !== null ? turnText : baseSection?.diff;
+  const files = baseSection?.files;
+  const truncated = baseSection?.truncated;
+  const parsed = applyReviewDiffMetadata(buildReviewParsedDiff(diffText, sectionKey, m), {
+    ...(files === undefined ? {} : { files }),
+    ...(truncated === undefined ? {} : { truncated }),
+  });
   const pending = useAtomValue(pendingReviewCommentsAtom(threadRef));
-  const comments = useMemo(
-    () =>
-      pending
-        .filter((comment) => comment.record.sectionId === section?.id)
-        .map(inlineReviewComment),
-    [pending, section?.id],
-  );
-  const data = useMemo(
-    () => getCachedNativeReviewDiffData({ parsedDiff: parsed, comments }),
-    [parsed, comments],
-  );
+  const comments = pending
+    .filter((comment) => comment.record.sectionId === sectionId)
+    .map(inlineReviewComment);
+  const data = getCachedNativeReviewDiffData({ parsedDiff: parsed, comments });
 
   const defaultWordWrap = useAtomValue(preferencesAtom, (p) => p.codeWordBreak);
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);

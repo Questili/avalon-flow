@@ -129,6 +129,7 @@ function mountOuterDocument(toReactNative: (data: string) => void = () => {}) {
   const [own, relay] = syncChannel();
   own.onmessage = ({ data }) => {
     if (!Predicate.isObject(data)) return;
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- MessagePort.postMessage does not accept a targetOrigin argument
     if ("alive" in data) return own.postMessage({ alive: data.alive });
     const resolve = awaitingFrame;
     awaitingFrame = undefined;

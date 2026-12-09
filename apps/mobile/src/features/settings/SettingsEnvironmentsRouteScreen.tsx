@@ -16,7 +16,6 @@ import { CloudEnvironmentRows } from "../connection/CloudEnvironmentRows";
 import { LocalEnvironmentList } from "../connection/LocalEnvironmentList";
 import { PullRequestRoutingSettings } from "../connection/PullRequestRoutingSettings";
 import { splitEnvironmentSections } from "../connection/environmentSections";
-import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -61,7 +60,6 @@ export function SettingsEnvironmentsRouteScreen() {
   const unpinnedCloudEnvironments = connectedCloudEnvironments.filter(
     (environment) => !environment.isPinned,
   );
-  const headerIconColor = useUniwindTheme()["--color-icon"];
   const relaySession = useAtomValue(managedRelaySessionAtom);
   const refreshRelayEnvironments = useAtomCommand(
     relayEnvironmentDiscovery.refresh,
@@ -121,7 +119,6 @@ export function SettingsEnvironmentsRouteScreen() {
         {
           accessibilityLabel: gt`Add environment`,
           icon: "plus",
-          tintColor: headerIconColor,
           onPress: () => navigation.navigate("SettingsEnvironmentNew"),
         },
       ]}

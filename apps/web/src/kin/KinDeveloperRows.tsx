@@ -146,9 +146,7 @@ function Facts(props: {
   const parts: ReadonlyArray<readonly [string, ReactNode]> = [
     ...props.facts.map((fact) => [fact.key, fact.text] as const),
     ...(props.chat === undefined || props.chat === null ? [] : [["chat", props.chat] as const]),
-    ...(props.turn === undefined || props.turn === null
-      ? []
-      : [["turn", <span className="break-all">{props.turn}</span>] as const]),
+    ...(props.turn === undefined || props.turn === null ? [] : [["turn", props.turn] as const]),
   ];
   if (parts.length === 0) return null;
   return (
@@ -158,7 +156,7 @@ function Facts(props: {
           key={key}
           className={cn(
             "after:ps-1.5 after:content-['·'] last:after:content-none",
-            key === "id" && "break-all",
+            (key === "id" || key === "turn") && "break-all",
           )}
         >
           {part}

@@ -26,9 +26,13 @@ describe("intl-polyfills", () => {
     await import("./intl-polyfills");
   });
   afterAll(() => {
+    // oxlint-disable-next-line eslint/no-extend-native -- restores original String.prototype.localeCompare after polyfill test
     String.prototype.localeCompare = native.localeCompare;
+    // oxlint-disable-next-line eslint/no-extend-native -- restores original Date.prototype.toLocaleString after polyfill test
     Date.prototype.toLocaleString = native.toLocaleString;
+    // oxlint-disable-next-line eslint/no-extend-native -- restores original Date.prototype.toLocaleDateString after polyfill test
     Date.prototype.toLocaleDateString = native.toLocaleDateString;
+    // oxlint-disable-next-line eslint/no-extend-native -- restores original Date.prototype.toLocaleTimeString after polyfill test
     Date.prototype.toLocaleTimeString = native.toLocaleTimeString;
     restoreIntlProperty("DisplayNames", native.displayNames);
     restoreIntlProperty("PluralRules", native.pluralRules);

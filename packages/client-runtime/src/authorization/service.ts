@@ -812,6 +812,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
       let now = yield* Clock.currentTimeMillis;
       // Past expiry the server has closed a T3 Connect socket. A direct socket stays open for
       // its session's whole renewal window, so it keeps retrying until a blocked credential.
+      // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- direct sockets stay open past expiry and retry until interrupted or blocked
       while (direct !== undefined || now < expiresAtEpochMs) {
         // getDpopToken reuses a cached token until it is within the skew of expiry.
         // The floor spaces out retries and keeps a wall-clock jump from spinning.

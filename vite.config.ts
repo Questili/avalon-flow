@@ -252,9 +252,9 @@ export default defineConfig({
       shadcn: { ui: "~/components/ui" },
     },
     categories: {
-      correctness: "warn",
-      suspicious: "warn",
-      perf: "warn",
+      correctness: "error",
+      suspicious: "error",
+      perf: "error",
     },
     rules: {
       "oxc/no-accumulating-spread": "error",
@@ -674,6 +674,14 @@ export default defineConfig({
         rules: { "t3code/no-manual-memo": ["error", { allowMemoHooks: true }] },
       },
       {
+        // Enforce React Compiler memoization preservation and global mutation rules on both mobile apps.
+        files: ["apps/mobile/src/**/*.{ts,tsx}", "apps/mobile-nitro/src/**/*.{ts,tsx}"],
+        rules: {
+          "react/globals": "error",
+          "react/preserve-manual-memoization": "error",
+        },
+      },
+      {
         files: ["apps/web/src/**", "apps/mobile/src/**", "packages/*/src/**"],
         rules: { "t3code/no-unreasoned-state-sync": "error" },
       },
@@ -685,28 +693,39 @@ export default defineConfig({
       },
       {
         files: [
+          // ThreadSwipeable (ReanimatedSwipeable) requires a JS backgroundColor prop.
           "apps/mobile/src/features/archive/ArchivedThreadsScreen.tsx",
-          "apps/mobile/src/features/connection/ConnectionsNewRouteScreen.tsx",
+          // react-native-enriched-markdown style object requires JS color strings.
           "apps/mobile/src/features/files/FileMarkdownPreview.tsx",
+          // Native review diff bridge (themeJson) and SelectableCodeText selection color.
           "apps/mobile/src/features/files/SourceFileSurface.tsx",
-          "apps/mobile/src/features/files/AttachmentFileScreen.tsx",
+          // react-native-svg <Stop stopColor> gradient cannot consume className.
           "apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx",
-          "apps/mobile/src/features/files/thread-file-navigator-pane.tsx",
+          // React Navigation NavigationContainer theme and native headerTintColor.
           "apps/mobile/src/features/layout/nested-stacks.tsx",
-          "apps/mobile/src/features/review/ReviewSheet.tsx",
+          // Native review diff view themeJson payload.
           "apps/mobile/src/features/review/useNativeReviewDiffBridge.ts",
-          "apps/mobile/src/features/settings/SettingsEnvironmentsRouteScreen.tsx",
-          "apps/mobile/src/features/threads/ThreadComposer.tsx",
+          // GlassSurface fallbackColor and native composer editor textStyle color.
           "apps/mobile/src/components/ComposerSurface.tsx",
+          // react-native-enriched-markdown theme colors and native feed view props.
           "apps/mobile/src/features/threads/ThreadFeed.tsx",
+          // ReanimatedSwipeable containerStyle/childrenContainerStyle backgroundColor.
           "apps/mobile/src/features/threads/ThreadQueueControl.tsx",
+          // Native review diff themeJson and comment card diff theme object.
           "apps/mobile/src/features/review/ReviewCommentCard.tsx",
+          // ThreadSwipeable / getThreadListV2RowAppearance row style color values.
           "apps/mobile/src/features/threads/thread-list-v2-items.tsx",
+          // Native Android SecretTextInput textColor/placeholderColor/cursorColor props.
           "apps/mobile/src/components/ui/SecretTextInput.android.tsx",
+          // React Navigation Theme object builder.
           "apps/mobile/src/lib/useMobileNavigationTheme.ts",
+          // Native iOS composer editor themeJson payload.
           "apps/mobile/src/native/T3ComposerEditor.ios.tsx",
+          // Native composer editor theme payload and selection color.
           "apps/mobile/src/native/T3ComposerEditor.native.tsx",
+          // Native EnrichedMarkdownText selectionColor and selectionHandleColor props.
           "apps/mobile/src/native/SelectableMarkdownText.tsx",
+          // Native enriched markdown link chip accent color resolver.
           "apps/mobile/src/native/useEnrichedLinkVariants.ts",
         ],
         rules: {

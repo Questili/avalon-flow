@@ -59,6 +59,7 @@ function keepWindowsProsePathEscape(this: EscapeCompileContext) {
  * from a sentence, and `C:\x and \*this\*` must still read `*this*`.
  */
 export function remarkKeepWindowsProsePaths(this: Processor) {
+  // oxlint-disable-next-line oxc/no-this-in-exported-function -- unified remark plugins receive the Processor via this
   (this.data().fromMarkdownExtensions ??= []).push({
     exit: { characterEscape: keepWindowsProsePathEscape },
   });
@@ -70,6 +71,7 @@ export function remarkKeepWindowsProsePaths(this: Processor) {
  * Windows paths keep the text as written, and so do escapes inside drive paths.
  */
 export function remarkKeepWindowsPaths(this: Processor) {
+  // oxlint-disable-next-line oxc/no-this-in-exported-function -- unified remark plugins receive the Processor via this
   (this.data().fromMarkdownExtensions ??= []).push({
     exit: {
       resourceDestinationString: keepWindowsPathDestination,

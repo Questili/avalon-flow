@@ -174,13 +174,15 @@ function splitAtScriptPunctuation(node: RootContent, source: string) {
 }
 
 export function remarkEndAutolinksAtScriptPunctuation(this: Processor): Transformer<Root> {
+  // oxlint-disable-next-line oxc/no-this-in-exported-function -- unified remark plugins receive the Processor via this
+  const processor = this;
   return (tree, file) => {
     const source = String(file);
     if (!SCRIPT_PUNCTUATION.test(source)) return;
     const visit = (node: RootContent) => {
       if (node.type === "paragraph" || node.type === "heading" || node.type === "tableCell") {
         const offsets = scriptPunctuationOffsets(node, source);
-        if (offsets.length > 0) reparseAtScriptPunctuation(this, node, source, offsets);
+        if (offsets.length > 0) reparseAtScriptPunctuation(processor, node, source, offsets);
         splitAtScriptPunctuation(node, source);
       } else if ("children" in node) {
         (node.children as RootContent[]).forEach(visit);

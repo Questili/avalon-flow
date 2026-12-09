@@ -17,6 +17,7 @@ const COMBINING_MARKS = /\p{M}/gu;
 // Accents with no composed form ("ẹ́", "е́") survive NFC; Indic and Thai vowel signs are not among them.
 const COMBINING_ACCENTS = /[\u0300-\u036f]/g;
 // A decomposed accent ("e\u0301") stays in folded text; a query is folded composed, without it.
+// oxlint-disable-next-line eslint/no-misleading-character-class -- intentionally matches single NFD combining diacritical code units (Hermes-safe without /v)
 const COMBINING_ACCENT = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\ufe20-\ufe2f]/;
 // Emoji and other symbols can be searched for, so they start words too.
 const SYMBOL = /\p{So}/u;
@@ -506,13 +507,10 @@ function wordEndAt(text: string, word: string, at: number): number {
   let end = at;
   let afterLetter = false;
   for (let index = 0; index < word.length; index++) {
-    while (
-      afterLetter &&
-      end < text.length &&
-      word[index] !== text[end] &&
-      COMBINING_ACCENT.test(text[end]!)
-    ) {
-      end++;
+    if (afterLetter) {
+      while (end < text.length && word[index] !== text[end] && COMBINING_ACCENT.test(text[end]!)) {
+        end++;
+      }
     }
     if (word[index] !== text[end]) return -1;
     if (!COMBINING_ACCENT.test(text[end]!)) afterLetter = ALPHANUMERIC.test(text[end]!);
@@ -962,10 +960,11 @@ export function messageMatcher(query: string): (text: string) => MessageMatch | 
       let found = findMessageToken(text, plain, token, tokens.length === 1);
       // Accents typed or left out: "cafe" finds "Café", also after "cafeteria".
       if (found?.quality !== 1 && foldedToken.length > 0 && (nonAscii || NON_ASCII.test(text))) {
+        decomposed ??= DROPPED_ACCENT.test(text);
         const foldedFound = findMessageToken(
           text,
           (folded ??= foldInPlace(text)),
-          (decomposed ??= DROPPED_ACCENT.test(text)) ? accented : foldedToken,
+          decomposed ? accented : foldedToken,
           tokens.length === 1,
         );
         if (foldedFound !== null && (found === null || foldedFound.quality >= found.quality)) {

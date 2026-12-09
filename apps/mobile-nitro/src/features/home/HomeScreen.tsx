@@ -576,32 +576,30 @@ function ChatsContent() {
       },
     };
   }, [changeQuery, m, recalledQuery, searchHistory]);
-  const { chipGroups, chipsKey } = useMemo(() => {
-    const chipGroups = [
-      filterGroup(
-        m(msg({ context: "filter menu heading" })`Environment`),
-        [
-          { value: "all" as const, label: m(msg("All environments")) },
-          ...filterEnvironments.map((environment) => ({
-            value: environment.environmentId,
-            label: environment.environmentLabel,
-          })),
-        ],
-        environmentFilter,
-        (value) => saveFilters({ environmentId: value === "all" ? null : value }),
-      ),
-      filterGroup(
-        m(msg({ context: "filter menu heading" })`Project`),
-        [
-          { value: "all", label: m(msg("All projects")) },
-          ...projectOptions.map((scope) => ({ value: scope.key, label: scope.title })),
-        ],
-        projectFilter,
-        (value) => saveFilters({ projectKey: value === "all" ? null : value }),
-      ),
-    ];
-    return { chipGroups, chipsKey: JSON.stringify(chipGroups.map((group) => group.items)) };
-  }, [environmentFilter, filterEnvironments, m, projectFilter, projectOptions, saveFilters]);
+  const chipGroups = [
+    filterGroup(
+      m(msg({ context: "filter menu heading" })`Environment`),
+      [
+        { value: "all" as const, label: m(msg("All environments")) },
+        ...filterEnvironments.map((environment) => ({
+          value: environment.environmentId,
+          label: environment.environmentLabel,
+        })),
+      ],
+      environmentFilter,
+      (value) => saveFilters({ environmentId: value === "all" ? null : value }),
+    ),
+    filterGroup(
+      m(msg({ context: "filter menu heading" })`Project`),
+      [
+        { value: "all", label: m(msg("All projects")) },
+        ...projectOptions.map((scope) => ({ value: scope.key, label: scope.title })),
+      ],
+      projectFilter,
+      (value) => saveFilters({ projectKey: value === "all" ? null : value }),
+    ),
+  ];
+  const chipsKey = JSON.stringify(chipGroups.map((group) => group.items));
   const listChips = useMemo(
     (): ReadonlyArray<FilterGroup | ChipButton> =>
       recalledQuery === null

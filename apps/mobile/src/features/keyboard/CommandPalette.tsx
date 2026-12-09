@@ -318,7 +318,7 @@ export function CommandPalette(props: {
       ),
     [search.matches],
   );
-  const items = useMemo(() => {
+  const items = (() => {
     const actions: CommandPaletteItem[] = [
       {
         key: "newTask",
@@ -548,27 +548,8 @@ export function CommandPalette(props: {
         (left.threadSearch ? threadRecentUse(left.threadSearch) : 0),
     );
     return [...actions, ...projectItems, ...threadItems];
-  }, [
-    selectTab,
-    activeThread,
-    activeThreadRef,
-    environments.length,
-    canTriage,
-    canShareWithGuest,
-    canMoveThreads,
-    canMoveWorkspace,
-    navigation,
-    projects,
-    sidebarOrderedProjects,
-    runCommand,
-    savedConnectionsById,
-    selectDetail,
-    startTriage,
-    threads,
-    triageEnvironmentId,
-    gt,
-  ]);
-  const rankedMessageKeys = useMemo(() => {
+  })();
+  const rankedMessageKeys = (() => {
     const subjectByKey = new Map(
       items.flatMap((item) => (item.threadSearch ? [[item.key, item.threadSearch] as const] : [])),
     );
@@ -581,7 +562,7 @@ export function CommandPalette(props: {
       now,
       { withoutTitleMatches: true },
     ).map(keyOf);
-  }, [items, now, query, search.matches]);
+  })();
   // Rows already shown keep their places when a slower environment answers.
   const [shownOrder, setShownOrder] = useState<ShownOrder | null>(null);
   const messageOrder = nextShownOrder(

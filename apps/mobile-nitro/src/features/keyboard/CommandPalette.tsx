@@ -368,7 +368,7 @@ function CommandPaletteContent() {
     [search.matches],
   );
 
-  const items = useMemo((): CommandPaletteItem[] => {
+  const items: CommandPaletteItem[] = (() => {
     const runCommand = (cmd: HardwareKeyboardCommand) => paletteCommandRunner?.(cmd);
     const actions: CommandPaletteItem[] = [
       {
@@ -594,21 +594,9 @@ function CommandPaletteContent() {
         (left.threadSearch ? threadRecentUse(left.threadSearch) : 0),
     );
     return [...actions, ...projectItems, ...threadItems];
-  }, [
-    activeThread,
-    activeThreadRef,
-    canMoveWorkspace,
-    shareWithGuestAllowed,
-    canTriage,
-    labelByEnvironmentId,
-    m,
-    presentations.length,
-    projects,
-    threads,
-    triageEnvironmentId,
-  ]);
+  })();
 
-  const rankedMessageKeys = useMemo(() => {
+  const rankedMessageKeys = (() => {
     const subjectByKey = new Map(
       items.flatMap((item) => (item.threadSearch ? [[item.key, item.threadSearch] as const] : [])),
     );
@@ -621,7 +609,7 @@ function CommandPaletteContent() {
       now,
       { withoutTitleMatches: true },
     ).map(keyOf);
-  }, [items, now, query, search.matches]);
+  })();
 
   const [shownOrder, setShownOrder] = useState<ShownOrder | null>(null);
   const messageOrder = nextShownOrder(

@@ -29,6 +29,17 @@ import {
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
+function showDraftGitToast(message: string) {
+  clearTimeout(toastTimer);
+  showToast({
+    message,
+    actionTitle: "",
+    onAction: () => {},
+    onDismiss: () => clearTimeout(toastTimer),
+  });
+  toastTimer = setTimeout(hideToast, 5_000);
+}
+
 const NO_STATUS = Atom.make(AsyncResult.initial<VcsStatusResult | null>()).pipe(
   Atom.withLabel("nitro:draft-git:no-status"),
 );
@@ -132,14 +143,7 @@ export function useDraftGitMenu(
       return;
     }
     const { title, description } = result.value.toast;
-    clearTimeout(toastTimer);
-    showToast({
-      message: description ? `${title}\n${description}` : title,
-      actionTitle: "",
-      onAction: () => {},
-      onDismiss: () => clearTimeout(toastTimer),
-    });
-    toastTimer = setTimeout(hideToast, 5_000);
+    showDraftGitToast(description ? `${title}\n${description}` : title);
   };
 
   const afterFirstMessage = m(msg("Available after the first message"));

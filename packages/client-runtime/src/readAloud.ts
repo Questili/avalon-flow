@@ -555,6 +555,7 @@ export function createReadAloudController(
             await waitForResume();
             if (active !== owner) return;
           } else break;
+          // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- active is reassigned asynchronously when playback stops or is taken over
         } while (active === owner);
         publish({ id, status: "playing" });
         await next.finished;

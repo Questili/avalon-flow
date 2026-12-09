@@ -1524,6 +1524,7 @@ const workingWindow = Effect.fn("serverMetrics.workingWindow")(function* (
   let stopping = false;
   let sequence = 0;
   const work = Effect.fn("serverMetrics.workingThread")(function* (threadId: string) {
+    // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- stopping is set asynchronously when the benchmark window ends
     while (!stopping) {
       const marker = `bench-run-${firstMarker + sequence++}`;
       const messageId = `bench-message-${marker}`;

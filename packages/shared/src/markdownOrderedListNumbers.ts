@@ -48,7 +48,9 @@ export function keepsOrderedListNumbers(processor: object): boolean {
 
 /** Sits before list recovery so offsets still point into the file. */
 export function remarkKeepOrderedListNumbers(this: object): Transformer<Root> {
+  // oxlint-disable-next-line oxc/no-this-in-exported-function -- unified remark plugins receive the Processor via this
+  const processor = this;
   return (tree, file) => {
-    if (enabledProcessors.has(this)) keepOrderedListNumbers(tree, String(file));
+    if (enabledProcessors.has(processor)) keepOrderedListNumbers(tree, String(file));
   };
 }

@@ -591,8 +591,10 @@ export function replaceThreadLinks(
   let lineIndex = 0;
   let rangeIndex = 0;
   for (let match = pattern.exec(source); match !== null; match = pattern.exec(source)) {
-    while (skippedRanges?.[rangeIndex] && skippedRanges[rangeIndex]!.end <= match.index) {
-      rangeIndex++;
+    if (skippedRanges) {
+      while (skippedRanges[rangeIndex] && skippedRanges[rangeIndex]!.end <= match.index) {
+        rangeIndex++;
+      }
     }
     const range = skippedRanges?.[rangeIndex];
     if (range && range.start <= match.index) {

@@ -2758,14 +2758,14 @@ it.effect.each([
   {
     access: "co_owner",
     before: "none",
-    then: "completed",
+    outcome: "completed",
     expected: ["agent:Draft INV-2 is ready: ₹40,000 + GST."],
   },
-  { access: "member", before: "none", then: "completed", expected: [] },
+  { access: "member", before: "none", outcome: "completed", expected: [] },
   {
     access: "member",
     before: "a tool call",
-    then: "completed",
+    outcome: "completed",
     expected: [],
     privateExpected: [
       "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
@@ -2774,7 +2774,7 @@ it.effect.each([
   {
     access: "member",
     before: "a tool call",
-    then: "failed",
+    outcome: "failed",
     expected: [],
     privateExpected: [
       "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
@@ -2783,7 +2783,7 @@ it.effect.each([
   {
     access: "member",
     before: "a tool call",
-    then: "restart",
+    outcome: "restart",
     expected: [],
     privateExpected: [
       "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
@@ -2792,7 +2792,7 @@ it.effect.each([
   {
     access: "member",
     before: "a join already",
-    then: "completed",
+    outcome: "completed",
     expected: [],
     privateExpected: [
       "system:Your message in Launch went unanswered because someone joined. Send it again.",
@@ -2801,7 +2801,7 @@ it.effect.each([
   {
     access: "member",
     before: "a join already",
-    then: "failed",
+    outcome: "failed",
     expected: [],
     privateExpected: [
       "system:Your message in Launch went unanswered because someone joined. Send it again.",
@@ -2810,7 +2810,7 @@ it.effect.each([
   {
     access: "member",
     before: "a join during refusal",
-    then: "completed",
+    outcome: "completed",
     expected: [],
     privateExpected: [
       "system:A reply in Launch was interrupted when someone joined. Work already done stays. Send it again for an answer.",
@@ -2820,7 +2820,7 @@ it.effect.each([
   {
     access: "member",
     before: "a join through Add",
-    then: "completed",
+    outcome: "completed",
     expected: [],
     privateExpected: [
       "system:Your message in Launch went unanswered because someone joined. Send it again.",
@@ -2829,15 +2829,15 @@ it.effect.each([
   {
     access: "member",
     before: "a join through Add",
-    then: "timed_out",
+    outcome: "timed_out",
     expected: [],
     privateExpected: [
       "system:Your message in Launch went unanswered because someone joined. Send it again.",
     ],
   },
 ] as const)(
-  "an owner-only reply posts where everyone reading is owner-level, never silently held ($access, $before, $then)",
-  ({ access, before, then, expected, ...rest }) =>
+  "an owner-only reply posts where everyone reading is owner-level, never silently held ($access, $before, $outcome)",
+  ({ access, before, outcome, expected, ...rest }) =>
     Effect.gen(function* () {
       const privateExpected = "privateExpected" in rest ? rest.privateExpected : [];
       const { fake, runId, complete, posted, sql, wakeupId, owner, services, chatId } =
@@ -2888,16 +2888,16 @@ it.effect.each([
       }
       const requeued = access === "member" && before === "none";
       const queue = Context.get(services, KinEventQueue.KinEventQueue);
-      if (then === "restart")
+      if (outcome === "restart")
         assert.strictEqual(yield* queue.requeueUnfinished(owner.orgId, wakeupId), 0);
       else {
         const finished = yield* queue.finish({
           orgId: owner.orgId,
           wakeupId,
-          status: then,
-          ...(then === "timed_out" ? { final: true } : {}),
+          status: outcome,
+          ...(outcome === "timed_out" ? { final: true } : {}),
         });
-        if (then === "timed_out") {
+        if (outcome === "timed_out") {
           assert.deepInclude(finished, { stranded: 0, failedEventIds: [] });
           assert.deepStrictEqual(
             (yield* posted).map((row) => `${row.authorKind}:${row.body}`),
@@ -2905,7 +2905,7 @@ it.effect.each([
           );
         }
         // Nothing stranded or retried: no "stopped partway", no fresh answer.
-        if (then === "failed") assert.deepInclude(finished, { stranded: 0, retried: 0 });
+        if (outcome === "failed") assert.deepInclude(finished, { stranded: 0, retried: 0 });
       }
       assert.deepStrictEqual(
         yield* sql`SELECT state, attempts, wakeup_id AS "wakeupId", json_extract(json, '$._audienceMoved') AS moved

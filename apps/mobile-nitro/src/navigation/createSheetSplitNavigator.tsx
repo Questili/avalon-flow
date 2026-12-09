@@ -464,18 +464,15 @@ function SheetSplitNavigator({
     }
   }, [hideInspector, showInspector]);
 
-  const splitView = useMemo(
-    () => ({
-      isCollapsed: splitLayout.isCollapsed,
-      displayMode: splitLayout.displayMode,
-      showSidebar,
-      hideSidebar,
-      isInspectorVisible,
-      showInspector,
-      hideInspector,
-    }),
-    [splitLayout, showSidebar, hideSidebar, isInspectorVisible, showInspector, hideInspector],
-  );
+  const splitView = {
+    isCollapsed: splitLayout.isCollapsed,
+    displayMode: splitLayout.displayMode,
+    showSidebar,
+    hideSidebar,
+    isInspectorVisible,
+    showInspector,
+    hideInspector,
+  };
 
   useLayoutEffect(() => {
     if (tabName === undefined) return;
