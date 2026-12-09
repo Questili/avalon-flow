@@ -339,7 +339,19 @@ const make = Effect.gen(function* () {
     const why = Option.isSome(care)
       ? yield* care.value.causeFor(orgId, delivery.agentId)
       : undefined;
-    const because = why === undefined ? "" : `: ${KIN_TROUBLE_WHY[why.cause]}`;
+    // A pause holds the queue until it is lifted, so the line says which one it waits on.
+    const [held] = yield* sql<{ agent: string | null; company: number }>`SELECT
+        (SELECT display_name FROM kin_agents WHERE org_id = ${orgId}
+          AND agent_id = ${delivery.agentId} AND paused_at IS NOT NULL) AS agent,
+        EXISTS (SELECT 1 FROM kin_org_state WHERE org_id = ${orgId} AND paused = 1) AS company`;
+    const because =
+      held?.company === 1
+        ? ": Avalon Flow is paused until the owner resumes it"
+        : held?.agent != null
+          ? `: ${held.agent} is paused until the owner resumes it`
+          : why === undefined
+            ? ""
+            : `: ${KIN_TROUBLE_WHY[why.cause]}`;
     let body: string;
     let audience: Repository.WriteAudience;
     if (delivery.kind === "card_tap") {

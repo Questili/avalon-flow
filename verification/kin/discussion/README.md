@@ -31,3 +31,5 @@ Confirmed against `3c0ea045dde`
 **Tap record** (2026-12-08, `carry/phone-avatar-answered-line`, re-confirmed, every rule holds, 44,410 states). `KinChatService` stores a card tap's record with the card's answered line instead of the raw values. That is the record's words only; no discussion step, viewer rule or report-back changes.
 
 **Task-viewer history** (2026-12-08, `fix/solo-task-notes-and-key-read`, re-confirmed, every rule holds, 44,410 states). `KinChatService.history`'s `allowTaskViewer` branch runs only after `actorCanSeeChat` and only when `task_record_id IS NOT NULL`, deriving non-member role via `taskChatRoleFor` (shared with `ensureTaskChatMember`), and `activeMemberAndTask` keeps the same `actorCanSeeChat` gate for `memberFor`. Team-room reads, `snapshot` and hand-off report-back are unchanged.
+
+**Limits B5/B7** (2026-12-10, `limits/deadlines-prompt-sections` after merging kin `28117a993c1` at `2137ea7c1ac`, re-confirmed: every rule holds, 9,597 states, 48,853 ms; 16/16 broken variants caught). `lead/Handoff.ts` relay length as in `reply`; the report-back path (`AskerGetsReply`, `ReportOnce`) is unchanged. No model change.

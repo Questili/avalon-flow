@@ -1453,7 +1453,7 @@ it.effect(
           { kind: "card_tap", status: "pending", state: "queued" },
         ]);
         assert.deepStrictEqual(yield* noticesTo(ctx, zoyaId), [
-          "Chief of staff hasn't got to your “Stuck” yet. It will act on it when it can and say it's late; no need to tap again.",
+          "Chief of staff hasn't got to your “Stuck” yet: Chief of staff is paused until the owner resumes it. It will act on it when it can and say it's late; no need to tap again.",
         ]);
 
         yield* ctx.sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${ctx.orgId}
@@ -1728,6 +1728,35 @@ it.effect("a budget-deferred Give notice tap does not run at the reset, even bef
       assert.deepStrictEqual(yield* queue.readyLeads(ctx.orgId), []);
       yield* worker.delivery.settle(ctx.orgId);
       assert.deepStrictEqual(yield* cardAnswer(ctx, card), openForZoya);
+    }),
+  ),
+);
+
+it.effect("a late tap that is later expired tells them the outcome, and says late only once", () =>
+  run((ctx) =>
+    Effect.gen(function* () {
+      const card = yield* noticeCardForZoya(ctx);
+      const worker = yield* startTapWorker(ctx);
+      yield* ctx.sql`UPDATE kin_agents SET paused_at = ${stamp}
+        WHERE org_id = ${ctx.orgId} AND agent_id = ${sales}`;
+      yield* worker.drain(yield* tap(ctx, zoyaId, card, "Give notice"));
+      yield* TestClock.adjust("61 minutes");
+      yield* worker.delivery.settle(ctx.orgId);
+      yield* worker.delivery.settle(ctx.orgId);
+      // As retiring the agent or resuming a paused company does to what waited.
+      yield* ctx.sql`UPDATE kin_events SET state = 'expired' WHERE org_id = ${ctx.orgId}
+        AND event_id IN (SELECT event_id FROM kin_lead_deliveries
+          WHERE org_id = ${ctx.orgId} AND widget_id = ${card.widgetId})`;
+      yield* worker.delivery.settle(ctx.orgId);
+      yield* worker.delivery.settle(ctx.orgId);
+      assert.deepStrictEqual(yield* noticesTo(ctx, zoyaId, sales), [
+        "Sales hasn't got to your “Give notice” yet: Sales is paused until the owner resumes it. It will act on it when it can and say it's late; no need to tap again.",
+        "Sales didn't get to your “Give notice” this time. Nothing was done, and the card takes your tap again.",
+      ]);
+      assert.deepStrictEqual(yield* cardAnswer(ctx, card), openForZoya);
+      assert.deepStrictEqual(yield* deliveriesFor(ctx, card), [
+        { kind: "card_tap", status: "fallback", state: "expired" },
+      ]);
     }),
   ),
 );
