@@ -270,3 +270,39 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
 );
 
 export type DreamMaterial = Effect.Success<ReturnType<typeof collectMaterial>>;
+
+/** Edits a dream reads with the rest of its material before the pointer to the others. */
+const EDITS_FIRST_PAGE = 20;
+
+/**
+ * The night's `material.json`, one entry per line so a dream can page it with its Read tool,
+ * and the prompt's guide to it: how many entries and edits, on which lines, and where the
+ * edits past the first page start. Every entry is in the file; the guide stays a few lines.
+ */
+export const materialFile = (material: DreamMaterial) => {
+  const { entries, ...head } = material;
+  const lines = [
+    `${JSON.stringify(head).slice(0, -1)},"entries":[`,
+    ...entries.map((entry, n) => `${JSON.stringify(entry)}${n < entries.length - 1 ? "," : ""}`),
+    "]}",
+  ];
+  // Entry n sits on line n + 2: the file's first line opens the object.
+  const editLines = entries.flatMap((entry, n) => (entry.kind === "edit" ? [n + 2] : []));
+  const first = editLines[0];
+  const last = editLines.at(-1);
+  const page = editLines[EDITS_FIRST_PAGE - 1];
+  const next = editLines[EDITS_FIRST_PAGE];
+  const guide = [
+    `It holds ${entries.length} ${entries.length === 1 ? "entry" : "entries"}, one per line (lines 2 to ${entries.length + 1}): read it a page at a time with Read's offset and limit, never whole.`,
+    ...(first === undefined || last === undefined
+      ? []
+      : next === undefined || page === undefined
+        ? [
+            `Its ${editLines.length} ${editLines.length === 1 ? "edit is" : "edits are"} on lines ${first} to ${last}, newest first.`,
+          ]
+        : [
+            `Its ${editLines.length} edits are on lines ${first} to ${last}, newest first: read the first ${EDITS_FIRST_PAGE} (lines ${first} to ${page}) with the rest; ${editLines.length - EDITS_FIRST_PAGE} more edits follow on lines ${next} to ${last}. Read on through them a page at a time, as far as you can, before you write dream.json.`,
+          ]),
+  ].join(" ");
+  return { text: `${lines.join("\n")}\n`, guide };
+};

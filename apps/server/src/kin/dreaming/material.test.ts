@@ -10,7 +10,7 @@ import { KEY_SENT_STORED } from "../chat/keySent.ts";
 import { fixtureItem } from "../memory/__fixtures__/items.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { changedParts } from "./edits.ts";
-import { collectMaterial } from "./material.ts";
+import { collectMaterial, materialFile } from "./material.ts";
 
 const at = "2026-11-10T00:00:00.000Z";
 const orgId = KinOrgId.make("org");
@@ -619,6 +619,40 @@ it.effect("a mail whose words the owner changed on its send card is an edit too"
         changed: GREETING,
       },
     ]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a night of 500 edits: every one in the file, a bounded guide, a true pointer", () =>
+  Effect.gen(function* () {
+    const sql = yield* draftsOrg;
+    for (let n = 1; n <= 500; n++)
+      yield* doc(sql, `D-${n}`, [
+        { by: "finance", at: minute(2 * n), body: DRAFT },
+        { by: "rhea", at: minute(2 * n + 1), body: `${RHEAS} ${n}` },
+      ]);
+    const material = yield* nightOf(sql);
+    const { text, guide } = materialFile(material);
+    // The file is the material, whole, and pages by line: one entry on each.
+    assert.deepStrictEqual(JSON.parse(text), JSON.parse(JSON.stringify(material)));
+    const lines = text.trimEnd().split("\n");
+    assert.lengthOf(lines, material.entries.length + 2);
+    const edits = material.entries.filter((entry) => entry.kind === "edit");
+    assert.lengthOf(edits, 500);
+    // The prompt's guide stays a few lines however heavy the night.
+    assert.isBelow(guide.length, 700);
+    const pointer = /(\d+) more edits follow on lines (\d+) to (\d+)/.exec(guide);
+    assert.isNotNull(pointer);
+    const [, more, from, to] = pointer!.map(Number);
+    assert.strictEqual(more, 480);
+    const shown = lines
+      .slice(from! - 1, to!)
+      .map((line) => JSON.parse(line.replace(/,$/, "")) as { kind: string; ref: string });
+    assert.lengthOf(shown, 480);
+    assert.isTrue(shown.every((entry) => entry.kind === "edit"));
+    assert.deepStrictEqual(
+      shown.map((entry) => entry.ref),
+      edits.slice(20).map((entry) => entry.ref),
+    );
   }).pipe(Effect.provide(layer)),
 );
 
