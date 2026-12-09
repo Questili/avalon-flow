@@ -3150,6 +3150,7 @@
   "f798e6bd2d9d6740": "Ce fichier n'est plus là",
   "004caec5cbf3444f": "Il a peut-être été supprimé, ou il n'est pas partagé avec vous.",
   "317efee891654e75": "Ce fichier est trop volumineux pour être affiché ici.",
+  "63e85aa458a29dab": "Fichiers ouvre et télécharge les fichiers jusqu'à 100 Mo.",
   "3ac13e45944c154c": "Pas encore de fichiers ici.",
   "a9573da51b8d8e66": "Impossible de lire ces fichiers.",
   "b8253e1a83519ece": "Ce que nous vendons",
@@ -3169,6 +3170,7 @@
   "0603cea023e843a2": ["today ", ["time"]],
   "8ad42fc51cb401ec": ["yesterday ", ["time"]],
   "e03e45edc8d3d881": [["who"], " · ", ["when"]],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
   "3f0e5e36cc8fc8d9": [
     [
       "days",
@@ -3385,7 +3387,7 @@
   "e0498140ff39d528": "Ajouter votre propre connexion",
   "8cccdd816828c82c": "À vous",
   "aeb26bf6fcbadb8b": "Remplacer la clé",
-  "795f6b613f378165": "Supprimer",
+  "795f6b613f378165": "Retirer",
   "a80e22391714d239": "Sa clé est effacée et vos agents cessent de l’utiliser. Ce qui attend votre « Confirmer » depuis elle est fermé sans être envoyé.",
   "d9b351c426655183": "Impossible de charger vos connexions",
   "7010347c455c99b7": "Connexions de l’équipe",
@@ -3488,11 +3490,11 @@
   "9db018625ee17aef": "Cet espace n'est plus là",
   "836000c7f1f89123": "Ouvrez-en un autre depuis la barre latérale.",
   "10da7d087cc8511f": "Fermer",
-  "795f6b613f378165": "Retirer",
   "3d7bbc303ccd2dd1": "Plus d’actions",
   "956adcc722552806": "Retiré",
   "9ce2ee375ccbe40c": "Rétabli",
   "ba30007427030d21": "Aucun",
+  "414e3f6e0e5b0df9": "Vide",
   "4e4e43e162b49612": "Rien ici",
   "d51ed9d6d48600ea": "Afficher comme",
   "8542eed2eb4b7c54": "Liste",
@@ -20027,7 +20029,6 @@
       }
     ]
   ],
-  "414e3f6e0e5b0df9": "Vide",
   "d75009ff8e9d41d5": "Personnalisé",
   "636bd8a40cf879c5": "Hérite",
   "3c99f6570374198e": "Par défaut",

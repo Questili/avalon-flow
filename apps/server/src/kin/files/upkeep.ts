@@ -21,7 +21,6 @@ import {
   chainIn,
   type FilesActor,
   filingRole,
-  reachOf,
   roleRecord,
   type Row,
 } from "./visibility.ts";
@@ -51,7 +50,7 @@ export const withUpkeep = (core: FilesCore) => {
     trashItems,
     restoreOne,
     replaceBytes,
-    checkChange,
+    readersOf,
     draftOf,
     chainNow,
     planMove,
@@ -78,8 +77,7 @@ export const withUpkeep = (core: FilesCore) => {
         key: string;
         title: string;
         partyId: string | null;
-        sensitive: number;
-      }>`SELECT r.key, r.title, r.party_id AS "partyId", r.sensitive
+      }>`SELECT r.key, r.title, r.party_id AS "partyId"
         FROM kin_records r
         WHERE r.org_id = ${orgId} AND r.record_id = ${record}`;
       if (entry === undefined) return yield* folderFor(orgId, "unfiled");
@@ -89,8 +87,9 @@ export const withUpkeep = (core: FilesCore) => {
           ? yield* folderFor(orgId, `client:${entry.partyId}`)
           : yield* folderFor(orgId, "clients");
       const name = role.startsWith("task:") ? `${entry.key} ${entry.title}` : entry.title;
-      const audience = role.startsWith("task:") && entry.sensitive === 1 ? "owners" : null;
-      return yield* ensureFolder(orgId, role, name, parent, audience);
+      // Who sees the task sees its folder (`gateRecordSeen`); a label of Kin's own would lock
+      // out the holder who marked it sensitive.
+      return yield* ensureFolder(orgId, role, name, parent, null);
     }
     const month = /^(money\.(?:invoices|quotes|bills)):(\d{4}-\d{2})$/.exec(role);
     if (month !== null) {
@@ -211,34 +210,43 @@ export const withUpkeep = (core: FilesCore) => {
     recordId: string,
     by?: { readonly actor: FilesActor; readonly batchId: string },
   ) {
-    const [doc] = yield* docOf(orgId, recordId);
-    if (doc === undefined || doc.originKey.startsWith(CHARACTER_ORIGIN)) return true;
     yield* rootOf(orgId);
-    const file =
-      doc.fileJson === null ? undefined : Option.getOrUndefined(decodeDocFile(doc.fileJson));
-    // A file Kin can't read, or a client or project gone: never filed wider than the owners.
-    const odd = (doc.fileJson !== null && file === undefined) || doc.gone === 1;
-    if (odd)
-      yield* Effect.logWarning("Kin kept a doc to the owners in Files: part of it can't be read.", {
-        recordId,
-        reason: doc.gone === 1 ? "its client or project is gone" : "its file can't be read",
-      });
-    const sourceKey = `doc:${recordId}`;
-    const dropped = doc.state === "dropped";
-    const actor = by?.actor ?? versionActor(doc);
-    const mover = by?.actor ?? system;
-    const batch = () => by?.batchId ?? newBatch();
-    // Who may read it is Docs' to say, read live at every open; Kin sets no label of its own,
-    // and never clears one a person set. Money and mail are the owners' by rule.
-    const home = homeOf(doc, file);
+    // The doc is read inside the change that files it, so a newer write is never undone.
     return yield* lockedChange(
       Effect.gen(function* () {
+        const [doc] = yield* docOf(orgId, recordId);
+        if (doc === undefined || doc.originKey.startsWith(CHARACTER_ORIGIN)) return true;
+        const file =
+          doc.fileJson === null ? undefined : Option.getOrUndefined(decodeDocFile(doc.fileJson));
+        // A file Kin can't read, or a client or project gone: never filed wider than the owners.
+        const odd = (doc.fileJson !== null && file === undefined) || doc.gone === 1;
+        if (odd)
+          yield* Effect.logWarning(
+            "Kin kept a doc to the owners in Files: part of it can't be read.",
+            {
+              recordId,
+              reason: doc.gone === 1 ? "its client or project is gone" : "its file can't be read",
+            },
+          );
+        const sourceKey = `doc:${recordId}`;
+        const dropped = doc.state === "dropped";
+        const actor = by?.actor ?? versionActor(doc);
+        const mover = by?.actor ?? system;
+        const batch = () => by?.batchId ?? newBatch();
+        // Who may read it is Docs' to say, read live at every open; Kin sets no label of its own,
+        // and never clears one a person set. Money and mail are the owners' by rule.
+        const home = homeOf(doc, file);
+        // Deleted in Docs before the move: kept in Trash, out of its 30 days, until brought back.
+        const [kept] = yield* sql`SELECT 1 FROM kin_files_trash_kept
+      WHERE org_id = ${orgId} AND record_id = ${recordId}`;
+        if (!dropped && kept !== undefined)
+          yield* sql`DELETE FROM kin_files_trash_kept WHERE org_id = ${orgId} AND record_id = ${recordId}`;
         const [held] = yield* rowsBy(sql`f.org_id = ${orgId} AND f.source_key = ${sourceKey}`);
         if (held === undefined) {
           // A doc deleted for good from Trash is never filed again while it stays deleted.
           const [filed] = yield* sql`SELECT 1 FROM kin_file_changes
             WHERE org_id = ${orgId} AND source_key = ${sourceKey} LIMIT 1`;
-          if (dropped && filed !== undefined) return true;
+          if (dropped && filed !== undefined && kept === undefined) return true;
           const parent = yield* chainOf(orgId, yield* folderFor(orgId, home));
           const made = yield* withSource(orgId, doc, file, (source) =>
             addFile(
@@ -286,30 +294,39 @@ export const withUpkeep = (core: FilesCore) => {
         // Filed elsewhere since (by a person, an agent, or before this build): to its home, kept
         // to the owners where the home would let in anyone its place kept out.
         const stays = placedAt(chain, home);
-        const homeId = stays ? placed.parentId : yield* folderFor(orgId, home);
+        let homeId = stays ? placed.parentId : yield* folderFor(orgId, home);
         const keep = odd && placed.audience !== "owners";
         if (placed.name === name && homeId === placed.parentId && !keep) return true;
         const draft = draftOf(orgId);
         chain = yield* chainNow(draft, held.fileId);
         const row = chain.at(-1)!;
-        const to = stays ? chain.slice(0, -1) : yield* chainNow(draft, homeId);
-        const verdict = yield* checkChange({
-          orgId,
-          actor: mover,
-          viewer: { all: true },
-          outcomes: [
-            {
-              before: reachOf(chain),
-              after: [...to, { ...row, name, parentId: to.at(-1)!.fileId }],
-            },
-          ],
-          whenWider: "keepNarrow",
-        });
-        const narrow = verdict._tag === "go" && verdict.narrow.size > 0;
-        yield* planMove(draft, stays ? actor : mover, batch(), chain, to, {
-          op: stays ? "rename" : "move",
+        let to = stays ? chain.slice(0, -1) : yield* chainNow(draft, homeId);
+        if (!stays) {
+          // Home only when exactly the same people read it there; otherwise it stays put, read
+          // as before, and the owners can see why in the log.
+          const after = [...to, { ...row, name, parentId: to.at(-1)!.fileId }];
+          const { gains } = yield* readersOf(orgId, [...chain, ...after]);
+          const wider = gains(chain, after);
+          const narrower = gains(after, chain);
+          if (wider.length > 0 || narrower.length > 0) {
+            yield* Effect.logWarning(
+              "Kin left a doc where it is in Files: its home has other readers.",
+              {
+                recordId,
+                home,
+                wouldLetIn: wider.length,
+                wouldShutOut: narrower.length,
+              },
+            );
+            to = chain.slice(0, -1);
+            homeId = placed.parentId;
+            if (placed.name === name && !keep) return true;
+          }
+        }
+        yield* planMove(draft, homeId === placed.parentId ? actor : mover, batch(), chain, to, {
+          op: homeId === placed.parentId ? "rename" : "move",
           name,
-          audience: narrow || keep ? "owners" : row.audience,
+          audience: keep ? "owners" : row.audience,
         });
         yield* run(draft.steps);
         return true;
@@ -333,6 +350,8 @@ export const withUpkeep = (core: FilesCore) => {
         AND NOT (r.state = 'dropped'
           AND NOT EXISTS (SELECT 1 FROM kin_files f
             WHERE f.org_id = r.org_id AND f.source_key = 'doc:' || r.record_id)
+          AND NOT EXISTS (SELECT 1 FROM kin_files_trash_kept k
+            WHERE k.org_id = r.org_id AND k.record_id = r.record_id)
           AND EXISTS (SELECT 1 FROM kin_file_changes h
             WHERE h.org_id = r.org_id AND h.source_key = 'doc:' || r.record_id))
       ORDER BY r.created_at, r.record_id LIMIT 200`;

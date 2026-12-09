@@ -1,0 +1,311 @@
+import { assert, describe } from "@effect/vitest";
+import { KinAgentId, type KinPersonId, KinRecordKey } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as Docs from "../work/docs.ts";
+import * as OwnerDocs from "../work/ownerDocs.ts";
+import { seenBy, viewerOfPeople } from "../work/teamView.ts";
+import { people } from "./docSeed.testkit.ts";
+import { flowTest, seedFlow } from "./docFlows.testkit.ts";
+import * as DocItems from "./docItems.ts";
+import { DAY, orgId, rhea } from "./files.testkit.ts";
+import type { FilesActor } from "./visibility.ts";
+
+// The review of Files replacing Docs: each harm it ran or read, as a case that failed before its
+// fix. Invented company, people and docs only (`docSeed.testkit.ts`).
+
+const tap = (personId: KinPersonId): FilesActor => ({ _tag: "person", personId, ownTap: true });
+const agentFor = (personId: KinPersonId) => ({
+  _tag: "agent" as const,
+  agentId: KinAgentId.make("finance"),
+  people: [personId],
+  forPerson: personId,
+  wakeupId: `turn-${personId}`,
+});
+const asPerson = (personId: KinPersonId) => [{ _tag: "person" as const, orgId, personId }];
+const outcome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+const opens = (personId: KinPersonId, key: string) =>
+  outcome(Docs.docRow(orgId, { key }, viewerOfPeople([personId])));
+const text = (value: string) => () => Effect.succeed(new TextEncoder().encode(value));
+
+const doc = Effect.fn("test.doc")(function* (row: {
+  readonly id: string;
+  readonly key: string;
+  readonly by: KinPersonId;
+  readonly fields?: object;
+  readonly party?: string;
+  readonly project?: string;
+  readonly state?: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+      owner_id, party_id, project_id, created_by_kind, created_by_id, origin_key, created_at,
+      updated_at, state, team_shared, sensitive, fields_json)
+    VALUES (${orgId}, ${row.id}, 'docs', ${row.key}, ${`Notes ${row.key}`}, 'person', ${row.by},
+      ${row.party ?? null}, ${row.project ?? null}, 'person', ${row.by}, ${`test:${row.id}`}, 1, 1,
+      ${row.state ?? "open"}, 0, 0, ${JSON.stringify(row.fields ?? {})})`;
+  yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title,
+      kind, summary, operations_json, actor_kind, actor_id, via, origin_key, created_at)
+    VALUES (${orgId}, ${row.id}, 1, 'markdown', '# Notes', ${`Notes ${row.key}`}, 'created',
+      'made', '[]', 'person', ${row.by}, 'owner', ${`test:${row.id}:v1`}, 1)`;
+});
+const fileOf = Effect.fn("test.fileOf")(function* (recordId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ fileId: string; parentId: string; audience: string | null }>`SELECT
+      file_id AS "fileId", parent_id AS "parentId", audience FROM kin_files
+    WHERE org_id = ${orgId} AND record_id = ${recordId}`;
+  return row!;
+});
+
+describe("Files replacing Docs: the review's harms", () => {
+  flowTest(
+    "1. a task's folder is seen by exactly who sees the task, its holder when labelled too",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        const holder = people.member;
+        const other = people.teammate;
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+          owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, state,
+          sensitive, team_shared)
+        VALUES (${orgId}, 'task-own', 'work', 'T-9', 'Salary talk', 'person', ${holder}, 'person',
+          ${holder}, 'test:t9', 1, 1, 'doing', 0, 0)`;
+        const seesTask = (personId: KinPersonId) =>
+          sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records r
+          WHERE r.org_id = ${orgId} AND r.record_id = 'task-own'
+            AND ${seenBy(sql, viewerOfPeople([personId]))}`.pipe(
+            Effect.map(([row]) => row!.n === 1),
+          );
+        assert.deepStrictEqual([yield* seesTask(holder), yield* seesTask(other)], [true, false]);
+        const folder = yield* files.folderFor(orgId, "task:task-own");
+        const saved = yield* files.saveForAgent(
+          orgId,
+          Effect.succeed(agentFor(holder)),
+          { parentId: folder, name: "notes.md" },
+          "save-holder",
+          text("For the holder only"),
+        );
+        const reach = (personId: KinPersonId) =>
+          Effect.gen(function* () {
+            const unfiled = yield* files.list(orgId, tap(personId), {
+              folderId: yield* files.folderFor(orgId, "unfiled"),
+            });
+            return [
+              unfiled.items.some((item) => item.id === folder),
+              yield* outcome(files.get(orgId, tap(personId), { id: saved.id })),
+              (yield* files.bytesFor(orgId, tap(personId), saved.id)) !== undefined,
+              yield* outcome(files.readForAgent(orgId, agentFor(personId), { id: saved.id }, 0)),
+            ];
+          });
+        assert.deepStrictEqual(yield* reach(holder), [true, true, true, true]);
+        assert.deepStrictEqual(yield* reach(other), [false, false, false, false]);
+        assert.isFalse(
+          yield* outcome(
+            files.saveForAgent(
+              orgId,
+              Effect.succeed(agentFor(other)),
+              { parentId: folder, name: "notes.md" },
+              "save-other",
+              text("Over it"),
+            ),
+          ),
+          "nobody saves into a folder they can't see",
+        );
+        // The holder labels their own task: still theirs, still nobody else's.
+        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${holder}
+        WHERE org_id = ${orgId} AND record_id = 'task-own'`;
+        assert.deepStrictEqual(yield* reach(holder), [true, true, true, true]);
+        assert.deepStrictEqual(yield* reach(other), [false, false, false, false]);
+        // Made for a labelled task, its folder carries no owners' mark of Kin's own.
+        const [mark] = yield* sql<{ audience: string | null }>`SELECT audience FROM kin_files
+        WHERE org_id = ${orgId} AND file_id = ${folder}`;
+        assert.isNull(mark!.audience);
+      }),
+  );
+
+  flowTest(
+    "1. a client's or project's folder is closed to whoever can't see the client or project",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const client = yield* files.folderFor(orgId, "client:c1");
+        const project = yield* files.folderFor(orgId, "project:p1");
+        const sql = yield* SqlClient.SqlClient;
+        const sees = (personId: KinPersonId, id: string) =>
+          outcome(files.get(orgId, tap(personId), { id }));
+        // Each folder opens to exactly whom Work shows its client or project.
+        const seen = (personId: KinPersonId, recordId: string) =>
+          sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_records r
+          WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}
+            AND ${seenBy(sql, viewerOfPeople([personId]))}`.pipe(
+            Effect.map(([row]) => row!.n === 1),
+          );
+        let closed = 0;
+        for (const personId of Object.values(people).filter(
+          (one) => one !== rhea && one !== people.coOwner,
+        ))
+          for (const [recordId, folder] of [
+            ["c1", client],
+            ["p1", project],
+          ] as const) {
+            const work = yield* seen(personId, recordId);
+            assert.strictEqual(yield* sees(personId, folder), work, `${personId} on ${recordId}`);
+            if (!work) closed += 1;
+          }
+        assert.isAbove(closed, 0, "someone is kept out");
+      }),
+  );
+
+  flowTest(
+    "2 and 4. a lead files their own draft in their project and still reads it; its readers hold",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const lead = people.lead;
+        yield* doc({ id: "draft-lena", key: "D-40", by: lead, fields: { draftFor: lead } });
+        yield* files.syncDoc(orgId, "draft-lena");
+        const before = yield* fileOf("draft-lena");
+        const project = yield* files.folderFor(orgId, "project:p1");
+        const moved = yield* DocItems.move(orgId, tap(lead), [before.fileId], project);
+        assert.strictEqual(moved._tag, "changed");
+        const after = yield* fileOf("draft-lena");
+        assert.deepStrictEqual([after.parentId, after.audience], [project, null]);
+        assert.isTrue(yield* outcome(files.get(orgId, tap(lead), { id: after.fileId })));
+        assert.isTrue(yield* opens(lead, "D-40"));
+        // Kept to Lena and the owners in the project too: Meera on P-1 and Tara off it, neither.
+        assert.deepStrictEqual(
+          [yield* opens(people.member, "D-40"), yield* opens(people.teammate, "D-40")],
+          [false, false],
+        );
+        const readers = (to: "owners" | "team" | "draft") =>
+          OwnerDocs.setReaders(asPerson(lead), { orgId, key: KinRecordKey.make("D-40"), to });
+        yield* readers("team");
+        assert.deepStrictEqual(
+          [yield* opens(people.member, "D-40"), yield* opens(people.teammate, "D-40")],
+          [true, false],
+        );
+        yield* readers("owners");
+        assert.deepStrictEqual(
+          [yield* opens(lead, "D-40"), yield* opens(people.member, "D-40")],
+          [true, false],
+          "owners means the owners, and the person it was drafted for",
+        );
+      }),
+  );
+
+  flowTest("2. a doc's move refused leaves its file, folder and label as they were", () =>
+    Effect.gen(function* () {
+      const { files } = yield* seedFlow;
+      yield* doc({
+        id: "draft-tara",
+        key: "D-41",
+        by: people.teammate,
+        fields: { draftFor: people.teammate },
+      });
+      yield* files.syncDoc(orgId, "draft-tara");
+      const before = yield* fileOf("draft-tara");
+      const project = yield* files.folderFor(orgId, "project:p2");
+      // Tara leads no project: Docs refuses, and nothing in Files changed.
+      assert.isFalse(
+        yield* outcome(DocItems.move(orgId, tap(people.teammate), [before.fileId], project)),
+      );
+      assert.deepStrictEqual(yield* fileOf("draft-tara"), before);
+      assert.isTrue(yield* opens(people.teammate, "D-41"));
+    }),
+  );
+
+  flowTest("7. the move takes a doc home only when exactly the same people read it there", () =>
+    Effect.gen(function* () {
+      const { files } = yield* seedFlow;
+      const sql = yield* SqlClient.SqlClient;
+      const readersOf = (key: string) =>
+        Effect.forEach(Object.values(people), (personId) => opens(personId, key)).pipe(
+          Effect.map((seen) => Object.keys(people).filter((_, n) => seen[n])),
+        );
+      // Filed in a client, then refiled in Docs to Company: Company would let in more.
+      yield* doc({ id: "wide", key: "D-42", by: rhea, party: "c1" });
+      yield* files.syncDoc(orgId, "wide");
+      const wide = yield* fileOf("wide");
+      const wideReaders = yield* readersOf("D-42");
+      yield* sql`UPDATE kin_records SET party_id = NULL, fields_json = '{"home":"company"}'
+        WHERE org_id = ${orgId} AND record_id = 'wide'`;
+      yield* files.syncDoc(orgId, "wide");
+      assert.strictEqual((yield* fileOf("wide")).parentId, wide.parentId, "not wider");
+      assert.deepStrictEqual(yield* readersOf("D-42"), wideReaders);
+      // Filed in Company, then refiled in Docs to a client: the client would shut people out.
+      yield* doc({ id: "narrow", key: "D-43", by: rhea, fields: { home: "company" } });
+      yield* files.syncDoc(orgId, "narrow");
+      const narrow = yield* fileOf("narrow");
+      const narrowReaders = yield* readersOf("D-43");
+      yield* sql`UPDATE kin_records SET party_id = 'c1', fields_json = '{}'
+        WHERE org_id = ${orgId} AND record_id = 'narrow'`;
+      yield* files.syncDoc(orgId, "narrow");
+      assert.strictEqual((yield* fileOf("narrow")).parentId, narrow.parentId, "not narrower");
+      assert.deepStrictEqual(yield* readersOf("D-43"), narrowReaders);
+      // Unfiled to Company: the same people, so it goes home.
+      yield* doc({ id: "same", key: "D-44", by: rhea });
+      yield* files.syncDoc(orgId, "same");
+      const sameReaders = yield* readersOf("D-44");
+      yield* sql`UPDATE kin_records SET fields_json = '{"home":"company"}'
+        WHERE org_id = ${orgId} AND record_id = 'same'`;
+      yield* files.syncDoc(orgId, "same");
+      assert.strictEqual(
+        (yield* fileOf("same")).parentId,
+        yield* files.folderFor(orgId, "company"),
+      );
+      assert.deepStrictEqual(yield* readersOf("D-44"), sameReaders);
+    }),
+  );
+
+  flowTest(
+    "6. a doc deleted before the move waits in Trash, unpurged, for who could restore it",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({
+          id: "old",
+          key: "D-45",
+          by: rhea,
+          party: "c1",
+          project: "p1",
+          state: "dropped",
+        });
+        // As K280 records them on the day of the move.
+        yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
+        SELECT org_id, record_id FROM kin_records WHERE register_id = 'docs' AND state = 'dropped'`;
+        // One deleted since, by a person: Trash's 30 days are for that one.
+        yield* doc({ id: "since", key: "D-46", by: rhea, project: "p1", party: "c1" });
+        yield* files.syncDocs(orgId);
+        yield* DocItems.trash(orgId, tap(rhea), [(yield* fileOf("since")).fileId]);
+        const trash = yield* files.list(orgId, tap(rhea), { view: "trash" });
+        const oldId = (yield* fileOf("old")).fileId;
+        const kept = trash.items.find((item) => item.id === oldId);
+        assert.isDefined(kept?.trashed);
+        assert.isUndefined(kept?.trashed?.daysLeft, "no clock");
+        yield* TestClock.adjust(31 * DAY);
+        yield* files.purgeExpired(orgId);
+        const left = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId" FROM kin_files
+        WHERE org_id = ${orgId} AND record_id IN ('old', 'since') ORDER BY record_id`;
+        assert.deepStrictEqual(
+          left.map((row) => row.recordId),
+          ["old"],
+        );
+        // Main let the owner level and the project's lead restore it: still them, nobody else.
+        assert.isFalse(yield* outcome(DocItems.restore(orgId, tap(people.teammate), [oldId])));
+        assert.isTrue(yield* outcome(DocItems.restore(orgId, tap(people.lead), [oldId])));
+        assert.isTrue(yield* opens(people.lead, "D-45"));
+        // Back in use, it leaves the keep: a later delete is a person's own, with its 30 days.
+        const [left2] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_files_trash_kept
+        WHERE org_id = ${orgId} AND record_id = 'old'`;
+        assert.strictEqual(left2!.n, 0);
+      }),
+  );
+});

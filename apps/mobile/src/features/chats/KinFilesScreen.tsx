@@ -85,6 +85,9 @@ export type KinFilesParams = {
   readonly folder?: string;
   /** "1" opens Trash. */
   readonly trash?: string;
+  /** A doc's key, as the web's Files links name one: that doc opens in place of the folder. */
+  readonly doc?: string;
+  readonly section?: string;
 };
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -112,6 +115,19 @@ export function KinFilesScreen({ route }: StaticScreenProps<KinFilesParams>) {
   const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
   const folderId =
     route.params.folder === undefined ? null : Option.getOrNull(decodeFileId(route.params.folder));
+  const { doc, section } = route.params;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a link naming a doc (`files?doc=`, the web's form) hands over to that doc's own screen
+  useEffect(() => {
+    if (doc === undefined || environmentId === null || orgId === null) return;
+    navigation.dispatch(
+      StackActions.replace("KinDoc", {
+        environmentId,
+        orgId,
+        doc,
+        ...(section === undefined ? {} : { section }),
+      }),
+    );
+  }, [doc, section, environmentId, orgId, navigation]);
   if (environmentId === null || orgId === null || (route.params.folder !== undefined && !folderId))
     return (
       <View collapsable={false} className="flex-1 bg-screen">

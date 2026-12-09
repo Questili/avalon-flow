@@ -120,6 +120,7 @@ export const KIN_FILES = {
   viewerGone: msg("This file isn't here any more"),
   viewerGoneDetail: msg("It may have been deleted, or it isn't shared with you."),
   tooLarge: msg("This file is too large to show here."),
+  tooLargeToOpen: msg("Files opens and downloads files up to 100 MB."),
   filedUnderEmpty: msg("No files here yet."),
   filedUnderFailed: msg("Couldn't read these files."),
   whatWeSell: msg("What we sell"),
@@ -346,6 +347,7 @@ function kinFileTrashLine(
 ) {
   const who = kinFileByName(trashed.by, names, resolve);
   const days = trashed.daysLeft;
+  if (days === undefined) return resolve(msg`Moved to Trash by ${{ who }} · kept until deleted`);
   return resolve(
     msg`${plural(
       { days },

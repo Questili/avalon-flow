@@ -3141,6 +3141,7 @@
   "f798e6bd2d9d6740": "Este archivo ya no está aquí",
   "004caec5cbf3444f": "Puede que se haya eliminado o que no esté compartido contigo.",
   "317efee891654e75": "Este archivo es demasiado grande para mostrarlo aquí.",
+  "63e85aa458a29dab": "Archivos abre y descarga archivos de hasta 100 MB.",
   "3ac13e45944c154c": "Aún no hay archivos aquí.",
   "a9573da51b8d8e66": "No se pudieron leer estos archivos.",
   "b8253e1a83519ece": "Lo que vendemos",
@@ -3160,6 +3161,7 @@
   "0603cea023e843a2": ["today ", ["time"]],
   "8ad42fc51cb401ec": ["yesterday ", ["time"]],
   "e03e45edc8d3d881": [["who"], " · ", ["when"]],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
   "3f0e5e36cc8fc8d9": [
     [
       "days",
@@ -3479,11 +3481,11 @@
   "9db018625ee17aef": "Este espacio ya no está aquí",
   "836000c7f1f89123": "Abre otro desde la barra lateral.",
   "10da7d087cc8511f": "Cerrar",
-  "795f6b613f378165": "Quitar",
   "3d7bbc303ccd2dd1": "Más acciones",
   "956adcc722552806": "Quitado",
   "9ce2ee375ccbe40c": "Recuperado",
   "ba30007427030d21": "Ninguno",
+  "414e3f6e0e5b0df9": "Vacío",
   "4e4e43e162b49612": "No hay nada aquí",
   "d51ed9d6d48600ea": "Mostrar como",
   "8542eed2eb4b7c54": "Lista",
@@ -19931,7 +19933,6 @@
       }
     ]
   ],
-  "414e3f6e0e5b0df9": "Vacío",
   "d75009ff8e9d41d5": "Personalizado",
   "636bd8a40cf879c5": "Hereda",
   "3c99f6570374198e": "Predeterminado",

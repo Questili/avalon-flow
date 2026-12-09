@@ -1,5 +1,4 @@
 {
-  "414e3f6e0e5b0df9": "Tom",
   "1cddd78588e82fc5": "Chattar",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Ärenden",
@@ -7697,6 +7696,7 @@
   "f19e9319e14f738a": "Changed",
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
+  "92f6168e0579a1f1": "Kommer utifrån företaget. Öppna den bara om du väntade dig den.",
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
   "938e3e20efa7bef8": "No folders in here.",
@@ -7729,10 +7729,16 @@
   "f798e6bd2d9d6740": "Filen finns inte längre här",
   "004caec5cbf3444f": "Den kan ha raderats, eller så är den inte delad med dig.",
   "317efee891654e75": "Filen är för stor för att visas här.",
+  "63e85aa458a29dab": "Filer öppnar och laddar ner filer på upp till 100 MB.",
   "3ac13e45944c154c": "Inga filer här än.",
   "a9573da51b8d8e66": "Kunde inte läsa filerna.",
   "b8253e1a83519ece": "Det vi säljer",
   "b5372ce0e57c434d": "Visa alla i Filer",
+  "a86c846e6874c0de": "Dokumentet ligger i papperskorgen. Återställ det från Filer › Papperskorg.",
+  "6b7fda1d2729e510": [
+    ["deleted"],
+    ". Dokumentet ligger i papperskorgen. Återställ det från Filer › Papperskorg."
+  ],
   "9f06f839d33cb550": ["More actions for ", ["name"]],
   "e9417cf1171d6dac": [["bytes"], " B"],
   "f0949382a60ecd4a": [["size"], " ", ["unit"]],
@@ -7743,6 +7749,7 @@
   "0603cea023e843a2": ["today ", ["time"]],
   "8ad42fc51cb401ec": ["yesterday ", ["time"]],
   "e03e45edc8d3d881": [["who"], " · ", ["when"]],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
   "3f0e5e36cc8fc8d9": [
     [
       "days",
@@ -7883,6 +7890,11 @@
   "53d3e2132fc8251f": "Upp till 30 alternativ.",
   "1948fce58199e6e2": "Upp till 20 fält.",
   "80674677d369e8d0": "Upp till 30 kategorier.",
+  "969142aad3170675": "Läser in listor",
+  "e86c2e6a159a3f21": "Listorna är inte öppna för dig",
+  "93b92cb221e5fb7a": "Ägaren eller en delägare bestämmer vem som ser företagets listor.",
+  "20fd5199e9e8a769": "Sök listor",
+  "1f86eb66534159bf": "Ingen lista heter så.",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
@@ -8043,6 +8055,7 @@
   "956adcc722552806": "Borttagen",
   "9ce2ee375ccbe40c": "Återställd",
   "ba30007427030d21": "Ingen",
+  "414e3f6e0e5b0df9": "Tom",
   "4e4e43e162b49612": "Inget här",
   "d51ed9d6d48600ea": "Visa som",
   "8542eed2eb4b7c54": "Lista",
@@ -11854,12 +11867,6 @@
       "t": "s"
     }
   },
-  "a86c846e6874c0de": "Dokumentet ligger i papperskorgen. Återställ det från Filer › Papperskorg.",
-  "6b7fda1d2729e510": [
-    ["deleted"],
-    ". Dokumentet ligger i papperskorgen. Återställ det från Filer › Papperskorg."
-  ],
-  "92f6168e0579a1f1": "Kommer utifrån företaget. Öppna den bara om du väntade dig den.",
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
@@ -11883,11 +11890,6 @@
   "002022e21ae99ecb": "Allt dina agenter håller koll på",
   "3ed513c928cf3138": "Länken öppnar ingenting",
   "ee4fdad612310e0e": "Öppna Listor från Chattar.",
-  "969142aad3170675": "Läser in listor",
-  "e86c2e6a159a3f21": "Listorna är inte öppna för dig",
-  "93b92cb221e5fb7a": "Ägaren eller en delägare bestämmer vem som ser företagets listor.",
-  "1f86eb66534159bf": "Ingen lista heter så.",
-  "20fd5199e9e8a769": "Sök listor",
   "bb42e5259b4a0da4": "Hjälper T3 Code-teamet att åtgärda anslutningsproblem. Spårningar innehåller tider, feltyper, ett ID för den här appsessionen och appversionen, aldrig dina trådar, prompter eller din kod. Du kan ändra det under Inställningar > Om T3 Code > Diagnostik.",
   "53d86c6c1d6bd54c": "Lägg bara till den om datorn visar den här koden.",
   "ed5a32eddd489a9d": "Väntar på att datorn ansluter",
@@ -14322,8 +14324,8 @@
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
-  "ec137a7ff4ad9eff": "Allow for every visual",
   "97d2cd12765ccb15": "Allowing…",
+  "ec137a7ff4ad9eff": "Allow for every visual",
   "c4ea177c81a5cbb1": [
     "This visual asks to load from",
     " ",

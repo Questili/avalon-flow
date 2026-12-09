@@ -28,6 +28,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
+import { make as makeFiles } from "../files/KinFiles.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -1174,6 +1175,40 @@ describe("kin_picture", () => {
         // With work limits off (the default), the monthly cap does not block generation.
         const unlimited = yield* makePicture(scope, ask);
         assert.lengthOf(unlimited.files, 1);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "serves a picture's file by the one rule for files: the owners' alone once kept to them in Files, and nobody's in Trash",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const chats = yield* ChatService.KinChatService;
+        yield* turn(1, "meera", "shared");
+        const made = yield* makePicture(scope, post("48px"));
+        const file = (yield* versions(made.doc))[0]!.file!.attachmentId;
+        const reads = Effect.forEach([ownerId, meera], (who) =>
+          chats.attachmentReadable([person(who)], file),
+        );
+        assert.deepStrictEqual(yield* reads, [true, true]);
+        const { stateDir, attachmentsDir } = yield* ServerConfig;
+        const files = yield* makeFiles({ stateDir, attachmentsDir });
+        const [doc] = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId"
+          FROM kin_records WHERE org_id = ${orgId} AND key = ${made.doc}`;
+        yield* files.syncDoc(orgId, doc!.recordId);
+        const [item] = yield* sql<{ fileId: string }>`SELECT file_id AS "fileId" FROM kin_files
+          WHERE org_id = ${orgId} AND record_id = ${doc!.recordId}`;
+        const rhea = { _tag: "person" as const, personId: ownerId, ownTap: true };
+        yield* files.label(orgId, rhea, item!.fileId, "owners");
+        assert.deepStrictEqual(yield* reads, [true, false], "kept to the owners");
+        yield* files.label(orgId, rhea, item!.fileId, null);
+        assert.deepStrictEqual(yield* reads, [true, true]);
+        // Deleted as the doc is: Files puts its file in Trash.
+        yield* sql`UPDATE kin_records SET state = 'dropped'
+          WHERE org_id = ${orgId} AND record_id = ${doc!.recordId}`;
+        yield* files.syncDoc(orgId, doc!.recordId);
+        assert.deepStrictEqual(yield* reads, [false, false], "in Trash");
       }).pipe(Effect.provide(layer)),
   );
 

@@ -48,4 +48,19 @@ export default Effect.gen(function* () {
       WHERE org_id = NEW.org_id AND file_id <> NEW.file_id
         AND EXISTS (SELECT 1 FROM json_each(kin_files.chain_json) e WHERE e.value = NEW.file_id);
   END`;
+  // Deleted in Docs before Files held every doc: Docs kept those for good, so Trash keeps them
+  // until a person deletes them or brings them back (`files/upkeep.ts` `syncDoc`).
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_files_trash_kept (
+    org_id TEXT NOT NULL REFERENCES kin_orgs(org_id) ON DELETE CASCADE,
+    record_id TEXT NOT NULL,
+    PRIMARY KEY (org_id, record_id)
+  )`;
+  yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
+    SELECT org_id, record_id FROM kin_records WHERE register_id = 'docs' AND state = 'dropped'`;
+  // A task's folder follows the task now; Kin's own owners-only mark on a labelled task's folder
+  // kept out the very person who labelled it. A label a person set stays.
+  yield* sql`UPDATE kin_files SET audience = NULL
+    WHERE role LIKE 'task:%' AND audience = 'owners' AND NOT EXISTS (SELECT 1 FROM kin_file_changes c
+      WHERE c.org_id = kin_files.org_id AND c.file_id = kin_files.file_id AND c.op = 'label'
+        AND c.actor_kind <> 'system')`;
 });

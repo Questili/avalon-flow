@@ -370,7 +370,8 @@ export const KIN_SCREENS = {
   // One folder per page, so Back walks up the tree.
   KinFiles: createNativeStackScreen({
     screen: KinFilesScreen,
-    linking: "kin/:environmentId/:orgId/files",
+    // Docs became Files: its old address opens Files, and `?doc=` the doc.
+    linking: { path: "kin/:environmentId/:orgId/files", alias: ["kin/:environmentId/:orgId/docs"] },
     options: pageRoute({ title: "Files" }),
   }),
   // A plain file, opened over its folder, so Back returns to it as it was left.

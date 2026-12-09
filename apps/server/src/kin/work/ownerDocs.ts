@@ -120,8 +120,8 @@ const readerOf = Effect.fn("KinDocs.reader")(function* (
 });
 const decodeDocCard = Schema.decodeUnknownOption(Schema.fromJsonString(KinDocCardState));
 /**
- * Without the Docs place, a long draft's card lets a person in its chat read the version it holds
- * (Copy text, Open): as a teammate, so only while they still see the doc.
+ * A long draft's card lets a person in its chat read the version it holds (Copy text, Open): as
+ * a teammate, so only while they still see the doc.
  */
 const cardReader = Effect.fn("KinDocs.cardReader")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -796,7 +796,7 @@ export const search = Effect.fn("KinDocs.search")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-/** The company's recipes, as the Docs screen lists them. */
+/** The company's recipes, as the owner's screens list them. */
 export const recipes = Effect.fn("KinDocs.recipes")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: KinRecipesInput,

@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 
 import {
   KIN_CODING_AGENT_UNNAMED,
+  KIN_FILES_OPEN_MAX_BYTES,
   KIN_FILES_ROUTE,
   KinChatError,
   type KinAttachment,
@@ -87,7 +88,7 @@ import {
 } from "./visibility.ts";
 
 /** A restore copy is kept for files up to this size (the design's figure). */
-const COPY_MAX_BYTES = 100 * 1024 * 1024;
+const COPY_MAX_BYTES = KIN_FILES_OPEN_MAX_BYTES;
 /** One disk step for a tap; past it the tap says so and the check looks again. An assumption. */
 const DISK_STEP = Duration.seconds(30);
 const TRASH_MIN_RUNNING = Duration.toNanosUnsafe(Duration.days(1));
@@ -315,7 +316,9 @@ export function build(
             trashed: {
               at: iso(row.trashedAt),
               by: byOf(row.trashedByKind, row.trashedById, row.trashedByKey),
-              daysLeft: Math.max(0, Math.ceil((row.trashedAt + TRASH_MS - now) / DAY_MS)),
+              ...(row.trashKept === 1
+                ? {}
+                : { daysLeft: Math.max(0, Math.ceil((row.trashedAt + TRASH_MS - now) / DAY_MS)) }),
             },
           }),
     };
@@ -1480,8 +1483,9 @@ export function build(
       for (let n = 2; yield* visibleClash(nameKey(shownName)); n += 1)
         shownName = numbered(preferred, n);
     } else if (
+      // Kin's own filing (no viewer) takes a free name on disk beside a file Files never held.
       mode === "change"
-        ? yield* visibleClash(nameKey(name))
+        ? draft.viewer !== undefined && (yield* visibleClash(nameKey(name)))
         : mode === "role" && foreign.has(nameKey(name))
     ) {
       return yield* nameTaken;
@@ -1527,6 +1531,7 @@ export function build(
     trashedById: null,
     trashedByKey: null,
     trashedReach: null,
+    trashKept: 0,
     ...fields,
   });
   /** A new item under `parent`: it opens to no one its folder doesn't, so only its fit is asked. */
@@ -1945,12 +1950,14 @@ export function build(
     const children = yield* rowsBy(
       sql`f.org_id = ${orgId} AND f.parent_id = ${folder.fileId} AND f.trashed_at IS NULL`,
     );
-    const rows = new Map(folderChain.map((row) => [row.fileId, row]));
-    for (const child of children) rows.set(child.fileId, child);
-    const seenRecords = yield* recordsSeen(orgId, viewer, rows.values());
+    const open = yield* visible(
+      orgId,
+      viewer,
+      children.map((child) => child.fileId),
+    );
     const items = children
+      .filter((child) => open.has(child.fileId))
       .map((child) => [...folderChain, child])
-      .filter((chain) => sees(viewer, chain, seenRecords))
       .toSorted((a, b) =>
         a.at(-1)!.kind !== b.at(-1)!.kind
           ? a.at(-1)!.kind === "folder"
@@ -2410,6 +2417,8 @@ export function build(
       toId: string,
       whenWider?: KinFilesWhenWider,
       plan?: string,
+      /** A doc's own move (`docItems.ts`): each moved item kept to the owners, in the same change. */
+      keepToOwners?: boolean,
     ) {
       yield* guardChange(orgId, actor);
       const viewer = yield* viewerOf(orgId, actor);
@@ -2439,7 +2448,11 @@ export function build(
           for (const plan of plans) {
             outcomes.push(
               ...outcomesOf(plan, to, (row, top) =>
-                op === "copy" ? asCopy(row, row.audience) : top ? { ...row, parentId: toId } : row,
+                op === "copy"
+                  ? asCopy(row, row.audience)
+                  : top
+                    ? { ...row, parentId: toId, ...(keepToOwners ? { audience: "owners" } : {}) }
+                    : row,
               ),
             );
             owner.push(...plan);
@@ -2487,7 +2500,7 @@ export function build(
             yield* planMove(draft, actor, batchId, yield* chainNow(draft, row.fileId), there, {
               op: "move",
               name: row.name,
-              audience: node.audience,
+              audience: keepToOwners === true ? "owners" : node.audience,
             });
             out.push(row.fileId);
           }
@@ -3279,6 +3292,8 @@ export function build(
             ? []
             : (yield* rowsBy(
                 sql`f.org_id = ${orgId} AND f.trashed_at IS NOT NULL AND f.trashed_at <= ${now - TRASH_MS}
+              AND NOT EXISTS (SELECT 1 FROM kin_files_trash_kept k
+                WHERE k.org_id = f.org_id AND k.record_id = f.record_id)
             ORDER BY f.trashed_at, f.serial`,
               )).filter(
                 (row) =>
@@ -4271,6 +4286,7 @@ export function build(
       restoreOne,
       replaceBytes,
       checkChange,
+      readersOf,
       draftOf,
       chainNow,
       planMove,

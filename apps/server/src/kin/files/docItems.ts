@@ -186,27 +186,45 @@ export const move = Effect.fn("KinFiles.docs.move")(function* (
   const { owner } = yield* KinIdentity;
   const refused = yield* Docs.fileRefusal(orgId, personId, owner, { key: doc.key }, filing);
   if (refused !== undefined) return yield* refused;
-  // Written in an owner-only turn, or someone's private draft, kept from the team where it is:
-  // where Company or a project would open it, its file is kept to the owners first, so the move
-  // opens nothing (`teamView.ts` `ownerTurnKept`, `othersDraft`).
-  const [turn] = yield* files.own.sql<{ kept: number }>`SELECT (r.team_shared = 0
-      AND r.project_id IS NULL AND json_extract(r.fields_json, '$.home') IS NOT 'company'
-      AND (json_extract(r.fields_json, '$.draftFor') IS NOT NULL
-        OR EXISTS (SELECT 1 FROM kin_doc_versions ov WHERE ov.org_id = r.org_id
-          AND ov.record_id = r.record_id AND ov.audience = 'owner_only'))) AS kept
-    FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${doc.recordId}`;
-  if (turn?.kept === 1 && (filing._tag === "company" || filing._tag === "project")) {
-    const labelled = yield* files.label(orgId, actor, doc.fileId, "owners");
-    if (labelled._tag !== "changed") return labelled;
-  }
+  // Kept from the team where it is, and Company (a draft) or a project or Company (written in an
+  // owner-only turn, no draft) would open it: its file is kept to the owners in the move itself,
+  // so it opens nothing, and nothing changes unless the move does (`teamView.ts` `othersDraft`,
+  // `ownerTurnKept`). Only the owner level files there, so whoever moves it still reads it.
+  const [turn] = yield* files.own.sql<{ draft: number; ownerTurn: number }>`SELECT
+      (json_extract(r.fields_json, '$.draftFor') IS NOT NULL) AS draft,
+      EXISTS (SELECT 1 FROM kin_doc_versions ov WHERE ov.org_id = r.org_id
+        AND ov.record_id = r.record_id AND ov.audience = 'owner_only') AS ownerTurn
+    FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${doc.recordId}
+      AND r.team_shared = 0 AND r.project_id IS NULL
+      AND json_extract(r.fields_json, '$.home') IS NOT 'company'`;
+  const keep =
+    turn !== undefined &&
+    (filing._tag === "company"
+      ? turn.draft === 1 || turn.ownerTurn === 1
+      : filing._tag === "project" && turn.draft === 0 && turn.ownerTurn === 1);
   // Files' own check next (who would gain, a person's own tap to widen), then the doc follows.
-  const moved = yield* files.move(orgId, actor, ids, toId, whenWider, plan);
+  const moved = yield* files.move(orgId, actor, ids, toId, whenWider, plan, keep);
   if (moved._tag !== "changed") return moved;
   return yield* throughDoc(
     orgId,
     actor,
     doc,
-    (by, ownerNow) => Docs.fileByHand(orgId, by, ownerNow, { key: doc.key }, filing),
+    (by, ownerNow) =>
+      Docs.fileByHand(orgId, by, ownerNow, { key: doc.key }, filing).pipe(
+        // The doc stayed where it was: so does its file, label and all.
+        Effect.tapError(() =>
+          files
+            .undo(orgId, actor, moved.batchId)
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning(
+                  "Kin couldn't put a doc's file back after its move failed.",
+                  cause,
+                ),
+              ),
+            ),
+        ),
+      ),
     moved.batchId,
   );
 });

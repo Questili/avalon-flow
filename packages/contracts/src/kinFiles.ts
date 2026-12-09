@@ -83,14 +83,19 @@ export const KinFileItem = Schema.Struct({
   untrusted: Schema.optional(Schema.Literal(true)),
   changedAt: IsoDateTime,
   changedBy: KinFileBy,
-  /** In Trash: who put it there and how many days it is kept. */
+  /**
+   * In Trash: who put it there and how many days it is kept; no days for a doc deleted in Docs
+   * before Files held it, kept until a person deletes it.
+   */
   trashed: Schema.optional(
-    Schema.Struct({ at: IsoDateTime, by: KinFileBy, daysLeft: NonNegativeInt }),
+    Schema.Struct({ at: IsoDateTime, by: KinFileBy, daysLeft: Schema.optional(NonNegativeInt) }),
   ),
 });
 export type KinFileItem = typeof KinFileItem.Type;
 
 export const KIN_FILES_TRASH_DAYS = 30;
+/** Files keeps a copy to open, download and bring back of a file up to this size. */
+export const KIN_FILES_OPEN_MAX_BYTES = 100 * 1024 * 1024;
 /** Where a file's bytes are fetched: `${KIN_FILES_ROUTE}/<org>/<file id>`, never a shared link. */
 export const KIN_FILES_ROUTE = "/api/kin/files";
 

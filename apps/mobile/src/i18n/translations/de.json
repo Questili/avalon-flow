@@ -1,5 +1,4 @@
 {
-  "414e3f6e0e5b0df9": "Leer",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull Requests",
   "fa6d4078ba835d1f": "Issues",
@@ -7744,6 +7743,7 @@
   "f19e9319e14f738a": "Changed",
   "d884c4fb9a603c6e": "Owners only",
   "2b63308d6838fef0": "From outside",
+  "92f6168e0579a1f1": "Von außerhalb des Unternehmens. Öffne sie nur, wenn du sie erwartet hast.",
   "b7e516bfb83821e4": "Move to",
   "50c2a3649fe720e6": "Copy to",
   "938e3e20efa7bef8": "No folders in here.",
@@ -7776,10 +7776,16 @@
   "f798e6bd2d9d6740": "Diese Datei ist nicht mehr da",
   "004caec5cbf3444f": "Vielleicht wurde sie gelöscht, oder sie ist nicht für dich freigegeben.",
   "317efee891654e75": "Diese Datei ist zu groß, um sie hier zu zeigen.",
+  "63e85aa458a29dab": "Dateien öffnet und lädt Dateien bis 100 MB herunter.",
   "3ac13e45944c154c": "Hier sind noch keine Dateien.",
   "a9573da51b8d8e66": "Diese Dateien konnten nicht gelesen werden.",
   "b8253e1a83519ece": "Was wir verkaufen",
   "b5372ce0e57c434d": "Alle in Dateien ansehen",
+  "a86c846e6874c0de": "Dieses Dokument ist im Papierkorb. Stelle es unter Dateien › Papierkorb wieder her.",
+  "6b7fda1d2729e510": [
+    ["deleted"],
+    ". Dieses Dokument ist im Papierkorb. Stelle es unter Dateien › Papierkorb wieder her."
+  ],
   "9f06f839d33cb550": ["More actions for ", ["name"]],
   "e9417cf1171d6dac": [["bytes"], " B"],
   "f0949382a60ecd4a": [["size"], " ", ["unit"]],
@@ -7790,6 +7796,7 @@
   "0603cea023e843a2": ["today ", ["time"]],
   "8ad42fc51cb401ec": ["yesterday ", ["time"]],
   "e03e45edc8d3d881": [["who"], " · ", ["when"]],
+  "689be7b96610df46": ["Moved to Trash by ", ["who"], " · kept until deleted"],
   "3f0e5e36cc8fc8d9": [
     [
       "days",
@@ -7930,6 +7937,11 @@
   "53d3e2132fc8251f": "Bis zu 30 Auswahlmöglichkeiten.",
   "1948fce58199e6e2": "Bis zu 20 Felder.",
   "80674677d369e8d0": "Bis zu 30 Kategorien.",
+  "969142aad3170675": "Listen werden geladen",
+  "e86c2e6a159a3f21": "Listen sind für dich nicht freigegeben",
+  "93b92cb221e5fb7a": "Der Inhaber oder ein Mitinhaber entscheidet, wer die Listen des Unternehmens sieht.",
+  "20fd5199e9e8a769": "Listen durchsuchen",
+  "1f86eb66534159bf": "Keine Liste heißt so.",
   "03ed2b35c6f2a73f": "New rule",
   "704e88fecc681776": "No rules yet. Make one with New rule, or ask an agent in chat.",
   "0d807e081af1d435": "No rules yet. A rule needs a company mailbox that's on; then ask an agent in chat for one.",
@@ -8090,6 +8102,7 @@
   "956adcc722552806": "Entfernt",
   "9ce2ee375ccbe40c": "Zurückgeholt",
   "ba30007427030d21": "Keine",
+  "414e3f6e0e5b0df9": "Leer",
   "4e4e43e162b49612": "Hier ist nichts",
   "d51ed9d6d48600ea": "Anzeigen als",
   "8542eed2eb4b7c54": "Liste",
@@ -11974,12 +11987,6 @@
       "t": "s"
     }
   },
-  "a86c846e6874c0de": "Dieses Dokument ist im Papierkorb. Stelle es unter Dateien › Papierkorb wieder her.",
-  "6b7fda1d2729e510": [
-    ["deleted"],
-    ". Dieses Dokument ist im Papierkorb. Stelle es unter Dateien › Papierkorb wieder her."
-  ],
-  "92f6168e0579a1f1": "Von außerhalb des Unternehmens. Öffne sie nur, wenn du sie erwartet hast.",
   "6d960e309516f235": ["Delete ", ["title"], "?"],
   "271a68d16e86b149": "Delete group",
   "dfed3fe1dc8996fd": "Deleting closes the group for everyone in it.",
@@ -12003,11 +12010,6 @@
   "002022e21ae99ecb": "Alles, was deine Agenten verfolgen",
   "3ed513c928cf3138": "Dieser Link öffnet nichts",
   "ee4fdad612310e0e": "Öffne Listen in Chats.",
-  "969142aad3170675": "Listen werden geladen",
-  "e86c2e6a159a3f21": "Listen sind für dich nicht freigegeben",
-  "93b92cb221e5fb7a": "Der Inhaber oder ein Mitinhaber entscheidet, wer die Listen des Unternehmens sieht.",
-  "1f86eb66534159bf": "Keine Liste heißt so.",
-  "20fd5199e9e8a769": "Listen durchsuchen",
   "bb42e5259b4a0da4": "Hilft dem T3 Code-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über T3 Code > Diagnose ändern.",
   "53d86c6c1d6bd54c": "Füge ihn nur hinzu, wenn der Rechner diesen Code anzeigt.",
   "ed5a32eddd489a9d": "Warten auf die Verbindung des Rechners",
@@ -14511,8 +14513,8 @@
   "6af877e8802bedbb": ["(shown as “", ["unicode"], "”)"],
   "9733eb832d61bbbe": "Allow this host for every visual?",
   "636ac6481143620a": "The visual asked for this itself; nobody checked the host. Once allowed, every visual in this workspace can load from it and send it anything a visual shows. Allow only a host you trust. You can remove it later under Team.",
-  "ec137a7ff4ad9eff": "Allow for every visual",
   "97d2cd12765ccb15": "Allowing…",
+  "ec137a7ff4ad9eff": "Allow for every visual",
   "c4ea177c81a5cbb1": [
     "This visual asks to load from",
     " ",

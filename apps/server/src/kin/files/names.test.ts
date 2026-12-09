@@ -42,6 +42,8 @@ describe("Files names", () => {
     assert.strictEqual(fileNameOf("..hidden", ".md"), "hidden.md");
     assert.strictEqual(fileNameOf("   ", ".md"), "Untitled.md");
     assert.isTrue(new TextEncoder().encode(fileNameOf("é".repeat(300), ".md")).length <= 255);
+    // The review's finding: cut a unit at a time, half an emoji fit and stayed.
+    assert.strictEqual(fileNameOf(`a${"😀".repeat(100)}`, ".md"), `a${"😀".repeat(62)}.md`);
     assert.strictEqual(numbered("Brief.md", 2), "Brief (2).md");
     assert.strictEqual(numbered("Q4", 3), "Q4 (3)");
   });

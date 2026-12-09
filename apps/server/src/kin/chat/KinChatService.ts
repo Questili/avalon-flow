@@ -163,7 +163,8 @@ import { turnSensitive } from "../work/sensitiveReads.ts";
 import {
   KIN_OWNER_LEVEL,
   PICTURE_DOC_ORIGIN,
-  pictureFileReader,
+  docFileGone,
+  docFileServed,
   viewerOfPeople,
 } from "../work/teamView.ts";
 import { hasTurnChanges } from "../lead/turnChanges.ts";
@@ -1319,29 +1320,38 @@ const make = Effect.gen(function* () {
     Effect.mapError(toPersistenceSqlError("KinChatService.ownDirectChat")),
   );
   /**
-   * A generated doc's file is the owner's alone: the person whose agent's job made it, or who
-   * asked. A file a doc's markdown shows is read by whoever reads Docs: the org's owner.
+   * The doc versions holding this file, as the asset route serves them: by the one rule for a
+   * doc's file (`docFileServed`), the owner level too, but never while the file is in Trash or
+   * once deleted for good. `pictures` picks a picture's versions (and its images on replies).
+   */
+  const docVersionsServed = Effect.fn("KinChatService.docVersionsServed")(function* (
+    person: PersonIdentity,
+    attachmentId: string,
+    pictures: boolean,
+  ) {
+    const owner = yield* ownerLevel(person.orgId, person.personId);
+    const rows = yield* sql<{ served: number }>`SELECT
+          ${owner ? sql`NOT ${docFileGone(sql)}` : docFileServed(sql, person.personId)} AS served
+        FROM kin_doc_versions pv JOIN kin_records r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
+        WHERE pv.org_id = ${person.orgId}
+          AND ${pictures ? sql`r.origin_key LIKE ${`${PICTURE_DOC_ORIGIN}%`}` : sql`1 = 1`}
+          AND (pv.record_id, pv.version) IN (SELECT record_id, version FROM kin_doc_versions
+              WHERE org_id = ${person.orgId} AND file_attachment_id = ${attachmentId}
+            UNION SELECT record_id, version FROM kin_picture_images
+              WHERE org_id = ${person.orgId} AND attachment_id = ${attachmentId}
+                AND ${pictures ? sql`1 = 1` : sql`1 = 0`})
+        ORDER BY pv.record_id, pv.version`;
+    return rows.length === 0 ? undefined : rows.some((row) => row.served === 1);
+  });
+  /**
+   * A doc version's file (made, saved from mail, uploaded) by `docVersionsServed`. A file a doc's
+   * markdown shows, or the company's logo, is read by the org's owner.
    */
   const docFileReadable = (caller: PersonCaller, attachmentId: string) =>
     Effect.forEach("_tag" in caller ? [caller] : caller, (person) =>
       Effect.gen(function* () {
-        const [imported] = yield* sql<{ privateTo: string | null }>`SELECT
-            json_extract(file_json, '$.source.privateTo') AS "privateTo"
-          FROM kin_doc_versions
-          WHERE org_id = ${person.orgId} AND file_attachment_id = ${attachmentId}
-            AND json_extract(file_json, '$.source.kind') = 'mail'
-          LIMIT 1`;
-        if (imported !== undefined)
-          return imported.privateTo === null
-            ? yield* ownerLevel(person.orgId, person.personId)
-            : imported.privateTo === person.personId;
-        const made = yield* sql`SELECT 1 FROM kin_doc_versions v
-          JOIN kin_doc_jobs j ON j.org_id = v.org_id AND j.worker_id = v.worker_id
-          LEFT JOIN kin_agents a ON a.org_id = j.org_id AND a.agent_id = j.agent_id
-          WHERE v.org_id = ${person.orgId} AND v.file_attachment_id = ${attachmentId}
-            AND (a.owner_person_id = ${person.personId} OR j.asked_by_person_id = ${person.personId})
-          LIMIT 1`;
-        if (made.length > 0) return true;
+        const served = yield* docVersionsServed(person, attachmentId, false);
+        if (served !== undefined) return served;
         const shown = yield* sql`SELECT 1 FROM kin_doc_files
           WHERE org_id = ${person.orgId} AND attachment_id = ${attachmentId}
           UNION ALL SELECT 1 FROM kin_company_profile
@@ -1356,27 +1366,12 @@ const make = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlError("KinChatService.docFileReadable")),
     );
   /**
-   * A picture version's file or its image in the chat, by the version's own rule
-   * (`pictureFileReader`), or the owner level; undefined when the file is no picture's.
+   * A picture version's file or its image in the chat, by `docVersionsServed`; undefined when the
+   * file is no picture's.
    */
   const pictureReadable = (caller: PersonCaller, attachmentId: string) =>
     Effect.forEach("_tag" in caller ? [caller] : caller, (person) =>
-      Effect.gen(function* () {
-        const rows = yield* sql<{ readable: number }>`SELECT
-            ${pictureFileReader(sql, person.personId)} AS readable
-          FROM kin_doc_versions pv JOIN kin_records r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
-          WHERE pv.org_id = ${person.orgId} AND r.origin_key LIKE ${`${PICTURE_DOC_ORIGIN}%`}
-            AND (pv.record_id, pv.version) IN (SELECT record_id, version FROM kin_doc_versions
-                WHERE org_id = ${person.orgId} AND file_attachment_id = ${attachmentId}
-              UNION SELECT record_id, version FROM kin_picture_images
-                WHERE org_id = ${person.orgId} AND attachment_id = ${attachmentId})
-          ORDER BY pv.record_id, pv.version`;
-        if (rows.length === 0) return undefined;
-        return (
-          rows.some((row) => row.readable === 1) ||
-          (yield* ownerLevel(person.orgId, person.personId))
-        );
-      }),
+      docVersionsServed(person, attachmentId, true),
     ).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.map((found) =>

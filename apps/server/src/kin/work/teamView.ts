@@ -195,12 +195,6 @@ const pictureReader = (
         WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
       AND ${pictureVersionSeen(sql, personId, main)}))`;
 
-/** Version `pv` of picture doc `r`, its file and its chat image: its doc and that version seen. */
-export const pictureFileReader = (
-  sql: SqlClient.SqlClient,
-  personId: KinPersonId | Statement.Fragment,
-) => sql`(${pictureReader(sql, personId)} AND ${pictureVersionSeen(sql, personId)})`;
-
 const isPicture = (sql: SqlClient.SqlClient) =>
   sql`(r.register_id = 'docs' AND ${pictureOrigin(sql)})`;
 
@@ -358,31 +352,58 @@ const legacyPersonSees = (sql: SqlClient.SqlClient, personId: KinPersonId | Stat
     AND ${teamListRow(sql, personId)})) END), 0)`;
 
 /** `role` of folder `n` without a given-up suffix (`client:<record>~<file>`), as `roleRecord` reads it. */
-const folderRole = (sql: SqlClient.SqlClient) =>
-  sql`(CASE WHEN instr(n.role, '~') > 0 THEN substr(n.role, 1, instr(n.role, '~') - 1) ELSE n.role END)`;
+const folderRole = (sql: SqlClient.SqlClient, alias = "n") =>
+  sql`(CASE WHEN instr(${sql(alias)}.role, '~') > 0
+    THEN substr(${sql(alias)}.role, 1, instr(${sql(alias)}.role, '~') - 1) ELSE ${sql(alias)}.role END)`;
+/** `role` names a client's, project's or task's folder (`files/visibility.ts` `roleRecord`). */
+const recordFolder = (sql: SqlClient.SqlClient, role: Statement.Fragment) =>
+  sql`(${role} LIKE 'client:%' OR ${role} LIKE 'project:%' OR ${role} LIKE 'task:%')`;
+/** This person has `place` on in the company of file `s`. */
+const fileOwnerHas = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  place: "sees_money",
+) =>
+  sql`EXISTS (SELECT 1 FROM kin_people sp WHERE sp.org_id = s.org_id
+    AND sp.person_id = ${typeof personId === "string" ? stableBinding(sql, personId) : personId}
+    AND sp.${sql.literal(place)} = 1)`;
 /**
- * A client or project behind a folder, or a gate kept in Trash, open to everyone: it exists and
- * nobody labelled it, its client or its project's client (`files/visibility.ts` `gatesOpen`).
+ * The client, project or task `r` behind a folder, as this person reaches it: by the rule Work
+ * reads the record itself by, so whoever can't see it can't see its folder, and its holder sees
+ * a task they labelled. The one gate every Files read asks, here and in `files/visibility.ts`.
  */
-const gateOpen = (sql: SqlClient.SqlClient, recordId: Statement.Fragment) =>
-  sql`EXISTS (SELECT 1 FROM kin_records gr WHERE gr.org_id = r.org_id AND gr.record_id = ${recordId}
-    AND (SELECT NOT ${sensitiveNow(sql)} FROM kin_records r
-      WHERE r.org_id = gr.org_id AND r.record_id = gr.record_id))`;
+export const gateRecordSeen = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+) => sql`COALESCE(${recordSeesNotDoc(sql, personId)}, 0)`;
+const gateSeen = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+  recordId: Statement.Fragment,
+) =>
+  sql`EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = s.org_id AND r.record_id = ${recordId}
+    AND ${gateRecordSeen(sql, personId)})`;
 /**
  * File `s` sits under Money and came from no mailbox, and this person has Money: Kin's own
  * owners-only mark there (`owners_only`) opens to them (`files/visibility.ts` `reachOf`).
  */
 const moneyOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
-  sql`(s.untrusted = 0 AND ${placeOn(sql, personId, "sees_money")}
+  sql`(s.untrusted = 0 AND ${fileOwnerHas(sql, personId, "sees_money")}
     AND EXISTS (SELECT 1 FROM kin_files mn WHERE mn.org_id = s.org_id AND mn.role = 'money'
-      AND mn.file_id IN (SELECT value FROM json_each(s.chain_json))))`;
+      AND (mn.file_id = s.file_id OR mn.file_id IN (SELECT value FROM json_each(s.chain_json)))))`;
+/** Doc `r` as this person reads the doc itself; a picture by its latest version (`pictureReader`). */
+const docGateSeen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`COALESCE(${docOwnOpen(sql, personId)}, 0)`;
 /**
  * File `s` and every folder above it (`kin_files.chain_json`, kept by the database) open to this
- * person (`files/visibility.ts` `sees`): none marked owners-only (Money's own mark opens with
- * Money), each client's or project's folder unlabelled, nothing in Trash wider than when it went,
- * the chain whole.
+ * person: none marked owners-only (Money's own mark opens with Money), each client's, project's
+ * or task's folder open to them (`gateRecordSeen`), nothing in Trash wider than when it went, the
+ * chain whole. With `fileOpen` it is the one rule for who may see a file.
  */
-const chainOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+export const fileChainOpen = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+) =>
   sql`(s.chain_json IS NOT NULL AND json_array_length(s.chain_json) = (SELECT COUNT(*)
       FROM kin_files z WHERE z.org_id = s.org_id
         AND z.file_id IN (SELECT value FROM json_each(s.chain_json)))
@@ -390,17 +411,36 @@ const chainOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.F
       AND (n.file_id = s.file_id OR n.file_id IN (SELECT value FROM json_each(s.chain_json)))
       AND ((n.audience = 'owners' AND n.owners_only = 0)
         OR (n.owners_only = 1 AND NOT ${moneyOpen(sql, personId)})
-        OR ((${folderRole(sql)} LIKE 'client:%' OR ${folderRole(sql)} LIKE 'project:%')
-          AND NOT ${gateOpen(sql, sql`substr(${folderRole(sql)}, instr(${folderRole(sql)}, ':') + 1)`)})
+        OR (${recordFolder(sql, folderRole(sql))}
+          AND NOT EXISTS (SELECT 1 FROM kin_files dn WHERE dn.org_id = s.org_id
+            AND (dn.file_id = s.file_id OR dn.file_id IN (SELECT value FROM json_each(s.chain_json)))
+            AND ${recordFolder(sql, folderRole(sql, "dn"))}
+            AND n.file_id IN (SELECT value FROM json_each(dn.chain_json)))
+          AND NOT ${gateSeen(sql, personId, sql`substr(${folderRole(sql)}, instr(${folderRole(sql)}, ':') + 1)`)})
         OR (n.trashed_reach_json IS NOT NULL AND (NOT json_valid(n.trashed_reach_json)
           OR json_extract(n.trashed_reach_json, '$.owners') IS NOT 0
           OR (json_extract(n.trashed_reach_json, '$.money') = 1
-            AND NOT ${placeOn(sql, personId, "sees_money")})
+            AND NOT ${fileOwnerHas(sql, personId, "sees_money")})
           OR EXISTS (SELECT 1 FROM json_each(n.trashed_reach_json, '$.gates') g
             WHERE CASE WHEN instr(g.value, '@') > 0
-              THEN g.value IS NOT r.record_id || '@' || (SELECT MAX(lv.version)
-                FROM kin_doc_versions lv WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-              ELSE NOT ${gateOpen(sql, sql`g.value`)} END))))))`;
+              THEN NOT EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = s.org_id
+                AND r.record_id = substr(g.value, 1, instr(g.value, '@') - 1)
+                AND g.value = r.record_id || '@' || (SELECT MAX(lv.version)
+                  FROM kin_doc_versions lv WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
+                AND ${docGateSeen(sql, personId)})
+              ELSE NOT ${gateSeen(sql, personId, sql`g.value`)} END))))))`;
+/**
+ * The one rule for file `s`: who may list, open, download, version, move, overwrite or be shown
+ * it. Its chain open to them (`fileChainOpen`), and a doc's file only at the doc's latest version
+ * and to someone who reads the doc itself. Every Files read asks it (`files/visibility.ts`
+ * `visible`), and so do a doc's place (`placeOpen`) and the asset route (`docFileServed`).
+ */
+export const fileOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`(${fileChainOpen(sql, personId)} AND (s.record_id IS NULL OR EXISTS (SELECT 1
+    FROM kin_records r WHERE r.org_id = s.org_id AND r.record_id = s.record_id
+      AND s.doc_version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
+        WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
+      AND ${docGateSeen(sql, personId)})))`;
 /** The live folder that holds `role` (`files/core.ts` `roleRow`), or NULL. */
 const roleFolder = (sql: SqlClient.SqlClient, role: Statement.Fragment) =>
   sql`(SELECT rf.file_id FROM kin_files rf WHERE rf.org_id = r.org_id AND rf.role = ${role}
@@ -436,13 +476,12 @@ const ownerTurnKept = (sql: SqlClient.SqlClient, personId: KinPersonId | Stateme
       AND ov.record_id = r.record_id AND ov.audience = 'owner_only'))`;
 /**
  * Doc `r` is another person's draft they keep to themselves and the owners: not shared with the
- * team, not in a project or Company (`ownerDocs.ts` readers "owners" and "draft").
+ * team, in a project too, only Company publishing it (`ownerDocs.ts` readers "owners" and "draft").
  */
 const othersDraft = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
   sql`(json_extract(r.fields_json, '$.draftFor') IS NOT NULL
     AND json_extract(r.fields_json, '$.draftFor') IS NOT ${personId}
-    AND r.team_shared = 0 AND r.project_id IS NULL
-    AND json_extract(r.fields_json, '$.home') IS NOT 'company')`;
+    AND r.team_shared = 0 AND json_extract(r.fields_json, '$.home') IS NOT 'company')`;
 /**
  * Doc `r` by what it is, whatever its folder: hidden only when labelled by anyone but this person
  * (a kind's own label too), someone else's private draft, money they lack Money for, mail from
@@ -465,10 +504,10 @@ const docOwnOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.
 const placeOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) => {
   // A home folder not made yet is made at its default, open to the team (`files/core.ts` STARTING).
   const folderOpen = (start: Statement.Fragment) =>
-    sql`COALESCE((SELECT ${chainOpen(sql, personId)} FROM kin_files s
+    sql`COALESCE((SELECT ${fileChainOpen(sql, personId)} FROM kin_files s
       WHERE s.org_id = r.org_id AND s.file_id = ${start}), 1)`;
   return sql`COALESCE(
-    (SELECT ${chainOpen(sql, personId)} FROM kin_files s
+    (SELECT ${fileChainOpen(sql, personId)} FROM kin_files s
       WHERE s.org_id = r.org_id AND s.record_id = r.record_id),
     CASE WHEN EXISTS (SELECT 1 FROM kin_file_changes fh WHERE fh.org_id = r.org_id
         AND fh.source_key = 'doc:' || r.record_id) THEN 0
@@ -517,13 +556,17 @@ const docOpen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fra
  */
 export const personSees = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
   sql`(CASE WHEN r.register_id = 'docs' THEN COALESCE(${docOpen(sql, personId)}, 0)
-  ELSE COALESCE(CASE WHEN ${onTeamList(sql)} THEN
+  ELSE ${recordSeesNotDoc(sql, personId)} END)`;
+
+/** `personSees` for a record that is not a doc: tasks, clients, projects, list entries. */
+const recordSeesNotDoc = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) =>
+  sql`COALESCE(CASE WHEN ${onTeamList(sql)} THEN
     (SELECT CASE WHEN ${teamSectionOff(sql)} THEN 0
         WHEN r.sensitive = 0 AND NOT ${inheritedSensitive(sql)}
           AND (r.created_at >= json_extract(g.definition_json, '$.teamSince')
             OR (r.created_by_kind = 'person' AND r.created_by_id = ${personId})) THEN 1 END
       FROM kin_registers g WHERE g.org_id = r.org_id AND g.register_id = r.register_id)
-  END, ${legacyPersonSees(sql, personId)}) END)`;
+  END, ${legacyPersonSees(sql, personId)})`;
 
 /** Version `pv` of doc `r` as this person reads it: the doc, and a picture's version by its own rule. */
 export const docVersionSeen = (
@@ -531,6 +574,26 @@ export const docVersionSeen = (
   personId: KinPersonId | Statement.Fragment,
 ) =>
   sql`(${personSees(sql, personId)} AND (NOT ${isPicture(sql)} OR ${pictureVersionSeen(sql, personId)}))`;
+
+/** Doc `r`'s file in Files is in Trash, or was deleted for good from it. */
+export const docFileGone = (sql: SqlClient.SqlClient) =>
+  sql`(EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = r.org_id AND s.record_id = r.record_id
+      AND (s.trashed_at IS NOT NULL OR EXISTS (SELECT 1 FROM kin_files t
+        WHERE t.org_id = s.org_id AND t.trashed_at IS NOT NULL
+          AND t.file_id IN (SELECT value FROM json_each(s.chain_json)))))
+    OR (NOT EXISTS (SELECT 1 FROM kin_files s WHERE s.org_id = r.org_id AND s.record_id = r.record_id)
+      AND EXISTS (SELECT 1 FROM kin_file_changes fh WHERE fh.org_id = r.org_id
+        AND fh.source_key = 'doc:' || r.record_id)))`;
+
+/**
+ * The file of version `pv` of doc `r` (a made PDF, a saved attachment, a picture), as the asset
+ * route serves it: to whoever reads that version by the one rule, its place in Files included
+ * (`fileChainOpen` through `placeOpen`), and never while it is in Trash or once deleted for good.
+ */
+export const docFileServed = (
+  sql: SqlClient.SqlClient,
+  personId: KinPersonId | Statement.Fragment,
+) => sql`(${docVersionSeen(sql, personId)} AND NOT ${docFileGone(sql)})`;
 
 /** `personSees` over another alias of `kin_records`, such as a directory's `c` or `p`. */
 export const personSeesAs = (sql: SqlClient.SqlClient, personId: KinPersonId, alias: string) =>
