@@ -879,6 +879,8 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.social.link": "stays in the app: 4 (connections, sign-ins, keys)",
   "kin.pictures.get": "not a person action (screens only: agent pictures)",
   "kin.pictures.set": "stays in the app: 5 (host, company sections and settings)",
+  "kin.media.issueUrl":
+    "not a person action (screens only: signed own-server URL for outside media and site icons)",
   "kin.push.reconcile": "not a person action (screens only: refresh device push state)",
   "kin.companySettings.get": "stays in the app: 5 (host, company sections and settings)",
   "kin.companySettings.set": "stays in the app: 5 (host, company sections and settings)",

@@ -62,7 +62,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/LeadDelivery.ts": "CARD_TAP_DEADLINE_MS DELIVERY_DEADLINE_MS EXCERPT_MAX",
   "lead/LeadPrompt.ts":
     "SESSION_CHANGES_CAP RECENT_BODY_LIMIT BUDGET_LOW_PERCENT FEEDBACK_LIMIT INDEX_MAX_LINES ATTACHED_NAME_LIMIT",
-  "lead/OutsideContent.ts": "READS_MAX PART_MAX RENDERED_MAX PAGE_CONTINUES_PER_TURN",
+  "lead/OutsideContent.ts": "READS_MAX PART_MAX PAGE_CONTINUES_PER_TURN",
   "lead/RoutineContent.ts": "GITHUB_BUDGET OUTCOMES_CAP",
   "lead/agentPage.ts": "CHARACTER_MAX PLAYBOOKS_MAX PLAYBOOKS_READ_MAX",
   "lead/characters.ts": "LINE_CAP",
@@ -83,6 +83,10 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/toolCatalog.ts": "SUMMARY_MAX_CHARS",
   "lead/turn/shellOutsideRead.ts": "MAX_NESTED_SHELLS",
   "mcp/KinToolGate.ts": "TASK_LIMIT_REFUSAL",
+  // Server-survival bounds on outside media fetching and caching, a per-viewer queue (never a
+  // refusal) and the disk budget; not agent work.
+  "media/KinOutsideMedia.ts":
+    "OUTSIDE_MEDIA_MAX_REDIRECTS OUTSIDE_MEDIA_CACHE_MAX_BYTES OUTSIDE_MEDIA_STREAM_MAX_BYTES SNIFF_CACHE_MAX OUTSIDE_MEDIA_FETCHES_PER_VIEWER OUTSIDE_MEDIA_CACHE_BUDGET",
   "memory/MemoryChanges.ts": "PREVIEW_MAX",
   "memory/MemoryLander.ts": "MAX_BATCHES_PER_RUN",
   "memory/MemoryPullRequests.ts": "MAX_OPEN_PAGES MAX_RUNS CHECK_DEADLINE",
@@ -106,7 +110,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "pulse/senses/capped.ts": "SENSE_CAP",
   "pulse/told.ts": "MAX_FAILED_ATTEMPTS",
   "pulse/weekly.ts": "CAP",
-  "push/KinPushDevices.ts": "KIN_PUSH_DEVICES_PER_PERSON",
   "push/KinPushSender.ts": "KIN_APNS_PAYLOAD_MAX KIN_FCM_DATA_MAX WITHDRAW_PAYLOAD_MAX",
   "push/turnAsks.ts": "MAX_TURNS",
   "questions/KinAsks.ts": "CLOSE_TEXT_MAX HOST_LIFE_MAX_MS",

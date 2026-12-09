@@ -45,9 +45,6 @@ export type KinPushDevice = {
 /** What logs and clients see instead of a token: 12 hex characters of its SHA-256. */
 export const kinPushDeviceId = (token: string) => shortHash(token, 12);
 
-/** Past this, registering a token drops the person's least recently registered one. */
-export const KIN_PUSH_DEVICES_PER_PERSON = 10;
-
 const isKinPushError = Schema.is(KinPushError);
 const fail = (reason: KinPushError["reason"], message: string) =>
   Effect.fail(new KinPushError({ reason, message }));
@@ -167,13 +164,6 @@ const make = Effect.gen(function* () {
               "registered_to_someone_else",
               "This device is registered to someone else.",
             );
-          yield* sql`DELETE FROM kin_push_devices
-        WHERE org_id = ${input.orgId} AND person_id = ${person.personId} AND token != ${input.token}
-          AND token NOT IN (
-            SELECT token FROM kin_push_devices
-            WHERE org_id = ${input.orgId} AND person_id = ${person.personId}
-              AND token != ${input.token}
-            ORDER BY updated_at DESC, token LIMIT ${KIN_PUSH_DEVICES_PER_PERSON - 1})`;
           return { deviceId: kinPushDeviceId(input.token) };
         }),
       );

@@ -3420,3 +3420,85 @@ it.effect(
       }),
     ),
 );
+
+it.effect("each relay's pictures are decided by the turn that relayed them", () =>
+  runTeammate(({ ctx, handoff, mate }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, chats, chiefChat, services } = ctx;
+      yield* TestClock.setTime(Date.UTC(1970, 0, 1, 12, 0));
+      const to = yield* ownerName(ctx);
+      const nextTurn = Effect.fn("test.nextTurn")(function* (
+        wakeupId: string,
+        eventId: string,
+        body: string,
+      ) {
+        yield* sql`UPDATE kin_wakeups SET status = 'completed'
+          WHERE org_id = ${orgId} AND agent_id = ${chief} AND status = 'running'`;
+        yield* stopEndedRuns(orgId);
+        yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = NULL
+          WHERE org_id = ${orgId} AND agent_id = ${chief} AND state <> 'done'`;
+        const run = yield* startWakeupRun(ThreadId.make(`${chief}-thread`), wakeupId);
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids)
+          VALUES (${wakeupId}, ${orgId}, ${chief}, ${`${chief}-thread`}, ${run.id}, 'test', 0, 'running', '[]')`;
+        const sent = yield* chats.send(mate.meera, {
+          chatId: mate.direct,
+          body,
+          clientMessageId: eventId,
+        });
+        const event = {
+          _tag: "chat.message" as const,
+          orgId,
+          eventId,
+          agentId: chief,
+          receivedAt: "1970-01-01T00:00:00.000Z",
+          dedupeKey: eventId,
+          provenance: sent.author,
+          chatId: mate.direct,
+          messageId: sent.messageId,
+        };
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+          VALUES (${eventId}, ${orgId}, ${chief}, 'chat.message', 'P0', ${JSON.stringify(event)}, 0, 0, 'claimed', ${wakeupId})`;
+      });
+
+      const [first] = yield* sql<{
+        wakeupId: string;
+      }>`SELECT wakeup_id AS "wakeupId" FROM kin_wakeups
+        WHERE org_id = ${orgId} AND agent_id = ${chief} AND status = 'running'`;
+      // The first turn had read outside content: a picture it adds, that Zoya never sent, waits.
+      yield* markOutside({ orgId, wakeupId: first!.wakeupId }, "mail-connection");
+      yield* mate.ask("burst-1", "Can we extend the staging window?");
+      yield* handoff.relay(
+        scopeFor(chief),
+        {
+          to,
+          text: "Can we extend the staging window? ![plan](https://cdn.example/plan.png)",
+          sourceEventId: "burst-1",
+        },
+        Context.get(services, KinLevelGate).postTo,
+      );
+
+      // A second relay from Zoya 3 minutes later, by a turn that read nothing outside.
+      yield* TestClock.adjust("3 minutes");
+      yield* nextTurn("chief-wake-2", "burst-2", "Also can we invite the QA contractor?");
+      yield* handoff.relay(
+        scopeFor(chief),
+        {
+          to,
+          text: "Also can we invite the QA contractor? ![qa](https://cdn.example/qa.png)",
+          sourceEventId: "burst-2",
+        },
+        Context.get(services, KinLevelGate).postTo,
+      );
+
+      const rows = yield* sql<{ address: string; load: string }>`SELECT m.address, m.load
+        FROM kin_message_outside_media m JOIN kin_messages k
+          ON k.org_id = m.org_id AND k.message_id = m.message_id
+        WHERE m.org_id = ${orgId} AND k.chat_id = ${chiefChat} AND m.kind = 'media'
+        ORDER BY m.address`;
+      assert.deepStrictEqual(rows, [
+        { address: "https://cdn.example/plan.png", load: "tap" },
+        { address: "https://cdn.example/qa.png", load: "auto" },
+      ]);
+    }),
+  ),
+);

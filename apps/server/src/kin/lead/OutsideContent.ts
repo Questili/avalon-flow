@@ -866,7 +866,7 @@ const PAGES_TURNS = 200;
 const URL_TOKEN = /(?:^|[\s([<>"'`“‘«*_~])(https?:\/\/[^\s<>'"`“”‘’»]+)/gi;
 const BARE_DOMAIN_TOKEN =
   /(?:^|[\s([<>"'`“‘«*_~])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?::\d{1,5})?(?:[/?#][^\s<>'"`“”‘’»]*)?)/gi;
-const HTML_HREF = /\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi;
+const HTML_URL_ATTR = /\b(?:href|src|poster)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi;
 const TRAILING_PUNCT = /[.,;:!?'"`”’»>*]+$/;
 const CLOSERS = [
   [")", "("],
@@ -947,8 +947,8 @@ export const extractWebLinks = (
 ): ReadonlyArray<string> => {
   const found = new Map<string, string>();
   const source =
-    options?.htmlHref === true && /href\s*=/i.test(text)
-      ? text.replace(HTML_HREF, (whole, doubleQ?: string, singleQ?: string, bare?: string) => {
+    options?.htmlHref === true && /\b(?:href|src|poster)\s*=/i.test(text)
+      ? text.replace(HTML_URL_ATTR, (whole, doubleQ?: string, singleQ?: string, bare?: string) => {
           const href = decodeHrefEntities((doubleQ ?? singleQ ?? bare ?? "").trim());
           return /^https?:\/\//i.test(href) ? ` ${href} ` : whole;
         })

@@ -13,6 +13,7 @@ import {
   DEFAULT_RUNNER_SOCKET,
   FrameReader,
   encodeFrame,
+  splitTrailingArgs,
   type RunRequest,
 } from "./protocol.ts";
 
@@ -30,19 +31,21 @@ function parseArgs(argv: ReadonlyArray<string>) {
   let canaryPath: string | undefined;
   let onlineUrl = "https://api.anthropic.com/";
 
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
+  const { own, trailing } = splitTrailingArgs(argv);
+  for (let i = 0; i < own.length; i++) {
+    const arg = own[i];
     if (arg === "--selftest") selftest = true;
     else if (arg === "--local") local = true;
     else if (arg === "--offline") offline = true;
-    else if (arg === "--socket") socketPath = argv[++i] ?? socketPath;
-    else if (arg === "--request-file") requestFile = argv[++i];
-    else if (arg === "--oom-file") oomFile = argv[++i];
-    else if (arg === "--mcp-port") mcpPort = Number(argv[++i]);
-    else if (arg === "--canary") canaryPath = argv[++i];
-    else if (arg === "--online-url") onlineUrl = argv[++i] ?? onlineUrl;
+    else if (arg === "--socket") socketPath = own[++i] ?? socketPath;
+    else if (arg === "--request-file") requestFile = own[++i];
+    else if (arg === "--oom-file") oomFile = own[++i];
+    else if (arg === "--mcp-port") mcpPort = Number(own[++i]);
+    else if (arg === "--canary") canaryPath = own[++i];
+    else if (arg === "--online-url") onlineUrl = own[++i] ?? onlineUrl;
   }
   return {
+    trailing,
     selftest,
     local,
     offline,
@@ -65,6 +68,17 @@ function runOverSocket(
     readonly onStderr?: (chunk: Buffer) => void;
   },
 ): Promise<{ readonly code: number; readonly oomKilled: boolean }> {
+  let requestFrame: Buffer;
+  try {
+    requestFrame = encodeFrame(request);
+  } catch (err) {
+    return Promise.reject(
+      new Error(
+        `The run's request is too large to send to the runner (${err instanceof Error ? err.message : String(err)})`,
+        { cause: err },
+      ),
+    );
+  }
   return new Promise((resolve, reject) => {
     const socket = NodeNet.createConnection({ path: socketPath });
     const reader = new FrameReader();
@@ -116,7 +130,7 @@ function runOverSocket(
     });
 
     socket.once("connect", () => {
-      socket.write(encodeFrame(request));
+      socket.write(requestFrame);
       if (options.forwardStdin) {
         process.stdin.on("data", onStdinData);
         process.stdin.once("end", onStdinEnd);
@@ -421,7 +435,8 @@ async function runRequestFile(opts: ReturnType<typeof parseArgs>): Promise<numbe
       // Already unlinked.
     }
   }
-  const request = JSON.parse(rawText) as RunRequest;
+  const parsed = JSON.parse(rawText) as RunRequest;
+  const request: RunRequest = { ...parsed, argv: [...parsed.argv, ...opts.trailing] };
   const res = await runOverSocket(opts.socketPath, request, {
     forwardStdin: true,
     oomFile: opts.oomFile,

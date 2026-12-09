@@ -131,6 +131,8 @@ export type PageText = {
   readonly text: string;
   /** Each link's address as the page gives it, resolved against the page, at most `links`. */
   readonly links: ReadonlyArray<string>;
+  /** Each media address (`img`/`video`/`audio`/`source`) as the page gives it, at most `links`. */
+  readonly mediaLinks: ReadonlyArray<string>;
   /** More readable text follows this window (`nextOffset` names where to continue). */
   readonly cut: boolean;
   /** Character offset to pass next when `cut` is true. */
@@ -166,6 +168,7 @@ export const createPageTextReader = (base: URL, limits: PageTextLimits): PageTex
   let titleBuf = "";
   const titleCap = limits.title * 4;
   const links = new Set<string>();
+  const mediaLinks = new Set<string>();
   let openLink: string | undefined;
   // Inside a hidden element: its name and how deep the same name nests in it.
   let skip: string | undefined;
@@ -426,6 +429,8 @@ export const createPageTextReader = (base: URL, limits: PageTextLimits): PageTex
 
       // Attributes, each read once; an incomplete tag waits for the next chunk up to MAX_TAG_BUFFER.
       let href: string | undefined;
+      let mediaSrc: string | undefined;
+      let mediaPoster: string | undefined;
       let hidden = false;
       let selfClosing = false;
       let incomplete = false;
@@ -496,6 +501,12 @@ export const createPageTextReader = (base: URL, limits: PageTextLimits): PageTex
         if (attr === "hidden") hidden = true;
         else if (attr === "style" && HIDDEN_STYLE.test(value)) hidden = true;
         else if (attr === "href" && name === "a") href = hrefOf(value);
+        else if (
+          attr === "src" &&
+          (name === "img" || name === "video" || name === "audio" || name === "source")
+        )
+          mediaSrc = hrefOf(value);
+        else if (attr === "poster" && name === "video") mediaPoster = hrefOf(value);
       }
 
       if (incomplete) {
@@ -530,6 +541,11 @@ export const createPageTextReader = (base: URL, limits: PageTextLimits): PageTex
           if (collecting && links.size < limits.links) links.add(href);
         }
       }
+      if (collecting) {
+        if (mediaSrc !== undefined && mediaLinks.size < limits.links) mediaLinks.add(mediaSrc);
+        if (mediaPoster !== undefined && mediaLinks.size < limits.links)
+          mediaLinks.add(mediaPoster);
+      }
       if (name === "li") {
         block();
         bullet = true;
@@ -552,6 +568,7 @@ export const createPageTextReader = (base: URL, limits: PageTextLimits): PageTex
         title: title ?? "",
         text,
         links: [...links],
+        mediaLinks: [...mediaLinks],
         cut,
         nextOffset: cut ? offset + collected : undefined,
       };
@@ -618,6 +635,7 @@ export const createPlainTextReader = (limits: {
       title: "",
       text: out.join(""),
       links: [],
+      mediaLinks: [],
       cut,
       nextOffset: cut ? offset + collected : undefined,
     }),

@@ -1,6 +1,7 @@
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
 import { kinBodyMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
+import { kinMessageOutsideMedia } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import type {
@@ -36,6 +37,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
+import { KinOutsideMediaPlaceContext } from "../components/kinOutsidePlace";
 import { kinLines, useKinTextGrows } from "../components/kinTextGrows";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
@@ -439,6 +441,8 @@ function SendDetail(props: {
 /** A teammate's sent-up draft, rendered as a doc is; a long one opens under Show all. */
 function ChoiceDraft(props: {
   readonly draft: KinChoiceDraftView;
+  readonly choice: KinChoiceCardView;
+  readonly environmentId: EnvironmentId;
   readonly onOpen: (open: NonNullable<KinChoiceDraftView["open"]>) => void;
 }) {
   const { draft } = props;
@@ -454,11 +458,18 @@ function ChoiceDraft(props: {
     <View className="gap-2">
       {line(draft.before)}
       <View className="rounded-lg border border-border-subtle px-3 py-2">
-        <SelectableMarkdownText
-          markdown={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
-          textStyle={styles.nativeTextStyle}
-          selectable
-        />
+        <KinOutsideMediaPlaceContext
+          value={{
+            place: kinMessageOutsideMedia(props.choice),
+            environmentId: props.environmentId,
+          }}
+        >
+          <SelectableMarkdownText
+            markdown={kinBodyMarkdown(draft.folds && !open ? draft.preview : draft.markdown)}
+            textStyle={styles.nativeTextStyle}
+            selectable
+          />
+        </KinOutsideMediaPlaceContext>
         {draft.folds ? (
           <View className="flex-row">
             <Button
@@ -1172,6 +1183,8 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
         ) : choice.draft !== null ? (
           <ChoiceDraft
             draft={choice.draft}
+            choice={choice}
+            environmentId={environmentId}
             onOpen={(open) =>
               navigation.navigate("KinDoc", {
                 environmentId: String(environmentId),
