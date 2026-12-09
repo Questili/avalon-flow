@@ -54,6 +54,23 @@ const statusOf = (statusFile: string | undefined) =>
 /** What `backup.sh` last recorded, as Settings › Kin's computer shows it. */
 export const backupRecord = statusOf;
 
+const encodeStatus = Schema.encodeSync(BackupStatus);
+/**
+ * `backup.sh` records every run it gets to, so a run asked for at `askedAt` that left no newer
+ * record never reached it: the record to write in its place, keeping the last good time, so
+ * Settings shows the failure where the owner asked. `undefined` when the script recorded it.
+ */
+export const unrecordedRun = (
+  statusFile: string | undefined,
+  askedAt: number,
+  now: number,
+  error: string,
+) => {
+  const status = Option.getOrUndefined(statusOf(statusFile));
+  if (status?.ranAt != null && status.ranAt >= askedAt) return undefined;
+  return `${encodeStatus({ ranAt: now, ok: false, lastGoodAt: status?.lastGoodAt ?? null, error })}\n`;
+};
+
 /**
  * Whether the owner should hear about this server's backups: none ever good, or the last good one
  * over 36 hours old. Undefined while the last good one is recent.

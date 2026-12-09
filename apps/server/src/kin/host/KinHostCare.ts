@@ -114,6 +114,10 @@ const decodeDevSpace = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ freeBytes: Schema.Number, totalBytes: Schema.Number })),
 );
 
+const BACKUP_UNIT_FAILED = "The backup service failed before the backup could start.";
+const BACKUP_TIMED_OUT =
+  "The backup was still running after 2 hours, so Avalon Flow stopped waiting for it.";
+const BACKUP_NOT_STARTED = "Avalon Flow couldn't start the backup service.";
 const encodeDevRecord = Schema.encodeSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -1459,6 +1463,24 @@ const make = Effect.gen(function* () {
     for (const { orgId } of orgs) yield* checkBackup(orgId, problem);
   }).pipe(Effect.catchCause((cause) => Effect.logWarning("Kin backup recheck failed", { cause })));
 
+  /** A tapped backup that ended before `backup.sh` recorded it still shows in Settings. */
+  const recordUnrecorded = Effect.fn("KinHostCare.recordUnrecorded")(function* (
+    askedAt: number,
+    error: string,
+  ) {
+    const file = path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE);
+    const current = yield* fs
+      .readFileString(file)
+      .pipe(Effect.option, Effect.map(Option.getOrUndefined));
+    const record = HostBackup.unrecordedRun(
+      current,
+      askedAt,
+      yield* Clock.currentTimeMillis,
+      error,
+    );
+    if (record !== undefined) yield* fs.writeFileString(file, record);
+  });
+
   const backUpNow = Effect.fn("KinHostCare.backUpNow")(
     function* (_orgId: KinOrgId) {
       if (!host || !(yield* backupConfigured))
@@ -1488,6 +1510,7 @@ const make = Effect.gen(function* () {
         return { started: false, reason: "unit_missing" } satisfies KinHostBackUpResult;
       // The same unit the nightly timer starts; systemd runs one at a time. Waited for in the
       // background, so the backup notice follows its result as soon as it ends.
+      const askedAt = yield* Clock.currentTimeMillis;
       yield* runner
         .run({
           command: "systemctl",
@@ -1497,8 +1520,19 @@ const make = Effect.gen(function* () {
           outputMode: "truncate",
         })
         .pipe(
+          Effect.map((out) => (out.code === 0 ? undefined : BACKUP_UNIT_FAILED)),
+          Effect.catchTags({ ProcessTimeoutError: () => Effect.succeed(BACKUP_TIMED_OUT) }),
+          Effect.tapCause((cause) =>
+            Effect.logWarning("Kin backup run failed", { orgId: _orgId, cause }),
+          ),
+          Effect.orElseSucceed(() => BACKUP_NOT_STARTED),
+          Effect.flatMap((error) =>
+            error === undefined ? Effect.void : recordUnrecorded(askedAt, error),
+          ),
           Effect.andThen(recheckBackup),
-          Effect.catchCause((cause) => Effect.logWarning("Kin backup run failed", { cause })),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin backup run failed", { orgId: _orgId, cause }),
+          ),
           Effect.forkDetach,
         );
       return { started: true } satisfies KinHostBackUpResult;

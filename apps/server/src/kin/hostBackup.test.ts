@@ -1298,6 +1298,27 @@ it.effect("Back up now says why it can't start, and a good backup closes the not
   ),
 );
 
+it("a tapped backup that ended before backup.sh recorded it is recorded as failed", () => {
+  const asked = 5_000;
+  const earlier = JSON.stringify({ ranAt: 1_000, ok: true, lastGoodAt: 1_000, error: "" });
+  const record = HostBackup.unrecordedRun(earlier, asked, 9_000, "The backup didn't start.");
+  assert.deepStrictEqual(Option.getOrUndefined(HostBackup.backupRecord(record)), {
+    ranAt: 9_000,
+    ok: false,
+    lastGoodAt: 1_000,
+    error: "The backup didn't start.",
+  });
+  assert.strictEqual(
+    HostBackup.unrecordedRun(undefined, asked, 9_000, "The backup didn't start.")?.includes(
+      '"lastGoodAt":null',
+    ),
+    true,
+  );
+  // backup.sh got to it and said why itself: its words stand.
+  const recorded = JSON.stringify({ ranAt: 6_000, ok: false, lastGoodAt: 1_000, error: "disk" });
+  assert.isUndefined(HostBackup.unrecordedRun(recorded, asked, 9_000, "The backup didn't start."));
+});
+
 const space =
   (left: Record<string, number>) =>
   (folder: string): Effect.Effect<Option.Option<HostBackup.SpaceReading>> =>
