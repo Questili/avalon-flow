@@ -34,6 +34,7 @@ function makeTempFixture(withRunnerFiles: boolean) {
   const agentDir = NodePath.join(dir, "agent");
   const versionPath = NodePath.join(dir, "version");
   const socketPath = NodePath.join(dir, "runner.sock");
+  const runtimeDir = NodePath.join(dir, "runtime");
   NodeFS.mkdirSync(stateDir, { recursive: true });
   NodeFS.mkdirSync(agentDir, { recursive: true });
   if (withRunnerFiles) {
@@ -48,6 +49,7 @@ function makeTempFixture(withRunnerFiles: boolean) {
     agentDir,
     versionPath,
     socketPath,
+    runtimeDir,
     cleanup: () => NodeFS.rmSync(dir, { recursive: true, force: true }),
   };
 }
@@ -108,6 +110,7 @@ function makeLayer(options: {
       nodePath: NodePath.join(options.fixture.agentDir, "node"),
       socketPath: options.fixture.socketPath,
       versionPath: options.fixture.versionPath,
+      runtimeDir: options.fixture.runtimeDir,
     }),
   ).pipe(Layer.provide(base));
 }
@@ -157,7 +160,11 @@ describe("AgentFence", () => {
           const fence = yield* AgentFence.pipe(
             Effect.provide(makeLayer({ fixture, platform: "linux" })),
           );
-          expect((yield* fence.status).backend).toBe("none");
+          const missingNode = yield* fence.status;
+          expect(missingNode.backend).toBe("none");
+          // The reason names where the runner belongs and the command that installs it.
+          expect(missingNode.reason).toContain(`not installed in ${fixture.agentDir}`);
+          expect(missingNode.reason).toContain("setup.sh");
           yield* Effect.flip(
             fence.wrap({
               command: "/usr/bin/true",
@@ -166,12 +173,61 @@ describe("AgentFence", () => {
               fence: { thread: "thread-5", run: "run-5", provider: "claude" },
             }),
           );
-          const runtime = NodePath.join(fixture.stateDir, "run", "agent-fence");
-          expect(NodeFS.existsSync(runtime) ? NodeFS.readdirSync(runtime) : []).toEqual([]);
+          expect(NodeFS.existsSync(fixture.runtimeDir)).toBe(false);
         } finally {
           fixture.cleanup();
         }
       }),
+  );
+
+  it.effect("gives each launch a fresh run id, while the OOM map keeps the caller's", () =>
+    Effect.gen(function* () {
+      const fixture = makeTempFixture(true);
+      try {
+        NodeFS.writeFileSync(fixture.versionPath, `FENCE_VERSION=${EXPECTED_FENCE_VERSION}\n`);
+        NodeFS.writeFileSync(fixture.socketPath, "");
+        const fence = yield* AgentFence.pipe(
+          Effect.provide(makeLayer({ fixture, platform: "linux" })),
+        );
+        const launch = () =>
+          fence.wrap({
+            command: "/usr/bin/true",
+            args: [],
+            cwd: "/",
+            fence: { thread: "thread-6", run: "same-run", provider: "none" },
+          });
+        const first = yield* launch();
+        const second = yield* launch();
+        const requestOf = (args: ReadonlyArray<string>) =>
+          JSON.parse(
+            NodeFS.readFileSync(args[args.indexOf("--request-file") + 1]!, "utf8"),
+          ) as Record<string, unknown>;
+        const firstRun = requestOf(first.args).run;
+        expect(firstRun).toMatch(/^r-[0-9a-f]{32}$/);
+        expect(firstRun).not.toBe(requestOf(second.args).run);
+        // Either launch's OOM marker still answers for the caller's own run id.
+        NodeFS.writeFileSync(second.args[second.args.indexOf("--oom-file") + 1]!, "1\n");
+        expect(yield* fence.oomKilled("thread-6", "same-run")).toBe(true);
+      } finally {
+        fixture.cleanup();
+      }
+    }),
+  );
+
+  it.effect("removes request files no client read when the service starts", () =>
+    Effect.gen(function* () {
+      const fixture = makeTempFixture(true);
+      try {
+        const runtime = fixture.runtimeDir;
+        NodeFS.mkdirSync(runtime, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(runtime, "req-r-old-1.json"), '{"env":{"TOKEN":"x"}}');
+        NodeFS.writeFileSync(NodePath.join(runtime, "unrelated.txt"), "kept");
+        yield* AgentFence.pipe(Effect.provide(makeLayer({ fixture, platform: "linux" })));
+        expect(NodeFS.readdirSync(runtime)).toEqual(["unrelated.txt"]);
+      } finally {
+        fixture.cleanup();
+      }
+    }),
   );
 
   it("runs setup.sh's installed client and Node on Linux, and the build's own copy elsewhere", () => {
@@ -341,9 +397,14 @@ describe("AgentFence", () => {
           expect(missingErr.backend).toBe("none");
           expect(missingErr.reason).toContain("setup.sh");
 
-          // 2. Wrong fence version.
-          NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=99\n");
+          // 2. An older runner (version 1, before per-launch homes) is refused in plain words.
+          NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=1\n");
           NodeFS.writeFileSync(fixture.socketPath, "");
+          const oldRunner = yield* missingFence.status;
+          expect(oldRunner.backend).toBe("none");
+          expect(oldRunner.reason).toContain("version 1, but Avalon Flow needs version 2");
+          expect(oldRunner.reason).toContain("setup.sh");
+          NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=99\n");
           const wrongVerStatus = yield* missingFence.status;
           expect(wrongVerStatus.backend).toBe("none");
           expect(wrongVerStatus.reason).toContain("version 99");
@@ -408,7 +469,7 @@ describe("AgentFence", () => {
           expect(winExit).toBeInstanceOf(AgentFenceUnavailableError);
           expect(winExit.backend).toBe("none");
 
-          NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=1\n");
+          NodeFS.writeFileSync(fixture.versionPath, `FENCE_VERSION=${EXPECTED_FENCE_VERSION}\n`);
           NodeFS.writeFileSync(fixture.socketPath, "");
           const offFence = yield* AgentFence.pipe(
             Effect.provide(
@@ -458,7 +519,7 @@ describe("AgentFence", () => {
     Effect.gen(function* () {
       const fixture = makeTempFixture(true);
       try {
-        NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=1\n");
+        NodeFS.writeFileSync(fixture.versionPath, `FENCE_VERSION=${EXPECTED_FENCE_VERSION}\n`);
         NodeFS.writeFileSync(fixture.socketPath, "");
         const fence = yield* AgentFence.pipe(
           Effect.provide(makeLayer({ fixture, platform: "linux" })),
@@ -509,7 +570,7 @@ describe("AgentFence", () => {
       Effect.gen(function* () {
         const fixture = makeTempFixture(true);
         try {
-          NodeFS.writeFileSync(fixture.versionPath, "FENCE_VERSION=1\n");
+          NodeFS.writeFileSync(fixture.versionPath, `FENCE_VERSION=${EXPECTED_FENCE_VERSION}\n`);
           NodeFS.writeFileSync(fixture.socketPath, "");
           const fence = yield* AgentFence.pipe(
             Effect.provide(makeLayer({ fixture, platform: "linux" })),
@@ -536,9 +597,7 @@ describe("AgentFence", () => {
           );
           expect(badRun).toBeInstanceOf(AgentFenceUnavailableError);
           expect(badRun.message).toContain("invalid fence run id");
-          expect(NodeFS.existsSync(NodePath.join(fixture.stateDir, "run", "agent-fence"))).toBe(
-            false,
-          );
+          expect(NodeFS.existsSync(fixture.runtimeDir)).toBe(false);
 
           // Real thread ids with colons, percent signs, and >64 chars derive safe folder ids.
           const realThreadIds = [
@@ -563,7 +622,9 @@ describe("AgentFence", () => {
               run: string;
             };
             expect(body.thread).toBe(expectedFolder);
-            expect(body.run).toBe(agentFenceFolderId(`run:${rawThread}`, "r"));
+            // Each launch gets its own run id (never the caller's own, which keys the OOM map).
+            expect(body.run).toMatch(/^r-[0-9a-f]{32}$/);
+            expect(body.run).not.toBe(agentFenceFolderId(`run:${rawThread}`, "r"));
           }
 
           // Two runs on the same thread keep independent OOM markers.

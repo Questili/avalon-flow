@@ -33,6 +33,8 @@ export const OutsideMediaClaimsSchema = Schema.Struct({
   reader: AuthSessionId,
   url: Schema.String,
   mediaKind: KinOutsideMediaKind,
+  /** Minted for a person's tap: the only token that loads an address waiting for one. */
+  tapped: Schema.optionalKey(Schema.Literal(true)),
   expiresAt: Schema.Number,
 });
 export type OutsideMediaClaims = typeof OutsideMediaClaimsSchema.Type;

@@ -1,8 +1,11 @@
+import { KIN_OUTSIDE_MEDIA_COPY } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
-import { useContext } from "react";
+import { useGT, useMessages } from "gt-react-native";
+import { type ReactNode, useContext, useState } from "react";
 import { Alert } from "react-native";
 
+import { FilePreviewModal } from "../../../components/ui/FilePreviewModal";
+import type { FilePreviewSource } from "../../../components/ui/FilePreviewModal.types";
 import type {
   MarkdownImageRequest,
   SelectableMarkdownTextProps,
@@ -22,19 +25,24 @@ export const kinNoImages = () => NO_REQUEST;
 /**
  * The image props every phone markdown view renders with. An image from outside the app loads
  * only through our own server: on a line of its own it is drawn here, and inside a sentence the
- * native view gets our server's address, or an empty source while it may not load.
+ * native view gets our server's address, or an empty source while it may not load. Tapped, it
+ * opens in the app's own preview: our server's address never reaches the browser.
  */
 export function useKinRemoteImages(
   props: SelectableMarkdownTextProps,
-): SelectableMarkdownTextProps {
+): SelectableMarkdownTextProps & { readonly outsidePreview: ReactNode } {
   const gt = useGT();
+  const m = useMessages();
   const { renderImage, resolveImageSource } = props;
+  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   // A pull request's own media come through the host, as on the web.
   const pullRequest = useContext(PullRequestMediaContext);
   const viaHost = pullRequest !== null;
   const outside = (href: string) => kinFromOutside(href, viaHost);
   const inline = useKinOutsideInlineSource(pullRequest?.environmentId);
   const open = props.onImagePress ?? props.onLinkPress;
+  const show = (href: string, uri: string) =>
+    setPreview({ kind: "image", uri, name: kinOutsideAddress(href) });
   return {
     ...props,
     renderImage: (image: MarkdownImageRequest) =>
@@ -45,23 +53,31 @@ export function useKinRemoteImages(
       ),
     resolveImageSource: (image: MarkdownImageRequest) =>
       outside(image.href) ? inline(image.href) : (resolveImageSource?.(image) ?? null),
-    // A picture inside a sentence opens from our server; one that may not load yet opens its
-    // address in the browser, after asking, showing it whole.
+    // One that waits for a tap asks first: load it here through our server, or open its own
+    // address, shown whole, in the browser.
     onImagePress:
       open === undefined
         ? undefined
         : async (href: string) => {
             if (!outside(href)) return open(href);
             const own = (await inline(href)).uri;
-            if (own !== "") return open(own);
+            if (own !== "") return show(href, own);
             Alert.alert(gt`Open this address?`, kinOutsideAddress(href), [
               { text: gt`Cancel`, style: "cancel" },
+              {
+                text: m(KIN_OUTSIDE_MEDIA_COPY.load.image),
+                onPress: () =>
+                  void inline(href, true).then(({ uri }) => {
+                    if (uri !== "") show(href, uri);
+                  }),
+              },
               {
                 text: gt({ context: "verb, opens an address" })`Open`,
                 onPress: () => void tryOpenWebLink(kinOutsideAddress(href)),
               },
             ]);
           },
+    outsidePreview: <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />,
   };
 }
 

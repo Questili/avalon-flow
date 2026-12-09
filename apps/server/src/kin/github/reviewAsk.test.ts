@@ -3326,11 +3326,13 @@ it.effect(
       const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
       FROM kin_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY wakeup_id`;
       yield* markOutside({ orgId, wakeupId: turn!.wakeupId }, "web");
-      assert.strictEqual((yield* link(visible.key, SITE)).value.message, OUTSIDE_REFUSAL);
+      assert.isTrue((yield* link(visible.key, SITE)).ok);
+      assert.isFalse((yield* link(hidden.key, SITE)).ok);
       const links = yield* sql<{ id: string; target: string }>`SELECT record_id AS id, target
-      FROM kin_record_links WHERE org_id = ${orgId} AND kind = 'pull_request' ORDER BY record_id`;
+      FROM kin_record_links WHERE org_id = ${orgId} AND kind = 'pull_request' ORDER BY target`;
       assert.deepStrictEqual(links, [
         { id: visible.recordId, target: `https://github.com/${APP}/pull/12` },
+        { id: visible.recordId, target: `https://github.com/${SITE}/pull/12` },
       ]);
     }).pipe(Effect.provide(layer));
   },

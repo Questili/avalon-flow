@@ -38,9 +38,8 @@ describe("kin setup.sh agent fence", () => {
     expect(stdout).toContain(
       "+ install -d -m 0700 -o kinagentdry -g kinagentdry /var/lib/kin-agent/work",
     );
-    expect(stdout).toContain(
-      "+ install -d -m 0700 -o kinagentdry -g kinagentdry /var/lib/kin-agent/homes",
-    );
+    // A run's home lives in its unit's private /tmp, so setup makes no homes/ folder.
+    expect(stdout).not.toContain("/var/lib/kin-agent/homes");
     expect(stdout).toContain(
       "+ install -d -m 2750 -o kintestdry -g kinagentdry /var/lib/kin-agent/in",
     );
@@ -94,7 +93,7 @@ describe("kin setup.sh agent fence", () => {
     expect(NodeFS.existsSync(NodePath.join(HOST_DIR, "kin-agent-firewall.service"))).toBe(false);
 
     const version = NodeFS.readFileSync(NodePath.join(HOST_DIR, "fence-version"), "utf8").trim();
-    expect(version).toContain("FENCE_VERSION=1");
+    expect(version).toContain("FENCE_VERSION=2");
     expect(version).toContain("FENCE_MCP_PORT=@T3CODE_PORT@");
 
     const slice = NodeFS.readFileSync(NodePath.join(HOST_DIR, "kin-agent.slice"), "utf8");
@@ -137,7 +136,7 @@ describe("kin setup.sh agent fence", () => {
     );
     expect(service).toContain("TemporaryFileSystem=/mnt:ro");
     expect(service).toContain("BindReadOnlyPaths=-/mnt/wsl/resolv.conf");
-    expect(service).toContain("ReadWritePaths=/var/lib/kin-agent/work /var/lib/kin-agent/homes");
+    expect(service).toContain("ReadWritePaths=/var/lib/kin-agent/work\n");
     expect(service).toContain("ReadOnlyPaths=/var/lib/kin-agent/in /var/lib/kin-agent/tools");
     expect(service).toContain("PrivateTmp=yes");
     expect(service).toContain("PrivateIPC=yes");
