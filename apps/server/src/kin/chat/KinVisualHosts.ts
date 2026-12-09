@@ -4,6 +4,8 @@ import {
   type KinVisualHostInput,
   type KinVisualHosts as Hosts,
   type KinVisualHostsInput,
+  type KinVisualOutsideInput,
+  type KinVisualOutsideResult,
   type KinVisualSealInput,
 } from "@t3tools/contracts";
 import {
@@ -22,6 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { PersistenceSqlError, toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
 import type { PersonIdentity } from "./KinIdentity.ts";
+import { tapVisualPage } from "./visualOutside.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 
 type HostsError = KinChatError | PersistenceSqlError;
@@ -70,6 +73,13 @@ export class KinVisualHosts extends Context.Service<
       people: ReadonlyArray<PersonIdentity>,
       input: KinVisualSealInput,
     ) => Effect.Effect<Hosts, HostsError>;
+    /** Someone who may see a page lets it load from outside: the tap a waiting page needs. */
+    readonly loadOutside: (
+      people: ReadonlyArray<PersonIdentity>,
+      input: KinVisualOutsideInput,
+      /** Whether these people may see the page, by the rule its URL is served under. */
+      readable: (attachmentId: string) => Effect.Effect<boolean>,
+    ) => Effect.Effect<KinVisualOutsideResult, HostsError>;
     /** For the route that serves a visual: the policy it sends is built from this. */
     readonly served: (orgId: KinOrgId) => Effect.Effect<KinVisualOutside, PersistenceSqlError>;
   }
@@ -152,6 +162,13 @@ const make = Effect.gen(function* () {
         return yield* view(input.orgId);
       },
       sql.withTransaction,
+      Effect.mapError(mapError),
+    ),
+    loadOutside: Effect.fn("KinVisualHosts.loadOutside")(
+      (people, input, readable) =>
+        tapVisualPage(people, input, readable).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
       Effect.mapError(mapError),
     ),
     served: Effect.fn("KinVisualHosts.served")(

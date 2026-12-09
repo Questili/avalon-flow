@@ -3,7 +3,6 @@ import { KinChatAndBudgetRpcs, KinChatError, type KinLeadRetireInput } from "@t3
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
-import * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
@@ -29,7 +28,6 @@ import { KinIdentity, type PersonIdentity } from "./KinIdentity.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { KinGroups, companyChatOf } from "./KinGroups.ts";
 import { KinVisualHosts } from "./KinVisualHosts.ts";
-import { tapVisualPage } from "./visualOutside.ts";
 import { KinChatPins } from "./pins.ts";
 
 const rpcs = RpcGroup.make(...KinChatAndBudgetRpcs);
@@ -106,7 +104,6 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
       pins: Context.get(kin.value.services.value, KinChatPins),
       groups: Context.get(kin.value.services.value, KinGroups),
       visualHosts: Context.get(kin.value.services.value, KinVisualHosts),
-      sql: Context.get(kin.value.services.value, SqlClient.SqlClient),
     };
   });
   // Every group method: who the session is, then the one service call that decides.
@@ -253,14 +250,16 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
     "kin.visuals.seal.set": (input) => visualHosts((hosts, people) => hosts.seal(people, input)),
     "kin.visuals.outside.load": (input) =>
       services.pipe(
-        Effect.flatMap(({ identity, chat, sql }) =>
+        Effect.flatMap(({ identity, chat, visualHosts }) =>
           identity.resolve(session).pipe(
             Effect.flatMap((people) =>
-              tapVisualPage(people, input, (attachmentId) =>
-                chat.attachmentReadable(people, attachmentId),
+              visualHosts.loadOutside(people, input, (attachmentId) =>
+                // A lookup that fails is refused, as serving the page is.
+                chat
+                  .attachmentReadable(people, attachmentId)
+                  .pipe(Effect.orElseSucceed(() => false)),
               ),
             ),
-            Effect.provideService(SqlClient.SqlClient, sql),
           ),
         ),
         Effect.tapError(logInfra),
