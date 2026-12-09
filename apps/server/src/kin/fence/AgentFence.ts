@@ -27,13 +27,15 @@ export const EXPECTED_FENCE_VERSION = 1;
 const FENCE_VERSION_PATH = "/etc/kin-agent/version";
 const FENCE_SOCKET_PATH = "/run/kin-agent/runner.sock";
 const DEFAULT_AGENT_ROOT = "/var/lib/kin-agent";
+/** Where setup.sh installs the runner, its client, and the Node that runs them (root-owned). */
+const LINUX_RUNNER_DIR = "/opt/kin-agent";
 const DEFAULT_INTERNET: AgentFenceInternetPolicy = { mode: "full", trusted: [] };
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 /**
- * Single explicit allowlist of environment variables a fenced agent request may carry.
- * Server secrets (T3CODE_SECRET, KIN_UPDATES_PRIVATE_KEY, memory SSH keys, etc.) and
- * runner-owned variables (HOME, TMPDIR, PATH, *PROXY*, LD_*) are never forwarded.
+ * The only environment variables a fenced request may carry: never server secrets or runner-owned
+ * variables (HOME, TMPDIR, PATH, *PROXY*, LD_*). Providers sign in from here alone; folders naming
+ * the server's home (CLAUDE_CONFIG_DIR, CODEX_HOME) stay out, as the run has its own home.
  */
 export const FENCED_ENV_ALLOWLIST = {
   common: [
@@ -61,13 +63,14 @@ export const FENCED_ENV_ALLOWLIST = {
   claude: [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
+    // `claude setup-token`'s long-lived subscription token: the subscription's only route in.
+    "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_BASE_URL",
     "ANTHROPIC_MODEL",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL",
     "ANTHROPIC_DEFAULT_OPUS_MODEL",
     "ANTHROPIC_DEFAULT_SONNET_MODEL",
     "ANTHROPIC_CUSTOM_HEADERS",
-    "CLAUDE_CONFIG_DIR",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
@@ -89,7 +92,6 @@ export const FENCED_ENV_ALLOWLIST = {
     "OPENAI_BASE_URL",
     "OPENAI_ORGANIZATION",
     "OPENAI_PROJECT",
-    "CODEX_HOME",
     "CODEX_API_KEY",
     "CODEX_OSS_BASE_URL",
   ],
@@ -239,6 +241,20 @@ function remapHostToolExecutable(
   return command;
 }
 
+/**
+ * On Linux the server talks to the root-installed runner, so it runs setup.sh's root-owned copy of
+ * the client with the Node beside it; elsewhere the build's own copy with the server's Node.
+ */
+export function defaultAgentPaths(input: {
+  readonly platform: NodeJS.Platform;
+  readonly buildAgentDir: string;
+  readonly execPath: string;
+}): { readonly agentDir: string; readonly nodePath: string } {
+  return input.platform === "linux"
+    ? { agentDir: LINUX_RUNNER_DIR, nodePath: `${LINUX_RUNNER_DIR}/node` }
+    : { agentDir: input.buildAgentDir, nodePath: input.execPath };
+}
+
 export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceOptions = {}) {
   const platform = yield* HostProcess.Platform;
   const hostEnv = yield* HostProcess.Environment;
@@ -247,9 +263,14 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
   const runner = yield* ProcessRunner.ProcessRunner;
   const config = yield* ServerConfig.ServerConfig;
 
-  const agentDir = options.agentDir ?? path.resolve(config.cwd, "ops/kin/agent");
+  const defaults = defaultAgentPaths({
+    platform,
+    buildAgentDir: path.resolve(config.cwd, "ops/kin/agent"),
+    execPath: process.execPath,
+  });
+  const agentDir = options.agentDir ?? defaults.agentDir;
   const agentRoot = options.agentRoot ?? DEFAULT_AGENT_ROOT;
-  const nodePath = options.nodePath ?? process.execPath;
+  const nodePath = options.nodePath ?? defaults.nodePath;
   const socketPath = options.socketPath ?? FENCE_SOCKET_PATH;
   const versionPath = options.versionPath ?? FENCE_VERSION_PATH;
   const runtimeDir = options.runtimeDir ?? path.join(config.stateDir, "run", "agent-fence");
@@ -263,9 +284,13 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
 
   const detectStatus = Effect.fn("AgentFence.status")(
     function* (): Effect.fn.Return<AgentFenceStatus> {
-      const toggle = hostEnv.KIN_AGENT_FENCE?.trim().toLowerCase();
-      if (toggle === "off" || toggle === "false" || toggle === "0") {
-        const reason = "disabled by KIN_AGENT_FENCE=off";
+      // Off unless the owner set it on: with it off, nothing about today's runs changes.
+      const toggle = hostEnv.KIN_AGENT_FENCE?.trim().toLowerCase() ?? "";
+      if (toggle !== "on") {
+        const reason =
+          toggle === ""
+            ? "not switched on (set KIN_AGENT_FENCE=on in the host's service.env)"
+            : `switched off by KIN_AGENT_FENCE=${toggle}: only KIN_AGENT_FENCE=on turns it on`;
         return { backend: "none", label: agentFenceLabel("none", reason), reason };
       }
 
@@ -275,7 +300,7 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       }
 
       if (platform === "linux") {
-        if (!(yield* exists(clientScript))) {
+        if (!(yield* exists(clientScript)) || !(yield* exists(nodePath))) {
           const reason = "agent fence client files are not installed in this build";
           return { backend: "none", label: agentFenceLabel("none", reason), reason };
         }
@@ -333,7 +358,12 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
     },
   );
 
-  type OomMarkerState = { readonly markerPath: string; oomKilled: boolean };
+  type OomMarkerState = {
+    readonly markerPath: string;
+    /** Holds the run's sign-in until the client reads it; removed here if it never started. */
+    readonly requestPath: string;
+    oomKilled: boolean;
+  };
   const oomMarkersByThread = new Map<string, Map<string, OomMarkerState>>();
 
   const toSafeThreadId = (raw: string): string | undefined => {
@@ -384,6 +414,17 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       ),
     );
 
+    // The fence picks the folder: a run works in its thread's own folder, or a folder below it.
+    const workDir = path.join(agentRoot, "work", safeThread);
+    const asked = path.resolve(workDir, input.cwd);
+    const inside = asked === workDir || asked.startsWith(`${workDir}/`);
+    const cwd = inside ? asked : workDir;
+    if (!inside)
+      yield* Effect.logDebug("AgentFence: the run works in its thread's own folder", {
+        asked: input.cwd,
+        folder: workDir,
+      });
+
     const token = NodeCrypto.randomUUID();
     const requestPath = path.join(runtimeDir, `req-${safeRun}-${token}.json`);
     const oomPath = path.join(runtimeDir, `oom-${safeRun}-${token}`);
@@ -398,7 +439,7 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       thread: safeThread,
       run: safeRun,
       argv: [command, ...input.args],
-      cwd: input.cwd,
+      cwd,
       env: selectFencedEnv(input.env, input.fence.provider),
       internet: input.fence.internet ?? DEFAULT_INTERNET,
       provider: input.fence.provider,
@@ -431,7 +472,7 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       runsForThread = new Map();
       oomMarkersByThread.set(safeThread, runsForThread);
     }
-    runsForThread.set(safeRun, { markerPath: oomPath, oomKilled: false });
+    runsForThread.set(safeRun, { markerPath: oomPath, requestPath, oomKilled: false });
 
     if (current.backend === "linux-runner") {
       return {
@@ -444,13 +485,14 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
           socketPath,
           "--oom-file",
           oomPath,
+          "--",
         ],
       } satisfies AgentScopeCommand;
     }
 
     return {
       command: nodePath,
-      args: [runnerScript, "--local", "--request-file", requestPath, "--oom-file", oomPath],
+      args: [runnerScript, "--local", "--request-file", requestPath, "--oom-file", oomPath, "--"],
     } satisfies AgentScopeCommand;
   });
 
@@ -533,12 +575,14 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
         }
         if (tracked !== undefined) {
           yield* fileSystem.remove(tracked.markerPath).pipe(Effect.ignore);
+          yield* fileSystem.remove(tracked.requestPath).pipe(Effect.ignore);
         }
         return;
       }
       oomMarkersByThread.delete(safeThread);
       for (const tracked of runsForThread.values()) {
         yield* fileSystem.remove(tracked.markerPath).pipe(Effect.ignore);
+        yield* fileSystem.remove(tracked.requestPath).pipe(Effect.ignore);
       }
     },
   );

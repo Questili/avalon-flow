@@ -53,6 +53,9 @@ NoNewPrivileges=yes
 # PR_SET_NO_NEW_PRIVS blocks unconfined -> profile transitions that grant userns on
 # Ubuntu 24.04+ (kernel.apparmor_restrict_unprivileged_userns=1). Leading '-' is a
 # no-op when AppArmor is off or the profile is not installed.
+# This is not confinement: it puts the runner itself (node, srt's proxy, socat, rg) under
+# kin-agent-bwrap, which is flags=(unconfined) plus userns. AppArmor walls nothing here;
+# the walls are this unit's settings, the agent uid, and bwrap.
 AppArmorProfile=-kin-agent-bwrap
 RestrictSUIDSGID=yes
 ProtectKernelModules=yes
