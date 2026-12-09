@@ -455,6 +455,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_dream_runs_material" },
           { name: "idx_kin_events_dedupe" },
           { name: "idx_kin_events_held_by" },
+          { name: "idx_kin_events_org_wakeup" },
           { name: "idx_kin_events_queue" },
           { name: "idx_kin_events_wakeup" },
           { name: "idx_kin_floor_grant_scope" },
@@ -513,6 +514,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_records_date" },
           { name: "idx_kin_records_due" },
           { name: "idx_kin_records_number" },
+          { name: "idx_kin_records_open_work_load" },
           { name: "idx_kin_records_owner" },
           { name: "idx_kin_records_owner_list" },
           { name: "idx_kin_records_party" },
@@ -6095,5 +6097,25 @@ it.effect("K283 adds the outside media triggers once and is safe to run twice", 
     yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 283`;
     assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(283));
     assert.deepStrictEqual(yield* triggers, names);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("K284 adds the hot-path indexes once and is safe to run twice", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runKinMigrations();
+    const indexes = sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'index'
+      AND name IN ('idx_kin_events_org_wakeup', 'idx_kin_records_open_work_load') ORDER BY name`;
+    const names = [
+      { name: "idx_kin_events_org_wakeup" },
+      { name: "idx_kin_records_open_work_load" },
+    ];
+    assert.deepStrictEqual(yield* indexes, names);
+    yield* sql`DROP INDEX idx_kin_events_org_wakeup`;
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 284`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(284));
+    yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 284`;
+    assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(284));
+    assert.deepStrictEqual(yield* indexes, names);
   }).pipe(Effect.provide(layer)),
 );
