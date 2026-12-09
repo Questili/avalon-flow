@@ -517,11 +517,16 @@ Ask an agent to write or change a doc and it edits only the sections that change
 is kept: open **History** to see what changed and, as owner or co-owner, restore an older one. When
 you open a doc, Avalon Flow says what changed since you last opened it. A file's **Versions** shows
 who saved each version, a person or an agent working for someone; for 30 days you can bring back
-the one before. An agent that saves over a file saves its next version, so nothing is lost.
+the one before. An agent that saves over a file saves its next version, so nothing is lost. A
+version stays with the people who could open the file when it was saved: a teammate who can open
+it only since then sees the versions after that, not the ones before.
 
-Everyone on the team sees Files, except what is kept to the owners (marked **Owners only**), a doc
-marked private, money files without **Can see Money**, and mail saved from a mailbox that isn't
-theirs. A teammate's own draft has **Who reads** on it.
+Everyone on the team sees Files, except what is kept to the owners (marked **Owners only**, which
+holds in Money too), a doc marked private, money files without **Can see Money**, and mail saved
+from a mailbox that isn't theirs. Mail someone saved from their own mailbox is theirs alone; the
+owner and co-owners don't see it in Files either. A teammate's own draft has **Who reads** on it.
+A page or picture someone uploaded is shown as its text, never run; open a PDF, an image, a video
+or a written doc in place, and download anything else.
 
 **Playbooks** are how your company works: taking on a client, running a project, chasing money,
 reviewing code, and so on. They are in Files › Company, beside **What we sell**. Agents read the
