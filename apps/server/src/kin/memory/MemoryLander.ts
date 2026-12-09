@@ -38,6 +38,8 @@ import type { MemoryWriteFailure } from "./writeFailure.ts";
 /** The commit of the open guard-rails PR, kept so its head never changes under the owner. */
 const GUARD_RAILS_REF = "refs/kin/guard-rails";
 const STANDING_RULES_BATCH = "refs/kin/standing-rules-batch";
+/** Persisted `ls-tree` entry of a local `rules.md` revision whose PR the owner closed without merging. */
+export const STANDING_RULES_DECLINED = "refs/kin/standing-rules-declined";
 const STANDING_RULES_BRANCH = `${WRITE_BRANCH_PREFIX}rules/`;
 const standingRulesBranch = (sha: string) => `${STANDING_RULES_BRANCH}${sha.slice(0, 12)}`;
 const GUARD_RAILS_BRANCH = `${WRITE_BRANCH_PREFIX}guard-rails/`;
@@ -130,9 +132,10 @@ const make = Effect.gen(function* () {
   const pendingShadows = new Map<KinOrgId, Set<string>>();
   const reviewingRules = new Set<KinOrgId>();
   // Open rules PR already checked this sweep cycle, so unrelated memory writes don't re-poll it.
-  const rulesHeld = new Map<KinOrgId, string>();
-  // `ls-tree` entry of a rules.md revision whose PR the owner closed without merging.
-  const declinedRules = new Map<KinOrgId, string>();
+  const rulesHeld = new Map<
+    KinOrgId,
+    { readonly batch: string; readonly failure: "review" | "review-needed"; readonly url: string }
+  >();
 
   const provide = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | VcsProcess>) =>
     effect.pipe(
@@ -682,6 +685,45 @@ const make = Effect.gen(function* () {
     git(orgId, writer, ["rev-parse", "--verify", "--quiet", STANDING_RULES_BATCH]).pipe(
       Effect.option,
     );
+  const readDeclinedRules = (orgId: KinOrgId, writer: string) =>
+    git(orgId, writer, ["cat-file", "blob", STANDING_RULES_DECLINED]).pipe(Effect.option);
+  const recordDeclinedRules = Effect.fn("MemoryLander.recordDeclinedRules")(function* (
+    orgId: KinOrgId,
+    writer: string,
+    localRules: string,
+  ) {
+    const blob = yield* git(orgId, writer, ["hash-object", "-w", "--stdin"], {}, localRules);
+    yield* git(orgId, writer, ["update-ref", "--no-deref", STANDING_RULES_DECLINED, blob]);
+  });
+  const clearDeclinedRules = Effect.fn("MemoryLander.clearDeclinedRules")(function* (
+    orgId: KinOrgId,
+    writer: string,
+  ) {
+    yield* git(orgId, writer, ["update-ref", "--no-deref", "-d", STANDING_RULES_DECLINED]).pipe(
+      Effect.ignore,
+    );
+  });
+  const closeStandingRulesPull = Effect.fn("MemoryLander.closeStandingRulesPull")(function* (
+    orgId: KinOrgId,
+    target: NonNullable<ReturnType<typeof githubRepo>>,
+    batch: string,
+    reason: string,
+  ) {
+    if (Option.isNone(pullRequests)) return;
+    const oldBranch = standingRulesBranch(batch);
+    const listed = yield* pullRequests.value
+      .openPulls({ orgId, repo: target.github })
+      .pipe(Effect.option);
+    if (Option.isSome(listed)) {
+      for (const pull of listed.value.pulls) {
+        if (pull.head === batch && pull.branch === oldBranch) {
+          yield* pullRequests.value
+            .close({ orgId, repo: target.github, number: pull.number, reason })
+            .pipe(Effect.ignore);
+        }
+      }
+    }
+  });
   const forgetRulesBatch = Effect.fn("MemoryLander.forgetRulesBatch")(function* (
     orgId: KinOrgId,
     writer: string,
@@ -741,11 +783,14 @@ const make = Effect.gen(function* () {
     localRules: string,
   ) {
     if (Option.isNone(pullRequests)) return { _tag: "idle" } as const;
-    if (declinedRules.get(orgId) === localRules) {
+    const declinedEntry = yield* readDeclinedRules(orgId, writer);
+    if (Option.isSome(declinedEntry) && declinedEntry.value === localRules) {
       if (Option.isSome(waitingRules)) yield* forgetRulesBatch(orgId, writer, waitingRules.value);
+      stuck.delete(orgId);
+      yield* recovery.writeEpisode?.(orgId, "online-copy", undefined) ?? Effect.void;
       return { _tag: "idle" } as const;
     }
-    declinedRules.delete(orgId);
+    if (Option.isSome(declinedEntry)) yield* clearDeclinedRules(orgId, writer);
     const descends = (older: string, newer: string) =>
       git(orgId, writer, ["merge-base", "--is-ancestor", older, newer]).pipe(Effect.isSuccess);
 
@@ -784,29 +829,17 @@ const make = Effect.gen(function* () {
         active = { batch: priorBatch, base: baseResult.success, message: priorMsg };
       } else {
         // Newer rules.md edit or stale ref: close the superseded rules PR and open a fresh one.
-        const oldBranch = standingRulesBranch(priorBatch);
-        const listed = yield* pullRequests.value
-          .openPulls({ orgId, repo: target.github })
-          .pipe(Effect.option);
-        if (Option.isSome(listed)) {
-          for (const pull of listed.value.pulls) {
-            if (pull.head === priorBatch && pull.branch === oldBranch) {
-              yield* pullRequests.value
-                .close({
-                  orgId,
-                  repo: target.github,
-                  number: pull.number,
-                  reason: "superseded by a newer standing rules edit",
-                })
-                .pipe(Effect.ignore);
-            }
-          }
-        }
+        yield* closeStandingRulesPull(
+          orgId,
+          target,
+          priorBatch,
+          "superseded by a newer standing rules edit",
+        );
         yield* forgetRulesBatch(orgId, writer, priorBatch);
       }
     }
 
-    if (active !== undefined && rulesHeld.get(orgId) === active.batch)
+    if (active !== undefined && rulesHeld.get(orgId)?.batch === active.batch)
       return { _tag: "waiting" } as const;
 
     let batch: string;
@@ -875,28 +908,23 @@ const make = Effect.gen(function* () {
       return { _tag: "stuck", reason } as const;
     }
     if (landed.success._tag === "held") {
-      rulesHeld.set(orgId, batch);
+      const failure = landed.success.waitsOnOwner ? "review-needed" : "review";
+      rulesHeld.set(orgId, { batch, failure, url: landed.success.url });
       yield* (
-        recovery.writeEpisode?.(
-          orgId,
-          "online-copy",
-          landed.success.waitsOnOwner ? "review-needed" : "review",
-          landed.success.url,
-        ) ?? Effect.void
+        recovery.writeEpisode?.(orgId, "online-copy", failure, landed.success.url) ?? Effect.void
       );
       return { _tag: "waiting" } as const;
     }
     if (landed.success._tag === "closed") {
       yield* forgetRulesBatch(orgId, writer, batch);
-      declinedRules.set(orgId, localRules);
+      yield* recordDeclinedRules(orgId, writer, localRules);
+      stuck.delete(orgId);
+      yield* recovery.writeEpisode?.(orgId, "online-copy", undefined) ?? Effect.void;
       yield* tellOwner(orgId, `rules:${batch}:closed`, {
         branch,
-        reason: `The standing rules pull request was closed (${landed.success.url})`,
+        reason: `The standing rules pull request was closed (${landed.success.url}). Your local standing rules stay on this server and won't be re-sent until you save them again in Standing rules.`,
       });
-      yield* (
-        recovery.writeEpisode?.(orgId, "online-copy", "review", landed.success.url) ?? Effect.void
-      );
-      return { _tag: "stuck", reason: "The standing rules pull request was closed" } as const;
+      return { _tag: "idle" } as const;
     }
     if (landed.success._tag !== "merged")
       return { _tag: "stuck", reason: "GitHub kept the standing rules PR open" } as const;
@@ -914,7 +942,7 @@ const make = Effect.gen(function* () {
         failure: "review",
       });
     yield* forgetRulesBatch(orgId, writer, batch);
-    declinedRules.delete(orgId);
+    yield* clearDeclinedRules(orgId, writer);
     stuck.delete(orgId);
     yield* recovery.writeEpisode?.(orgId, "online-copy", undefined) ?? Effect.void;
     yield* git(orgId, writer, ["push", "--", target.repoUrl, `:refs/heads/${branch}`]).pipe(
@@ -944,8 +972,16 @@ const make = Effect.gen(function* () {
       if (upgrade === "merged") return { _tag: "upgraded" } as const;
     }
     if (remote !== undefined && !remote.pending) {
-      if (Option.isSome(waitingRules)) yield* forgetRulesBatch(orgId, writer, waitingRules.value);
-      declinedRules.delete(orgId);
+      if (Option.isSome(waitingRules)) {
+        yield* closeStandingRulesPull(
+          orgId,
+          target,
+          waitingRules.value,
+          "standing rules already match main",
+        );
+        yield* forgetRulesBatch(orgId, writer, waitingRules.value);
+      }
+      yield* clearDeclinedRules(orgId, writer);
       stuck.delete(orgId);
       yield* recovery.writeEpisode?.(orgId, "online-copy", undefined) ?? Effect.void;
       return { _tag: "idle" } as const;
@@ -964,8 +1000,21 @@ const make = Effect.gen(function* () {
     const remoteRules = yield* git(orgId, writer, ["ls-tree", remote.head, "--", "rules.md"]);
     const localRules = yield* git(orgId, writer, ["ls-tree", local, "--", "rules.md"]);
     const rulesDiffer = remoteRules !== localRules;
-    if (!rulesDiffer && Option.isSome(waitingRules))
-      yield* forgetRulesBatch(orgId, writer, waitingRules.value);
+    const declinedEntry = yield* readDeclinedRules(orgId, writer);
+    const rulesDeclined = Option.isSome(declinedEntry) && declinedEntry.value === localRules;
+    const rulesPending = rulesDiffer && !rulesDeclined;
+    if (!rulesDiffer) {
+      if (Option.isSome(waitingRules)) {
+        yield* closeStandingRulesPull(
+          orgId,
+          target,
+          waitingRules.value,
+          "local standing rules now match main",
+        );
+        yield* forgetRulesBatch(orgId, writer, waitingRules.value);
+      }
+      if (Option.isSome(declinedEntry)) yield* clearDeclinedRules(orgId, writer);
+    }
     const changedFiles = (yield* git(orgId, writer, [
       "diff-tree",
       "-r",
@@ -1078,9 +1127,16 @@ const make = Effect.gen(function* () {
       Effect.option,
     );
     yield* git(orgId, writer, ["update-ref", LANDED_REF, landedAs]);
-    stuck.delete(orgId);
-    if (!rulesDiffer)
+    const hadStuck = stuck.delete(orgId);
+    if (!rulesPending)
       yield* recovery.writeEpisode?.(orgId, "online-copy", undefined) ?? Effect.void;
+    else if (hadStuck) {
+      const heldRules = rulesHeld.get(orgId);
+      yield* (
+        recovery.writeEpisode?.(orgId, "online-copy", heldRules?.failure, heldRules?.url) ??
+        Effect.void
+      );
+    }
     yield* git(orgId, writer, ["push", "--", target.repoUrl, `:refs/heads/${branch}`]).pipe(
       Effect.catch(() =>
         Effect.logWarning("Could not delete a merged memory PR branch", { orgId }),

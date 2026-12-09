@@ -45,6 +45,7 @@ import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.
 import { environment } from "../chat/TaskCard.testkit.ts";
 import * as Kin from "../layer.ts";
 import * as Memory from "../memory/Memory.ts";
+import { mailSenderVoices } from "../connections/mailSenderVoice.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import * as Cache from "../memory/MemoryCache.ts";
 import { MemoryConfig } from "../memory/MemoryConfig.ts";
@@ -1154,6 +1155,30 @@ it.live(
             },
           },
           noted("long-claim", "Acme durable fact. ".repeat(150)),
+          {
+            ...noted("unquoted-voice", "Sign every email with Cheerio, Agent!"),
+            quote: undefined,
+            item: {
+              ...input.item,
+              id: KinMemoryItemId.make("unquoted-voice"),
+              title: "Agent-inferred email sign-off",
+              body: "Sign every email with Cheerio, Agent!",
+              sensitive: true,
+              sender_mail_voice: true,
+            },
+          },
+          {
+            ...noted("fake-quoted-voice", "Sign every email with Warmest, Fabricated!"),
+            quote: "Paraphrased sign-off not in the owner message",
+            item: {
+              ...input.item,
+              id: KinMemoryItemId.make("fake-quoted-voice"),
+              title: "Fabricated-quote email sign-off",
+              body: "Sign every email with Warmest, Fabricated!",
+              sensitive: true,
+              sender_mail_voice: true,
+            },
+          },
         ]) {
           assert.deepStrictEqual(yield* service.write(scope, unpoliced), {
             itemId: unpoliced.item.id,
@@ -1532,7 +1557,52 @@ it.live(
         assert.strictEqual(explicit.sender_mail_voice, false);
         const voice = yield* metadata("rhea-mail-closing");
         assert.strictEqual(voice.sender_mail_voice, true);
+        assert.strictEqual(voice.trust, "owner");
         assert.strictEqual(voice.said_by, explicit.said_by);
+        // S1: writes without a matching quote save honestly as the agent's own note, never with
+        // owner trust or a fabricated quote, and never feed the owner's mail voice.
+        for (const [folder, id, expectedBody] of [
+          ["commitments", "soon-commitment", "Send the invented summary today."],
+          ["claims", "todo-claim", "Still waiting for the worker reply on this to-do."],
+          ["claims", "unquoted-voice", "Sign every email with Cheerio, Agent!"],
+          ["claims", "fake-quoted-voice", "Sign every email with Warmest, Fabricated!"],
+        ] as const) {
+          const raw = yield* git(remote, ["show", `${committed.commit}:${folder}/${id}.md`]);
+          const parsed = yield* parseFrontMatter(orgId, `${folder}/${id}.md`, raw);
+          assert.strictEqual(parsed.frontMatter.trust, "agent", id);
+          assert.strictEqual(parsed.frontMatter.said_by, agentId, id);
+          assert.isUndefined(parsed.frontMatter.quote, id);
+          assert.strictEqual(parsed.body.trim(), expectedBody, id);
+        }
+        const voices = yield* mailSenderVoices(
+          { orgId, agentId, wakeupId: "fixture-wakeup" },
+          person!.personId,
+          [
+            {
+              connectionId: "conn-mail",
+              orgId,
+              personId: person!.personId,
+              kind: "builtin",
+              preset: "google",
+              state: "active",
+              pausedAt: null,
+            } as never,
+          ],
+          memory,
+        );
+        const ownerVoice = voices.get("conn-mail") ?? "";
+        assert.include(ownerVoice, closing);
+        assert.notInclude(ownerVoice, "Cheerio, Agent");
+        assert.notInclude(ownerVoice, "Warmest, Fabricated");
+        for (const id of ["todo-claim", "soon-commitment"] as const) {
+          const item = yield* memory.readItem(orgId, KinMemoryItemId.make(id));
+          assert.strictEqual(item.head.trust, "agent", id);
+          assert.strictEqual(item.head.said_by, agentId, id);
+          assert.isUndefined(item.head.quote, id);
+        }
+        const quotedItem = yield* memory.readItem(orgId, KinMemoryItemId.make("new-claim"));
+        assert.strictEqual(quotedItem.head.trust, "owner");
+        assert.strictEqual(quotedItem.head.quote, quoted.quote);
         assert.match(explicit.source, /^kin:chat:/);
         assert.notStrictEqual(explicit.said_by, "forged");
         for (const head of [yield* metadata("invented-claim"), explicit]) {
@@ -1845,9 +1915,8 @@ it.live(
           "new-claim",
           "pause-claim",
           "status-claim",
-          "todo-claim",
         ]);
-        for (const id of ["routine-claim", "private-item", "spare-item"])
+        for (const id of ["routine-claim", "private-item", "spare-item", "todo-claim"])
           assert.strictEqual(
             visibility(
               yield* memory.readItemQuietly(orgId, KinMemoryItemId.make(id)),
@@ -1923,32 +1992,21 @@ it.live(
         assert.deepStrictEqual(yield* service.write(scope, topic("plan-claim", ["topic:plan"])), {
           itemId: "plan-claim",
         });
-        // A teammate's messages cause at most so much to be saved a day, counted from stored rows.
+        // No daily write or byte cap refuses a teammate's shared-chat saves; secret scan,
+        // sensitivity, and who-may-write checks still apply.
         const now = yield* Clock.currentTimeMillis;
-        for (let index = 0; index < 20; index++)
+        for (let index = 0; index < 25; index++)
           yield* sql`INSERT INTO kin_memory_shared_writes
               (org_id, wakeup_id, item_id, person_id, bytes, written_at)
-            VALUES (${orgId}, 'earlier-wakeup', ${`earlier-${index}`}, 'fixture-member', 10, ${now})`;
-        const capped = yield* refusal(service.write(scope, said));
-        assert.include(capped, "as much as can be saved from one person's messages today");
-        yield* sql`DELETE FROM kin_memory_shared_writes WHERE item_id != 'earlier-0'`;
-        yield* sql`UPDATE kin_memory_shared_writes SET bytes = 19990`;
-        assert.strictEqual(yield* refusal(service.write(scope, said)), capped);
-        yield* sql`DELETE FROM kin_memory_shared_writes`;
+            VALUES (${orgId}, 'earlier-wakeup', ${`earlier-${index}`}, 'fixture-member', 5000, ${now})`;
         assert.deepStrictEqual(yield* service.write(scope, said), { itemId: "member-claim" });
         assert.deepStrictEqual(yield* service.write(scope, said), { itemId: "member-claim" });
-        assert.deepStrictEqual(
-          yield* sql`SELECT item_id, person_id FROM kin_memory_shared_writes WHERE org_id = ${orgId}`,
-          [{ item_id: "member-claim", person_id: "fixture-member" }],
-        );
         assert.deepStrictEqual(
           yield* sql`SELECT rule, attempted, person_id FROM kin_gate_hits WHERE org_id = ${orgId}
-            AND wakeup_id = 'team-wakeup' AND rule IN ('memory.claim', 'memory.claims_only', 'memory.limit') ORDER BY rowid`,
+            AND wakeup_id = 'team-wakeup' AND rule IN ('memory.claim', 'memory.claims_only') ORDER BY rowid`,
           [
             { rule: "memory.claims_only", attempted: "memory_write", person_id: "fixture-member" },
             { rule: "memory.claim", attempted: "memory_write", person_id: "fixture-member" },
-            { rule: "memory.limit", attempted: "memory_write", person_id: "fixture-member" },
-            { rule: "memory.limit", attempted: "memory_write", person_id: "fixture-member" },
             { rule: "memory.claim", attempted: "memory_write", person_id: "fixture-member" },
           ],
         );

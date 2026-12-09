@@ -59,6 +59,7 @@ import {
   schemaKeyFailure,
 } from "./frontMatter.ts";
 import { journalEntry, MemoryJournalError, type JournalContext } from "./journal.ts";
+import { quoteMatches } from "./keeping.ts";
 import { kinShapeFailure } from "./lint.ts";
 import { KinSecretScan, KinSecretScanError } from "./secretScan.ts";
 import { deletedQuotes } from "./quoteAccess.ts";
@@ -190,8 +191,6 @@ export interface MemoryChange {
   readonly sourceEventId?: string;
   readonly createOnly?: true;
   readonly supersedes?: string;
-  /** Open items of the same kind sharing a link that the caller read and says are another matter. */
-  readonly besides?: ReadonlyArray<string>;
   /**
    * Only who may know the item changes (`LeadMemory.label`), so who asked doesn't have to outrank
    * who first said it. `share` is the owner letting the team know it; nothing else unmarks one.
@@ -1123,18 +1122,37 @@ const make = Effect.gen(function* () {
       fm.sender_mail_voice ??
       existing?.sender_mail_voice ??
       (existing === undefined && (fm.kind === "claim" || fm.kind === "person") ? false : undefined);
+    const requestedTrust =
+      fm.trust === "external" ||
+      (fm.trust === "agent" && source.trust !== "external") ||
+      (fm.trust === "member" && source.trust === "owner")
+        ? fm.trust
+        : source.trust;
+    const citedText = "text" in source ? source.text : undefined;
+    const verifiedQuote = !existing && fm.kind !== "deferral" && quoteMatches(fm.quote, citedText);
+    // Without a matching quote from the cited message, record honestly as the agent's own note
+    // and never store an unverified quote string as someone's words.
+    const downgraded =
+      !existing &&
+      fm.kind !== "deferral" &&
+      (requestedTrust === "owner" || requestedTrust === "member") &&
+      !verifiedQuote;
+    const trust = downgraded ? "agent" : requestedTrust;
+    const saidBy =
+      downgraded ||
+      (!existing &&
+        fm.kind !== "deferral" &&
+        trust === "agent" &&
+        (source.trust === "owner" || source.trust === "member"))
+        ? ctx.agentId
+        : source.saidBy;
     const fields = {
       ...fm,
       ...(senderMailVoice === undefined ? {} : { sender_mail_voice: senderMailVoice }),
-      said_by: source.saidBy,
+      said_by: saidBy,
       source: source.source,
       source_event: change.sourceEventId,
-      trust:
-        fm.trust === "external" ||
-        (fm.trust === "agent" && source.trust !== "external") ||
-        (fm.trust === "member" && source.trust === "owner")
-          ? fm.trust
-          : source.trust,
+      trust,
       review_by: fm.review_by,
     };
     const { quote: _quote, ...unquoted } = fields;
@@ -1148,7 +1166,9 @@ const make = Effect.gen(function* () {
             source_event: existing.source_event,
             ...(existing.quote === undefined ? {} : { quote: existing.quote }),
           }
-        : fields,
+        : fm.kind === "deferral" || verifiedQuote
+          ? fields
+          : unquoted,
       parsed.body,
     );
     yield* parseFrontMatter(orgId, change.path, text);
@@ -1468,7 +1488,25 @@ const make = Effect.gen(function* () {
               current,
             });
           }
-          if (present && oversizedBytes === undefined && current.text === text) return current;
+          if (present && oversizedBytes === undefined && current.text === text) {
+            // Re-saving local rules whose PR was previously closed clears the decline and re-proposes them.
+            const wasDeclined = yield* git(orgId, writer, [
+              "rev-parse",
+              "--verify",
+              "--quiet",
+              MemoryLander.STANDING_RULES_DECLINED,
+            ]).pipe(Effect.isSuccess);
+            if (wasDeclined) {
+              yield* git(orgId, writer, [
+                "update-ref",
+                "--no-deref",
+                "-d",
+                MemoryLander.STANDING_RULES_DECLINED,
+              ]).pipe(Effect.ignore);
+              yield* lander.signal(orgId);
+            }
+            return current;
+          }
           if (mainWrites === "refused")
             return yield* new KinChatError({
               reason: "invalid_state",

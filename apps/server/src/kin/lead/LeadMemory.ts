@@ -1,7 +1,5 @@
-import { agentWorkLimits } from "../agentWorkLimits.ts";
 import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { capText, cutText } from "../text.ts";
-import { SHARED_WRITES_PER_DAY, SHARED_BYTES_PER_DAY } from "../why/sharedMemoryCaps.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import type { KinOrgId, KinAgentId, MemoryTrust } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -59,6 +57,7 @@ import {
   reviewOverdueBy,
 } from "../memory/frontMatter.ts";
 import { leadOwner, withReadableQuotes } from "../memory/quoteAccess.ts";
+import { quoteMatches } from "../memory/keeping.ts";
 import {
   authorise,
   contentOf,
@@ -113,7 +112,6 @@ import { stillAway } from "../triggers/quietHours.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
-import { DAY_MS } from "../durations.ts";
 import { keySentSql, typedSql } from "../chat/keySent.ts";
 import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
 import {
@@ -199,7 +197,6 @@ export const WriteInput = Schema.Struct({
   sourceEventId: TurnEvent,
   quote: Schema.optional(text),
   supersedes: Schema.optional(KinMemoryItemId),
-  besides: Schema.optional(Schema.Array(KinMemoryItemId).check(Schema.isMaxLength(100))),
 });
 const ALONE =
   'In a chat with other people it fires there; true sends it to the asker\'s own chat with you ("remind me").';
@@ -344,8 +341,6 @@ const TEAM_OWN_ITEMS =
 const TEAM_SOURCE = "sourceEventId must be the message, in this chat, of the person who said it.";
 const OTHERS_REMINDER =
   "Another agent's reminder: use kin_cancel, which works on the owner's word in their own chat with you.";
-const TEAM_CAP_REFUSAL =
-  "That is as much as can be saved from one person's messages today, so it was not saved.";
 const TEAM_FILTERS = "From a chat other people read, search memory only by kind or linksTo.";
 /** What `memory_label` with sensitive false returns, for the lead to pass on as it is. */
 export const AWAITING_OWNER =
@@ -790,12 +785,13 @@ const make = Effect.gen(function* () {
       chat_name: row.title ?? (row.kind === "direct" ? "a direct chat" : "a group"),
     };
   });
-  /** The lead's owner, when the cited event is their own message in this turn. */
+  /** The lead's owner and message words, when the cited event is their own message in this turn. */
   const ownerSaid = Effect.fn("LeadMemory.ownerSaid")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
     eventId: string,
   ) {
-    const [row] = yield* sql<{ owner: string }>`SELECT m.author_person_id AS owner
+    const [row] = yield* sql<{ owner: string; body: string }>`SELECT m.author_person_id AS owner,
+        m.body
       FROM kin_events e
       JOIN kin_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
       JOIN kin_messages m ON m.org_id = e.org_id AND ${sql.literal(typedSql("m"))}
@@ -806,7 +802,7 @@ const make = Effect.gen(function* () {
       WHERE e.org_id = ${ctx.orgId} AND e.agent_id = ${ctx.agentId}
         AND e.wakeup_id = ${ctx.wakeupId} AND e.event_id = ${eventId} AND e.tag = 'chat.message'
       ORDER BY e.event_id`;
-    return row === undefined ? undefined : { person: KinPersonId.make(row.owner) };
+    return row === undefined ? undefined : { person: KinPersonId.make(row.owner), body: row.body };
   });
   const personalSetups = Semaphore.makeUnsafe(1);
   // The item cap spans all leads, including a reminder still staged in a different lead's turn.
@@ -1322,38 +1318,6 @@ const make = Effect.gen(function* () {
       return invalid(TEAM_REFUSAL);
     return failure(error);
   });
-  /**
-   * Counts this write against what someone else's messages caused shared turns to save today,
-   * checked and recorded in one transaction, so no two leads both take the last place.
-   */
-  const reserveShared = Effect.fn("LeadMemory.reserveShared")(function* (
-    ctx: Effect.Success<ReturnType<typeof resolve>>,
-    person: KinPersonId,
-    itemId: string,
-    bytes: number,
-  ) {
-    return yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        if (yield* agentWorkLimits) {
-          const [used] = yield* sql<{ writes: number; bytes: number }>`
-            SELECT COUNT(*) AS writes, COALESCE(SUM(bytes), 0) AS bytes FROM kin_memory_shared_writes
-            WHERE org_id = ${ctx.orgId} AND person_id = ${person} AND written_at > ${now - DAY_MS}
-              AND NOT (wakeup_id = ${ctx.wakeupId} AND item_id = ${itemId})`;
-          if (
-            (used?.writes ?? 0) >= SHARED_WRITES_PER_DAY ||
-            (used?.bytes ?? 0) + bytes > SHARED_BYTES_PER_DAY
-          )
-            return yield* invalid(TEAM_CAP_REFUSAL);
-        }
-        const inserted = yield* sql`INSERT INTO kin_memory_shared_writes
-            (org_id, wakeup_id, item_id, person_id, bytes, written_at)
-          VALUES (${ctx.orgId}, ${ctx.wakeupId}, ${itemId}, ${person}, ${bytes}, ${now})
-          ON CONFLICT (org_id, wakeup_id, item_id) DO NOTHING RETURNING item_id`;
-        return inserted.length > 0;
-      }),
-    );
-  });
   /** A create's id from its title, numbered on past what exists or any running wake-up wrote. */
   const freshId = Effect.fn("LeadMemory.freshId")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
@@ -1368,10 +1332,12 @@ const make = Effect.gen(function* () {
       const id = KinMemoryItemId.make(n === 1 ? base : `${base}-${n}`);
       if (yield* receipted(ctx, `item:${id}`, { ...input, item: { ...input.item, id } })) return id;
       if (pending.has(id)) continue;
-      const [written] = yield* sql`SELECT 1 FROM kin_lead_tool_calls c
-          JOIN kin_wakeups w ON w.org_id = c.org_id AND w.wakeup_id = c.wakeup_id
-          WHERE c.org_id = ${ctx.orgId} AND c.call_key = ${`item:${id}`}
-            AND (c.wakeup_id = ${ctx.wakeupId} OR w.status = 'running')`;
+      const [written] = yield* sql`SELECT 1 FROM kin_lead_tool_calls
+          WHERE org_id = ${ctx.orgId} AND call_key = ${`item:${id}`}
+            AND (wakeup_id = ${ctx.wakeupId}
+              OR wakeup_id IN (
+                SELECT wakeup_id FROM kin_wakeups WHERE org_id = ${ctx.orgId} AND status = 'running'
+              ))`;
       if (!taken.has(id) && written === undefined) return id;
     }
   });
@@ -1421,9 +1387,8 @@ const make = Effect.gen(function* () {
     if (shared && (asked || mustBeSensitive(judged))) return yield* invalid(TEAM_REFUSAL);
     const from = shared ? yield* speaker(ctx, input.sourceEventId) : undefined;
     if (shared && from === undefined) return yield* invalid(TEAM_SOURCE);
-    // Only the owner's own stored message, cited as this write's source, is the owner's say-so.
-    const owner = (yield* ownerSaid(ctx, input.sourceEventId))?.person;
-    const capped = shared && owner === undefined ? from?.person : undefined;
+    // Only the owner's own stored message, quoted verbatim for new items, is the owner's say-so.
+    const ownerRow = yield* ownerSaid(ctx, input.sourceEventId);
     if (input.op === "supersede" && (!input.supersedes || input.supersedes === given.id))
       return yield* invalid("supersede needs `supersedes` naming another item's id.");
     if (input.op !== "supersede" && input.supersedes !== undefined)
@@ -1581,35 +1546,29 @@ const make = Effect.gen(function* () {
         : turnTypedByPerson && prior !== undefined && !survives && !readByAgent
           ? null
           : undefined;
+    const owner =
+      ownerRow !== undefined &&
+      (current._tag === "Some" ||
+        given.kind === "deferral" ||
+        (given.trust !== "agent" &&
+          given.trust !== "external" &&
+          quoteMatches(input.quote, ownerRow.body)))
+        ? ownerRow.person
+        : undefined;
     const first = yield* receipt(
       ctx,
       `item:${fields.id}`,
       input,
       Effect.gen(function* () {
-        // A write that wasn't staged, however it ended, gives its place back.
-        const staged = yield* Effect.acquireUseRelease(
-          capped === undefined
-            ? Effect.succeed(false)
-            : reserveShared(ctx, capped, fields.id, Buffer.byteLength(judged)),
-          () =>
-            writer.stage(ctx.orgId, ctx.wakeupId, {
-              path,
-              content: text,
-              sourceEventId: input.sourceEventId,
-              ...(input.supersedes === undefined ? {} : { supersedes: input.supersedes }),
-              ...(input.besides === undefined ? {} : { besides: input.besides }),
-              ...(outsideSource === undefined ? {} : { outsideSource }),
-            }),
-          (reserved, exit) =>
-            !reserved || Exit.isSuccess(exit)
-              ? Effect.void
-              : sql`DELETE FROM kin_memory_shared_writes WHERE org_id = ${ctx.orgId}
-                  AND wakeup_id = ${ctx.wakeupId} AND item_id = ${fields.id}`.pipe(
-                  Effect.catchCause((cause) =>
-                    Effect.logWarning("Kin shared write reservation not released", cause),
-                  ),
-                ),
-        ).pipe(Effect.result);
+        const staged = yield* writer
+          .stage(ctx.orgId, ctx.wakeupId, {
+            path,
+            content: text,
+            sourceEventId: input.sourceEventId,
+            ...(input.supersedes === undefined ? {} : { supersedes: input.supersedes }),
+            ...(outsideSource === undefined ? {} : { outsideSource }),
+          })
+          .pipe(Effect.result);
         if (staged._tag === "Failure") {
           return yield* shared
             ? Effect.fail(yield* sharedRefusal(ctx, audience, staged.failure))
@@ -1833,12 +1792,7 @@ const make = Effect.gen(function* () {
       const { ctx, audience } = yield* turn(scope);
       const note = Effect.fn("LeadMemory.recordWrite")(
         function* (
-          rule:
-            | "memory.claim"
-            | "memory.claims_only"
-            | "memory.secret"
-            | "memory.private"
-            | "memory.limit",
+          rule: "memory.claim" | "memory.claims_only" | "memory.secret" | "memory.private",
         ) {
           const from = yield* speaker(ctx, input.sourceEventId);
           yield* KinBlocks.record({
@@ -1886,7 +1840,6 @@ const make = Effect.gen(function* () {
           if (message === TEAM_CLAIMS_ONLY) return note("memory.claims_only");
           if (message === SECRET_REFUSAL) return note("memory.secret");
           if (message === TEAM_REFUSAL) return note("memory.private");
-          if (message === TEAM_CAP_REFUSAL) return note("memory.limit");
           return Effect.void;
         }),
       );

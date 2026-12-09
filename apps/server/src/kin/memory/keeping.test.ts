@@ -1,34 +1,32 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { QUOTE_MAX, quoteRefusal } from "./keeping.ts";
+import { quoteMatches } from "./keeping.ts";
 
-describe("quoteRefusal", () => {
-  const said =
-    "Hi Avalon Flow!  From now on,\nAcme’s invoices go to “billing@acme.example”, not Dana.";
+describe("quoteMatches", () => {
+  const said = "Acme’s invoices go to billing@acme.example, not ops.\nThanks!";
 
   it.each([
-    ["exact", "invoices go to “billing@acme.example”, not Dana"],
-    ["folded case, spaces and quotes", 'ACME\'S INVOICES   go to "billing@acme.example"'],
-    ["folded Unicode forms", "From now on, Acme’s invoices"],
-    ["the whole of a short message", "OK"],
-  ] as const)("keeps %s", (_, quote) => {
-    expect(quoteRefusal(quote, quote === "OK" ? "ok." : said)).toBeUndefined();
+    "Acme's invoices go to billing@acme.example",
+    "ACME'S  INVOICES\tGO TO BILLING@ACME.EXAMPLE",
+    "OK",
+    "x".repeat(600),
+  ])("matches the cited message's own words (%s)", (quote) => {
+    const source = quote === "OK" ? "ok." : quote.length > 400 ? quote : said;
+    expect(quoteMatches(quote, source)).toBe(true);
   });
 
-  it("refuses a paraphrase, a quote from another message, and no message at all", () => {
-    expect(quoteRefusal("Acme wants invoices sent to billing", said)).toMatch(
-      /isn't in the message/,
-    );
-    expect(quoteRefusal("Dana signs for Acme", "Dana signs for Globex")).toMatch(
-      /isn't in the message/,
-    );
-    expect(quoteRefusal("Acme’s invoices", undefined)).toMatch(/no words to quote/);
+  it("does not match paraphrases or words from another message", () => {
+    expect(quoteMatches("Acme wants invoices sent to billing", said)).toBe(false);
+    expect(quoteMatches("Dana signs for Acme", "Dana signs for Globex")).toBe(false);
   });
 
-  it("refuses a quote too short to show anything, or too long", () => {
-    expect(quoteRefusal("Acme", said)).toMatch(/too short/);
-    expect(quoteRefusal("x".repeat(QUOTE_MAX + 1), "x".repeat(QUOTE_MAX + 1))).toMatch(
-      /at most 400/,
-    );
+  it("does not match when quote or cited text is absent", () => {
+    expect(quoteMatches(undefined, said)).toBe(false);
+    expect(quoteMatches("Acme’s invoices", undefined)).toBe(false);
+    expect(quoteMatches("   ", said)).toBe(false);
+  });
+
+  it("does not match a short fragment that is not the whole message", () => {
+    expect(quoteMatches("Acme", said)).toBe(false);
   });
 });

@@ -943,36 +943,58 @@ it.effect.each(scenarios)("memory writes through PRs: %s", (scenario) =>
           expect(journalBefore.match(new RegExp(`wake-up ${wakeupId}`, "g"))).toHaveLength(1);
 
         if (scenario === "owner-rules-review") {
+          // A transient batch failure while rules.md waits clears back to the rules review once
+          // the next batch succeeds, never staying stuck on the earlier failure.
+          yield* Deferred.succeed(attemptReleased, undefined);
+          failLanding = true;
+          yield* writer.stage(orgId, "wake4", claim("m4"));
+          yield* journal("wake4");
+          expect(yield* landing).toMatchObject({ _tag: "stuck" });
+          expect(landingEpisodes.at(-1)?.failure).toBe("remote");
+          failLanding = false;
+          yield* writer.stage(orgId, "wake5", claim("m5"));
+          yield* journal("wake5");
+          expect(yield* landing).toMatchObject({ _tag: "merged" });
+          expect(yield* landing).toEqual({ _tag: "waiting" });
+          expect(landingEpisodes.at(-1)?.failure).toBe("review-needed");
+
           approved.add(1);
           yield* lander.sweep(orgId);
           expect(yield* landing).toMatchObject({ _tag: "merged" });
           yield* settled;
+          expect(landingEpisodes.at(-1)?.failure).toBeUndefined();
           expect(yield* bare("show", "main:rules.md")).toContain("violet");
           expect(yield* writer.readRulesBook(orgId)).toMatchObject({
             revision: saved.revision,
             changedBy: "Quill Vale",
           });
           const syncedAfter = yield* remoteFiles("main");
-          for (const file of ["claims/m1.md", "claims/m2.md", "claims/m3.md"])
+          for (const file of [
+            "claims/m1.md",
+            "claims/m2.md",
+            "claims/m3.md",
+            "claims/m4.md",
+            "claims/m5.md",
+          ])
             expect(syncedAfter).toContain(file);
           const journalAfter = yield* bare("show", `main:${journalPath}`);
-          for (const wakeupId of ["wake1", "wake2", "wake3"])
+          for (const wakeupId of ["wake1", "wake2", "wake3", "wake4", "wake5"])
             expect(journalAfter.match(new RegExp(`wake-up ${wakeupId}`, "g"))).toHaveLength(1);
-          expect(opened()).toBe(4);
+          expect(opened()).toBe(5);
           return;
         }
 
-        // Closing the rules PR loses or duplicates nothing, and later memory still syncs.
+        // Closing the rules PR persists the decline, clears the online-copy warning, loses or
+        // duplicates nothing, and later memory still syncs cleanly.
         pulls.get(1)!.state = "closed";
         yield* lander.sweep(orgId);
-        expect(yield* landing).toMatchObject({
-          _tag: "stuck",
-          reason: "The standing rules pull request was closed",
-        });
+        yield* settled;
+        expect(landingEpisodes.at(-1)?.failure).toBeUndefined();
         yield* writer.stage(orgId, "wake4", claim("m4"));
         yield* journal("wake4");
         expect(yield* landing).toMatchObject({ _tag: "merged" });
         yield* settled;
+        expect(landingEpisodes.at(-1)?.failure).toBeUndefined();
         expect(yield* bare("show", "main:rules.md")).not.toContain("violet");
         expect(yield* memory.readRules(orgId)).toContain("violet");
         const syncedAfterClose = yield* remoteFiles("main");
@@ -2103,6 +2125,39 @@ jobs:
             (request) => request.method === "POST" && request.path === `/repos/${repo}/pulls`,
           ),
         ).toHaveLength(3);
+      }).pipe(Effect.provide(writerLayer));
+    }
+
+    if (scenario === "owner-rules-closed") {
+      // Across a restart, the declined rules PR stays closed and online-copy stays healthy;
+      // re-saving the same local rules text clears the decline and opens a fresh PR.
+      yield* Effect.gen(function* () {
+        const memory = yield* Memory.Memory;
+        const writer = yield* Writer.MemoryWriter;
+        const lander = yield* Lander.MemoryLander;
+        yield* settled;
+        expect(pulls.size).toBe(5);
+        expect(landingEpisodes.at(-1)?.failure).toBeUndefined();
+        const current = yield* writer.readRulesBook(orgId);
+        expect(current.text).toContain("violet");
+        yield* writer.saveRulesBook(
+          { orgId, revision: current.revision, text: current.text },
+          Effect.succeed("Quill Vale"),
+        );
+        expect(yield* landing).toEqual({ _tag: "waiting" });
+        expect(pulls.size).toBe(6);
+        approved.add(6);
+        yield* lander.sweep(orgId);
+        expect(yield* landing).toMatchObject({ _tag: "merged" });
+        yield* settled;
+        expect(yield* bare("show", "main:rules.md")).toContain("violet");
+        expect(yield* memory.readRules(orgId)).toContain("violet");
+        const finalFiles = yield* bare("ls-tree", "-r", "--name-only", "main");
+        for (const file of ["claims/m1.md", "claims/m2.md", "claims/m3.md", "claims/m4.md"])
+          expect(finalFiles).toContain(file);
+        const finalJournal = yield* bare("show", `main:${journalPath}`);
+        for (const wakeupId of ["wake1", "wake2", "wake3", "wake4"])
+          expect(finalJournal.match(new RegExp(`wake-up ${wakeupId}`, "g"))).toHaveLength(1);
       }).pipe(Effect.provide(writerLayer));
     }
 

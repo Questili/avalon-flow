@@ -496,17 +496,30 @@ it.live.each([
         yield* writer.stage(orgId, "wake1", item("other", "Other", { links: ["permission:all"] }));
         // A second and third open item sharing the same link succeed directly without `besides` or verbatim quotes.
         yield* writer.stage(orgId, "wake1", item("messages", messages));
-        yield* writer.stage(orgId, "wake1", item("third", "Third"));
+        yield* writer.stage(
+          orgId,
+          "wake1",
+          item("third", "Third", { quote: "Fabricated quote not in the owner message" }),
+        );
         // Same id saying something else still conflicts.
         const conflict = yield* stage(item("repos", "Forged"));
         expect(conflict).toMatchObject({ _tag: "MemoryConflict", existingId: "repos" });
         expect(conflict).not.toHaveProperty("shared");
         const committed = yield* writer.commitWakeup(orgId, "wake1", "completed");
         const show = (file: string) => git(paths.writer, ["show", `${committed.commit}:${file}`]);
-        expect(yield* show("decisions/messages.md")).toContain(messages);
+        const messagesSaved = yield* show("decisions/messages.md");
+        expect(messagesSaved).toContain(messages);
+        // Without a matching quote, honest attribution stores it as the agent's own note.
+        expect(messagesSaved).toContain("trust: agent");
+        expect(messagesSaved).toContain(`said_by: ${agentId}`);
+        expect(messagesSaved).not.toContain("quote:");
+        const thirdSaved = yield* show("decisions/third.md");
+        expect(thirdSaved).toContain("Third");
+        expect(thirdSaved).toContain("trust: agent");
+        expect(thirdSaved).toContain(`said_by: ${agentId}`);
+        expect(thirdSaved).not.toContain("quote:");
         expect(yield* show("decisions/repos.md")).toContain(repos);
         expect(yield* show("decisions/repos.md")).toContain("status: open");
-        expect(yield* show("decisions/third.md")).toContain("Third");
         return;
       }
       if (scenario === "two-leads") {
