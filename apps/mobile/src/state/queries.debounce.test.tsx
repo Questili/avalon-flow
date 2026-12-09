@@ -27,6 +27,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("./session", () => ({
   environmentSession: { sessionStateAtom: () => mocks.sessionAtom },
+  useEnvironmentsWithScope: (
+    environments: ReadonlyArray<{ readonly environmentId: EnvironmentId }>,
+  ) => new Set(environments.map((e) => e.environmentId)),
 }));
 vi.mock("./presentation", () => ({
   useEnvironmentPresentation: () => ({

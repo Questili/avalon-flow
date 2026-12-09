@@ -712,6 +712,18 @@
       "types": "./src/state/queryPersistence.ts",
       "default": "./src/state/queryPersistence.ts"
     },
+    "./state/use-debounced-value": {
+      "types": "./src/state/useDebouncedValue.ts",
+      "default": "./src/state/useDebouncedValue.ts"
+    },
+    "./state/query-hooks": {
+      "types": "./src/state/queryHooks.ts",
+      "default": "./src/state/queryHooks.ts"
+    },
+    "./state/older-settled-shelf-hooks": {
+      "types": "./src/state/olderSettledShelfHooks.ts",
+      "default": "./src/state/olderSettledShelfHooks.ts"
+    },
     "./pull-request-markdown": {
       "types": "./src/pullRequestMarkdown.ts",
       "default": "./src/pullRequestMarkdown.ts"
