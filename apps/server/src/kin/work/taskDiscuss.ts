@@ -28,7 +28,7 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import { isKeySent } from "../chat/keySent.ts";
 import { actingPeopleForAgent, taskChatRoleFor } from "../chat/memberAccess.ts";
-import { readableFrom, visibleToPeople } from "../chat/sharing.ts";
+import { readableFrom, taskViewerFloor, visibleToPeople } from "../chat/sharing.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { shortHash } from "../shortHash.ts";
@@ -850,11 +850,7 @@ export const lastHolderMessageByTask = Effect.fn("KinTaskDiscuss.lastHolderMessa
         AND c.archived_at IS NULL
         AND m.status = 'posted' AND m.kind = 'text' AND m.body <> ''
         AND ${visibleToPeople(sql, "m")}
-        AND m.seq >= COALESCE((
-          SELECT MAX(vm.joined_seq) FROM kin_chat_members vm
-          WHERE vm.org_id = m.org_id AND vm.chat_id = m.chat_id
-            AND vm.principal_kind = 'person' AND vm.person_id = ${personId}
-        ), 0)
+        AND m.seq >= ${taskViewerFloor(sql, sql`m.org_id`, sql`m.chat_id`, personId)}
         AND (
           (r.owner_kind = 'person' AND m.author_kind = 'human' AND m.author_person_id = r.owner_id)
           OR (r.owner_kind = 'agent' AND m.author_kind = 'agent' AND m.author_agent_id = r.owner_id)
@@ -992,11 +988,7 @@ export const taskDiscussionSummaries = Effect.fn("KinTaskDiscuss.summaries")(fun
           WHERE m2.org_id = m.org_id AND m2.chat_id = m.chat_id
             AND m2.status = 'posted' AND m2.kind = 'text'
             AND ${visibleToPeople(sql, "m2")}
-            AND m2.seq >= COALESCE((
-              SELECT MAX(vm.joined_seq) FROM kin_chat_members vm
-              WHERE vm.org_id = m2.org_id AND vm.chat_id = m2.chat_id
-                AND vm.principal_kind = 'person' AND vm.person_id = ${personId}
-            ), 0)
+            AND m2.seq >= ${taskViewerFloor(sql, sql`m2.org_id`, sql`m2.chat_id`, personId)}
         )`;
     const decodeAttachmentNames = Schema.decodeUnknownOption(
       Schema.fromJsonString(Schema.Array(Schema.Struct({ name: Schema.optional(Schema.String) }))),

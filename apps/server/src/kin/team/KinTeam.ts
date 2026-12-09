@@ -299,27 +299,48 @@ const make = Effect.gen(function* () {
           })
         : Option.getOrUndefined(yield* repo.getChat({ orgId, chatId: found }));
     if (room === undefined) return yield* missing();
-    const members = (yield* repo.listMembers(room)).filter((member) => member.leftAt === null);
-    const join = (principal: KinPrincipal, role: "owner" | "member", mutedUntil: string | null) =>
-      repo.addMember({
+    const allMembers = yield* repo.listMembers(room);
+    const members = allMembers.filter((member) => member.leftAt === null);
+    const join = (principal: KinPrincipal, role: "owner" | "member", mutedUntil: string | null) => {
+      const prior = allMembers.find((member) =>
+        principal._tag === "person"
+          ? member.principal._tag === "person" && member.principal.personId === principal.personId
+          : member.principal._tag === "agent" && member.principal.agentId === principal.agentId,
+      );
+      return repo.addMember({
         orgId,
         chatId: room.chatId,
-        memberId: KinMemberId.make(SecureRandom.uuidV4Unsafe()),
+        memberId: prior?.memberId ?? KinMemberId.make(SecureRandom.uuidV4Unsafe()),
         principal,
         role,
         joinedAt: now,
         leftAt: null,
-        mutedUntil,
+        mutedUntil: prior?.mutedUntil ?? mutedUntil,
       });
+    };
     const present = new Set(
       members.flatMap((m) => (m.principal._tag === "person" ? [m.principal.personId] : [])),
     );
+    const ownerPeople = yield* ownerLevelPeople(orgId).pipe(access);
+    const allowedOwners = new Set<string>([identity.owner.personId, ...ownerPeople]);
+    // End active Team-room rows for anyone below owner level (legacy demotion or brought back as
+    // a member) without deleting history or touching any other chat.
+    for (const member of members) {
+      if (member.principal._tag !== "person" || allowedOwners.has(member.principal.personId))
+        continue;
+      for (const item of yield* repo.leaveChat({ ...member, leftAt: now }))
+        yield* sql.afterCommit(hub.publish({ type: "waiting.updated", orgId, item }));
+      const gone = yield* repo.getMember(member);
+      if (Option.isSome(gone))
+        yield* sql.afterCommit(hub.publish({ type: "member.removed", orgId, member: gone.value }));
+      present.delete(member.principal.personId);
+    }
     // The owner and co-owners only, muted for good: the room never notifies anyone.
     if (!present.has(identity.owner.personId)) {
       yield* join({ _tag: "person", personId: identity.owner.personId }, "owner", TEAM_ROOM_MUTED);
       present.add(identity.owner.personId);
     }
-    for (const personId of yield* ownerLevelPeople(orgId).pipe(access))
+    for (const personId of ownerPeople)
       if (!present.has(personId as KinPersonId)) {
         yield* join(
           { _tag: "person", personId: personId as KinPersonId },
@@ -902,6 +923,7 @@ const make = Effect.gen(function* () {
             ),
             body: `${oneLine(input.question)}\n${message.body}`,
             relay: { kind: "sent_by", agentId: ctx.agentId },
+            composedIn: { agentId: ctx.agentId, wakeupId: ctx.wakeupId },
             discussionId,
             silent: true,
           });

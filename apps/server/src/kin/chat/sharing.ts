@@ -1,10 +1,10 @@
 import {
+  KIN_TEAM_ROOM_TEAM_ID,
   kinIsPeopleChat,
   type KinChat,
   type KinMessage,
   type KinPersonId,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -37,11 +37,67 @@ const notOwnerSql = (org: string, chat: string, person: string) =>
     AND owner.chat_id = ${chat} AND owner.role = 'owner' AND owner.principal_kind = 'person'
     AND owner.person_id = ${person})`;
 
+const nonOwnerMemberSql = (alias: string) =>
+  `${alias}.principal_kind = 'person' AND ${alias}.left_at IS NULL
+    AND NOT ${ownerLevelSql(`${alias}.org_id`, `${alias}.person_id`)}
+    AND NOT (${alias}.role = 'owner' AND EXISTS (SELECT 1 FROM kin_agents a
+      WHERE a.org_id = ${alias}.org_id AND a.owner_person_id = ${alias}.person_id))`;
+
+/**
+ * Moves `shared_from_seq` to `last_seq + 1` whenever a non-task chat turns shared (no other active
+ * non-owner-level reader besides `memberId`), or initializes it on first share. `shared_at` is unused.
+ */
+export const advanceSharedFloor = Effect.fn("KinChatSharing.advanceSharedFloor")(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly orgId: string;
+    readonly chatId: string;
+    readonly memberId: string;
+    readonly groupOnly?: true;
+    readonly preserveOwnerFloor?: boolean;
+  },
+) {
+  const otherActiveNonOwner = sql`EXISTS (SELECT 1 FROM kin_chat_members other
+    WHERE other.org_id = c.org_id AND other.chat_id = c.chat_id
+      AND other.member_id <> ${input.memberId}
+      AND ${sql.literal(nonOwnerMemberSql("other"))})`;
+  const preserveOwner = input.preserveOwnerFloor === true;
+  const groupGuard =
+    input.groupOnly === true
+      ? sql`AND c.kind <> 'direct' AND c.task_record_id IS NULL
+          AND (c.team_id IS NULL OR c.team_id <> ${KIN_TEAM_ROOM_TEAM_ID})`
+      : sql``;
+  // A demoted co-owner may have created the group (role = 'owner'), so `nonOwnerMemberSql` alone
+  // identifies them; a join also allows a co-owner to initialize `shared_from_seq` on a fresh chat.
+  const memberGuard =
+    input.groupOnly === true
+      ? sql`${sql.literal(nonOwnerMemberSql("m"))}`
+      : sql`m.left_at IS NULL AND m.principal_kind = 'person'
+          AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))}`;
+  const rows = yield* sql`UPDATE kin_chats AS c SET shared_from_seq = c.last_seq + 1
+    WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId}
+      ${groupGuard}
+      AND (
+        (c.shared_from_seq IS NULL AND c.task_record_id IS NULL
+          AND (${input.groupOnly === true ? sql`NOT ${otherActiveNonOwner}` : sql`1 = 1`}))
+        OR (c.kind <> 'direct' AND c.task_record_id IS NULL
+          AND (c.team_id IS NULL OR c.team_id <> ${KIN_TEAM_ROOM_TEAM_ID})
+          AND NOT ${otherActiveNonOwner}
+          AND (${preserveOwner ? 0 : 1} = 1 OR EXISTS (SELECT 1 FROM kin_chat_members nm
+            WHERE nm.org_id = c.org_id AND nm.chat_id = c.chat_id
+              AND nm.member_id = ${input.memberId} AND ${sql.literal(nonOwnerMemberSql("nm"))})))
+      )
+      AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id
+        AND m.chat_id = c.chat_id AND m.member_id = ${input.memberId}
+        AND ${memberGuard})
+    RETURNING chat_id`;
+  return rows.length > 0;
+});
+
 /**
  * In the transaction that makes a member active: a person besides the owner reads from the next
- * seq on (unless restoring the same reader's history), and the chat is shared once and for good.
- * Everything before
- * `shared_from_seq` was written for the owner alone. Returns whether this join shared the chat.
+ * seq on (or from `MAX(shared_from_seq, chooser.joined_seq)` when `showEarlier` and the chat is
+ * already shared right now). Delegates the shared-floor move to `advanceSharedFloor`.
  */
 export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
   sql: SqlClient.SqlClient,
@@ -51,15 +107,43 @@ export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
     readonly memberId: string;
     readonly preserveHistory?: true;
     readonly showEarlier?: boolean | undefined;
+    readonly showEarlierBy?: string | undefined;
   },
 ) {
-  const now = yield* Clock.currentTimeMillis;
   const showEarlier = input.showEarlier === true ? 1 : 0;
-  if (input.preserveHistory !== true)
+  const otherActiveNonOwner = sql`EXISTS (SELECT 1 FROM kin_chat_members other
+    WHERE other.org_id = c.org_id AND other.chat_id = c.chat_id
+      AND other.member_id <> ${input.memberId}
+      AND ${sql.literal(nonOwnerMemberSql("other"))})`;
+  if (input.preserveHistory === true) {
+    yield* sql`UPDATE kin_chat_members AS m SET joined_seq = (
+      SELECT CASE
+        WHEN c.task_record_id IS NOT NULL
+        THEN MAX(COALESCE(m.joined_seq, 0), COALESCE(c.shared_from_seq, 1))
+        WHEN ${otherActiveNonOwner} AND c.shared_from_seq IS NOT NULL
+        THEN MAX(COALESCE(m.joined_seq, 0), c.shared_from_seq)
+        ELSE c.last_seq + 1 END
+      FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id)
+    WHERE m.org_id = ${input.orgId} AND m.member_id = ${input.memberId} AND m.left_at IS NULL
+      AND ${sql.literal(nonOwnerMemberSql("m"))}
+      AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))}
+      AND EXISTS (SELECT 1 FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id
+        AND c.kind <> 'direct'
+        AND (c.team_id IS NULL OR c.team_id NOT LIKE 'people:%'))`;
+  } else {
     yield* sql`UPDATE kin_chat_members AS m SET joined_seq = CASE
       WHEN m.principal_kind = 'person' AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))}
       THEN (SELECT CASE
-        WHEN ${showEarlier} = 1 AND c.shared_at IS NOT NULL THEN COALESCE(c.shared_from_seq, c.last_seq + 1)
+        WHEN ${showEarlier} = 1 AND (${otherActiveNonOwner} OR c.task_record_id IS NOT NULL)
+        THEN CASE
+          WHEN c.shared_from_seq IS NULL AND c.task_record_id IS NULL THEN c.last_seq + 1
+          ELSE MAX(
+            COALESCE(c.shared_from_seq, 1),
+            COALESCE((SELECT chooser.joined_seq FROM kin_chat_members chooser
+              WHERE chooser.org_id = c.org_id AND chooser.chat_id = c.chat_id
+                AND chooser.member_id = ${input.showEarlierBy ?? null}
+                AND chooser.left_at IS NULL), 0)
+          ) END
         ELSE c.last_seq + 1 END
         FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id)
       WHEN m.principal_kind = 'agent'
@@ -67,20 +151,51 @@ export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
         FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id)
       ELSE 0 END
     WHERE m.org_id = ${input.orgId} AND m.member_id = ${input.memberId} AND m.left_at IS NULL`;
-  const shared = yield* sql`UPDATE kin_chats AS c SET shared_at = ${now},
-      shared_from_seq = c.last_seq + 1
-    WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId} AND c.shared_at IS NULL
-      AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id
-        AND m.chat_id = c.chat_id AND m.member_id = ${input.memberId} AND m.left_at IS NULL
-        AND m.principal_kind = 'person' AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))})
-    RETURNING chat_id`;
-  return shared.length > 0;
+  }
+  return yield* advanceSharedFloor(sql, {
+    orgId: input.orgId,
+    chatId: input.chatId,
+    memberId: input.memberId,
+    preserveOwnerFloor: input.preserveHistory === true,
+  });
 });
 
+/** SQL predicate for whether `chatAlias` (`kin_chats`) is shared right now. */
+export const chatSharedSql = (chatAlias: string) =>
+  `(${chatAlias}.task_record_id IS NOT NULL OR EXISTS (SELECT 1 FROM kin_chat_members sm
+    WHERE sm.org_id = ${chatAlias}.org_id AND sm.chat_id = ${chatAlias}.chat_id
+      AND ${nonOwnerMemberSql("sm")}))`;
+
 /**
- * Whether anyone below owner level (`KinAccess`), other than the owner member of the chat's
- * leads, reads the chat now, or did once it was shared (`shared_at`). A co-owner's own chat with a
- * lead is theirs as the owner's is his. None found is shared.
+ * Floor for a task chat viewer (who may not have a member row yet): 0 for owner-level people,
+ * else the greater of any member row's `joined_seq` and the task chat's `shared_from_seq`.
+ */
+export const taskViewerFloor = (
+  sql: SqlClient.SqlClient,
+  orgId: string | Statement.Fragment,
+  chatId: string | Statement.Fragment,
+  personId: string | Statement.Fragment,
+) =>
+  sql`MAX(
+    COALESCE((
+      SELECT MAX(vm.joined_seq) FROM kin_chat_members vm
+      WHERE vm.org_id = ${orgId} AND vm.chat_id = ${chatId}
+        AND vm.principal_kind = 'person' AND vm.person_id = ${personId}
+    ), 0),
+    CASE WHEN EXISTS (
+      SELECT 1 FROM kin_people vp
+      WHERE vp.org_id = ${orgId} AND vp.person_id = ${personId}
+        AND ${sql.literal(ownerLevelSql("vp.org_id", "vp.person_id"))}
+    ) THEN 0 ELSE COALESCE((
+      SELECT tc.shared_from_seq FROM kin_chats tc
+      WHERE tc.org_id = ${orgId} AND tc.chat_id = ${chatId} AND tc.task_record_id IS NOT NULL
+    ), 0) END
+  )`;
+
+/**
+ * Whether a chat is shared right now: task chats stay always shared; otherwise anyone below owner
+ * level (`KinAccess`), other than the owner member of the chat's leads, is currently active
+ * (`left_at IS NULL`; `kin_chats.shared_at` is left unused). None found is shared.
  */
 export const chatShared = Effect.fn("KinChatSharing.chatShared")(function* (
   sql: SqlClient.SqlClient,
@@ -88,29 +203,26 @@ export const chatShared = Effect.fn("KinChatSharing.chatShared")(function* (
 ) {
   const rows = yield* sql`SELECT 1 FROM kin_chats c
     WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId}
-      AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id
-        AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
-        AND (m.left_at IS NULL OR c.shared_at IS NOT NULL)
-        AND NOT ${sql.literal(ownerLevelSql("m.org_id", "m.person_id"))}
-        AND NOT (m.role = 'owner' AND EXISTS (SELECT 1 FROM kin_agents a
-          WHERE a.org_id = m.org_id AND a.owner_person_id = m.person_id)))
+      AND NOT ${sql.literal(chatSharedSql("c"))}
     LIMIT 1`;
   return rows.length === 0;
 });
 
 /**
  * The chat's history floor: the first seq a shared turn may see of it. The latest join among the
- * people in it now besides its owner, never below where it was first shared; a re-join raises it.
- * NULL for a chat never shared or not found, so a shared turn sees none of it.
+ * people in it now besides its owner, never below `shared_from_seq` (1 on task chats); a re-join
+ * or demotion raises it. NULL for a non-task chat never shared or not found.
  */
 export const historyFloor = (
   sql: SqlClient.SqlClient,
   orgId: string | Statement.Fragment,
   chatId: string | Statement.Fragment,
 ) =>
-  sql`(SELECT MAX(c.shared_from_seq, COALESCE((SELECT MAX(m.joined_seq) FROM kin_chat_members m
-      WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
-        AND m.left_at IS NULL AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))}), 0))
+  sql`(SELECT MAX(
+      CASE WHEN c.task_record_id IS NOT NULL THEN COALESCE(c.shared_from_seq, 1) ELSE c.shared_from_seq END,
+      COALESCE((SELECT MAX(m.joined_seq) FROM kin_chat_members m
+        WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
+          AND m.left_at IS NULL AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))}), 0))
     FROM kin_chats c WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId})`;
 
 /** The first seq `memberId` may read: their join's, 0 for the owner; no member reads from 0. */
@@ -118,7 +230,7 @@ const joinedFrom = (sql: SqlClient.SqlClient, orgId: string, memberId: string) =
   sql`COALESCE((SELECT joined.joined_seq FROM kin_chat_members joined
     WHERE joined.org_id = ${orgId} AND joined.member_id = ${memberId}), 0)`;
 
-const handoffPrefixes = ["kin-handoff:", "kin-handoff-back:", "kin-forwarded-context-"] as const;
+const handoffPrefixes = ["kin-handoff:", "kin-handoff-back:"] as const;
 
 export const visibleToPeople = (sql: SqlClient.SqlClient, alias = "kin_messages") =>
   sql`NOT (${sql.literal(`${alias}.discussion_id IS NULL AND (${alias}.relay_json IS NULL

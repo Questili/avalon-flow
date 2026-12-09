@@ -813,7 +813,10 @@ it.effect(
       assert.include((yield* nativeRuns())[0]?.origin ?? "", "group-a");
       assert.equal((yield* nativeCard()).widget.chatId, "group-a");
       // Someone joined since: the private schedule speaks in the owner's chat, owner-only.
-      yield* sql`UPDATE kin_chats SET shared_at = 1 WHERE chat_id = 'group-a'`;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+        VALUES ('teammate-a', ${orgId}, 'teammate-a', 'Teammate', '2026-11-07T00:00:00.000Z', 'member')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('group-teammate', ${orgId}, 'group-a', 'person', 'teammate-a', 'member', '2026-11-07T00:00:00.000Z')`;
       yield* runNow();
       assert.isNull((yield* nativeRuns())[1]?.origin ?? null);
     }).pipe(Effect.provide(layer));

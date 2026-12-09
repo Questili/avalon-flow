@@ -34,11 +34,9 @@ import * as KinBudget from "../lead/KinBudget.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { isOrgPaused } from "../lead/orgState.ts";
 import { isCheckoutPath } from "../memory/checkoutPaths.ts";
-import { spent } from "../memory/keeping.ts";
 import {
   MEMORY_WRITE_FAILURE_WORDS,
   memoryWriteFailure,
-  observeMemoryWrite,
   saveMemoryWriteFailure,
   type MemoryWriteFailure,
 } from "../memory/writeFailure.ts";
@@ -132,7 +130,7 @@ Read ${scratch}/material.json. It lists every original since the last good dream
 1b. Keep one relationship item per client with trust agent (kind relationship, links ["client:C-3"] with its key), from that client's touches, chats and work: who they are and who decides, how they like to work, what was promised and what annoyed them (with dates), the dynamic with us and why, and what they might want next. Never put to-dos, status, meeting dates, amounts owed or last contact in it. Revise yours as they change; what a person said about them stays in its own item, as rule 4 says. Commercial terms and what they are charged go in a second relationship item with sensitive true.
 1c. Entries of kind edit show what a person changed in an agent's draft, before and after. When more than one shows the same kind of change to a draft's wording, not its facts, write it once, in one person item under people/, as that person's preference for drafts, with one of those entries as its source and its said_by and trust, and all of them in dream.json. It is kept as theirs, so it says only what the edits show and in how many, without names or details from them. Cite an edit entry for nothing else but a fact the person typed: its "changed" lists their words ("now") in place of the draft's ("was"). Write each fact the person typed (a rate, a date, a name) in one item with the entry's said_by and trust and quote = one whole "now", with that quote as the entire body. The rest of a draft is not a fact yet: no other item, a relationship one included, cites the edit.
 2. Edit only item files and journal/. Never delete a file. Never edit rules.md or INDEX.md. Do not run git.
-3. A new item, or one whose source changes, takes source = the material ref, and said_by and trust = that entry's saidBy and trust. When that entry is a chat message a person wrote, the item also takes quote = their exact words from it that say it, at most 400 characters. Never change an item's quote.
+3. A new item, or one whose source changes, takes source = the material ref, and said_by and trust = that entry's saidBy and trust. When that entry is a chat message a person wrote, include quote = their exact words from it that say it; without a matching quote, it is saved as the dream's own note (trust agent). Never change an item's quote.
 4. An item with trust owner or member holds what a person said: leave it exactly as it is, and never supersede, close or move it. You may write your own item that cites it, as your own conclusion: source = its material ref, trust agent (external if that item's is), and no quote. The same goes for any item you make from another item, a reminder included.
 5. Give every item you create or change, and every material entry marked "unlabelled", a front-matter line "sensitive: true" or "sensitive: false". true is for the owner alone: access (credentials, where they are kept, who holds them, how to get in); money and commercial terms (what a client is charged, what people or suppliers are paid, discounts, margins, bank and billing details); an arrangement with a client or partner the team isn't meant to know, such as a client lending the company their subscription; and anything the owner asked to keep private. false is ordinary company knowledge the team can know, such as project status. When unsure, true. Never change true to false, never remove the line, and an item you merge others into is true if any of them was. Leave shared_by and shared_from alone, and never edit an item that has shared_from.
 6. Write ${scratch}/dream.json:
@@ -394,53 +392,6 @@ const make = Effect.gen(function* () {
     return { tree, special, dreamJson };
   });
 
-  /**
-   * Retires notes that were never memory and whose moment has passed, on the default branch and
-   * without the owner: `spent` matches only obvious to-dos, follow-ups and progress. Left alone:
-   * a teammate's words, anything the owner chose who may know, and every kind but commitments and
-   * claims. Runs `reconcileSharing` first; a failure here never fails the dream.
-   */
-  const retiredKinds = new Set(["commitment", "claim"]);
-  const retireSpent = Effect.fn("DreamRunner.retireSpent")(
-    function* (orgId: KinOrgId, memoryWriter: Writer.MemoryWriter["Service"]) {
-      yield* memoryWriter.reconcileSharing(orgId).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Kin nightly pass could not reconcile retired memory's sharing", {
-            orgId,
-            cause,
-          }),
-        ),
-      );
-      const now = yield* Clock.currentTimeMillis;
-      const labels = yield* storedLabels(orgId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
-      const retired = [];
-      for (const item of yield* memory.items(orgId)) {
-        const { head } = item;
-        if (
-          head.shared_from !== undefined ||
-          head.shared_by !== undefined ||
-          labels.held.has(head.id) ||
-          labels.shared.has(head.id) ||
-          !retiredKinds.has(head.kind) ||
-          !spent(item, now)
-        )
-          continue;
-        const result = yield* memoryWriter.retire(orgId, { itemId: head.id, by: "nightly" });
-        if (result.retired) retired.push(head.id);
-      }
-      if (retired.length > 0)
-        yield* Effect.logInfo("Kin nightly pass retired spent notes", { orgId, retired });
-    },
-    (effect, orgId) =>
-      observeMemoryWrite(notices.writeEpisode, orgId, "spent-notes", effect).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Kin nightly pass could not retire spent notes", { orgId, cause }),
-        ),
-      ),
-  );
-
   /** A dream turn spends from the day's budget as a wake-up does; a failed read only logs. */
   const charge = Effect.fn("DreamRunner.charge")(
     function* (orgId: KinOrgId, threadId: ThreadId) {
@@ -507,7 +458,14 @@ const make = Effect.gen(function* () {
     const paused = isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     const pausedFailure = "Avalon Flow was paused during the dream";
     if (Option.isNone(writer)) return failed(["The memory writer is not available"]);
-    yield* retireSpent(orgId, writer.value);
+    yield* writer.value.reconcileSharing(orgId).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin nightly pass could not reconcile retired memory's sharing", {
+          orgId,
+          cause,
+        }),
+      ),
+    );
     const base = yield* writer.value.dreamBase(orgId);
     yield* sql`UPDATE kin_dream_runs SET base_head = ${base.head}
       WHERE org_id = ${orgId} AND dream_id = ${dreamId} AND status = 'running' RETURNING dream_id`;

@@ -6,6 +6,7 @@ import {
   KIN_ACCOUNT_PAGE as ACCOUNT,
   KIN_CONNECTIONS_COPY as COPY,
   KIN_MY_MAILBOX_COPY as MINE,
+  KIN_TOOL_AUDIENCES,
   kinConnectionProvider,
   kinTakesMailbox,
   kinAcceptAll,
@@ -14,9 +15,11 @@ import {
   kinConnectionStatus,
   kinIsMailConnection,
   kinSuggestedModes,
+  kinToolAudienceOptionLabel,
   kinToolCopy,
   kinToolHoldCopy,
   kinToolModeOptionLabel,
+  kinToolOwnerOnlyCopy,
   kinToolRows,
   kinToolMark,
   type KinToolRow,
@@ -27,6 +30,7 @@ import type {
   EnvironmentId,
   KinConnectionCallsInput,
   KinConnectionId,
+  KinConnectionToolAudience,
   KinConnectionToolMode,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -89,6 +93,16 @@ function ConnectionRecord(props: {
   const detail = Option.getOrNull(AsyncResult.value(result));
   const nowMs = useNowMinuteMs();
   const setModes = useAtomCommand(kinClient.connectionSetToolModes, { reportFailure: false });
+  const setAudience = useAtomCommand(kinClient.connectionSetToolAudience, { reportFailure: false });
+  const canSetAudience = useAtomValue(
+    kinClient.connectionSetToolAudience.permissionAtom(environmentId),
+  );
+  const setTeammatesAllowed = useAtomCommand(kinClient.connectionSetTeammatesAllowed, {
+    reportFailure: false,
+  });
+  const canSetTeammates = useAtomValue(
+    kinClient.connectionSetTeammatesAllowed.permissionAtom(environmentId),
+  );
   const accept = useAtomCommand(kinClient.connectionAccept, { reportFailure: false });
   const refresh = useAtomCommand(kinClient.connectionRefresh, { reportFailure: false });
   const update = useAtomCommand(kinClient.connectionUpdate, { reportFailure: false });
@@ -160,6 +174,15 @@ function ConnectionRecord(props: {
     if (busy !== null || mode === row.mode) return;
     void run(`tool:${row.name}`, "change that tool", () =>
       setModes({ environmentId, input: { ...ref, modes: kinToolMark(row, mode) } }),
+    );
+  };
+  const markAudience = (row: KinToolRow, audience: KinConnectionToolAudience) => {
+    if (busy !== null || audience === row.audience) return;
+    void run(`audience:${row.name}`, "change who can use that tool", () =>
+      setAudience({
+        environmentId,
+        input: { ...ref, tool: row.name, audience, digest: row.digest },
+      }),
     );
   };
   const askSignInAgain = () => {
@@ -325,28 +348,63 @@ function ConnectionRecord(props: {
                 const mailLine = isMail && rawCopy.line !== null ? m(rawCopy.line) : null;
                 const holdCopy = kinToolHoldCopy(row);
                 const reasonLine = holdCopy === null ? null : m(holdCopy);
+                const ownerOnlyCopy = isMail ? null : kinToolOwnerOnlyCopy(row, connection);
+                const ownerOnlyLine = ownerOnlyCopy === null ? null : m(ownerOnlyCopy);
+                const showAudience =
+                  !isMail &&
+                  row.audience !== null &&
+                  canSetAudience &&
+                  connection.teammatesAllowed !== false;
                 return (
                   <View key={row.name}>
                     <View className="gap-1 bg-grouped-card pb-3">
                       <ListRowLayout
                         label={title}
-                        description={toolLine(row, reasonLine, mailLine, m)}
+                        description={toolLine(row, reasonLine, ownerOnlyLine, mailLine, m)}
                       />
-                      <View className="px-4">
-                        <SegmentedControl
-                          options={row.modes.map((mode) => {
-                            const label = m(kinToolModeOptionLabel(mode, isMail));
-                            return {
-                              value: mode,
-                              label,
-                              accessibilityLabel: `${title}: ${label}`,
-                            };
-                          })}
-                          selected={row.mode}
-                          onSelect={(mode) => markTool(row, mode)}
-                          size="compact"
-                          variant="card"
-                        />
+                      <View className="gap-2 px-4">
+                        <View className="gap-1">
+                          {showAudience ? (
+                            <Text textRole="footnote" className="text-foreground-secondary">
+                              {m(COPY.modeLabel)}
+                            </Text>
+                          ) : null}
+                          <SegmentedControl
+                            options={row.modes.map((mode) => {
+                              const label = m(kinToolModeOptionLabel(mode, isMail));
+                              return {
+                                value: mode,
+                                label,
+                                accessibilityLabel: `${title}: ${label}`,
+                              };
+                            })}
+                            selected={row.mode}
+                            onSelect={(mode) => markTool(row, mode)}
+                            size="compact"
+                            variant="card"
+                          />
+                        </View>
+                        {showAudience ? (
+                          <View className="gap-1">
+                            <Text textRole="footnote" className="text-foreground-secondary">
+                              {m(COPY.audienceLabel)}
+                            </Text>
+                            <SegmentedControl
+                              options={KIN_TOOL_AUDIENCES.map((audience) => {
+                                const label = m(kinToolAudienceOptionLabel(audience));
+                                return {
+                                  value: audience,
+                                  label,
+                                  accessibilityLabel: `${title}: ${label}`,
+                                };
+                              })}
+                              selected={row.audience}
+                              onSelect={(audience) => markAudience(row, audience)}
+                              size="compact"
+                              variant="card"
+                            />
+                          </View>
+                        ) : null}
                       </View>
                     </View>
                     {row.change === null ? null : (
@@ -416,6 +474,26 @@ function ConnectionRecord(props: {
               rows={rows}
             />
           </ListSection>
+
+          {!kinIsMailConnection(connection) &&
+          connection.teammatesAllowed !== undefined &&
+          canSetTeammates ? (
+            <ListSection footer={m(COPY.teammatesDetail)}>
+              <KinWorkToggleRow
+                label={m(COPY.teammatesTitle)}
+                value={connection.teammatesAllowed}
+                disabled={busy !== null}
+                onValueChange={(allowed) =>
+                  void run("teammates", "change that", () =>
+                    setTeammatesAllowed({
+                      environmentId,
+                      input: { ...ref, teammatesAllowed: allowed },
+                    }),
+                  )
+                }
+              />
+            </ListSection>
+          ) : null}
 
           <ListSection footer={m(COPY.reachDetail)}>
             <KinWorkToggleRow
@@ -495,6 +573,7 @@ function ConnectionRecord(props: {
 const toolLine = (
   row: KinToolRow,
   holdReasonLine: string | null,
+  ownerOnlyLine: string | null,
   mailLine: string | null,
   m: ReturnType<typeof useMessages>,
 ) =>
@@ -502,6 +581,7 @@ const toolLine = (
     row.change === null ? (mailLine ?? row.description) : null,
     row.state === "changed" ? m(COPY.changedTitle) : null,
     holdReasonLine,
+    ownerOnlyLine,
     row.alwaysAsk ? m(COPY.alwaysAsk) : null,
     row.openWeb ? m(COPY.openWeb) : null,
   ]

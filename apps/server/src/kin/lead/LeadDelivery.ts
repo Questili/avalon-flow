@@ -34,6 +34,7 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { KinChatHub } from "../chat/KinChatHub.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
+import { chatShared, historyFloor } from "../chat/sharing.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { sendClientMessageId } from "../reply/turnVoice.ts";
@@ -297,6 +298,15 @@ const make = Effect.gen(function* () {
     const { orgId } = delivery;
     if (delivery.kind === "card_tap") {
       if (Option.isNone(chat)) return;
+      if (yield* chatShared(sql, { orgId, chatId: delivery.chatId })) {
+        const [below] = yield* sql<{ ok: number }>`SELECT 1 AS ok
+          FROM kin_widgets w
+          JOIN kin_messages anchor ON anchor.org_id = w.org_id AND anchor.message_id = w.message_id
+          WHERE w.org_id = ${orgId} AND w.widget_id = ${delivery.widget.widgetId}
+            AND anchor.seq < COALESCE(${historyFloor(sql, orgId, delivery.chatId)}, 0)
+          LIMIT 1`;
+        if (below !== undefined) return;
+      }
       const answer = yield* decodeCardTapAnswer(delivery.widget.state);
       const messageId = cardTapFailureId(delivery.eventId);
       if (Option.isSome(yield* repo.getMessage({ orgId, messageId }))) return;

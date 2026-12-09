@@ -7,6 +7,8 @@ Runs the Avalon Flow server from a source build on the always-on Linux machine, 
 | File                                              | What it does                                                                                                                                                                                                                                            |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `setup.sh`                                        | As root, from `/root/kin-ops`: creates `kin` and the powerless `kin-agent` user, installs sandbox tools (`bubblewrap`, `socat`, `ripgrep`), handles AppArmor, turns on linger, masks sleep, installs units and policy, prints a checklist.              |
+| `kin`                                             | Wrapper installed to `~kin/.local/bin/kin` by `setup.sh` so a kin shell can run the current build's `kin` CLI against `~/.t3` with `KIN_ENABLED=true`.                                                                                                  |
+| `policy.json`                                     | Root-owned managed host policy installed to `/etc/t3code/policy.json` by `setup.sh` (locks linked environments, guest sharing, workflows, telemetry, browser cookie import, and updates off).                                                           |
 | `kin-server.service`                              | The server, as a systemd user unit for `kin`.                                                                                                                                                                                                           |
 | `kin-agent.socket`, `kin-agent@.service`          | Root-installed, socket-activated runner units (`/run/kin-agent/runner.sock`, `kin`-only) that spawn each fenced agent run as `kin-agent` without sudo, running `@anthropic-ai/sandbox-runtime` (bubblewrap) inside.                                     |
 | `kin-agent.slice`                                 | Shared systemd slice capping aggregate CPU/IO weight, RAM (`75%`) and tasks (`25%`) across all concurrent fenced agent runs.                                                                                                                            |
@@ -71,6 +73,12 @@ Team memory is the owner's switch in **Settings → Memory**, taking effect on t
   - Inside bubblewrap (`--unshare-net`, `--unshare-pid`, `--unshare-user`, `--disable-userns`), the agent sees only its own job folder and private loopback, cannot reach host loopback/LAN/Docker/metadata/abstract sockets, and reaches the web only through `srt`'s proxy (and Avalon Flow's MCP port through the in-sandbox forwarder). Raw TCP (`ssh` to arbitrary hosts, remote DBs), UDP, QUIC, and `ping` do not work inside the fence.
   - **Gatekeeper blast radius (plainly):** the runner, `srt`'s HTTP/SOCKS proxy, host-side `socat` bridges, and launch-time `rg` run _outside_ bubblewrap's network and folder namespace as `kin-agent` with `ReadWritePaths=/var/lib/kin-agent/work /var/lib/kin-agent/homes` and `ReadOnlyPaths=/var/lib/kin-agent/in`. A code-execution bug in the proxy, `socat`, or `rg` would break both the network namespace and per-turn separation — reaching other active runs' folders and per-run credentials under `/var/lib/kin-agent/` as well as host loopback/LAN/Docker/metadata services and host abstract Unix sockets as `kin-agent`. It still cannot reach `kin`'s database, SSH keys, memory deploy key, or home folder (`~kin/.t3`, `~kin/.ssh`, `~kin/.config/kin` stay protected by the separate OS user and `ProtectHome=tmpfs`).
 - **macOS hosts (for comparison):** macOS runs the same `srt` library via Seatbelt as the same user (no second user, "fence only"). Because macOS lacks a private loopback namespace, fenced agents on macOS cannot run their own loopback dev servers or drive a headless browser on loopback, and Go MCP clients that bypass proxies for loopback do not work there.
+- **The switch:** installing the fence turns nothing on. The server uses it only with `KIN_AGENT_FENCE=on` in `~/.t3/service.env`; unset or any other value means off, and agents run exactly as before. Today no run is sent into the fence even when it is on: wiring agents' runs to it is the next piece of work.
+- **Sign-ins inside the fence:** a fenced run gets its provider's sign-in from the server's environment only; no sign-in file is ever copied in, and nothing is copied back.
+  - **Claude:** an API key (`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`), or for a subscription a token made once with `claude setup-token` and set as `CLAUDE_CODE_OAUTH_TOKEN` in `~/.t3/service.env`. The stored login (`~/.claude/.credentials.json`) is not handed in: the run's own shell could read its refresh token, and a refresh inside the run might sign out the owner's own Claude. `apiKeyHelper` is not supported, because it is a command on the host. Bedrock, Vertex and Foundry are not supported yet: their cloud sign-ins live outside the fence.
+  - **Codex:** can't run fenced yet. T3 runs one shared app-server for every thread, so a fenced thread would need its own, and the ChatGPT login's token socket doesn't cross into the fence. Codex's own traffic does go through the fence's proxy.
+  - **Every other provider** (Cursor, OpenCode, Grok, Kiro, Pi, Antigravity, Muse): can't run fenced yet; none has a list of what to hand in.
+  - Whatever sign-in a run holds, that run's own shell can read.
 - **Version marker (`/etc/kin-agent/version`):** records `FENCE_VERSION=1` and `FENCE_MCP_PORT=<port>` rendered from `ops/kin/host/fence-version`. The server checks both on startup and refuses fenced runs with a plain message if the installed unit is missing, the wrong version, or configured for a different port.
 
 **On an existing host**, run this once as the administrator (idempotent; it never restarts a running `kin-server`, and removes any pre-rework `kin-agent-firewall.service` / `/etc/kin-agent/firewall.nft` if present):
@@ -101,8 +109,8 @@ KIN_MEMORY_SSH_COMMAND="ssh -i /home/kin/.config/kin/kin-memory-deploy-key -o Id
 
 Point `KIN_MEMORY_REPOSITORIES` at the SSH URL (`git@github.com:<owner>/<memory repo>.git`), make sure `~/.ssh/known_hosts` holds GitHub's host key, and restart `kin-server`. Keeping the key out of `~/.ssh` keeps it to the memory repo alone. **Who can read the key.** Anything that runs as `kin`: Avalon Flow's server, and an agent's shell in a turn only the owner and co-owners read that has read no outside text (chats with other people, and turns that read outside text, get no shell). Keep GitHub's own containment as a second wall:
 
-- While every lead is at L0, protect `main` in the memory repo with a ruleset that requires a pull request and the `memory-check` workflow, with no bypass for this deploy key. The key can then update every ref except `main`, so a branch it pushes is never trusted on its own (see `ops/kin/memory-repo/README.md`, Workflow permissions).
-- Raising a lead to L1 (whose memory writes Avalon Flow merges into `main`) wants a key no agent can read. An owner-only turn's shell can read this one, so L1 gives that agent's shell `main` too. It stays the owner's call.
+- Protect `main` in the memory repo with a ruleset that requires a pull request and the `memory-check` workflow, with no bypass for this deploy key. The key can then update every ref except `main`, so a branch it pushes is never trusted on its own (see `ops/kin/memory-repo/README.md`, Workflow permissions).
+- Keep the deploy key scoped to the memory repo alone and outside `~/.ssh`: an owner-only turn's shell runs as `kin`, so GitHub's ruleset and `CODEOWNERS` are what protect `main` and guard-rail files.
 
 **HTTPS.** Set `KIN_MEMORY_CREDENTIAL_HELPER` to a git credential helper's name or absolute path, with an `https://` repo URL.
 
@@ -135,26 +143,15 @@ KIN_ENABLED=true node ~/kin-current/apps/server/dist/bin.mjs kin lead create --b
   --model claudeAgent:<model>
 ```
 
-The lead starts at L0 with a direct chat to you. Models are `<provider instance id>:<model>`, and both must be Claude instances: a lead runs only on Claude. Instead of `--session` you can pass `--person kin-default-owner`. Either one has to resolve to the Avalon Flow owner.
+The lead starts at L0 with a direct chat to you. `--model` takes `<provider instance id>:<model>` on a supported provider (Claude by default, or OpenAI once **Agents on other providers** is on in Settings → Agents; see [docs/kin/providers.md](../../../docs/kin/providers.md)). Instead of `--session` you can pass `--person kin-default-owner`. Either one has to resolve to the Avalon Flow owner.
 
 A charter says what the lead does, in the words the lead should use with you. Write what it does itself, not what it hands away: a lead told it "never does another lead's work" will send you to ask someone else. For a chief of staff, something like: "The owner's chief of staff and front door. Takes any request and answers it from what it can read: repos, PRs, CI and memory. Keeps one agenda across leads, runs reminders and routines, and sends a short daily brief." Change one later with `kin lead charter <agent id> --charter <text>`; it applies at the lead's next turn.
 
 Running it again with the same name and domain changes nothing and prints the existing lead. A host can run several live leads: give each its own `--domain <slug>` (default `engineering`) and `--charter <text>`. When `--model` is left out, a new lead uses the company default, else the first live lead's model. Older notes say `--strong`, which still works. It's safe while `kin-server` runs; a phone that's already open shows the new chat once it reconnects.
 
-- `kin lead list` shows every lead with its level, owner chat and whether it's retired.
+- `kin lead list` shows every lead with its name, agent id, domain, org, owner, owner chat, creator, charter, model, and whether it's live or retired (`--json` prints the full fields, including level).
 - `kin lead character` lists each lead's character doc; `--agent <agent id> --file <path>` or `--from-dir <dir>` sets characters from Markdown files on the host, as a new version each. See [Setting agents' characters](../../../docs/operations/kin-characters.md).
-- `kin lead retire <agent id>` retires one and `kin lead restore <agent id>` brings it back; the owner's last lead can't be retired. Nothing is deleted. Its queued events expire, its timers and schedules pause and its approval requests close at once; a running server stops its current turn within a minute, or at its next start if it's stopped.
-
-## Approve from the phone
-
-Level raises need your signature from a phone's approval key. Any phone paired as you can become one: only the genuine Avalon Flow app on a real phone can make a key Avalon Flow accepts, and only your own session can register it.
-
-1. Pair the phone (above). On it, open Avalon Flow, then Approvals, and tap **Set up approvals on this phone**. It makes a key in the phone's secure hardware, and the phone can approve straight away. Every approval asks for Face ID.
-2. Avalon Flow posts a notice in your own chat (the chief of staff's, if you have one) and pushes it to your phones, saying which phone and when. If that wasn't you, remove it.
-
-**Settings → Approvals** in Avalon Flow on the web or desktop, and **Approvals** in the phone app, list the phones that can approve and the last few changes. Remove a lost phone there; anything it approved that hadn't run yet is cancelled. You can remove the last one, and then nothing can be approved until a phone is set up again. At most 10 phones can approve at once.
-
-The host must recognise the Avalon Flow app: set `KIN_IOS_APP_ID` (`<teamId>.<bundleId>`) and, for Android, `KIN_ANDROID_PACKAGE` and `KIN_ANDROID_SIGNING_CERT_SHA256` in `~/.t3/service.env`. Without them every phone is refused. `KIN_IOS_APP_ATTEST_DEVELOPMENT=true` also accepts development builds of the iPhone app; leave it unset on a real host. Simulators are always refused.
+- `kin lead retire <agent id>` retires one and `kin lead restore <agent id>` brings it back; the owner's last lead can't be retired. Nothing is deleted. Its queued events expire, its timers, schedules and mail rules pause, and its held questions, watches and host troubles close at once; a running server stops its current turn within a minute, or at its next start if it's stopped.
 
 ## Phone notifications
 
@@ -246,7 +243,7 @@ The key stays in the server; agents' shells only ever hold one-hour tokens. Host
 
 Files an agent asks for (`kin_document`: invoices, the accountant's pack, reports) are made by kin-server from the org's recipes, in the call that asks for them.
 
-- Each org's recipes are a git repository in `~/.t3/userdata/kin/workspaces/`, made from Avalon Flow's three starter recipes on first use and never pushed anywhere. It is backed up with the rest of `~/.t3/userdata`. A recipe change an agent makes is committed there by kin-server, with its history.
+- Each org's recipes are a git repository in `~/.t3/userdata/kin/workspaces/`, made from Avalon Flow's six starter recipes (`invoice`, `quotation`, `credit-note`, `receipt`, `accountant-pack`, and `report`) on first use and never pushed anywhere. It is backed up with the rest of `~/.t3/userdata`. A recipe change an agent makes is committed there by kin-server, with its history.
 - Typst 0.15.1 is fetched from its GitHub release the first time a recipe needs it, checked against the checksum pinned in kin-server, and kept in `~/.t3/kin-tools/`; an agent's shell can read it and finds it on its PATH. Unpacking needs `tar` with xz support (`xz-utils`). On a host without internet, put the release's `typst` in `~/.t3/kin-tools/typst-0.15.1/` with its archive's SHA-256 in a `.sha256` file beside it.
 - A job's worktree, `~/.t3/worktrees/kin-documents/<job>`, holds its inputs while it runs and is removed once kin-server has taken the files back.
 

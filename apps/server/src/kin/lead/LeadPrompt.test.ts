@@ -353,8 +353,8 @@ it.effect("shows active own mailboxes only in their person's own direct turn", (
 
 it.effect.each([
   { case: "a group whose only human is the owner", audience: "owner_only", alone: true },
-  // Fifth review of cfb0c8993b: a chat someone else could once read stays shared after they leave.
-  { case: "a group a teammate has left", audience: "shared" },
+  // Active members only: once the last non-owner-level teammate leaves, owner-only access returns.
+  { case: "a group a teammate has left", audience: "owner_only" },
   { case: "a group a teammate is in", audience: "shared", teammateStays: true },
   { case: "a batch with the owner's and a teammate's messages", audience: "shared", batch: true },
   { case: "a reminder a teammate's turn set up", audience: "shared", reminder: true },
@@ -2271,11 +2271,16 @@ it.effect(
         leftAt: null,
         mutedUntil: null,
       });
-      // Once shared, for good: the teammate leaving changes nothing.
+      // While the teammate is in the room, its reminder stays out of the owner-only index.
+      const shared = yield* (yield* KinLeadPrompt).build(input);
+      expect(shared).toContain("Invented index head-one");
+      expect(shared).not.toContain("Invented room reminder");
+      expect(shared).not.toContain("Invented legacy reminder");
+      // Once the teammate leaves, the room is owner-only again (legacy still stays out).
       yield* sql`UPDATE kin_chat_members SET left_at = ${timestamp} WHERE member_id = 'room-teammate'`;
       const built = yield* (yield* KinLeadPrompt).build(input);
       expect(built).toContain("Invented index head-one");
-      expect(built).not.toContain("Invented room reminder");
+      expect(built).toContain("Invented room reminder");
       expect(built).not.toContain("Invented legacy reminder");
     }).pipe(Effect.provide(layer)),
 );

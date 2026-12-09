@@ -35,7 +35,6 @@ import {
   SharedHead,
   SharedItem,
   authorise,
-  contentOf,
   fingerprint,
   reaching,
   setTeamMemory,
@@ -486,38 +485,21 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-// Review of 9de4e8d197: the cap is per person but the lock per lead, so two leads both took
-// the twentieth place.
-it.effect.each([
-  { limit: "writes", limited: true },
-  { limit: "writes", limited: false },
-  { limit: "bytes", limited: true },
-  { limit: "bytes", limited: false },
-])("shared memory $limit quota enabled = $limited", ({ limit, limited }) =>
+// No daily write/byte cap refuses teammates' shared-chat saves; concurrent leads both succeed.
+it.effect("concurrent shared memory writes succeed without a daily write or byte cap", () =>
   Effect.gen(function* () {
     yield* setup;
     const sql = yield* SqlClient.SqlClient;
-    const earlier = limit === "writes" ? 19 : 1;
-    const firstWords = contentOf({
-      head: {
-        id: KinMemoryItemId.make("a-claim"),
-        kind: "claim",
-        title: "Invented a-claim",
-        links: [],
-      },
-      body: "Invented: the launch moved a week",
-    });
-    const bytes = limit === "writes" ? 10 : 20_000 - Buffer.byteLength(firstWords);
-    for (let index = 0; index < earlier; index++)
+    for (let index = 0; index < 25; index++)
       yield* sql`INSERT INTO kin_memory_shared_writes (org_id, wakeup_id, item_id, person_id, bytes, written_at)
-        VALUES (${orgId}, 'earlier-wakeup', ${`earlier-${index}`}, 'fixture-member', ${bytes}, 0)`;
+        VALUES (${orgId}, 'earlier-wakeup', ${`earlier-${index}`}, 'fixture-member', 5000, 0)`;
     const staging = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
     state.stage = (wakeupId) =>
       wakeupId === `wake-${leads.a}`
         ? Deferred.succeed(staging, undefined).pipe(Effect.andThen(Deferred.await(release)))
         : Effect.void;
-    // Lead a has admitted its write and is staging it when lead b's arrives.
+    // Lead a is staging when lead b's write arrives; neither is refused by a daily cap.
     const first = yield* Effect.forkChild(write(leads.a, "a-claim"));
     yield* Effect.raceFirst(
       Deferred.await(staging),
@@ -525,16 +507,11 @@ it.effect.each([
     );
     const second = yield* write(leads.b, "b-claim").pipe(Effect.result);
     yield* Deferred.succeed(release, undefined);
-    assert.deepStrictEqual(yield* Fiber.join(first), { itemId: "a-claim" });
-    assert.strictEqual(second._tag, limited ? "Failure" : "Success");
-    if (second._tag === "Failure")
-      assert.include(
-        second.failure.message,
-        "as much as can be saved from one person's messages today",
-      );
-    else assert.deepStrictEqual(second.success, { itemId: "b-claim" });
-    assert.strictEqual(yield* teammateWrites, earlier + (limited ? 1 : 2));
-  }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
+    assert.deepStrictEqual(yield* Fiber.join(first), { itemId: KinMemoryItemId.make("a-claim") });
+    assert.strictEqual(second._tag, "Success");
+    if (second._tag === "Success")
+      assert.deepStrictEqual(second.success, { itemId: KinMemoryItemId.make("b-claim") });
+  }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
 );
 
 // Review of 8c8ee76d04: commit time can't tell when this host adopted a rewording, so the owner's

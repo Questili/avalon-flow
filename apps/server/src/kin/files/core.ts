@@ -42,7 +42,7 @@ import {
 } from "../../attachmentStore.ts";
 import { resolveAttachmentRelativePath } from "../../attachmentPaths.ts";
 import type { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
-import { actorCanSeeChat } from "../chat/memberAccess.ts";
+import { personCanReadChat } from "../chat/memberAccess.ts";
 import { DAY_MS } from "../durations.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
@@ -3993,14 +3993,13 @@ export function build(
       !self.every((person) => members.some((member) => member.personId === person))
     )
       return yield* notFound;
-    // In a task's chat only those who see the task are in it, the caller included.
+    // Only active, non-removed people who can read the unarchived chat are in it, the caller included.
     const seeing: Array<(typeof members)[number]> = [];
     for (const member of members)
       if (
-        yield* actorCanSeeChat(
-          { _tag: "person", orgId, personId: member.personId },
-          { chatId, teamId: null },
-        ).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+        yield* personCanReadChat(orgId, member.personId, chatId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        )
       )
         seeing.push(member);
     if (!self.every((person) => seeing.some((member) => member.personId === person)))

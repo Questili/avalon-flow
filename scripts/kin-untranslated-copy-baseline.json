@@ -263,7 +263,7 @@
   "packages/client-runtime/src/kin/kinSubscriptions.ts": 6,
   "packages/client-runtime/src/kin/kinTap.ts": 2,
   "packages/client-runtime/src/kin/kinTaskRecord.ts": 17,
-  "packages/client-runtime/src/kin/kinTasksKeys.ts": 19,
+  "packages/client-runtime/src/kin/kinTasksKeys.ts": 18,
   "packages/client-runtime/src/kin/kinTasksList.ts": 9,
   "packages/client-runtime/src/kin/kinTeam.ts": 42,
   "packages/client-runtime/src/kin/kinTemplates.ts": 21,

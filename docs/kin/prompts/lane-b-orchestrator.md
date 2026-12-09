@@ -43,8 +43,8 @@ You are the orchestrator for **lane B of Kin phase 1**. I'm Suraj (GitHub `Suraj
 - **Lane B is mine:** APPR-1 to APPR-11, MOB-1 to MOB-12, BRAND-1 and TRIG-19.
 - **Lane A** (chat server, lead, triggers) is run by Nishchay's own orchestrator. Don't take lane A tasks. Don't edit lane A's folders.
 - My folders:
-  - `apps/server/src/kin/approvals/` and `apps/server/src/kin/push/`
-  - `apps/mobile/src/features/chats/` and `apps/mobile/modules/kin-approval-key/`
+  - `apps/server/src/kin/push/` (the old `apps/server/src/kin/approvals/` directory was retired and removed)
+  - `apps/mobile/src/features/chats/` (the old `apps/mobile/modules/kin-approval-key/` module was retired and removed)
   - `branding/`
   - the `scripts/kin-*` files
 - Shared folders: my own migration files in `apps/server/src/kin/persistence/migrations/`, and my own contract file, `packages/contracts/src/kinApprovals.ts`. If I need a field in a lane A contract, open a small PR to that file on its own.
@@ -70,7 +70,7 @@ You are the orchestrator for **lane B of Kin phase 1**. I'm Suraj (GitHub `Suraj
 
 Run these in parallel:
 
-- **APPR-6:** native approval key module, in `apps/mobile/modules/kin-approval-key`. iOS uses the Secure Enclave, Android uses Keystore with `BiometricPrompt`. Every signature needs Face ID or a fingerprint.
+- **APPR-6 (retired):** formerly the native approval key module (`apps/mobile/modules/kin-approval-key`, now removed). iOS used the Secure Enclave, Android used Keystore with `BiometricPrompt`.
 - **BRAND-1:** branding script (`scripts/kin-brand.ts`, `branding/rules.yaml`, `branding/assets/`), as described in KIN.md and PLAN.md. It changes only the names on its allowlist, and applies its changes to a copy that's never committed.
 - **TRIG-19:** `McpAppWebView` contract test.
 

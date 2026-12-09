@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { canChatAudienceReadWidget } from "../chat/privateCards.ts";
-import { historyFloor, visibleToPeople } from "../chat/sharing.ts";
+import { historyFloor, readableFrom } from "../chat/sharing.ts";
 
 /** Hard UTF-8 byte ceiling for an added agent's group catch-up digest (under 2 KB). */
 export const GROUP_DIGEST_MAX_BYTES = 1_900;
@@ -91,11 +91,12 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
     ORDER BY m.principal_kind, m.joined_at, m.member_id`;
 
   const [stats] = yield* sql<{ count: number; earliest: string | null }>`
-    SELECT COUNT(*) AS count, MIN(m.created_at) AS earliest
-    FROM kin_messages m
-    WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId}
-      AND m.seq >= ${minSeq} AND m.seq < ${meta.joinedSeq}
-      AND m.status = 'posted' AND m.kind = 'text' AND ${visibleToPeople(sql, "m")}`;
+    SELECT COUNT(*) AS count, MIN(kin_messages.created_at) AS earliest
+    FROM kin_messages
+    WHERE kin_messages.org_id = ${input.orgId} AND kin_messages.chat_id = ${input.chatId}
+      AND kin_messages.seq < ${meta.joinedSeq}
+      AND kin_messages.status = 'posted' AND kin_messages.kind = 'text'
+      AND ${readableFrom(sql, input.orgId, sql`${minSeq}`)}`;
   if (stats === undefined || stats.count === 0) return undefined;
 
   const openCards = yield* sql<{
@@ -164,14 +165,15 @@ export const buildAddedAgentGroupDigest = Effect.fn("KinGroupDigest.build")(func
   }
 
   const recentPeople = yield* sql<{ name: string; body: string }>`
-    SELECT COALESCE(p.display_name, 'Person') AS name, m.body
-    FROM kin_messages m
-    LEFT JOIN kin_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
-    WHERE m.org_id = ${input.orgId} AND m.chat_id = ${input.chatId}
-      AND m.seq >= ${minSeq} AND m.seq < ${meta.joinedSeq}
-      AND m.author_kind = 'human' AND m.kind = 'text' AND m.status = 'posted'
-      AND TRIM(m.body) <> '' AND ${visibleToPeople(sql, "m")}
-    ORDER BY m.seq DESC LIMIT ${RECENT_SAMPLE_MAX}`;
+    SELECT COALESCE(p.display_name, 'Person') AS name, kin_messages.body
+    FROM kin_messages
+    LEFT JOIN kin_people p ON p.org_id = kin_messages.org_id AND p.person_id = kin_messages.author_person_id
+    WHERE kin_messages.org_id = ${input.orgId} AND kin_messages.chat_id = ${input.chatId}
+      AND kin_messages.seq < ${meta.joinedSeq}
+      AND kin_messages.author_kind = 'human' AND kin_messages.kind = 'text'
+      AND kin_messages.status = 'posted' AND TRIM(kin_messages.body) <> ''
+      AND ${readableFrom(sql, input.orgId, sql`${minSeq}`)}
+    ORDER BY kin_messages.seq DESC LIMIT ${RECENT_SAMPLE_MAX}`;
 
   const peopleNames = members.filter((m) => m.kind === "person").map((m) => clip(m.name, 40));
   const agentNames = members.filter((m) => m.kind === "agent").map((m) => clip(m.name, 40));

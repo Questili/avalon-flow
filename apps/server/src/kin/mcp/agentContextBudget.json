@@ -129,8 +129,8 @@
       "schema": 346
     },
     "kin_chat_read": {
-      "desc": 230,
-      "schema": 214
+      "desc": 280,
+      "schema": 244
     },
     "kin_computer": {
       "desc": 298,
@@ -193,7 +193,7 @@
       "schema": 142
     },
     "kin_hand_off": {
-      "desc": 1459,
+      "desc": 1589,
       "schema": 294
     },
     "kin_issue": {
@@ -410,7 +410,7 @@
     },
     "space_read": {
       "desc": 414,
-      "schema": 249
+      "schema": 354
     },
     "space_shape": {
       "desc": 952,

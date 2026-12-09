@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  KIN_TEAM_ROOM_TEAM_ID,
   KinAgentId,
   KinChatId,
   KinPersonId,
@@ -365,5 +366,58 @@ it.effect(
       const fires = yield* sql<{ fireId: string }>`SELECT fire_id AS "fireId" FROM kin_trigger_inbox
         WHERE org_id = ${orgId} AND json_extract(payload_json, '$.payload.triggerId') = ${`deferral:${own.id}:due`}`;
       assert.lengthOf(fires, 1);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "a stale Team room row below owner level can neither list nor stop a Team room follow-up",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const teamChatId = KinChatId.make("team-room-chat");
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, team_id, last_seq, created_at)
+      VALUES (${teamChatId}, ${orgId}, 'team_group', 'Team', ${KIN_TEAM_ROOM_TEAM_ID}, 1, '2026-11-24T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('tr-rhea', ${orgId}, ${teamChatId}, 'person', ${rhea.personId}, 'owner', '2026-11-24T00:00:00.000Z'),
+             ('tr-meera', ${orgId}, ${teamChatId}, 'person', ${meera.personId}, 'member', '2026-11-24T00:00:00.000Z')`;
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+        author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+      VALUES ('msg-team-1', ${orgId}, ${teamChatId}, 1, 'human', ${rhea.personId}, 'tr-rhea',
+        'owner', 'text', 'Owner-only Team room note', '[]', 'posted', '2026-11-24T12:00:00.000Z')`;
+      const teamFollowUp = deferral("team-room-marker", {
+        title: "TEAM_ROOM_OWNER_ONLY_MARKER",
+        said_by: "owner-a",
+        source: `kin:chat:${teamChatId}:message:msg-team-1`,
+        on_due: "remind",
+        for_chat: true,
+        chat: teamChatId,
+        due: "2026-11-25T14:40:00.000Z",
+      });
+      const hooks = yield* MemorySyncHooks;
+      yield* hooks.syncItems(orgId, {
+        head: "invented-team-r1",
+        items: [...heads, teamFollowUp].map((head) => ({ head, body: "" })),
+        duplicateIds: new Set(),
+      });
+      // A row from before demotion ended Team room rows: still active, now below owner level.
+      yield* sql`UPDATE kin_people SET access = 'member'
+      WHERE org_id = ${orgId} AND person_id = ${meera.personId}`;
+      const demotedMeera = reader("meera", false);
+
+      const ownerListed = yield* FollowUps.list(orgId, rhea);
+      assert.isDefined(
+        ownerListed.followUps.find((f) => f.title === "TEAM_ROOM_OWNER_ONLY_MARKER"),
+      );
+
+      const demotedListed = yield* FollowUps.list(orgId, demotedMeera);
+      assert.isUndefined(
+        demotedListed.followUps.find((f) => f.title === "TEAM_ROOM_OWNER_ONLY_MARKER"),
+      );
+
+      const stopResult = yield* FollowUps.stop(orgId, demotedMeera, teamFollowUp.id).pipe(
+        Effect.result,
+      );
+      assert.strictEqual(stopResult._tag, "Failure");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );

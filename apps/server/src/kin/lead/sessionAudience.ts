@@ -17,7 +17,7 @@ export const sessionAudience = Effect.fn("KinSessionAudience.read")(
     const sql = yield* SqlClient.SqlClient;
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const [chat] = yield* sql`SELECT kind, team_id, direct_key, shared_at, shared_from_seq,
+        const [chat] = yield* sql`SELECT kind, team_id, direct_key, task_record_id, shared_from_seq,
     cleared_seq, cleared_change_seq, ${historyFloor(sql, orgId, chatId)} AS floor
     FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${chatId} AND archived_at IS NULL`;
         if (chat === undefined) return null;
