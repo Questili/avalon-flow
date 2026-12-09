@@ -136,7 +136,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
       Cause.fail({
         _tag: "KinChatError",
         reason: "not_allowed",
-        message: "Only an owner here or whoever manages this group can stop agents.",
+        message: "You can't do that here.",
       }),
     );
   const { emptyKinChat } = await import("@t3tools/client-runtime/kin/kinInboxModel");
@@ -491,7 +491,7 @@ describe("naming with @", () => {
   });
 });
 
-const refusalSentence = "Only an owner here or whoever manages this group can stop agents.";
+const cannotStopSentence = "Couldn't stop anything here.";
 
 describe("Stop in a group", () => {
   const dialog = page.getByRole("alertdialog");
@@ -642,32 +642,32 @@ describe("Stop in a group", () => {
     expect(dialog.getByText("Stopping…").elements()).toHaveLength(1);
   });
 
-  it("takes a refused Stop all as the host's answer: asks for no agent and says its sentence", async () => {
+  it("takes a refused Stop all as nothing to stop: asks for no agent and says so plainly", async () => {
     setup();
     host.refuse = true;
     await using _screen = await screen("chat-busy");
     await openStop();
     await userEvent.click(dialog.getByRole("button", { name: "Stop all" }));
-    await expect.element(dialog.getByText(refusalSentence)).toBeVisible();
+    await expect.element(dialog.getByText(cannotStopSentence)).toBeVisible();
     expect(host.stopAll).toEqual(["chat-busy"]);
     expect(host.stopped).toEqual([]);
-    expect(dialog.getByText(/Couldn't stop/).query()).toBeNull();
+    expect(dialog.getByText(/Couldn't stop (Finance|them)/).query()).toBeNull();
     expect(dialog.getByRole("button", { name: /^Stop/ }).query()).toBeNull();
     await userEvent.click(dialog.getByRole("button", { name: "Close" }));
     await expect.element(dialog).not.toBeInTheDocument();
   });
 
-  it("says the host's sentence, not a failure, when one agent's Stop is refused", async () => {
+  it("says nothing is running, not a failure, when one agent's Stop finds nothing to stop", async () => {
     setup();
     host.refuse = true;
     await using _screen = await screen("chat-busy");
     await openStop();
     await userEvent.click(dialog.getByRole("button", { name: "Stop Finance" }));
-    await expect.element(dialog.getByText(refusalSentence)).toBeVisible();
-    expect(dialog.getByText(/Couldn't stop/).query()).toBeNull();
+    await expect.element(dialog.getByText(cannotStopSentence)).toBeVisible();
+    expect(dialog.getByText(/Couldn't stop (Finance|them)/).query()).toBeNull();
   });
 
-  it("stops offering Stop and says why when the host withdraws it while the dialog is open", async () => {
+  it("stops offering Stop and says nothing is running when the host withdraws it while the dialog is open", async () => {
     setup();
     await using _screen = await screen("chat-busy");
     await openStop();
@@ -678,7 +678,7 @@ describe("Stop in a group", () => {
       members,
       AsyncResult.success({ ...read.value, canStopAgents: false }) as never,
     );
-    await expect.element(dialog.getByText(refusalSentence)).toBeVisible();
+    await expect.element(dialog.getByText(cannotStopSentence)).toBeVisible();
     expect(dialog.getByRole("button", { name: /^Stop/ }).query()).toBeNull();
     await userEvent.click(dialog.getByRole("button", { name: "Close" }));
     await expect.element(dialog).not.toBeInTheDocument();

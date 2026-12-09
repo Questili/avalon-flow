@@ -94,7 +94,13 @@ const READ = [
   "mail_save_attachment",
   "calendar_list_events",
 ];
-const ASK = ["mail_send", "mail_reply", "calendar_save_event", "calendar_delete_event"];
+const ASK = [
+  "mail_send",
+  "mail_reply",
+  "calendar_save_event",
+  "calendar_delete_event",
+  "calendar_decline_event",
+];
 
 /** Signs the owner in to each fake account not yet connected, through the real sign-in. */
 const connectFakeAccounts = Effect.fn("KinDevFakeMail.connect")(

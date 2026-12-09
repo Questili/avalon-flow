@@ -23,7 +23,7 @@ import {
   type KinAskFilled,
   type KinAskView,
 } from "@t3tools/client-runtime/kin/kinAskBlocks";
-import { kinCardStopOptions, kinStopDialogCopy } from "@t3tools/client-runtime/kin/kinStopDialog";
+import { kinCardStopOptions } from "@t3tools/client-runtime/kin/kinStopDialog";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -1337,7 +1337,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
         <>
           {notice}
           <View className="gap-2 pt-1">
-            {(status?.behind === true ? [] : stopOptions.options).map((option) => (
+            {(status?.behind === true ? [] : stopOptions).map((option) => (
               <View key={option.id} className="gap-0.5">
                 <Button
                   label={option.label}
@@ -1360,11 +1360,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 )}
               </View>
             ))}
-            {stopOptions.stopNote && status?.behind !== true ? (
-              <Text textRole="footnote" className="px-1 text-foreground-muted">
-                {kinStopDialogCopy(messages).cardStopOnly}
-              </Text>
-            ) : null}
             {editable && status?.behind !== true ? (
               <Button
                 label={KIN_SEND_EDIT_COPY.edit}

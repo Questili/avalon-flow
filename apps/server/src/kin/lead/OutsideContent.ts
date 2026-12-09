@@ -260,6 +260,11 @@ export const OUTSIDE_TOOLS = {
     (typeof LEAD_T3_TOOLS)[number],
     "refused"
   >),
+  // Reading the state or result of a thread or task this lead started is not acting; reading a
+  // child marks the reading turn outside-read (`outsideWork`), so nothing is laundered.
+  task_status: "allowed",
+  t3_thread_read: "allowed",
+  t3_thread_wait: "allowed",
   // An outside page it opened marks the turn (`outsideWork`); reading that page stays open.
   preview_status: "allowed",
   preview_snapshot: "allowed",
@@ -896,6 +901,62 @@ export const extractWebLinks = (
 const pagesSeen = new Map<string, Map<string, string>>();
 const turnKey = (turn: Pick<Turn, "orgId" | "wakeupId">) => `${turn.orgId} ${turn.wakeupId}`;
 
+const PAGE_CONTINUES_PER_TURN = 200;
+type StoredPageContinue = {
+  readonly pages: ReadonlySet<string>;
+  readonly position: string;
+};
+/** Per wake-up, server-issued `web_page` continuation tokens bound to their exact page address. */
+const pageContinues = new Map<string, Map<string, StoredPageContinue>>();
+
+const mintPageContinueToken = () => {
+  const bytes = new Uint8Array(6);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+};
+
+/** Stores a server-issued continuation position for `addresses` in `turn` and returns its opaque token. */
+export const issuePageContinue = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  addresses: ReadonlyArray<string>,
+  position: string,
+) =>
+  Effect.sync(() => {
+    const key = turnKey(turn);
+    const tokens = pageContinues.get(key) ?? new Map<string, StoredPageContinue>();
+    pageContinues.delete(key);
+    pageContinues.set(key, tokens);
+    const pages = new Set<string>();
+    for (const address of addresses) {
+      const normalized = normalizeWebAddress(stripWebFragment(address.trim()));
+      if (normalized !== undefined) pages.add(normalized);
+    }
+    const token = mintPageContinueToken();
+    tokens.set(token, { pages, position });
+    for (const oldToken of tokens.keys()) {
+      if (tokens.size <= PAGE_CONTINUES_PER_TURN) break;
+      tokens.delete(oldToken);
+    }
+    for (const oldTurn of pageContinues.keys()) {
+      if (pageContinues.size <= PAGES_TURNS) break;
+      pageContinues.delete(oldTurn);
+    }
+    return token;
+  });
+
+/** Looks up a server-issued continuation token for `address` in `turn`; undefined if unknown or foreign. */
+export const resolvePageContinue = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  address: string,
+  token: string,
+) =>
+  Effect.sync(() => {
+    const normalized = normalizeWebAddress(stripWebFragment(address.trim()));
+    if (normalized === undefined) return undefined;
+    const entry = pageContinues.get(turnKey(turn))?.get(token.trim());
+    return entry !== undefined && entry.pages.has(normalized) ? entry.position : undefined;
+  });
+
 /** Pages the turn read, and the links they gave, which it may open after outside text. */
 export const rememberPages = (
   turn: Pick<Turn, "orgId" | "wakeupId">,
@@ -1061,10 +1122,15 @@ type WebAddressDecision =
 export const webAddressForFetch = Effect.fn("KinOutsideContent.webAddressForFetch")(function* (
   turn: Turn,
   address: string,
-  options?: { readonly outside?: boolean },
+  options?: {
+    readonly outside?: boolean;
+    readonly seenScope?: Pick<Turn, "orgId" | "wakeupId"> | undefined;
+  },
 ): Effect.fn.Return<WebAddressDecision, SqlError, SqlClient.SqlClient> {
   const clean = stripWebFragment(address.trim());
-  const seen = seenPage(turn, clean);
+  const seen =
+    (options?.seenScope === undefined ? undefined : seenPage(options.seenScope, clean)) ??
+    seenPage(turn, clean);
   if (seen !== undefined) return { _tag: "open", url: seen, matched: true };
   const outside = options?.outside ?? (yield* outsideRead(turn));
   const messages = yield* wakingMessages(turn);
@@ -1074,7 +1140,10 @@ export const webAddressForFetch = Effect.fn("KinOutsideContent.webAddressForFetc
     .map((message) => message.quotedText);
   if (quotedTexts.length > 0) yield* rememberTextLinks(turn, quotedTexts);
   if (outside || hasQuoted) {
-    const matched = typedMatch(messages, clean) ?? seenPage(turn, clean);
+    const matched =
+      typedMatch(messages, clean) ??
+      (options?.seenScope === undefined ? undefined : seenPage(options.seenScope, clean)) ??
+      seenPage(turn, clean);
     return matched === undefined
       ? { _tag: "refused" }
       : { _tag: "open", url: matched, matched: true };

@@ -113,6 +113,7 @@ export const layerPolicy = (policy: {
   readonly visible: (name: string) => Effect.Effect<boolean>;
   readonly refusal: (name: string, args: unknown) => Effect.Effect<string | undefined>;
   readonly offered: ProvidersOffered;
+  readonly around?: Layer.Layer<never, never, McpServer.McpServer>;
 }) =>
   Layer.succeed(McpToolPolicy, {
     visible: policy.visible,
@@ -122,5 +123,6 @@ export const layerPolicy = (policy: {
       ),
       providersOffered(policy.offered),
       toolCallRefusal(Effect.succeed(policy.refusal)),
+      ...(policy.around === undefined ? [] : [policy.around]),
     ),
   });

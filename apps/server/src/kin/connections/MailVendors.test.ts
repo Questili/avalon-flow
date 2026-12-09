@@ -832,7 +832,14 @@ describe.each(Object.values(MAIL_PROVIDERS))("$name outgoing MIME", (vendor) => 
           attachments: [],
         } as const;
         const send = (mail: Parameters<typeof sendMail>[3]) =>
-          sendMail(capturing, http, token, mail, OWNER, (request) => request);
+          sendMail(
+            capturing,
+            http,
+            token,
+            mail,
+            { account: OWNER, addresses: [] },
+            (request) => request,
+          );
         const sent = yield* Effect.result(send(prepared));
         assert.strictEqual(sent._tag, "Success");
         const headers = outgoing.pop()?.split("\r\n");

@@ -8,6 +8,7 @@ export const KIN_CORE = [
   "record_get",
   "records_query",
   "record_create",
+  "doc_create",
 ] as const;
 export const isCore = (name: string) => (KIN_CORE as ReadonlyArray<string>).includes(name);
 

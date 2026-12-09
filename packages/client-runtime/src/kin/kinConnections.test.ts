@@ -32,7 +32,10 @@ import {
   kinSuggestedModes,
   kinMailModes,
   kinUseRow,
+  kinToolCopy,
   kinToolHoldCopy,
+  kinToolModeLabel,
+  kinToolModeOptionLabel,
   kinToolRows,
   kinToolMark,
   KIN_CONNECTIONS_COPY,
@@ -459,7 +462,7 @@ describe("one account's mail permissions", () => {
       name,
       mode,
       pinDigest: `pin-${name}`,
-      alwaysAsk: ["mail_send", "mail_reply", "calendar_save_event"].includes(name),
+      alwaysAsk: ["mail_send", "mail_reply", "calendar_decline_event"].includes(name),
       ...extra,
     });
   const account = (read: KinConnectionTool["mode"], send: KinConnectionTool["mode"]) => [
@@ -468,6 +471,8 @@ describe("one account's mail permissions", () => {
     mail("mail_send", send),
     mail("mail_reply", send),
     mail("calendar_save_event", "ask"),
+    mail("calendar_delete_event", "ask"),
+    mail("calendar_decline_event", "ask"),
   ];
 
   it("writes only the tools that differ, at the digest shown", () => {
@@ -482,13 +487,48 @@ describe("one account's mail permissions", () => {
     expect(kinMailModes(account("read", "ask"), "read", "read")).toEqual([]);
   });
 
-  it("never writes Read for sending or calendar changes", () => {
+  it("never writes Read for sending, but allows Read for solo calendar mutations and reversing back to ask or off", () => {
     expect(kinMailModes(account("read", "off"), "send", "read")).toEqual([]);
-    expect(kinMailModes(account("read", "off"), "calendar", "read")).toEqual([]);
+    expect(kinMailModes(account("read", "off"), "calendar", "read")).toEqual([
+      { tool: "calendar_delete_event", mode: "read", digest: "pin-calendar_delete_event" },
+      { tool: "calendar_save_event", mode: "read", digest: "pin-calendar_save_event" },
+    ]);
+    // Reversing back from Allowed to Ask me works for both calendar tools.
+    expect(
+      kinMailModes(
+        [mail("calendar_save_event", "read"), mail("calendar_delete_event", "read")],
+        "calendar",
+        "ask",
+      ),
+    ).toEqual([
+      { tool: "calendar_delete_event", mode: "ask", digest: "pin-calendar_delete_event" },
+      { tool: "calendar_save_event", mode: "ask", digest: "pin-calendar_save_event" },
+    ]);
     // A sending tool somehow in the read group still can't take Read.
     expect(kinMailModes([mail("mail_search", "off", { alwaysAsk: true })], "read", "read")).toEqual(
       [],
     );
+  });
+
+  it("labels Allowed consistently on web and phone (never Read) and states main-calendar scope in plain words", () => {
+    expect(kinToolModeOptionLabel("read", true)).toBe("Allowed");
+    expect(kinToolModeOptionLabel("read", false)).toBe("Allowed");
+    expect(kinToolModeLabel("read")).toBe("Allowed");
+    expect(kinToolModeOptionLabel("ask", true)).toBe("Ask me first");
+    expect(kinToolModeOptionLabel("ask", false)).toBe("Waits for your tap");
+    expect(kinToolModeOptionLabel("off", true)).toBe("Off");
+
+    const saveCopy = kinToolCopy({ name: "calendar_save_event", title: "save" });
+    const delCopy = kinToolCopy({ name: "calendar_delete_event", title: "delete" });
+    expect(saveCopy.line).toContain("main calendar");
+    expect(saveCopy.line).toContain("repeating series may still ask");
+    expect(saveCopy.line).toContain("another calendar");
+    expect(saveCopy.line).not.toContain("Solo");
+    expect(saveCopy.line).not.toContain("repeating series on your main calendar");
+    expect(delCopy.line).toContain("main calendar");
+    expect(delCopy.line).toContain("repeating series may still ask");
+    expect(delCopy.line).toContain("another calendar");
+    expect(delCopy.line).not.toContain("Solo");
   });
 
   it("leaves a tool waiting for a look, and every other connection's tools, alone", () => {

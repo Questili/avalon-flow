@@ -55,7 +55,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
-import { actorCanSeeChat } from "../chat/memberAccess.ts";
+import { personCanReadChat } from "../chat/memberAccess.ts";
 import { withLinks } from "../chat/messageLinks.ts";
 import { canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { memberReads, visibleToPeople } from "../chat/sharing.ts";
@@ -484,12 +484,27 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${orgId} AND chat_id = ${chatId} AND principal_kind = 'person'
         AND left_at IS NULL
       ORDER BY person_id`;
-    return rows.map((row) => ({
-      personId: row.person_id,
-      memberId: row.member_id,
-      muted: row.muted_until !== null && Date.parse(row.muted_until) > now,
-      joinedSeq: row.joined_seq,
-    }));
+    const readable: Array<{
+      personId: KinPersonId;
+      memberId: string;
+      muted: boolean;
+      joinedSeq: number;
+    }> = [];
+    for (const row of rows) {
+      if (
+        !(yield* personCanReadChat(orgId, row.person_id, chatId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        continue;
+      readable.push({
+        personId: row.person_id,
+        memberId: row.member_id,
+        muted: row.muted_until !== null && Date.parse(row.muted_until) > now,
+        joinedSeq: row.joined_seq,
+      });
+    }
+    return readable;
   });
 
   /** What a chat is called on a banner: its title, or the lead a direct chat is with. */
@@ -1233,10 +1248,9 @@ const make = Effect.gen(function* () {
           ORDER BY m.member_id LIMIT 1`;
         if (member === undefined) return false;
         if (
-          !(yield* actorCanSeeChat(
-            { _tag: "person", orgId, personId },
-            { chatId, teamId: null },
-          ).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+          !(yield* personCanReadChat(orgId, personId, chatId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ))
         )
           return false;
         return yield* memberReads(sql, { orgId, memberId: member.memberId, messageId });

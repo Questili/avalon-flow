@@ -24,10 +24,23 @@ export const MAIL_TOOL = {
   event: "calendar_get_event",
   saveEvent: "calendar_save_event",
   deleteEvent: "calendar_delete_event",
+  declineEvent: "calendar_decline_event",
 } as const;
 export const MAIL_SEND_TOOL_NAMES: ReadonlySet<string> = new Set([
   MAIL_TOOL.send,
   MAIL_TOOL.reply,
+  MAIL_TOOL.saveEvent,
+  MAIL_TOOL.deleteEvent,
+  MAIL_TOOL.declineEvent,
+]);
+/** Builtin mail/calendar tools that always send outside the company and can never be set to Allowed. */
+export const ALWAYS_ASK_MAIL_TOOLS: ReadonlySet<string> = new Set([
+  MAIL_TOOL.send,
+  MAIL_TOOL.reply,
+  MAIL_TOOL.declineEvent,
+]);
+/** Calendar tools that may be set to Allowed for solo events; events with other invitees always ask. */
+export const SOLO_ALLOWED_CALENDAR_TOOLS: ReadonlySet<string> = new Set([
   MAIL_TOOL.saveEvent,
   MAIL_TOOL.deleteEvent,
 ]);
@@ -159,6 +172,15 @@ export type MailEvent = {
   readonly location: string | null;
   readonly notes: string | null;
   readonly invitees: ReadonlyArray<string>;
+  readonly revision?: string | null;
+  /** Solo write on the primary calendar: omits attendees, asks vendor not to notify, guards updates with If-Match. */
+  readonly solo?: boolean;
+};
+
+export type MailSeriesInstances = {
+  readonly events: ReadonlyArray<MailCalendarEvent>;
+  /** False when the series is unbounded, pagination hit a cap, or the vendor could not list every instance. */
+  readonly complete: boolean;
 };
 
 export type Sent = {
@@ -213,6 +235,8 @@ export type MailMessage = {
 };
 
 export const AGENDA_LIMIT = 300;
+/** Page ceiling for vendor series-instance reads; hitting it fails closed to Confirm rather than looping on infinite series. */
+export const SERIES_INSTANCE_MAX_PAGES = 20;
 
 export type MailAgendaWindow = { readonly from: string; readonly to: string };
 
@@ -245,6 +269,10 @@ export type MailCalendarEvent = {
   readonly notes: string;
   readonly meeting: string | null;
   readonly recurrence: "single" | "occurrence" | "series" | null;
+  readonly seriesId?: string | null;
+  /** Finite window covering a series master when the vendor's instance API requires bounds. */
+  readonly seriesWindow?: { readonly start: string; readonly end: string } | null;
+  readonly attendeesOmitted?: boolean;
   readonly revision: string | null;
   readonly notifiesGuests: boolean;
   readonly updated: string | null;
@@ -309,6 +337,8 @@ export interface MailVendor {
   };
   readonly canSend: (granted: string | undefined) => boolean;
   readonly readsCalendar: (granted: string | undefined) => boolean;
+  /** True when the vendor can suppress guest notifications on solo calendar writes (e.g. sendUpdates=none). */
+  readonly suppressesCalendarNotices: boolean;
   /** A page of threads: the inbox when `query` is null, else what the vendor's search found. */
   readonly threads: (
     context: MailContext,
@@ -354,6 +384,12 @@ export interface MailVendor {
     calendarId: string | undefined,
     eventId: string,
   ) => Call<MailCalendarEvent>;
+  readonly seriesInstances: (
+    context: MailContext,
+    calendarId: string | undefined,
+    eventId: string,
+    master: MailCalendarEvent,
+  ) => Call<MailSeriesInstances>;
   /** A calendar's name as the account shows it, or null when it has none. */
   readonly calendarName: (context: MailContext, calendarId: string) => Call<string | null>;
   /**
@@ -388,6 +424,7 @@ export interface MailVendor {
   readonly sendMessage: MailProvider["sendMessage"];
   readonly saveEvent: MailProvider["saveEvent"];
   readonly deleteEvent: MailProvider["deleteEvent"];
+  readonly declineEvent: MailProvider["declineEvent"];
 }
 
 /**
@@ -415,6 +452,8 @@ export interface MailProvider {
   /** Whether the granted scopes allow sending; an older sign-in may lack them. */
   readonly canSend: (granted: string | undefined) => boolean;
   readonly readsCalendar: (granted: string | undefined) => boolean;
+  /** True when the vendor can suppress guest notifications on solo calendar writes (e.g. sendUpdates=none). */
+  readonly suppressesCalendarNotices: boolean;
   /** Reads, and the tools that send (always Ask me), named as in MAIL_TOOL. */
   readonly attachment: MailVendor["attachment"];
   readonly tools: ReadonlyArray<ListedTool>;
@@ -513,10 +552,37 @@ export interface MailProvider {
     calendarId: string,
     eventId: string,
   ) => Call<MailCalendarEvent>;
+  readonly calendarSeriesInstances: (
+    http: HttpClient.HttpClient,
+    token: string,
+    mailbox: Mailbox,
+    calendarId: string,
+    eventId: string,
+    master: MailCalendarEvent,
+  ) => Call<MailSeriesInstances>;
   readonly deleteEvent: (
     http: HttpClient.HttpClient,
     token: string,
-    event: { readonly calendarId: string; readonly eventId: string; readonly revision: string },
+    event: {
+      readonly calendarId: string;
+      readonly eventId: string;
+      readonly revision: string;
+      readonly solo?: boolean;
+    },
+  ) => Call<Sent>;
+  readonly declineEvent: (
+    http: HttpClient.HttpClient,
+    token: string,
+    event: {
+      readonly calendarId: string;
+      readonly eventId: string;
+      readonly revision: string;
+      readonly account: string;
+      readonly guests: ReadonlyArray<{
+        readonly email: string | null;
+        readonly response: string | null;
+      }>;
+    },
   ) => Call<Sent>;
   /** A calendar's name as the account shows it, or null when it has none. */
   readonly calendarName: (
@@ -537,6 +603,14 @@ export { kinEmailOk as isPlainAddress };
 export const ownAddress = (mailbox: Mailbox, address: string) =>
   mailbox.addresses.some((own) => own.toLowerCase() === address.toLowerCase()) ||
   mailbox.account?.toLowerCase() === address.toLowerCase();
+/** Only the connected account's own primary address counts as self for calendar invitee/organizer checks. */
+export const isPrimaryAccount = (mailbox: Mailbox, address: string) =>
+  mailbox.account !== null && mailbox.account.toLowerCase() === address.toLowerCase();
+/** True when any invitee is unknown or is not this account's own primary address (send-as aliases count as others). */
+export const hasOtherInvitees = (
+  mailbox: Mailbox,
+  addresses: ReadonlyArray<string | null>,
+): boolean => addresses.some((address) => address === null || !isPrimaryAccount(mailbox, address));
 /** The account's own spelling of one of its addresses, or the account when none matched. */
 export const receivedAmong = (mailbox: Mailbox, recipients: ReadonlyArray<string>) => {
   const found = recipients.find((address) => ownAddress(mailbox, address));
