@@ -21,24 +21,46 @@ const chatKey = ({ orgId, chatId }: Pick<KinChatSummary, "orgId" | "chatId">) =>
   `${orgId}:${chatId}`;
 const groupDigest = (
   group: KinInboxGroup,
-  [chatId, memberId, title, created, activity, ...rest]: KinInboxGroup["rows"][number],
+  [
+    chatId,
+    memberId,
+    title,
+    created,
+    activity,
+    lastSeq,
+    unread,
+    text,
+    author,
+    otherMemberId,
+    brief,
+  ]: KinInboxGroup["rows"][number],
   index: number,
 ) => {
-  const { orgId, personId, role, kind, since } = group;
-  // The wire's timestamp origin is shared; changing that origin doesn't change the row.
+  const { orgId, personId, role, kind, agentId, agentRole, leadAgentId, since } = group;
+  const resolvedAuthor = author === 0 ? (agentId ?? null) : (author ?? null);
+  // The wire's timestamp origin and shared group headers are normalized so grouping changes don't
+  // invalidate unchanged rows.
   return shortHash(
     JSON.stringify([
       orgId,
       personId,
       role,
       kind,
+      kind === "direct" ? (agentId ?? null) : null,
+      kind === "direct" ? (agentRole ?? "member") : null,
+      leadAgentId ?? null,
       chatId,
       memberId,
       title,
       since + created,
       since + activity,
+      lastSeq,
+      unread,
+      text,
+      resolvedAuthor,
+      otherMemberId ?? null,
+      brief ?? null,
       kinInboxGroupFaces(group, index) ?? null,
-      ...rest,
     ]),
     32,
   );
@@ -73,10 +95,12 @@ export function makeInboxResume() {
     others: boolean,
     full: Snapshot,
     sent: Snapshot,
+    extended = false,
   ) => {
     const scope = JSON.stringify([
       previews,
       others,
+      extended,
       grants.map((grant) => JSON.stringify(grant)).sort(),
       [...revisions].sort(),
     ]);

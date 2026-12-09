@@ -373,6 +373,7 @@ export function kinInboxStream(input: Omit<KinChatsSubscribeInput, "resumeFrom">
                   ...input,
                   acceptPreview: true,
                   acceptWaitsFor: true,
+                  acceptCompact: true,
                   resumeFrom: cursor,
                 };
                 leftDuringOpen = new Set();

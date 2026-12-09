@@ -202,7 +202,7 @@ export function kinPageView(markdown: string, brief = false): KinPageView {
 const briefDate = kinWhenFormat("longDay");
 
 /** A brief's head: "Good morning, Rhea" by the reader's time of day when it came, and its date. */
-function kinBriefHead(createdAt: string, firstName: string | null) {
+export function kinBriefHead(createdAt: string, firstName: string | null) {
   const date = new Date(createdAt);
   const greeting = kinGreeting(date.getHours());
   return {

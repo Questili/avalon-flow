@@ -338,7 +338,8 @@ const encodeOrigin = Schema.encodeEffect(Schema.fromJsonString(KinMessageOrigin)
 const encodeWhen = Schema.encodeEffect(Schema.fromJsonString(KinMessageWhen));
 const AskRefJson = Schema.fromJsonString(KinMessage.fields.askRef.schema);
 const encodeAskRef = Schema.encodeEffect(AskRefJson);
-const MessageRow = Schema.Struct({
+const PREVIEW_BODY_PREFIX_CHARS = 2048;
+const MessageRowRaw = Schema.Struct({
   ...messageRowFields,
   storedAskRef: Schema.NullOr(AskRefJson),
   storedDiscussionId: Schema.NullOr(KinDiscussionId),
@@ -361,56 +362,58 @@ const MessageRow = Schema.Struct({
   storedSourceWakeupId: Schema.NullOr(KinWakeupId),
   author: Schema.fromJsonString(KinMessage.fields.author),
   mentions: Schema.fromJsonString(KinMessage.fields.mentions),
-}).pipe(
+});
+const decodeMessageRow = ({
+  storedClientMessageId,
+  storedAskRef,
+  storedOrdinaryTurnAsk,
+  storedAttachments,
+  storedRefs,
+  storedFileRefs,
+  storedDiscussionId,
+  storedDiscussionOpen,
+  storedRelay,
+  storedOrigin,
+  storedWhen,
+  storedWithdrawn,
+  storedLapsedQuestion,
+  storedGroupManager,
+  storedForm,
+  storedEmbeds,
+  storedSourceWakeupId,
+  ...message
+}: typeof MessageRowRaw.Type): KinMessage => ({
+  ...message,
+  ...(storedAskRef === null ? {} : { askRef: storedAskRef }),
+  ...(storedSourceWakeupId === null ? {} : { sourceWakeupId: storedSourceWakeupId }),
+  ...(storedWhen === null ? {} : { when: storedWhen }),
+  ...(storedWithdrawn === null ? {} : { withdrawn: storedWithdrawn }),
+  ...(storedLapsedQuestion === null ? {} : { lapsedQuestion: storedLapsedQuestion }),
+  ...(storedGroupManager === null ? {} : { groupManager: storedGroupManager }),
+  ...(storedDiscussionId === null ? {} : { discussionId: storedDiscussionId }),
+  ...(storedDiscussionOpen === null ? {} : { discussionOpen: storedDiscussionOpen === 1 }),
+  ...(storedRelay === null ? {} : { relay: storedRelay }),
+  ...(storedOrigin === null ? {} : { origin: storedOrigin }),
+  ...(storedEmbeds === null ? {} : { embeds: storedEmbeds }),
+  ...(storedForm === null ? {} : { form: storedForm }),
+  ...(message.author._tag === "agent" &&
+  storedSourceWakeupId !== null &&
+  storedClientMessageId?.startsWith(STORED_UPDATE_PREFIX)
+    ? { progress: true as const }
+    : {}),
+  ...(storedOrdinaryTurnAsk === 1 ? { ordinaryTurnAsk: true as const } : {}),
+  ...(storedAttachments === null ? {} : { attachments: storedAttachments }),
+  ...(storedRefs === null ? {} : { refs: storedRefs }),
+  ...(storedFileRefs === null ? {} : { fileRefs: storedFileRefs }),
+  ...(storedClientMessageId?.startsWith("send:")
+    ? { clientMessageId: storedClientMessageId.slice(5) }
+    : {}),
+});
+const MessageRow = MessageRowRaw.pipe(
   Schema.decodeTo(
     Schema.toType(KinMessage),
     SchemaTransformation.transform({
-      decode: ({
-        storedClientMessageId,
-        storedAskRef,
-        storedOrdinaryTurnAsk,
-        storedAttachments,
-        storedRefs,
-        storedFileRefs,
-        storedDiscussionId,
-        storedDiscussionOpen,
-        storedRelay,
-        storedOrigin,
-        storedWhen,
-        storedWithdrawn,
-        storedLapsedQuestion,
-        storedGroupManager,
-        storedForm,
-        storedEmbeds,
-        storedSourceWakeupId,
-        ...message
-      }): KinMessage => ({
-        ...message,
-        ...(storedAskRef === null ? {} : { askRef: storedAskRef }),
-        ...(storedSourceWakeupId === null ? {} : { sourceWakeupId: storedSourceWakeupId }),
-        ...(storedWhen === null ? {} : { when: storedWhen }),
-        ...(storedWithdrawn === null ? {} : { withdrawn: storedWithdrawn }),
-        ...(storedLapsedQuestion === null ? {} : { lapsedQuestion: storedLapsedQuestion }),
-        ...(storedGroupManager === null ? {} : { groupManager: storedGroupManager }),
-        ...(storedDiscussionId === null ? {} : { discussionId: storedDiscussionId }),
-        ...(storedDiscussionOpen === null ? {} : { discussionOpen: storedDiscussionOpen === 1 }),
-        ...(storedRelay === null ? {} : { relay: storedRelay }),
-        ...(storedOrigin === null ? {} : { origin: storedOrigin }),
-        ...(storedEmbeds === null ? {} : { embeds: storedEmbeds }),
-        ...(storedForm === null ? {} : { form: storedForm }),
-        ...(message.author._tag === "agent" &&
-        storedSourceWakeupId !== null &&
-        storedClientMessageId?.startsWith(STORED_UPDATE_PREFIX)
-          ? { progress: true }
-          : {}),
-        ...(storedOrdinaryTurnAsk === 1 ? { ordinaryTurnAsk: true } : {}),
-        ...(storedAttachments === null ? {} : { attachments: storedAttachments }),
-        ...(storedRefs === null ? {} : { refs: storedRefs }),
-        ...(storedFileRefs === null ? {} : { fileRefs: storedFileRefs }),
-        ...(storedClientMessageId?.startsWith("send:")
-          ? { clientMessageId: storedClientMessageId.slice(5) }
-          : {}),
-      }),
+      decode: (row) => decodeMessageRow(row),
       encode: ({
         attachments,
         refs,
@@ -456,6 +459,10 @@ const MessageRow = Schema.Struct({
     }),
   ),
 );
+const PreviewMessageRow = Schema.Struct({
+  ...MessageRowRaw.fields,
+  bodyLength: Schema.Int,
+});
 // kin_ask mints this for its own lane; the Team room and executable options never wait.
 const ordinaryTurnAskSql = `kin_messages.author_kind = 'agent'
  AND kin_messages.source_wakeup_id IS NOT NULL AND kin_messages.kind = 'text'
@@ -752,6 +759,10 @@ export class KinChatRepository extends Context.Service<
       input: Scope & {
         readonly personId: KinPersonId;
         readonly messageIds: ReadonlyArray<KinMessageId>;
+        readonly preview?: {
+          readonly fullMessageIds?: ReadonlySet<KinMessageId>;
+          readonly bodyLengths?: Map<KinMessageId, number>;
+        };
       },
     ) => Effect.Effect<ReadonlyArray<KinMessage>, RepositoryError>;
     readonly peopleActivity: (
@@ -1026,6 +1037,12 @@ const make = Effect.gen(function* () {
   const columns = (yield* filesSwitch)
     ? messageColumns
     : messageColumns.replace('file_refs_json AS "storedFileRefs"', 'NULL AS "storedFileRefs"');
+  const previewColumns = columns
+    .replace('embeds_json AS "storedEmbeds"', 'NULL AS "storedEmbeds"')
+    .replace(
+      'body AS "body"',
+      `substr(body, 1, ${PREVIEW_BODY_PREFIX_CHARS}) AS "body", length(body) AS "bodyLength"`,
+    );
   const sql = yield* SqlClient.SqlClient;
   const idsIn = (ids: ReadonlyArray<string>) =>
     sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`;
@@ -2101,17 +2118,58 @@ const make = Effect.gen(function* () {
     ),
     previewMessages: Effect.fn("KinChatRepository.previewMessages")(
       function* (input) {
-        const rows = yield* SqlSchema.findAll({
-          Request: Schema.Unknown,
-          Result: MessageRow,
-          execute: () =>
-            sql`SELECT ${sql.literal(columns)} FROM kin_messages
-              WHERE org_id = ${input.orgId} AND message_id IN ${idsIn(input.messageIds)}
-              ORDER BY chat_id, seq DESC`,
-        })(input).pipe(NodeSqliteClient.readOnly);
-        return rows.map((row) =>
-          messageForViewer(row, { _tag: "person", personId: input.personId }),
-        );
+        const viewer = { _tag: "person" as const, personId: input.personId };
+        if (input.preview === undefined) {
+          const rows = yield* SqlSchema.findAll({
+            Request: Schema.Unknown,
+            Result: MessageRow,
+            execute: () =>
+              sql`SELECT ${sql.literal(columns)} FROM kin_messages
+                WHERE org_id = ${input.orgId} AND message_id IN ${idsIn(input.messageIds)}
+                ORDER BY chat_id, seq DESC`,
+          })(input).pipe(NodeSqliteClient.readOnly);
+          return rows.map((row) => messageForViewer(row, viewer));
+        }
+        const fullMessageIds = input.preview.fullMessageIds;
+        const fullIds: Array<KinMessageId> = [];
+        const previewIds: Array<KinMessageId> = [];
+        for (const id of input.messageIds) {
+          if (fullMessageIds?.has(id) === true) fullIds.push(id);
+          else previewIds.push(id);
+        }
+        const results: Array<KinMessage> = [];
+        if (previewIds.length > 0) {
+          const rows = yield* SqlSchema.findAll({
+            Request: Schema.Unknown,
+            Result: PreviewMessageRow,
+            execute: () =>
+              sql`SELECT ${sql.literal(previewColumns)} FROM kin_messages
+                WHERE org_id = ${input.orgId} AND message_id IN ${idsIn(previewIds)}
+                ORDER BY chat_id, seq DESC`,
+          })(input).pipe(NodeSqliteClient.readOnly);
+          for (const { bodyLength, ...raw } of rows) {
+            const message = messageForViewer(decodeMessageRow(raw), viewer);
+            input.preview.bodyLengths?.set(message.messageId, bodyLength);
+            results.push(message);
+          }
+        }
+        if (fullIds.length > 0) {
+          const rows = yield* SqlSchema.findAll({
+            Request: Schema.Unknown,
+            Result: MessageRow,
+            execute: () =>
+              sql`SELECT ${sql.literal(columns)} FROM kin_messages
+                WHERE org_id = ${input.orgId} AND message_id IN ${idsIn(fullIds)}
+                ORDER BY chat_id, seq DESC`,
+          })(input).pipe(NodeSqliteClient.readOnly);
+          for (const row of rows) results.push(messageForViewer(row, viewer));
+        }
+        if (previewIds.length > 0 && fullIds.length > 0) {
+          results.sort((a, b) =>
+            a.chatId === b.chatId ? b.seq - a.seq : a.chatId < b.chatId ? -1 : 1,
+          );
+        }
+        return results;
       },
       Effect.mapError(toRepositoryError("KinChatRepository.previewMessages")),
     ),
