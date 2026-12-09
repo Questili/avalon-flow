@@ -83,6 +83,9 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/toolCatalog.ts": "SUMMARY_MAX_CHARS",
   "lead/turn/shellOutsideRead.ts": "MAX_NESTED_SHELLS",
   "mcp/KinToolGate.ts": "TASK_LIMIT_REFUSAL",
+  // Server-survival bounds on outside media fetching and caching; not agent work.
+  "media/KinOutsideMedia.ts":
+    "OUTSIDE_MEDIA_MAX_REDIRECTS OUTSIDE_MEDIA_CACHE_MAX_BYTES OUTSIDE_MEDIA_STREAM_MAX_BYTES SNIFF_CACHE_MAX",
   "memory/MemoryChanges.ts": "PREVIEW_MAX",
   "memory/MemoryLander.ts": "MAX_BATCHES_PER_RUN",
   "memory/MemoryPullRequests.ts": "MAX_OPEN_PAGES MAX_RUNS CHECK_DEADLINE",

@@ -2207,6 +2207,7 @@ unlisted:
   "rpc:kin.numbers.values": Served; Numbers has no screen, and agents read values through their tools.
   "rpc:kin.numbers.definitions": Served; Numbers has no screen, and agents set numbers up through their tools.
   "rpc:kin.numbers.record": Served; Numbers has no screen, and agents record values through their tools.
+  "rpc:kin.media.issueUrl": Served; mints signed own-server URLs for outside media and site icons, wired by the follow-up web and phone UI change.
   "rpc:kin.numbers.save": Served; Numbers has no screen, and agents watch numbers through their tools.
   "phone:KinBillsAdd": Where a photo or PDF shared into Avalon Flow lands; it opens the chat bills are added in at once.
   "web:team": Old address; opens the Settings modal on Team.

@@ -468,6 +468,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_lead_access_person" },
           { name: "idx_kin_lead_deliveries_pending" },
           { name: "idx_kin_leads_org_domain" },
+          { name: "idx_kin_message_outside_media_msg" },
           { name: "idx_kin_messages_agent_thread" },
           { name: "idx_kin_messages_changes" },
           { name: "idx_kin_messages_conversation" },
@@ -5877,8 +5878,29 @@ it.effect(
         SELECT outside_source FROM kin_memory_labels WHERE org_id = 'org' AND item_id = 'legacy-item'`;
       assert.isNull(row?.outside_source);
       // Safe to run a second time without dropping or touching existing columns.
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id = 278`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 278`;
       assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(278));
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "K279 creates kin_message_outside_media on a K278 database and is safe to run twice",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`DROP TABLE kin_message_outside_media`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 279`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
+      yield* sql`INSERT INTO kin_message_outside_media
+        (org_id, message_id, address, fetch_url, kind, host, load, position)
+        VALUES ('org', 'msg-1', 'https://cdn.example/a.png', 'https://cdn.example/a.png', 'media', NULL, 'auto', 0)`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 279`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(279));
+      const rows = yield* sql<{ address: string; load: string }>`
+        SELECT address, load FROM kin_message_outside_media WHERE org_id = 'org' AND message_id = 'msg-1'`;
+      assert.deepStrictEqual(rows, [{ address: "https://cdn.example/a.png", load: "auto" }]);
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
 );

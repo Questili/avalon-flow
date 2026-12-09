@@ -68,6 +68,7 @@ import { sectionsOf } from "../work/docBody.ts";
 import { sensitiveNow } from "../work/recordRows.ts";
 import { viewVersionVisible } from "../work/teamView.ts";
 import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
+import { recordMessageOutsideMedia } from "../media/messageMedia.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
 import { chatShared, readableBy, readableFrom, recordJoin, visibleToPeople } from "./sharing.ts";
@@ -2658,6 +2659,16 @@ const make = Effect.gen(function* () {
             if (input.money !== undefined) {
               yield* sql`UPDATE kin_messages SET body = ${input.body}
                 WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
+              yield* recordMessageOutsideMedia({
+                orgId: input.orgId,
+                messageId: input.messageId,
+                authorKind: "agent",
+                authorAgentId: input.agentId,
+                postingWakeupId: input.wakeupId,
+                clientMessageId: null,
+                body: input.body,
+                replace: true,
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
               return yield* requireRecord(messageOne(input));
             }
             const kept =
@@ -2693,6 +2704,16 @@ const make = Effect.gen(function* () {
             }
             yield* keepFigures(input, placed.figures);
             yield* keepNames(input.orgId, input.messageId, named.json);
+            yield* recordMessageOutsideMedia({
+              orgId: input.orgId,
+              messageId: input.messageId,
+              authorKind: "agent",
+              authorAgentId: input.agentId,
+              postingWakeupId: input.wakeupId,
+              clientMessageId: null,
+              body: named.body,
+              replace: true,
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             return yield* requireRecord(messageOne(input));
           }),
         );
@@ -2983,6 +3004,17 @@ const make = Effect.gen(function* () {
               });
             yield* keepNames(input.orgId, input.messageId, named.json);
             yield* keepFigures(input, placed.figures);
+            yield* recordMessageOutsideMedia({
+              orgId: input.orgId,
+              messageId: input.messageId,
+              authorKind: author._tag,
+              authorAgentId: author._tag === "agent" ? author.agentId : null,
+              postingWakeupId:
+                postingWakeupId ?? (author._tag === "agent" ? (posted ?? null) : null),
+              clientMessageId: clientId,
+              serverPosted: input.serverPosted !== undefined,
+              body: named.body,
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             // Which chat owns each file: what reading one by id is checked against.
             for (const attachment of attachments)
               yield* sql`INSERT INTO kin_message_attachments (attachment_id, org_id, chat_id, message_id)
