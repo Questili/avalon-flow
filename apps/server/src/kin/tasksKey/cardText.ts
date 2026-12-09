@@ -24,6 +24,7 @@ const reminderOptions: Readonly<Record<string, string>> = {
   done: "Done",
   snooze_10m: "Snooze 10 min",
   start_now: "Start now",
+  start_again: "Start again",
   monday: "Monday",
   cancel: "Cancel",
 };

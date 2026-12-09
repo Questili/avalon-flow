@@ -582,6 +582,7 @@ install_opt_runner() {
       fi
       install -m 0644 -o root -g root "$AGENT_SRC/package.json" "$stage_dir/package.json"
       install -m 0644 -o root -g root "$AGENT_SRC/package-lock.json" "$stage_dir/package-lock.json"
+      say "Installing the pinned sandbox-runtime into $AGENT_OPT_DIR with npm ci ($root_npm)."
       if ! (cd "$stage_dir" && env PATH="$(dirname "$root_node"):/usr/bin:/bin" "$root_npm" ci --ignore-scripts --omit=dev --no-audit --no-fund --no-bin-links </dev/null); then
         rm -rf "$stage_dir"
         FENCE_SKIPPED_REASON="npm ci failed while installing pinned @anthropic-ai/sandbox-runtime into $AGENT_OPT_DIR."
@@ -1012,6 +1013,15 @@ check_sandbox_tools() {
     [ -z "$(bwrap_problem)" ]
 }
 
+# The server runs client.ts and the unit runs runner.ts with /opt/kin-agent/node, each as its own
+# user; root starting it proves nothing (a copied launcher, a library or folder only root can read).
+check_runner_node_as_users() {
+  run_as_user "$KIN_USER" "$AGENT_OPT_DIR/node" -e 'require("node:fs").readFileSync(process.argv[1])' \
+    "$AGENT_OPT_DIR/client.ts" &&
+    run_as_user "$AGENT_USER" "$AGENT_OPT_DIR/node" -e 'for (const f of process.argv.slice(1)) require("node:fs").readFileSync(f)' \
+      "$AGENT_OPT_DIR/runner.ts" "$AGENT_OPT_DIR/node_modules/@anthropic-ai/sandbox-runtime/package.json"
+}
+
 check_sandbox_can_start() {
   [ -x "$FENCE_BWRAP_BIN" ] || return 1
   run_bwrap_unit_probe "$FENCE_BWRAP_BIN" /bin/sh -c '! unshare -r true 2>/dev/null'
@@ -1063,6 +1073,12 @@ else
   check "agent folders owned correctly ($AGENT_HOME)" check_agent_folders
   check "agent runner socket listening (/run/kin-agent/runner.sock, $KIN_USER only)" check_agent_socket
   check "sandbox tools installed ($BWRAP_LABEL; socat; ripgrep)" check_sandbox_tools
+  NODE_LABEL="runner's Node starts as $KIN_USER and as $AGENT_USER ($AGENT_OPT_DIR/node)"
+  if [ "$DRY_RUN" -eq 0 ] && [ ! -x "$AGENT_OPT_DIR/node" ]; then
+    printf '  – %s: runs once %s is installed\n' "$NODE_LABEL" "$AGENT_OPT_DIR"
+  else
+    check "$NODE_LABEL" check_runner_node_as_users
+  fi
   check "sandbox can start here (AppArmor: $APPARMOR_DESC; nested sandboxes refused)" check_sandbox_can_start
 
   SELFTEST_LABEL="fence self-test: an agent run can't read ~$KIN_USER/.t3 or another job's folder, can't reach this computer's services, reaches Avalon's MCP port and the internet, can't start a sandbox of its own"

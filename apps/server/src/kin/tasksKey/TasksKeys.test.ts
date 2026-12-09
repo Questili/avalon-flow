@@ -112,7 +112,7 @@ const reason = <A, E extends { readonly reason?: string }, R>(effect: Effect.Eff
     Effect.map((error) => error.reason),
   );
 
-it.effect("a person makes keys only for themself, three at most, even two at once", () =>
+it.effect("a person makes keys only for themself, as many as they like, even two at once", () =>
   Effect.gen(function* () {
     const { orgId, rhea, zoya, arjun } = yield* team;
     const sessions = yield* SessionStore;
@@ -130,19 +130,20 @@ it.effect("a person makes keys only for themself, three at most, even two at onc
     assert.strictEqual(issued.subject, "kin-coding-agent-tasks");
 
     const second = yield* TasksKeys.issue(zoya.app, { orgId });
-    // Two at once at two keys: exactly one is made.
+    // Two at once: both are made.
     const both = yield* Effect.forEach(
       [zoya.app, zoya.app],
       (app) => Effect.result(TasksKeys.issue(app, { orgId })),
       { concurrency: 2 },
     );
-    assert.deepStrictEqual(both.map((one) => one._tag).toSorted(), ["Failure", "Success"]);
-    assert.strictEqual(yield* reason(TasksKeys.issue(zoya.app, { orgId })), "limit");
-    assert.lengthOf((yield* TasksKeys.list(zoya.app, { orgId })).keys, 3);
+    assert.deepStrictEqual(both.map((one) => one._tag).toSorted(), ["Success", "Success"]);
+    // Past the three once refused.
+    yield* TasksKeys.issue(zoya.app, { orgId });
+    assert.lengthOf((yield* TasksKeys.list(zoya.app, { orgId })).keys, 5);
     const keyRows = yield* (yield* SqlClient.SqlClient)<{ n: number }>`SELECT COUNT(*) AS n
       FROM kin_tasks_keys WHERE person_id = ${zoya.personId}`;
-    assert.strictEqual(keyRows[0]?.n, 3);
-    // Her three are hers: Arjun makes his own.
+    assert.strictEqual(keyRows[0]?.n, 5);
+    // Her keys are hers: Arjun makes his own.
     yield* TasksKeys.issue(arjun.app, { orgId });
 
     // A session that is no person in Kin, as an agent's or a script's is, makes none.
@@ -157,7 +158,7 @@ it.effect("a person makes keys only for themself, three at most, even two at onc
       yield* reason(TasksKeys.list(zoya.app, { orgId, personId: arjun.personId })),
       "not_found",
     );
-    assert.lengthOf((yield* TasksKeys.list(rhea.app, { orgId, personId: zoya.personId })).keys, 3);
+    assert.lengthOf((yield* TasksKeys.list(rhea.app, { orgId, personId: zoya.personId })).keys, 5);
     // A use is shown in the list, and an open list hears of it, once a minute at most.
     const touched: Array<string> = [];
     const observed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -1253,10 +1254,13 @@ it.effect(
       assert.strictEqual(yield* moved, start + 1);
       yield* TasksKeys.revoke(zoya.app, { orgId, sessionId: made.key.sessionId });
       assert.strictEqual(yield* moved, start + 2);
-      // At the limit the issue rolls back after its touch; nobody hears of it.
-      for (let n = 0; n < 3; n++) yield* TasksKeys.issue(zoya.app, { orgId });
-      assert.strictEqual(yield* moved, start + 5);
-      assert.strictEqual(yield* reason(TasksKeys.issue(zoya.app, { orgId })), "limit");
+      // Past the three once refused, each key made moves people.
+      for (let n = 0; n < 4; n++) yield* TasksKeys.issue(zoya.app, { orgId });
+      assert.strictEqual(yield* moved, start + 6);
+      // A refused issue moves nothing: a session that is no person here makes no key.
+      const script = yield* (yield* EnvironmentAuth).issueSession({ subject: "script" });
+      const unpaired = yield* (yield* SessionStore).verify(script.token);
+      assert.strictEqual(yield* reason(TasksKeys.issue(unpaired, { orgId })), "not_allowed");
       yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
       assert.strictEqual(yield* Queue.size(heard), 0);
       // A sign-out outside Kin that ends her phone and its keys moves people once it commits.
@@ -1269,13 +1273,13 @@ it.effect(
       yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
       assert.strictEqual(yield* Queue.size(heard), 0);
       assert.isTrue(yield* signOut);
-      assert.strictEqual(yield* moved, start + 6);
+      assert.strictEqual(yield* moved, start + 7);
       // Sharing & access signs out a key's own session, or every session but the owner's app.
       yield* sessions.revoke(arjun.app.sessionId);
-      assert.strictEqual(yield* moved, start + 7);
+      assert.strictEqual(yield* moved, start + 8);
       const rheas = yield* TasksKeys.issue(rhea.app, { orgId });
       yield* TasksKeys.issue(rhea.app, { orgId });
-      assert.strictEqual(yield* moved, start + 9);
+      assert.strictEqual(yield* moved, start + 10);
       const single = sessions.revoke(rheas.key.sessionId, rhea.app.sessionId);
       yield* (yield* SqlClient.SqlClient)
         .withTransaction(single.pipe(Effect.andThen(Effect.fail("invented rollback"))))
@@ -1283,9 +1287,10 @@ it.effect(
       yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
       assert.strictEqual(yield* Queue.size(heard), 0);
       assert.isTrue(yield* single);
-      assert.strictEqual(yield* moved, start + 10);
-      assert.strictEqual(yield* sessions.revokeAllExcept(rhea.app.sessionId), 1);
       assert.strictEqual(yield* moved, start + 11);
+      // Her other key, and the script session that was refused a key above.
+      assert.strictEqual(yield* sessions.revokeAllExcept(rhea.app.sessionId), 2);
+      assert.strictEqual(yield* moved, start + 12);
       assert.deepStrictEqual((yield* TasksKeys.list(rhea.app, { orgId })).keys, []);
     }).pipe(Effect.scoped, Effect.provide(RefreshHub.layer.pipe(Layer.provideMerge(layer)))),
 );
@@ -1806,6 +1811,10 @@ const RAW_ROUTES: Record<string, string> = Object.fromEntries(
         "an invite's one-time secret; the browser one also checks the origin",
       ],
       [["GET /api/kin/export/*"], "a signed link, its session still live and still the owner's"],
+      [
+        ["GET /api/kin/outside-media/*"],
+        "a signed URL bound to a live Kin chat session (and message sight for message claims), which refuses a key",
+      ],
       [
         ["GET /api/kin/github-app/new", "GET /api/kin/github-app/created"],
         "the GitHub App setup's one-time state",

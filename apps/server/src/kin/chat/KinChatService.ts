@@ -134,6 +134,7 @@ import * as ChoiceCard from "../widgets/choiceCard.ts";
 import { answerByReply, askedForCard, questionForCard } from "../questions/openQuestions.ts";
 import { asPersonWaits, type KinDeferralGithubReader } from "../triggers/deferralGithub.ts";
 import { undoDeferral } from "../triggers/KinTriggerService.ts";
+import * as FollowUps from "../watches/followUps.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
@@ -143,12 +144,13 @@ import { answerShellChange } from "../shell/changes.ts";
 import { KinRefreshHub, KinRefreshObserver, KinWorkRefresh } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
-import { cardsForViewer } from "./privateCards.ts";
+import { cardsForViewer, sendTapRefused } from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { filesSwitch } from "../files/switch.ts";
 import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
+import { attachOutsideMedia, type OutsideMediaComposer } from "../media/messageMedia.ts";
 import { makeInboxResume } from "./inboxResume.ts";
 import * as Hub from "./KinChatHub.ts";
 import { makeTypingTracker, READS_BATCH_MS } from "./typing.ts";
@@ -340,6 +342,8 @@ export type KinChatServiceShape = {
     /** Files Kin already stored, such as a worker's screenshots; never a member's upload. */
     readonly attachments?: ReadonlyArray<KinAttachment>;
     readonly askRef?: NonNullable<KinMessage["askRef"]>;
+    /** The owner's tool-lapse notice, said from this in the reader's language. */
+    readonly toolLapsed?: NonNullable<KinMessage["toolLapsed"]>;
     readonly waitingFor?: KinPersonId;
     /** Who `body` is for (`WriteAudience`), checked against the chat in the write's transaction. */
     readonly audience: WriteAudience;
@@ -347,6 +351,8 @@ export type KinChatServiceShape = {
     readonly from?: KinAgentId;
     /** A row one agent sent into another's chat, or the answer carried back (`KinMessageRelay`). */
     readonly relay?: KinMessageRelay;
+    /** The agent and wake-up that wrote `body`: their outside reads decide its outside pictures. */
+    readonly composedIn?: OutsideMediaComposer;
     readonly discussionId?: KinDiscussionId;
     /** Shown, but never pushed or counted as unread. */
     readonly silent?: true;
@@ -800,7 +806,12 @@ const askUnavailable = new KinChatError({
   message: "Avalon Flow is unavailable.",
 });
 const encodeAction = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const DEFERRAL_DECISIONS: ReadonlySet<string> = new Set(["start_now", "monday", "cancel"]);
+const DEFERRAL_DECISIONS: ReadonlySet<string> = new Set([
+  "start_now",
+  "monday",
+  "cancel",
+  "start_again",
+]);
 const decodeTapBody = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -1890,6 +1901,14 @@ const make = Effect.gen(function* () {
         return repeat.value;
     }
     const choice = widget.type === "choice" ? yield* ChoiceCard.readChoice(widget, request) : null;
+    if (
+      choice !== null &&
+      (yield* sendTapRefused(identity.orgId, request.widgetId, choice.card, identity.personId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(toPersistenceSqlError("KinChatService.sendTapRefused")),
+      ))
+    )
+      return yield* notAllowed;
     const reminder =
       widget.type === "reminder"
         ? yield* ReminderCard.describeReminderTap(widget, request.actionId, request.value)
@@ -1911,7 +1930,9 @@ const make = Effect.gen(function* () {
         ? yield* SocialCards.describePackTap(widget, request.actionId)
         : null;
     const deferral =
-      widget.type === "deferral" && request.actionId !== "undo"
+      widget.type === "deferral" &&
+      request.actionId !== "undo" &&
+      request.actionId !== "start_again"
         ? yield* DeferralCard.describeDeferralTap(widget, request.actionId, request.value)
         : null;
     const tap = choice ?? reminder ?? scheduled ?? socialTap ?? packTap ?? deferral;
@@ -1976,6 +1997,64 @@ const make = Effect.gen(function* () {
         reason: "widget_changed",
         message: REFUSAL_WORDS.cardChanged,
       });
+    if (widget.type === "deferral" && request.actionId === "start_again") {
+      if (widget.closedAt === null) return yield* invalidState;
+      const card = yield* decodeDeferralCard(widget.state).pipe(
+        Effect.mapError(() => invalidState),
+      );
+      if (
+        card.itemId !== request.value ||
+        (card.closed !== "cancelled" && card.closed !== "undone")
+      )
+        return yield* invalidState;
+      const isOwner = yield* ownerLevel(identity.orgId, identity.personId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      // The list's own restart: the same sight, state and subject checks, and the restarter's reach.
+      const restarted = yield* FollowUps.restartFollowUp(
+        identity.orgId,
+        {
+          personId: identity.personId,
+          viewer: isOwner ? KIN_OWNER_LEVEL : viewerOfPeople([identity.personId]),
+        },
+        card.itemId,
+        committed === undefined ? undefined : Option.getOrUndefined(committed)?.head,
+      ).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(Repository.KinChatRepository, repo),
+        Effect.provideService(Hub.KinChatHub, hub),
+        Effect.provideService(KinRefreshObserver, refresh),
+        Effect.mapError((error) =>
+          isKinChatError(error)
+            ? error
+            : toPersistenceSqlError("KinChatService.startAgainDeferral")(error),
+        ),
+      );
+      if (!restarted)
+        return yield* new KinChatError({
+          reason: "invalid_state",
+          message: "This follow-up can't be started again.",
+        });
+      const restartBody = yield* encodeAction({
+        widgetId: request.widgetId,
+        revision: request.revision,
+        actionId: request.actionId,
+        ...(request.value === undefined ? {} : { value: request.value }),
+        text: `Tapped "Start again" on "${card.title}"`,
+        handled: true,
+      }).pipe(Effect.mapError(() => invalidState));
+      return yield* post(identity, member, {
+        chatId: widget.chatId,
+        kind: "widget_action",
+        body: restartBody,
+        intent: null,
+        mentions: [],
+        replyTo: widget.messageId,
+        widgetId: widget.widgetId,
+        clientId: { kind: "act", id: request.clientActionId },
+        replies: false,
+      });
+    }
     if (widget.closedAt !== null) {
       if (choice !== null)
         return yield* new KinChatError({
@@ -1994,6 +2073,7 @@ const make = Effect.gen(function* () {
         itemId: card.itemId,
         dueAt: Date.parse(card.dueAt),
         now: yield* Clock.currentTimeMillis,
+        stoppedBy: identity.personId,
       }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(toPersistenceSqlError("KinChatService.undoDeferral")),
@@ -2530,9 +2610,11 @@ const make = Effect.gen(function* () {
     )
       return yield* notAllowed;
     // A deferral is the company's: its taps are a live owner's or co-owner's, by company access,
-    // never by owning the chat. Its asker may only Undo their own shared-chat reminder.
+    // never by owning the chat. Its asker may Undo their own shared-chat reminder, and anyone who
+    // can see a cancelled or undone deferral's chat and title may start it again.
     if (
       widget.type === "deferral" &&
+      request.actionId !== "start_again" &&
       !(request.actionId === "undo" && asker?.personId === identity.personId) &&
       !(yield* ownerLevel(identity.orgId, identity.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
@@ -3582,10 +3664,12 @@ const make = Effect.gen(function* () {
         kind: agent === undefined ? "system" : "text",
         body: input.body,
         ...(input.askRef === undefined ? {} : { askRef: input.askRef }),
+        ...(input.toolLapsed === undefined ? {} : { toolLapsed: input.toolLapsed }),
         ...(input.attachments === undefined || input.attachments.length === 0
           ? {}
           : { attachments: input.attachments }),
         ...(input.relay === undefined ? {} : { relay: input.relay }),
+        ...(input.composedIn === undefined ? {} : { composedIn: input.composedIn }),
         ...(input.discussionId === undefined ? {} : { discussionId: input.discussionId }),
         ...(input.silent === undefined ? {} : { silent: input.silent }),
         ...(input.when === undefined ? {} : { when: input.when }),
@@ -4729,13 +4813,21 @@ const make = Effect.gen(function* () {
       });
     }, transaction),
     send: Effect.fn("KinChatService.send")(function* (caller, input) {
+      const enrich = (message: KinMessage) =>
+        attachOutsideMedia(message.orgId, [message]).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.map(([enriched]) => enriched ?? message),
+          Effect.orElseSucceed(() => message),
+        );
       const preStored = input.preStoredAttachments ?? [];
       const requested = input.attachments ?? [];
       if (preStored.length > 0) {
         if (requested.length > 0) return yield* invalidState;
-        return yield* sendClaimed(caller, { ...input, attachments: preStored }, preStored);
+        return yield* enrich(
+          yield* sendClaimed(caller, { ...input, attachments: preStored }, preStored),
+        );
       }
-      if (requested.length === 0) return yield* sendClaimed(caller, input, []);
+      if (requested.length === 0) return yield* enrich(yield* sendClaimed(caller, input, []));
       // Files are copied before the message's transaction, never inside it.
       const identity = yield* identityFor(caller, input);
       if (identity._tag !== "person") return yield* invalidState;
@@ -4751,7 +4843,7 @@ const make = Effect.gen(function* () {
       const existing = yield* sent;
       // A resend finds its message and its files already kept.
       if (Option.isSome(existing))
-        return yield* sendClaimed(identity, input, existing.value.attachments ?? []);
+        return yield* enrich(yield* sendClaimed(identity, input, existing.value.attachments ?? []));
       if (Option.isNone(attachmentStore))
         return yield* new KinChatError({
           reason: "unavailable",
@@ -4760,7 +4852,7 @@ const make = Effect.gen(function* () {
       if (input.uploader === undefined) return yield* invalidState;
       const store = attachmentStore.value;
       const claimed = yield* store.claim(requested, input.uploader);
-      return yield* sendClaimed(identity, input, claimed.attachments).pipe(
+      const posted = yield* sendClaimed(identity, input, claimed.attachments).pipe(
         Effect.tap((message) =>
           message.attachments?.[0]?.id === claimed.attachments[0]?.id
             ? store.discardPending(requested)
@@ -4776,6 +4868,7 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
+      return yield* enrich(posted);
     }),
     read: Effect.fn("KinChatService.read")(function* (identity, input) {
       const request = yield* decodeRead(input).pipe(Effect.mapError(() => invalidState));
@@ -5655,6 +5748,9 @@ const make = Effect.gen(function* () {
             type: "choice",
             intent: "question",
             state: validateState("choice", ChoiceCard.choiceCardState(input)),
+            ...(input.addressedTo?.kind === "person"
+              ? { askPersonId: input.addressedTo.personId }
+              : {}),
             ...(input.forChat === true ? { forChat: true as const } : {}),
             silent: input.silent,
           }),

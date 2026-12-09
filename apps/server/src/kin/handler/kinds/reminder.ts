@@ -58,6 +58,8 @@ import {
   ownerDateTime,
   deferralFingerprint,
   deferralLead,
+  RESTARTER_LEFT,
+  stopIfRestarterLeft,
   promiserLead,
   makeDeferralCards,
   hex,
@@ -313,7 +315,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           dedupeKey,
           subject: { type: "reminder", itemId },
           lateByMs: Math.max(0, now - fireAt),
-          origin: { agentId: input.lead.agentId, chatId },
+          origin: input.lead.origin ?? { agentId: input.lead.agentId, chatId },
           chatId,
         });
         yield* deliveries.handOff(event, {
@@ -522,7 +524,7 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     const forPerson = item !== undefined && (yield* reminderPerson(sql, item)) !== undefined;
     const selfLead =
       !forPerson && item !== undefined && skippedRecord === undefined
-        ? yield* deferralLead(sql, orgId, item)
+        ? yield* deferralLead(sql, orgId, item, snapshot.restartedBy)
         : undefined;
     const chatOwn =
       forPerson && skippedRecord === undefined ? yield* sharedChatOf(sql, orgId, item) : undefined;
@@ -535,12 +537,23 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
     const reminderLead =
       forPerson && skippedRecord === undefined && ownChat === undefined
         ? chatOwn === undefined
-          ? yield* deferralLead(sql, orgId, item)
+          ? yield* deferralLead(sql, orgId, item, snapshot.restartedBy)
           : inChat?.moved === undefined &&
               inChat?.bare === undefined &&
               inChat?.owner === undefined &&
               chatOwn.lead !== undefined
-            ? { agentId: chatOwn.agentId, ...chatOwn.lead, origin: undefined }
+            ? {
+                agentId: chatOwn.agentId,
+                ...chatOwn.lead,
+                origin:
+                  snapshot.restartedBy === undefined
+                    ? undefined
+                    : {
+                        agentId: chatOwn.agentId,
+                        chatId: chatOwn.chatId,
+                        personId: snapshot.restartedBy,
+                      },
+              }
             : undefined
         : undefined;
     return Effect.gen(function* () {
@@ -554,6 +567,17 @@ export const makeReminder = Effect.fn("KinHandler.makeReminder")(function* () {
           countsAsFailure: true,
         } as const;
       }
+      if (
+        yield* stopIfRestarterLeft(sql, {
+          orgId,
+          itemId,
+          dueAt,
+          from: run.state,
+          restartedBy: snapshot.restartedBy,
+          now,
+        })
+      )
+        return { outcome: "skipped", reason: RESTARTER_LEFT, countsAsFailure: false } as const;
       const [scheduled] = yield* scheduleRows(sql, orgId, { id: scheduledId("once", itemId) });
       const personal = yield* personalSetter(sql, orgId, itemId, "deferral", item?.source_event);
       if (

@@ -27,7 +27,12 @@ export function ListTable(props: Drawn) {
   ];
   const numeric = (name: string) => isNumeric(fieldOf(props, name));
   const all = groups.flatMap((group) => group.rows);
-  const total = block.total === undefined ? null : props.sum(all);
+  const total =
+    props.totalText !== undefined
+      ? props.totalText
+      : block.total === undefined
+        ? null
+        : props.sum(all);
   const firstShown = groups.findIndex((group) => group.rows.length > 0);
   const cellFold = (name: string, index: number) =>
     index === 0
@@ -77,9 +82,11 @@ export function ListTable(props: Drawn) {
                   >
                     <span className="flex w-full items-center gap-2">
                       <GroupLabel drawn={props} value={group.value} />
-                      <span className="tabular-nums text-foreground/70">{group.rows.length}</span>
+                      <span className="tabular-nums text-foreground/70">
+                        {props.groupCount?.(group.value) ?? group.rows.length}
+                      </span>
                       <Amount
-                        text={props.sum(group.rows) ?? ""}
+                        text={props.groupSum?.(group.value) ?? props.sum(group.rows) ?? ""}
                         className="ms-auto font-semibold text-foreground"
                       />
                     </span>
