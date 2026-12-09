@@ -156,3 +156,66 @@ it("shows an empty group's sum in the figure's currency, never a bare 0", () => 
   const { text } = kinSpaceOutline(byStage, Date.parse("2026-12-08"));
   expect(text).toContain("New €1,000; Won €0");
 });
+
+describe("G: date groups say what they span", () => {
+  const dated = (summary?: KinSpaceView["summaries"]): KinSpaceView => ({
+    ...view,
+    body: {
+      name: "Prospects",
+      version: 1,
+      pages: [
+        {
+          id: "home",
+          blocks: [
+            {
+              type: "chart",
+              id: "by-expected",
+              title: "Deals by date",
+              chart: "bar",
+              source: { list: "deals" },
+              axis: "expected",
+              agg: { op: "count" },
+            },
+          ],
+        },
+      ],
+    },
+    lists: [
+      {
+        ...view.lists[0]!,
+        rows: [
+          deal("DL-1", "Studio site", { expected: "2026-01-06" }),
+          deal("DL-2", "Bakery app", { expected: "2026-01-07" }),
+          deal("DL-3", "Clinic portal", { expected: "2026-07-01" }),
+        ],
+      },
+    ],
+    ...(summary === undefined ? {} : { summaries: summary }),
+  });
+
+  it("names weeks as weeks, never as one day", () => {
+    const { text } = kinSpaceOutline(dated(), Date.parse("2026-12-08"));
+    expect(text).toContain("by Expected, per week");
+    expect(text).toContain("week of 2026-01-05 2; week of 2026-06-29 1");
+    expect(text).not.toMatch(/(^|; )2026-01-05 /m);
+  });
+
+  it("names months as months, from the host's summary", () => {
+    const { text } = kinSpaceOutline(
+      dated([
+        {
+          id: "by-expected",
+          count: 3,
+          bucket: "month",
+          groups: [
+            { value: "2026-01", count: 2 },
+            { value: "2026-07", count: 1 },
+          ],
+        },
+      ]),
+      Date.parse("2026-12-08"),
+    );
+    expect(text).toContain("by Expected, per month");
+    expect(text).toContain("January 2026 2; July 2026 1");
+  });
+});

@@ -5957,7 +5957,56 @@ it.effect(
 );
 
 it.effect(
-  "K280 adds teammates_allowed (default 1), the held ask's teammate and shared-chat columns and the lapse notice's column on a K279 database and is safe to run twice",
+  "K280 keeps each register's latest change from the changes already there and every change after, and is idempotent",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runKinMigrations();
+      yield* sql`DROP TRIGGER kin_record_change_head`;
+      yield* sql`DROP TABLE kin_register_change_heads`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES ('org', 'Ambermill', ${timestamp})`;
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+        owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+      VALUES ('org', 'c1', 'clients', 'C-1', 'Invented client', 'person', 'rhea', 'person', 'rhea', 'o1', 0, 0),
+             ('org', 't1', 'tasks', 'T-1', 'Invented task', 'person', 'rhea', 'person', 'rhea', 'o2', 0, 0)`;
+      const change = (recordId: string, rev: number) =>
+        sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
+          kind, fields_json)
+        VALUES ('org', ${recordId}, ${rev}, 0, 'person', 'rhea', 'owner', 'updated', '[]')`;
+      yield* change("c1", 1);
+      yield* change("t1", 1);
+      yield* change("c1", 2);
+      yield* change("t1", 2);
+      const heads = () =>
+        sql`SELECT register_id, seq FROM kin_register_change_heads ORDER BY register_id`;
+
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
+      assert.deepStrictEqual(yield* heads(), [
+        { register_id: "clients", seq: 3 },
+        { register_id: "tasks", seq: 4 },
+      ]);
+      yield* change("t1", 3);
+      yield* change("c1", 3);
+      yield* change("t1", 4);
+      assert.deepStrictEqual(yield* heads(), [
+        { register_id: "clients", seq: 6 },
+        { register_id: "tasks", seq: 7 },
+      ]);
+
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
+      assert.deepStrictEqual(yield* heads(), [
+        { register_id: "clients", seq: 6 },
+        { register_id: "tasks", seq: 7 },
+      ]);
+      assert.deepStrictEqual(yield* runKinMigrations(), []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "K282 adds teammates_allowed (default 1), the held ask's teammate and shared-chat columns and the lapse notice's column on an earlier database and is safe to run twice",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -5967,16 +6016,13 @@ it.effect(
       yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN asked_by`;
       yield* sql`ALTER TABLE kin_connection_asks DROP COLUMN shared_held`;
       yield* sql`ALTER TABLE kin_messages DROP COLUMN tool_lapsed_json`;
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
-      const [k279] = yield* sql<{ name: string }>`
-        SELECT name FROM kin_sql_migrations WHERE migration_id = 279`;
-      assert.strictEqual(k279?.name, "TaskChatFloorPastOwnerOnlyTurns");
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 282`;
       yield* sql`PRAGMA foreign_keys = OFF`;
       yield* sql`INSERT INTO kin_connections (org_id, connection_id, label, kind, url_host, auth,
           reach, state, created_at, updated_at)
         VALUES ('org', 'conn-legacy', 'Tracker', 'remote', 'tracker.example', 'key',
           'closed', 'active', 0, 0)`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(282));
       const [row] = yield* sql<{ teammates_allowed: number }>`
         SELECT teammates_allowed FROM kin_connections WHERE org_id = 'org' AND connection_id = 'conn-legacy'`;
       assert.strictEqual(row?.teammates_allowed, 1);
@@ -6004,8 +6050,8 @@ it.effect(
         (yield* columns("kin_messages")).map(({ name }) => name),
         "tool_lapsed_json",
       );
-      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 280`;
-      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(280));
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 282`;
+      assert.deepStrictEqual(yield* runKinMigrations(), kinMigrationsFrom(282));
       assert.deepStrictEqual(yield* runKinMigrations(), []);
     }).pipe(Effect.provide(layer)),
 );

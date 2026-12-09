@@ -583,6 +583,7 @@ const KIN_RPC_ACCESS = {
   // A space's rows are each reader's own; the runner and the services decide each change.
   "kin.spaces.list": "person",
   "kin.spaces.subscribe": "person",
+  "kin.spaces.rows": "person",
   "kin.spaces.change": "person",
   "kin.spaces.shape": "person",
   "kin.spaces.catalogue": "person",
@@ -1038,6 +1039,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.shell.set": "kin-work",
   "kin.spaces.list": "kin-work",
   "kin.spaces.subscribe": "kin-work",
+  "kin.spaces.rows": "kin-work",
   "kin.spaces.change": "kin-work",
   "kin.spaces.shape": "kin-work",
   "kin.spaces.catalogue": "kin-work",
