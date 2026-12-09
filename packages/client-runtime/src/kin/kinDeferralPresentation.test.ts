@@ -224,17 +224,22 @@ describe("kinDeferralCardView", () => {
   });
 
   it.each([
-    ["cancelled", "Cancelled · Rate limiting", "Scheduled: Rate limiting. Cancelled."],
-    ["undone", "Undone · Rate limiting", "Scheduled: Rate limiting. Undone."],
-    ["done", "Done · Rate limiting", "Scheduled: Rate limiting. Done."],
-    [undefined, "Closed · Rate limiting", "Scheduled: Rate limiting. Closed."],
-  ])("draws a card closed as %s as one line", (closed, summary, label) => {
+    [
+      "cancelled",
+      "Cancelled · Rate limiting",
+      "Scheduled: Rate limiting. Cancelled.",
+      ["start_again"],
+    ],
+    ["undone", "Undone · Rate limiting", "Scheduled: Rate limiting. Undone.", ["start_again"]],
+    ["done", "Done · Rate limiting", "Scheduled: Rate limiting. Done.", []],
+    [undefined, "Closed · Rate limiting", "Scheduled: Rate limiting. Closed.", []],
+  ])("draws a card closed as %s as one line", (closed, summary, label, expectedActions) => {
     const card = view(deferral({ phase: "asked", actions: [], closed }, { closedAt: DUE }));
     expect(card.phase).toBe("closed");
     expect(card.summary).toBe(summary);
     expect(card.lines).toEqual([]);
     expect(card.countdown).toBeNull();
-    expect(card.actions).toEqual([]);
+    expect(card.actions.map((action) => action.id)).toEqual(expectedActions);
     expect(card.accessibilityLabel).toBe(label);
   });
 

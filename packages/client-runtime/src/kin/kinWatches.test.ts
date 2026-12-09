@@ -146,6 +146,17 @@ describe("the watch line", () => {
       ["again"],
     ],
     [
+      "stopped more than 3 days ago stays visible until removed or subject closes",
+      {
+        state: "stopped",
+        closedAt: at("11:05", "2026-10-01"),
+        closedBy: { kind: "person", name: "Arjun", you: false },
+      },
+      now,
+      "Arjun stopped Avalon Flow watching this",
+      ["again"],
+    ],
+    [
       "closed more than 3 days ago",
       { state: "closed", closedAt: at("11:05", "2026-11-21"), closedHow: "INV-11 was paid" },
       now,
@@ -357,6 +368,7 @@ describe("a follow-up", () => {
       ],
       stop: true,
       start: false,
+      remove: false,
     });
     expect(kinFollowUpView(followUp(), zoya, words)).toMatchObject({
       lines: [
@@ -365,10 +377,12 @@ describe("a follow-up", () => {
       ],
       stop: true,
       start: false,
+      remove: false,
     });
     expect(kinFollowUpView(followUp(), arjun, words)).toMatchObject({
       stop: true,
       start: false,
+      remove: false,
     });
     expect(
       kinFollowUpView(
@@ -385,6 +399,7 @@ describe("a follow-up", () => {
       lines: ["Stopped by Arjun, Wed 25 Nov, 16:30.", "Asked by you."],
       stop: false,
       start: true,
+      remove: true,
     });
     expect(
       kinFollowUpView(

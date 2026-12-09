@@ -133,7 +133,7 @@ import * as Asks from "../questions/KinAsks.ts";
 import * as ChoiceCard from "../widgets/choiceCard.ts";
 import { answerByReply, askedForCard, questionForCard } from "../questions/openQuestions.ts";
 import { asPersonWaits, type KinDeferralGithubReader } from "../triggers/deferralGithub.ts";
-import { undoDeferral } from "../triggers/KinTriggerService.ts";
+import { rearmDeferralRun, undoDeferral } from "../triggers/KinTriggerService.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
@@ -162,6 +162,7 @@ import {
   KIN_OWNER_LEVEL,
   PICTURE_DOC_ORIGIN,
   pictureFileReader,
+  unreadableBy,
   viewerOfPeople,
 } from "../work/teamView.ts";
 import { hasTurnChanges } from "../lead/turnChanges.ts";
@@ -1906,7 +1907,9 @@ const make = Effect.gen(function* () {
         ? yield* SocialCards.describePackTap(widget, request.actionId)
         : null;
     const deferral =
-      widget.type === "deferral" && request.actionId !== "undo"
+      widget.type === "deferral" &&
+      request.actionId !== "undo" &&
+      request.actionId !== "start_again"
         ? yield* DeferralCard.describeDeferralTap(widget, request.actionId, request.value)
         : null;
     const tap = choice ?? reminder ?? scheduled ?? socialTap ?? packTap ?? deferral;
@@ -1971,6 +1974,82 @@ const make = Effect.gen(function* () {
         reason: "widget_changed",
         message: REFUSAL_WORDS.cardChanged,
       });
+    if (widget.type === "deferral" && request.actionId === "start_again") {
+      if (widget.closedAt === null) return yield* invalidState;
+      const card = yield* decodeDeferralCard(widget.state).pipe(
+        Effect.mapError(() => invalidState),
+      );
+      if (
+        card.itemId !== request.value ||
+        (card.closed !== "cancelled" && card.closed !== "undone")
+      )
+        return yield* invalidState;
+      const isOwner = yield* ownerLevel(identity.orgId, identity.personId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      if (
+        !isOwner &&
+        (yield* unreadableBy(identity.orgId, identity.personId, card.title).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(toPersistenceSqlError("KinChatService.startAgainDeferral")),
+        )) !== undefined
+      )
+        return yield* notAllowed;
+      const nowMs = yield* Clock.currentTimeMillis;
+      const rearmed = yield* rearmDeferralRun({
+        orgId: identity.orgId,
+        itemId: card.itemId,
+        now: nowMs,
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(toPersistenceSqlError("KinChatService.startAgainDeferral")),
+      );
+      if (!rearmed)
+        return yield* new KinChatError({
+          reason: "invalid_state",
+          message: "This follow-up can't be started again.",
+        });
+      const at = yield* now;
+      const {
+        closed: _closed,
+        phase: _phase,
+        graceEndsAt: _grace,
+        note: _note,
+        lateSince: _late,
+        ...openCard
+      } = card;
+      const reopened = yield* repo.updateWidget({
+        ...widget,
+        audience: "chat",
+        state: { ...openCard, actions: ["undo"] },
+        expectedRevision: widget.revision,
+        closedAt: null,
+        updatedAt: at,
+      });
+      yield* sql.afterCommit(
+        hub.publish({ type: "widget.updated", orgId: identity.orgId, widget: reopened }),
+      );
+      yield* sql.afterCommit(refresh.touch(identity.orgId, "watches"));
+      const restartBody = yield* encodeAction({
+        widgetId: request.widgetId,
+        revision: request.revision,
+        actionId: request.actionId,
+        ...(request.value === undefined ? {} : { value: request.value }),
+        text: `Tapped "Start again" on "${card.title}"`,
+        handled: true,
+      }).pipe(Effect.mapError(() => invalidState));
+      return yield* post(identity, member, {
+        chatId: widget.chatId,
+        kind: "widget_action",
+        body: restartBody,
+        intent: null,
+        mentions: [],
+        replyTo: widget.messageId,
+        widgetId: widget.widgetId,
+        clientId: { kind: "act", id: request.clientActionId },
+        replies: false,
+      });
+    }
     if (widget.closedAt !== null) {
       if (choice !== null)
         return yield* new KinChatError({
@@ -1989,6 +2068,7 @@ const make = Effect.gen(function* () {
         itemId: card.itemId,
         dueAt: Date.parse(card.dueAt),
         now: yield* Clock.currentTimeMillis,
+        stoppedBy: identity.personId,
       }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(toPersistenceSqlError("KinChatService.undoDeferral")),
@@ -2525,9 +2605,11 @@ const make = Effect.gen(function* () {
     )
       return yield* notAllowed;
     // A deferral is the company's: its taps are a live owner's or co-owner's, by company access,
-    // never by owning the chat. Its asker may only Undo their own shared-chat reminder.
+    // never by owning the chat. Its asker may Undo their own shared-chat reminder, and anyone who
+    // can see a cancelled or undone deferral's chat and title may start it again.
     if (
       widget.type === "deferral" &&
+      request.actionId !== "start_again" &&
       !(request.actionId === "undo" && asker?.personId === identity.personId) &&
       !(yield* ownerLevel(identity.orgId, identity.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),

@@ -3041,3 +3041,45 @@ it.effect(
     }).pipe(Effect.provide(layerFor([memberStart])));
   },
 );
+
+it.effect(
+  "anyone who can see a cancelled or undone deferral card can tap Start again from the card",
+  () => {
+    const asked = makeDeferral("def-2", { on_due: "ask", due: "2026-11-12T09:00+05:30" });
+    return Effect.gen(function* () {
+      yield* setup();
+      const repo = yield* Repository.KinChatRepository;
+      const service = yield* TriggerService.KinTriggerService;
+      yield* service.syncItem(deferral);
+      yield* service.syncItem(asked);
+      // Fire the asked card while chat-a is still owner-only, then bring teammate arjun in.
+      yield* tick(Date.parse("2026-11-12T03:30:00.000Z"));
+      yield* joinChat("arjun", "member");
+      const closedAtOf = (id: string) =>
+        repo
+          .getWidget({ orgId, widgetId: widgetFor(id) })
+          .pipe(Effect.map((w) => Option.getOrThrow(w).closedAt));
+
+      // Undo from the confirm card closes it as undone; teammate in the chat taps Start again.
+      assert.equal(outcome(yield* tap("undo")), "ok");
+      assert.equal((yield* runOf("def-1"))?.state, "undone");
+      assert.equal((yield* cardOf("def-1")).closed, "undone");
+      assert.isNotNull(yield* closedAtOf("def-1"));
+
+      assert.equal(outcome(yield* tap("start_again", "arjun", "def-1")), "ok");
+      assert.equal((yield* runOf("def-1"))?.state, "armed");
+      assert.isNull(yield* closedAtOf("def-1"));
+      assert.deepStrictEqual((yield* cardOf("def-1")).actions, ["undo"]);
+
+      // Cancel from an asked card closes it as cancelled; teammate can tap Start again too.
+      assert.equal(outcome(yield* tap("cancel", `owner-${orgId}`, "def-2")), "ok");
+      assert.equal((yield* runOf("def-2"))?.state, "undone");
+      assert.equal((yield* cardOf("def-2")).closed, "cancelled");
+      assert.isNotNull(yield* closedAtOf("def-2"));
+
+      assert.equal(outcome(yield* tap("start_again", "arjun", "def-2")), "ok");
+      assert.equal((yield* runOf("def-2"))?.state, "armed");
+      assert.isNull(yield* closedAtOf("def-2"));
+    }).pipe(Effect.provide(layerFor([deferral, asked])));
+  },
+);

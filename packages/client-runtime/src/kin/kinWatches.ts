@@ -1,3 +1,4 @@
+import { mFallback, msg } from "gt-i18n";
 import {
   formatKinWhen,
   kinWhenParts,
@@ -87,7 +88,10 @@ export function kinWatchLine(
 ): KinWatchLineView | null {
   const time = (iso: string) => kinWatchTime(ms(iso), now, words);
   if (watch.state !== "open") {
-    if (watch.closedAt === null || now - ms(watch.closedAt) > KIN_WATCH_AGAIN_DAYS * KIN_DAY_MS)
+    if (
+      watch.state === "closed" &&
+      (watch.closedAt === null || now - ms(watch.closedAt) > KIN_WATCH_AGAIN_DAYS * KIN_DAY_MS)
+    )
       return null;
     const text =
       watch.state === "closed"
@@ -316,8 +320,11 @@ export const KIN_FOLLOW_UP_COPY = {
   stopFor: (title: string) => `Stop: ${title}`,
   start: "Start again",
   startFor: (title: string) => `Start again: ${title}`,
+  remove: mFallback(msg("Remove")),
+  removeFor: (title: string) => `${mFallback(msg("Remove"))}: ${title}`,
   failed: "Couldn't stop this follow-up.",
   startFailed: "Couldn't start this follow-up again.",
+  removeFailed: mFallback(msg("Couldn't remove this follow-up.")),
   unreadable: "Couldn't load the follow-ups.",
   hidden: "A follow-up you can't see the details of",
 } as const;
@@ -338,6 +345,8 @@ export interface KinFollowUpView {
   readonly stop: boolean;
   /** Whether this reader may start a stopped follow-up again. */
   readonly start: boolean;
+  /** Whether this reader may remove a stopped follow-up from the list. */
+  readonly remove: boolean;
 }
 
 /** A follow-up an agent promised, as its row on What Kin checked reads, in the company's zone. */
@@ -361,6 +370,7 @@ export function kinFollowUpView(
       ],
       stop: false,
       start: true,
+      remove: true,
     };
   }
   const due = ms(followUp.dueAt);
@@ -377,6 +387,7 @@ export function kinFollowUpView(
     ],
     stop: true,
     start: false,
+    remove: false,
   };
 }
 
@@ -471,6 +482,11 @@ export function makeKinWatches<R, ER>(
     startFollowUp: createKinRpcCommand(runtime, {
       label: "kin:watch:start-follow-up",
       tag: "kin.watches.startFollowUp",
+      concurrency: { mode: "singleFlight", key: ({ input }) => input.itemId },
+    }),
+    removeFollowUp: createKinRpcCommand(runtime, {
+      label: "kin:watch:remove-follow-up",
+      tag: "kin.watches.removeFollowUp",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.itemId },
     }),
     watchStop: createKinRpcCommand(runtime, {

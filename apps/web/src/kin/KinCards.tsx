@@ -2030,7 +2030,7 @@ function KinDeferralCard(props: {
     setLastStatus(kinCardStatusAfter(outcome, actionId, revision, deferral.agent));
   };
 
-  // A settled card has nothing left to press, so it shrinks to how it ended and what it was.
+  // A settled card shrinks to how it ended and what it was, keeping Start again on stopped ones.
   if (deferral.summary !== undefined)
     return (
       <CardFrame label={deferral.accessibilityLabel}>
@@ -2040,6 +2040,23 @@ function KinDeferralCard(props: {
           </p>
         ))}
         <CardNotice notice={status?.notice} />
+        {deferral.actions.length === 0 || !canAct ? null : (
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {deferral.actions.map((action) => (
+              <Button
+                key={action.id}
+                variant="outline"
+                size="sm"
+                aria-label={action.accessibilityLabel}
+                aria-busy={pending === action.id}
+                disabled={status?.holding === true || pending !== null}
+                onClick={() => void press(action.id)}
+              >
+                {action.label}
+              </Button>
+            ))}
+          </div>
+        )}
       </CardFrame>
     );
 

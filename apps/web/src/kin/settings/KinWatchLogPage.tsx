@@ -94,8 +94,10 @@ function KinFollowUps(props: KinSettingsTarget) {
   const { zone } = useKinWorkZone(props);
   const mayStop = useAtomValue(kinClient.stopFollowUp.permissionAtom(environmentId));
   const mayStart = useAtomValue(kinClient.startFollowUp.permissionAtom(environmentId));
+  const mayRemove = useAtomValue(kinClient.removeFollowUp.permissionAtom(environmentId));
   const stop = useAtomCommand(kinClient.stopFollowUp, { reportFailure: false });
   const start = useAtomCommand(kinClient.startFollowUp, { reportFailure: false });
+  const remove = useAtomCommand(kinClient.removeFollowUp, { reportFailure: false });
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const followUps = Option.getOrNull(AsyncResult.value(result))?.followUps ?? null;
@@ -110,11 +112,15 @@ function KinFollowUps(props: KinSettingsTarget) {
     ) : null;
   if (followUps.length === 0) return null;
 
-  const onAct = async (itemId: (typeof followUps)[number]["itemId"], kind: "stop" | "start") => {
+  const onAct = async (
+    itemId: (typeof followUps)[number]["itemId"],
+    kind: "stop" | "start" | "remove",
+  ) => {
     if (busy !== null) return;
     setBusy(itemId);
     setProblem(null);
-    const done = await (kind === "stop" ? stop : start)({
+    const command = kind === "stop" ? stop : kind === "start" ? start : remove;
+    const done = await command({
       environmentId,
       input: { orgId, itemId },
     });
@@ -123,7 +129,11 @@ function KinFollowUps(props: KinSettingsTarget) {
       setProblem(
         kinFailureText(
           squashAtomCommandFailure(done),
-          kind === "stop" ? KIN_FOLLOW_UP_COPY.failed : KIN_FOLLOW_UP_COPY.startFailed,
+          kind === "stop"
+            ? KIN_FOLLOW_UP_COPY.failed
+            : kind === "start"
+              ? KIN_FOLLOW_UP_COPY.startFailed
+              : KIN_FOLLOW_UP_COPY.removeFailed,
         ),
       );
     appAtomRegistry.refresh(atom);
@@ -154,17 +164,33 @@ function KinFollowUps(props: KinSettingsTarget) {
                 >
                   {KIN_FOLLOW_UP_COPY.stop}
                 </Button>
-              ) : view.start && mayStart ? (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={busy !== null}
-                  aria-label={KIN_FOLLOW_UP_COPY.startFor(view.title)}
-                  aria-busy={busy === view.itemId || undefined}
-                  onClick={() => void onAct(followUp.itemId, "start")}
-                >
-                  {KIN_FOLLOW_UP_COPY.start}
-                </Button>
+              ) : (view.start && mayStart) || (view.remove && mayRemove) ? (
+                <div className="flex items-center gap-1.5">
+                  {view.start && mayStart ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={busy !== null}
+                      aria-label={KIN_FOLLOW_UP_COPY.startFor(view.title)}
+                      aria-busy={busy === view.itemId || undefined}
+                      onClick={() => void onAct(followUp.itemId, "start")}
+                    >
+                      {KIN_FOLLOW_UP_COPY.start}
+                    </Button>
+                  ) : null}
+                  {view.remove && mayRemove ? (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={busy !== null}
+                      aria-label={KIN_FOLLOW_UP_COPY.removeFor(view.title)}
+                      aria-busy={busy === view.itemId || undefined}
+                      onClick={() => void onAct(followUp.itemId, "remove")}
+                    >
+                      {KIN_FOLLOW_UP_COPY.remove}
+                    </Button>
+                  ) : null}
+                </div>
               ) : undefined
             }
           />
