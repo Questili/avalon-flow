@@ -7208,6 +7208,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           );
 
           // SF5: Allowed calendar call forced to Confirm by outside text logs mark 'sendsMail' (not 'read').
+          yield* connections.setReach(people(owner), { orgId, connectionId, reach: "open" });
           const heldCountBefore = (yield* sql<{
             n: number;
           }>`SELECT COUNT(*) AS n FROM kin_operations
