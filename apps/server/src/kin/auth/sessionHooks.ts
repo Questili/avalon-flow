@@ -1,13 +1,61 @@
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SessionStore from "../../auth/SessionStore.ts";
 import { PersistenceSqlError } from "../../persistence/Errors.ts";
 import type * as Ref from "effect/Ref";
-import type { AuthClientSession, AuthSessionId } from "@t3tools/contracts";
+import {
+  AuthKinChatScope,
+  type AuthClientSession,
+  type AuthEnvironmentScope,
+  type AuthSessionId,
+} from "@t3tools/contracts";
 import { allowsGeneralSession, allowsSessionToken } from "../tasksKey/audience.ts";
+
+export const KIN_MEMBER_SUBJECT = "kin-member";
+export const KIN_MEMBER_SESSION_TTL = Duration.days(30);
+const KIN_MEMBER_RENEWAL_STEP = Duration.days(1);
+
+export const isKinMemberSession = (session: {
+  readonly subject: string;
+  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+}) =>
+  session.subject === KIN_MEMBER_SUBJECT &&
+  session.scopes.length > 0 &&
+  session.scopes.every((scope) => scope === AuthKinChatScope);
+
+const usesRowDeadline = (claims: {
+  readonly sub: string;
+  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+}) => isKinMemberSession({ subject: claims.sub, scopes: claims.scopes });
+
+/** Slides a live teammate session on long-lived WebSocket RPC activity, at most once per step. */
+export const makeMemberSessionTouch = (
+  session: {
+    readonly sessionId: AuthSessionId;
+    readonly subject: string;
+    readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+    readonly expiresAt?: DateTime.DateTime;
+  },
+  sessions: SessionStore.SessionStore["Service"] | undefined,
+): Effect.Effect<void> => {
+  if (!isKinMemberSession(session) || sessions === undefined) return Effect.void;
+  const ttlMs = Duration.toMillis(KIN_MEMBER_SESSION_TTL);
+  const stepMs = Duration.toMillis(KIN_MEMBER_RENEWAL_STEP);
+  let knownExpiresMs = session.expiresAt?.epochMilliseconds ?? 0;
+  return Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const renewed = DateTime.add(now, { milliseconds: ttlMs });
+    if (renewed.epochMilliseconds - knownExpiresMs < stepMs) return;
+    const current = yield* sessions
+      .extend(session.sessionId, DateTime.toUtc(renewed), KIN_MEMBER_RENEWAL_STEP)
+      .pipe(Effect.orElseSucceed(() => Option.none<DateTime.Utc>()));
+    if (Option.isSome(current)) knownExpiresMs = current.value.epochMilliseconds;
+  });
+};
 
 // Keep the store's connected-socket check and its clock sample before the strict cutoff.
 const activeSessionLookup =
@@ -29,10 +77,16 @@ const activeSessionLookup =
 export type GetActiveSession = ReturnType<typeof activeSessionLookup>;
 
 // Persisted keys stay endpoint-only even when Avalon Flow is off.
-const audience = { allowsGeneralSession, allowsSessionToken, activeSessionLookup };
+const audience = {
+  allowsGeneralSession,
+  allowsSessionToken,
+  activeSessionLookup,
+  usesRowDeadline,
+};
 
 export class SessionHooks extends Context.Reference<{
   readonly audience: typeof audience;
+  readonly renewsMemberSessions: boolean;
   readonly recordRepair: (
     thumbprint: string,
     linkId: string,
@@ -61,6 +115,7 @@ export class SessionHooks extends Context.Reference<{
 }>("kin/auth/SessionHooks", {
   defaultValue: () => ({
     audience,
+    renewsMemberSessions: false,
     recordRepair: () =>
       Effect.fail(
         new PersistenceSqlError({

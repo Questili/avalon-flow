@@ -22,7 +22,10 @@ import {
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -60,7 +63,8 @@ import * as TasksKeys from "../tasksKey/TasksKeys.ts";
 import * as People from "./KinPeople.ts";
 import { MAILBOX_GONE } from "../connections/ConnectionsService.ts";
 import { authorizeRpc } from "../../auth/RpcAuthorization.ts";
-import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
+import { makeMemberSessionTouch } from "../auth/sessionHooks.ts";
 import type { Services } from "../KinServer.ts";
 import { admits } from "../rpcHandlers.ts";
 import * as MemoryChanges from "../memory/MemoryChanges.ts";
@@ -644,7 +648,7 @@ it.effect("a device that paired as T3 Code's app lists under Avalon Flow's name"
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("removing a device takes the devices linked from it and the links it left open", () =>
+it.effect("any live device removes any other device of the same person without cascading", () =>
   Effect.gen(function* () {
     // Every device a person links themself rings their phones; an owner's invite doesn't.
     const told: Array<KinPushNotification> = [];
@@ -727,22 +731,16 @@ it.effect("removing a device takes the devices linked from it and the links it l
       [laptop.sessionId, tablet.sessionId, watch.sessionId],
     );
 
-    // A device linked from another removes itself and what it linked, never the phone above it.
+    // Any live device sees every device of that same person as removable, including the parent.
     const fromLaptop = (yield* service.listDevices(yield* as(laptop), { orgId, personId })).devices;
     assert.deepStrictEqual(
       Object.fromEntries(fromLaptop.map((d) => [d.label, [d.linkedFrom, d.removable]])),
       {
-        Asha: [null, false],
+        Asha: [null, true],
         Laptop: [phone.sessionId, true],
         Tablet: [laptop.sessionId, true],
-        Watch: [phone.sessionId, false],
+        Watch: [phone.sessionId, true],
       },
-    );
-    assert.equal(
-      yield* refused(
-        service.revokeDevice(yield* as(tablet), { orgId, personId, sessionId: phone.sessionId }),
-      ),
-      "not_allowed",
     );
     // Self-links are the person's own: the owner's invite list doesn't show or cancel them.
     const open = yield* service.linkDevice(yield* as(laptop), { orgId });
@@ -761,34 +759,43 @@ it.effect("removing a device takes the devices linked from it and the links it l
       "not_found",
     );
 
-    // The phone removes the laptop: the tablet linked from it goes too, and the laptop's open
-    // code is dead before anyone redeems it. The watch, linked from the phone, stays.
-    const tabletSession = yield* as(tablet);
-    const laptopAsSeen = yield* as(laptop);
-    yield* service.revokeDevice(yield* as(phone), { orgId, personId, sessionId: laptop.sessionId });
-    for (const gone of [laptop, tablet])
-      assert.equal((yield* sessions.verify(gone.accessToken).pipe(Effect.result))._tag, "Failure");
-    // Neither can act through a connection that already held it.
-    for (const held of [tabletSession, laptopAsSeen])
-      assert.equal(yield* refused(service.linkDevice(held, { orgId })), "not_allowed");
-    assert.equal(yield* refused(service.accept({ secret: open.secret })), "not_found");
-    assert.equal((yield* as(watch)).sessionId, watch.sessionId);
+    // A grandchild (tablet) can remove the original root phone without signing out laptop,
+    // tablet, or watch.
+    yield* service.revokeDevice(yield* as(tablet), {
+      orgId,
+      personId,
+      sessionId: phone.sessionId,
+    });
+    assert.equal((yield* sessions.verify(phone.accessToken).pipe(Effect.result))._tag, "Failure");
+    for (const kept of [laptop, tablet, watch])
+      assert.equal((yield* as(kept)).sessionId, kept.sessionId);
 
-    // Signed out outside Kin (Sharing & access, the CLI): the watch still takes what it linked,
-    // and its open link is dead.
+    // Removing the laptop signs out only the laptop and its own unspent link; tablet and watch stay.
+    const laptopAsSeen = yield* as(laptop);
+    yield* service.revokeDevice(yield* as(watch), {
+      orgId,
+      personId,
+      sessionId: laptop.sessionId,
+    });
+    assert.equal((yield* sessions.verify(laptop.accessToken).pipe(Effect.result))._tag, "Failure");
+    assert.equal(yield* refused(service.linkDevice(laptopAsSeen, { orgId })), "not_allowed");
+    assert.equal(yield* refused(service.accept({ secret: open.secret })), "not_found");
+    for (const kept of [tablet, watch]) assert.equal((yield* as(kept)).sessionId, kept.sessionId);
+
+    // Signed out outside Kin (Sharing & access, the CLI): the watch's own open link dies, while
+    // the strap linked from it stays signed in.
     const strap = yield* linkFrom(watch, "Strap");
-    const strapSession = yield* as(strap);
     const fromWatch = yield* service.linkDevice(yield* as(watch), { orgId });
     yield* sessions.revoke(watch.sessionId);
     assert.equal(yield* refused(service.accept({ secret: fromWatch.secret })), "not_found");
-    assert.equal((yield* sessions.verify(strap.accessToken).pipe(Effect.result))._tag, "Failure");
-    assert.equal(yield* refused(service.linkDevice(strapSession, { orgId })), "not_allowed");
+    assert.equal((yield* as(strap)).sessionId, strap.sessionId);
     const listed = (yield* service.listDevices(ownerSession, { orgId, personId })).devices;
     assert.isNotNull(listed.find((d) => d.sessionId === watch.sessionId)!.revokedAt);
+    assert.isNull(listed.find((d) => d.sessionId === strap.sessionId)!.revokedAt);
 
-    // The device limit holds when a code is used, not only when it is made.
-    for (let n = 0; n < 8; n += 1) yield* linkFrom(phone, `Device ${n}`);
-    const lastLink = yield* service.linkDevice(yield* as(phone), { orgId });
+    // The device limit holds when a code is used, not only when it is made (2 live: tablet, strap).
+    for (let n = 0; n < 7; n += 1) yield* linkFrom(tablet, `Device ${n}`);
+    const lastLink = yield* service.linkDevice(yield* as(tablet), { orgId });
     const back = yield* service.createInvite(ownerSession, {
       orgId,
       displayName: "Asha",
@@ -806,7 +813,7 @@ it.effect("removing a device takes the devices linked from it and the links it l
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a co-owner's own devices answer to the device that linked them", () =>
+it.effect("a co-owner links own devices from Your devices and removing one does not cascade", () =>
   Effect.gen(function* () {
     const service = yield* People.KinPeople;
     const identity = yield* KinIdentity;
@@ -829,7 +836,7 @@ it.effect("a co-owner's own devices answer to the device that linked them", () =
     const laptop = yield* service.accept({ secret: link.secret, label: "Laptop" });
     const laptopSession = yield* sessions.verify(laptop.accessToken);
 
-    // No device of hers starts a line of its own that would outlive the one it came from.
+    // Co-owners link additional devices from Your devices rather than org invites for themselves.
     for (const from of [phone, laptop])
       assert.equal(
         yield* refused(
@@ -841,7 +848,7 @@ it.effect("a co-owner's own devices answer to the device that linked them", () =
         ),
         "not_allowed",
       );
-    // The laptop's unspent link dies with it, and so would anything linked from it.
+    // The laptop's unspent link dies with it, while the tablet already linked from it stays signed in.
     const open = yield* service.linkDevice(laptopSession, { orgId });
     const tablet = yield* service.accept({
       secret: (yield* service.linkDevice(laptopSession, { orgId })).secret,
@@ -849,8 +856,16 @@ it.effect("a co-owner's own devices answer to the device that linked them", () =
     });
     yield* service.revokeDevice(ownerSession, { orgId, personId, sessionId: laptop.sessionId });
     assert.equal(yield* refused(service.accept({ secret: open.secret })), "not_found");
-    assert.equal((yield* sessions.verify(tablet.accessToken).pipe(Effect.result))._tag, "Failure");
-    // A fresh start for her comes from the owner.
+    assert.equal((yield* sessions.verify(tablet.accessToken)).sessionId, tablet.sessionId);
+    // Tablet can also remove the co-owner's original phone without signing itself out.
+    yield* service.revokeDevice(yield* sessions.verify(tablet.accessToken), {
+      orgId,
+      personId,
+      sessionId: phone.sessionId,
+    });
+    assert.equal((yield* sessions.verify(phone.accessToken).pipe(Effect.result))._tag, "Failure");
+    assert.equal((yield* sessions.verify(tablet.accessToken)).sessionId, tablet.sessionId);
+    // A fresh invite for her comes from the owner.
     const back = yield* service.createInvite(ownerSession, {
       orgId,
       displayName: "Asha",
@@ -987,7 +1002,7 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("removing a device whose own session already ended still signs out what it linked", () =>
+it.effect("signing out or replacing a device never cascades to devices linked from it", () =>
   Effect.gen(function* () {
     const service = yield* People.KinPeople;
     const identity = yield* KinIdentity;
@@ -1013,25 +1028,27 @@ it.effect("removing a device whose own session already ended still signs out wha
         Effect.map((result) => result._tag === "Failure"),
       );
 
-    // The laptop's session ends without Kin hearing (an older server, a hand edit): its binding
-    // stays, and the tablet linked from it is still signed in.
+    // The laptop's session ends externally: its binding stays until revoked, and the tablet linked
+    // from it stays signed in both before and after removing the laptop.
     const laptop = yield* linkFrom(phone, "Laptop");
     const laptopSession = yield* as(laptop);
     const tablet = yield* linkFrom(laptop, "Tablet");
-    const open = yield* service.linkDevice(yield* as(tablet), { orgId });
+    const openByTablet = yield* service.linkDevice(yield* as(tablet), { orgId });
     yield* sql`UPDATE auth_sessions SET revoked_at = '2026-01-01T00:00:00.000Z'
       WHERE session_id = ${laptop.sessionId}`;
     assert.isFalse(yield* signedOut(tablet));
     // A connection that still holds the ended session acts as no one.
     assert.deepStrictEqual(yield* identity.resolve(laptopSession), []);
-    // Removing the laptop walks from it anyway.
+    // Removing the laptop does not sign out the tablet or its open link.
     yield* service.revokeDevice(ownerSession, { orgId, personId, sessionId: laptop.sessionId });
-    assert.isTrue(yield* signedOut(tablet));
+    assert.isFalse(yield* signedOut(tablet));
     assert.isTrue(
-      Option.isNone(yield* service.accept({ secret: open.secret }).pipe(Effect.option)),
+      Option.isSome(
+        yield* service.accept({ secret: openByTablet.secret, label: "Extra" }).pipe(Effect.option),
+      ),
     );
 
-    // A device that pairs again in place is signed out, and takes what it linked.
+    // A device that pairs again in place signs out only itself, leaving linked devices signed in.
     const watch = yield* linkFrom(phone, "Watch");
     const strap = yield* linkFrom(watch, "Strap");
     const [held] = yield* sql<{
@@ -1043,9 +1060,9 @@ it.effect("removing a device whose own session already ended still signs out wha
       replaceSessionId: watch.sessionId,
     });
     assert.isTrue(yield* signedOut(watch));
-    assert.isTrue(yield* signedOut(strap));
+    assert.isFalse(yield* signedOut(strap));
 
-    // The walk keeps to one person: a forged link from Asha's phone to Ravi's device is not hers.
+    // A forged parent link to another person's device never affects that person either.
     const raviInvite = yield* service.createInvite(ownerSession, { orgId, displayName: "Ravi" });
     const ravi = yield* service.accept({ secret: raviInvite.secret });
     yield* sql`UPDATE kin_session_bindings SET parent_session_id = ${phone.sessionId}
@@ -1054,6 +1071,311 @@ it.effect("removing a device whose own session already ended still signs out wha
     assert.isTrue(yield* signedOut(phone));
     assert.isFalse(yield* signedOut(ravi));
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "teammate and co-owner sessions slide on active use with bounded writes, expire when idle, and never extend once revoked or removed",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const sessions = yield* SessionStore;
+      const auth = yield* EnvironmentAuth;
+      const sql = yield* SqlClient.SqlClient;
+      yield* pairSession(ownerSession.sessionId);
+      const orgId = identity.owner.orgId;
+      const join = Effect.fn("test.join")(function* (displayName: string) {
+        const invite = yield* service.createInvite(ownerSession, { orgId, displayName });
+        return yield* service.accept({ secret: invite.secret });
+      });
+      const bearerRequest = (token: string) =>
+        HttpServerRequest.fromWeb(
+          new Request("http://127.0.0.1:3773/api/auth/session", {
+            headers: { host: "127.0.0.1:3773", authorization: `Bearer ${token}` },
+          }),
+        );
+      const cookieRequest = (token: string) =>
+        HttpServerRequest.fromWeb(
+          new Request("http://127.0.0.1:3773/api/auth/session", {
+            headers: {
+              host: "127.0.0.1:3773",
+              origin: "http://127.0.0.1:3773",
+              cookie: `${sessions.cookieName}=${token}`,
+            },
+          }),
+        );
+      const expiryOf = (sessionId: AuthSessionId) =>
+        sql<{ expires_at: string }>`SELECT expires_at FROM auth_sessions
+          WHERE session_id = ${sessionId}`.pipe(Effect.map(([row]) => row?.expires_at ?? null));
+
+      // Count every DB update to auth_sessions.expires_at so we prove writes are bounded.
+      yield* sql`CREATE TABLE test_expiry_writes (session_id TEXT NOT NULL)`;
+      yield* sql`CREATE TRIGGER test_count_expiry_writes AFTER UPDATE OF expires_at ON auth_sessions
+        BEGIN INSERT INTO test_expiry_writes VALUES (NEW.session_id); END`;
+      const writesFor = (sessionId: AuthSessionId) =>
+        sql<{ n: number }>`SELECT count(*) AS n FROM test_expiry_writes
+          WHERE session_id = ${sessionId}`.pipe(Effect.map(([row]) => row!.n));
+
+      const asha = yield* join("Asha");
+      const kiran = yield* join("Kiran");
+      yield* service.setAccess(ownerSession, {
+        orgId,
+        personId: kiran.person.personId,
+        access: "co_owner",
+      });
+      // A second device for Asha that stays idle so we verify unused devices still expire.
+      const idleLink = yield* service.linkDevice(yield* sessions.verify(asha.accessToken), {
+        orgId,
+      });
+      const idleDevice = yield* service.accept({ secret: idleLink.secret, label: "Idle" });
+      // A third device for Asha exercised only over a long-lived WebSocket via RPC touch.
+      const socketLink = yield* service.linkDevice(yield* sessions.verify(asha.accessToken), {
+        orgId,
+      });
+      const socketDevice = yield* service.accept({ secret: socketLink.secret, label: "Socket" });
+      const socketSession = yield* sessions.verify(socketDevice.accessToken);
+      const touchSocket = makeMemberSessionTouch(socketSession, sessions);
+      const socketInvalidated = yield* Deferred.make<void>();
+      const socketWatcher = yield* sessions
+        .awaitInvalidation(socketDevice.sessionId)
+        .pipe(
+          Effect.andThen(Deferred.succeed(socketInvalidated, undefined)),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+
+      // Within the first day: repeated requests do NOT write to auth_sessions.
+      yield* TestClock.adjust("12 hours");
+      for (let i = 0; i < 4; i++) {
+        yield* auth.authenticateHttpRequest(bearerRequest(asha.accessToken));
+        yield* auth.authenticateHttpRequest(cookieRequest(kiran.accessToken));
+        yield* touchSocket;
+      }
+      assert.equal(yield* writesFor(asha.sessionId), 0);
+      assert.equal(yield* writesFor(kiran.sessionId), 0);
+      assert.equal(yield* writesFor(socketDevice.sessionId), 0);
+
+      // Day 20: first active use writes once; repeated calls the same day write zero more times.
+      yield* TestClock.adjust("20 days");
+      const ashaDay20 = yield* auth.authenticateHttpRequest(bearerRequest(asha.accessToken));
+      const kiranDay20 = yield* auth.authenticateHttpRequest(cookieRequest(kiran.accessToken));
+      yield* touchSocket;
+      for (let i = 0; i < 4; i++) {
+        yield* auth.authenticateHttpRequest(bearerRequest(asha.accessToken));
+        yield* auth.authenticateHttpRequest(cookieRequest(kiran.accessToken));
+        yield* touchSocket;
+      }
+      assert.equal(yield* writesFor(asha.sessionId), 1);
+      assert.equal(yield* writesFor(kiran.sessionId), 1);
+      assert.equal(yield* writesFor(socketDevice.sessionId), 1);
+      assert.isTrue(
+        DateTime.isGreaterThan(ashaDay20.expiresAt!, DateTime.makeUnsafe(asha.expiresAt)),
+      );
+      assert.isTrue(
+        DateTime.isGreaterThan(kiranDay20.expiresAt!, DateTime.makeUnsafe(kiran.expiresAt)),
+      );
+
+      // Day 35 (past the initial 30-day cutoff): active devices and the active socket stay alive;
+      // the unused device is expired and cannot be extended.
+      yield* TestClock.adjust("15 days");
+      assert.equal(
+        (yield* auth.authenticateHttpRequest(bearerRequest(asha.accessToken))).sessionId,
+        asha.sessionId,
+      );
+      assert.equal(
+        (yield* auth.authenticateHttpRequest(cookieRequest(kiran.accessToken))).sessionId,
+        kiran.sessionId,
+      );
+      assert.isFalse(yield* Deferred.isDone(socketInvalidated));
+      assert.equal(
+        (yield* auth
+          .authenticateHttpRequest(bearerRequest(idleDevice.accessToken))
+          .pipe(Effect.result))._tag,
+        "Failure",
+      );
+      const idleBefore = yield* expiryOf(idleDevice.sessionId);
+      const future = DateTime.toUtc(DateTime.add(yield* DateTime.now, { days: 30 }));
+      assert.isTrue(
+        Option.isNone(yield* sessions.extend(idleDevice.sessionId, future, Duration.days(1))),
+      );
+      assert.equal(yield* expiryOf(idleDevice.sessionId), idleBefore);
+
+      // Demoting Kiran from co-owner to member takes effect immediately and sliding renewal never
+      // restores co-owner level.
+      yield* service.setAccess(ownerSession, {
+        orgId,
+        personId: kiran.person.personId,
+        access: "member",
+      });
+      yield* TestClock.adjust("2 days");
+      const kiranDemoted = yield* auth.authenticateHttpRequest(cookieRequest(kiran.accessToken));
+      assert.equal((yield* service.accessMe(kiranDemoted, { orgId })).access, "member");
+
+      // Signing out Asha's device kills it immediately and it cannot renew itself back.
+      const ashaExpiryBeforeRevoke = yield* expiryOf(asha.sessionId);
+      yield* service.revokeDevice(ownerSession, {
+        orgId,
+        personId: asha.person.personId,
+        sessionId: asha.sessionId,
+      });
+      yield* TestClock.adjust("2 days");
+      assert.equal(
+        (yield* auth.authenticateHttpRequest(bearerRequest(asha.accessToken)).pipe(Effect.result))
+          ._tag,
+        "Failure",
+      );
+      const later = DateTime.toUtc(DateTime.add(yield* DateTime.now, { days: 30 }));
+      assert.isTrue(Option.isNone(yield* sessions.extend(asha.sessionId, later, Duration.days(1))));
+      assert.equal(yield* expiryOf(asha.sessionId), ashaExpiryBeforeRevoke);
+
+      // Even if a binding is revoked or a person is marked removed without auth_sessions.revoked_at,
+      // ProofKeySessions.extend refuses to extend the session.
+      const synthetic = yield* join("Synthetic");
+      const synthExpiry = yield* expiryOf(synthetic.sessionId);
+      yield* sql`UPDATE kin_people SET removed_at = 1 WHERE org_id = ${orgId} AND person_id = ${synthetic.person.personId}`;
+      yield* TestClock.adjust("2 days");
+      const afterSynthetic = DateTime.toUtc(DateTime.add(yield* DateTime.now, { days: 30 }));
+      assert.isTrue(
+        Option.isNone(
+          yield* sessions.extend(synthetic.sessionId, afterSynthetic, Duration.days(1)),
+        ),
+      );
+      assert.equal(
+        (yield* auth
+          .authenticateHttpRequest(bearerRequest(synthetic.accessToken))
+          .pipe(Effect.result))._tag,
+        "Failure",
+      );
+      assert.equal(yield* expiryOf(synthetic.sessionId), synthExpiry);
+
+      // Pairing link and invite lifetimes are unchanged by sliding session renewal.
+      const pairing = yield* auth.createPairingLink({ ttl: Duration.minutes(10) });
+      const shortInvite = yield* service.createInvite(ownerSession, {
+        orgId,
+        displayName: "Short",
+        ttlHours: 1,
+      });
+      yield* TestClock.adjust("11 minutes");
+      assert.equal(
+        (yield* auth
+          .exchangeBootstrapCredentialForAccessToken(pairing.credential, undefined, {
+            deviceType: "mobile",
+          })
+          .pipe(Effect.result))._tag,
+        "Failure",
+      );
+      yield* TestClock.adjust("1 hour");
+      assert.equal(
+        (yield* service.accept({ secret: shortInvite.secret }).pipe(Effect.result))._tag,
+        "Failure",
+      );
+
+      // Idle socket expires once 30 days pass after its Day 20 touch.
+      yield* TestClock.adjust("20 days");
+      yield* Fiber.join(socketWatcher);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "removing a person revokes every one of their devices atomically in one transaction and blocks cross-person sign-out",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* People.KinPeople;
+      const identity = yield* KinIdentity;
+      const sessions = yield* SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      yield* pairSession(ownerSession.sessionId);
+      const orgId = identity.owner.orgId;
+      const join = Effect.fn("test.join")(function* (displayName: string) {
+        const invite = yield* service.createInvite(ownerSession, { orgId, displayName });
+        return yield* service.accept({ secret: invite.secret });
+      });
+      const as = (accepted: { readonly accessToken: string }) =>
+        sessions.verify(accepted.accessToken);
+      const linkFrom = Effect.fn("test.linkFrom")(function* (
+        from: { readonly accessToken: string },
+        label: string,
+      ) {
+        const link = yield* service.linkDevice(yield* as(from), { orgId });
+        return yield* service.accept({ secret: link.secret, label });
+      });
+      const refused = <A, E extends object>(effect: Effect.Effect<A, E>) =>
+        effect.pipe(
+          Effect.flip,
+          Effect.map((error) => ("reason" in error ? error.reason : undefined)),
+        );
+
+      const asha = yield* join("Asha");
+      const laptop = yield* linkFrom(asha, "Laptop");
+      const tablet = yield* linkFrom(laptop, "Tablet");
+      const watch = yield* linkFrom(asha, "Watch");
+      const ravi = yield* join("Ravi");
+      const meera = yield* join("Meera");
+      const dev = yield* join("Dev");
+      yield* service.setAccess(ownerSession, {
+        orgId,
+        personId: meera.person.personId,
+        access: "co_owner",
+      });
+      yield* service.setAccess(ownerSession, {
+        orgId,
+        personId: dev.person.personId,
+        access: "co_owner",
+      });
+
+      // Cross-person isolation: a member cannot sign out another member, and a co-owner cannot
+      // sign out another co-owner's device (while owner can, and co-owner can sign out a member).
+      assert.equal(
+        yield* refused(
+          service.revokeDevice(yield* as(ravi), {
+            orgId,
+            personId: asha.person.personId,
+            sessionId: laptop.sessionId,
+          }),
+        ),
+        "not_allowed",
+      );
+      assert.equal(
+        yield* refused(
+          service.revokeDevice(yield* as(meera), {
+            orgId,
+            personId: dev.person.personId,
+            sessionId: dev.sessionId,
+          }),
+        ),
+        "not_allowed",
+      );
+
+      // Atomicity: a failure while revoking the last device rolls back ALL of Asha's revocations.
+      yield* sql`CREATE TEMP TRIGGER fail_last_revoke BEFORE UPDATE ON auth_sessions
+        WHEN NEW.session_id = ${sql.literal(`'${watch.sessionId}'`)} AND NEW.revoked_at IS NOT NULL
+        BEGIN SELECT RAISE(ABORT, 'simulated failure'); END`;
+      assert.equal(
+        (yield* service
+          .removeAccess(ownerSession, { orgId, personId: asha.person.personId })
+          .pipe(Effect.result))._tag,
+        "Failure",
+      );
+      for (const device of [asha, laptop, tablet, watch])
+        assert.equal((yield* as(device)).sessionId, device.sessionId);
+
+      // Once the trigger is gone, removeAccess revokes every device session and open link together.
+      yield* sql`DROP TRIGGER fail_last_revoke`;
+      const pendingLink = yield* service.linkDevice(yield* as(tablet), { orgId });
+      yield* service.removeAccess(ownerSession, { orgId, personId: asha.person.personId });
+      for (const device of [asha, laptop, tablet, watch]) {
+        assert.equal(
+          (yield* sessions.verify(device.accessToken).pipe(Effect.result))._tag,
+          "Failure",
+        );
+        const future = DateTime.toUtc(DateTime.add(yield* DateTime.now, { days: 30 }));
+        assert.isTrue(
+          Option.isNone(yield* sessions.extend(device.sessionId, future, Duration.days(1))),
+        );
+      }
+      assert.equal(yield* refused(service.accept({ secret: pendingLink.secret })), "not_found");
+      // Other people stay unaffected.
+      assert.equal((yield* as(ravi)).sessionId, ravi.sessionId);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each(["create", "accept"] as const)("rejects owner binding at %s", (stage) =>

@@ -6,8 +6,8 @@ import {
   kinActiveDevices,
   kinDeviceJustLinked,
   kinDeviceLinkLeft,
-  kinDevicesLinkedFrom,
   kinRemoveDeviceCopy,
+  kinRemoveDeviceProblem,
 } from "./kinDevices.ts";
 
 const now = Date.parse("2026-11-18T10:00:00Z");
@@ -73,7 +73,7 @@ describe("kinDeviceJustLinked", () => {
 });
 
 describe("kinRemoveDeviceCopy", () => {
-  it("names the devices under one that already lapsed, and not the lapsed one", () => {
+  it("never claims other devices linked from it are signed out too", () => {
     const devices = [
       device("phone"),
       device("tablet", {
@@ -82,9 +82,9 @@ describe("kinRemoveDeviceCopy", () => {
       }),
       device("laptop", { linkedFrom: AuthSessionId.make("tablet") }),
     ];
-    expect(kinRemoveDeviceCopy(devices[0]!, true, devices, now).detail).toContain(
-      " laptop, linked from it, is signed out too.",
-    );
+    const detail = kinRemoveDeviceCopy(devices[0]!, true, devices, now).detail;
+    expect(detail).not.toContain("laptop");
+    expect(detail).toContain("Your other devices stay signed in.");
   });
 
   it.each([
@@ -92,31 +92,24 @@ describe("kinRemoveDeviceCopy", () => {
     ["none left", 0, 0, 0, null],
     ["one key", 1, undefined, undefined, "This also ends the coding-agent key made on it."],
     ["two keys", 2, 0, 0, "This also ends the coding-agent keys made on it."],
-    ["one below", 0, 1, 0, "This also ends the coding-agent key made on these devices."],
-    ["here and below", 1, 2, 0, "This also ends the coding-agent keys made on these devices."],
+    ["only on child device", 0, 1, 0, null],
+    ["here and on child device", 1, 2, 0, "This also ends the coding-agent key made on it."],
+    ["only on lapsed child device", 0, 0, 1, null],
     [
-      "only on one signed out below",
-      0,
-      0,
-      1,
-      "This also ends the coding-agent key made on it or on devices linked from it.",
-    ],
-    [
-      "here and on one signed out below",
-      1,
+      "here and on lapsed child device",
+      2,
       undefined,
       1,
-      "This also ends the coding-agent keys made on it or on devices linked from it.",
+      "This also ends the coding-agent keys made on it.",
     ],
   ] as const)(
-    "says the keys it ends only when it made some: %s",
+    "says only the keys made on this device: %s",
     (_name, keysMade, belowMade, lapsedMade, sentence) => {
       const phone = device("phone", keysMade === undefined ? {} : { keysMade });
       const laptop = device("laptop", {
         linkedFrom: phone.sessionId,
         ...(belowMade === undefined ? {} : { keysMade: belowMade }),
       });
-      // Run out already: the dialog doesn't name it, but its keys end too.
       const old = device("old", {
         linkedFrom: phone.sessionId,
         expiresAt: "2026-11-10T09:00:00.000Z",
@@ -128,21 +121,8 @@ describe("kinRemoveDeviceCopy", () => {
   );
 });
 
-describe("kinDevicesLinkedFrom", () => {
-  it("finds every device down the line, and none above or beside", () => {
-    const devices = [
-      device("phone"),
-      device("laptop", { linkedFrom: AuthSessionId.make("phone") }),
-      device("tablet", { linkedFrom: AuthSessionId.make("laptop") }),
-      device("watch", { linkedFrom: AuthSessionId.make("phone") }),
-    ];
-    expect(kinDevicesLinkedFrom(devices[1]!, devices).map((held) => held.label)).toEqual([
-      "tablet",
-    ]);
-    expect(kinDevicesLinkedFrom(devices[0]!, devices).map((held) => held.label)).toEqual([
-      "laptop",
-      "tablet",
-      "watch",
-    ]);
+describe("kinRemoveDeviceProblem", () => {
+  it("does not refer to a parent device rule when refused", () => {
+    expect(kinRemoveDeviceProblem(new Error("forbidden"))).not.toContain("device you joined with");
   });
 });

@@ -53,7 +53,6 @@ import {
 import { kinShownClientLabel } from "@t3tools/shared/kinProduct";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -62,6 +61,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
+import { KIN_MEMBER_SESSION_TTL, KIN_MEMBER_SUBJECT } from "../auth/sessionHooks.ts";
 import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { iso } from "../dayText.ts";
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
@@ -141,7 +141,6 @@ const decodeSees = Schema.decodeUnknownOption(Schema.fromJsonString(KinPersonPla
   onExcessProperty: "error",
 });
 const hash = (secret: string) => NodeCrypto.createHash("sha256").update(secret).digest();
-const SESSION_TTL = Duration.days(30);
 const deviceLimit = new KinChatError({
   reason: "limit",
   message: `You have ${KIN_DEVICE_LIMIT} devices linked. Remove one in Your devices first.`,
@@ -438,8 +437,7 @@ export const make = Effect.gen(function* () {
           const caller = yield* owner(session, input.orgId);
           if (isOwnerHimself(identity.owner, input.personId)) return yield* denied;
           if (sees !== null && input.personId !== undefined) return yield* placesOnTheirPage;
-          // Your own devices come only from a link one of them makes, so each answers to the device
-          // that made it; a fresh start for a co-owner is the owner's to give.
+          // Link additional devices from Your devices; a fresh invite for a co-owner is the owner's.
           if (input.personId === caller.personId)
             return yield* new KinChatError({
               reason: "not_allowed",
@@ -722,8 +720,8 @@ export const make = Effect.gen(function* () {
           const issued = yield* sessions
             .issue({
               scopes: [AuthKinChatScope],
-              subject: "kin-member",
-              ttl: SESSION_TTL,
+              subject: KIN_MEMBER_SUBJECT,
+              ttl: KIN_MEMBER_SESSION_TTL,
               client: {
                 label: input.label ?? row.display_name,
                 deviceType: input.deviceType ?? "mobile",
@@ -992,29 +990,6 @@ export const make = Effect.gen(function* () {
       )
       .pipe(Effect.mapError(sqlError("KinPeople.revokeInvite")));
   });
-  /**
-   * Which of this person's devices the asking session may remove: any, for the owner level or a
-   * device the owner's invite signed in; otherwise only itself and the devices linked from it, so
-   * a linked device that is lost can't sign out the phone that linked it.
-   */
-  const removableBy = (
-    session: AuthenticatedSession,
-    ownerLevelAsks: boolean,
-    devices: ReadonlyArray<{ readonly sessionId: string; readonly parent: string | null }>,
-  ) => {
-    const asking = devices.find((device) => device.sessionId === session.sessionId);
-    if (ownerLevelAsks || (asking !== undefined && asking.parent === null)) return () => true;
-    const mine = new Set<string>(asking === undefined ? [] : [asking.sessionId]);
-    for (let grew = true; grew;) {
-      grew = false;
-      for (const device of devices)
-        if (device.parent !== null && mine.has(device.parent) && !mine.has(device.sessionId)) {
-          mine.add(device.sessionId);
-          grew = true;
-        }
-    }
-    return (sessionId: string) => mine.has(sessionId);
-  };
   const deviceRows = Effect.fn("KinPeople.deviceRows")(function* (
     orgId: KinOrgId,
     personId: KinPersonId,
@@ -1104,11 +1079,6 @@ export const make = Effect.gen(function* () {
       return { devices: yield* pairedOwnerDevices(session, input.orgId) };
     yield* person(input.orgId, input.personId);
     const rows = yield* deviceRows(input.orgId, input.personId);
-    const removable = removableBy(
-      session,
-      asOwnerLevel(caller, input.personId),
-      rows.map((r) => ({ sessionId: r.session_id, parent: r.parent_session_id })),
-    );
     return {
       devices: rows.map((r) => {
         // Signed out by any path, binding or session: the list never shows it as signed in.
@@ -1125,7 +1095,7 @@ export const make = Effect.gen(function* () {
           current: r.session_id === session.sessionId,
           linkedFrom: r.parent_session_id,
           linkId: r.link_id,
-          removable: removable(r.session_id),
+          removable: true,
           keysMade: r.keys_made,
         };
       }),
@@ -1177,23 +1147,12 @@ export const make = Effect.gen(function* () {
           const rows = yield* deviceRows(input.orgId, input.personId);
           const target = rows.find((r) => r.session_id === input.sessionId);
           if (target === undefined || target.revoked_at !== null) return yield* missing;
-          const mayRemove = removableBy(
-            session,
-            asOwnerLevel(caller, input.personId),
-            rows.map((r) => ({ sessionId: r.session_id, parent: r.parent_session_id })),
-          );
-          if (!mayRemove(input.sessionId))
-            return yield* new KinChatError({
-              reason: "not_allowed",
-              message: "Remove this device from the device you joined with, or ask the owner.",
-            });
           const bound = yield* sql`UPDATE kin_session_bindings SET revoked_at = ${now}
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}
             AND session_id = ${input.sessionId} AND revoked_at IS NULL RETURNING session_id`.pipe(
             Effect.mapError(toPersistenceSqlError("KinPeople.revoke")),
           );
-          // Signing the session out takes every device linked from it, and the links they left
-          // open, as any sign-out does (see revokeLinkedDevices).
+          // Signing the session out ends only this device, its open links, and its coding keys.
           yield* sessions
             .revoke(input.sessionId)
             .pipe(Effect.mapError(toPersistenceSqlError("KinPeople.revokeSession")));

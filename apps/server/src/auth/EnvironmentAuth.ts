@@ -854,6 +854,9 @@ export const make = Effect.gen(function* () {
       ),
       mapSessionVerificationErrors,
       Effect.flatMap(rejectMcpClientAudience),
+      Effect.flatMap((session) =>
+        kinHooks.renewMemberSession(session, (id, exp) => renewPeerLinkSession(id, exp)),
+      ),
       Effect.map((session) => ({
         sessionId: session.sessionId,
         subject: session.subject,

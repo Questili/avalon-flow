@@ -2,22 +2,33 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthSessionId,
   AuthStandardClientScopes,
+  EnvironmentHttpApi,
   KIN_INVITE_ACCEPT_ROUTE,
   KIN_INVITE_APP_ROUTE,
   KIN_INVITE_BROWSER_ACCEPT_ROUTE,
   KinInviteAcceptResult,
 } from "@t3tools/contracts";
-import type * as Context from "effect/Context";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Etag from "effect/http/Etag";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 
 import { EnvironmentAuth } from "../../auth/EnvironmentAuth.ts";
-import type { SessionStore } from "../../auth/SessionStore.ts";
+import * as AuthHttp from "../../auth/http.ts";
+import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
+import { SessionStore } from "../../auth/SessionStore.ts";
 import { layerKinAuthTest, pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import * as Hub from "../chat/KinChatHub.ts";
 import * as Repository from "../chat/KinChatRepository.ts";
@@ -161,4 +172,77 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
       );
     }
   }).pipe(Effect.provide(layer)),
+);
+
+class AuthTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
+
+it.live("refreshes a teammate browser cookie's Expires header when the session slides", () =>
+  Effect.gen(function* () {
+    const people = yield* People.KinPeople;
+    const identity = yield* KinIdentity;
+    const auth = yield* EnvironmentAuth;
+    const sessions = yield* SessionStore;
+    const random = yield* SecureRandom.SecureRandom;
+    const sql = yield* SqlClient.SqlClient;
+    const unusedSecretStore = ServerSecretStore.of({
+      get: () => Effect.succeedNone,
+      set: () => Effect.void,
+      create: () => Effect.void,
+      getOrCreateRandom: () => Effect.die("Not used by these routes."),
+      remove: () => Effect.void,
+    });
+    const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+      Context.add(ServerSecretStore, unusedSecretStore),
+    );
+    yield* pairSession(ownerSession.sessionId);
+    const invite = yield* people.createInvite(ownerSession, {
+      orgId: identity.owner.orgId,
+      displayName: "Cookie Teammate",
+    });
+    const accepted = yield* people.accept({ secret: invite.secret, label: "Browser" });
+    // Simulate a device 20 days into its 30-day window (10 days remaining, past the 1-day step).
+    const earlierExpiry = DateTime.add(yield* DateTime.now, { days: 10 });
+    yield* sql`UPDATE auth_sessions SET expires_at = ${DateTime.formatIso(earlierExpiry)}
+      WHERE session_id = ${accepted.sessionId}`;
+    const authRoutes = HttpApiBuilder.layer(AuthTestApi).pipe(
+      Layer.provide(AuthHttp.layer),
+      Layer.provide(AuthHttp.layerAuthenticatedAuth),
+      Layer.provide(Layer.succeed(EnvironmentAuth, auth)),
+      Layer.provide(Layer.succeed(SessionStore, sessions)),
+      Layer.provideMerge(
+        HttpPlatform.layer.pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          Layer.provideMerge(Etag.layerWeak),
+        ),
+      ),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(authRoutes, { disableLogger: true });
+    yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+    const response = yield* Effect.promise(() =>
+      handler(
+        new Request("http://kin.example/api/auth/session", {
+          headers: {
+            host: "kin.example",
+            origin: "http://kin.example",
+            cookie: `${sessions.cookieName}=${accepted.accessToken}`,
+          },
+        }),
+        requestContext,
+      ),
+    );
+    assert.equal(response.status, 200);
+    const body = (yield* Effect.promise(() => response.json())) as {
+      authenticated: boolean;
+      expiresAt?: string;
+    };
+    assert.isTrue(body.authenticated);
+    assert.isAbove(Date.parse(body.expiresAt ?? ""), earlierExpiry.epochMilliseconds);
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    assert.include(setCookie, `${sessions.cookieName}=${accepted.accessToken}`);
+    const expiresMatch = /Expires=([^;]+)/i.exec(setCookie);
+    assert.isNotNull(expiresMatch);
+    assert.isAbove(Date.parse(expiresMatch![1]!), earlierExpiry.epochMilliseconds);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layer, NodeCrypto.layer))),
 );

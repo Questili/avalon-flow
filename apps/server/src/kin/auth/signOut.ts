@@ -11,6 +11,7 @@ import {
   requireEnvironmentScope,
 } from "../../auth/http.ts";
 import * as KinEnabled from "../KinEnabled.ts";
+export { shouldRefreshBrowserCookie } from "./browserCookie.ts";
 
 export const makeSignOut = Effect.fnUntraced(function* (
   auth: EnvironmentAuth.EnvironmentAuth["Service"],
