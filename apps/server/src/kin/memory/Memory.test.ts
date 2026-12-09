@@ -1774,6 +1774,17 @@ it.live(
         expect(yield* memory.chatCheckout(orgA, lead, "team-room", { reset: true })).toBe(folder);
         expect(yield* filesIn(folder)).toEqual([]);
 
+        // Outside content has a folder of its own, which no chat id can name.
+        const outside = yield* memory.chatCheckout(orgA, lead, "team-room", {
+          reset: true,
+          outside: true,
+        });
+        assert.notStrictEqual(outside, folder);
+        assert.notStrictEqual(
+          yield* memory.chatCheckout(orgA, lead, "team-room#outside", { reset: true }),
+          outside,
+        );
+
         // A reset leaves no key: a later turn whose readers key is empty (a chat with no
         // members) still starts fresh rather than inheriting the reset turn's files.
         yield* fs.writeFileString(`${folder}/outside-note.md`, "Invented outside note");

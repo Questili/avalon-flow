@@ -313,7 +313,7 @@ export class Memory extends Context.Service<
       orgId: KinOrgId,
       lead: KinAgentId,
       chat: string,
-      options: { readonly reset: true } | { readonly audienceKey: string },
+      options: { readonly reset: true; readonly outside?: true } | { readonly audienceKey: string },
     ) => Effect.Effect<string, MemoryFailure>;
     /**
      * The writer's integrity check (`git fsck`) and default-branch sync with the remote, off the
@@ -2614,7 +2614,9 @@ const make = Effect.gen(function* () {
       );
     }),
     chatCheckout: Effect.fn("Memory.chatCheckout")(function* (orgId, lead, chat, options) {
-      const folder = `${readDirFor(yield* pathsFor(orgId), { lead })}-c${shortHash(chat, 16)}`;
+      // Outside-content turns hash in their own domain, so no chat id can name their folder.
+      const key = "outside" in options ? `outside\0${chat}` : chat;
+      const folder = `${readDirFor(yield* pathsFor(orgId), { lead })}-c${shortHash(key, 16)}`;
       yield* io(
         orgId,
         "memoryWorkspace",

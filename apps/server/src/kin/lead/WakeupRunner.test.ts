@@ -1066,7 +1066,10 @@ describe("WakeupRunner", () => {
             writer,
             chatCheckout: (_orgId, _lead, chat, options) =>
               Effect.sync(() => {
-                checkouts.push({ chat, reset: "reset" in options });
+                checkouts.push({
+                  chat: "outside" in options ? `${chat}#outside` : chat,
+                  reset: "reset" in options,
+                });
                 return NodeOS.tmpdir();
               }),
           }),
@@ -9751,7 +9754,7 @@ describe("WakeupRunner", () => {
           { chat: "task-room", reset: false, audienceKey: bothReaders },
         ]);
         // A teammate made co-owner, then removed from the company: each changes the readers.
-        const reactAgain = (eventId: string, done: number) =>
+        const reactAgain = (eventId: string, done: number, personId = "owner") =>
           Effect.gen(function* () {
             yield* queue.enqueue(
               decodeEvent({
@@ -9761,7 +9764,7 @@ describe("WakeupRunner", () => {
                 eventId,
                 receivedAt: DateTime.formatIso(yield* DateTime.now),
                 dedupeKey: eventId,
-                provenance: { _tag: "human", personId: "owner", memberId: "owner-in-task-room" },
+                provenance: { _tag: "human", personId, memberId: `${personId}-in-task-room` },
                 chatId: "task-room",
                 messageId: "teammate-ask-task-room",
                 emoji: "👍",
@@ -9776,6 +9779,13 @@ describe("WakeupRunner", () => {
         assert.strictEqual(yield* reactAgain("demoted", 10), bothReaders);
         yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE org_id = ${orgId} AND person_id = 'teammate'`;
         assert.strictEqual(yield* reactAgain("removed", 11), "owner:owner");
+        // Someone not in the chat whose act the turn carries out is behind it too (`peopleBehind`).
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('outsider', ${orgId}, 'outsider', 'Outsider', ${at}, 'member')`;
+        assert.strictEqual(
+          yield* reactAgain("outsider-reacts", 12, "outsider"),
+          "outsider:teammate,owner:owner",
+        );
       }).pipe(
         Effect.provide(
           harnessWith(
@@ -9795,7 +9805,7 @@ describe("WakeupRunner", () => {
               chatCheckout: (_orgId, _lead, chat, options) =>
                 Effect.gen(function* () {
                   checkoutCalls.push({
-                    chat,
+                    chat: "outside" in options ? `${chat}#outside` : chat,
                     reset: "reset" in options,
                     audienceKey: "audienceKey" in options ? options.audienceKey : undefined,
                   });
