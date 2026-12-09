@@ -46,6 +46,7 @@ import { personCanReadChat } from "../chat/memberAccess.ts";
 import { DAY_MS } from "../durations.ts";
 import {
   addressHostsIn,
+  markedHostsSurvive,
   webHostKey,
   clearFileOutsideStamp,
   fileOutsideStamps,
@@ -2150,6 +2151,38 @@ export function build(
     if (textHosts.size >= TEXT_HOSTS_KEPT) textHosts.delete(textHosts.keys().next().value!);
     textHosts.set(key, hosts);
   };
+  const hostsKeyOf = (sha: string, mimeType: string | null) =>
+    `${mimeType?.toLowerCase().split(";", 1)[0]?.trim() === "application/pdf" ? "pdf" : "text"}:${sha}`;
+  /** The hosts stored bytes name as text, or undefined when they can't be read as text. */
+  const hostsOfBytes = Effect.fn("KinFiles.hostsOfBytes")(function* (
+    bytes: { readonly path: string; readonly bytes: number; readonly sha256: string },
+    mimeType: string | null,
+  ) {
+    const key = hostsKeyOf(bytes.sha256, mimeType);
+    const known = textHosts.get(key);
+    if (known !== undefined) return known;
+    const read = yield* Effect.result(readAllText({ ...bytes, mimeType }));
+    if (read._tag === "Failure") return undefined;
+    const hosts = addressHostsIn(read.success);
+    rememberHosts(key, hosts);
+    return hosts;
+  });
+  /**
+   * Whether a person's own edit of a marked file leaves its mark: while a host the marked bytes
+   * named is still an address in the new ones (`markedHostSurvives`), or either can't be read.
+   */
+  const personEditKeepsMark = Effect.fn("KinFiles.personEditKeepsMark")(function* (
+    orgId: KinOrgId,
+    row: Row,
+    next: { readonly path: string; readonly bytes: number; readonly sha256: string },
+  ) {
+    if (!(yield* readFileOutsideStamps(orgId, [row.fileId])).has(row.fileId)) return false;
+    const before = yield* copyOf(orgId, row.sha256);
+    if (before === undefined || row.sha256 === null) return true;
+    const stamped = yield* hostsOfBytes({ ...before, sha256: row.sha256 }, row.mimeType);
+    const after = yield* hostsOfBytes(next, row.mimeType);
+    return stamped === undefined || after === undefined || markedHostsSurvive(stamped, after);
+  });
   /** Searches live text/PDF files visible to `actor` for a verbatim web address match. */
   const findWebAddress = Effect.fn("KinFiles.findWebAddress")(function* (
     orgId: KinOrgId,
@@ -2199,8 +2232,8 @@ export function build(
       const chain = shown.get(row.fileId);
       if (chain === undefined || trashedIn(chain)) continue;
       const personTyped = row.changedByKind === "person" && row.agentBytes === 0;
-      const isPdf = row.mimeType?.toLowerCase().split(";", 1)[0]?.trim() === "application/pdf";
-      const hostsKey = `${isPdf ? "pdf" : "text"}:${row.sha256}`;
+      const hostsKey = hostsKeyOf(row.sha256, row.mimeType);
+      const isPdf = hostsKey.startsWith("pdf:");
       const shaKey = `${hostsKey}:${personTyped ? "p" : "a"}`;
       if (seenSha.has(shaKey)) continue;
       seenSha.add(shaKey);
@@ -3758,6 +3791,10 @@ export function build(
     if (row.sha256 === content.sha256 && extra.docVersion === undefined) return;
     yield* keepCopy(orgId, { path: source, name: row.name, linkable: false }, content);
     const outside = yield* outsideTurnStamp(orgId, actor);
+    const dropsMark =
+      outside === undefined &&
+      isDirectPersonHandEdit(actor._tag, !isOwnTap(actor)) &&
+      !(yield* personEditKeepsMark(orgId, row, { path: source, ...content }));
     const untrusted = row.untrusted === 1 || outside !== undefined;
     const docVersion = extra.docVersion ?? row.docVersion;
     const previous = yield* copyOf(orgId, row.sha256);
@@ -3808,8 +3845,7 @@ export function build(
             device = ${identity === undefined ? null : String(identity.dev)}, inode = ${identity === undefined ? null : String(identity.ino)}, doc_version = ${docVersion}, untrusted = ${untrusted ? 1 : 0}
           WHERE org_id = ${orgId} AND file_id = ${row.fileId}`;
         if (outside !== undefined) yield* writeFileOutsideStamp(orgId, row.fileId, outside);
-        else if (isDirectPersonHandEdit(actor._tag, !isOwnTap(actor)))
-          yield* dropFileOutsideStamp(orgId, row.fileId);
+        else if (dropsMark) yield* dropFileOutsideStamp(orgId, row.fileId);
         yield* touched(orgId, row.fileId, actor, at);
         yield* record(
           orgId,

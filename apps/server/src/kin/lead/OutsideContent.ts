@@ -1549,12 +1549,13 @@ export const markedHostSurvives = (
   next: string | ReadonlyArray<string>,
 ): boolean => {
   const nextHosts = addressHostsIn(typeof next === "string" ? next : next.join("\n"));
-  if (nextHosts.size === 0) return false;
   const stampedList = typeof stamped === "string" ? [stamped] : stamped;
-  return stampedList.some((source) =>
-    [...addressHostsIn(source)].some((host) => nextHosts.has(host)),
-  );
+  return stampedList.some((source) => markedHostsSurvive(addressHostsIn(source), nextHosts));
 };
+
+/** `markedHostSurvives` on hosts already read (`addressHostsIn`), as Files keeps them by sha. */
+export const markedHostsSurvive = (stamped: ReadonlySet<string>, next: ReadonlySet<string>) =>
+  [...stamped].some((host) => next.has(host));
 
 /**
  * The one definition of a person's own direct hand edit across memory, records, project notes, and
