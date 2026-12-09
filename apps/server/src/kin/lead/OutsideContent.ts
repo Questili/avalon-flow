@@ -607,6 +607,38 @@ export const isWebOnlyStamp = (stamp: string): boolean => {
 };
 
 /**
+ * Whether a stamp records nothing but `connectionId`'s own tool listing (names, descriptions,
+ * schemas; never a tool's result): every read stored, none dropped past the cap.
+ */
+export const isOnlyToolListingOf = (stamp: string, connectionId: string): boolean => {
+  const tab = stamp.indexOf(READABLE);
+  if (tab < 0 || stampKey(stamp) !== connectionId) return false;
+  try {
+    const stored: unknown = JSON.parse(stamp.slice(tab + 1));
+    if (
+      typeof stored !== "object" ||
+      stored === null ||
+      !Array.isArray((stored as { r?: unknown }).r)
+    )
+      return false;
+    const raw = (stored as { r: ReadonlyArray<unknown> }).r;
+    if (raw.length === 0 || raw.length >= READS_MAX) return false;
+    return raw.every((one) => {
+      const read = cleanRead(one);
+      return (
+        read !== undefined &&
+        read.k === "service" &&
+        read.id === connectionId &&
+        read.own === undefined &&
+        read.tool === undefined
+      );
+    });
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Whether the turn has read outside text and every recorded outside read is a web read
  * (a search or web page), never mail, a connected service, a file, GitHub or anything else.
  */

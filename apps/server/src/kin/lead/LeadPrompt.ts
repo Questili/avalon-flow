@@ -161,6 +161,7 @@ import {
   undoneTurnText,
 } from "../questions/openQuestions.ts";
 import { askTurnText, inheritAskPrivacy, openAskLines } from "../questions/KinAsks.ts";
+import { heldResultShown } from "./cardTapDeliveries.ts";
 /** A lead with no finished wake-up yet reads the last day's reactions. */
 import { DAY_MS as FEEDBACK_FIRST_WINDOW_MS } from "../durations.ts";
 import { approvedTurnText } from "../questions/sentUpDraft.ts";
@@ -1112,6 +1113,17 @@ export class KinLeadPrompt extends Context.Service<
             );
             if (text !== undefined) {
               fromOwner = false;
+              // A teammate's held call's result is shown here as a read of it would be.
+              yield* heldResultShown(orgId, event.subject.askId, event.chatId).pipe(
+                Effect.andThen((shown) =>
+                  shown ? sensitiveShown({ orgId, wakeupId: input.wakeupId }) : Effect.void,
+                ),
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.mapError(
+                  (cause) =>
+                    new KinLeadPromptError({ orgId, reason: "Could not read the turn", cause }),
+                ),
+              );
               events.push(quote(QUOTE_LABELS.eventData, { event: event.eventId, ask: text }, true));
             }
             continue;

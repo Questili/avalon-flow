@@ -2328,11 +2328,6 @@ export function kinWorkDraftCheck(draft: KinWorkDraft): KinWorkDraftCheck {
     return { ok: false, problem: KIN_WORK_REPEAT.needsDue };
   const promise = draft.side !== null && draft.party !== null;
   const from = promise ? (draft.from ?? "").trim() : "";
-  if (from.length > KIN_WORK_FROM_MAX)
-    return {
-      ok: false,
-      problem: `Say where it was promised in under ${KIN_WORK_FROM_MAX} characters.`,
-    };
   return {
     ok: true,
     input: {
@@ -2356,7 +2351,6 @@ export function kinWorkDraftCheck(draft: KinWorkDraft): KinWorkDraftCheck {
     },
   };
 }
-const KIN_WORK_FROM_MAX = 280;
 
 // The owner's changes
 
