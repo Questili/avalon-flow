@@ -6875,6 +6875,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             end: NOW + 7_200_000,
             updated: NOW,
           };
+          fake.putEvent({ ...base, id: "solo-single", title: "Solo focus block" });
           fake.putEvent({ ...base, id: "solo-series", title: "Solo standup", repeats: 3 });
           fake.putEvent({
             ...base,
@@ -6891,21 +6892,50 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             guests: ["vendor@outside.example", address],
           });
 
-          // 1. Solo series deletes directly without any Confirm card.
-          const deletedSoloSeries = yield* callTool(address, "calendar_delete_event", {
-            eventId: "solo-series",
+          // 1a. Single solo event deletes directly without a tap on both Google and Microsoft.
+          const deletedSoloSingle = yield* callTool(address, "calendar_delete_event", {
+            eventId: "solo-single",
           });
-          assert.include(deletedSoloSeries.quoted ?? "", String.raw`\"deleted\":true`);
-          assert.include(deletedSoloSeries.quoted ?? "", String.raw`\"series\":true`);
+          assert.include(deletedSoloSingle.quoted ?? "", String.raw`\"deleted\":true`);
           assert.lengthOf(cards, 0);
           assert.strictEqual(
-            fake.load().calendar.find((one) => one.id === "solo-series")?.state,
+            fake.load().calendar.find((one) => one.id === "solo-single")?.state,
             "deleted",
           );
 
+          // 1b. Clean finite solo series deletes without a tap on Google, and always asks on Microsoft (SF-B).
+          const soloSeriesOut = yield* callTool(address, "calendar_delete_event", {
+            eventId: "solo-series",
+          });
+          if (service === "google") {
+            assert.include(soloSeriesOut.quoted ?? "", String.raw`\"deleted\":true`);
+            assert.include(soloSeriesOut.quoted ?? "", String.raw`\"series\":true`);
+            assert.lengthOf(cards, 0);
+            assert.strictEqual(
+              fake.load().calendar.find((one) => one.id === "solo-series")?.state,
+              "deleted",
+            );
+          } else {
+            assert.lengthOf(cards, 1);
+            assert.strictEqual(cards.at(-1)!.question, "Delete this repeating series?");
+            assert.strictEqual(
+              fake.load().calendar.find((one) => one.id === "solo-series")?.state,
+              "confirmed",
+            );
+            assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
+              state: "sent",
+              reason: null,
+            });
+            assert.strictEqual(
+              fake.load().calendar.find((one) => one.id === "solo-series")?.state,
+              "deleted",
+            );
+          }
+          const cardsAfterSoloSeries = cards.length;
+
           // 2. Repeating series with other invitees MUST ask even when calendar_delete_event is Allowed.
           yield* callTool(address, "calendar_delete_event", { eventId: "team-series" });
-          assert.lengthOf(cards, 1);
+          assert.lengthOf(cards, cardsAfterSoloSeries + 1);
           assert.include(cards.at(-1)!.question, "Delete this repeating series?");
           assert.strictEqual(
             fake.load().calendar.find((one) => one.id === "team-series")?.state,
@@ -6931,7 +6961,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             eventId: "invited-one",
           });
           assert.include(declineDraft.note ?? "", "Nothing was declined yet");
-          assert.lengthOf(cards, 2);
+          assert.lengthOf(cards, cardsAfterSoloSeries + 2);
           const declineCard = cards.at(-1)!;
           assert.include(declineCard.question, "Decline this invitation?");
           assert.include(declineCard.send!.body, "Organizer: vendor@outside.example");
@@ -7203,7 +7233,102 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             "deleted",
           );
 
+          // N1: series-master update checks occurrences on Google and always asks on Microsoft.
+          wakes += 20;
+          yield* wake({ person: owner });
+          yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          const cardsBeforeN1 = cards.length;
+          yield* callTool(address, "calendar_save_event", {
+            eventId: "gym-series",
+            title: "Gym (moved)",
+            start: "2026-12-20T12:00:00Z",
+            end: "2026-12-20T13:00:00Z",
+          });
+          // Occurrence guest on gym-series -> Confirm on BOTH Google and Microsoft.
+          assert.lengthOf(cards, cardsBeforeN1 + 1);
+          assert.strictEqual(
+            fake.load().calendar.find((one) => one.id === "gym-series")?.title,
+            "Gym",
+          );
+
+          fake.putEvent({
+            ...base,
+            id: "clean-series",
+            title: "Weekly focus",
+            repeats: 2,
+            guests: [],
+          });
+          const cleanSeriesSaveUrls: Array<URL> = [];
+          gates.calendarRequest = (url, method) => {
+            if (method === "PATCH" && url.pathname.includes("clean-series"))
+              cleanSeriesSaveUrls.push(url);
+          };
+          const cleanSeriesSave = yield* callTool(address, "calendar_save_event", {
+            eventId: "clean-series",
+            title: "Weekly focus moved",
+            start: "2026-12-20T12:00:00Z",
+            end: "2026-12-20T13:00:00Z",
+          });
+          gates.calendarRequest = undefined;
+          if (service === "google") {
+            assert.include(cleanSeriesSave.quoted ?? "", String.raw`\"saved\":true`);
+            assert.lengthOf(cards, cardsBeforeN1 + 1);
+            assert.strictEqual(cleanSeriesSaveUrls[0]?.searchParams.get("sendUpdates"), "none");
+            assert.strictEqual(
+              fake.load().calendar.find((one) => one.id === "clean-series")?.title,
+              "Weekly focus moved",
+            );
+          } else {
+            assert.lengthOf(cards, cardsBeforeN1 + 2);
+            assert.strictEqual(
+              fake.load().calendar.find((one) => one.id === "clean-series")?.title,
+              "Weekly focus",
+            );
+          }
+
+          // SF-C: HTTP 409 conflict on solo update re-reads and ends in Confirm (never fails).
+          wakes += 20;
+          yield* wake({ person: owner });
+          yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          const cardsBefore409 = cards.length;
+          fake.putEvent({ ...base, id: "race-409", title: "Focus 409", guests: [] });
+          let conflict409Hits = 0;
+          gates.calendarRequest = (url, method) => {
+            if (method === "PATCH" && url.pathname.includes("race-409")) {
+              conflict409Hits++;
+              return new Response(
+                JSON.stringify({ error: { code: "ErrorIrresolvableConflict" } }),
+                {
+                  status: 409,
+                },
+              );
+            }
+          };
+          const out409 = yield* callTool(address, "calendar_save_event", {
+            eventId: "race-409",
+            title: "Focus 409 moved",
+            start: "2026-12-20T12:00:00Z",
+            end: "2026-12-20T13:00:00Z",
+          });
+          gates.calendarRequest = undefined;
+          assert.strictEqual(conflict409Hits, 3);
+          assert.isDefined(out409.note);
+          assert.lengthOf(cards, cardsBefore409 + 1);
+
           // SF5: Allowed calendar call forced to Confirm by outside text logs mark 'sendsMail' (not 'read').
+          // Stamp outside text in a fresh turn via a clean single-event solo write, then set reach open.
+          wakes += 20;
+          yield* wake({ person: owner });
+          yield* sql`UPDATE kin_chats SET last_seq = MAX(last_seq, ${wakes})
+            WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+          const singleSolo = yield* callTool(address, "calendar_save_event", {
+            title: "Single solo block",
+            start: "2026-12-21T08:00:00Z",
+            end: "2026-12-21T09:00:00Z",
+          });
+          assert.include(singleSolo.quoted ?? "", String.raw`\"saved\":true`);
           yield* connections.setReach(people(owner), { orgId, connectionId, reach: "open" });
           const heldCountBefore = (yield* sql<{
             n: number;

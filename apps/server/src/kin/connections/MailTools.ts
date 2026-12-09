@@ -363,7 +363,7 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.saveEvent,
       title: "Add or change a calendar event",
-      description: `Add an event to this account's ${words.calendar}, or change one with eventId. Events with other invitees always wait for Confirm on a card showing them; solo events with no other invitees run directly when Allowed, or wait for Confirm when set to Ask me.`,
+      description: `Add an event to this account's ${words.calendar}, or change one with eventId. Events on the main calendar with no other guest run directly when Allowed (a repeating series may still ask); anything with another guest or on another calendar always waits for Confirm on a card showing it.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -383,7 +383,7 @@ const sendTools = (vendor: MailVendor) => {
     {
       name: MAIL_TOOL.deleteEvent,
       title: "Delete a calendar event",
-      description: `Delete one event, one occurrence, or a whole repeating series from this account's ${words.calendar} (pass the seriesId from calendar_list_events or calendar_get_event to delete a whole series). Events or series with other invitees always wait for Confirm on a card showing them; solo events and solo series run directly when Allowed, or wait for Confirm when set to Ask me.`,
+      description: `Delete one event, one occurrence, or a whole repeating series from this account's ${words.calendar} (pass the seriesId from calendar_list_events or calendar_get_event to delete a whole series). Events on the main calendar with no other guest run directly when Allowed (a repeating series may still ask); anything with another guest or on another calendar always waits for Confirm on a card showing it.`,
       inputSchema: {
         type: "object",
         properties: {

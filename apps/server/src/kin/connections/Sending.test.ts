@@ -86,10 +86,11 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
       events: [],
       complete: true,
     }),
+    preset: "google" | "microsoft" = "google",
   ) =>
     ({
-      name: "Google",
-      preset: "google",
+      name: preset === "google" ? "Google" : "Microsoft",
+      preset,
       calendarEvent: (_h: unknown, _t: unknown, _m: unknown, _c: unknown, id: string) => {
         calls.push(`calendarEvent:${id}`);
         return Effect.succeed({ ...event, eventId: id });
@@ -107,13 +108,14 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
     tool: string,
     args: Readonly<Record<string, unknown>>,
     options?: {
+      readonly preset?: "google" | "microsoft";
       readonly sendAs?: ReadonlyArray<string>;
       readonly instances?: Effect.Effect<MailSeriesInstances, KinGatewayError>;
     },
   ) =>
     prepareMail({
       fillRecipient: false,
-      provider: makeStub(event, calls, options?.instances),
+      provider: makeStub(event, calls, options?.instances, options?.preset),
       http: {} as HttpClient.HttpClient,
       token: Effect.succeed("tok"),
       orgId: ORG,
@@ -352,6 +354,101 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
           eventId: "e1",
         });
         assert.strictEqual(secondaryDelete.solo, false);
+      }),
+  );
+
+  it.effect(
+    "N1 & SF-B: series update checks occurrences on Google and every series change/delete always asks on Microsoft; single events stay solo on both",
+    () =>
+      Effect.gen(function* () {
+        const seriesMaster: MailCalendarEvent = { ...baseEvent, recurrence: "series" };
+        const updateArgs = {
+          eventId: "s1",
+          title: "Gym (moved)",
+          start: "2026-12-20T12:00:00Z",
+          end: "2026-12-20T13:00:00Z",
+        };
+        const cleanInstances: Effect.Effect<MailSeriesInstances, KinGatewayError> = Effect.succeed({
+          complete: true,
+          events: [
+            { ...baseEvent, eventId: "s1_0", recurrence: "occurrence" as const, seriesId: "s1" },
+          ],
+        });
+        const guestInstances: Effect.Effect<MailSeriesInstances, KinGatewayError> = Effect.succeed({
+          complete: true,
+          events: [
+            {
+              ...baseEvent,
+              eventId: "s1_0",
+              recurrence: "occurrence" as const,
+              seriesId: "s1",
+              guests: [{ email: "coach@gym.example", name: null, response: null }],
+            },
+          ],
+        });
+
+        // Inverted N1 (Google): series update reads instances; occurrence guest -> asks; clean -> solo.
+        const googleGuestCalls: Array<string> = [];
+        const googleGuestUpdate = yield* prep(
+          seriesMaster,
+          googleGuestCalls,
+          "calendar_save_event",
+          updateArgs,
+          { preset: "google", instances: guestInstances },
+        );
+        assert.include(googleGuestCalls, "calendarSeriesInstances:s1");
+        assert.strictEqual(googleGuestUpdate.solo, false);
+
+        const googleCleanCalls: Array<string> = [];
+        const googleCleanUpdate = yield* prep(
+          seriesMaster,
+          googleCleanCalls,
+          "calendar_save_event",
+          updateArgs,
+          { preset: "google", instances: cleanInstances },
+        );
+        assert.include(googleCleanCalls, "calendarSeriesInstances:s1");
+        assert.strictEqual(googleCleanUpdate.solo, true);
+
+        const googleCutShortUpdate = yield* prep(
+          seriesMaster,
+          [],
+          "calendar_save_event",
+          updateArgs,
+          { preset: "google", instances: Effect.succeed({ complete: false, events: [] }) },
+        );
+        assert.strictEqual(googleCutShortUpdate.solo, false);
+
+        // Inverted N1 & SF-B (Microsoft): series change AND series delete ALWAYS ask even when clean.
+        const msCleanUpdate = yield* prep(seriesMaster, [], "calendar_save_event", updateArgs, {
+          preset: "microsoft",
+          instances: cleanInstances,
+        });
+        assert.strictEqual(msCleanUpdate.solo, false);
+
+        const msCleanDelete = yield* prep(
+          seriesMaster,
+          [],
+          "calendar_delete_event",
+          { eventId: "s1" },
+          { preset: "microsoft", instances: cleanInstances },
+        );
+        assert.strictEqual(msCleanDelete.solo, false);
+
+        // Single solo event on Microsoft still runs without a tap.
+        const msSingleUpdate = yield* prep(baseEvent, [], "calendar_save_event", updateArgs, {
+          preset: "microsoft",
+        });
+        assert.strictEqual(msSingleUpdate.solo, true);
+
+        const msSingleDelete = yield* prep(
+          baseEvent,
+          [],
+          "calendar_delete_event",
+          { eventId: "e1" },
+          { preset: "microsoft" },
+        );
+        assert.strictEqual(msSingleDelete.solo, true);
       }),
   );
 });

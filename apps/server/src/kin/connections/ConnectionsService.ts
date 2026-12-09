@@ -4656,8 +4656,8 @@ const make = Effect.gen(function* () {
           } satisfies CallOut;
         }
         const error = written.failure;
-        if (isGatewayError(error) && answeredWith(error, 412)) {
-          // Concurrent edit invalidated If-Match: re-read and decide again from the fresh event.
+        if (isGatewayError(error) && (answeredWith(error, 412) || answeredWith(error, 409))) {
+          // Concurrent edit invalidated If-Match (412 or Graph 409): re-read and decide again.
           const fresh = yield* prepareSoloCalendar();
           if (!fresh.solo || attempt === 2) {
             const asked = yield* askFor(

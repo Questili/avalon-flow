@@ -160,6 +160,56 @@ const otherOrganizerOf = (
 ) =>
   event.organizer === null ? !event.notifiesGuests : !isPrimaryAccount(mailbox, event.organizer);
 
+/**
+ * Shared per-date safety check for series-level calendar changes and deletes.
+ * Microsoft cannot suppress notices and guards series writes only by the master etag,
+ * so Microsoft series writes always ask (still checking occurrences to warn on deletes).
+ */
+const checkSeriesInstances = Effect.fnUntraced(function* (input: {
+  readonly provider: MailProvider;
+  readonly http: HttpClient.HttpClient;
+  readonly token: string;
+  readonly mailbox: Mailbox;
+  readonly calendarId: string;
+  readonly eventId: string;
+  readonly master: MailCalendarEvent;
+}) {
+  const instances: MailSeriesInstances =
+    typeof input.provider.calendarSeriesInstances === "function"
+      ? yield* input.provider
+          .calendarSeriesInstances(
+            input.http,
+            input.token,
+            input.mailbox,
+            input.calendarId,
+            input.eventId,
+            input.master,
+          )
+          .pipe(Effect.orElseSucceed((): MailSeriesInstances => ({ events: [], complete: false })))
+      : { events: [], complete: false };
+  let solo = input.provider.preset !== "microsoft" && instances.complete;
+  let hasOccurrenceGuests = false;
+  if (instances.complete) {
+    for (const occurrence of instances.events) {
+      if (occurrence.status === "cancelled") continue;
+      const occOtherGuests =
+        occurrence.attendeesOmitted === true ||
+        hasOtherInvitees(
+          input.mailbox,
+          occurrence.guests.map((guest) => guest.email),
+        );
+      if (occOtherGuests) {
+        solo = false;
+        hasOccurrenceGuests = true;
+      }
+      if (otherOrganizerOf(input.mailbox, occurrence)) {
+        solo = false;
+      }
+    }
+  }
+  return { solo, hasOccurrenceGuests };
+});
+
 // A title or calendar name is outside text: one line, so it can't add lines to the card.
 const deleteTarget = (event: MailCalendarEvent, eventId: string, mailbox: Mailbox) => {
   if (
@@ -655,35 +705,17 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
     let solo = calendarId === "primary" && masterSolo;
     let notifyGuests = target.notifyGuests;
     if (solo && event.recurrence === "series") {
-      // Every occurrence/exception must be checked across all pages; any failure or truncation asks.
-      const instances: MailSeriesInstances =
-        typeof input.provider.calendarSeriesInstances === "function"
-          ? yield* input.provider
-              .calendarSeriesInstances(input.http, token, mailbox, calendarId, eventId, event)
-              .pipe(
-                Effect.orElseSucceed((): MailSeriesInstances => ({ events: [], complete: false })),
-              )
-          : { events: [], complete: false };
-      if (!instances.complete) {
-        solo = false;
-      } else {
-        for (const occurrence of instances.events) {
-          if (occurrence.status === "cancelled") continue;
-          const occOtherGuests =
-            occurrence.attendeesOmitted === true ||
-            hasOtherInvitees(
-              mailbox,
-              occurrence.guests.map((guest) => guest.email),
-            );
-          if (occOtherGuests) {
-            solo = false;
-            notifyGuests = true;
-          }
-          if (otherOrganizerOf(mailbox, occurrence)) {
-            solo = false;
-          }
-        }
-      }
+      const checked = yield* checkSeriesInstances({
+        provider: input.provider,
+        http: input.http,
+        token,
+        mailbox,
+        calendarId,
+        eventId,
+        master: event,
+      });
+      if (!checked.solo) solo = false;
+      if (checked.hasOccurrenceGuests) notifyGuests = true;
     }
     const calendarName = yield* input.provider
       .calendarName(input.http, token, mailbox, calendarId)
@@ -742,16 +774,11 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
     const calendarId = optional(args, "calendarId") ?? "primary";
     const eventId = optional(args, "eventId");
     // A change names the event it changes, read now from that calendar with the account's token.
+    const token = eventId === null ? null : yield* input.token;
     const existing =
-      eventId === null
+      eventId === null || token === null
         ? null
-        : yield* input.provider.calendarEvent(
-            input.http,
-            yield* input.token,
-            mailbox,
-            calendarId,
-            eventId,
-          );
+        : yield* input.provider.calendarEvent(input.http, token, mailbox, calendarId, eventId);
     const current =
       existing === null
         ? null
@@ -766,16 +793,26 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
         otherOrganizerOf(mailbox, existing));
     const canGuardUpdate =
       existing === null || (Boolean(existing.revision) && existing.status !== "cancelled");
-    const solo =
+    let solo =
       calendarId === "primary" &&
       input.account !== null &&
       canGuardUpdate &&
       !existingHasOthers &&
       !hasOtherInvitees(mailbox, invitees);
-    const calendarName = yield* input.token.pipe(
-      Effect.flatMap((token) =>
-        input.provider.calendarName(input.http, token, mailbox, calendarId),
-      ),
+    if (solo && existing !== null && existing.recurrence === "series" && token !== null) {
+      const checked = yield* checkSeriesInstances({
+        provider: input.provider,
+        http: input.http,
+        token,
+        mailbox,
+        calendarId,
+        eventId: existing.eventId,
+        master: existing,
+      });
+      if (!checked.solo) solo = false;
+    }
+    const calendarName = yield* (token !== null ? Effect.succeed(token) : input.token).pipe(
+      Effect.flatMap((tok) => input.provider.calendarName(input.http, tok, mailbox, calendarId)),
       Effect.orElseSucceed(() => null),
     );
     return {

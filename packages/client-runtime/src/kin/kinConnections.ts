@@ -845,7 +845,7 @@ const MAIL_TOOL_GROUP: Readonly<Record<string, KinMailPermission>> = {
 };
 
 const MAIN_CALENDAR_RULE = msg(
-  "Events and repeating series on your main calendar that only you are on can run without a tap. Anything with another guest or on another calendar asks you first.",
+  "An event on your main calendar with no other guest can run without a tap. A repeating series may still ask; anything with another guest or on another calendar asks you first.",
 );
 
 /** Each mail and calendar tool in a person's words, keyed by its stable name. */

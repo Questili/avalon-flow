@@ -521,9 +521,12 @@ describe("one account's mail permissions", () => {
     const saveCopy = kinToolCopy({ name: "calendar_save_event", title: "save" });
     const delCopy = kinToolCopy({ name: "calendar_delete_event", title: "delete" });
     expect(saveCopy.line).toContain("main calendar");
+    expect(saveCopy.line).toContain("repeating series may still ask");
     expect(saveCopy.line).toContain("another calendar");
     expect(saveCopy.line).not.toContain("Solo");
+    expect(saveCopy.line).not.toContain("repeating series on your main calendar");
     expect(delCopy.line).toContain("main calendar");
+    expect(delCopy.line).toContain("repeating series may still ask");
     expect(delCopy.line).toContain("another calendar");
     expect(delCopy.line).not.toContain("Solo");
   });
