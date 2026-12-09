@@ -76,6 +76,18 @@ export const taskChatRoleFor = Effect.fn("KinChatMembers.taskChatRoleFor")(funct
     : ("member" as const);
 });
 
+export type ActorCanSeeChatTarget =
+  | {
+      readonly chatId: KinChatId;
+      readonly teamId?: undefined;
+      readonly taskRecordId?: undefined;
+    }
+  | {
+      readonly chatId?: KinChatId;
+      readonly teamId: string | null;
+      readonly taskRecordId: string | null;
+    };
+
 /**
  * Canonical sight check for any actor (person or agent) on a chat.
  * A membership row on a task chat grants no sight of its own: people must see the task now, and
@@ -83,11 +95,7 @@ export const taskChatRoleFor = Effect.fn("KinChatMembers.taskChatRoleFor")(funct
  */
 export const actorCanSeeChat = Effect.fn("KinChatMembers.actorCanSeeChat")(function* (
   identity: PersonIdentity | AgentIdentity,
-  chat: {
-    readonly chatId?: KinChatId;
-    readonly teamId?: string | null;
-    readonly taskRecordId?: string | null;
-  },
+  chat: ActorCanSeeChatTarget,
 ) {
   let teamId = chat.teamId;
   let taskRecordId = chat.taskRecordId;
@@ -100,8 +108,8 @@ export const actorCanSeeChat = Effect.fn("KinChatMembers.actorCanSeeChat")(funct
       FROM kin_chats WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId} LIMIT 1`.pipe(
       Effect.mapError(toPersistenceSqlError("KinChatMembers.actorCanSeeChat")),
     );
-    if (teamId === undefined) teamId = linked?.teamId ?? null;
-    if (taskRecordId === undefined) taskRecordId = linked?.taskRecordId ?? null;
+    teamId = linked?.teamId ?? null;
+    taskRecordId = linked?.taskRecordId ?? null;
   }
   if (identity._tag === "person" && teamId === KIN_TEAM_ROOM_TEAM_ID)
     return yield* ownerLevel(identity.orgId, identity.personId);

@@ -2991,7 +2991,7 @@ const make = Effect.gen(function* () {
         const room = found.find((chat) => chat.teamId === KIN_TEAM_ROOM_TEAM_ID);
         const readsRoom =
           room === undefined ||
-          (yield* actorCanSeeChat(identity, room).pipe(
+          (yield* actorCanSeeChat(identity, { chatId: room.chatId }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           ));
         const taskChatIds = found.flatMap((chat) => (chat.task === undefined ? [] : [chat.chatId]));
@@ -4686,7 +4686,7 @@ const make = Effect.gen(function* () {
         const chatRow = yield* repo.getChat(owner.value);
         if (
           Option.isSome(chatRow) &&
-          !(yield* actorCanSeeChat(identity, chatRow.value).pipe(
+          !(yield* actorCanSeeChat(identity, { chatId: chatRow.value.chatId }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
           ))
         )

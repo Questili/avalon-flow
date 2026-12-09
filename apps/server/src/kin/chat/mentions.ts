@@ -75,9 +75,10 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
   body: string,
 ) {
   if (!body.includes("@")) return [] as ReadonlyArray<KinMemberId>;
-  const [linked] = yield* sql<{ taskRecordId: string | null }>`SELECT
-      task_record_id AS "taskRecordId"
+  const [linked] = yield* sql<{ teamId: string | null; taskRecordId: string | null }>`SELECT
+      team_id AS "teamId", task_record_id AS "taskRecordId"
     FROM kin_chats WHERE org_id = ${orgId} AND chat_id = ${chatId} LIMIT 1`;
+  const teamId = linked?.teamId ?? null;
   const taskRecordId = linked?.taskRecordId ?? null;
   const rows = yield* sql<{
     memberId: string;
@@ -109,7 +110,7 @@ export const mentionsInChat = Effect.fn("KinMentions.inChat")(function* (
       if (row.personId === null) continue;
       const canSee = yield* actorCanSeeChat(
         { _tag: "person", orgId, personId: KinPersonId.make(row.personId) },
-        { chatId, teamId: null, taskRecordId },
+        { chatId, teamId, taskRecordId },
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       if (!canSee) continue;
     }
