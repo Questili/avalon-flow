@@ -72,8 +72,12 @@ export function createOlderSettledShelfHooks(app: OlderSettledShelfHooksApp) {
     /** Rows the shelf shows; pages are read until it lists that many. */
     readonly visibleCount: number;
   }): OlderSettledShelfState {
-    const scopes = useMemo(() => sortOlderSettledScopes(input.scopes), [input.scopes]);
-    const scopeKey = JSON.stringify(scopes);
+    const sortedScopes = useMemo(() => sortOlderSettledScopes(input.scopes), [input.scopes]);
+    const scopeKey = JSON.stringify(sortedScopes);
+    const scopes = useMemo(
+      () => JSON.parse(scopeKey) as ReadonlyArray<OlderSettledScope>,
+      [scopeKey],
+    );
     const [requested, setRequested] = useState({ scopeKey, pages: NO_PAGES });
     const pages = requested.scopeKey === scopeKey && input.expanded ? requested.pages : NO_PAGES;
     const shelfScopes = scopes.map((scope) => ({
@@ -105,26 +109,47 @@ export function createOlderSettledShelfHooks(app: OlderSettledShelfHooksApp) {
       (next: ReadonlyMap<EnvironmentId, number>) => setRequested({ scopeKey, pages: next }),
       [scopeKey],
     );
-    const olderOf = (environmentId: EnvironmentId) => shelf.get(environmentId)?.older ?? null;
+    const frontier = useMemo(() => settledShelfFrontier([...shelf.values()]), [shelf]);
+    const isListed = useCallback(
+      (thread: EnvironmentThreadShell) => isListedSettledThread(thread.source, frontier),
+      [frontier],
+    );
+    const unloadedCount = useCallback(
+      (threads: ReadonlyArray<EnvironmentThreadShell>) =>
+        unloadedOlderSettledCount({
+          olderSettled: (environmentId) => shelf.get(environmentId)?.older ?? null,
+          scopes,
+          threads,
+        }),
+      [shelf, scopes],
+    );
+    const retry = useCallback(() => {
+      const currentLoaded = (JSON.parse(shelfKey) as typeof shelfScopes).filter(
+        ({ pages }) => pages > 0,
+      );
+      for (const { scope, pages } of currentLoaded) {
+        app.olderSettledThreads.retryPages(app.registry, scope, pages);
+      }
+    }, [shelfKey]);
     const pagesOf = (environmentId: EnvironmentId) => shelf.get(environmentId)?.pages;
-    const frontier = settledShelfFrontier([...shelf.values()]);
     const loaded = shelfScopes.filter(({ pages }) => pages > 0);
-    return {
-      environments: shelf,
-      visibleCount: input.expanded ? input.visibleCount : 0,
-      pages,
-      grow,
-      isListed: (thread: EnvironmentThreadShell) => isListedSettledThread(thread.source, frontier),
-      unloadedCount: (threads: ReadonlyArray<EnvironmentThreadShell>) =>
-        unloadedOlderSettledCount({ olderSettled: olderOf, scopes, threads }),
-      loading: loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "pending"),
-      failed: loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "failed"),
-      retry: () => {
-        for (const { scope, pages } of loaded) {
-          app.olderSettledThreads.retryPages(app.registry, scope, pages);
-        }
-      },
-    };
+    const visibleCount = input.expanded ? input.visibleCount : 0;
+    const loading = loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "pending");
+    const failed = loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "failed");
+    return useMemo(
+      () => ({
+        environments: shelf,
+        visibleCount,
+        pages,
+        grow,
+        isListed,
+        unloadedCount,
+        loading,
+        failed,
+        retry,
+      }),
+      [shelf, visibleCount, pages, grow, isListed, unloadedCount, loading, failed, retry],
+    );
   }
 
   /** Reads the next pages while the shelf lists fewer rows than it shows. */

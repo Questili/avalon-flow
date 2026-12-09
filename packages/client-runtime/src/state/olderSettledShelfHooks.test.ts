@@ -298,4 +298,49 @@ describe("createOlderSettledShelfHooks", () => {
     hookRuntime.unmount(session);
     registry.dispose();
   });
+
+  it("preserves callback and state identities across re-renders when shelf inputs are unchanged", () => {
+    const registry = AtomRegistry.make();
+    const shelfMap: ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment> = new Map();
+    const sharedShelfAtom = Atom.make(shelfMap);
+
+    const hooks = createOlderSettledShelfHooks({
+      registry,
+      olderSettledThreads: {
+        olderSettledAtom: () => Atom.make<OlderSettled | null>(null),
+        shelfAtom: () => sharedShelfAtom,
+        retryPages: vi.fn(),
+        pageRowsAtom: () => Atom.make<ReadonlyArray<OrchestrationV2ThreadFamily>>([]),
+        rowsKey: (scope, pages) => `rows:${scope.environmentId}:${pages}`,
+      },
+      threadFamilies: {
+        mountRows: () => () => {},
+      },
+    });
+
+    const session = hookRuntime.createSession(registry);
+    const first = hookRuntime.render(session, () =>
+      hooks.useOlderSettledShelf({
+        scopes: [{ environmentId: envA, projectIds: [projectB, projectA] }],
+        expanded: true,
+        visibleCount: 10,
+      }),
+    );
+    const second = hookRuntime.render(session, () =>
+      hooks.useOlderSettledShelf({
+        scopes: [{ environmentId: envA, projectIds: [projectA, projectB] }],
+        expanded: true,
+        visibleCount: 10,
+      }),
+    );
+
+    expect(second).toBe(first);
+    expect(second.isListed).toBe(first.isListed);
+    expect(second.unloadedCount).toBe(first.unloadedCount);
+    expect(second.grow).toBe(first.grow);
+    expect(second.retry).toBe(first.retry);
+
+    hookRuntime.unmount(session);
+    registry.dispose();
+  });
 });
