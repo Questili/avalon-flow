@@ -17,6 +17,7 @@ import {
   AgentFence,
   AgentFenceUnavailableError,
   EXPECTED_FENCE_VERSION,
+  FENCED_ENV_ALLOWLIST,
   make as makeAgentFence,
   parseFenceMcpPort,
   parseFenceVersion,
@@ -215,6 +216,17 @@ describe("AgentFence", () => {
           expect(noneEnv.ANTHROPIC_API_KEY).toBeUndefined();
           expect(noneEnv.OPENAI_API_KEY).toBeUndefined();
           expect(noneEnv.T3CODE_SECRET).toBeUndefined();
+
+          const allAllowlisted = [
+            ...FENCED_ENV_ALLOWLIST.common,
+            ...FENCED_ENV_ALLOWLIST.claude,
+            ...FENCED_ENV_ALLOWLIST.codex,
+            ...FENCED_ENV_ALLOWLIST.none,
+          ];
+          expect(allAllowlisted).not.toContain("T3CODE_SECRET");
+          expect(allAllowlisted).not.toContain("HOME");
+          expect(allAllowlisted).not.toContain("HTTP_PROXY");
+          expect(allAllowlisted).not.toContain("LD_PRELOAD");
         } finally {
           fixture.cleanup();
         }

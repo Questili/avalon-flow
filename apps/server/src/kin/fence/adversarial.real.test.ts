@@ -70,7 +70,7 @@ function makeLiveFenceLayer(stateDir: string) {
     configLayer,
     Layer.succeed(HostProcess.Platform, HostProcess.Platform.defaultValue()),
     Layer.succeed(HostProcess.Environment, process.env),
-    ProcessRunner.layer,
+    ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer)),
   );
   return Layer.effect(
     AgentFence,
