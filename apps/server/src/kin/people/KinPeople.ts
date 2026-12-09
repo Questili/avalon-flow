@@ -1184,21 +1184,30 @@ export const make = Effect.gen(function* () {
       if (revoked) {
         yield* refresh.touch(input.orgId, "people");
         const from = devices.find((device) => device.current);
-        const now = (yield* DateTime.now).epochMilliseconds;
-        yield* sql
-          .withTransaction(
-            postPersonDeviceNotice(
-              input.orgId,
-              input.personId,
-              `device-removed:${input.sessionId}`,
-              kinDeviceRemovedNotice(
-                shownDeviceName(target.label, target.deviceType),
-                shownDeviceName(from?.label ?? null, from?.deviceType ?? null),
+        // The device is already signed out: a notice that cannot be posted must not fail the call.
+        if (from !== undefined && from.sessionId !== input.sessionId) {
+          const now = (yield* DateTime.now).epochMilliseconds;
+          yield* sql
+            .withTransaction(
+              postPersonDeviceNotice(
+                input.orgId,
+                input.personId,
+                `device-removed:${input.sessionId}`,
+                kinDeviceRemovedNotice(
+                  shownDeviceName(target.label, target.deviceType),
+                  shownDeviceName(from.label, from.deviceType),
+                ),
+                now,
               ),
-              now,
-            ),
-          )
-          .pipe(Effect.mapError(sqlError("KinPeople.revokeOwnerNotice")));
+            )
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Avalon Flow could not post the device-removed notice", {
+                  cause,
+                }),
+              ),
+            );
+        }
       }
       return { revoked };
     }
