@@ -257,7 +257,7 @@ it.effect("following tasks outlives one failed settle and a dropped feed", () =>
     const settled = yield* Queue.unbounded<string>();
     const firstTried = yield* Deferred.make<void>();
     let subscriptions = 0;
-    const changes = Stream.suspend(() =>
+    const changes = Stream.suspend((): Stream.Stream<{ readonly key?: string }, KinChatError> =>
       ++subscriptions === 1
         ? Stream.make({ key: "T-1" }, { key: "T-2" }).pipe(
             Stream.concat(
@@ -269,6 +269,8 @@ it.effect("following tasks outlives one failed settle and a dropped feed", () =>
     yield* Dispatch.settleTasks(orgId, changes).pipe(
       Effect.provide(
         Layer.mock(KinPushSender)({
+          status: "ready",
+          statusFor: () => "ready",
           settle: (_, what) =>
             what.keys?.[0] === "task:T-1"
               ? Deferred.succeed(firstTried, undefined).pipe(
