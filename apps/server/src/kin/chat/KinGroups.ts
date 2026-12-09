@@ -1,4 +1,4 @@
-import { canManageGroup, chatShared } from "./sharing.ts";
+import { canManageGroup } from "./sharing.ts";
 import { kinStopRule } from "../lead/groupStop.ts";
 import { personCanReadChat } from "./memberAccess.ts";
 import { afterPersonLeft } from "./groupOwner.ts";
@@ -256,6 +256,7 @@ const make = Effect.gen(function* () {
     role: KinChatMember["role"],
     joinedAt: KinChatMember["joinedAt"],
     showEarlier?: boolean,
+    showEarlierBy?: KinMemberId,
   ) {
     return yield* repo.addMember({
       orgId: chat.orgId,
@@ -267,6 +268,7 @@ const make = Effect.gen(function* () {
       leftAt: null,
       mutedUntil: null,
       ...(showEarlier === undefined ? {} : { showEarlier }),
+      ...(showEarlierBy === undefined ? {} : { showEarlierBy }),
     });
   });
 
@@ -358,6 +360,7 @@ const make = Effect.gen(function* () {
     principal: KinPrincipal,
     showEarlier?: boolean,
     by?: Viewers,
+    showEarlierBy?: KinMemberId,
   ) {
     if (principal._tag === "agent") yield* ownersLead(chat.orgId, principal.agentId);
     else if (Option.isNone(yield* repo.getPerson({ orgId: chat.orgId, ...principal })))
@@ -376,13 +379,9 @@ const make = Effect.gen(function* () {
     if (rows.filter((row) => row.leftAt === null).length >= KIN_GROUP_MAX_MEMBERS)
       return yield* invalid(`A group holds up to ${KIN_GROUP_MAX_MEMBERS}.`);
     const joinedAt = yield* now;
-    const wasShared =
-      putOn === undefined
-        ? false
-        : yield* chatShared(sql, { orgId: chat.orgId, chatId: chat.chatId });
     const member =
       earlier === undefined
-        ? yield* join(chat, principal, "member", joinedAt, showEarlier)
+        ? yield* join(chat, principal, "member", joinedAt, showEarlier, showEarlierBy)
         : // Someone who was here before keeps their member id, so their old messages stay theirs.
           yield* repo.addMember({
             ...earlier,
@@ -390,6 +389,7 @@ const make = Effect.gen(function* () {
             joinedAt,
             leftAt: null,
             ...(showEarlier === undefined ? {} : { showEarlier }),
+            ...(showEarlierBy === undefined ? {} : { showEarlierBy }),
           });
     if (putOn !== undefined) {
       const task = chat.task;
@@ -406,8 +406,13 @@ const make = Effect.gen(function* () {
         chatId: chat.chatId,
         memberId: member.memberId,
         personId: putOn,
-        wasShared,
-      });
+      }).pipe(
+        Effect.mapError((cause) =>
+          SqlError.isSqlError(cause)
+            ? toPersistenceSqlError("KinGroups.syncTaskChatHistoryFloor")(cause)
+            : cause,
+        ),
+      );
       yield* putOnTask(by, chat.orgId, row, putOn).pipe(
         Effect.provideService(KinRecords, recordsService),
         Effect.provideService(SqlClient.SqlClient, sql),
@@ -762,14 +767,14 @@ const make = Effect.gen(function* () {
     }),
 
     addMember: Effect.fn("KinGroups.addMember")(function* (caller, input) {
-      const { chat } = yield* ownedGroup(caller, input.chatId);
+      const { chat, member: chooser } = yield* ownedGroup(caller, input.chatId);
       // Kin keeps the Team room's members itself: the agents, the owner and co-owners.
       if (chat.teamId === KIN_TEAM_ROOM_TEAM_ID)
         return yield* new KinChatError({
           reason: "not_allowed",
           message: "The Team room is your agents' room; only you and co-owners read it.",
         });
-      return yield* admit(chat, input.principal, input.showEarlier, caller);
+      return yield* admit(chat, input.principal, input.showEarlier, caller, chooser.memberId);
     }, transaction),
 
     removeMember: Effect.fn("KinGroups.removeMember")(function* (caller, input) {

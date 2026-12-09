@@ -4782,7 +4782,7 @@ it.effect(
       const readErr = yield* service
         .history(person, { chatId: chat.chatId, beforeSeq: 100, limit: 20 })
         .pipe(Effect.flip);
-      assert.strictEqual(readErr.reason, "not_found");
+      assert.include(readErr, { reason: "not_found" });
 
       const sendErr = yield* service
         .send(person, {
@@ -4791,11 +4791,11 @@ it.effect(
           clientMessageId: "j3-after-archive",
         })
         .pipe(Effect.flip);
-      assert.strictEqual(sendErr.reason, "not_found");
+      assert.include(sendErr, { reason: "not_found" });
 
       const subErr = yield* Stream.runHead(service.subscribe(person, { chatId: chat.chatId })).pipe(
         Effect.flip,
       );
-      assert.strictEqual(subErr.reason, "not_found");
+      assert.include(subErr, { reason: "not_found" });
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );

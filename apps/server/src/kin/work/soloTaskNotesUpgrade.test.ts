@@ -931,7 +931,7 @@ it.effect(
 );
 
 it.effect(
-  "late-task holder preview in workMoves (lastHolderMessageByTask) honors a later joiner's joined_seq",
+  "late-task holder preview in workMoves (lastHolderMessageByTask) reaches someone put on the task later",
   () =>
     Effect.andThen(
       TestClock.setTime(NOW),
@@ -962,7 +962,7 @@ it.effect(
           const task = yield* OwnerWork.create([rhea], {
             orgId,
             title: "Invented: late task preview floor",
-            owner: { _tag: "person", personId: miraId },
+            owner: { _tag: "person", personId: arjunId },
             dueAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 2 * 86_400_000)),
             clientRequestId: "late-preview-1",
           });
@@ -970,40 +970,42 @@ it.effect(
           if (opened._tag !== "chat") return assert.fail("expected task chat");
           const chatId = opened.chat.chatId;
 
-          yield* chats.send(mira, {
+          yield* chats.send(arjun, {
             chatId,
-            body: "Invented: owner-only holder note before Arjun joined.",
+            body: "Invented: holder note before Mira joined.",
             clientMessageId: "holder-pre-preview-1",
           });
 
-          // Put teammate Arjun on `alsoOn` after the owner-only message: Arjun joins at
-          // shared_from_seq = 2 and MUST NOT see Mira's pre-share owner-only seq 1 preview.
+          // Mira was in the chat from seq 2 (showEarlier: false); being put on the task on
+          // `alsoOn` lets her read the task's earlier discussion, Arjun's seq 1 note included.
+          yield* sql`INSERT INTO kin_chat_members (
+              member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, joined_seq
+            ) VALUES (
+              'm-mira-late-p', ${orgId}, ${chatId}, 'person', ${miraId}, 'member', ${ISO}, 2
+            )`;
           yield* OwnerWork.update([rhea], {
             orgId,
             key: task.key,
             rev: task.rev,
-            alsoOn: [{ _tag: "person", personId: arjunId }],
+            alsoOn: [{ _tag: "person", personId: miraId }],
           });
-          const arjunMoves = yield* OwnerWork.list([arjun], {
+          const miraMoves = yield* OwnerWork.list([mira], {
             orgId,
             list: "work",
             byMove: true,
           });
-          const arjunMove = arjunMoves.moves?.find((m) => m.key === task.key);
-          assert.strictEqual(arjunMove?.group, "needsYou");
-          assert.isUndefined(arjunMove?.said);
+          const miraMove = miraMoves.moves?.find((m) => m.key === task.key);
+          assert.strictEqual(miraMove?.group, "needsYou");
+          assert.strictEqual(miraMove?.said, "Invented: holder note before Mira joined.");
 
-          // Rhea (owner-level) still gets the holder's preview.
+          // Rhea gets the holder's preview too.
           const rheaMoves = yield* OwnerWork.list([rhea], {
             orgId,
             list: "work",
             byMove: true,
           });
           const rheaMove = rheaMoves.moves?.find((m) => m.key === task.key);
-          assert.strictEqual(
-            rheaMove?.said,
-            "Invented: owner-only holder note before Arjun joined.",
-          );
+          assert.strictEqual(rheaMove?.said, "Invented: holder note before Mira joined.");
         }).pipe(Effect.provideContext(services));
       }).pipe(
         Effect.provide(

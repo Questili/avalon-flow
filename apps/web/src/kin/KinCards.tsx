@@ -130,6 +130,7 @@ import {
   type EnvironmentId,
   type KinChatId,
   type KinChatMembersResult,
+  type KinOrgId,
   type KinPersonId,
   KinRecordKey,
   type KinSendTry,
