@@ -2078,7 +2078,15 @@ describe("KinEventQueue", () => {
           detail: string;
         }>`EXPLAIN QUERY PLAN UPDATE kin_events SET state = 'queued', wakeup_id = NULL
         WHERE wakeup_id = 'capped' AND org_id = 'a' AND state = 'claimed' RETURNING event_id`;
-        assert.isTrue(recovery.some((row) => row.detail.includes("idx_kin_events_wakeup")));
+        // Either wake-up index, searched by the wake-up itself: never a walk of the org's events.
+        assert.isTrue(
+          recovery.some((row) =>
+            /INDEX idx_kin_events_(wakeup|org_wakeup) \((org_id=\? AND )?wakeup_id=\?/.test(
+              row.detail,
+            ),
+          ),
+          recovery.map((row) => row.detail).join(" | "),
+        );
       }).pipe(Effect.provide(layer)),
   );
 });
