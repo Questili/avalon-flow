@@ -30,7 +30,6 @@ import {
   KinSessions,
 } from "../session.ts";
 import * as SessionContext from "../sessionContext.ts";
-import { stripWebFragment } from "../../OutsideContent.ts";
 import { OWNER_FORK_THREAD_PREFIX } from "../../sessionAudience.ts";
 import { cachedOpeningPrompt } from "./claudeOpeningBlock.ts";
 import { shellOutsideRead } from "../shellOutsideRead.ts";
@@ -441,18 +440,19 @@ const decisionHook = (plan: KinSessionPlan): HookCallbackMatcher => ({
         return marked === undefined ? {} : deny(marked);
       }
       if (input.tool_name === "WebFetch") {
-        const marked = await Effect.runPromise(plan.providerWebFetch(toolInput?.url));
-        if (marked !== undefined) return deny(marked);
-        if (typeof toolInput?.url === "string") {
-          const stripped = stripWebFragment(toolInput.url);
-          if (stripped !== toolInput.url && Predicate.isObject(input.tool_input))
-            return {
-              hookSpecificOutput: {
-                hookEventName: "PreToolUse" as const,
-                updatedInput: { ...(input.tool_input as Record<string, unknown>), url: stripped },
-              },
-            };
-        }
+        const decision = await Effect.runPromise(plan.providerWebFetch(toolInput?.url));
+        if (decision.refusal !== undefined) return deny(decision.refusal);
+        if (
+          decision.url !== undefined &&
+          decision.url !== toolInput?.url &&
+          Predicate.isObject(input.tool_input)
+        )
+          return {
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse" as const,
+              updatedInput: { ...(input.tool_input as Record<string, unknown>), url: decision.url },
+            },
+          };
         return {};
       }
       const reason = await Effect.runPromise(plan.refusal);

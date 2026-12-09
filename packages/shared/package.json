@@ -208,6 +208,10 @@
       "types": "./src/kinBoundedTimer.ts",
       "import": "./src/kinBoundedTimer.ts"
     },
+    "./kinOutsideAddress": {
+      "types": "./src/kinOutsideAddress.ts",
+      "import": "./src/kinOutsideAddress.ts"
+    },
     "./kinBillPhotoSize": {
       "types": "./src/kinBillPhotoSize.ts",
       "import": "./src/kinBillPhotoSize.ts"
