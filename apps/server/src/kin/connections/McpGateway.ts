@@ -1,6 +1,7 @@
 import { McpClient, McpClientError, McpProtocol, McpSchema } from "effect/ai";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -9,7 +10,6 @@ import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 
 import { EgressRefused } from "./EgressGuard.ts";
@@ -153,6 +153,10 @@ const stale = (error: McpClientError.McpClientError) =>
   (error.reason._tag === "HttpError" && error.reason.status === 404);
 
 type Open = { readonly scope: Scope.Closeable; readonly client: McpClient.McpClient };
+type Opening = {
+  readonly deferred: Deferred.Deferred<McpClient.McpClient, McpClientError.McpClientError>;
+  invalidated: boolean;
+};
 
 const encodeTool = Schema.encodeSync(McpSchema.Tool);
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -209,11 +213,25 @@ const asSent = Effect.fnUntraced(function* (
 
 const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
+  const gatewayScope = yield* Effect.scope;
   const open = new Map<string, Open>();
-  const opening = yield* Semaphore.make(1);
+  const inFlight = new Map<string, Opening>();
+  let closed = false;
+  const closedError = () =>
+    new McpClientError.McpClientError({ reason: new McpClientError.ClosedError({}) });
   yield* Effect.addFinalizer(() =>
-    Effect.forEach([...open.values()], (entry) => Scope.close(entry.scope, Exit.void), {
-      discard: true,
+    Effect.suspend(() => {
+      closed = true;
+      for (const active of inFlight.values()) {
+        active.invalidated = true;
+        Deferred.doneUnsafe(active.deferred, Exit.fail(closedError()));
+      }
+      inFlight.clear();
+      const entries = [...open.values()];
+      open.clear();
+      return Effect.forEach(entries, (entry) => Scope.close(entry.scope, Exit.void), {
+        discard: true,
+      });
     }),
   );
 
@@ -268,28 +286,78 @@ const make = Effect.gen(function* () {
 
   // Untraced: the call's own span covers it, and ends with Kin's error, never the client's.
   const client = Effect.fnUntraced(function* (target: GatewayTarget) {
-    const held = open.get(target.connectionId);
-    if (held !== undefined) return held.client;
-    return yield* opening.withPermits(1)(
+    const outcome = yield* Effect.uninterruptible(
       Effect.gen(function* () {
-        const again = open.get(target.connectionId);
-        if (again !== undefined) return again.client;
-        const entry = yield* connect(target);
-        open.set(target.connectionId, entry);
-        return entry.client;
+        const held = open.get(target.connectionId);
+        if (held !== undefined) return { _tag: "open" as const, client: held.client };
+        const existing = inFlight.get(target.connectionId);
+        if (existing !== undefined)
+          return { _tag: "opening" as const, deferred: existing.deferred };
+        if (closed) return yield* closedError();
+
+        const entry: Opening = {
+          deferred: Deferred.makeUnsafe<McpClient.McpClient, McpClientError.McpClientError>(),
+          invalidated: false,
+        };
+        inFlight.set(target.connectionId, entry);
+
+        const openTask = Effect.uninterruptibleMask((restore) =>
+          restore(connect(target)).pipe(
+            Effect.matchCauseEffect({
+              onFailure: (cause) =>
+                Effect.sync(() => {
+                  if (inFlight.get(target.connectionId) === entry) {
+                    inFlight.delete(target.connectionId);
+                  }
+                  Deferred.doneUnsafe(entry.deferred, Exit.failCause(cause));
+                }),
+              onSuccess: (created) =>
+                Effect.suspend(() => {
+                  if (inFlight.get(target.connectionId) === entry) {
+                    inFlight.delete(target.connectionId);
+                  }
+                  if (entry.invalidated || closed) {
+                    Deferred.doneUnsafe(entry.deferred, Exit.fail(closedError()));
+                    return Scope.close(created.scope, Exit.void);
+                  }
+                  const previous = open.get(target.connectionId);
+                  open.set(target.connectionId, created);
+                  Deferred.doneUnsafe(entry.deferred, Exit.succeed(created.client));
+                  return previous !== undefined
+                    ? Scope.close(previous.scope, Exit.void)
+                    : Effect.void;
+                }),
+            }),
+          ),
+        ).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (inFlight.get(target.connectionId) === entry) {
+                inFlight.delete(target.connectionId);
+              }
+              Deferred.doneUnsafe(entry.deferred, Exit.fail(closedError()));
+            }),
+          ),
+        );
+
+        yield* openTask.pipe(Effect.forkIn(gatewayScope));
+        return { _tag: "opening" as const, deferred: entry.deferred };
       }),
     );
+    if (outcome._tag === "open") return outcome.client;
+    return yield* Deferred.await(outcome.deferred);
   });
 
-  // Behind an opening in flight: a session that began with the old credential is dropped too.
+  // Non-blocking: drops any open client and marks an in-flight opening to close on arrival.
   const invalidate = Effect.fn("KinMcpGateway.invalidate")(function* (connectionId: string) {
-    const held = yield* opening.withPermits(1)(
-      Effect.sync(() => {
-        const entry = open.get(connectionId);
-        open.delete(connectionId);
-        return entry;
-      }),
-    );
+    const held = open.get(connectionId);
+    open.delete(connectionId);
+    const active = inFlight.get(connectionId);
+    if (active !== undefined) {
+      active.invalidated = true;
+      inFlight.delete(connectionId);
+      Deferred.doneUnsafe(active.deferred, Exit.fail(closedError()));
+    }
     if (held !== undefined) yield* Scope.close(held.scope, Exit.void);
   });
 
