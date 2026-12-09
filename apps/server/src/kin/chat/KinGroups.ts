@@ -1,4 +1,4 @@
-import { canManageGroup } from "./sharing.ts";
+import { canManageGroup, chatShared } from "./sharing.ts";
 import { kinStopRule } from "../lead/groupStop.ts";
 import { personCanReadChat } from "./memberAccess.ts";
 import { afterPersonLeft } from "./groupOwner.ts";
@@ -51,7 +51,7 @@ import {
 } from "../lead/ChatSharing.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import { putOnTask } from "../work/taskDiscuss.ts";
+import { putOnTask, syncTaskChatHistoryFloor } from "../work/taskDiscuss.ts";
 import * as Reach from "../lead/Reach.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
@@ -376,6 +376,10 @@ const make = Effect.gen(function* () {
     if (rows.filter((row) => row.leftAt === null).length >= KIN_GROUP_MAX_MEMBERS)
       return yield* invalid(`A group holds up to ${KIN_GROUP_MAX_MEMBERS}.`);
     const joinedAt = yield* now;
+    const wasShared =
+      putOn === undefined
+        ? false
+        : yield* chatShared(sql, { orgId: chat.orgId, chatId: chat.chatId });
     const member =
       earlier === undefined
         ? yield* join(chat, principal, "member", joinedAt, showEarlier)
@@ -397,6 +401,13 @@ const make = Effect.gen(function* () {
       const recordsService = records.value;
       const row = yield* recordsService.get(chat.orgId, task.key);
       if (row === undefined) return yield* notFound;
+      yield* syncTaskChatHistoryFloor(sql, {
+        orgId: chat.orgId,
+        chatId: chat.chatId,
+        memberId: member.memberId,
+        personId: putOn,
+        wasShared,
+      });
       yield* putOnTask(by, chat.orgId, row, putOn).pipe(
         Effect.provideService(KinRecords, recordsService),
         Effect.provideService(SqlClient.SqlClient, sql),

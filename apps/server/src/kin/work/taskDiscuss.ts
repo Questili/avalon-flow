@@ -28,7 +28,7 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/KinIdentity.ts";
 import { isKeySent } from "../chat/keySent.ts";
 import { actingPeopleForAgent, taskChatRoleFor } from "../chat/memberAccess.ts";
-import { readableFrom, visibleToPeople } from "../chat/sharing.ts";
+import { chatShared, readableFrom, visibleToPeople } from "../chat/sharing.ts";
 import { CHIEF_OF_STAFF_DOMAIN } from "../lead/orgLeads.ts";
 import { isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
 import { shortHash } from "../shortHash.ts";
@@ -137,20 +137,73 @@ const personAgentChat = Effect.fn("KinTaskDiscuss.personAgentChat")(function* (
 });
 
 /**
- * Ensures `personId` is an active member of `chat` with `preserveHistory: true` (seeing earlier
- * messages). Returns the member row if newly added or rejoined, else undefined.
+ * Applies the task-chat history floor for a person on the task: owner-level reads from 0,
+ * teammates read from `shared_from_seq` (all shared history), and the first teammate joining an
+ * owner-only task chat establishes `shared_from_seq = last_seq + 1` so owner-only content stays hidden.
+ */
+export const syncTaskChatHistoryFloor = Effect.fn("KinTaskDiscuss.syncHistoryFloor")(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly orgId: KinOrgId;
+    readonly chatId: KinChatId;
+    readonly memberId: KinMemberId;
+    readonly personId: KinPersonId;
+    readonly wasShared: boolean;
+  },
+) {
+  const isOwner = yield* ownerLevel(input.orgId, input.personId).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
+  if (isOwner) {
+    yield* sql`UPDATE kin_chat_members SET joined_seq = 0
+      WHERE org_id = ${input.orgId} AND member_id = ${input.memberId} AND joined_seq <> 0`;
+    return;
+  }
+  const nowMs = yield* Clock.currentTimeMillis;
+  if (!input.wasShared) {
+    yield* sql`UPDATE kin_chats SET shared_at = ${nowMs}, shared_from_seq = last_seq + 1
+      WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
+  } else {
+    yield* sql`UPDATE kin_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
+        shared_from_seq = COALESCE(shared_from_seq, 1)
+      WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}`;
+  }
+  yield* sql`UPDATE kin_chat_members SET joined_seq = COALESCE(
+      (SELECT shared_from_seq FROM kin_chats
+       WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}),
+      1
+    )
+    WHERE org_id = ${input.orgId} AND member_id = ${input.memberId}`;
+});
+
+/**
+ * Ensures `personId` is an active member of `chat` with the task chat's history floor (full shared
+ * history from `shared_from_seq`, never owner-only messages from before the chat was shared).
  */
 const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* (
   repo: KinChatRepository["Service"],
   chat: KinChat,
   personId: KinPersonId,
   joinedAt: string,
+  options?: { readonly wasShared?: boolean },
 ) {
+  const sql = yield* SqlClient.SqlClient;
+  const wasShared =
+    options?.wasShared ?? (yield* chatShared(sql, { orgId: chat.orgId, chatId: chat.chatId }));
   const members = yield* repo.listMembers(chat);
   const existing = members.find(
     (m) => m.principal._tag === "person" && m.principal.personId === personId,
   );
-  if (existing !== undefined && existing.leftAt === null) return undefined;
+  if (existing !== undefined && existing.leftAt === null) {
+    yield* syncTaskChatHistoryFloor(sql, {
+      orgId: chat.orgId,
+      chatId: chat.chatId,
+      memberId: existing.memberId,
+      personId,
+      wasShared,
+    });
+    return undefined;
+  }
   // Whoever opened the chat doesn't matter: its one owner is the first owner-level person in it,
   // so a teammate is a member like the rest and leaves it as the task moves on.
   const role = yield* taskChatRoleFor(chat.orgId, members, personId);
@@ -164,6 +217,13 @@ const ensureTaskChatMember = Effect.fn("KinTaskDiscuss.ensureMember")(function* 
     leftAt: null,
     mutedUntil: existing?.mutedUntil ?? null,
     preserveHistory: true,
+  });
+  yield* syncTaskChatHistoryFloor(sql, {
+    orgId: chat.orgId,
+    chatId: chat.chatId,
+    memberId: member.memberId,
+    personId,
+    wasShared,
   });
   return member;
 });
@@ -377,17 +437,30 @@ export const discuss = Effect.fn("KinTaskDiscuss.discuss")(function* (
               taskRecordId: row.recordId,
             });
         const created = Option.isNone(before);
+        const initiallyShared = members.some((person) => !person.ownerLevel);
         const addedMembers: Array<
           NonNullable<Effect.Success<ReturnType<typeof ensureTaskChatMember>>>
         > = [];
         for (const person of members) {
-          const added = yield* ensureTaskChatMember(repo, chat, person.personId, nowIso);
+          const added = yield* ensureTaskChatMember(
+            repo,
+            chat,
+            person.personId,
+            nowIso,
+            created ? { wasShared: initiallyShared } : undefined,
+          );
           if (added !== undefined) addedMembers.push(added);
         }
-        // Mark the task chat as shared from seq 1 so any later joins keep full earlier history.
-        yield* sql`UPDATE kin_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
-            shared_from_seq = COALESCE(shared_from_seq, 1)
-          WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
+        // Only mark a newly created task chat shared when initial members include a non-owner;
+        // owner-only task chats stay unshared until a teammate joins so pre-share history stays private.
+        if (initiallyShared) {
+          yield* sql`UPDATE kin_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
+              shared_from_seq = COALESCE(shared_from_seq, 1)
+            WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
+        } else if (created) {
+          yield* sql`UPDATE kin_chats SET shared_at = NULL, shared_from_seq = NULL
+            WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
+        }
         if (created) {
           yield* migrateTaskCommentsForRecord(orgId, row.recordId, chat.chatId);
         }
@@ -523,12 +596,20 @@ export const planTaskChatForAgent = Effect.fn("KinTaskDiscuss.planForAgent")(fun
         defaultAnswerer: false,
         taskRecordId: row.recordId,
       });
+      const initiallyShared = members.some((person) => !person.ownerLevel);
       for (const person of members) {
-        yield* ensureTaskChatMember(repo, target, person.personId, nowIso);
+        yield* ensureTaskChatMember(repo, target, person.personId, nowIso, {
+          wasShared: initiallyShared,
+        });
       }
-      yield* sql`UPDATE kin_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
-          shared_from_seq = COALESCE(shared_from_seq, 1)
-        WHERE org_id = ${orgId} AND chat_id = ${target.chatId}`;
+      if (initiallyShared) {
+        yield* sql`UPDATE kin_chats SET shared_at = COALESCE(shared_at, ${nowMs}),
+            shared_from_seq = COALESCE(shared_from_seq, 1)
+          WHERE org_id = ${orgId} AND chat_id = ${target.chatId}`;
+      } else {
+        yield* sql`UPDATE kin_chats SET shared_at = NULL, shared_from_seq = NULL
+          WHERE org_id = ${orgId} AND chat_id = ${target.chatId}`;
+      }
       yield* migrateTaskCommentsForRecord(orgId, row.recordId, target.chatId);
       chat = Option.getOrElse(yield* repo.getChat({ orgId, chatId: target.chatId }), () => target);
       yield* sql.afterCommit(hub.publish({ type: "chat.created", orgId, chat }));
