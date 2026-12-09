@@ -144,7 +144,11 @@ export function kinSpaceOutline(view: KinSpaceView, now: number): KinSpaceOutlin
         continue;
       }
       const drawnLater =
-        block.type === "list" && block.layout === "calendar" ? "calendar" : block.type;
+        block.type === "list" && block.layout === "calendar"
+          ? "calendar"
+          : block.type === "slot" && block.slot === "deal"
+            ? "drawn"
+            : block.type;
       if (DRAWN_LATER.has(drawnLater))
         warn(`screens don't draw a ${drawnLater} yet; they ask to update Avalon Flow`);
       const listName = kinSpaceListOf(block);

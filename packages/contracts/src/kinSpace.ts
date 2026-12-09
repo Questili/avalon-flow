@@ -204,7 +204,7 @@ export const KinSpaceRecordBlock = Schema.Struct({
 export type KinSpaceRecordBlock = typeof KinSpaceRecordBlock.Type;
 
 /** Pieces the clients draw themselves, by name; a client without one says to update. */
-export const KIN_SPACE_SLOTS = ["dealStages"] as const;
+export const KIN_SPACE_SLOTS = ["dealStages", "deal"] as const;
 export const KinSpaceSlot = Schema.Struct({
   ...outer,
   type: Schema.Literal("slot"),
@@ -759,10 +759,11 @@ export const kinSpaceListOf = (block: KinSpaceBlock): KinSpaceList | null =>
         : (block.items[0]?.list ?? null)
       : null;
 
-/** The lists a definition reads, so the host reads only those. */
+/** The lists a definition reads, so the host reads only those; each action item its own. */
 export const kinSpaceListsRead = (body: KinSpaceBody): ReadonlyArray<KinSpaceList> => [
   ...new Set(
     kinSpaceBlocks(body).flatMap((block) => {
+      if (block.type === "actions") return block.items.map((item) => item.list);
       const list = kinSpaceListOf(block);
       return list === null ? [] : [list];
     }),
@@ -829,7 +830,7 @@ const BLOCK_NEEDS: Record<KinSpaceBlockType, string> = {
   chart: `chart is bar or line; axis is a choice, person or date field; agg as a figure's`,
   actions: `items: [{id, label, op: ${KIN_SPACE_ACTIONS.join(" | ")}, list, ask: fields asked for, set?: values it always sets}]`,
   record: `the page's own record (a page with param "key"): fields to show, changeable where the list lets the person`,
-  slot: `slot is ${KIN_SPACE_SLOTS.join(", ")}: a piece the app draws itself`,
+  slot: `slot is ${KIN_SPACE_SLOTS.join(", ")}: a piece the app draws itself; deal is the page's whole deal (a page with param "key")`,
 };
 
 /**
@@ -981,7 +982,28 @@ export function kinSpaceMisfits(
         for (const name of block.fields) known(name);
         break;
       case "actions":
-        for (const item of block.items) for (const name of item.ask) known(name);
+        for (const item of block.items) {
+          // Each item asks for its own list's fields, not the first item's.
+          const own = item.list === list ? offered : fieldsOf(item.list);
+          if (own === undefined) {
+            out.push({
+              code: "unknown_source",
+              part,
+              message: `${item.label} adds to ${item.list}, which isn't a list you can use.`,
+              allowed: readable,
+            });
+            continue;
+          }
+          const names = own.map((one) => one.name);
+          for (const name of item.ask)
+            if (!names.includes(name))
+              out.push({
+                code: "unknown_field",
+                part,
+                message: `${name} isn't a field on ${item.list} you can use.`,
+                allowed: names,
+              });
+        }
         break;
     }
   }

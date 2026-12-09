@@ -15813,5 +15813,10 @@
   "181cb35495fb973f": ["Anulowane przez Ciebie, ", ["day"], ", ", ["time"], "."],
   "443697d7fc827241": ["Anulowane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."],
   "30d41926a851344e": ["Zatrzymane przez Ciebie, ", ["day"], ", ", ["time"], "."],
-  "8819eebda1bc04ff": ["Zatrzymane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."]
+  "8819eebda1bc04ff": ["Zatrzymane przez: ", ["name"], ", ", ["day"], ", ", ["time"], "."],
+  "0c91d47bc90435a9": "Tutaj pojawiają się firmy, którym sprzedajesz lub dla których pracujesz.",
+  "7bc8dd153c83717e": ["Pokaż ", ["rest"], ", aby zobaczyć resztę."],
+  "f904c19d17ef9ec8": "Pokaż Każdy, aby zobaczyć wszystkich klientów.",
+  "05ee028bbcd943ae": "Nie ma jeszcze klientów",
+  "39530f60fe2a5cd6": "Dodaj firmy, którym sprzedajesz lub dla których pracujesz. Albo wklej umowę do czatu z agentem i poproś go o dodanie klienta."
 }

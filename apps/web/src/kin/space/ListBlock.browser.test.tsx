@@ -22,6 +22,8 @@ import { ListBlock } from "./ListBlock";
 import { RecordBlock } from "./RecordBlock";
 import { SpaceBlocks } from "./SpaceBlocks";
 
+const TEST_TARGET = { environmentId: "env", orgId: "org" } as unknown as Kit["target"];
+
 const NAME: KinSpaceField = { name: "title", label: "Name", kind: "text", writes: true };
 
 const allClients: ReadonlyArray<KinSpaceRow> = Array.from({ length: 620 }, (_, i) => ({
@@ -102,6 +104,7 @@ function PagedSpace() {
     },
   } as unknown as Kit["send"];
   const kit: Kit = {
+    target: TEST_TARGET,
     view,
     m,
     now: 0,
@@ -148,6 +151,7 @@ function DeepSpace() {
     lists: [],
   };
   const kit: Kit = {
+    target: TEST_TARGET,
     view,
     m,
     now: 0,
@@ -237,6 +241,7 @@ describe("ListBlock paging over 600+ clients", () => {
         opened: [{ list: "clients", row: allClients[599]! }],
       };
       const kit: Kit = {
+        target: TEST_TARGET,
         view,
         m,
         now: 0,
@@ -313,6 +318,7 @@ describe("ListBlock paging over 600+ clients", () => {
         },
       } as unknown as Kit["send"];
       const kit: Kit = {
+        target: TEST_TARGET,
         view,
         m,
         now: 0,
@@ -442,6 +448,7 @@ describe("ListBlock paging over 600+ clients", () => {
         },
       } as unknown as Kit["send"];
       const kit: Kit = {
+        target: TEST_TARGET,
         view,
         m,
         now: 0,
@@ -587,6 +594,7 @@ describe("ListBlock paging over 600+ clients", () => {
         ],
       };
       const kit: Kit = {
+        target: TEST_TARGET,
         view,
         m,
         now: 0,
@@ -725,6 +733,7 @@ describe("ListBlock paging over 600+ clients", () => {
         summaries: [{ id: "prospects", count: now.length }],
       };
       const kit: Kit = {
+        target: TEST_TARGET,
         view,
         m,
         now: 0,
@@ -899,6 +908,7 @@ describe("ListBlock paging over 600+ clients", () => {
       summaries: [summary],
     };
     return {
+      target: TEST_TARGET,
       view,
       m,
       now: 0,

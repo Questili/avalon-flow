@@ -257,7 +257,7 @@ describe("the clients list's Show and Looked after by", () => {
   const orgId = KinOrgId.make("invented-org");
   const arjun = { _tag: "person", personId: KinPersonId.make("arjun") } as const;
   it.each([
-    ["open", {}],
+    ["open", { withoutProspects: true }],
     ["prospects", { prospect: true }],
     ["clients", { kind: "client" }],
     ["vendors", { kind: "vendor" }],
@@ -279,7 +279,7 @@ describe("the clients list's Show and Looked after by", () => {
         cameFrom: "campaign:P-3",
         tag: "harbour",
       }),
-    ).toEqual({ orgId, source: "campaign:P-3", tag: "harbour" });
+    ).toEqual({ orgId, withoutProspects: true, source: "campaign:P-3", tag: "harbour" });
   });
 
   it("offers someone who reads names only no choice that tells a prospect from a client", () => {
@@ -291,6 +291,40 @@ describe("the clients list's Show and Looked after by", () => {
       "closed",
     ]);
     expect(kinClientsShowChoices(false).map((one) => one.id)).toEqual(["open", "closed"]);
+  });
+
+  it("names no prospect for a company that has none, and leaves prospects out by default", () => {
+    expect(kinClientsShowChoices(true, false).map((one) => one.id)).toEqual([
+      "open",
+      "clients",
+      "vendors",
+      "closed",
+    ]);
+    expect(kinClientsQuery(orgId, KIN_CLIENTS_DEFAULT_FILTER)).toEqual({
+      orgId,
+      withoutProspects: true,
+    });
+    expect(kinClientsQuery(orgId, { ...KIN_CLIENTS_DEFAULT_FILTER, show: "prospects" })).toEqual({
+      orgId,
+      prospect: true,
+    });
+    const me = KinPersonId.make("zoya");
+    const plain = (filter: Partial<typeof KIN_CLIENTS_DEFAULT_FILTER>) =>
+      kinClientsNothing(
+        { ...KIN_CLIENTS_DEFAULT_FILTER, ...filter },
+        undefined,
+        me,
+        "Everyone",
+        false,
+      );
+    const said = [
+      plain({}),
+      plain({ show: "clients" }),
+      plain({ lookedAfter: { _tag: "person", personId: me } }),
+      plain({ lookedAfter: arjun }),
+    ];
+    expect(said[0]).toMatchObject({ title: "No clients yet", offerNew: true });
+    for (const one of said) expect(`${one.title} ${one.detail}`).not.toMatch(/prospect/i);
   });
 
   it("starts a teammate with Clients on at their own, and everyone else at everyone's", () => {

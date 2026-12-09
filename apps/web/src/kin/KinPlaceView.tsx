@@ -149,6 +149,7 @@ import {
   useKinWorkDirectory,
   type KinWorkTarget,
 } from "./useKinWork";
+import { useKinProspectsShown } from "./useKinSpace";
 
 const PLACES_ROUTE = "/_chat/kin/$environmentId/$orgId/_places";
 
@@ -471,6 +472,7 @@ export function KinPlaceView({
   const seesDeals = canAddClient && dealsOn;
   const tab = kinClientsTabShown(askedTab, seesDeals);
   const ownerLevel = useKinOwnerLevel(environmentId);
+  const prospects = useKinProspectsShown(props);
   const canAddProject = useAtomValue(kinClient.workProjectCreate.permissionAtom(environmentId));
   const canChangeTasks = useAtomValue(kinClient.workUpdate.permissionAtom(environmentId));
   const ready = state._tag === "ready";
@@ -736,7 +738,7 @@ export function KinPlaceView({
                 <MenuItem onClick={() => addClient(ownerLevel ? "client" : "prospect")}>
                   {addLabel}
                 </MenuItem>
-                {ownerLevel ? (
+                {ownerLevel && prospects ? (
                   <MenuItem onClick={() => addClient("prospect")}>
                     {KIN_WORK_FORM_COPY.party.prospectTitle}
                   </MenuItem>

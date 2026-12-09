@@ -151,6 +151,7 @@ import {
   type KinWorkDirectory,
   type KinWorkTarget,
 } from "./useKinWork";
+import { useKinProspectsShown } from "./useKinSpace";
 
 const ANYONE = "anyone";
 const ANYWHERE = "";
@@ -201,7 +202,11 @@ export function KinWorkClientsList(
   const marketing = useKinMarketing(props);
   const { filter } = state;
   const listShown = kinListShown(state, kinHostLink(useKinHostAt(props.environmentId)));
-  const nothing = kinClientsNothing(filter, scope, names.me);
+  const prospects = useKinProspectsShown(props);
+  const m = useMessages();
+  const nothing = kinClientsNothing(filter, scope, names.me, undefined, prospects, m);
+  // A company without prospects is offered a client; a teammate only ever adds a prospect.
+  const firstKind = scope.all && !prospects ? "client" : "prospect";
   const mine =
     filter.lookedAfter !== "anyone" &&
     filter.lookedAfter._tag === "person" &&
@@ -270,7 +275,7 @@ export function KinWorkClientsList(
                 {
                   label: KIN_CLIENTS.show,
                   value: filter.show,
-                  options: kinClientsShowChoices(seesClients).map((one) => ({
+                  options: kinClientsShowChoices(seesClients, prospects).map((one) => ({
                     value: one.id,
                     label: named(one.label),
                   })),
@@ -278,8 +283,9 @@ export function KinWorkClientsList(
                     setFilter({
                       ...filter,
                       show:
-                        kinClientsShowChoices(seesClients).find((one) => one.id === value)?.id ??
-                        "open",
+                        kinClientsShowChoices(seesClients, prospects).find(
+                          (one) => one.id === value,
+                        )?.id ?? "open",
                     }),
                   note: KIN_CLIENTS.order,
                 },
@@ -362,9 +368,9 @@ export function KinWorkClientsList(
               {...(nothing.offerNew && props.onAdd !== null
                 ? {
                     action: (
-                      <Button onClick={() => props.onAdd?.("prospect")}>
+                      <Button onClick={() => props.onAdd?.(firstKind)}>
                         <PlusIcon />
-                        {KIN_CLIENTS.addProspect}
+                        {firstKind === "client" ? KIN_CLIENTS.add : KIN_CLIENTS.addProspect}
                       </Button>
                     ),
                   }
@@ -811,6 +817,7 @@ function ClientPage(
   const shell = useKinShell(environmentId);
   const dealsOn = kinSectionOn(shell, "deals");
   const invoicesOn = kinSectionOn(shell, "invoices");
+  const prospects = useKinProspectsShown(props);
   const now = new Date(useNowMinuteMs());
   const [dialog, setDialog] = useState<ClientDialog>(null);
   const [tagList, setTagList] = useState<string | null>(null);
@@ -985,7 +992,7 @@ function ClientPage(
                         {KIN_MONEY_FORMS.invoice.title}
                       </MenuItem>
                     ) : null}
-                    {can.edit && !view.vendor ? (
+                    {can.edit && !view.vendor && (view.prospect || prospects) ? (
                       <MenuItem onClick={() => void change({ prospect: !view.prospect })}>
                         {view.prospect ? KIN_CLIENTS.makeClient : KIN_CLIENTS.makeProspect}
                       </MenuItem>

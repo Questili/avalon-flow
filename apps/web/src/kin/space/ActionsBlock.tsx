@@ -1,5 +1,5 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import type { KinSpaceActions } from "@t3tools/contracts";
+import type { KinSpaceActions, KinSpaceBody } from "@t3tools/contracts";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -9,8 +9,17 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../../compo
 import { randomUUID } from "../../lib/utils";
 import { toastKinDone } from "../kinUndoToast";
 import { fieldsOf, type Kit } from "./kit";
+import { SpaceNewDeal } from "./SpaceDeal";
 
 type Item = KinSpaceActions["items"][number];
+
+/** The page that draws a whole deal (`slot: "deal"`), where a new deal opens. */
+const dealPageOf = (body: KinSpaceBody) =>
+  body.pages.find(
+    (page) =>
+      page.param === "key" &&
+      page.blocks.some((block) => block.type === "slot" && block.slot === "deal"),
+  )?.id ?? null;
 
 /** The items this reader may start; none means the block draws nothing. */
 export const actionItems = (block: KinSpaceActions, kit: Kit) =>
@@ -38,20 +47,51 @@ export function ActionsBlock(props: {
       }
       data-kin-block={block.id}
     >
-      {items.map((item, index) => (
-        <ActionItem key={item.id} kit={kit} item={item} primary={index === 0} />
-      ))}
+      {items.map((item, index) =>
+        item.list === "deals" ? (
+          <SpaceNewDeal
+            key={item.id}
+            kit={kit}
+            label={item.label}
+            primary={index === 0}
+            compact={props.inHeader === true && index > 0}
+            opens={dealPageOf(kit.view.body)}
+          />
+        ) : (
+          <ActionItem
+            key={item.id}
+            kit={kit}
+            item={item}
+            primary={index === 0}
+            compact={props.inHeader === true && index > 0}
+          />
+        ),
+      )}
     </section>
   );
 }
 
-function ActionItem(props: { readonly kit: Kit; readonly item: Item; readonly primary: boolean }) {
+function ActionItem(props: {
+  readonly kit: Kit;
+  readonly item: Item;
+  readonly primary: boolean;
+  /** At phone width only its plus, so the header keeps the page's name. */
+  readonly compact: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button size="sm" variant={props.primary ? "default" : "outline"} />}>
+      <PopoverTrigger
+        render={
+          <Button
+            size="sm"
+            variant={props.primary ? "default" : "outline"}
+            aria-label={props.compact ? props.item.label : undefined}
+          />
+        }
+      >
         <PlusIcon />
-        {props.item.label}
+        <span className={props.compact ? "max-sm:hidden" : undefined}>{props.item.label}</span>
       </PopoverTrigger>
       <PopoverPopup align="end" width="md">
         <AskForm kit={props.kit} item={props.item} onDone={() => setOpen(false)} />

@@ -161,8 +161,10 @@ function ReadySpace(
     props.openKey === null
       ? undefined
       : body.pages.find((page) => page.id === props.openPage && page.param === "key");
-  // A record page's own title row carries the close; any other page gets a bar for it.
-  const closesInRecord = opened?.blocks.find((block) => block.hidden !== true)?.type === "record";
+  // A record page's own title row carries the close, as a whole deal does; any other page gets a bar for it.
+  const first = opened?.blocks.find((block) => block.hidden !== true);
+  const closesInRecord =
+    first?.type === "record" || (first?.type === "slot" && first.slot === "deal");
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={SPACE_VARS}>
       <SpaceHeader name={body.name}>

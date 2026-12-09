@@ -26,6 +26,20 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
     return Option.getOrNull(AsyncResult.value(result))?.spaces ?? [];
   }
 
+  /**
+   * Whether this viewer has prospects at all: the host lists Prospects once one they can see
+   * exists, or once they asked for it. Without, no screen names a prospect. A host that can't say
+   * (an older one) counts as having them, as before; until it answers, as not.
+   */
+  function useKinProspectsShown(target: KinScreenTarget) {
+    const result = useAtomValue(
+      kinClient.spacesList({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
+    );
+    if (AsyncResult.isFailure(result)) return true;
+    const held = Option.getOrNull(AsyncResult.value(result));
+    return held?.spaces.some((space) => space.id === "prospects") ?? false;
+  }
+
   /** One space, live: the definition this viewer is shown and the rows they may read. */
   function useKinSpace(
     target: KinScreenTarget,
@@ -74,5 +88,5 @@ export function makeKinSpaceHooks<R, ER>(app: KinHookApp<R, ER>) {
     };
   }
 
-  return { useKinSpaces, useKinSpace, useKinSpaceSend };
+  return { useKinSpaces, useKinProspectsShown, useKinSpace, useKinSpaceSend };
 }

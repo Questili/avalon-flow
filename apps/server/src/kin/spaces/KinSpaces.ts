@@ -760,7 +760,8 @@ const readLists = Effect.fn("KinSpaces.readLists")(function* (
           ? { ...field, note: "only on the deals you look after" }
           : field,
       );
-      const loaded: LoadedList = { list, fields, rows: read.rows, add: false };
+      // A deal is added through Deals' own form and service; whoever reads deals here may.
+      const loaded: LoadedList = { list, fields, rows: read.rows, add: true };
       cache.lists.set(list, loaded);
       out.push(loaded);
     }
@@ -937,15 +938,23 @@ export const shape = Effect.fn("KinSpaces.shape")(function* (
         receipt = input.why ?? (rev === 0 ? "Back to the starter layout" : `Back to rev ${rev}`);
       }
       const at = yield* Clock.currentTimeMillis;
-      const bodyJson = next.json;
       // Skip writing an identical layout revision so no-op changes do not bloat history.
       // For starter (null), compare raw stored body_json so corrupted rows still clear on restore 0.
       const alreadyCleanStarter = now.stored === null || now.stored.json === null;
       const unchanged =
         next.body === null
           ? alreadyCleanStarter
-          : bodyJson === (now.stored?.body != null ? now.stored.json : yield* encodeBody(now.body));
-      if (unchanged) {
+          : next.json ===
+            (now.stored?.body != null ? now.stored.json : yield* encodeBody(now.body));
+      // Bringing a starter in that waits for its first record (`starterWaits`) keeps it the
+      // starter, and is a change: it is what makes the space theirs to see.
+      const bringsIn =
+        unchanged &&
+        now.stored === null &&
+        input.ops?.some((one) => one.op === "dock" && one.show) === true &&
+        (yield* starterWaits(caller.people, orgId, space, 0));
+      const bodyJson = bringsIn ? null : next.json;
+      if (unchanged && !bringsIn) {
         return {
           ok: true as const,
           rev: now.rev,
@@ -1474,26 +1483,82 @@ export const partRows = Effect.fn("KinSpaces.partRows")(function* (
   };
 }, settled);
 
-/** The spaces this person has, by the name their definition gives each. */
+/**
+ * Whether Prospects is still waiting for its first record for this reader: no prospect and no
+ * deal they can see. A company with a fixed list of clients never meets it until one exists.
+ * Each check stops at the first row, so it never reads the lists.
+ */
+const prospectsWait = Effect.fn("KinSpaces.prospectsWait")(function* (
+  orgId: KinOrgId,
+  viewer: KinViewer,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  if (viewer._tag === "people") {
+    if (viewer.people.length === 0) return true;
+    for (const personId of viewer.people)
+      if (!(yield* placesOf(orgId, personId)).clients) return true;
+  }
+  if (yield* sectionOnFor(orgId, "clients")) {
+    const where = yield* partiesWhere(orgId, { prospect: true }, viewer);
+    const [one] = yield* sql<{ one: number }>`SELECT 1 AS one FROM kin_records c
+      WHERE ${sql.and([sql`c.org_id = ${orgId}`, sql`c.register_id = 'clients'`, ...where])}
+      LIMIT 1`;
+    if (one !== undefined) return false;
+  }
+  if (yield* sectionOnFor(orgId, "deals")) {
+    const [one] = yield* sql<{ one: number }>`SELECT 1 AS one FROM kin_records r
+      WHERE r.org_id = ${orgId} AND r.register_id = 'deals' AND ${crmSeenBy(sql, viewer)}
+      LIMIT 1`;
+    if (one !== undefined) return false;
+  }
+  return true;
+});
+
+/** A starter this person never changed that would show them nothing yet (only Prospects). */
+const starterWaits = (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: KinOrgId,
+  space: string,
+  rev: number,
+) =>
+  space !== "prospects" || rev > 0
+    ? Effect.succeed(false)
+    : Effect.flatMap(viewerFor(people, orgId), (viewer) => prospectsWait(orgId, viewer)).pipe(
+        Effect.catchIf(refusedRead, () => Effect.succeed(true)),
+      );
+
+/**
+ * The spaces this person has, by the name their definition gives each. The starter Prospects is
+ * left out while it would be empty and they never changed it; `all` keeps it, out of the dock,
+ * for their agent, whose `dock` change (or any other) brings it in.
+ */
 export const list = Effect.fn("KinSpaces.list")(function* (
   people: ReadonlyArray<PersonIdentity>,
   orgId: KinOrgId,
+  options: { readonly all?: boolean } = {},
 ) {
   const person = yield* personIn(people, orgId);
   const spaces = [];
   for (const id of yield* spaceIds(orgId, person.personId)) {
     const found = yield* current(orgId, id, person.personId).pipe(Effect.option);
-    if (Option.isSome(found))
-      spaces.push({
-        id,
-        name: found.value.body.name,
-        rev: found.value.rev,
-        mine: found.value.from === "mine",
-        dock: found.value.body.dock !== false,
-      });
+    if (Option.isNone(found)) continue;
+    const waiting = yield* starterWaits(people, orgId, id, found.value.rev);
+    if (waiting && options.all !== true) continue;
+    spaces.push({
+      id,
+      name: found.value.body.name,
+      rev: found.value.rev,
+      mine: found.value.from === "mine",
+      dock: !waiting && found.value.body.dock !== false,
+    });
   }
   return { spaces };
 }, settled);
+
+const SLOT_WHAT: Record<(typeof KIN_SPACE_SLOTS)[number], string> = {
+  dealStages: "The company's deal stages, as Clients draws them.",
+  deal: "On a deal's page: the whole deal, as Deals shows it, with its stage, value, history, people, notes, files and tasks, and Won and Lost for whoever may move it.",
+};
 
 /**
  * What this person can build a space from: every block kind (the same for everyone), the lists
@@ -1505,7 +1570,7 @@ export const catalogueFor = Effect.fn("KinSpaces.catalogueFor")(function* (
   orgId: KinOrgId,
   viewer: KinViewer,
 ) {
-  const { spaces } = yield* list(people, orgId);
+  const { spaces } = yield* list(people, orgId, { all: true });
   const readable = yield* readableFields(people, orgId, viewer);
   const clients = readable.get("clients");
   const deals = readable.get("deals");
@@ -1541,11 +1606,17 @@ export const catalogueFor = Effect.fn("KinSpaces.catalogueFor")(function* (
             },
           ]
         : []),
+      ...(deals?.add === true
+        ? [
+            {
+              id: "record.add",
+              list: "deals" as const,
+              what: "An actions part over deals opens the whole new-deal form, as Deals does.",
+            },
+          ]
+        : []),
     ],
-    slots: KIN_SPACE_SLOTS.map((id) => ({
-      id,
-      what: "The company's deal stages, as Clients draws them.",
-    })),
+    slots: KIN_SPACE_SLOTS.map((id) => ({ id, what: SLOT_WHAT[id] })),
   } satisfies KinSpaceCatalogue;
 }, settled);
 
@@ -1603,7 +1674,7 @@ export const change = Effect.fn("KinSpaces.change")(function* (
   const c = input.change;
   if (c.list === "deals") {
     if (c._tag !== "edit")
-      return yield* invalid("A deal is added and closed on its own page in Clients, not here.");
+      return yield* invalid("A deal is added through its own form, and won or lost on its page.");
     const other = Object.keys(c.values).find((name) => name !== "stage");
     const stage = c.values.stage;
     if (other !== undefined || typeof stage !== "string")
