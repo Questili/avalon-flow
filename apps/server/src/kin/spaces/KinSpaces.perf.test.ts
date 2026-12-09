@@ -73,7 +73,8 @@ const layer = Layer.mergeAll(
 const fromShell = <A>(config: Config.Config<A>) =>
   config.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv())));
 const SIZE = fromShell(Config.Int("KIN_PERF_PROSPECTS").pipe(Config.withDefault(5_000)));
-const DEALS = 1_000;
+/** One deal for every five prospects, and never fewer than a thousand. */
+const dealsFor = (size: number) => Math.max(1_000, Math.floor(size / 5));
 
 /** `prospects` invented prospects with deals, or as many plain clients and no deal at all. */
 const seedMany = (count: number, kind: "prospect" | "client") =>
@@ -135,7 +136,7 @@ const seedMany = (count: number, kind: "prospect" | "client") =>
     yield* insert(clients);
     if (kind === "client") return;
     const stages = ["new", "talking", "proposal"];
-    const deals = Array.from({ length: DEALS }, (_, i) =>
+    const deals = Array.from({ length: dealsFor(count) }, (_, i) =>
       record(i + 1, "deals", {
         party_id: `rec-clients-${(i % count) + 1}`,
         due_at: base + 86_400_000 * (i % 90),
@@ -178,7 +179,9 @@ describe("Prospects with thousands of invented records (numbers kept with KIN_PE
     Effect.gen(function* () {
       const size = yield* SIZE;
       yield* seedMany(size, "prospect");
-      const report: Record<string, string> = { size: `${size} prospects, ${DEALS} deals` };
+      const report: Record<string, string> = {
+        size: `${size} prospects, ${dealsFor(size)} deals`,
+      };
       for (const name of ["rhea", "zoya"]) {
         const cold = yield* timed(KinSpaces.view(who(name), { orgId, space: "prospects" }));
         const warm: Array<number> = [];
@@ -229,6 +232,77 @@ describe("Prospects with thousands of invented records (numbers kept with KIN_PE
       const again = yield* timed(KinSpaces.view(who("rhea"), { orgId, space: "prospects" }));
       report.afterWrite = `owner's view after one prospect changed ${again.ms.toFixed(1)} ms`;
       yield* keep("prospects", report);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("rebuilds a reader's view after each write, and says what it holds", () =>
+    Effect.gen(function* () {
+      const size = yield* SIZE;
+      yield* seedMany(size, "prospect");
+      const sql = yield* SqlClient.SqlClient;
+      const report: Record<string, string> = {
+        size: `${size} prospects, ${dealsFor(size)} deals`,
+      };
+      // The two reads alone, as the owner makes them: every row the reader may see.
+      const reads: Array<number> = [];
+      for (let i = 0; i < 5; i += 1) {
+        const read = yield* timed(
+          Effect.all([
+            sql`SELECT c.key, c.rev, c.title, c.category, c.notes, c.owner_kind, c.owner_id,
+                c.fields_json, c.sensitive, c.created_at, c.updated_at
+              FROM kin_records c
+              WHERE c.org_id = ${orgId} AND c.register_id = 'clients' AND c.state = 'open'
+              ORDER BY c.updated_at DESC, c.key`,
+            sql`SELECT r.key, r.rev, r.title, r.fields_json, r.due_at, p.key, p.title
+              FROM kin_records r
+              LEFT JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.party_id
+              WHERE r.org_id = ${orgId} AND r.register_id = 'deals' AND r.state = 'open'
+              ORDER BY r.due_at IS NULL, r.due_at, r.created_at, r.key`,
+          ]),
+        );
+        reads.push(read.ms);
+      }
+      report.sqlReadsOnly = `owner's two SELECTs, median ${median(reads).toFixed(1)} ms`;
+      // Two in three deals closed, won or lost, as a company that has sold for a while.
+      yield* sql`UPDATE kin_records SET
+          state = CASE WHEN rowid % 3 = 0 THEN 'done' ELSE 'dropped' END, closed_at = updated_at
+        WHERE org_id = ${orgId} AND register_id = 'deals' AND rowid % 3 != 1`;
+      for (const name of ["rhea", "zoya"]) {
+        const closedPages: Array<number> = [];
+        let won = 0;
+        for (let i = 0; i < 5; i += 1) {
+          const page = yield* timed(
+            Deals.deals(who(name), { orgId, state: "won", limit: 50, offset: i * 50 }),
+          );
+          closedPages.push(page.ms);
+          won = page.value.deals.length + page.value.more + i * 50;
+        }
+        report[`${name}Closed`] =
+          `a page of 50 won deals (of ${won} they see), median ${median(closedPages).toFixed(1)} ms`;
+      }
+      for (const name of ["rhea", "zoya"]) {
+        const rebuilds: Array<number> = [];
+        const held: Array<number> = [];
+        for (let i = 0; i < 5; i += 1) {
+          yield* Clients.updateParty([owner], {
+            orgId,
+            key: KinRecordKey.make(`CL-${i + 2}`),
+            rev: name === "rhea" ? 1 : 2,
+            notes: `Invented note ${name} ${i}`,
+          });
+          const before = process.memoryUsage().heapUsed;
+          const view = yield* timed(KinSpaces.view(who(name), { orgId, space: "prospects" }));
+          held.push(process.memoryUsage().heapUsed - before);
+          rebuilds.push(view.ms);
+        }
+        const mb = (bytes: number) => (bytes / 1_048_576).toFixed(1);
+        report[name] =
+          `view rebuilt after a write, median ${median(rebuilds).toFixed(1)} ms ` +
+          `(max ${Math.max(...rebuilds).toFixed(1)} ms); heap grown by the rebuild, median ` +
+          `${mb(median(held))} MB (max ${mb(Math.max(...held))} MB); ` +
+          `process heap after ${mb(process.memoryUsage().heapUsed)} MB`;
+      }
+      yield* keep("rebuild", report);
     }).pipe(Effect.provide(layer)),
   );
 
