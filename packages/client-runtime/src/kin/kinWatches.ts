@@ -1,4 +1,4 @@
-import { mFallback, msg } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
 import {
   formatKinWhen,
   kinWhenParts,
@@ -350,22 +350,43 @@ export interface KinFollowUpView {
 }
 
 /** A follow-up an agent promised, as its row on What Kin checked reads, in the company's zone. */
+const KIN_FOLLOW_UP_STOPPED = {
+  cancelledByYou: (day: string, time: string) => msg`Cancelled by you, ${{ day }}, ${{ time }}.`,
+  cancelledBy: (name: string, day: string, time: string) =>
+    msg`Cancelled by ${{ name }}, ${{ day }}, ${{ time }}.`,
+  stoppedByYou: (day: string, time: string) => msg`Stopped by you, ${{ day }}, ${{ time }}.`,
+  stoppedBy: (name: string, day: string, time: string) =>
+    msg`Stopped by ${{ name }}, ${{ day }}, ${{ time }}.`,
+};
+
 export function kinFollowUpView(
   followUp: KinFollowUp,
   reader: { readonly ownerLevel: boolean; readonly personId: string | null },
   words: KinWatchWords = {},
+  resolve: M = mFallback,
 ): KinFollowUpView {
   const mine = reader.personId !== null && followUp.askedBy?.personId === reader.personId;
   const at = { zone: zoneOf(words), locale: words.locale };
   const asked = mine ? "Asked by you." : kinAskedByLine(followUp.askedBy);
   if (followUp.stopped !== undefined) {
     const stoppedMs = ms(followUp.stopped.at);
-    const by = followUp.stopped.by.you ? "you" : followUp.stopped.by.name;
+    const day = formatKinWhen(stoppedMs, "day", at);
+    const time = formatKinWhen(stoppedMs, "time", at);
+    const { by, cancelled } = followUp.stopped;
+    const copy = KIN_FOLLOW_UP_STOPPED;
     return {
       itemId: followUp.itemId,
       title: followUp.title.trim() === "" ? KIN_FOLLOW_UP_COPY.hidden : followUp.title,
       lines: [
-        `Stopped by ${by}, ${formatKinWhen(stoppedMs, "day", at)}, ${formatKinWhen(stoppedMs, "time", at)}.`,
+        resolve(
+          cancelled === true
+            ? by.you
+              ? copy.cancelledByYou(day, time)
+              : copy.cancelledBy(by.name, day, time)
+            : by.you
+              ? copy.stoppedByYou(day, time)
+              : copy.stoppedBy(by.name, day, time),
+        ),
         ...(asked === null ? [] : [asked]),
       ],
       stop: false,

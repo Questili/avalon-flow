@@ -153,6 +153,8 @@ export const KinFollowUp = Schema.Struct({
         name: KinText,
         you: Schema.Boolean,
       }),
+      /** Stopped by cancelling its card, which then reads "Cancelled": the list says so too. */
+      cancelled: Schema.optional(Schema.Boolean),
     }),
   ),
   held: Schema.optional(

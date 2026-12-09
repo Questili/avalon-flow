@@ -1341,7 +1341,7 @@ function KinSendTapOwnerLine(props: {
     (person) => person.personId === props.personId,
   )?.displayName;
   return (
-    <p className="text-xs text-muted-foreground">
+    <p role="status" className="text-xs font-medium text-muted-foreground">
       {m(
         name !== undefined
           ? KIN_SEND_TAP_OWNER_COPY.onlyPerson(name)

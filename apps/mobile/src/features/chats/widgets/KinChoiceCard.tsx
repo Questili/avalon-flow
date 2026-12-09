@@ -1485,7 +1485,7 @@ function SendTapOwnerLine(props: {
     (person) => person.personId === props.personId,
   )?.displayName;
   return (
-    <Text textRole="footnote" className="text-foreground-muted">
+    <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
       {messages(
         name !== undefined
           ? KIN_SEND_TAP_OWNER_COPY.onlyPerson(name)

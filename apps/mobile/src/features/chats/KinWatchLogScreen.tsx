@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_RETRY, kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -103,6 +104,7 @@ export function KinWatchLogScreen({ route }: StaticScreenProps<KinWatchLogParams
 
 /** The one-time follow-ups agents promised, each with Stop for whoever may stop it. None: no part. */
 function KinFollowUps(props: KinWorkTarget) {
+  const messages = useMessages();
   const { environmentId, orgId } = props;
   const atom = kinClient.followUps({ environmentId, input: { orgId } });
   const result = useAtomValue(atom);
@@ -169,7 +171,9 @@ function KinFollowUps(props: KinWorkTarget) {
           followUp,
           { ownerLevel, personId },
           zone === null ? {} : { zone },
+          messages,
         );
+        const restart = (view.start && mayStart) || (view.remove && mayRemove);
         return (
           <View key={view.itemId} className="bg-grouped-card">
             <ListRowLayout
@@ -186,34 +190,36 @@ function KinFollowUps(props: KinWorkTarget) {
                     disabled={busy !== null && busy !== view.itemId}
                     onPress={() => void onAct(followUp.itemId, "stop")}
                   />
-                ) : (view.start && mayStart) || (view.remove && mayRemove) ? (
-                  <View className="flex-row items-center gap-1.5">
-                    {view.start && mayStart ? (
-                      <Button
-                        tone="outline"
-                        size="compact"
-                        label={KIN_FOLLOW_UP_COPY.start}
-                        accessibilityLabel={KIN_FOLLOW_UP_COPY.startFor(view.title)}
-                        loading={busy === view.itemId}
-                        disabled={busy !== null && busy !== view.itemId}
-                        onPress={() => void onAct(followUp.itemId, "start")}
-                      />
-                    ) : null}
-                    {view.remove && mayRemove ? (
-                      <Button
-                        tone="text"
-                        size="compact"
-                        label={KIN_FOLLOW_UP_COPY.remove}
-                        accessibilityLabel={KIN_FOLLOW_UP_COPY.removeFor(view.title)}
-                        loading={busy === view.itemId}
-                        disabled={busy !== null && busy !== view.itemId}
-                        onPress={() => void onAct(followUp.itemId, "remove")}
-                      />
-                    ) : null}
-                  </View>
                 ) : undefined
               }
             />
+            {/* Two buttons beside the text squeeze it on a phone: they sit below it. */}
+            {restart ? (
+              <View className="-mt-1 flex-row items-center justify-end gap-1.5 px-4 pb-3">
+                {view.start && mayStart ? (
+                  <Button
+                    tone="outline"
+                    size="compact"
+                    label={KIN_FOLLOW_UP_COPY.start}
+                    accessibilityLabel={KIN_FOLLOW_UP_COPY.startFor(view.title)}
+                    loading={busy === view.itemId}
+                    disabled={busy !== null && busy !== view.itemId}
+                    onPress={() => void onAct(followUp.itemId, "start")}
+                  />
+                ) : null}
+                {view.remove && mayRemove ? (
+                  <Button
+                    tone="text"
+                    size="compact"
+                    label={KIN_FOLLOW_UP_COPY.remove}
+                    accessibilityLabel={KIN_FOLLOW_UP_COPY.removeFor(view.title)}
+                    loading={busy === view.itemId}
+                    disabled={busy !== null && busy !== view.itemId}
+                    onPress={() => void onAct(followUp.itemId, "remove")}
+                  />
+                ) : null}
+              </View>
+            ) : null}
           </View>
         );
       })}

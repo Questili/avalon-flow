@@ -401,6 +401,33 @@ describe("a follow-up", () => {
       start: true,
       remove: true,
     });
+    // A follow-up whose card was cancelled uses the card's word.
+    expect(
+      kinFollowUpView(
+        followUp({
+          stopped: {
+            at: at("16:30"),
+            by: { personId: KinPersonId.make("arjun"), name: "Arjun", you: false },
+            cancelled: true,
+          },
+        }),
+        zoya,
+        words,
+      ).lines[0],
+    ).toBe("Cancelled by Arjun, Wed 25 Nov, 16:30.");
+    expect(
+      kinFollowUpView(
+        followUp({
+          stopped: {
+            at: at("16:30"),
+            by: { personId: KinPersonId.make("zoya"), name: "Zoya", you: true },
+            cancelled: true,
+          },
+        }),
+        zoya,
+        words,
+      ).lines[0],
+    ).toBe("Cancelled by you, Wed 25 Nov, 16:30.");
     expect(
       kinFollowUpView(
         followUp({

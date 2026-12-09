@@ -272,6 +272,7 @@ export const list = Effect.fn("KinFollowUps.list")(function* (
               name: run.stoppedByName ?? "Someone",
               you: run.stoppedBy !== null && run.stoppedBy === reader.personId,
             },
+            ...(access.card?.closed === "cancelled" ? { cancelled: true } : {}),
           }
         : undefined;
     let held: KinFollowUp["held"];

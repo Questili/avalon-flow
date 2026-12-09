@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -86,6 +87,7 @@ export function KinWatchLogPage(props: KinSettingsTarget) {
 
 /** The one-time follow-ups agents promised, each with Stop for whoever may stop it. None: no part. */
 function KinFollowUps(props: KinSettingsTarget) {
+  const m = useMessages();
   const { environmentId, orgId } = props;
   const atom = kinClient.followUps({ environmentId, input: { orgId } });
   const result = useAtomValue(atom);
@@ -145,11 +147,14 @@ function KinFollowUps(props: KinSettingsTarget) {
           followUp,
           { ownerLevel, personId },
           zone === null ? {} : { zone },
+          m,
         );
         return (
           <KinSettingsRow
             key={view.itemId}
             wrap
+            // Start again and Remove drop below the text when both don't fit beside it.
+            stack={view.start || view.remove}
             title={view.title}
             detail={view.lines.join(" ")}
             control={

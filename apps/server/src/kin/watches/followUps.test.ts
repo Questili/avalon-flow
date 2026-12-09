@@ -225,6 +225,24 @@ it.effect(
         at: dueAt,
         by: { personId: arjun.personId, name: "Arjun", you: false },
       });
+      // No card says "Cancelled", so the list says stopped.
+      assert.isUndefined(stoppedShared?.stopped?.cancelled);
+      // Once its card reads "Cancelled", the list uses the same word.
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
+          author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('cancelled-msg', ${orgId}, 'chat-group', 3, 'system', 'member', 'system', 'Reminder',
+          '[]', 'posted', '2026-11-24T12:02:00.000Z')`;
+      yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+          type, state_json, awaiting_json, revision, updated_at)
+        VALUES (${driftWidgetId}, ${orgId}, 'chat-group', 'cancelled-msg', 'native', 'deferral',
+          ${JSON.stringify({ itemId: shared.id, title: shared.title, text: "Reminder", dueAt: shared.due, onDue: "remind", actions: [], closed: "cancelled" })},
+          '[]', 1, '2026-11-24T12:02:00.000Z')`;
+      const cancelledShared = (yield* FollowUps.list(orgId, rhea)).followUps.find(
+        (one) => one.itemId === shared.id,
+      );
+      assert.isTrue(cancelledShared?.stopped?.cancelled);
+      yield* sql`DELETE FROM kin_widgets WHERE org_id = ${orgId} AND widget_id = ${driftWidgetId}`;
+      yield* sql`DELETE FROM kin_messages WHERE org_id = ${orgId} AND message_id = 'cancelled-msg'`;
       const notices = yield* sql<{ kind: string; authorKind: string; body: string }>`
         SELECT kind, author_kind AS "authorKind", body FROM kin_messages
         WHERE org_id = ${orgId} AND chat_id = 'chat-group' AND kind = 'system' ORDER BY seq`;
