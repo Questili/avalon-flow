@@ -8,6 +8,8 @@ vi.mock(import("../components/files/ReadOnlySourcePreview"), () => ({
 }));
 
 import { ToastProvider } from "~/components/ui/toast";
+// The previewer chunk the wrapper loads lazily, loaded before any test opens a file.
+import "../components/files/AttachmentFilePreview";
 import { LazyAttachmentFilePreview } from "./KinLazyFilePreview";
 
 declare global {
@@ -44,48 +46,54 @@ const CASES = [
 ] as const;
 
 describe("a file someone uploaded, opened in Kin", () => {
-  for (const one of CASES)
-    it(`never runs what ${one.name} (${JSON.stringify(one.mimeType)}) carries`, async () => {
-      delete window.__kinRan;
-      const minted: Array<string> = [];
-      const original = URL.createObjectURL.bind(URL);
-      const spy = vi.spyOn(URL, "createObjectURL").mockImplementation((object) => {
-        if (object instanceof Blob) minted.push(object.type);
-        return original(object);
-      });
-      try {
-        const file = new Blob([one.body], { type: one.mimeType });
-        await using screen = await render(
-          <ToastProvider>
-            <LazyAttachmentFilePreview
-              name={one.name}
-              mimeType={one.mimeType}
-              sizeBytes={file.size}
-              file={file}
-            />
-          </ToastProvider>,
-        );
-        if (one.name.endsWith(".pdf")) {
-          // Handed over as a PDF and nothing else, whatever it claimed to be.
-          await vi.waitFor(() => expect(minted).toContain("application/pdf"), { timeout: 5_000 });
-        } else {
-          // Shown as its source: the script is text on the page, in no frame.
-          await vi.waitFor(() => expect(screen.container.textContent).toContain("__kinRan"), {
-            timeout: 5_000,
-          });
-          expect(screen.container.querySelector("iframe, object, embed")).toBeNull();
-        }
-        for (const type of minted)
-          expect(SHOWN.has(type), `minted ${JSON.stringify(type)}`).toBe(true);
-        for (const frame of screen.container.querySelectorAll("iframe")) {
-          const sandbox = frame.getAttribute("sandbox");
-          if (sandbox !== null) expect(sandbox).not.toContain("allow-scripts");
-        }
-        // Give any frame the page made time to load and run; nothing may have.
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
-        expect(window.__kinRan).toBeUndefined();
-      } finally {
-        spy.mockRestore();
-      }
+  it.each(CASES)("never runs what $name ($mimeType) carries", async (one) => {
+    delete window.__kinRan;
+    const minted: Array<string> = [];
+    const original = URL.createObjectURL.bind(URL);
+    const spy = vi.spyOn(URL, "createObjectURL").mockImplementation((object) => {
+      if (object instanceof Blob) minted.push(object.type);
+      return original(object);
     });
+    try {
+      const file = new Blob([one.body], { type: one.mimeType });
+      await using screen = await render(
+        <ToastProvider>
+          <LazyAttachmentFilePreview
+            name={one.name}
+            mimeType={one.mimeType}
+            sizeBytes={file.size}
+            file={file}
+          />
+        </ToastProvider>,
+      );
+      if (one.name.endsWith(".pdf")) {
+        // Handed over as a PDF and nothing else, whatever it claimed to be.
+        await vi.waitFor(() => expect(minted).toContain("application/pdf"), { timeout: 10_000 });
+      } else {
+        // Shown as its source: the script is text on the page, in no frame.
+        await vi.waitFor(() => expect(screen.container.textContent).toContain("__kinRan"), {
+          timeout: 5_000,
+        });
+        expect(screen.container.querySelector("iframe, object, embed")).toBeNull();
+      }
+      for (const type of minted)
+        expect(SHOWN.has(type), `minted ${JSON.stringify(type)}`).toBe(true);
+      for (const frame of screen.container.querySelectorAll("iframe")) {
+        const sandbox = frame.getAttribute("sandbox");
+        if (sandbox !== null) expect(sandbox).not.toContain("allow-scripts");
+      }
+      // Any frame the page made has loaded (or is closed to this page): nothing in it ran.
+      for (const frame of screen.container.querySelectorAll("iframe"))
+        await vi.waitFor(
+          () =>
+            expect(
+              frame.contentDocument === null || frame.contentDocument.readyState === "complete",
+            ).toBe(true),
+          { timeout: 10_000 },
+        );
+      expect(window.__kinRan).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

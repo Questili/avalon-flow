@@ -394,7 +394,7 @@ export const visible = Effect.fn("KinFiles.visible")(function* (
  * Mail someone saved from their own mailbox is theirs alone: no one else asking, the owner level
  * included, reaches it, as the asset route and the company's export already hold it.
  */
-export const privateOk = (viewer: Viewer, chain: ReadonlyArray<Row>) => {
+const privateOk = (viewer: Viewer, chain: ReadonlyArray<Row>) => {
   const to = chain.at(-1)?.privateTo ?? null;
   return to === null || viewer.who === undefined || viewer.who.every((person) => person === to);
 };

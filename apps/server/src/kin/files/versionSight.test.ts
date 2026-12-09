@@ -165,7 +165,7 @@ describe("older versions after sight widened", () => {
   test("a version written while she could see the file stays hers to see and bring back", () =>
     Effect.gen(function* () {
       const t = yield* setup;
-      const { files, roleOf } = t;
+      const { roleOf } = t;
       const { fileId, writeBatch } = yield* twoVersions(t, yield* roleOf("company"), "Notes.txt");
       assert.deepStrictEqual(yield* history(t, fileId, writeBatch), {
         versions: 2,

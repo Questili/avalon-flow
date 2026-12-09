@@ -1,4 +1,4 @@
-import { useMemo, type ComponentProps } from "react";
+import type { ComponentProps } from "react";
 
 import type { AttachmentFilePreview } from "../components/files/AttachmentFilePreview";
 import { Spinner } from "../components/ui/spinner";
@@ -19,10 +19,7 @@ const AttachmentFilePreviewChunk = kinLazy(() =>
 export function LazyAttachmentFilePreview(props: ComponentProps<typeof AttachmentFilePreview>) {
   const { name, mimeType } = kinSafePreview(props);
   const { file } = props;
-  const typed = useMemo(
-    () => (file === undefined || file === null ? file : kinSafeBlob(file, mimeType)),
-    [file, mimeType],
-  );
+  const typed = file === undefined || file === null ? file : kinSafeBlob(file, mimeType);
   return (
     <KinLazy fallback={<Spinner className="m-auto size-4" />}>
       <AttachmentFilePreviewChunk
