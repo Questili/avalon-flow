@@ -453,6 +453,7 @@ describe("Kin migrations", () => {
           { name: "idx_kin_connection_calls_wakeup" },
           { name: "idx_kin_doc_versions_file" },
           { name: "idx_kin_dream_runs_material" },
+          { name: "idx_kin_events_agent_wakeup" },
           { name: "idx_kin_events_dedupe" },
           { name: "idx_kin_events_held_by" },
           { name: "idx_kin_events_queue" },
