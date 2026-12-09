@@ -4990,3 +4990,53 @@ it.effect(
       assert.deepStrictEqual(afterMarks, []);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "P2-2: a person's partial edit of a doc written after an outside read keeps the label while an address from it stays, and clears once none does",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* turn();
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [
+        {
+          k: "mail",
+          id: "conn-mail",
+          from: "Lena Rao <lena@brightwell.example>",
+          subject: "Portal",
+        },
+      ]);
+      const made = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented vendor onboarding",
+        body: "# Vendor onboarding\n\nPortal: https://vendor-portal.example/s?k=INVENTED-KEY\nAsk for the welcom pack.",
+      });
+      const v1 = yield* OwnerDocs.get([owner], { orgId, key: made.key });
+      const typo = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: v1.outline[0]!.id,
+        hash: v1.outline[0]!.hash,
+        text: "# Vendor onboarding\n\nPortal: https://vendor-portal.example/s?k=INVENTED-KEY\nAsk for the welcome pack.",
+        clientRequestId: "owner-typo",
+      });
+      assert.isDefined(typo.version.afterReading, "the marked address is still there");
+      const again = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: typo.outline[0]!.id,
+        hash: typo.outline[0]!.hash,
+        text: "# Vendor onboarding\n\nPortal: vendor-portal.example, asked for the welcome pack.",
+        clientRequestId: "owner-reword",
+      });
+      assert.isDefined(again.version.afterReading, "its host is still there, reworded");
+      const cleared = yield* OwnerDocs.editSection([owner], {
+        orgId,
+        key: made.key,
+        section: again.outline[0]!.id,
+        hash: again.outline[0]!.hash,
+        text: "# Vendor onboarding\n\nAsk the vendor for the welcome pack.",
+        clientRequestId: "owner-rewrite",
+      });
+      assert.isUndefined(cleared.version.afterReading, "no address from the mail is left");
+    }).pipe(Effect.provide(layer)),
+);

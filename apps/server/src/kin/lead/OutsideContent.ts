@@ -137,6 +137,8 @@ export const setUpHere = Effect.fn("KinOutsideContent.setUpHere")(function* (
 
 // Reminders, starts, asks and chases in this turn's own chat carry the read into their wake
 // (`snapshotSource` -> `inheritOutside`). Naming someone else in `ask` would reach another chat.
+// A chase with no `ask` pings whoever set it, in that chat; its ping is a notice the deferral
+// sweep posts (`KinPings`), not a wake, so no tool gate sees it.
 const defersHere: Condition = (_turn, args) => Effect.succeed(field(args, "ask") === undefined);
 
 export const OUTSIDE_TOOLS = {
@@ -1014,6 +1016,18 @@ const extractBareDomains = (text: string): ReadonlyArray<string> => {
   return [...found.values()];
 };
 
+/**
+ * Every host an address in `text` has, as `matchWebAddressInText` reads them (links, `href`s and
+ * bare domains): it finds nothing for a host not in this set, so a caller may skip that text.
+ */
+export const addressHostsIn = (text: string): ReadonlySet<string> =>
+  new Set(
+    [...extractWebLinks(text, { htmlHref: true }), ...extractBareDomains(text)].flatMap((link) => {
+      const host = URL.parse(link)?.hostname;
+      return host === undefined || host === "" ? [] : [host];
+    }),
+  );
+
 const matchWebAddressInText = (
   text: string,
   host: string,
@@ -1197,8 +1211,10 @@ const mailHeaderKind = (
 const isMailHeaderBlockAt = (lines: ReadonlyArray<string>, start: number): boolean => {
   const first = mailHeaderKind(lines[start]!);
   if (first === undefined || first === "extra") return false;
-  // A From: line that begins a block (the message's first line or after a blank one) is mail.
-  if (first === "from" && (start === 0 || unquote(lines[start - 1]!).trim() === "")) return true;
+  // A From: line that begins a block is mail: the message's first line, or after a blank line or a
+  // `---` separator. A forwarded banner before it already starts the pasted part on its own.
+  if (first === "from" && (start === 0 || /^(?:-{3,})?$/.test(unquote(lines[start - 1]!).trim())))
+    return true;
   // Otherwise require at least two distinct headers (allowing blank lines between them) with at
   // least one strong header (`date`/`sent`/`reply-to`), so a plain `To:`/`Subject:` draft stays clean.
   const slots = new Set<string>([first]);
@@ -1508,8 +1524,19 @@ export const stampedTextSurvives = (
       if (nextNormalized.some((candidate) => containsNormalizedUnit(candidate, unit))) return true;
     }
   }
-  // A host the marked text named, kept in the new text, keeps the mark however it is reworded.
-  const nextText = nextList.join("\n").toLowerCase();
+  return markedHostSurvives(stampedList, nextList);
+};
+
+/**
+ * Whether a host the marked text named is still in the new text, however it is reworded. A
+ * person's own edit of marked text clears the mark only once none is (docs, records, notes).
+ */
+export const markedHostSurvives = (
+  stamped: string | ReadonlyArray<string>,
+  next: string | ReadonlyArray<string>,
+): boolean => {
+  const nextText = (typeof next === "string" ? next : next.join("\n")).toLowerCase();
+  const stampedList = typeof stamped === "string" ? [stamped] : stamped;
   return stampedList.some((source) => hostsIn(source).some((host) => nextText.includes(host)));
 };
 
@@ -1549,11 +1576,43 @@ export const renderLabelledForAgent = Effect.fn("KinOutsideContent.renderLabelle
 
 /** What a standing prompt section shows for a web address in a title written after an outside read. */
 export const ADDRESS_IN_TITLE = "[address: open the item to see it]";
-const TITLE_ADDRESS =
-  /[a-z][a-z0-9+.-]*:\/\/\S*|\b(?:data|mailto):\S+|\[[0-9a-f.]*:[0-9a-f:.]*\](?::\d+)?(?:[/?#]\S*)?|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}]\.?(?::\d+)?(?:[/?#]\S*)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#]\S*)?/giu;
+const NUMERIC_PART = "(?:0x[0-9a-f]*|\\d+)";
+const PATH_OR_PORT = "(?:(?::\\d+)(?:[/?#]\\S*)?|[/?#]\\S*)";
+const TITLE_ADDRESS = new RegExp(
+  [
+    "[a-z][a-z0-9+.-]*:\\/\\/\\S*",
+    "\\b(?:data|mailto):\\S+",
+    "\\[[0-9a-f.]*:[0-9a-f:.]*\\](?::\\d+)?(?:[/?#]\\S*)?",
+    "(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?\\.)+\\p{L}[\\p{L}\\p{N}-]*[\\p{L}\\p{N}]\\.?(?::\\d+)?(?:[/?#]\\S*)?",
+    // IPv4 as the URL parser reads it: four numbers in any base, a hex number with a path or
+    // port, or one big decimal (2130706433) with a path or port. Shorter decimals stay prices.
+    `\\b${NUMERIC_PART}(?:\\.${NUMERIC_PART}){3}\\b\\.?(?::\\d+)?(?:[/?#]\\S*)?`,
+    `\\b(?=[0-9a-fx.]*0x)(?:${NUMERIC_PART}\\.){0,2}${NUMERIC_PART}${PATH_OR_PORT}`,
+    `\\b\\d{8,10}${PATH_OR_PORT}`,
+  ].join("|"),
+  "giu",
+);
 // The URL parser reads these as the dot between host labels (UTS #46). Each is one UTF-16 unit,
 // so a match in the copy with plain dots is at the same place in the title.
 const LABEL_DOTS = /[\u3002\uFF0E\uFF61]/gu;
+// It also drops these from a host, and decodes `%2E`; both become letters or dots of the same length.
+const IGNORED_IN_HOST = /\p{Default_Ignorable_Code_Point}/gu;
+const PERCENT_RUN = /(?:%[0-9a-f]{2})+/gi;
+const asHostCopy = (title: string) =>
+  title
+    .replace(LABEL_DOTS, ".")
+    .replace(IGNORED_IN_HOST, (one) => "a".repeat(one.length))
+    .replace(PERCENT_RUN, (run) => {
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(run);
+      } catch {
+        return run;
+      }
+      return /[.\u3002\uFF0E\uFF61]/u.test(decoded)
+        ? `a.${"a".repeat(run.length - 2)}`
+        : "a".repeat(run.length);
+    });
 /**
  * A text for a standing prompt section: whole, but when written after an outside read, each web
  * address or host-like word in it reads `ADDRESS_IN_TITLE`. The stored text is untouched.
@@ -1562,7 +1621,7 @@ export const standingTitle = (title: string, afterOutside: boolean) => {
   if (!afterOutside) return title;
   let shown = "";
   let at = 0;
-  for (const match of title.replace(LABEL_DOTS, ".").matchAll(TITLE_ADDRESS)) {
+  for (const match of asHostCopy(title).matchAll(TITLE_ADDRESS)) {
     shown += title.slice(at, match.index) + ADDRESS_IN_TITLE;
     at = match.index + match[0].length;
   }
