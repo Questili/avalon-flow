@@ -1488,19 +1488,38 @@ const make = Effect.gen(function* () {
         return { started: false, reason: "unit_missing" } satisfies KinHostBackUpResult;
       // The same unit the nightly timer starts; systemd runs one at a time. Waited for in the
       // background, so the backup notice follows its result as soon as it ends.
-      yield* runner
-        .run({
+      const askedAt = yield* Clock.currentTimeMillis;
+      yield* HostBackup.settleTappedBackup({
+        orgId: _orgId,
+        statusFile: path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE),
+        askedAt,
+        run: runner.run({
           command: "systemctl",
           args: ["--user", "start", "--wait", "kin-backup.service"],
           timeout: "2 hours",
           maxOutputBytes: 4096,
           outputMode: "truncate",
-        })
-        .pipe(
-          Effect.andThen(recheckBackup),
-          Effect.catchCause((cause) => Effect.logWarning("Kin backup run failed", { cause })),
-          Effect.forkDetach,
-        );
+        }),
+        stillRunning: runner
+          .run({
+            command: "systemctl",
+            args: ["--user", "is-active", "kin-backup.service"],
+            timeout: "30 seconds",
+            maxOutputBytes: 256,
+            outputMode: "truncate",
+          })
+          .pipe(
+            Effect.map((out) => !["inactive", "failed"].includes(out.stdout.trim())),
+            Effect.orElseSucceed(() => true),
+          ),
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.andThen(recheckBackup),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin couldn't settle a tapped backup", { orgId: _orgId, cause }),
+        ),
+        Effect.forkDetach,
+      );
       return { started: true } satisfies KinHostBackUpResult;
     },
     Effect.mapError(() => unavailable),
