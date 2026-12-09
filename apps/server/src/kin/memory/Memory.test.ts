@@ -10,6 +10,7 @@ import * as Context from "effect/Context";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import type { PlatformError } from "effect/PlatformError";
@@ -1622,6 +1623,8 @@ const refreshBesideATurn = Effect.fn("Test.refreshBesideATurn")(function* (input
     outside: string,
   ) => Effect.Effect<void, PlatformError, FileSystem.FileSystem>;
   readonly watch?: (real: FileSystem.FileSystem) => Partial<FileSystem.FileSystem>;
+  /** The second prepare is expected to fail rather than succeed. */
+  readonly fails?: true;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const sql = yield* SqlClient.SqlClient;
@@ -1651,6 +1654,10 @@ const refreshBesideATurn = Effect.fn("Test.refreshBesideATurn")(function* (input
           { scope: yield* Effect.scope, files: true },
         );
         const old = yield* fs.readFileString(`${first.read}/${note}`);
+        const before = {
+          folder: (yield* fs.stat(first.read)).ino,
+          git: (yield* fs.stat(`${first.read}/.git`)).ino,
+        };
         yield* input.plant(first.read, outside);
         yield* fs.writeFileString(`${source}/${note}`, `${old}\nSecond version.\n`);
         yield* fs.writeFileString(`${source}/rules.md`, "Second rules.\n");
@@ -1660,14 +1667,12 @@ const refreshBesideATurn = Effect.fn("Test.refreshBesideATurn")(function* (input
         );
         yield* commit(source);
         yield* memory.syncCheckout(orgA);
-        const second = yield* memory.prepareWakeup(
-          orgA,
-          "second",
-          { lead },
-          { scope: yield* Effect.scope, files: true },
-        );
-        expect(second.read).toBe(first.read);
-        return second.read;
+        const second = yield* memory
+          .prepareWakeup(orgA, "second", { lead }, { scope: yield* Effect.scope, files: true })
+          .pipe(Effect.exit);
+        expect(Exit.isSuccess(second)).toBe(input.fails === undefined);
+        if (Exit.isSuccess(second)) expect(second.value.read).toBe(first.read);
+        return { read: first.read, before };
       }),
     );
   }).pipe(
@@ -1680,7 +1685,7 @@ const refreshBesideATurn = Effect.fn("Test.refreshBesideATurn")(function* (input
       ),
     ),
   );
-  return { read: result, outside, note };
+  return { ...result, root, outside, note };
 });
 
 const expectFreshCopy = Effect.fn("Test.expectFreshCopy")(function* (read: string, note: string) {
@@ -1783,6 +1788,147 @@ it.live("a refresh beside a running turn keeps a fresh repo when its .git is a l
     expect((yield* fs.lstat(`${read}/.git`)).type).toBe("Directory");
     expect((yield* fs.readDirectory(outside)).toSorted()).toEqual(["victim.md"]);
     yield* expectFreshCopy(read, note);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a refresh beside a running turn moves no outside .git when its folder became a link", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { read, outside, note } = yield* refreshBesideATurn({
+      plant: () => Effect.void,
+      // A writer in the memory root swaps the folder for a link after prepare checked it.
+      watch: (real) => ({
+        makeTempDirectory: (options) => {
+          const directory = options?.directory;
+          return options?.prefix?.includes(".parked-") === true && directory !== undefined
+            ? Effect.gen(function* () {
+                const target = `${directory}/memory-read-lead-a`;
+                const elsewhere = `${directory.split("/state/")[0]}/outside`;
+                yield* real.makeDirectory(`${elsewhere}/.git`);
+                yield* real.writeFileString(`${elsewhere}/.git/config`, "invented outside repo\n");
+                yield* real.rename(target, `${target}-moved`);
+                yield* real.symlink(elsewhere, target);
+                return yield* real.makeTempDirectory(options);
+              })
+            : real.makeTempDirectory(options);
+        },
+      }),
+    });
+    expect(yield* fs.readFileString(`${outside}/.git/config`)).toBe("invented outside repo\n");
+    expect((yield* fs.lstat(`${read}/.git`)).type).toBe("Directory");
+    expect(yield* fs.readFileString(`${read}/.git/config`)).not.toContain("invented outside");
+    yield* expectFreshCopy(read, note);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a refresh beside a running turn that fails puts that turn's folder back", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { read, root, before } = yield* refreshBesideATurn({
+      plant: () => Effect.void,
+      fails: true,
+      // The last rename, the new folder into place, fails as a full disk would.
+      watch: (real) => ({
+        rename: (from: string, to: string) =>
+          from.includes(".parked-") && from.endsWith("/read") && to.endsWith("/memory-read-lead-a")
+            ? real.rename(`${from}-missing`, to)
+            : real.rename(from, to),
+      }),
+    });
+    expect((yield* fs.stat(read)).ino).toEqual(before.folder);
+    expect((yield* fs.stat(`${read}/.git`)).ino).toEqual(before.git);
+    expect(
+      (yield* fs.readDirectory(`${root}/state/a`)).filter((entry) => entry.includes(".parked-")),
+    ).toEqual([]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("opening a folder it couldn't remove never changes a folder through a link", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { root, source } = yield* fixtureRepository();
+    const outside = `${root}/outside`;
+    yield* fs.makeDirectory(`${outside}/inner`, { recursive: true });
+    yield* fs.writeFileString(`${outside}/victim.md`, "untouched\n");
+    yield* fs.chmod(`${outside}/inner`, 0o750);
+    yield* fs.chmod(outside, 0o750);
+    let swapped = false;
+    // The turn's folder `a` is 0500, so the first remove fails and the folder walk runs. A process
+    // still inside swaps `a/b` for a link out the moment the walk has looked at it.
+    const watched = Layer.effect(
+      FileSystem.FileSystem,
+      Effect.map(FileSystem.FileSystem, (real) => ({
+        ...real,
+        lstat: (target: string) =>
+          !swapped && /\/memory-read\.next-[^/]+\/old\/a\/b$/.test(target)
+            ? Effect.gen(function* () {
+                swapped = true;
+                yield* real.rename(target, `${target}-moved`);
+                yield* real.symlink(outside, target);
+                return yield* real.lstat(`${target}-moved`);
+              })
+            : real.lstat(target),
+      })),
+    ).pipe(Layer.provide(NodeServices.layer));
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      const lead = KinAgentId.make("lead-a");
+      const first = yield* memory.prepareWakeup(orgA, "wake-a", { lead });
+      yield* fs.makeDirectory(`${first.read}/a/b`, { recursive: true });
+      yield* fs.writeFileString(`${first.read}/a/b/note.md`, "Invented note\n");
+      yield* fs.chmod(`${first.read}/a`, 0o500);
+      const second = yield* memory.prepareWakeup(orgA, "wake-a2", { lead });
+      expect(second.read).toBe(first.read);
+      expect(yield* fs.exists(`${second.read}/a`)).toBe(false);
+    }).pipe(
+      Effect.provide(
+        memoryTestLayer.pipe(
+          Layer.provide(configLayer(`${root}/state`, source)),
+          Layer.provide(gitLayer),
+          Layer.provide(watched),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+    expect(swapped).toBe(true);
+    expect((yield* fs.stat(outside)).mode & 0o777).toBe(0o750);
+    expect((yield* fs.stat(`${outside}/inner`)).mode & 0o777).toBe(0o750);
+    expect((yield* fs.readDirectory(outside)).toSorted()).toEqual(["inner", "victim.md"]);
+    expect(yield* fs.readFileString(`${outside}/victim.md`)).toBe("untouched\n");
+    expect(
+      (yield* fs.readDirectory(`${root}/state/a`)).filter((entry) =>
+        entry.startsWith("memory-read.next-"),
+      ),
+    ).toEqual([]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),
+  ),
+);
+
+it.live("a prepare removes an index temporary a crash left in the memory root", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { root, source } = yield* fixtureRepository();
+    const leftover = `${root}/state/a/.kin-index-Ab12Cd`;
+    yield* Effect.gen(function* () {
+      const memory = yield* Memory.Memory;
+      const lead = KinAgentId.make("lead-a");
+      yield* memory.prepareWakeup(orgA, "wake-a", { lead });
+      yield* fs.makeDirectory(leftover);
+      yield* fs.writeFileString(`${leftover}/0a1b2c3d4e5f`, "As of invented time\n");
+      yield* memory.prepareWakeup(orgA, "wake-a2", { lead });
+      expect(yield* fs.exists(leftover)).toBe(false);
+    }).pipe(Effect.provide(memoryLayer(`${root}/state`, source)));
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.mergeAll(gitLayer, NodeServices.layer, databaseLayer)),

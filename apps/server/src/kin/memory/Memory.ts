@@ -30,7 +30,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
 import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -40,6 +39,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as KinLevels from "../lead/KinLevels.ts";
 import { isCheckoutPath, itemFolders } from "./checkoutPaths.ts";
+import {
+  type FolderHandle,
+  makeOwnerOnly,
+  openFolderBeneath,
+  openParentFolder,
+} from "./folderHandle.ts";
 import { memoryGit as runMemoryGit } from "./git.ts";
 import { VcsProcess } from "../../vcs/VcsProcess.ts";
 import * as MemoryCache from "./MemoryCache.ts";
@@ -705,25 +710,36 @@ const make = Effect.gen(function* () {
     return path.join(path.dirname(paths.read), `memory-read-${name}`);
   };
 
-  /** Makes a folder and every folder in it writable again, for `removeFolder`. */
-  const openFolder: (folder: string) => Effect.Effect<void, PlatformError> = Effect.fn(
+  /**
+   * Makes a folder and every folder in it writable again, for `removeFolder`. Each is changed
+   * through a descriptor opened beneath its parent's, so a folder a process still inside swaps for
+   * a link is skipped, never followed. Names come from listing by path; only real folders open.
+   */
+  const openFolder: (folder: string, parent: FolderHandle) => Effect.Effect<void> = Effect.fn(
     "Memory.openFolder",
-  )(function* (folder: string) {
-    yield* fs.chmod(folder, 0o700);
-    // A failed remove can still be deleting entries as they are listed.
-    for (const entry of yield* fs.readDirectory(folder)) {
-      const info = yield* fs.lstat(path.join(folder, entry)).pipe(Effect.option);
-      if (Option.exists(info, ({ type }) => type === "Directory"))
-        yield* openFolder(path.join(folder, entry)).pipe(Effect.ignore);
-    }
-  });
+  )(
+    function* (folder: string, parent: FolderHandle) {
+      const handle = yield* openFolderBeneath(parent, path.basename(folder));
+      yield* makeOwnerOnly(handle);
+      // A failed remove can still be deleting entries as they are listed.
+      for (const entry of yield* fs.readDirectory(folder)) {
+        const info = yield* fs.lstat(path.join(folder, entry)).pipe(Effect.option);
+        if (Option.exists(info, ({ type }) => type === "Directory"))
+          yield* openFolder(path.join(folder, entry), handle);
+      }
+    },
+    (effect) => Effect.ignore(Effect.scoped(effect)),
+  );
   /** A turn with file tools can leave a folder it may not write; its own folders are opened first. */
   const removeFolder = Effect.fn("Memory.removeFolder")(function* (target: string) {
     yield* fs
       .remove(target, { recursive: true, force: true })
       .pipe(
         Effect.catch(() =>
-          openFolder(target).pipe(
+          Effect.scoped(
+            openParentFolder(target).pipe(Effect.flatMap((parent) => openFolder(target, parent))),
+          ).pipe(
+            Effect.ignore,
             Effect.andThen(fs.remove(target, { recursive: true, force: true })),
           ),
         ),
@@ -780,9 +796,32 @@ const make = Effect.gen(function* () {
           }),
         // After a failure; whatever stays is a stale clone the next start removes.
         (staging, exit) =>
-          park && Exit.isSuccess(exit) ? Effect.void : removeFolder(staging).pipe(Effect.ignore),
+          park && Exit.isSuccess(exit)
+            ? Effect.void
+            : (park ? putBack(staging, target) : Effect.void).pipe(
+                Effect.andThen(removeFolder(staging)),
+                Effect.ignore,
+              ),
       ),
     );
+  /**
+   * After a failed parked swap: the running turn's folder goes back where it was, with its `.git`
+   * if `carryGit` had moved it, rather than leaving with the staging folder.
+   */
+  const putBack = Effect.fn("Memory.putBack")(function* (staging: string, target: string) {
+    const old = path.join(staging, "old");
+    const there = (at: string) =>
+      fs.lstat(at).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+    if (!(yield* there(old)) || (yield* there(target))) return;
+    if ((yield* there(path.join(staging, "fresh.git"))) && !(yield* there(path.join(old, ".git"))))
+      yield* fs
+        .rename(path.join(staging, "read", ".git"), path.join(old, ".git"))
+        .pipe(Effect.ignore);
+    yield* fs.rename(old, target);
+  });
   /**
    * Moves the old folder's `.git` into the new one. Both now sit in the server's staging folder,
    * out of the turn's reach, so the lstat after the rename sees what stays; a link is dropped
@@ -794,6 +833,16 @@ const make = Effect.gen(function* () {
     read: string,
     fresh: string,
   ) {
+    // `old` is in staging now, so this sees what stays: a link there would carry its target's `.git`.
+    if ((yield* fs.lstat(old)).type !== "Directory") {
+      yield* Effect.logWarning(
+        "Kin memory checkout did not carry .git from a folder that was not a folder",
+        {
+          orgId,
+        },
+      );
+      return;
+    }
     const git = path.join(read, ".git");
     yield* fs.rename(git, fresh);
     const carried = yield* fs.rename(path.join(old, ".git"), git).pipe(
@@ -821,13 +870,17 @@ const make = Effect.gen(function* () {
   });
 
   const markerPath = (root: string) => path.join(root, "purge-in-flight");
-  /** Half-finished clones from a crash; after a purge they can hold the old history. */
+  /**
+   * Half-finished clones and index temporaries from a crash; after a purge they can hold the old
+   * history. An index write needs a prepared checkout; only a read before any prepare sweeps
+   * without the org lock, so no sweep meets a live temporary.
+   */
   const removeStaleClones = Effect.fn("Memory.removeStaleClones")(function* (
     orgId: KinOrgId,
     root: string,
   ) {
     for (const entry of yield* io(orgId, "clones", fs.readDirectory(root)))
-      if (/^memory(?:\.clone|-read\.next)-[A-Za-z0-9]+$/.test(entry))
+      if (/^(?:memory(?:\.clone|-read\.next)|\.kin-index)-[A-Za-z0-9]+$/.test(entry))
         yield* io(orgId, "recoverClone", removeFolder(path.join(root, entry)));
   });
   const purgeInFlight = Effect.fn("Memory.purgeInFlight")(function* (orgId: KinOrgId) {
