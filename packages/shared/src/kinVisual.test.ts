@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   KIN_VISUAL_OPEN,
   KIN_VISUAL_OUTER_DOCUMENT,
+  kinVisualOuterDocument,
   KIN_VISUAL_PAGE_GUIDE,
   kinVisualContentSecurityPolicy,
   kinVisualFileReferences,
@@ -222,6 +223,15 @@ describe("chat file references", () => {
       '<img src="/api/assets/t/file"><video src="kin-file:kin-chat-b"></video><img src=/api/assets/t/file>',
     );
     expect(resolveKinVisualFileReferences("kin-file:constructor", {})).toBe("kin-file:constructor");
+  });
+});
+
+describe("kinVisualOuterDocument", () => {
+  it("says the page waits only when served waiting, and is otherwise the outer document unchanged", () => {
+    expect(kinVisualOuterDocument(false)).toBe(KIN_VISUAL_OUTER_DOCUMENT);
+    expect(KIN_VISUAL_OUTER_DOCUMENT).not.toContain('type:"waits"');
+    expect(kinVisualOuterDocument(true)).toContain('send({type:"waits"});})();');
+    expect(readKinVisualMessage({ kinVisual: true, type: "waits" })).toEqual({ type: "waits" });
   });
 });
 

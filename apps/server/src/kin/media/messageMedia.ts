@@ -47,7 +47,7 @@ type DecidedOutsideMedia = {
 /** The agent turn whose words these are, when Kin posts them under another name (a relay). */
 export type OutsideMediaComposer = { readonly agentId: KinAgentId; readonly wakeupId: string };
 
-type MessageAuthorContext = {
+export type MessageAuthorContext = {
   readonly orgId: KinOrgId;
   readonly authorKind: "agent" | "system" | "human";
   readonly authorAgentId: KinAgentId | null;
@@ -101,6 +101,19 @@ const decideAddress = Effect.fnUntraced(function* (
     { agentId: context.authorAgentId, wakeupId: context.postingWakeupId },
     address,
   );
+});
+
+/** No one can have typed or been shown this, so only the composer's own turn can open it. */
+const PAGE_ADDRESS = "https://kin-visual-page.invalid/";
+
+/**
+ * The same rule for a page an agent built (a visual): whatever it loads, it names no address a
+ * person gave, so it loads by itself only when its composer's words would; otherwise it waits.
+ */
+export const decideComposedPage = Effect.fn("KinOutsideMedia.decidePage")(function* (
+  context: MessageAuthorContext,
+) {
+  return (yield* decideAddress(context, PAGE_ADDRESS)).load;
 });
 
 const decideText = Effect.fnUntraced(function* (

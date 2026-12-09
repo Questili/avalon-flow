@@ -1,5 +1,6 @@
 import { KIN_VISUAL_HOSTS } from "@t3tools/client-runtime/kin/kinConnections";
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
+import { KIN_OUTSIDE_MEDIA_COPY } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { KIN_RETRY, kinFailure, type KinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
@@ -27,6 +28,7 @@ import {
 import { kinVisualSaveBytes } from "@t3tools/shared/kinVisualSvg";
 import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { Maximize2Icon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -92,6 +94,7 @@ function KinVisualFrame(props: {
   readonly className: string;
   readonly onHeight?: (height: number) => void;
   readonly onBlockedHost?: (host: string) => void;
+  readonly onWaits?: () => void;
 }) {
   const theme = useHtmlRenderTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -103,7 +106,7 @@ function KinVisualFrame(props: {
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the current theme into the sealed frame's window
   useEffect(postTheme, [theme]);
-  const { onHeight, onBlockedHost } = props;
+  const { onHeight, onBlockedHost, onWaits } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the frame's window messages from commit, before its first height report
   useLayoutEffect(() => {
     const frame = frameRef.current;
@@ -115,6 +118,10 @@ function KinVisualFrame(props: {
       if (message === undefined) return;
       if (message.type === "height") {
         onHeight?.(message.height);
+        return;
+      }
+      if (message.type === "waits") {
+        onWaits?.();
         return;
       }
       if (message.type === "blocked") {
@@ -135,7 +142,7 @@ function KinVisualFrame(props: {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onHeight, onBlockedHost]);
+  }, [onHeight, onBlockedHost, onWaits]);
   return (
     <>
       <iframe
@@ -305,6 +312,55 @@ function KinVisualBlockedHost(props: {
 }
 
 /**
+ * A page built after an outside read loads nothing from outside until someone who sees it taps,
+ * as an outside picture in such a turn's message does. The server keeps the tap and decides.
+ */
+function KinVisualOutsideWaits(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly attachmentId: string;
+  readonly onLoaded: () => void;
+}) {
+  const m = useMessages();
+  const load = useAtomCommand(kinClient.visualOutsideLoad, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    const result = await load({
+      environmentId: props.environmentId,
+      input: { orgId: props.orgId, attachmentId: props.attachmentId },
+    });
+    setBusy(false);
+    if (AsyncResult.isSuccess(result) && !result.value.waits) props.onLoaded();
+    else
+      setProblem(
+        AsyncResult.isSuccess(result)
+          ? m(KIN_OUTSIDE_MEDIA_COPY.page.failed)
+          : kinFailure(squashAtomCommandFailure(result), m(KIN_OUTSIDE_MEDIA_COPY.page.failed))
+              .text,
+      );
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+      <span className="min-w-0 basis-full sm:basis-auto sm:flex-1">
+        {m(KIN_OUTSIDE_MEDIA_COPY.page.waits)}
+      </span>
+      <Button size="xs" variant="outline" disabled={busy} onClick={() => void run()}>
+        {m(KIN_OUTSIDE_MEDIA_COPY.page.load)}
+      </Button>
+      {problem === null ? null : (
+        <span role="alert" className="text-destructive-foreground">
+          {problem}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
  * A visual an agent sent: its title and the way to full screen are the app's, and the page sits
  * in a frame below them, so nothing the page draws can pass for a card of the app's own.
  */
@@ -337,6 +393,8 @@ export function KinVisual(props: {
   // One request line at a time; once the reader says not now, this visual asks no more.
   const [blocked, setBlocked] = useState<string | null>(null);
   const [declined, setDeclined] = useState(false);
+  // Served waiting for a tap: built after an outside read, it loads nothing from outside yet.
+  const [waits, setWaits] = useState(false);
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
   // Open visuals load what they ask for, so only a sealed one has anything to ask.
   const seal = useAtomValue(
@@ -413,8 +471,10 @@ export function KinVisual(props: {
               measuredHeights.set(attachmentId, next);
               if (!frozen) setContentHeight(next);
             }}
+            onWaits={() => setWaits(true)}
             onBlockedHost={(host) => {
-              if (!declined) setBlocked((held) => held ?? host);
+              // A waiting page asks for nothing: the tap below is what lets it load.
+              if (!declined && !waits) setBlocked((held) => held ?? host);
             }}
           />
         ) : failed ? (
@@ -436,6 +496,18 @@ export function KinVisual(props: {
           </p>
         )}
       </div>
+      {waits && loaded !== null ? (
+        <KinVisualOutsideWaits
+          environmentId={props.environmentId}
+          orgId={props.orgId}
+          attachmentId={attachmentId}
+          onLoaded={() => {
+            setWaits(false);
+            // The same URL now answers with the page's outside sources.
+            setAttempt((value) => value + 1);
+          }}
+        />
+      ) : null}
       {asking && blocked !== null ? (
         <KinVisualBlockedHost
           key={blocked}

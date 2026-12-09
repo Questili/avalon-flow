@@ -12,7 +12,9 @@ import {
   KIN_VISUAL_OPEN,
   KIN_VISUAL_OUTER_DOCUMENT,
   kinVisualContentSecurityPolicy,
+  kinVisualOuterDocument,
 } from "@t3tools/shared/kinVisual";
+import * as SqlClient from "effect/sql/SqlClient";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import serverPackage from "../package.json" with { type: "json" };
 import { ASSET_ROUTE_PREFIX, issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -34,6 +36,8 @@ import { base64UrlEncode } from "./auth/utils.ts";
 import { KinChatService } from "./kin/chat/KinChatService.ts";
 import { KinIdentity } from "./kin/chat/KinIdentity.ts";
 import { KinVisualHosts } from "./kin/chat/KinVisualHosts.ts";
+import { tapVisualPage } from "./kin/chat/visualOutside.ts";
+import * as Sqlite from "./persistence/Sqlite.ts";
 import { KinServer, type Services as KinServices } from "./kin/KinServer.ts";
 
 import * as ServerConfig from "./config.ts";
@@ -75,8 +79,16 @@ describe("Kin chat file URLs", () => {
           Layer.provide(NodeCrypto.layer),
         ),
       );
+      // Each page's outside media decision, as the K284 table keeps it.
+      const db = yield* Layer.build(Sqlite.layerMemory);
+      const sql = Context.get(db, SqlClient.SqlClient);
+      yield* sql`CREATE TABLE kin_visual_outside (org_id TEXT NOT NULL, attachment_id TEXT NOT NULL,
+        load TEXT NOT NULL, tapped_by TEXT, tapped_at INTEGER, PRIMARY KEY (org_id, attachment_id))`;
+      yield* sql`INSERT INTO kin_visual_outside (org_id, attachment_id, load)
+        VALUES (${orgId}, ${visualId}, 'auto')`;
       const kin = yield* Layer.build(
         Layer.mergeAll(
+          Layer.succeedContext(db),
           Layer.mock(KinIdentity)({
             owner: { _tag: "person", orgId, personId: KinPersonId.make("owner") },
             isAgentThread: () => false,
@@ -296,7 +308,39 @@ describe("Kin chat file URLs", () => {
       expect(opened.policy).toBe(kinVisualContentSecurityPolicy("page", KIN_VISUAL_OPEN));
       expect(opened.body).toContain(',"https:")</script>');
       expect((yield* page("")).policy).toBe(kinVisualContentSecurityPolicy("outer"));
+      expect((yield* page("")).body).toBe(KIN_VISUAL_OUTER_DOCUMENT);
+
+      // Built after an outside read: served with nothing from outside, open or sealed, and the
+      // outer document says it waits, until someone who sees it taps.
+      yield* sql`UPDATE kin_visual_outside SET load = 'tap' WHERE attachment_id = ${visualId}`;
+      const closed = kinVisualContentSecurityPolicy("page", []);
+      for (const on of [false, true]) {
+        seal.on = on;
+        const waiting = yield* page("?frame=1", { "sec-fetch-dest": "iframe" });
+        expect(waiting.policy).toBe(closed);
+        expect(waiting.policy).toContain("connect-src 'none'");
+        expect(waiting.body).toContain(',"")</script>');
+        expect((yield* page("")).body).toBe(kinVisualOuterDocument(true));
+      }
+      const tapped = yield* tapVisualPage(
+        [{ _tag: "person", orgId, personId: KinPersonId.make(member) }],
+        { orgId, attachmentId: visualId },
+        () => Effect.succeed(true),
+      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      expect(tapped).toEqual({ attachmentId: visualId, waits: false });
+      // Tapped: open as the switch says, and sealed it is still only the owner's hosts.
+      seal.on = false;
+      expect((yield* page("?frame=1", { "sec-fetch-dest": "iframe" })).policy).toBe(
+        kinVisualContentSecurityPolicy("page", KIN_VISUAL_OPEN),
+      );
+      expect((yield* page("")).body).toBe(KIN_VISUAL_OUTER_DOCUMENT);
       seal.on = true;
+      expect((yield* page("?frame=1", { "sec-fetch-dest": "iframe" })).policy).toBe(
+        kinVisualContentSecurityPolicy("page", ["tiles.example.com"]),
+      );
+      // A decision that can't be found keeps the page waiting.
+      yield* sql`DELETE FROM kin_visual_outside WHERE attachment_id = ${visualId}`;
+      expect((yield* page("?frame=1", { "sec-fetch-dest": "iframe" })).policy).toBe(closed);
       const mailUrl = yield* mint(mailId, member, "text/html");
       const mailed = yield* client.execute(HttpClientRequest.get(mailUrl));
       expect(mailed.status).toBe(200);

@@ -26,6 +26,19 @@ export const KinVisualHostsInput = Schema.Struct({ orgId: KinOrgId });
 export type KinVisualHostsInput = typeof KinVisualHostsInput.Type;
 export const KinVisualHostInput = Schema.Struct({ orgId: KinOrgId, host: KinVisualHost });
 export type KinVisualHostInput = typeof KinVisualHostInput.Type;
+/** A visual's page, named by its file: one person's tap lets it load from outside. */
+export const KinVisualOutsideInput = Schema.Struct({
+  orgId: KinOrgId,
+  attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+});
+export type KinVisualOutsideInput = typeof KinVisualOutsideInput.Type;
+export const KinVisualOutsideResult = Schema.Struct({
+  attachmentId: TrimmedNonEmptyString,
+  /** Still loading nothing from outside: the tap did not take, or the page never waited. */
+  waits: Schema.Boolean,
+});
+export type KinVisualOutsideResult = typeof KinVisualOutsideResult.Type;
+
 export const KinVisualSealInput = Schema.Struct({ orgId: KinOrgId, sealed: Schema.Boolean });
 export type KinVisualSealInput = typeof KinVisualSealInput.Type;
 /**
@@ -64,6 +77,12 @@ export const KinVisualRpcs = [
     success: KinVisualHosts,
     error: KinVisualError,
   }),
+  /** Anyone who may see the page: a page built after an outside read waits for this. */
+  Rpc.make("kin.visuals.outside.load", {
+    payload: KinVisualOutsideInput,
+    success: KinVisualOutsideResult,
+    error: KinVisualError,
+  }),
 ] as const;
 
 export const KIN_VISUAL_RPC_SCOPES = {
@@ -71,4 +90,5 @@ export const KIN_VISUAL_RPC_SCOPES = {
   "kin.visuals.hosts.allow": AuthKinChatScope,
   "kin.visuals.hosts.remove": AuthKinChatScope,
   "kin.visuals.seal.set": AuthKinChatScope,
+  "kin.visuals.outside.load": AuthKinChatScope,
 } as const;

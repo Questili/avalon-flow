@@ -1,11 +1,18 @@
 import "~/index.css";
 
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
+import { KIN_OUTSIDE_MEDIA_COPY } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { KIN_SETTLE_MS } from "@t3tools/client-runtime/kin/react/kinSettled";
 import { EnvironmentId, KinOrgId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
-const host = vi.hoisted(() => ({ allowed: [] as string[], sealed: true }));
+const host = vi.hoisted(() => ({
+  allowed: [] as string[],
+  sealed: true,
+  tapped: [] as string[],
+  stillWaits: false,
+}));
 
 vi.mock("../assets/longLivedAssetUrls", () => ({
   useLongLivedAssetUrl: () => ({ _tag: "Success", url: "about:blank" }),
@@ -17,8 +24,16 @@ vi.mock("../state/use-atom-command", async () => {
   return {
     useAtomCommand:
       () =>
-      async ({ input }: { readonly input: { readonly host: string } }) => {
-        host.allowed.push(input.host);
+      async ({
+        input,
+      }: {
+        readonly input: { readonly host?: string; readonly attachmentId?: string };
+      }) => {
+        if (input.attachmentId !== undefined) {
+          host.tapped.push(input.attachmentId);
+          return AsyncResult.success({ attachmentId: input.attachmentId, waits: host.stillWaits });
+        }
+        host.allowed.push(input.host!);
         return AsyncResult.success({});
       },
   };
@@ -74,6 +89,8 @@ async function visual(shown: ReadonlyArray<Shown> = ONE, sealed = true) {
   const screen = await render(visuals(shown));
   await expect.poll(() => screen.container.querySelectorAll("iframe").length).toBe(shown.length);
   host.allowed = [];
+  host.tapped = [];
+  host.stillWaits = false;
   const frame = (index: number) => screen.container.querySelectorAll("iframe")[index]!;
   // What a page posts up, forged here as a hostile page can forge it.
   const post = (data: Record<string, unknown>, index = 0) =>
@@ -213,3 +230,71 @@ it("a second ask after the first is answered waits again before a tap counts", a
   await view.tap();
   expect(host.allowed).toEqual(["tiles.example.com"]);
 });
+
+const SHOTS = import.meta.env.VITE_KIN_SHOTS as string | undefined;
+const loadOutside = (screen: { readonly container: HTMLElement }) =>
+  [...screen.container.querySelectorAll("button")].find(
+    (each) => each.textContent === KIN_OUTSIDE_MEDIA_COPY.page.load,
+  );
+
+it("offers one tap when the server says the page waits, and reloads it once the tap is kept", async () => {
+  const view = await visual([{ attachmentId: "outside-waits", height: 200 }], false);
+  await using _screen = view.screen;
+  const first = view.screen.container.querySelector("iframe");
+  expect(loadOutside(view.screen)).toBeUndefined();
+  await view.post({ type: "waits" });
+  expect(view.screen.container.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
+  // A waiting page asks for no host: its tap is the one way it loads from outside.
+  await view.post({ type: "blocked", host: "tiles.example.com" });
+  expect(view.allow()).toBeUndefined();
+  await act(() => loadOutside(view.screen)!.click());
+  expect(host.tapped).toEqual(["outside-waits"]);
+  await expect.poll(() => loadOutside(view.screen)).toBeUndefined();
+  expect(view.screen.container.querySelector("iframe")).not.toBe(first);
+});
+
+it("keeps the tap offered and says so when the server kept the page waiting", async () => {
+  const view = await visual([{ attachmentId: "outside-still", height: 200 }], false);
+  await using _screen = view.screen;
+  host.stillWaits = true;
+  await view.post({ type: "waits" });
+  await act(() => loadOutside(view.screen)!.click());
+  await expect
+    .poll(() => view.screen.container.textContent)
+    .toContain(KIN_OUTSIDE_MEDIA_COPY.page.failed);
+  expect(loadOutside(view.screen)).toBeDefined();
+});
+
+it.runIf(SHOTS !== undefined)(
+  "draws a page waiting for its tap and loaded, light and dark, narrow and wide",
+  async () => {
+    const still = document.createElement("style");
+    still.textContent = "*,*::before,*::after{transition:none!important}";
+    document.head.append(still);
+    for (const width of [390, 1100]) {
+      await page.viewport(width, 520);
+      for (const dark of [false, true]) {
+        document.documentElement.classList.toggle("dark", dark);
+        for (const state of ["waiting", "loaded"] as const) {
+          const view = await visual(
+            [{ attachmentId: `shot-${width}-${dark}-${state}`, height: 160 }],
+            false,
+          );
+          view.screen.container.className = "mx-auto max-w-2xl bg-background p-4 text-foreground";
+          await view.post({ type: "waits" });
+          if (state === "loaded") {
+            await act(() => loadOutside(view.screen)!.click());
+            await expect.poll(() => loadOutside(view.screen)).toBeUndefined();
+          }
+          await page.screenshot({
+            path: `${SHOTS}/page-${state}-${dark ? "dark" : "light"}-${width}.png`,
+            element: view.screen.container,
+          });
+          await view.screen[Symbol.asyncDispose]();
+        }
+      }
+    }
+    document.documentElement.classList.remove("dark");
+    still.remove();
+  },
+);

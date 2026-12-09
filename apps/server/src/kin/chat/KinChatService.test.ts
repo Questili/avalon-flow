@@ -85,6 +85,7 @@ import * as Identity from "./KinIdentity.ts";
 import * as Service from "./KinChatService.ts";
 import { withLinks } from "./messageLinks.ts";
 import * as VisualHosts from "./KinVisualHosts.ts";
+import * as VisualOutside from "./visualOutside.ts";
 import { KIN_VISUAL_OPEN } from "@t3tools/shared/kinVisual";
 import * as Presence from "../reply/KinPresence.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
@@ -2031,6 +2032,112 @@ describe("KinChatService", () => {
           yield* service.visual(inTurn, { ...input, clientMessageId: "visual-plain" }),
           plain,
         );
+      }).pipe(Effect.provide(attachmentLayer)),
+  );
+
+  it.effect(
+    "a page built after an outside read waits for one tap by someone who sees it; a clean turn's loads; a new page asks again",
+    () =>
+      Effect.gen(function* () {
+        const { service, person, agent, chat } = yield* seed();
+        const sql = yield* SqlClient.SqlClient;
+        const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
+          FROM kin_wakeups WHERE org_id = ${person.orgId} AND status = 'running'`;
+        // Outside a turn, as Kin posts for an agent: a page whose turn is unknown waits.
+        const pageOf = (card: unknown) =>
+          String(
+            (card as { readonly state: { readonly attachmentId: string } }).state.attachmentId,
+          );
+        const unknown = pageOf(
+          yield* service.visual(agent, {
+            chatId: chat.chatId,
+            clientMessageId: "visual-unknown",
+            intent: "answer",
+            title: "Map",
+            html: "<p>map</p>",
+          }),
+        );
+        const waits = (attachmentId: string) =>
+          VisualOutside.visualPageWaits(person.orgId, attachmentId);
+        assert.isTrue(yield* waits(unknown));
+        // In a clean turn the page loads as the seal says; once the turn reads outside text, the
+        // next page waits.
+        const inTurn = { ...agent, wakeupId: KinWakeupId.make(turn!.wakeupId) };
+        const made = (clientMessageId: string, html: string, wakeupId = inTurn.wakeupId) =>
+          Effect.gen(function* () {
+            const result = yield* service.visual(
+              { ...inTurn, wakeupId },
+              {
+                chatId: chat.chatId,
+                clientMessageId,
+                intent: "answer",
+                title: "Map",
+                html,
+              },
+            );
+            const [row] = yield* sql<{
+              attachmentId: string;
+            }>`SELECT attachment_id AS "attachmentId"
+              FROM kin_visual_outside WHERE org_id = ${person.orgId}
+              ORDER BY rowid DESC LIMIT 1`;
+            return { result, attachmentId: row!.attachmentId };
+          });
+        const clean = yield* made("visual-clean", "<p>clean</p>");
+        assert.isFalse(yield* waits(clean.attachmentId));
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${person.orgId}, ${turn!.wakeupId}, 0, 'web:news.example.com')`;
+        const marked = yield* made("visual-marked", "<p>after reading</p>");
+        assert.isTrue(yield* waits(marked.attachmentId));
+        // Both go out on the turn's reply, where the chat's people see them.
+        const figures = [clean, marked].map(({ result }) =>
+          "figure" in result ? result.figure : assert.fail("Expected a staged visual"),
+        );
+        yield* service.send(inTurn, {
+          chatId: chat.chatId,
+          body: `Here it is.\n\n${figures.join("\n\n")}`,
+          clientMessageId: "visual-reply",
+          placeReplyFigures: true,
+          intent: "answer",
+        });
+        // Only someone who may see the page can tap; anyone else learns nothing.
+        const stranger = { ...person, personId: KinPersonId.make("invented-stranger") };
+        const tap = (who: typeof person, attachmentId: string) =>
+          VisualOutside.tapVisualPage([who], { orgId: person.orgId, attachmentId }, (id) =>
+            service.attachmentReadable(who, id),
+          );
+        assert.include(yield* tap(stranger, marked.attachmentId).pipe(Effect.flip), {
+          reason: "not_found",
+        });
+        assert.isTrue(yield* waits(marked.attachmentId));
+        assert.deepStrictEqual(yield* tap(person, marked.attachmentId), {
+          attachmentId: marked.attachmentId,
+          waits: false,
+        });
+        assert.isFalse(yield* waits(marked.attachmentId));
+        // The tap is that page's: a page made again in a later turn that read outside text asks again.
+        yield* sql`CREATE TEMP TABLE next_turn AS SELECT * FROM kin_wakeups
+          WHERE wakeup_id = ${turn!.wakeupId}`;
+        yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${turn!.wakeupId}`;
+        yield* sql`UPDATE next_turn SET wakeup_id = 'invented-next-turn'`;
+        yield* sql`INSERT INTO kin_wakeups SELECT * FROM next_turn`;
+        yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
+          VALUES (${person.orgId}, 'invented-next-turn', 0, 'web:news.example.com')`;
+        const again = yield* made(
+          "visual-marked-again",
+          "<p>read again</p>",
+          KinWakeupId.make("invented-next-turn"),
+        );
+        assert.notStrictEqual(again.attachmentId, marked.attachmentId);
+        assert.isTrue(yield* waits(again.attachmentId));
+        // A page that never waited stays as it was when someone taps it anyway.
+        assert.deepStrictEqual(yield* tap(person, clean.attachmentId), {
+          attachmentId: clean.attachmentId,
+          waits: false,
+        });
+        const [cleanRow] = yield* sql<{ load: string; tappedAt: number | null }>`SELECT load,
+            tapped_at AS "tappedAt" FROM kin_visual_outside
+          WHERE org_id = ${person.orgId} AND attachment_id = ${clean.attachmentId}`;
+        assert.deepStrictEqual(cleanRow, { load: "auto", tappedAt: null });
       }).pipe(Effect.provide(attachmentLayer)),
   );
 

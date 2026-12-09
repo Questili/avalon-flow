@@ -46,6 +46,7 @@ import { KinWorkPrivateMark } from "../components/KinWorkPieces";
 import { kinClient } from "../state/kinClient";
 import { fromVisualPage } from "./kinVisualMessage";
 import { KinVisualHostAsk } from "./KinVisualHostAsk";
+import { KinVisualOutsideWaits } from "./KinVisualOutsideWaits";
 
 // A link request counts only this soon after the reader touched the visual.
 const TOUCH_WINDOW_MS = 1500;
@@ -83,6 +84,7 @@ function KinVisualWebView(props: {
   readonly title: string;
   readonly onHeight?: (height: number) => void;
   readonly onBlockedHost?: (host: string) => void;
+  readonly onWaits?: () => void;
   readonly onLoadError: () => void;
 }) {
   const theme = useHtmlRenderTheme();
@@ -216,6 +218,7 @@ function KinVisualWebView(props: {
           const message = readMessage(event.nativeEvent.data);
           if (message === undefined) return;
           if (message.type === "height") props.onHeight?.(message.height);
+          else if (message.type === "waits") props.onWaits?.();
           else if (message.type === "blocked") props.onBlockedHost?.(message.host);
           else if (message.type === "save") save(message);
           else askToOpen(message.url);
@@ -347,6 +350,8 @@ export const KinVisual = memo(function KinVisual(props: {
   // One request line at a time; once the reader says not now, this visual asks no more.
   const [blocked, setBlocked] = useState<string | null>(null);
   const [declined, setDeclined] = useState(false);
+  // Served waiting for a tap: built after an outside read, it loads nothing from outside yet.
+  const [waits, setWaits] = useState(false);
   const canAllow = useAtomValue(kinClient.visualHostAllow.permissionAtom(props.environmentId));
   const allow = useAtomCommand(kinClient.visualHostAllow, { reportFailure: false });
   // Open visuals load what they ask for, so only a sealed one has anything to ask.
@@ -419,8 +424,10 @@ export const KinVisual = memo(function KinVisual(props: {
               measuredHeights.set(attachmentId, next);
               if (!frozen) setContentHeight(next);
             }}
+            onWaits={() => setWaits(true)}
             onBlockedHost={(host) => {
-              if (!declined) setBlocked((held) => held ?? host);
+              // A waiting page asks for nothing: the tap below is what lets it load.
+              if (!declined && !waits) setBlocked((held) => held ?? host);
             }}
             onLoadError={() => setFailed("once")}
           />
@@ -447,6 +454,18 @@ export const KinVisual = memo(function KinVisual(props: {
           </View>
         )}
       </View>
+      {waits && showing ? (
+        <KinVisualOutsideWaits
+          environmentId={props.environmentId}
+          orgId={props.orgId}
+          attachmentId={attachmentId}
+          onLoaded={() => {
+            setWaits(false);
+            // The same address now answers with the page's outside sources.
+            setAttempt((value) => value + 1);
+          }}
+        />
+      ) : null}
       {asking && blocked !== null ? (
         <KinVisualHostAsk
           key={blocked}

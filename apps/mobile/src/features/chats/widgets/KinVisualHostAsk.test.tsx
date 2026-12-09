@@ -1,4 +1,5 @@
 import { KIN_CARD_COPY } from "@t3tools/client-runtime/kin/kinCardPresentation";
+import { KIN_OUTSIDE_MEDIA_COPY } from "@t3tools/client-runtime/kin/kinOutsideMedia";
 import { KIN_SETTLE_MS } from "@t3tools/client-runtime/kin/react/kinSettled";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,6 +9,7 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const frames = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 const allowed = vi.hoisted(() => [] as string[]);
+const tapped = vi.hoisted(() => [] as string[]);
 // Where a measured row sits on screen, and whether the owner sealed visuals.
 const place = vi.hoisted(() => ({ top: 400, sealed: true }));
 const SEAL = vi.hoisted(() => ({ seal: true }));
@@ -36,6 +38,7 @@ vi.mock("react-native", async () => {
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
+vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../../lib/fontFamilies", () => ({ MOBILE_MONO_FONT_FAMILIES: { system: "Menlo" } }));
 // What the phone's visual needs around it; the page itself is the WebView's props, driven below.
 vi.mock("react-native-webview", () => ({
@@ -71,8 +74,16 @@ vi.mock("../../../state/use-atom-command", async () => {
   return {
     useAtomCommand:
       () =>
-      async ({ input }: { readonly input: { readonly host: string } }) => {
-        allowed.push(input.host);
+      async ({
+        input,
+      }: {
+        readonly input: { readonly host?: string; readonly attachmentId?: string };
+      }) => {
+        if (input.attachmentId !== undefined) {
+          tapped.push(input.attachmentId);
+          return AsyncResult.success({ attachmentId: input.attachmentId, waits: false });
+        }
+        allowed.push(input.host!);
         return AsyncResult.success({});
       },
   };
@@ -156,6 +167,7 @@ beforeEach(() => {
   place.top = 400;
   place.sealed = true;
   allowed.length = 0;
+  tapped.length = 0;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -365,4 +377,21 @@ it("takes no tap when a visual above moves anyway, until the row has sat still a
   await screen.wait(KIN_SETTLE_MS);
   await screen.tap();
   expect(allowed).toEqual(["evil.example"]);
+});
+
+it("offers one tap when the server says the page waits, and reloads it once the tap is kept", async () => {
+  place.sealed = false;
+  await using screen = await stack(two("waits"));
+  await screen.post(1, { type: "waits" });
+  expect(screen.host.textContent).toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
+  // A waiting page asks for no host: its tap is the one way it loads from outside.
+  place.sealed = true;
+  await screen.post(1, { type: "blocked", host: "tiles.example.com" });
+  expect(screen.allow()).toBeUndefined();
+  const load = [...screen.host.querySelectorAll("button")].find((each) =>
+    each.textContent?.includes(KIN_OUTSIDE_MEDIA_COPY.page.load),
+  )!;
+  await act(async () => load.click());
+  expect(tapped).toEqual(["waits-lower"]);
+  expect(screen.host.textContent).not.toContain(KIN_OUTSIDE_MEDIA_COPY.page.waits);
 });

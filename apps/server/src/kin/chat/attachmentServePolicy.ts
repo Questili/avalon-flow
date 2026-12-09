@@ -6,10 +6,10 @@ import {
 import {
   KIN_VISUAL_LIBRARIES,
   KIN_VISUAL_LIBRARY_ROUTE,
-  KIN_VISUAL_OUTER_DOCUMENT,
   KIN_VISUAL_PAGE_QUERY,
   kinVisualContentSecurityPolicy,
   kinVisualFileReferences,
+  kinVisualOuterDocument,
   kinVisualPageDocument,
   resolveKinVisualFileReferences,
 } from "@t3tools/shared/kinVisual";
@@ -161,7 +161,9 @@ const kinVisualResponse = Effect.fn("kinVisualResponse")(function* (
   // Only a frame may ask for the page: opened on its own, nothing would hold its navigation.
   const page =
     url.searchParams.has(KIN_VISUAL_PAGE_QUERY) && request.headers["sec-fetch-dest"] === "iframe";
-  const body = page ? yield* readKinVisualPage(filePath, sources) : KIN_VISUAL_OUTER_DOCUMENT;
+  const body = page
+    ? yield* readKinVisualPage(filePath, sources)
+    : kinVisualOuterDocument(sources.waits);
   if (body === null)
     return HttpServerResponse.text("This page is too large to show.", { status: 413 });
   const bytes = new TextEncoder().encode(body);

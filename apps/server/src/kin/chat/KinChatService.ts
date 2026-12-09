@@ -150,7 +150,11 @@ import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { filesSwitch } from "../files/switch.ts";
 import { chips as fileChips } from "../files/visibility.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
-import { attachOutsideMedia, type OutsideMediaComposer } from "../media/messageMedia.ts";
+import {
+  attachOutsideMedia,
+  decideComposedPage,
+  type OutsideMediaComposer,
+} from "../media/messageMedia.ts";
 import { makeInboxResume } from "./inboxResume.ts";
 import * as Hub from "./KinChatHub.ts";
 import { makeTypingTracker, READS_BATCH_MS } from "./typing.ts";
@@ -158,6 +162,7 @@ import { KinPresence, syncQueued } from "../reply/KinPresence.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
+import { keepVisualPageLoad } from "./visualOutside.ts";
 import { docPageSources } from "../work/docFiles.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import {
@@ -5902,6 +5907,19 @@ const make = Effect.gen(function* () {
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.mapError(toPersistenceSqlError("KinChatService.visual")),
         ));
+      // Its outside media decision, by the rule a message's addresses follow: a turn that read
+      // outside content makes the page load nothing from outside until someone taps.
+      const load = yield* decideComposedPage({
+        orgId: identity.orgId,
+        authorKind: "agent",
+        authorAgentId: identity.agentId,
+        postingWakeupId: identity.wakeupId ?? null,
+        clientMessageId: input.clientMessageId,
+        serverPosted: identity.hostPosted === true,
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(toPersistenceSqlError("KinChatService.visual")),
+      );
       const attachmentId = yield* store.storePage(page.html);
       const embed = {
         _tag: "visual" as const,
@@ -5910,10 +5928,15 @@ const make = Effect.gen(function* () {
         height: page.height,
         ...(sensitive ? { sensitive: true as const } : {}),
       };
+      const keepLoad = keepVisualPageLoad(identity.orgId, attachmentId, load).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(toPersistenceSqlError("KinChatService.visual")),
+      );
       const use = Effect.gen(function* () {
         const wakeupId = yield* figureLane(identity, input.chatId);
         if (wakeupId !== null) {
           const { figure, kept } = yield* stageFigure({ ...identity, wakeupId }, input, embed);
+          if (kept) yield* keepLoad;
           return { result: { figure }, kept };
         }
         const widget = yield* postCard(identity, {
@@ -5925,14 +5948,13 @@ const make = Effect.gen(function* () {
           file: attachmentId,
         });
         const state = widget.state;
-        return {
-          result: widget,
-          kept:
-            typeof state === "object" &&
-            state !== null &&
-            "attachmentId" in state &&
-            state.attachmentId === attachmentId,
-        };
+        const kept =
+          typeof state === "object" &&
+          state !== null &&
+          "attachmentId" in state &&
+          state.attachmentId === attachmentId;
+        if (kept) yield* keepLoad;
+        return { result: widget, kept };
       });
       return yield* transaction(use).pipe(
         Effect.tap(({ kept }) => (kept ? Effect.void : store.remove([attachmentId]))),

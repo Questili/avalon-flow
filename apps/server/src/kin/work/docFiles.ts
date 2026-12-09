@@ -9,6 +9,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { KinAttachmentStore } from "../chat/KinAttachmentStore.ts";
+import { keepVisualPageLoad } from "../chat/visualOutside.ts";
+import { decideComposedPage } from "../media/messageMedia.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { ChartInput, chartCardState } from "../widgets/chartCard.ts";
 import { visualPage } from "../widgets/visualCard.ts";
@@ -55,6 +57,8 @@ export const keepDocFiles = Effect.fn("KinDocFiles.keep")(function* (
   recordId: string,
   writer: Writer,
   body: string,
+  /** The version's outside stamp: a version that carries outside text makes its pages wait. */
+  outsideSource: string | null = null,
 ) {
   const blocks = kinDocBlocks(body);
   const wanted = kinVisualFileReferences(body).map((id) => id.toLowerCase());
@@ -114,6 +118,22 @@ export const keepDocFiles = Effect.fn("KinDocFiles.keep")(function* (
       pages.findIndex((other) => other.sha256 === one.sha256) === index,
   );
   if (fresh.length === 0) return;
+  // A page's outside media decision, by the rule a message's addresses follow.
+  const load =
+    outsideSource !== null
+      ? "tap"
+      : yield* decideComposedPage({
+          orgId,
+          authorKind:
+            writer.actor._tag === "person"
+              ? "human"
+              : writer.actor._tag === "agent"
+                ? "agent"
+                : "system",
+          authorAgentId: writer.actor._tag === "agent" ? writer.actor.agentId : null,
+          postingWakeupId: writer.wakeupId ?? null,
+          clientMessageId: null,
+        });
   const store = yield* Effect.serviceOption(KinAttachmentStore);
   if (Option.isNone(store))
     return yield* new KinChatError({
@@ -125,6 +145,7 @@ export const keepDocFiles = Effect.fn("KinDocFiles.keep")(function* (
     const attachmentId = yield* store.value.storePage(one.html);
     yield* sql`INSERT INTO kin_doc_files (org_id, record_id, attachment_id, mime_type, page_sha256, created_at)
       VALUES (${orgId}, ${recordId}, ${attachmentId}, 'text/html', ${one.sha256}, ${now})`;
+    yield* keepVisualPageLoad(orgId, attachmentId, load);
   }
 });
 
