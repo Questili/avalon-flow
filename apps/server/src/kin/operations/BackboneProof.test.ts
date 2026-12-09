@@ -57,7 +57,9 @@ import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
 import {
   ASKED,
   ASKED_FOR_OWNER_CONFIRM,
+  CLOSED_TO_TEAMMATES,
   KinConnections,
+  SHARED_CONNECTIONS,
   layer as connectionsLayer,
 } from "../connections/ConnectionsService.ts";
 import { guarded } from "../connections/EgressGuard.ts";
@@ -1755,6 +1757,19 @@ describe("Spaces Backbone Step 1 proofs", () => {
             duringOutage.tools.find((t) => t.name === "list_orders")!.marks?.source,
             "fallback",
           );
+          // Still Allowed for the owner, but a teammate's ask for the changed tool waits on a card.
+          const ordersBeforeOutage = fakeMcp.calls.filter((c) => c.tool === "list_orders").length;
+          const mateDuringOutage = yield* connections.call(memberScope, {
+            connection: companyId,
+            tool: "list_orders",
+            arguments: { during: "outage" },
+          });
+          assert.isUndefined(mateDuringOutage.quoted);
+          assert.include(mateDuringOutage.note ?? "", "owner or co-owner");
+          assert.strictEqual(
+            fakeMcp.calls.filter((c) => c.tool === "list_orders").length,
+            ordersBeforeOutage,
+          );
           // Classifier recovers: list_orders gains sendsMail: "yes", quiet_note gets sendsMail: "unsure".
           modelDown = false;
           verdicts = {
@@ -1989,7 +2004,8 @@ describe("Spaces Backbone Step 1 proofs", () => {
             })
             .pipe(Effect.flip);
           assert.strictEqual(mateToggle.reason, "not_allowed");
-          // Owner turns the switch OFF -> teammate cannot use safe_read; owner in group still can.
+          // Owner turns the switch OFF -> teammate cannot use safe_read, nor can an owner in a
+          // group the teammate reads: that turn can't tell her ask from the teammate's.
           const closedConn = yield* connections.setTeammatesAllowed(owner, {
             orgId,
             connectionId: companyId,
@@ -2017,13 +2033,11 @@ describe("Spaces Backbone Step 1 proofs", () => {
             eventId: "r2-evt-grp-owner-conn",
             messageId: "r2-msg-grp-owner-conn",
           });
-          assert.include(
-            (yield* connections.call(ownerGroupScope, {
-              connection: companyId,
-              tool: "safe_read",
-            })).quoted ?? "",
-            "safe_read:ok",
-          );
+          const ownerInGroup = yield* connections
+            .call(ownerGroupScope, { connection: companyId, tool: "safe_read" })
+            .pipe(Effect.flip);
+          assert.strictEqual(ownerInGroup.reason, "not_allowed");
+          assert.include(ownerInGroup.message, "is closed to teammates");
           // Turning it back ON restores teammate access.
           const reopenedConn = yield* connections.setTeammatesAllowed(owner, {
             orgId,
@@ -2174,7 +2188,11 @@ const teammateHarness = Effect.fnUntraced(function* (
         readonly memberId: string;
         readonly role: string;
       }>;
-      readonly schedule?: { readonly scheduleId: string; readonly saidBy: string };
+      readonly schedule?: {
+        readonly scheduleId: string;
+        readonly saidBy: string;
+        readonly sourceEvent?: string;
+      };
     } = {},
   ) {
     turns += 1;
@@ -2187,11 +2205,11 @@ const teammateHarness = Effect.fnUntraced(function* (
     const events: Array<{ readonly eventId: string; readonly tag: string; readonly json: object }> =
       [];
     if (input.schedule !== undefined) {
-      const { scheduleId, saidBy } = input.schedule;
+      const { scheduleId, saidBy, sourceEvent = "src-1" } = input.schedule;
       yield* sql`INSERT OR IGNORE INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
           source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
-        VALUES (${`task-${scheduleId}`}, ${orgId}, ${scheduleId}, ${agentId}, ${chatId}, 'src-1',
-          ${saidBy}, 'shared', 'sha', ${threadId}, 0, 0)`;
+        VALUES (${`task-${scheduleId}`}, ${orgId}, ${scheduleId}, ${agentId}, ${chatId},
+          ${sourceEvent}, ${saidBy}, 'shared', 'sha', ${threadId}, 0, 0)`;
       const eventId = `mate-evt-${turns}`;
       events.push({
         eventId,
@@ -2359,7 +2377,7 @@ const teammateHarness = Effect.fnUntraced(function* (
     return Option.getOrThrow(outcome);
   });
   /** What the agent in Zoya's chat is woken with about a card, and the stamp it carries. */
-  const toldInMateChat = Effect.fnUntraced(function* (widgetId: string) {
+  const toldInMateChat = Effect.fnUntraced(function* (widgetId: string, chatId = "mate-dm") {
     const [ask] = yield* sql<{ askId: string }>`SELECT ask_id AS "askId" FROM kin_asks
       WHERE org_id = ${orgId} AND widget_id = ${widgetId}`;
     const wakes = yield* sql<{ eventId: string; json: string; stamp: string | null }>`SELECT
@@ -2367,14 +2385,14 @@ const teammateHarness = Effect.fnUntraced(function* (
       FROM kin_events e
       LEFT JOIN kin_event_outside o ON o.org_id = e.org_id AND o.event_id = e.event_id
       WHERE e.org_id = ${orgId} AND e.tag = 'deferral.due'
-        AND json_extract(e.json, '$.chatId') = 'mate-dm'
+        AND json_extract(e.json, '$.chatId') = ${chatId}
         AND json_extract(e.json, '$.subject.askId') = ${ask!.askId}
         AND json_extract(e.json, '$.subject.receipt') IS NULL
       ORDER BY e.event_id`;
     const text = yield* KinAsks.askTurnText({
       orgId,
       agentId,
-      chatId: KinChatId.make("mate-dm"),
+      chatId: KinChatId.make(chatId),
       askId: ask!.askId as never,
       ending: "answered",
     });
@@ -2846,7 +2864,7 @@ describe("Round 4: what the owner sees, shared chats, every asker, and dispatch"
   );
 
   it.effect(
-    "P1-2: in a group Zoya reads, the owner's later message runs a read tool but holds a risky one on her own card, which one tap runs; in her own chat it runs as before",
+    "P1-2: in a group Zoya reads, the owner's later message runs a read tool but holds a risky one on her own card, which one tap runs and whose result stays there; in her own chat it runs as before",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
@@ -2925,6 +2943,12 @@ describe("Round 4: what the owner sees, shared chats, every asker, and dispatch"
           const closed = yield* h.mateAsks("list_orders", {}, inGroup);
           assert.deepInclude(closed.ask, { state: "open", sharedHeld: 1 });
           assert.lengthOf(h.vendorCalls("list_orders"), 1);
+          // Her tap runs it; the result is on her card in her own chat, never handed to the group.
+          assert.strictEqual(yield* h.ownerConfirms(closed.ask!.widgetId!), "sent");
+          assert.lengthOf(h.vendorCalls("list_orders"), 2);
+          const toldGroup = yield* h.toldInMateChat(closed.ask!.widgetId!, g.chatId);
+          assert.notInclude(toldGroup.text ?? "", "list_orders:ok");
+          assert.isFalse(yield* heldResultShown(h.orgId, toldGroup.askId, g.chatId));
 
           // In her own chat, which only owners read, nothing changes: it runs without a card.
           const own = yield* h.mateAsks(
@@ -3170,6 +3194,136 @@ describe("Round 4: what the owner sees, shared chats, every asker, and dispatch"
             ),
             "changed or was switched off",
           );
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+});
+
+describe("Round 6: a connection closed to teammates in a chat they read", () => {
+  it.effect(
+    "switched off, it is used in no turn a teammate reads, whoever asked: Zoya is refused, the owner's later message in that group runs nothing and quotes nothing, and her own chat still works",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          yield* h.connections.setTeammatesAllowed(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            teammatesAllowed: false,
+          });
+          // Zoya asks in the group: refused, nothing runs.
+          const zoyaTurn = yield* h.mateTurn({
+            chatId: g.chatId,
+            threadId: g.threadId,
+            authors: [g.zoya],
+          });
+          const zoyaRefused = yield* h.connections
+            .call(zoyaTurn.scope, { connection: h.companyId, tool: "list_orders" })
+            .pipe(Effect.flip);
+          assert.strictEqual(zoyaRefused.reason, "not_allowed");
+          // The owner then writes in that group: the turn hears why, and nothing runs.
+          const ownerTurn = yield* h.mateTurn({
+            chatId: g.chatId,
+            threadId: g.threadId,
+            authors: [g.owner],
+          });
+          const refused = yield* h.connections
+            .call(ownerTurn.scope, { connection: h.companyId, tool: "list_orders" })
+            .pipe(Effect.flip);
+          assert.strictEqual(refused.reason, "not_allowed");
+          assert.strictEqual(refused.message, CLOSED_TO_TEAMMATES("PostHog"));
+          const named = yield* h.connections
+            .tools(ownerTurn.scope, { connection: h.companyId })
+            .pipe(Effect.flip);
+          assert.strictEqual(named.message, CLOSED_TO_TEAMMATES("PostHog"));
+          // It is the company's only connection, so the turn has none to list.
+          const listed = yield* h.connections.tools(ownerTurn.scope, {}).pipe(Effect.flip);
+          assert.strictEqual(listed.message, SHARED_CONNECTIONS);
+          const held = yield* h.sql`SELECT 1 FROM kin_connection_asks
+            WHERE org_id = ${h.orgId} AND wakeup_id IN (${zoyaTurn.wakeupId}, ${ownerTurn.wakeupId})`;
+          assert.lengthOf(held, 0);
+          assert.lengthOf(h.vendorCalls("list_orders"), 0);
+
+          // In her own chat, which only owners read, it runs as before.
+          const own = yield* h.mateAsks(
+            "list_orders",
+            {},
+            {
+              chatId: "owner-chat",
+              threadId: "chief-thread",
+              audience: "owner_only",
+              authors: [{ personId: h.ownerId, memberId: "cm-owner", role: "owner" }],
+            },
+          );
+          assert.isString(own.called.quoted);
+          assert.lengthOf(h.vendorCalls("list_orders"), 1);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("a tool with no marks at all, asked by a teammate, is a card for an owner", () =>
+    Effect.gen(function* () {
+      const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+      yield* Effect.gen(function* () {
+        const h = yield* teammateHarness(fakeMcp);
+        yield* h.sql`UPDATE kin_connection_tools SET marks_json = NULL
+          WHERE org_id = ${h.orgId} AND connection_id = ${h.companyId} AND tool_name = 'fresh_tool'`;
+        const turn = yield* h.mateTurn();
+        const called = yield* h.connections.call(turn.scope, {
+          connection: h.companyId,
+          tool: "fresh_tool",
+        });
+        assert.isTrue(called.note?.startsWith(ASKED_FOR_OWNER_CONFIRM));
+        assert.lengthOf(h.vendorCalls("fresh_tool"), 0);
+        const [ask] = yield* h.sql<{ state: string; teammateHeld: number }>`SELECT state,
+            teammate_held AS "teammateHeld" FROM kin_connection_asks
+          WHERE org_id = ${h.orgId} AND wakeup_id = ${turn.wakeupId}`;
+        assert.deepStrictEqual(ask, { state: "open", teammateHeld: 1 });
+      }).pipe(Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "P2-2: an owner's routine set from a group wake-up Zoya also wrote in names Zoya on its held card",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          const g = yield* h.seedGroup();
+          // The wake-up the routine was set from: the owner and Zoya both wrote in it.
+          const setUp = yield* h.mateTurn({
+            chatId: g.chatId,
+            threadId: g.threadId,
+            authors: [g.owner, g.zoya],
+          });
+          const ownersEvent = `${setUp.wakeupId.replace("mate-wake-", "mate-evt-")}-0`;
+          const fired = yield* h.mateTurn({
+            chatId: g.chatId,
+            threadId: g.threadId,
+            schedule: { scheduleId: "sch-mixed", saidBy: h.ownerId, sourceEvent: ownersEvent },
+          });
+          const called = yield* h.connections.call(fired.scope, {
+            connection: h.companyId,
+            tool: "refund_payment",
+            arguments: { amount: 7 },
+          });
+          assert.isTrue(called.note?.startsWith(ASKED_FOR_OWNER_CONFIRM));
+          assert.lengthOf(h.vendorCalls("refund_payment"), 0);
+          const [ask] = yield* h.sql<{ widgetId: string; askedBy: string | null }>`SELECT
+              widget_id AS "widgetId", asked_by AS "askedBy" FROM kin_connection_asks
+            WHERE org_id = ${h.orgId} AND wakeup_id = ${fired.wakeupId}`;
+          assert.strictEqual(ask?.askedBy, JSON.stringify([h.memberId]));
+          const card = JSON.parse((yield* h.widgetOf(ask!.widgetId)).state) as {
+            send: { askedBy?: { name: string } };
+          };
+          assert.include(card.send.askedBy?.name ?? "", "Zoya");
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );

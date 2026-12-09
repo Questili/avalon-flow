@@ -268,6 +268,8 @@ import { SECRET_REQUEST_REFUSAL } from "../lead/SharedTools.ts";
 
 export const SHARED_CONNECTIONS =
   "I don't use the company's connected services in chats with other people.";
+export const CLOSED_TO_TEAMMATES = (label: string) =>
+  `${label} is closed to teammates, so it isn't used in chats teammates can read. Ask in your own chat.`;
 export const OWNER_ONLY_TOOL = (toolName: string) =>
   `${toolName} can only be run when asked by the owner or a co-owner.`;
 export const ALWAYS_ASK =
@@ -2074,15 +2076,7 @@ const make = Effect.gen(function* () {
       }
       if (change._tag === "same") {
         const prev = prevByName.get(change.tool.name);
-        if (
-          prev !== undefined &&
-          needsModelJudgment(
-            prev.marksJson,
-            prev.ownerMarksJson,
-            alwaysAsk(row, prev.name),
-            prev.pinDigest,
-          )
-        ) {
+        if (prev !== undefined && needsModelJudgment(prev.marksJson, alwaysAsk(row, prev.name))) {
           return [{ tool: change.tool, digest: pinDigest(change.tool.definition) }];
         }
       }
@@ -2540,13 +2534,7 @@ const make = Effect.gen(function* () {
     const storedTools = yield* toolsOf(orgId, row.connectionId).pipe(provideSql);
     const pendingTools = storedTools.filter(
       (tool) =>
-        tool.removedAt === null &&
-        needsModelJudgment(
-          tool.marksJson,
-          tool.ownerMarksJson,
-          alwaysAsk(row, tool.name),
-          tool.pinDigest,
-        ),
+        tool.removedAt === null && needsModelJudgment(tool.marksJson, alwaysAsk(row, tool.name)),
     );
     if (pendingTools.length === 0) return;
     const toMark = pendingTools.map((tool) => {
@@ -4624,6 +4612,24 @@ const make = Effect.gen(function* () {
     const ownerAsker = yield* turnAskerIsOwnerLevel(turn).pipe(provideSql);
     return { turn, ownerOnly: reach.company, ownerAsker, reach };
   });
+  /**
+   * The company connection an owner's turn names when others read the turn and it is closed to
+   * teammates: `turnMailboxes` leaves it out, and she hears why rather than that it is missing.
+   */
+  const closedHere = Effect.fn("KinConnections.closedHere")(
+    function* (turn: Effect.Success<ReturnType<typeof ownerTurn>>, name: string) {
+      if (turn.ownerOnly || !turn.ownerAsker) return undefined;
+      const found = resolveAmong(yield* liveConnections(turn.turn.orgId), name);
+      return found._tag === "found" &&
+        found.row.kind === "remote" &&
+        found.row.personId == null &&
+        !connectionAllowsTeammates(found.row)
+        ? found.row
+        : undefined;
+    },
+    provideSql,
+    Effect.orDie,
+  );
   /** A turn with no connection it may use: shared, or one person's without their own mailbox. */
   const unreached = (reach: Effect.Success<ReturnType<typeof turnMailboxes>>) =>
     fail("not_allowed", reach.alone !== null ? NO_OWN_MAILBOX : SHARED_CONNECTIONS);
@@ -4649,9 +4655,20 @@ const make = Effect.gen(function* () {
       return yield* run(scope, input);
     }, settle);
 
-  const toolVisibleToTurn = (row: ConnectionRow, tool: ToolRow, ownerAsker: boolean) => {
-    if (ownerAsker || row.personId != null) return true;
+  /**
+   * Whether a turn sees a tool at all. An owner's ask in a turn others read still never reaches a
+   * connection closed to teammates (`turnMailboxes` drops it); her "Owner level only" tools there
+   * become a card for her tap (`heldForOwner`).
+   */
+  const toolVisibleToTurn = (
+    row: ConnectionRow,
+    tool: ToolRow,
+    ownerAsker: boolean,
+    ownerOnly: boolean,
+  ) => {
+    if (row.personId != null || (ownerAsker && ownerOnly)) return true;
     if (row.kind === "remote" && !connectionAllowsTeammates(row)) return false;
+    if (ownerAsker) return true;
     return !requiresOwnerLevelTool(
       tool.marksJson,
       row.kind === "builtin",
@@ -4681,17 +4698,24 @@ const make = Effect.gen(function* () {
       mark: null,
     };
   };
-  const readable = (orgId: KinOrgId, row: ConnectionRow, ownerAsker: boolean) =>
+  const readable = (orgId: KinOrgId, row: ConnectionRow, ownerAsker: boolean, ownerOnly: boolean) =>
     toolsOf(orgId, row.connectionId).pipe(
       provideSql,
       Effect.map((tools) =>
         tools.filter(
           (tool) =>
-            callable(tool) && tool.mode === "read" && toolVisibleToTurn(row, tool, ownerAsker),
+            callable(tool) &&
+            tool.mode === "read" &&
+            toolVisibleToTurn(row, tool, ownerAsker, ownerOnly),
         ),
       ),
     );
-  const confirmable = (orgId: KinOrgId, row: ConnectionRow, ownerAsker: boolean) =>
+  const confirmable = (
+    orgId: KinOrgId,
+    row: ConnectionRow,
+    ownerAsker: boolean,
+    ownerOnly: boolean,
+  ) =>
     toolsOf(orgId, row.connectionId).pipe(
       provideSql,
       Effect.map((tools) =>
@@ -4700,7 +4724,7 @@ const make = Effect.gen(function* () {
             (tool) =>
               callable(tool) &&
               (tool.mode === "ask" || alwaysAsk(row, tool.name)) &&
-              toolVisibleToTurn(row, tool, ownerAsker),
+              toolVisibleToTurn(row, tool, ownerAsker, ownerOnly),
           )
           .map((tool) => tool.name),
       ),
@@ -4713,7 +4737,8 @@ const make = Effect.gen(function* () {
     input: ToolsInput,
     memory?: SenderMemory,
   ) {
-    const { turn, ownerOnly, ownerAsker, reach } = yield* ownerTurn(scope);
+    const here = yield* ownerTurn(scope);
+    const { turn, ownerOnly, ownerAsker, reach } = here;
     const owner = turn.orgId === identity.owner.orgId ? identity.owner.personId : null;
     const voices = (rows: ReadonlyArray<ConnectionRow>) =>
       mailSenderVoices(turn, owner, rows, memory).pipe(provideSql);
@@ -4724,14 +4749,18 @@ const make = Effect.gen(function* () {
       args: input,
       reason: undefined,
     };
+    const closed =
+      input.connection === undefined ? undefined : yield* closedHere(here, input.connection);
+    if (closed !== undefined)
+      return yield* refuse(turn, entry, fail("not_allowed", CLOSED_TO_TEAMMATES(closed.label)));
     if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, entry, unreached(reach));
     if (input.connection === undefined) {
       const rows = reach.rows;
       const voice = yield* voices(rows);
       const connections = yield* Effect.forEach(rows, (row) =>
         Effect.all([
-          readable(turn.orgId, row, ownerAsker),
-          confirmable(turn.orgId, row, ownerAsker),
+          readable(turn.orgId, row, ownerAsker, ownerOnly),
+          confirmable(turn.orgId, row, ownerAsker, ownerOnly),
         ]).pipe(
           Effect.map(([read, withConfirm]) => {
             const sendsAs = sendAsOf(row).map((one) => one.address);
@@ -4805,7 +4834,9 @@ const make = Effect.gen(function* () {
       );
     }
     const all = yield* toolsOf(turn.orgId, row.connectionId).pipe(provideSql);
-    const read = all.filter((tool) => usable(tool) && toolVisibleToTurn(row, tool, ownerAsker));
+    const read = all.filter(
+      (tool) => usable(tool) && toolVisibleToTurn(row, tool, ownerAsker, ownerOnly),
+    );
     // Instructions, names, descriptions and schemas are the server's words: the turn is
     // outside-read before any of them reaches it, even a listing with nothing to read.
     const connectionId = row.connectionId;
@@ -4856,7 +4887,7 @@ const make = Effect.gen(function* () {
       return {
         note: `${tool.name} is off. Only the owner can turn it on.`,
       };
-    if (!toolVisibleToTurn(row, tool, ownerAsker)) {
+    if (!toolVisibleToTurn(row, tool, ownerAsker, ownerOnly)) {
       const opMark = operationMarkFromTool(
         tool.marksJson,
         tool.ownerMarksJson,
@@ -4951,7 +4982,7 @@ const make = Effect.gen(function* () {
           "not_allowed",
           "Avalon Flow can no longer read this mailbox. Nothing was saved.",
         );
-      const reads = yield* readable(orgId, current, reach.company);
+      const reads = yield* readable(orgId, current, reach.company, reach.company);
       if (
         !reads.some((tool) => tool.name === MAIL_TOOL.read) ||
         !reads.some((tool) => tool.name === MAIL_TOOL.saveAttachment)
@@ -5123,7 +5154,7 @@ const make = Effect.gen(function* () {
       alwaysAsk(row, tool.name),
       tool.pinDigest,
     );
-    if (!toolVisibleToTurn(row, tool, ownerAsker)) {
+    if (!toolVisibleToTurn(row, tool, ownerAsker, ownerOnly)) {
       return yield* refuse(
         turn,
         { ...entry, mark: baseMark },
@@ -5450,7 +5481,8 @@ const make = Effect.gen(function* () {
       const read = readCallArguments(given.arguments, given.reason);
       if (read === undefined) return yield* fail("invalid_state", CALL_ARGUMENTS_REFUSAL);
       const input: CallInput = { connection: given.connection, tool: given.tool, ...read };
-      const { turn, ownerOnly, ownerAsker, reach } = yield* ownerTurn(scope);
+      const here = yield* ownerTurn(scope);
+      const { turn, ownerOnly, ownerAsker, reach } = here;
       const args = input.arguments ?? {};
       const base: Omit<Parameters<typeof record>[1], "status"> = {
         connectionId: null,
@@ -5459,6 +5491,9 @@ const make = Effect.gen(function* () {
         args: input.tool === MAIL_TOOL.saveAttachment ? undefined : args,
         reason: input.tool === MAIL_TOOL.saveAttachment ? undefined : input.reason,
       };
+      const closed = yield* closedHere(here, input.connection);
+      if (closed !== undefined)
+        return yield* refuse(turn, base, fail("not_allowed", CLOSED_TO_TEAMMATES(closed.label)));
       if (!ownerOnly && reach.rows.length === 0) return yield* refuse(turn, base, unreached(reach));
       const found = resolveAmong(reach.rows, input.connection);
       const wanted = input.connection.trim().toLowerCase();

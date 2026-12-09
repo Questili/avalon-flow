@@ -1090,7 +1090,7 @@ describe("KinConnections", () => {
   );
 
   it.effect(
-    "keeps company offers out of shared turns while allowing owner-asked remote tools",
+    "keeps company offers out of shared turns, allows owner-asked remote tools there, and none on a connection closed to teammates",
     () =>
       withFake(BASE, () =>
         Effect.gen(function* () {
@@ -1106,6 +1106,16 @@ describe("KinConnections", () => {
           // Owner asked on this turn, so company remote tools are still reachable in the shared chat.
           const ran = yield* connections.call(scope, { connection: id, tool: "query" });
           assert.include(ran.quoted ?? "", "PostHog result");
+          // Closed to teammates, it isn't used where they read, even when the owner asked.
+          yield* connections.setTeammatesAllowed(owner, {
+            orgId,
+            connectionId: id,
+            teammatesAllowed: false,
+          });
+          const closed = yield* connections
+            .call(scope, { connection: id, tool: "query" })
+            .pipe(Effect.flip);
+          assert.strictEqual(closed.message, Connections.CLOSED_TO_TEAMMATES("PostHog"));
         }),
       ),
   );

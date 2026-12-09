@@ -579,12 +579,7 @@ export const clearLapsedFlag = (marksJson: string | null): string | null => {
  * to model outage) and should be asked once the model is available — even if the owner set Allowed
  * or teammates audience while the classifier was down.
  */
-export const needsModelJudgment = (
-  marksJson: string | null,
-  _ownerMarksJson: string | null,
-  alwaysAsk: boolean,
-  _pinDigest: string,
-): boolean => {
+export const needsModelJudgment = (marksJson: string | null, alwaysAsk: boolean): boolean => {
   if (alwaysAsk) return false;
   if (marksJson === null) return true;
   const parsed = decodeStoredMarks(marksJson);

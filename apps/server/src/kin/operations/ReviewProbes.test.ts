@@ -46,6 +46,8 @@ import {
   marksWorsened,
   mergeChangedMarks,
   operationMarkFromTool,
+  requiresOwnerLevelTool,
+  teammateConfirmDecision,
 } from "../connections/marking.ts";
 import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
 import { KinConnections, layer as connectionsLayer } from "../connections/ConnectionsService.ts";
@@ -1650,6 +1652,20 @@ describe("Review probes: spaces backbone step 1", () => {
       marksWorsened(prevAllNo, rawFallback, mergeChangedMarks(prevAllNo, rawFallback)),
       false,
     );
+    // ...but the changed tool is still held for a teammate: the merge keeps money and mail unsure.
+    const mergedFallback = mergeChangedMarks(prevAllNo, rawFallback);
+    assert.deepInclude(mergedFallback, {
+      sendsMoney: "unsure",
+      sendsMail: "unsure",
+      source: "fallback",
+    });
+    assert.isTrue(teammateConfirmDecision(encodeStoredMarks(mergedFallback), null, "d2").hold);
+    // A tool never judged at all is not Owner level only, and a teammate's ask for it is a card.
+    assert.isFalse(requiresOwnerLevelTool(null));
+    assert.deepStrictEqual(teammateConfirmDecision(null, null, ""), {
+      hold: true,
+      mark: "unknown",
+    });
 
     // Positive new risk ("no" -> "yes" or "unsure" -> "yes") DOES lapse Allowed.
     const rawSendsMail = {
