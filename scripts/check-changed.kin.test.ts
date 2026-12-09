@@ -68,6 +68,7 @@ it.each([
     "packages/client-runtime/src/kin/kinOutbox.ts",
     ["phone", "wire", "outboxMobile", "client", "places"],
   ],
+  ["docs/kin/KT.md", ["ktCoverage"]],
 ] as const)("runs cross-file checks for %s", (file, checks) => {
   const tests = {
     coverage: [
@@ -121,6 +122,7 @@ it.each([
     outboxMobile: ["apps/mobile/src/state/use-composer-drafts.kin.test.ts"],
     kinTree: [
       "apps/server/src/kin/agentWorkLimits.inventory.test.ts",
+      "apps/server/src/kin/ktCoverage.test.ts",
       "apps/server/src/kin/chat/KinRefreshHub.test.ts",
       "apps/server/src/kin/chat/pins.test.ts",
       "apps/server/src/kin/durations.test.ts",
@@ -129,6 +131,7 @@ it.each([
       "apps/server/src/kin/work/looksBoundary.test.ts",
       "apps/server/src/kin/refusalTools.test.ts",
     ],
+    ktCoverage: ["apps/server/src/kin/ktCoverage.test.ts"],
     serverTree: [
       "apps/server/src/kin/arrivals/KinMailRules.test.ts",
       "apps/server/src/kin/lead/ChatWake.test.ts",
@@ -539,6 +542,7 @@ it.each([
       "evals/mcp-tool-use/kin-checks.test.ts",
       // Whole-tree tests that read all of apps/server/src (kin) rather than import it.
       "apps/server/src/kin/agentWorkLimits.inventory.test.ts",
+      "apps/server/src/kin/ktCoverage.test.ts",
       "apps/server/src/kin/chat/KinRefreshHub.test.ts",
       "apps/server/src/kin/chat/pins.test.ts",
       "apps/server/src/kin/durations.test.ts",

@@ -37,6 +37,7 @@ const WHOLE_TREE: ReadonlyArray<readonly [RegExp, ...Array<string>]> = [
   [
     /^apps\/server\/src\/kin\//,
     "apps/server/src/kin/agentWorkLimits.inventory.test.ts",
+    "apps/server/src/kin/ktCoverage.test.ts",
     "apps/server/src/kin/work/counted.test.ts",
     "apps/server/src/kin/chat/KinRefreshHub.test.ts",
     "apps/server/src/kin/chat/pins.test.ts",
@@ -46,6 +47,7 @@ const WHOLE_TREE: ReadonlyArray<readonly [RegExp, ...Array<string>]> = [
     "apps/server/src/kin/work/looksBoundary.test.ts",
     "apps/server/src/kin/refusalTools.test.ts",
   ],
+  [/^docs\/kin\/KT\.md$/, "apps/server/src/kin/ktCoverage.test.ts"],
   [
     /^apps\/server\/src\//,
     "apps/server/src/kin/arrivals/KinMailRules.test.ts",
