@@ -4490,19 +4490,9 @@ const make = Effect.gen(function* () {
     let preparedCalendar:
       | { readonly prepared: Prepared; readonly picked: string | null; readonly solo: boolean }
       | undefined;
-    if (isSoloCalendarTool && !baseMustHold) {
+    const prepareSoloCalendar = Effect.fnUntraced(function* () {
       const mailProvider = mailProviderOf(row)!;
-      const stored = yield* secrets.getSignIn(row.connectionId);
-      if (Option.isSome(stored) && !mailProvider.canSend(Redacted.value(stored.value).scope))
-        return yield* refuse(
-          turn,
-          entry,
-          fail(
-            "unavailable",
-            `${row.label} was signed in before Avalon Flow could send. The owner can sign in again in Settings to allow sending.`,
-          ),
-        );
-      preparedCalendar = yield* withSignIn(turn.orgId, row, (force) =>
+      return yield* withSignIn(turn.orgId, row, (force) =>
         prepareMail({
           fillRecipient: false,
           provider: mailProvider,
@@ -4519,10 +4509,30 @@ const make = Effect.gen(function* () {
           refuse(turn, entry, isChatError(error) ? error : fail("invalid_state", error.message)),
         ),
       );
+    });
+    if (isSoloCalendarTool && !baseMustHold) {
+      const mailProvider = mailProviderOf(row)!;
+      const stored = yield* secrets.getSignIn(row.connectionId);
+      if (Option.isSome(stored) && !mailProvider.canSend(Redacted.value(stored.value).scope))
+        return yield* refuse(
+          turn,
+          entry,
+          fail(
+            "unavailable",
+            `${row.label} was signed in before Avalon Flow could send. The owner can sign in again in Settings to allow sending.`,
+          ),
+        );
+      preparedCalendar = yield* prepareSoloCalendar();
     }
     const mustHold = baseMustHold || (preparedCalendar !== undefined && !preparedCalendar.solo);
     const mark: OperationMark =
-      preparedCalendar !== undefined ? (preparedCalendar.solo ? "change" : "sendsMail") : baseMark;
+      preparedCalendar !== undefined
+        ? preparedCalendar.solo
+          ? "change"
+          : "sendsMail"
+        : isSoloCalendarTool && mustHold
+          ? "sendsMail"
+          : baseMark;
     const opName = mustHold && isBuiltinMailSend ? "mail.send" : "connection.call";
     const operation =
       mustHold && isBuiltinMailSend ? "mail.send" : `mcp:${row.connectionId}/${tool.name}`;
@@ -4568,15 +4578,16 @@ const make = Effect.gen(function* () {
       ),
     );
     const started = yield* Clock.currentTimeMillis;
-    const runSoloCalendar = Effect.fnUntraced(function* () {
+    const writeSoloCalendarOnce = Effect.fnUntraced(function* (prepared: Prepared) {
       const mailProvider = mailProviderOf(row)!;
-      const prepared = preparedCalendar!.prepared;
       if (prepared._tag === "event") {
         const sent = yield* withSignIn(turn.orgId, row, (force) =>
           tokenOf(turn.orgId, row, force).pipe(
-            Effect.flatMap((token) => mailProvider.saveEvent(http, token, prepared)),
+            Effect.flatMap((token) =>
+              mailProvider.saveEvent(http, token, { ...prepared, solo: true }),
+            ),
           ),
-        ).pipe(Effect.mapError((error) => fail("unavailable", error.message)));
+        );
         return new McpSchema.CallToolResult({
           content: [
             {
@@ -4596,9 +4607,11 @@ const make = Effect.gen(function* () {
       if (prepared._tag === "eventDelete") {
         const sent = yield* withSignIn(turn.orgId, row, (force) =>
           tokenOf(turn.orgId, row, force).pipe(
-            Effect.flatMap((token) => mailProvider.deleteEvent(http, token, prepared)),
+            Effect.flatMap((token) =>
+              mailProvider.deleteEvent(http, token, { ...prepared, solo: true }),
+            ),
           ),
-        ).pipe(Effect.mapError((error) => fail("unavailable", error.message)));
+        );
         return new McpSchema.CallToolResult({
           content: [
             {
@@ -4620,6 +4633,39 @@ const make = Effect.gen(function* () {
       }
       return yield* Effect.die("Unreachable: solo calendar path handles only event/eventDelete.");
     });
+    const runSoloCalendar = Effect.fnUntraced(function* () {
+      let current = preparedCalendar!;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const written = yield* writeSoloCalendarOnce(current.prepared).pipe(Effect.result);
+        if (written._tag === "Success") {
+          return {
+            _tag: "done" as const,
+            result: written.success,
+            text: resultText({ label: row.label, tool: definition, result: written.success }),
+          };
+        }
+        const error = written.failure;
+        if (isGatewayError(error) && answeredWith(error, 412)) {
+          // Concurrent edit invalidated If-Match: re-read and decide again from the fresh event.
+          const fresh = yield* prepareSoloCalendar();
+          if (!fresh.solo || attempt === 2) {
+            const asked = yield* askFor(
+              turn,
+              row,
+              tool,
+              args,
+              { ...entry, mark: "sendsMail" },
+              fresh,
+            );
+            return { _tag: "held" as const, askId: asked.askId, result: asked.result };
+          }
+          current = fresh;
+          continue;
+        }
+        return yield* fail("unavailable", error.message);
+      }
+      return yield* Effect.die("Unreachable: bounded solo calendar retry always returns.");
+    });
     const outcome = yield* ops
       .run("connection.call", caller, {
         operation,
@@ -4628,38 +4674,41 @@ const make = Effect.gen(function* () {
         args: loggedArgs,
         allowPersonalMailbox: row.personId != null,
         execute: () =>
-          (preparedCalendar !== undefined
+          preparedCalendar !== undefined
             ? runSoloCalendar()
-            : provider === undefined
-              ? callFor(turn.orgId, row, definition, args).pipe(
-                  Effect.mapError((error) => fail("unavailable", error.message)),
-                )
-              : saveAttachment(turn, row, provider, args).pipe(
-                  settle,
-                  Effect.mapError((error) =>
-                    isChatError(error)
-                      ? error
-                      : fail("unavailable", "Avalon Flow couldn't save that mail attachment."),
-                  ),
-                )
-          ).pipe(
-            Effect.map((result) => ({
-              result,
-              text: resultText({ label: row.label, tool: definition, result }),
-            })),
-          ),
-        statusOf: ({ result }) => (result.isError === true ? "error" : "ok"),
-        resultBytes: ({ text }) => text.bytes,
+            : (provider === undefined
+                ? callFor(turn.orgId, row, definition, args).pipe(
+                    Effect.mapError((error) => fail("unavailable", error.message)),
+                  )
+                : saveAttachment(turn, row, provider, args).pipe(
+                    settle,
+                    Effect.mapError((error) =>
+                      isChatError(error)
+                        ? error
+                        : fail("unavailable", "Avalon Flow couldn't save that mail attachment."),
+                    ),
+                  )
+              ).pipe(
+                Effect.map((result) => ({
+                  _tag: "done" as const,
+                  result,
+                  text: resultText({ label: row.label, tool: definition, result }),
+                })),
+              ),
+        heldOf: (out) => (out._tag === "held" ? { opId: out.askId } : undefined),
+        statusOf: (out) => (out._tag === "done" && out.result.isError === true ? "error" : "ok"),
+        resultBytes: (out) => (out._tag === "done" ? out.text.bytes : 0),
         errorTextOf: (error) =>
           provider === undefined
             ? error.message
             : "Avalon Flow couldn't save that mail attachment.",
         // The row and the outside mark commit together: no result reaches the agent unmarked.
-        afterExecuteInTx: Effect.fnUntraced(function* ({ result }) {
+        afterExecuteInTx: Effect.fnUntraced(function* (out) {
+          if (out._tag !== "done") return;
           yield* shown(
             turn,
             row.connectionId,
-            resultSource({ label: row.label, tool: definition.name, result }),
+            resultSource({ label: row.label, tool: definition.name, result: out.result }),
           );
           yield* sql`UPDATE kin_connections SET last_ok_at = ${started}
             WHERE org_id = ${turn.orgId} AND connection_id = ${row.connectionId}`;
@@ -4670,6 +4719,10 @@ const make = Effect.gen(function* () {
           isChatError(error) ? error : fail("not_allowed", error.message),
         ),
       );
+    if (outcome.value._tag === "held") {
+      yield* touched(turn.orgId);
+      return outcome.value.result;
+    }
     if (preparedCalendar !== undefined) yield* invalidateCalendar(row.connectionId);
     if (outcome.value.result.isError !== true)
       yield* rememberTextLinks(turn, resultShownTexts(outcome.value.result));

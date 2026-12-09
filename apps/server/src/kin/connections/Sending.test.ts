@@ -1,6 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
+import { KinOrgId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-import { sendCard } from "./Sending.ts";
+import { googleMail } from "./Google.ts";
+import { KinGatewayError } from "./McpGateway.ts";
+import { microsoftMail } from "./Microsoft.ts";
+import type { MailCalendarEvent, MailProvider, MailSeriesInstances } from "./MailProvider.ts";
+import { prepareMail, sendCard } from "./Sending.ts";
 
 const callCard = (toolDescription: string) =>
   sendCard({
@@ -44,4 +52,305 @@ describe("a connected tool's call card", () => {
     assert.notProperty(callCard("“Read a file.”"), "does");
     assert.strictEqual(Array.from(callCard("a".repeat(400)).does ?? "").length, 200);
   });
+});
+
+describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
+  const ACCOUNT = "rhea@invented-co.example";
+  const GROUP_ALIAS = "sales@invented-co.example";
+  const ORG = KinOrgId.make("org-probe");
+
+  const baseEvent: MailCalendarEvent = {
+    eventId: "e1",
+    summary: "Focus",
+    start: "2026-12-20T10:00:00Z",
+    end: "2026-12-20T11:00:00Z",
+    allDay: false,
+    location: null,
+    organizer: ACCOUNT,
+    guests: [],
+    status: "confirmed",
+    notes: "",
+    meeting: null,
+    recurrence: "single",
+    seriesId: null,
+    revision: '"r1"',
+    notifiesGuests: true,
+    updated: null,
+  };
+
+  const makeStub = (
+    event: MailCalendarEvent,
+    calls: Array<string>,
+    instances: Effect.Effect<MailSeriesInstances, KinGatewayError> = Effect.succeed({
+      events: [],
+      complete: true,
+    }),
+  ) =>
+    ({
+      name: "Google",
+      preset: "google",
+      calendarEvent: (_h: unknown, _t: unknown, _m: unknown, _c: unknown, id: string) => {
+        calls.push(`calendarEvent:${id}`);
+        return Effect.succeed({ ...event, eventId: id });
+      },
+      calendarSeriesInstances: (_h: unknown, _t: unknown, _m: unknown, _c: unknown, id: string) => {
+        calls.push(`calendarSeriesInstances:${id}`);
+        return instances;
+      },
+      calendarName: () => Effect.succeed(null),
+    }) as unknown as MailProvider;
+
+  const prep = (
+    event: MailCalendarEvent,
+    calls: Array<string>,
+    tool: string,
+    args: Readonly<Record<string, unknown>>,
+    options?: {
+      readonly sendAs?: ReadonlyArray<string>;
+      readonly instances?: Effect.Effect<MailSeriesInstances, KinGatewayError>;
+    },
+  ) =>
+    prepareMail({
+      fillRecipient: false,
+      provider: makeStub(event, calls, options?.instances),
+      http: {} as HttpClient.HttpClient,
+      token: Effect.succeed("tok"),
+      orgId: ORG,
+      account: ACCOUNT,
+      sendAs: (options?.sendAs ?? [ACCOUNT, GROUP_ALIAS]).map((address) => ({
+        address,
+        name: null,
+        isDefault: address === ACCOUNT,
+      })),
+      tool,
+      args,
+    });
+
+  it.effect(
+    "H1 (inverted P1): a send-as alias counts as another invitee and requires Confirm",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<string> = [];
+        const out = yield* prep(baseEvent, calls, "calendar_save_event", {
+          title: "Pipeline review",
+          start: "2026-12-20T10:00:00Z",
+          end: "2026-12-20T11:00:00Z",
+          invitees: [GROUP_ALIAS],
+        });
+        assert.strictEqual(out.prepared._tag, "event");
+        assert.strictEqual(out.solo, false);
+
+        const selfOnly = yield* prep(baseEvent, calls, "calendar_save_event", {
+          title: "Solo focus",
+          start: "2026-12-20T10:00:00Z",
+          end: "2026-12-20T11:00:00Z",
+          invitees: [ACCOUNT],
+        });
+        assert.strictEqual(selfOnly.solo, true);
+      }),
+  );
+
+  it.effect(
+    "H3 (inverted P2): series delete checks instances; any occurrence guest, failure, or truncation asks",
+    () =>
+      Effect.gen(function* () {
+        const seriesMaster: MailCalendarEvent = { ...baseEvent, recurrence: "series" };
+
+        // One occurrence has its own guest → asks and warns guests will be notified.
+        const callsWithGuest: Array<string> = [];
+        const withGuest = yield* prep(
+          seriesMaster,
+          callsWithGuest,
+          "calendar_delete_event",
+          { eventId: "s1" },
+          {
+            instances: Effect.succeed({
+              complete: true,
+              events: [
+                { ...baseEvent, eventId: "s1_0", recurrence: "occurrence", seriesId: "s1" },
+                {
+                  ...baseEvent,
+                  eventId: "s1_1",
+                  recurrence: "occurrence",
+                  seriesId: "s1",
+                  guests: [{ email: "coach@gym.example", name: null, response: null }],
+                },
+              ],
+            }),
+          },
+        );
+        assert.deepStrictEqual(callsWithGuest, ["calendarEvent:s1", "calendarSeriesInstances:s1"]);
+        assert.strictEqual(withGuest.solo, false);
+        assert.strictEqual(withGuest.prepared._tag, "eventDelete");
+        if (withGuest.prepared._tag === "eventDelete") {
+          assert.strictEqual(withGuest.prepared.notifyGuests, true);
+        }
+
+        // Truncated / unbounded instance read (`complete: false`) → fails closed to Confirm.
+        const cutShort = yield* prep(
+          seriesMaster,
+          [],
+          "calendar_delete_event",
+          { eventId: "s1" },
+          { instances: Effect.succeed({ complete: false, events: [] }) },
+        );
+        assert.strictEqual(cutShort.solo, false);
+
+        // Failing instance read → fails closed to Confirm (does not fail the call).
+        const failedRead = yield* prep(
+          seriesMaster,
+          [],
+          "calendar_delete_event",
+          { eventId: "s1" },
+          {
+            instances: Effect.fail(
+              new KinGatewayError({ reason: "unreachable", message: "vendor 500" }),
+            ),
+          },
+        );
+        assert.strictEqual(failedRead.solo, false);
+
+        // Clean complete instances → solo is true.
+        const clean = yield* prep(
+          seriesMaster,
+          [],
+          "calendar_delete_event",
+          { eventId: "s1" },
+          {
+            instances: Effect.succeed({
+              complete: true,
+              events: [{ ...baseEvent, eventId: "s1_0", recurrence: "occurrence", seriesId: "s1" }],
+            }),
+          },
+        );
+        assert.strictEqual(clean.solo, true);
+      }),
+  );
+
+  it.effect(
+    "H2 (inverted P3): solo updates carry revision, omit attendees, send If-Match, and suppress Google updates",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<string> = [];
+        const out = yield* prep(baseEvent, calls, "calendar_save_event", {
+          eventId: "e1",
+          title: "Focus moved",
+          start: "2026-12-20T12:00:00Z",
+          end: "2026-12-20T13:00:00Z",
+        });
+        assert.strictEqual(out.solo, true);
+        assert.strictEqual(out.prepared._tag, "event");
+        if (out.prepared._tag !== "event") return;
+        assert.strictEqual(out.prepared.revision, '"r1"');
+
+        // Google solo saveEvent: PATCH, sendUpdates=none, if-match: "r1", no attendees in body.
+        const googleSeen: Array<{
+          method: string;
+          urlParams: string;
+          ifMatch: string | undefined;
+          body: Record<string, unknown>;
+        }> = [];
+        const googleHttp = HttpClient.make((request) => {
+          const rawBody =
+            request.body._tag === "Uint8Array"
+              ? JSON.parse(new TextDecoder().decode(request.body.body))
+              : {};
+          googleSeen.push({
+            method: request.method,
+            urlParams: JSON.stringify(request.urlParams),
+            ifMatch: request.headers["if-match"],
+            body: rawBody,
+          });
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(JSON.stringify({ id: "e1" }), {
+                headers: { "content-type": "application/json" },
+              }),
+            ),
+          );
+        });
+        yield* googleMail.saveEvent(googleHttp, "tok", { ...out.prepared, solo: true });
+        assert.lengthOf(googleSeen, 1);
+        assert.strictEqual(googleSeen[0]!.method, "PATCH");
+        assert.include(googleSeen[0]!.urlParams, '"sendUpdates":"none"');
+        assert.strictEqual(googleSeen[0]!.ifMatch, '"r1"');
+        assert.notProperty(googleSeen[0]!.body, "attendees");
+
+        // Google solo deleteEvent: DELETE, sendUpdates=none, if-match: "r1".
+        yield* googleMail.deleteEvent(googleHttp, "tok", {
+          calendarId: "primary",
+          eventId: "e1",
+          revision: '"r1"',
+          solo: true,
+        });
+        assert.lengthOf(googleSeen, 2);
+        assert.strictEqual(googleSeen[1]!.method, "DELETE");
+        assert.include(googleSeen[1]!.urlParams, '"sendUpdates":"none"');
+        assert.strictEqual(googleSeen[1]!.ifMatch, '"r1"');
+
+        // Microsoft solo saveEvent: PATCH, if-match: "r1", no attendees in body.
+        const graphSeen: Array<{
+          method: string;
+          ifMatch: string | undefined;
+          body: Record<string, unknown>;
+        }> = [];
+        const graphHttp = HttpClient.make((request) => {
+          const rawBody =
+            request.body._tag === "Uint8Array"
+              ? JSON.parse(new TextDecoder().decode(request.body.body))
+              : {};
+          graphSeen.push({
+            method: request.method,
+            ifMatch: request.headers["if-match"],
+            body: rawBody,
+          });
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(JSON.stringify({ id: "e1" }), {
+                headers: { "content-type": "application/json" },
+              }),
+            ),
+          );
+        });
+        yield* microsoftMail.saveEvent(graphHttp, "tok", { ...out.prepared, solo: true });
+        assert.lengthOf(graphSeen, 1);
+        assert.strictEqual(graphSeen[0]!.method, "PATCH");
+        assert.strictEqual(graphSeen[0]!.ifMatch, '"r1"');
+        assert.notProperty(graphSeen[0]!.body, "attendees");
+      }),
+  );
+
+  it.effect(
+    "SF3 & SF4: guest-less event organized by someone else is not refused (asks), and secondary calendars always ask",
+    () =>
+      Effect.gen(function* () {
+        // SF3: guest-less event organized by someone else (e.g. shared calendar) asks, never refuses.
+        const otherOrgNoGuests: MailCalendarEvent = {
+          ...baseEvent,
+          organizer: "colleague@invented-co.example",
+          notifiesGuests: false,
+          guests: [],
+        };
+        const del = yield* prep(otherOrgNoGuests, [], "calendar_delete_event", { eventId: "e1" });
+        assert.strictEqual(del.prepared._tag, "eventDelete");
+        assert.strictEqual(del.solo, false);
+
+        // SF4: secondary calendar create, update, and delete all stay solo: false.
+        const secondaryCreate = yield* prep(baseEvent, [], "calendar_save_event", {
+          calendarId: "team@group.calendar.google.com",
+          title: "Team holiday",
+          start: "2026-12-20T10:00:00Z",
+          end: "2026-12-20T11:00:00Z",
+        });
+        assert.strictEqual(secondaryCreate.solo, false);
+
+        const secondaryDelete = yield* prep(baseEvent, [], "calendar_delete_event", {
+          calendarId: "team@group.calendar.google.com",
+          eventId: "e1",
+        });
+        assert.strictEqual(secondaryDelete.solo, false);
+      }),
+  );
 });

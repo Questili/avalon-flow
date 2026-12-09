@@ -277,6 +277,7 @@ const eventOf = (event: unknown): MailCalendarEvent => ({
   updated: text(field(event, "updated")) ?? null,
   recurrence: recurrenceOf(event),
   seriesId: text(field(event, "recurringEventId")) ?? null,
+  ...(field(event, "attendeesOmitted") === true ? { attendeesOmitted: true } : {}),
   revision: text(field(event, "etag")) ?? null,
   notifiesGuests: field(event, "organizer", "self") === true,
 });
@@ -579,6 +580,8 @@ const sendMessage = Effect.fn("KinGoogle.sendMessage")(function* (
   };
 });
 
+const SERIES_INSTANCE_MAX_PAGES = 20;
+
 const saveEvent = Effect.fn("KinGoogle.saveEvent")(function* (
   http: HttpClient.HttpClient,
   token: string,
@@ -591,14 +594,21 @@ const saveEvent = Effect.fn("KinGoogle.saveEvent")(function* (
     end: { dateTime: event.end, ...zone },
     ...(event.location === null ? {} : { location: event.location }),
     ...(event.notes === null ? {} : { description: event.notes }),
-    attendees: event.invitees.map((email) => ({ email })),
+    // Solo writes omit attendees so a concurrent guest addition can never be wiped.
+    ...(event.solo ? {} : { attendees: event.invitees.map((email) => ({ email })) }),
   };
   const events = calendarOf(event.calendarId);
   const saved = yield* api(
     { http, token },
     event.eventId === null ? events : `${events}/${encodeURIComponent(event.eventId)}`,
-    { sendUpdates: "all" },
-    { method: event.eventId === null ? "POST" : "PATCH", json: body },
+    { sendUpdates: event.solo ? "none" : "all" },
+    {
+      method: event.eventId === null ? "POST" : "PATCH",
+      json: body,
+      ...(event.solo && event.eventId !== null && event.revision != null
+        ? { revision: event.revision }
+        : {}),
+    },
   );
   return { messageId: null, threadId: null, eventId: text(field(saved, "id")) ?? event.eventId };
 });
@@ -731,6 +741,25 @@ const google: MailVendor = {
     api(context, `${calendarOf(calendarId)}/${encodeURIComponent(eventId)}`).pipe(
       Effect.map(eventOf),
     ),
+  seriesInstances: Effect.fn("KinGoogle.seriesInstances")(function* (context, calendarId, eventId) {
+    const url = `${calendarOf(calendarId)}/${encodeURIComponent(eventId)}/instances`;
+    const events: Array<MailCalendarEvent> = [];
+    let pageToken: string | undefined;
+    for (let page = 0; page < SERIES_INSTANCE_MAX_PAGES; page++) {
+      const answer = yield* api(context, url, {
+        maxResults: "250",
+        showDeleted: "false",
+        pageToken,
+      });
+      for (const item of list(field(answer, "items"))) {
+        events.push(eventOf(item));
+      }
+      const next = text(field(answer, "nextPageToken"));
+      if (next === undefined || next === "") return { events, complete: true };
+      pageToken = next;
+    }
+    return { events: [], complete: false };
+  }),
   calendarName: (context, calendarId) =>
     api(context, `${CALENDAR}/${encodeURIComponent(calendarId)}`).pipe(
       Effect.map((calendar) => text(field(calendar, "summary")) ?? null),
@@ -772,11 +801,11 @@ const google: MailVendor = {
   sentSince,
   sendMessage,
   saveEvent,
-  deleteEvent: (http, token, { calendarId, eventId, revision }) =>
+  deleteEvent: (http, token, { calendarId, eventId, revision, solo }) =>
     api(
       { http, token },
       `${calendarOf(calendarId)}/${encodeURIComponent(eventId)}`,
-      { sendUpdates: "all" },
+      { sendUpdates: solo ? "none" : "all" },
       { method: "DELETE", revision },
     ).pipe(Effect.as({ messageId: null, threadId: null, eventId })),
   declineEvent: (http, token, { calendarId, eventId, revision, account, guests }) => {

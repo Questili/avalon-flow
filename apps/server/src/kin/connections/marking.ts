@@ -308,20 +308,18 @@ export const mergeChangedMarks = (
   };
 };
 
-const VERDICT_RANK: Record<KinDecisionVerdict, number> = {
-  no: 0,
-  unsure: 1,
-  yes: 2,
-};
-
-const verdictWorsened = (previous: KinDecisionVerdict, next: KinDecisionVerdict): boolean =>
-  VERDICT_RANK[next] > VERDICT_RANK[previous];
+const allFirmNo = (marks: StoredToolMarks): boolean =>
+  marks.source !== "fallback" &&
+  marks.sendsMoney === "no" &&
+  marks.sendsMail === "no" &&
+  marks.changesAccess === "no" &&
+  marks.irreversibleDelete === "no";
 
 /**
- * True when re-marking a changed tool found a real risk escalation on any dimension
- * (`no → unsure`, `no → yes`, `unsure → yes`), when the classifier was down (`fallback`),
- * or when a previously un-marked row gained any non-`no` risk mark. Wording-only drift where
- * no mark gets worse returns false so an owner's Allowed choice survives.
+ * True when an owner's active Allowed choice must lapse on a tool definition change.
+ * Only tools whose previous AND new marks are all a firm `no` (with the classifier up)
+ * keep Allowed across wording changes. Any non-`no` prior mark (including `unsure` or `yes`),
+ * any worsening mark, or a classifier outage lapses Allowed back to Ask me.
  */
 export const marksWorsened = (
   previousMarksJson: string | null,
@@ -332,21 +330,10 @@ export const marksWorsened = (
     return true;
   }
   const prev = previousMarksJson === null ? Option.none() : decodeStoredMarks(previousMarksJson);
-  if (Option.isNone(prev)) {
-    return (
-      nextMerged.sendsMoney !== "no" ||
-      nextMerged.sendsMail !== "no" ||
-      nextMerged.changesAccess !== "no" ||
-      nextMerged.irreversibleDelete !== "no"
-    );
+  if (Option.isNone(prev) || !allFirmNo(prev.value)) {
+    return true;
   }
-  const p = prev.value;
-  return (
-    verdictWorsened(p.sendsMoney, nextMerged.sendsMoney) ||
-    verdictWorsened(p.sendsMail, nextMerged.sendsMail) ||
-    verdictWorsened(p.changesAccess, nextMerged.changesAccess) ||
-    verdictWorsened(p.irreversibleDelete, nextMerged.irreversibleDelete)
-  );
+  return !allFirmNo(nextMerged);
 };
 
 /**

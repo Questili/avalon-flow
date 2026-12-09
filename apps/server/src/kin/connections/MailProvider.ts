@@ -172,6 +172,15 @@ export type MailEvent = {
   readonly location: string | null;
   readonly notes: string | null;
   readonly invitees: ReadonlyArray<string>;
+  readonly revision?: string | null;
+  /** Solo write on the primary calendar: omits attendees, asks vendor not to notify, guards updates with If-Match. */
+  readonly solo?: boolean;
+};
+
+export type MailSeriesInstances = {
+  readonly events: ReadonlyArray<MailCalendarEvent>;
+  /** False when the series is unbounded, pagination hit a cap, or the vendor could not list every instance. */
+  readonly complete: boolean;
 };
 
 export type Sent = {
@@ -259,6 +268,9 @@ export type MailCalendarEvent = {
   readonly meeting: string | null;
   readonly recurrence: "single" | "occurrence" | "series" | null;
   readonly seriesId?: string | null;
+  /** Finite window covering a series master when the vendor's instance API requires bounds. */
+  readonly seriesWindow?: { readonly start: string; readonly end: string } | null;
+  readonly attendeesOmitted?: boolean;
   readonly revision: string | null;
   readonly notifiesGuests: boolean;
   readonly updated: string | null;
@@ -368,6 +380,12 @@ export interface MailVendor {
     calendarId: string | undefined,
     eventId: string,
   ) => Call<MailCalendarEvent>;
+  readonly seriesInstances: (
+    context: MailContext,
+    calendarId: string | undefined,
+    eventId: string,
+    master: MailCalendarEvent,
+  ) => Call<MailSeriesInstances>;
   /** A calendar's name as the account shows it, or null when it has none. */
   readonly calendarName: (context: MailContext, calendarId: string) => Call<string | null>;
   /**
@@ -528,10 +546,23 @@ export interface MailProvider {
     calendarId: string,
     eventId: string,
   ) => Call<MailCalendarEvent>;
+  readonly calendarSeriesInstances: (
+    http: HttpClient.HttpClient,
+    token: string,
+    mailbox: Mailbox,
+    calendarId: string,
+    eventId: string,
+    master: MailCalendarEvent,
+  ) => Call<MailSeriesInstances>;
   readonly deleteEvent: (
     http: HttpClient.HttpClient,
     token: string,
-    event: { readonly calendarId: string; readonly eventId: string; readonly revision: string },
+    event: {
+      readonly calendarId: string;
+      readonly eventId: string;
+      readonly revision: string;
+      readonly solo?: boolean;
+    },
   ) => Call<Sent>;
   readonly declineEvent: (
     http: HttpClient.HttpClient,
@@ -566,11 +597,14 @@ export { kinEmailOk as isPlainAddress };
 export const ownAddress = (mailbox: Mailbox, address: string) =>
   mailbox.addresses.some((own) => own.toLowerCase() === address.toLowerCase()) ||
   mailbox.account?.toLowerCase() === address.toLowerCase();
-/** True when any invitee is unknown or is not one of this mailbox's own addresses. */
+/** Only the connected account's own primary address counts as self for calendar invitee/organizer checks. */
+export const isPrimaryAccount = (mailbox: Mailbox, address: string) =>
+  mailbox.account !== null && mailbox.account.toLowerCase() === address.toLowerCase();
+/** True when any invitee is unknown or is not this account's own primary address (send-as aliases count as others). */
 export const hasOtherInvitees = (
   mailbox: Mailbox,
   addresses: ReadonlyArray<string | null>,
-): boolean => addresses.some((address) => address === null || !ownAddress(mailbox, address));
+): boolean => addresses.some((address) => address === null || !isPrimaryAccount(mailbox, address));
 /** The account's own spelling of one of its addresses, or the account when none matched. */
 export const receivedAmong = (mailbox: Mailbox, recipients: ReadonlyArray<string>) => {
   const found = recipients.find((address) => ownAddress(mailbox, address));

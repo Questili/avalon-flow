@@ -723,6 +723,8 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     saveEvent: vendor.saveEvent,
     calendarEvent: (http, token, mailbox, calendarId, eventId) =>
       vendor.event({ http, token, mailbox }, calendarId, eventId),
+    calendarSeriesInstances: (http, token, mailbox, calendarId, eventId, master) =>
+      vendor.seriesInstances({ http, token, mailbox }, calendarId, eventId, master),
     deleteEvent: vendor.deleteEvent,
     declineEvent: vendor.declineEvent,
     calendarName: (http, token, mailbox, calendarId) =>

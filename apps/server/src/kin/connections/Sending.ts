@@ -38,8 +38,8 @@ import { MAIL_BODY_MAX } from "../textLimits.ts";
 import { KinGatewayError } from "./McpGateway.ts";
 import {
   hasOtherInvitees,
+  isPrimaryAccount,
   MAIL_TOOL,
-  ownAddress,
   type Mailbox,
   type MailCalendarEvent,
   type MailProvider,
@@ -112,6 +112,8 @@ export const Prepared = Schema.Union([
     location: Schema.NullOr(Schema.String),
     notes: Schema.NullOr(Schema.String),
     invitees: Schema.Array(Schema.String),
+    /** Checked event revision for conditional solo updates (`If-Match`). */
+    revision: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
   Schema.TaggedStruct("eventDelete", {
     calendarId: Schema.String,
@@ -151,6 +153,12 @@ export const PreparedJson = Schema.fromJsonString(Prepared);
 const decodeFile = Schema.decodeUnknownOption(Schema.fromJsonString(KinDocFile));
 const refused = (message: string) => new KinGatewayError({ reason: "protocol", message });
 
+const otherOrganizerOf = (
+  mailbox: Mailbox,
+  event: Pick<MailCalendarEvent, "organizer" | "notifiesGuests">,
+) =>
+  event.organizer === null ? !event.notifiesGuests : !isPrimaryAccount(mailbox, event.organizer);
+
 // A title or calendar name is outside text: one line, so it can't add lines to the card.
 const deleteTarget = (event: MailCalendarEvent, eventId: string, mailbox: Mailbox) => {
   if (
@@ -166,12 +174,15 @@ const deleteTarget = (event: MailCalendarEvent, eventId: string, mailbox: Mailbo
         "Avalon Flow couldn't check this event (it may be cancelled or gone), so nothing was deleted. Check it in the calendar itself.",
       ),
     );
-  const otherGuests = hasOtherInvitees(
-    mailbox,
-    event.guests.map((guest) => guest.email),
-  );
-  const otherOrganizer = event.organizer !== null && !ownAddress(mailbox, event.organizer);
-  if ((otherGuests || otherOrganizer) && !event.notifiesGuests)
+  const otherGuests =
+    event.attendeesOmitted === true ||
+    hasOtherInvitees(
+      mailbox,
+      event.guests.map((guest) => guest.email),
+    );
+  const otherOrganizer = otherOrganizerOf(mailbox, event);
+  // Only refuse when someone else organized an event that has other guests (guest-less events ask on a card).
+  if (otherGuests && !event.notifiesGuests)
     return Effect.fail(
       refused(
         "Someone else organized this event, so nothing was deleted. Use calendar_decline_event to decline it.",
@@ -206,7 +217,10 @@ const declineTarget = (event: MailCalendarEvent, eventId: string, mailbox: Mailb
         "Avalon Flow couldn't check this event (it may be cancelled or gone), so nothing was declined. Check it in the calendar itself.",
       ),
     );
-  if (event.notifiesGuests || (event.organizer !== null && ownAddress(mailbox, event.organizer)))
+  if (
+    event.notifiesGuests ||
+    (event.organizer !== null && isPrimaryAccount(mailbox, event.organizer))
+  )
     return Effect.fail(
       refused(
         "This account organized this event, so it can't be declined. Use calendar_delete_event to cancel or delete it instead.",
@@ -636,12 +650,49 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
       calendarId,
       eventId,
     );
-    const { target, solo } = yield* deleteTarget(event, eventId, mailbox);
+    const { target, solo: masterSolo } = yield* deleteTarget(event, eventId, mailbox);
+    let solo = calendarId === "primary" && masterSolo;
+    let notifyGuests = target.notifyGuests;
+    if (solo && event.recurrence === "series") {
+      // Every occurrence/exception must be checked across all pages; any failure or truncation asks.
+      const instances =
+        typeof input.provider.calendarSeriesInstances === "function"
+          ? yield* input.provider
+              .calendarSeriesInstances(input.http, token, mailbox, calendarId, eventId, event)
+              .pipe(Effect.catch(() => Effect.succeed({ events: [], complete: false })))
+          : { events: [], complete: false };
+      if (!instances.complete) {
+        solo = false;
+      } else {
+        for (const occurrence of instances.events) {
+          if (occurrence.status === "cancelled") continue;
+          const occOtherGuests =
+            occurrence.attendeesOmitted === true ||
+            hasOtherInvitees(
+              mailbox,
+              occurrence.guests.map((guest) => guest.email),
+            );
+          if (occOtherGuests) {
+            solo = false;
+            notifyGuests = true;
+          }
+          if (otherOrganizerOf(mailbox, occurrence)) {
+            solo = false;
+          }
+        }
+      }
+    }
     const calendarName = yield* input.provider
       .calendarName(input.http, token, mailbox, calendarId)
       .pipe(Effect.orElseSucceed(() => null));
     return {
-      prepared: { _tag: "eventDelete", calendarId, calendarName, ...target } satisfies Prepared,
+      prepared: {
+        _tag: "eventDelete",
+        calendarId,
+        calendarName,
+        ...target,
+        notifyGuests,
+      } satisfies Prepared,
       solo,
     };
   }
@@ -704,12 +755,20 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
         : { title: existing.summary, start: existing.start, end: existing.end };
     const existingHasOthers =
       existing !== null &&
-      (hasOtherInvitees(
-        mailbox,
-        existing.guests.map((guest) => guest.email),
-      ) ||
-        (existing.organizer !== null && !ownAddress(mailbox, existing.organizer)));
-    const solo = !existingHasOthers && !hasOtherInvitees(mailbox, invitees);
+      (existing.attendeesOmitted === true ||
+        hasOtherInvitees(
+          mailbox,
+          existing.guests.map((guest) => guest.email),
+        ) ||
+        otherOrganizerOf(mailbox, existing));
+    const canGuardUpdate =
+      existing === null || (Boolean(existing.revision) && existing.status !== "cancelled");
+    const solo =
+      calendarId === "primary" &&
+      input.account !== null &&
+      canGuardUpdate &&
+      !existingHasOthers &&
+      !hasOtherInvitees(mailbox, invitees);
     const calendarName = yield* input.token.pipe(
       Effect.flatMap((token) =>
         input.provider.calendarName(input.http, token, mailbox, calendarId),
@@ -730,6 +789,7 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
         location: optional(args, "location"),
         notes: optional(args, "notes"),
         invitees,
+        ...(existing?.revision ? { revision: existing.revision } : {}),
       } satisfies Prepared,
       solo,
     };
@@ -1236,15 +1296,11 @@ export const sendMail = Effect.fn("KinSending.sendMail")(function* (
   http: HttpClient.HttpClient,
   token: string,
   prepared: Exclude<Prepared, { _tag: "call" }>,
-  accountOrMailbox: string | null | Mailbox,
+  mailbox: Mailbox,
   handOff: <A, E>(
     request: Effect.Effect<A, E>,
   ) => Effect.Effect<A, E | KinChatError | SqlError.SqlError>,
 ) {
-  const mailbox: Mailbox =
-    accountOrMailbox !== null && typeof accountOrMailbox === "object"
-      ? accountOrMailbox
-      : { account: accountOrMailbox, addresses: [] };
   if (prepared._tag === "event") return yield* handOff(provider.saveEvent(http, token, prepared));
   if (prepared._tag === "eventDelete") {
     const event = yield* provider.calendarEvent(

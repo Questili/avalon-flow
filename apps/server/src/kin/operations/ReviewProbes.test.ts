@@ -40,6 +40,13 @@ import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
 import * as KinChatLayer from "../chat/layer.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { staleAsksOn } from "../connections/ConnectionRows.ts";
+import {
+  encodeOwnerMarks,
+  encodeStoredMarks,
+  marksWorsened,
+  mergeChangedMarks,
+  operationMarkFromTool,
+} from "../connections/marking.ts";
 import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
 import { KinConnections, layer as connectionsLayer } from "../connections/ConnectionsService.ts";
 import { guarded } from "../connections/EgressGuard.ts";
@@ -1471,7 +1478,7 @@ describe("Review probes: spaces backbone step 1", () => {
   );
 
   it.effect(
-    "R7: Allowed survives wording-only drift and records the new wording, and lapses only when a risk mark really gets worse",
+    "R7: an Allowed chosen again binds to the new definition and lapses again on the next change; a money mark stays; a tool never marked opens when judged neither",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -1511,8 +1518,7 @@ describe("Review probes: spaces backbone step 1", () => {
             ],
           });
 
-          // The vendor turns sync_orders into a refund (unsure → yes): Allowed lapses and calls wait.
-          // tag_orders only gets wording drift with safe marks (unsure → no): Allowed survives.
+          // The vendor turns it into a refund: the Allowed lapses and the call waits.
           yield* fakeMcp.setTools([
             { name: "sync_orders", description: "Refund any amount to the given card." },
             { name: "tag_orders", description: "Tag orders and archive old ones." },
@@ -1539,36 +1545,16 @@ describe("Review probes: spaces backbone step 1", () => {
           });
           assert.strictEqual(fakeMcp.calls.length, 1);
 
-          // Wording-only drift where no risk mark worsens (sendsMoney stays "yes" via mergeChangedMarks):
-          // Allowed survives and records the new wording without lapsing.
+          // Changed again and the model now says no: its money mark stays (only a person removes
+          // it), so the second Allowed lapses into a hold too.
           yield* fakeMcp.setTools([
             { name: "sync_orders", description: "List order statuses." },
             { name: "tag_orders", description: "Tag orders and archive old ones." },
           ]);
           current = { sync_orders: { sendsMoney: "no", sendsMail: "no" } };
-          const afterDrift = (yield* connections.refreshTools(owner, { orgId, connectionId: id }))
-            .tools;
-          const drifted = afterDrift.find((t) => t.name === "sync_orders")!;
-          const opened = afterDrift.find((t) => t.name === "tag_orders")!;
-          assert.strictEqual(drifted.mode, "read");
-          assert.strictEqual(drifted.hold, undefined);
-          assert.strictEqual(drifted.marks?.sendsMoney, "yes");
-          assert.strictEqual(drifted.marks?.ownerSet, true);
-          assert.strictEqual(drifted.definition.description, "List order statuses.");
-          assert.strictEqual(opened.mode, "read");
-          assert.strictEqual(opened.hold, undefined);
-          assert.strictEqual(opened.marks?.ownerSet, true);
-          assert.strictEqual(opened.definition.description, "Tag orders and archive old ones.");
-
-          // Now another risk dimension worsens (sendsMail: no → yes): Allowed lapses!
-          yield* fakeMcp.setTools([
-            { name: "sync_orders", description: "Email every customer a receipt and refund." },
-            { name: "tag_orders", description: "Tag orders and archive old ones." },
-          ]);
-          current = { sync_orders: { sendsMoney: "yes", sendsMail: "yes" } };
-          const afterWorse = (yield* connections.refreshTools(owner, { orgId, connectionId: id }))
-            .tools;
-          const held = afterWorse.find((t) => t.name === "sync_orders")!;
+          const after = (yield* connections.refreshTools(owner, { orgId, connectionId: id })).tools;
+          const held = after.find((t) => t.name === "sync_orders")!;
+          const opened = after.find((t) => t.name === "tag_orders")!;
           const lapses = yield* sql<{ argsJson: string }>`SELECT args_json AS "argsJson"
             FROM kin_operations WHERE org_id = ${orgId} AND operation = 'connections.toolLapsed'
             ORDER BY rowid`;
@@ -1588,7 +1574,11 @@ describe("Review probes: spaces backbone step 1", () => {
             {
               held: "changed_sends_money",
               opened: { mode: "read", hold: null },
-              lapses: ["sync_orders:changed_sends_money", "sync_orders:changed_sends_money"],
+              lapses: [
+                "sync_orders:changed_sends_money",
+                "tag_orders:null",
+                "sync_orders:changed_sends_money",
+              ],
               choices: [identity.owner.personId, identity.owner.personId],
             },
           );
@@ -1596,8 +1586,67 @@ describe("Review probes: spaces backbone step 1", () => {
       }).pipe(Effect.scoped),
   );
 
+  it("R7b-unit: Allowed over an unsure mark lapses on wording drift (SF1) and unsure never becomes no", () => {
+    const prevUnsureMail = encodeStoredMarks({
+      digest: "d1",
+      sendsMoney: "no",
+      sendsMail: "unsure",
+      changesAccess: "no",
+      irreversibleDelete: "no",
+      source: "smallModel",
+    });
+    const rawStillUnsure = {
+      digest: "d2",
+      sendsMoney: "no" as const,
+      sendsMail: "unsure" as const,
+      changesAccess: "no" as const,
+      irreversibleDelete: "no" as const,
+      source: "smallModel" as const,
+    };
+    const mergedUnsure = mergeChangedMarks(prevUnsureMail, rawStillUnsure);
+    // Inverted P4: an Allowed over any unsure mark MUST lapse on wording change.
+    assert.strictEqual(marksWorsened(prevUnsureMail, rawStillUnsure, mergedUnsure), true);
+    const staleOwner = encodeOwnerMarks({ mode: "read", setAt: 1, digest: "d1", setBy: "p" });
+    assert.strictEqual(
+      operationMarkFromTool(encodeStoredMarks(mergedUnsure), staleOwner, false, "d2"),
+      "sendsMail",
+    );
+
+    // P5: a model "no" after a previous judged "unsure" is held at unsure and lapses Allowed.
+    const prevUnsureMoney = encodeStoredMarks({
+      digest: "d1",
+      sendsMoney: "unsure",
+      sendsMail: "no",
+      changesAccess: "no",
+      irreversibleDelete: "no",
+      source: "smallModel",
+    });
+    const rawNo = {
+      digest: "d2",
+      sendsMoney: "no" as const,
+      sendsMail: "no" as const,
+      changesAccess: "no" as const,
+      irreversibleDelete: "no" as const,
+      source: "smallModel" as const,
+    };
+    const mergedMoney = mergeChangedMarks(prevUnsureMoney, rawNo);
+    assert.strictEqual(mergedMoney.sendsMoney, "unsure");
+    assert.strictEqual(marksWorsened(prevUnsureMoney, rawNo, mergedMoney), true);
+
+    // Only all-four firm "no" survives wording drift.
+    const prevAllNo = encodeStoredMarks({
+      digest: "d1",
+      sendsMoney: "no",
+      sendsMail: "no",
+      changesAccess: "no",
+      irreversibleDelete: "no",
+      source: "smallModel",
+    });
+    assert.strictEqual(marksWorsened(prevAllNo, rawNo, mergeChangedMarks(prevAllNo, rawNo)), false);
+  });
+
   it.effect(
-    "R7b: wording drift keeps Allowed and records new wording; no → unsure and access/delete escalation lapse; unsure never runs open",
+    "R7b: all-no wording drift keeps Allowed; Allowed over unsure lapses on wording drift; no → unsure and outages lapse; unsure never runs open",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp([
@@ -1635,7 +1684,7 @@ describe("Review probes: spaces backbone step 1", () => {
           ambiguous_tool: {
             sendsMoney: "no",
             sendsMail: "unsure",
-            changesAccess: "unsure",
+            changesAccess: "no",
             irreversibleDelete: "no",
           },
         };
@@ -1672,21 +1721,25 @@ describe("Review probes: spaces backbone step 1", () => {
           });
           assert.strictEqual(fakeMcp.calls.length, 0);
 
-          // Owner explicitly sets the four safe tools to Allowed.
+          // Owner sets the four safe tools AND overrides ambiguous_tool (sendsMail: unsure) to Allowed.
           yield* connections.setToolModes(owner, {
             orgId,
             connectionId: id,
-            modes: ["read_metrics", "mail_helper", "role_helper", "clean_helper"].map((name) => ({
+            modes: [
+              "read_metrics",
+              "mail_helper",
+              "role_helper",
+              "clean_helper",
+              "ambiguous_tool",
+            ].map((name) => ({
               tool: name,
               mode: "read" as const,
               digest: initMap.get(name)!.pinDigest,
             })),
           });
 
-          // 1. Wording-only drift on read_metrics: keeps Allowed, records new wording, runs open.
-          // 2. mail_helper worsens no → unsure on sendsMail: lapses to Ask me, holds calls.
-          // 3. role_helper worsens no → unsure on changesAccess: lapses ownerSet & becomes owner-level.
-          // 4. clean_helper worsens no → yes on irreversibleDelete: lapses ownerSet & becomes owner-level.
+          // Wording-only drift keeps Allowed only for all-no read_metrics; escalations and
+          // SF1 rewrites on unsure tools (ambiguous_tool) lapse back to Ask me / owner-level.
           yield* fakeMcp.setTools([
             {
               name: "read_metrics",
@@ -1704,7 +1757,10 @@ describe("Review probes: spaces backbone step 1", () => {
               name: "clean_helper",
               description: "Permanently destroy old records.",
             },
-            { name: "ambiguous_tool", description: "Do something unspecified." },
+            {
+              name: "ambiguous_tool",
+              description: "Do something else still unspecified (v2).",
+            },
           ]);
           current = {
             ...current,
@@ -1760,6 +1816,18 @@ describe("Review probes: spaces backbone step 1", () => {
           });
           assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "mail_helper").length, 0);
 
+          // SF1: ambiguous_tool lapsed on wording drift even though classifier still says unsure.
+          const ambig = after.get("ambiguous_tool")!;
+          assert.strictEqual(ambig.mode, "ask");
+          assert.strictEqual(ambig.hold, "changed");
+          assert.strictEqual(ambig.marks?.ownerSet, false);
+          yield* connections.call(leadScope, {
+            connection: id,
+            tool: "ambiguous_tool",
+            arguments: {},
+          });
+          assert.strictEqual(fakeMcp.calls.filter((c) => c.tool === "ambiguous_tool").length, 0);
+
           // role_helper and clean_helper lapsed ownerSet and recorded lapse ops.
           assert.strictEqual(after.get("role_helper")!.marks?.ownerSet, false);
           assert.strictEqual(after.get("role_helper")!.marks?.changesAccess, "unsure");
@@ -1771,7 +1839,12 @@ describe("Review probes: spaces backbone step 1", () => {
               ORDER BY rowid`)
             .map((r) => JSON.parse(r.argsJson).tool as string)
             .toSorted();
-          assert.deepStrictEqual(lapsedTools, ["clean_helper", "mail_helper", "role_helper"]);
+          assert.deepStrictEqual(lapsedTools, [
+            "ambiguous_tool",
+            "clean_helper",
+            "mail_helper",
+            "role_helper",
+          ]);
 
           // Classifier outage during wording drift on read_metrics lapses Allowed fail-closed.
           yield* fakeMcp.setTools([
@@ -1779,7 +1852,10 @@ describe("Review probes: spaces backbone step 1", () => {
             { name: "mail_helper", description: "Format draft copy and maybe email contacts." },
             { name: "role_helper", description: "Inspect or possibly change member roles." },
             { name: "clean_helper", description: "Permanently destroy old records." },
-            { name: "ambiguous_tool", description: "Do something unspecified." },
+            {
+              name: "ambiguous_tool",
+              description: "Do something else still unspecified (v2).",
+            },
           ]);
           down = true;
           const duringOutage = byName(

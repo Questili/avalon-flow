@@ -111,11 +111,14 @@ export const KIN_CONNECTIONS_COPY = {
   sendsFrom: "Sends from",
   defaultAddress: "default",
   toolsTitle: "Tools",
-  toolsDetail:
-    "Off: agents can't use it. Read: agents use it when they need to, in chats only you can see. Ask me: nothing happens until you tap Confirm on a card showing exactly what it will do.",
-  modeOff: "Off",
+  toolsDetail: msg(
+    "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest or on another calendar still ask you. Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
+  ),
+  modeOff: msg("Off"),
+  modeAllowed: msg("Allowed"),
   modeRead: "Read",
   modeAsk: "Ask me",
+  modeAskFirst: msg("Ask me first"),
   modeWaitsForTap: msg("Waits for your tap"),
   toolsDetailHeld: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
@@ -403,12 +406,17 @@ type Modes = KinConnectionSetToolModesInput["modes"];
 export const kinToolMark = (row: KinToolRow, mode: KinConnectionToolMode): Modes =>
   mode === "off" ? [{ tool: row.name, mode }] : [{ tool: row.name, mode, digest: row.digest }];
 
-export const kinToolModeLabel = (mode: KinConnectionToolMode) =>
+/** One shared mode label for web and phone tool rows. */
+export const kinToolModeOptionLabel = (mode: KinConnectionToolMode, mail: boolean): string =>
   mode === "off"
     ? KIN_CONNECTIONS_COPY.modeOff
     : mode === "read"
-      ? KIN_CONNECTIONS_COPY.modeRead
-      : KIN_CONNECTIONS_COPY.modeAsk;
+      ? KIN_CONNECTIONS_COPY.modeAllowed
+      : mail
+        ? KIN_CONNECTIONS_COPY.modeAskFirst
+        : KIN_CONNECTIONS_COPY.modeWaitsForTap;
+
+export const kinToolModeLabel = (mode: KinConnectionToolMode) => kinToolModeOptionLabel(mode, true);
 
 /** The off tools with a suggested mark, unchanged since shown: one tap sets them. */
 export const kinSuggestedModes = (rows: ReadonlyArray<KinToolRow>): Modes =>
@@ -849,13 +857,15 @@ const KIN_MAIL_TOOL_COPY: Readonly<
   mail_send: { title: "Send an email", line: "A new email from this account." },
   mail_reply: { title: "Reply to a conversation", line: "An answer in a conversation." },
   calendar_save_event: {
-    title: "Add or change an event",
-    line: msg("Solo events can run without a tap; events with other invitees always ask you."),
+    title: msg("Add or change an event"),
+    line: msg(
+      "Events on your main calendar that only you are on can run without a tap. Anything with another guest or on another calendar asks you first.",
+    ),
   },
   calendar_delete_event: {
     title: msg("Delete an event"),
     line: msg(
-      "Solo events and solo series can run without a tap; events with other invitees always ask you.",
+      "Events and repeating series on your main calendar that only you are on can run without a tap. Anything with another guest or on another calendar asks you first.",
     ),
   },
   calendar_decline_event: {
@@ -877,11 +887,14 @@ export const KIN_MAIL_COPY = {
   providerAccounts: (preset: "google" | "microsoft") =>
     preset === "google" ? "Google accounts" : "Microsoft accounts",
   open: "Open",
-  sectionDetail:
-    "For every company account. Sending mail and events with other invitees always wait for you.",
+  sectionDetail: msg(
+    "For every company account. Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
+  ),
   /** Under a choice one account's tools don't share. */
   differsByTool: "Set differently for each tool below. Pick one to set them all.",
-  accountDetail: "Sending mail and events with other invitees always wait for you.",
+  accountDetail: msg(
+    "Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
+  ),
   add: "Add company account",
   addTitle: (provider: string) => `Add a ${provider} account`,
   empty: "Add a Google or Microsoft account and your agents can read mail and your calendar.",
@@ -942,33 +955,32 @@ export const KIN_MAIL_PERMISSIONS: ReadonlyArray<{
     permission: "read",
     title: "Read mail and calendar",
     options: [
-      { value: "read", label: "Allowed" },
-      { value: "ask", label: "Ask me first" },
-      { value: "off", label: "Off" },
+      { value: "read", label: KIN_CONNECTIONS_COPY.modeAllowed },
+      { value: "ask", label: KIN_CONNECTIONS_COPY.modeAskFirst },
+      { value: "off", label: KIN_CONNECTIONS_COPY.modeOff },
     ],
   },
   {
     permission: "send",
     title: "Send mail and replies",
     options: [
-      { value: "ask", label: "Ask me first" },
-      { value: "off", label: "Off" },
+      { value: "ask", label: KIN_CONNECTIONS_COPY.modeAskFirst },
+      { value: "off", label: KIN_CONNECTIONS_COPY.modeOff },
     ],
   },
   {
     permission: "calendar",
     title: "Add, change or delete calendar events",
     options: [
-      { value: "read", label: msg("Allowed") },
-      { value: "ask", label: "Ask me first" },
-      { value: "off", label: "Off" },
+      { value: "read", label: KIN_CONNECTIONS_COPY.modeAllowed },
+      { value: "ask", label: KIN_CONNECTIONS_COPY.modeAskFirst },
+      { value: "off", label: KIN_CONNECTIONS_COPY.modeOff },
     ],
   },
 ];
 
 /** A tool's mode in the same words as the rows above it. */
-export const kinMailModeLabel = (mode: KinConnectionToolMode) =>
-  mode === "read" ? "Allowed" : mode === "ask" ? "Ask me first" : "Off";
+export const kinMailModeLabel = (mode: KinConnectionToolMode) => kinToolModeOptionLabel(mode, true);
 
 /** One account's value for a permission: one mode, `mixed` across its tools, or null with none. */
 export type KinMailAccountValue = KinConnectionToolMode | "mixed";
@@ -1134,8 +1146,9 @@ export const KIN_CONNECTIONS_LIST = {
   stoppedSeveralDetail: "Agents can't use them until you sign in again. Open each one below.",
   ownMail: "Your own mail",
   companyMail: "Company mail",
-  companyMailDetail:
-    "Every agent can use these. Sending mail and events with other invitees always wait for you to confirm.",
+  companyMailDetail: msg(
+    "Every agent can use these. Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
+  ),
   addCompanyMail: "Add company mail",
   /** Company mailboxes shown before "Show N more": about a screen's worth. */
   companyMailShown: 8,
