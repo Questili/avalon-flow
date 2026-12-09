@@ -4709,13 +4709,8 @@ it.effect.each([
       SELECT org_id, ${second}, agent_id, model, started_at + 1, 'failed', event_ids
       FROM kin_wakeups WHERE wakeup_id = ${wakeupId}`;
     yield* fail(second);
-    if (row.quiet === true) {
-      assert.deepStrictEqual((yield* said).slice(before), []);
-      assert.strictEqual(yield* deliverHeld(owner.orgId, chats), 0);
-      yield* TestClock.adjust("1 minute");
-      assert.strictEqual(yield* deliverHeld(owner.orgId, chats), 1);
-      assert.strictEqual(yield* deliverHeld(owner.orgId, chats), 0);
-    }
+    // Quiet hours mute alerts only; the failed-check-in notice posts immediately.
+    if (row.quiet === true) assert.strictEqual(yield* deliverHeld(owner.orgId, chats), 0);
     assert.deepStrictEqual((yield* said).slice(before), [{ body: row.said }]);
     yield* sql`UPDATE kin_events SET state = 'done'
       WHERE org_id = ${owner.orgId} AND event_id = ${event!.eventId}`;

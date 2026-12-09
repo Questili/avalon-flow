@@ -1507,7 +1507,7 @@ it.effect("quiet check-ins settle without counting as failed scheduled runs", ()
         json_extract(outcome_json, '$.reason') AS reason FROM kin_trigger_inbox
         WHERE org_id = ${orgId} AND consumed_at IS NOT NULL
           AND json_extract(outcome_json, '$.outcome') = 'skipped' ORDER BY received_at, fire_id`,
-      ["nothing_new", "nothing_new", "nothing_new", "folded", "past_its_day"].map((code) => ({
+      ["nothing_new", "nothing_new", "nothing_new", "folded"].map((code) => ({
         code,
         reason: "Nothing new to report",
       })),

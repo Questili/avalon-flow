@@ -2,10 +2,10 @@
   "mcpToolListJsonBytes": 69657,
   "kinToolListJsonBytes": 3127,
   "kinInstructionsBytes": {
-    "owner": 10951,
-    "confined": 10940
+    "owner": 10972,
+    "confined": 10961
   },
-  "kinSharedInstructionsHash": "253c283153cbad7bab6581d0558f9e52e220a477b18eebfd2d76fe1151e6933e",
+  "kinSharedInstructionsHash": "f30694a09ee4b9fd25708dbcb4128a1837ac21798fe086b73504ba2334b0ba76",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -453,9 +453,9 @@
   },
   "kinToolIndexBytes": 9209,
   "kinTurnStartBytes": {
-    "claudeAgent": 36786,
-    "codex": 36648,
-    "acpRegistry": 38248,
-    "antigravity": 37037
+    "claudeAgent": 36918,
+    "codex": 36780,
+    "acpRegistry": 38380,
+    "antigravity": 37169
   }
 }

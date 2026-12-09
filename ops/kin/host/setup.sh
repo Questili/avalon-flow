@@ -2,28 +2,41 @@
 # Prepares a Linux machine to be the Kin host. Run as root (sudo) from the root-owned clone
 # /root/kin-ops only (README, "Install"): root runs what it installs from here.
 # Idempotent: re-running changes nothing that is already in place and never restarts a
-# running server. Only the `kin` user's home is touched, never the invoking user's ~/.t3.
+# running server. Creates both the `kin` service user and the powerless `kin-agent` user
+# with its folders, root-owned runner at /opt/kin-agent, socket-activated runner units,
+# aggregate slice, and sandbox tools.
+# Only the `kin` user's home, `/var/lib/kin-agent`, and `/opt/kin-agent` are touched,
+# never the invoking user's ~/.t3.
 #
-#   sudo /root/kin-ops/ops/kin/host/setup.sh [--dry-run] [--user kin] [--checkout /home/kin/t3code]
+#   sudo /root/kin-ops/ops/kin/host/setup.sh [--dry-run] [--user kin] [--agent-user kin-agent] [--checkout /home/kin/t3code] [--node /usr/bin/node]
 #
 # --checkout is kin's source clone. Builds live in ~kin/kin-builds; update.sh makes them.
 set -euo pipefail
 
 KIN_USER=kin
+AGENT_USER=kin-agent
+AGENT_HOME=/var/lib/kin-agent
+AGENT_OPT_DIR=/opt/kin-agent
+AGENT_CONFIG_DIR=/etc/kin-agent
+SYSTEM_UNIT_DIR=/etc/systemd/system
 CHECKOUT=""
+NODE_OVERRIDE=""
 DRY_RUN=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+AGENT_SRC="$(cd "$SCRIPT_DIR/.." && pwd)/agent"
 ORIG_ARGS=("$@")
 
 usage() {
-  sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --user) KIN_USER="${2:?--user needs a name}"; shift ;;
+    --agent-user) AGENT_USER="${2:?--agent-user needs a name}"; shift ;;
     --checkout) CHECKOUT="${2:?--checkout needs a path}"; shift ;;
+    --node) NODE_OVERRIDE="${2:?--node needs a path}"; shift ;;
     -h | --help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -38,22 +51,115 @@ run() {
   if [ "$DRY_RUN" -eq 0 ]; then "$@"; fi
 }
 
-# Root runs this script and installs units from its directory, so nobody else may be able to
-# change them: every file here and every directory above must be root-owned and not writable by
-# others. kin owns ~kin/t3code, so a run from there would hand root to kin.
-refuse_unsafe_source() {
-  local path="$SCRIPT_DIR" file
+# Run a command as an unprivileged user detached from root's controlling terminal
+# (prevents TIOCSTI injection on kernels where legacy_tiocsti=1).
+run_as_user() {
+  local account="$1"
+  shift
+  if command -v setsid >/dev/null 2>&1; then
+    setsid -w runuser -u "$account" -- "$@" </dev/null
+  else
+    runuser -u "$account" -- "$@" </dev/null
+  fi
+}
+
+# Run a bwrap probe under the same User, Group, NoNewPrivileges=yes, and
+# AppArmorProfile=-kin-agent-bwrap context as kin-agent@.service so the probe
+# cannot pass when the real unit would be blocked by AppArmor/NNP.
+run_bwrap_unit_probe() {
+  local bwrap_bin="$1"
+  shift
+  if command -v systemd-run >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemd-run --wait --pipe --quiet --collect \
+      --property="User=$AGENT_USER" \
+      --property="Group=$AGENT_USER" \
+      --property="NoNewPrivileges=yes" \
+      --property="AppArmorProfile=-kin-agent-bwrap" \
+      -- "$bwrap_bin" \
+      --unshare-user --disable-userns --unshare-net --unshare-pid \
+      --ro-bind / / --proc /proc --dev /dev -- "$@"
+  else
+    run_as_user "$AGENT_USER" "$bwrap_bin" \
+      --unshare-user --disable-userns --unshare-net --unshare-pid \
+      --ro-bind / / --proc /proc --dev /dev -- "$@"
+  fi
+}
+
+# Verify a path and every ancestor up to / are root-owned and not group/other writable.
+# When allow_tmp_root=1, /tmp itself (1777) is allowed for test staging dirs.
+check_root_owned_tree_ancestors() {
+  local path="$1" allow_tmp_root="${2:-0}" cur="$1" mode
   while :; do
-    [ "$(stat -c %u "$path")" = 0 ] || refuse "$path isn't owned by root. Run this from /root/kin-ops (README, \"Install\")."
-    [ $((8#$(stat -c %a "$path") & 8#022)) -eq 0 ] || [ "$(stat -c %a "$path")" = 1777 ] ||
-      refuse "$path is writable by others. Run this from /root/kin-ops."
-    [ "$path" = / ] && break
-    path="$(dirname "$path")"
+    [ ! -L "$cur" ] || return 1
+    [ "$(stat -c %u "$cur" 2>/dev/null || echo 1)" = 0 ] || return 1
+    mode="$(stat -c %a "$cur" 2>/dev/null || echo 777)"
+    if [ $((8#$mode & 8#022)) -ne 0 ]; then
+      if [ "$allow_tmp_root" -eq 1 ] && [ "$cur" = /tmp ] && [ "$mode" = 1777 ]; then
+        :
+      else
+        return 1
+      fi
+    fi
+    [ "$cur" = / ] && break
+    cur="$(dirname "$cur")"
   done
+  return 0
+}
+
+# Verify an executable path (and its canonical target if it is a root-owned symlink)
+# resides solely under root-owned, non-group/other-writable directories (never /tmp).
+is_safe_root_binary() {
+  local candidate="$1" resolved
+  [ -n "$candidate" ] && [ "${candidate#/}" != "$candidate" ] || return 1
+  [ -x "$candidate" ] || return 1
+  if [ -L "$candidate" ]; then
+    [ "$(stat -c %u "$candidate" 2>/dev/null || echo 1)" = 0 ] || return 1
+    check_root_owned_tree_ancestors "$(dirname "$candidate")" 0 || return 1
+  else
+    check_root_owned_tree_ancestors "$candidate" 0 || return 1
+  fi
+  resolved="$(readlink -f "$candidate" 2>/dev/null || true)"
+  [ -n "$resolved" ] && [ -f "$resolved" ] && [ ! -L "$resolved" ] && [ -x "$resolved" ] || return 1
+  check_root_owned_tree_ancestors "$resolved" 0 || return 1
+  return 0
+}
+
+RUNNER_FILES=(
+  runner.ts
+  client.ts
+  protocol.ts
+  internetRule.ts
+  providers.ts
+  inside.sh
+  selftest.sh
+  package.json
+  package-lock.json
+)
+
+# Root runs this script and installs units and /opt/kin-agent from its directory, so nobody else
+# may be able to change them: every file here and every directory above must be root-owned,
+# not a symlink, and not writable by others. kin owns ~kin/t3code, so running from there hands root to kin.
+refuse_unsafe_source() {
+  local file
+  check_root_owned_tree_ancestors "$SCRIPT_DIR" 1 ||
+    refuse "$SCRIPT_DIR (or an ancestor) isn't a root-owned, non-writable directory. Run this from /root/kin-ops (README, \"Install\")."
   for file in "$SCRIPT_DIR"/*; do
+    [ ! -L "$file" ] || refuse "$file is a symlink."
     [ "$(stat -c %u "$file")" = 0 ] || refuse "$file isn't owned by root."
     [ $((8#$(stat -c %a "$file") & 8#022)) -eq 0 ] || refuse "$file is writable by others."
   done
+  if [ -e "$AGENT_SRC" ] || [ -L "$AGENT_SRC" ]; then
+    [ ! -L "$AGENT_SRC" ] && [ -d "$AGENT_SRC" ] || refuse "$AGENT_SRC must be a real directory (not a symlink)."
+    check_root_owned_tree_ancestors "$AGENT_SRC" 1 ||
+      refuse "$AGENT_SRC (or an ancestor) isn't root-owned and non-writable."
+    for file in "${RUNNER_FILES[@]}"; do
+      if [ -e "$AGENT_SRC/$file" ] || [ -L "$AGENT_SRC/$file" ]; then
+        [ ! -L "$AGENT_SRC/$file" ] && [ -f "$AGENT_SRC/$file" ] || refuse "$AGENT_SRC/$file must be a regular file."
+        [ "$(stat -c %u "$AGENT_SRC/$file")" = 0 ] || refuse "$AGENT_SRC/$file isn't owned by root."
+        [ $((8#$(stat -c %a "$AGENT_SRC/$file") & 8#022)) -eq 0 ] || refuse "$AGENT_SRC/$file is writable by others."
+      fi
+    done
+  fi
 }
 
 if [ "$DRY_RUN" -eq 0 ]; then
@@ -66,42 +172,134 @@ elif [ "$(uname -s)" != Linux ]; then
 fi
 
 user_exists() { id -u "$KIN_USER" >/dev/null 2>&1; }
+agent_exists() { id -u "$AGENT_USER" >/dev/null 2>&1; }
 home_of() {
   if command -v getent >/dev/null; then getent passwd "$1" | cut -d: -f6; fi
 }
+shell_of() {
+  if command -v getent >/dev/null; then getent passwd "$1" | cut -d: -f7; fi
+}
+valid_username() {
+  [[ "$1" =~ ^[a-z_][a-z0-9_-]*$ ]]
+}
+refuse_denied_groups() {
+  local account="$1" group
+  for group in $(id -nG "$account"); do
+    case "$group" in
+      sudo | wheel | admin | root | docker | lxd | libvirt | disk) refuse "$account is in the $group group." ;;
+    esac
+  done
+}
+# Reads a file inside $KIN_HOME as $KIN_USER so root never follows a symlink kin planted.
+read_as_kin() {
+  if [ "$DRY_RUN" -eq 0 ] && user_exists; then
+    run_as_user "$KIN_USER" cat "$1" 2>/dev/null || true
+  elif [ -f "$1" ]; then
+    cat "$1" 2>/dev/null || true
+  fi
+}
 
 # Guards run before anything is created: a refused run leaves no account behind.
-# This script manages a dedicated, unprivileged kin account only.
+# This script manages dedicated, unprivileged kin and agent accounts only.
+valid_username "$KIN_USER" || refuse "--user '$KIN_USER' is not a valid Linux username."
+valid_username "$AGENT_USER" || refuse "--agent-user '$AGENT_USER' is not a valid Linux username."
 KIN_HOME="/home/$KIN_USER"
 if user_exists; then KIN_HOME="$(home_of "$KIN_USER")"; fi
+case "$KIN_HOME" in
+  *"|"* | *"&"* | *"\\"*) refuse "$KIN_USER's home ($KIN_HOME) contains a forbidden template character ('|', '&', or '\\')." ;;
+esac
 CHECKOUT="${CHECKOUT:-$KIN_HOME/t3code}"
 CURRENT="$KIN_HOME/kin-current"
 [ "$KIN_USER" != root ] || refuse "$KIN_USER is root. Use a dedicated user."
+[ "$AGENT_USER" != root ] || refuse "$AGENT_USER is root. Use a dedicated agent user."
+[ "$AGENT_USER" != "$KIN_USER" ] || refuse "--agent-user ($AGENT_USER) must be different from --user ($KIN_USER)."
 [ "$KIN_HOME" != "${HOME:-}" ] || refuse "$KIN_USER's home ($KIN_HOME) is this shell's \$HOME."
 for invoker in "${SUDO_USER:-}" "$(id -un)"; do
   if [ -z "$invoker" ] || [ "$invoker" = root ]; then continue; fi
   [ "$KIN_HOME" != "$(home_of "$invoker")" ] || refuse "$KIN_USER's home ($KIN_HOME) is $invoker's home."
+  [ "$AGENT_USER" != "$invoker" ] || refuse "$AGENT_USER is the invoking user."
 done
 login_uid="$(cat /proc/self/loginuid 2>/dev/null || true)"
 if [ -n "$login_uid" ] && [ "$login_uid" != 4294967295 ] && command -v getent >/dev/null; then
-  login_home="$(getent passwd "$login_uid" | cut -d: -f6)"
+  login_entry="$(getent passwd "$login_uid" || true)"
+  login_name="$(printf '%s\n' "$login_entry" | cut -d: -f1)"
+  login_home="$(printf '%s\n' "$login_entry" | cut -d: -f6)"
   [ "$KIN_HOME" != "$login_home" ] || refuse "$KIN_USER's home ($KIN_HOME) is the logged-in user's home."
+  [ "$AGENT_USER" != "$login_name" ] || refuse "$AGENT_USER is the logged-in user."
 fi
 if user_exists; then
   existing_uid="$(id -u "$KIN_USER")"
   [ "$existing_uid" -ge 1000 ] || refuse "$KIN_USER has uid $existing_uid, a system account."
-  for group in $(id -nG "$KIN_USER"); do
-    case "$group" in
-      sudo | wheel | admin | root | docker | lxd | libvirt | disk) refuse "$KIN_USER is in the $group group." ;;
-    esac
+  refuse_denied_groups "$KIN_USER"
+fi
+if agent_exists; then
+  existing_agent_uid="$(id -u "$AGENT_USER")"
+  [ "$existing_agent_uid" -ne 0 ] || refuse "$AGENT_USER has uid 0."
+  [ "$existing_agent_uid" -lt 1000 ] || refuse "$AGENT_USER has uid $existing_agent_uid (>= 1000, not a system account)."
+  if user_exists && [ "$existing_agent_uid" -eq "$(id -u "$KIN_USER")" ]; then
+    refuse "$AGENT_USER shares uid $existing_agent_uid with $KIN_USER."
+  fi
+  existing_agent_home="$(home_of "$AGENT_USER")"
+  [ "$existing_agent_home" = "$AGENT_HOME" ] || refuse "$AGENT_USER's home is '$existing_agent_home', expected $AGENT_HOME."
+  existing_agent_shell="$(shell_of "$AGENT_USER")"
+  case "$existing_agent_shell" in
+    /usr/sbin/nologin | /sbin/nologin | /bin/false) ;;
+    *) refuse "$AGENT_USER has shell '$existing_agent_shell' (expected nologin)." ;;
+  esac
+  refuse_denied_groups "$AGENT_USER"
+  existing_agent_groups="$(id -nG "$AGENT_USER")"
+  [ "$existing_agent_groups" = "$AGENT_USER" ] || refuse "$AGENT_USER has extra groups ($existing_agent_groups); expected only $AGENT_USER."
+fi
+if [ "$(uname -s)" = Linux ]; then
+  [ ! -L "$KIN_HOME" ] || refuse "$KIN_HOME is a symlink."
+  [ ! -L "$AGENT_HOME" ] || refuse "$AGENT_HOME is a symlink."
+  if [ -e "$AGENT_HOME" ]; then
+    [ -d "$AGENT_HOME" ] || refuse "$AGENT_HOME exists and is not a directory."
+    [ "$(stat -c '%u:%g' "$AGENT_HOME")" = "0:0" ] || refuse "$AGENT_HOME is not owned by root:root."
+    [ $((8#$(stat -c %a "$AGENT_HOME") & 8#022)) -eq 0 ] || refuse "$AGENT_HOME is writable by group or others."
+  fi
+  for sub in work homes in tools; do
+    [ ! -L "$AGENT_HOME/$sub" ] || refuse "$AGENT_HOME/$sub is a symlink."
+    if [ -e "$AGENT_HOME/$sub" ] && [ ! -d "$AGENT_HOME/$sub" ]; then
+      refuse "$AGENT_HOME/$sub exists and is not a directory."
+    fi
   done
+  [ ! -L "$AGENT_OPT_DIR" ] || refuse "$AGENT_OPT_DIR is a symlink."
+  if [ -e "$AGENT_OPT_DIR" ]; then
+    [ -d "$AGENT_OPT_DIR" ] || refuse "$AGENT_OPT_DIR exists and is not a directory."
+    [ "$(stat -c '%u:%g' "$AGENT_OPT_DIR")" = "0:0" ] || refuse "$AGENT_OPT_DIR is not owned by root:root."
+    [ $((8#$(stat -c %a "$AGENT_OPT_DIR") & 8#022)) -eq 0 ] || refuse "$AGENT_OPT_DIR is writable by group or others."
+  fi
+  [ ! -L "$AGENT_CONFIG_DIR" ] || refuse "$AGENT_CONFIG_DIR is a symlink."
+  if [ -e "$AGENT_CONFIG_DIR" ]; then
+    [ -d "$AGENT_CONFIG_DIR" ] && [ "$(stat -c '%u:%g' "$AGENT_CONFIG_DIR")" = "0:0" ] &&
+      [ $((8#$(stat -c %a "$AGENT_CONFIG_DIR") & 8#022)) -eq 0 ] ||
+      refuse "$AGENT_CONFIG_DIR is not a root-owned, non-writable directory."
+  fi
+  [ ! -L /etc/t3code ] || refuse "/etc/t3code is a symlink."
+  [ ! -L /etc/t3code/policy.json ] || refuse "/etc/t3code/policy.json is a symlink."
 fi
 case "$CHECKOUT" in
   "$KIN_HOME"/*) ;;
   *) refuse "--checkout $CHECKOUT is not under $KIN_HOME." ;;
 esac
-if [ -e "$CHECKOUT" ] && [ "$(uname -s)" = Linux ] && [ "$(stat -c %U "$CHECKOUT")" != "$KIN_USER" ]; then
-  refuse "$CHECKOUT is not owned by $KIN_USER."
+if [ "$DRY_RUN" -eq 0 ] && [ "$(uname -s)" = Linux ] && user_exists; then
+  # Check checkout as $KIN_USER so root never resolves a symlink inside $KIN_HOME.
+  if run_as_user "$KIN_USER" test -L "$CHECKOUT" 2>/dev/null; then
+    refuse "$CHECKOUT is a symlink."
+  fi
+  if run_as_user "$KIN_USER" test -e "$CHECKOUT" 2>/dev/null && ! run_as_user "$KIN_USER" test -O "$CHECKOUT" 2>/dev/null; then
+    refuse "$CHECKOUT is not owned by $KIN_USER."
+  fi
+fi
+
+# Read the server port from service.env (default 3773), matching update.sh.
+# Validated before creating any user or folder so a bad port refuses cleanly.
+SERVICE_ENV_CONTENT="$(read_as_kin "$KIN_HOME/.t3/service.env")"
+KIN_PORT="$(printf '%s\n' "$SERVICE_ENV_CONTENT" | sed -n 's/^ *\(export \)\{0,1\}T3CODE_PORT=["'\'']\{0,1\}\([0-9]*\).*/\2/p' | tail -n1)"
+KIN_PORT="${KIN_PORT:-3773}"
+if ! [[ "$KIN_PORT" =~ ^[0-9]+$ ]] || [ "$KIN_PORT" -lt 1 ] || [ "$KIN_PORT" -gt 65535 ]; then
+  refuse "T3CODE_PORT '$KIN_PORT' in $KIN_HOME/.t3/service.env is not a valid TCP port."
 fi
 
 # 1. The kin user.
@@ -110,19 +308,503 @@ if user_exists; then
 else
   run useradd --create-home --home-dir "$KIN_HOME" --shell /bin/bash "$KIN_USER"
 fi
+if [ -d "$KIN_HOME" ] && [ ! -L "$KIN_HOME" ] && [ "$(uname -s)" = Linux ] &&
+  check_root_owned_tree_ancestors "$(dirname "$KIN_HOME")" 0 &&
+  [ $((8#$(stat -c %a "$KIN_HOME") & 8#007)) -ne 0 ]; then
+  run chmod o-rwx "$KIN_HOME"
+fi
 KIN_UID="$(id -u "$KIN_USER" 2>/dev/null || echo '<uid>')"
 
-as_kin() {
-  sudo -u "$KIN_USER" -H env \
-    XDG_RUNTIME_DIR="/run/user/$KIN_UID" \
-    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$KIN_UID/bus" \
-    PATH="$KIN_HOME/.local/bin:$KIN_HOME/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin" \
-    "$@"
+# 1b. The powerless agent user, its folders, root-owned runner, sandbox tools, AppArmor handling, and units.
+# Failures in sandbox prerequisites (old bubblewrap, missing tools, AppArmor conflict, missing root Node)
+# skip the fence parts with a clear message instead of aborting kin-server setup.
+FENCE_SKIPPED_REASON=""
+FENCE_BWRAP_BIN="/usr/bin/bwrap"
+APPARMOR_DESC="restriction off"
+FENCE_UNIT_CHANGED=0
+SOCKET_CHANGED=0
+
+# Remove legacy per-user nftables firewall artifacts if a host previously installed the old F1.
+if [ -e "$SYSTEM_UNIT_DIR/kin-agent-firewall.service" ] || [ -L "$SYSTEM_UNIT_DIR/kin-agent-firewall.service" ]; then
+  run systemctl disable --now kin-agent-firewall.service || true
+  run rm -f "$SYSTEM_UNIT_DIR/kin-agent-firewall.service"
+  FENCE_UNIT_CHANGED=1
+fi
+if [ -e "$AGENT_CONFIG_DIR/firewall.nft" ] || [ -L "$AGENT_CONFIG_DIR/firewall.nft" ]; then
+  run rm -f "$AGENT_CONFIG_DIR/firewall.nft"
+fi
+if [ "$(uname -s)" = Linux ] && command -v nft >/dev/null 2>&1 && nft list table inet kin_agent >/dev/null 2>&1; then
+  run nft delete table inet kin_agent || true
+fi
+
+# Distro-signed sandbox tools needed by @anthropic-ai/sandbox-runtime on Linux.
+MISSING_SANDBOX_PKGS=()
+if [ "$(uname -s)" != Linux ]; then
+  MISSING_SANDBOX_PKGS=(bubblewrap socat ripgrep)
+else
+  command -v bwrap >/dev/null 2>&1 || MISSING_SANDBOX_PKGS+=(bubblewrap)
+  command -v socat >/dev/null 2>&1 || MISSING_SANDBOX_PKGS+=(socat)
+  command -v rg >/dev/null 2>&1 || MISSING_SANDBOX_PKGS+=(ripgrep)
+fi
+if [ "${#MISSING_SANDBOX_PKGS[@]}" -gt 0 ]; then
+  if [ "$(uname -s)" != Linux ] || command -v apt-get >/dev/null 2>&1; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      run env DEBIAN_FRONTEND=noninteractive apt-get update
+      run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${MISSING_SANDBOX_PKGS[@]}"
+    else
+      if ! { run env DEBIAN_FRONTEND=noninteractive apt-get update &&
+        run env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${MISSING_SANDBOX_PKGS[@]}"; }; then
+        say "Could not install sandbox packages (${MISSING_SANDBOX_PKGS[*]}): install them manually and re-run setup.sh."
+      fi
+    fi
+  else
+    say "Missing sandbox packages (${MISSING_SANDBOX_PKGS[*]}): install them with your package manager and re-run setup.sh."
+  fi
+else
+  say "Sandbox packages (bubblewrap, socat, ripgrep) are installed."
+fi
+
+# Verify bubblewrap is non-setuid, >= 0.8 (--disable-userns), and patched for CVE-2026-87766 (USN-8779-1).
+bwrap_pkg_version() {
+  if command -v dpkg-query >/dev/null 2>&1; then
+    dpkg-query -W -f='${Version}\n' bubblewrap 2>/dev/null || true
+  fi
 }
-# Creates a directory owned by kin when it is missing; leaves an existing one's mode alone.
+bwrap_upstream_version() {
+  bwrap --version 2>/dev/null | sed -n 's/^bubblewrap \([0-9][0-9.]*\).*/\1/p' | head -n1
+}
+version_ge() {
+  if command -v dpkg >/dev/null 2>&1; then
+    dpkg --compare-versions "$1" ge "$2"
+  else
+    [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]
+  fi
+}
+bwrap_problem() {
+  local bin up pkg os_id="" os_ver=""
+  bin="$(command -v bwrap 2>/dev/null || true)"
+  [ -n "$bin" ] || { echo "bubblewrap is not installed."; return 0; }
+  if [ -u "$bin" ]; then
+    echo "$bin is setuid; bubblewrap must not be setuid. Install your distribution's standard non-setuid bubblewrap package."
+    return 0
+  fi
+  up="$(bwrap_upstream_version)"
+  if [ -z "$up" ] || ! version_ge "$up" "0.8.0"; then
+    echo "bubblewrap ${up:-unknown} is older than 0.8 (needed for --disable-userns). Upgrade bubblewrap and re-run setup.sh."
+    return 0
+  fi
+  if [ -r /etc/os-release ]; then
+    os_id="$(sed -n 's/^ID=//p' /etc/os-release | tr -d '"' | head -n1)"
+    os_ver="$(sed -n 's/^VERSION_ID=//p' /etc/os-release | tr -d '"' | head -n1)"
+  fi
+  pkg="$(bwrap_pkg_version)"
+  if [ "$os_id" = ubuntu ] && [ "$os_ver" = 26.04 ] && [ -n "$pkg" ]; then
+    if ! version_ge "$pkg" "0.11.1-1ubuntu0.2"; then
+      echo "bubblewrap $pkg is vulnerable to CVE-2026-87766 (USN-8779-1; need >= 0.11.1-1ubuntu0.2). Run: sudo apt-get update && sudo apt-get install --only-upgrade bubblewrap"
+      return 0
+    fi
+  elif [ "$os_id" = ubuntu ] && [ "$os_ver" = 24.04 ] && [ -n "$pkg" ]; then
+    if ! version_ge "$pkg" "0.9.0-1ubuntu0.2"; then
+      echo "bubblewrap $pkg is vulnerable to CVE-2026-87766 (USN-8779-1; need >= 0.9.0-1ubuntu0.2). Run: sudo apt-get update && sudo apt-get install --only-upgrade bubblewrap"
+      return 0
+    fi
+  else
+    if ! version_ge "$up" "0.12.0"; then
+      echo "bubblewrap $up is vulnerable to CVE-2026-87766 (need upstream >= 0.12.0 or a patched Ubuntu package). Upgrade bubblewrap and re-run setup.sh."
+      return 0
+    fi
+  fi
+}
+
+# Locate a root-owned Node >= 22.12 (native TypeScript stripping) without touching $KIN_HOME.
+find_root_node() {
+  local cand resolved ver
+  local candidates=()
+  if [ -n "$NODE_OVERRIDE" ]; then
+    candidates+=("$NODE_OVERRIDE")
+  fi
+  candidates+=(/usr/bin/node /usr/local/bin/node)
+  if command -v node >/dev/null 2>&1; then
+    candidates+=("$(command -v node)")
+  fi
+  for cand in "${candidates[@]}"; do
+    [ -n "$cand" ] || continue
+    is_safe_root_binary "$cand" || continue
+    resolved="$(readlink -f "$cand")"
+    ver="$("$resolved" -p 'process.versions.node' 2>/dev/null || true)"
+    if [ -n "$ver" ] && version_ge "$ver" "22.12.0"; then
+      echo "$resolved"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Locate a root-owned npm binary matching the root-owned Node when available.
+find_root_npm() {
+  local node_bin="$1" cand
+  for cand in "$(dirname "$node_bin")/npm" /usr/bin/npm /usr/local/bin/npm "$(command -v npm 2>/dev/null || true)"; do
+    [ -n "$cand" ] || continue
+    is_safe_root_binary "$cand" || continue
+    readlink -f "$cand"
+    return 0
+  done
+  return 1
+}
+
+if [ "$DRY_RUN" -eq 0 ]; then
+  bwrap_err="$(bwrap_problem)"
+  if [ -n "$bwrap_err" ]; then
+    FENCE_SKIPPED_REASON="$bwrap_err"
+  elif ! command -v socat >/dev/null 2>&1 || ! command -v rg >/dev/null 2>&1; then
+    FENCE_SKIPPED_REASON="missing sandbox tools (need bubblewrap, socat, and ripgrep)."
+  fi
+fi
+
+# Only used on root-owned parent directories ($AGENT_HOME, /opt) and their direct children, after refusing symlinks.
+AGENT_DIRS_CHANGED=0
+ensure_owned_dir() {
+  local mode="$1" owner="$2" group="$3" dir="$4"
+  [ ! -L "$dir" ] || refuse "$dir is a symlink."
+  if [ -d "$dir" ] && [ "$(uname -s)" = Linux ] && [ "$(stat -c '%U:%G:%a' "$dir")" = "$owner:$group:${mode#0}" ]; then
+    return
+  fi
+  run install -d -m "$mode" -o "$owner" -g "$group" "$dir"
+  AGENT_DIRS_CHANGED=1
+}
+
+render_fence_template() {
+  sed \
+    -e "s|@KIN_USER@|$KIN_USER|g" \
+    -e "s|@KIN_HOME@|$KIN_HOME|g" \
+    -e "s|@AGENT_USER@|$AGENT_USER|g" \
+    -e "s|@T3CODE_PORT@|$KIN_PORT|g" \
+    "$1"
+}
+
+install_fence_file() {
+  local src="$1" dst="$2" kind="$3" tmp
+  [ ! -L "$dst" ] || refuse "$dst is a symlink."
+  tmp="$(mktemp)"
+  render_fence_template "$src" >"$tmp"
+  if [ -f "$dst" ] && cmp -s "$tmp" "$dst" && { [ "$(uname -s)" != Linux ] || [ "$(stat -c '%U:%G:%a' "$dst")" = "root:root:644" ]; }; then
+    say "$dst is current."
+    rm -f "$tmp"
+    return 0
+  fi
+  printf '+ install -m 0644 -o root -g root %s %s\n' "$src" "$dst"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    install -m 0644 -o root -g root "$tmp" "$dst"
+  fi
+  rm -f "$tmp"
+  case "$kind" in
+    socket-unit) FENCE_UNIT_CHANGED=1; SOCKET_CHANGED=1 ;;
+    service-unit | slice-unit) FENCE_UNIT_CHANGED=1 ;;
+  esac
+}
+
+# Install root-owned /opt/kin-agent from root-owned $AGENT_SRC (regular files only, zero symlinks).
+install_opt_runner() {
+  local root_node root_npm file mode lock_changed=0 need_modules=0 src_file dst_file stage_dir rel
+  if [ ! -f "$AGENT_SRC/runner.ts" ]; then
+    return 0
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    run install -d -m 0755 -o root -g root "$AGENT_OPT_DIR"
+    printf '+ install root-owned agent runner files, Node, and pinned sandbox-runtime into %s\n' "$AGENT_OPT_DIR"
+    return 0
+  fi
+
+  root_node="$(find_root_node || true)"
+  if [ -z "$root_node" ]; then
+    FENCE_SKIPPED_REASON="no root-owned Node >= 22.12 found (install system nodejs >= 22.12 or pass --node <root-owned-path>)."
+    return 0
+  fi
+
+  ensure_owned_dir 0755 root root "$AGENT_OPT_DIR"
+
+  # Copy Node binary into /opt/kin-agent/node so it is root-owned and reachable under ProtectHome=tmpfs.
+  [ ! -L "$AGENT_OPT_DIR/node" ] || refuse "$AGENT_OPT_DIR/node is a symlink."
+  if [ ! -f "$AGENT_OPT_DIR/node" ] || ! cmp -s "$root_node" "$AGENT_OPT_DIR/node" ||
+    [ "$(stat -c '%U:%G:%a' "$AGENT_OPT_DIR/node")" != "root:root:755" ]; then
+    run install -m 0755 -o root -g root "$root_node" "$AGENT_OPT_DIR/node"
+  fi
+
+  for file in "${RUNNER_FILES[@]}"; do
+    src_file="$AGENT_SRC/$file"
+    dst_file="$AGENT_OPT_DIR/$file"
+    [ -f "$src_file" ] || continue
+    [ ! -L "$src_file" ] || refuse "$src_file is a symlink."
+    [ ! -L "$dst_file" ] || refuse "$dst_file is a symlink."
+    case "$file" in
+      *.sh) mode=0755 ;;
+      *) mode=0644 ;;
+    esac
+    if [ ! -f "$dst_file" ] || ! cmp -s "$src_file" "$dst_file" ||
+      [ "$(stat -c '%U:%G:%a' "$dst_file")" != "root:root:${mode#0}" ]; then
+      if [ "$file" = "package-lock.json" ]; then lock_changed=1; fi
+      run install -m "$mode" -o root -g root "$src_file" "$dst_file"
+    fi
+  done
+
+  if [ ! -f "$AGENT_OPT_DIR/node_modules/@anthropic-ai/sandbox-runtime/package.json" ] || [ "$lock_changed" -eq 1 ]; then
+    need_modules=1
+  elif [ -n "$(find "$AGENT_OPT_DIR/node_modules" -type l -print -quit 2>/dev/null)" ]; then
+    need_modules=1
+  fi
+
+  if [ "$need_modules" -eq 1 ]; then
+    stage_dir="$(mktemp -d "$AGENT_OPT_DIR.stage-XXXXXX")"
+    chmod 0755 "$stage_dir"
+    if [ -f "$AGENT_SRC/node_modules/@anthropic-ai/sandbox-runtime/package.json" ]; then
+      # Copy pre-installed root-owned node_modules as regular files/dirs only (skipping .bin symlinks).
+      local bad_owner
+      bad_owner="$(find "$AGENT_SRC/node_modules" -mindepth 1 \( -not -user 0 -o -perm /022 \) -not -type l -print -quit 2>/dev/null || true)"
+      if [ -n "$bad_owner" ]; then
+        rm -rf "$stage_dir"
+        refuse "$bad_owner inside $AGENT_SRC/node_modules isn't root-owned and non-writable."
+      fi
+      mkdir -p "$stage_dir/node_modules"
+      while IFS= read -r -d '' rel; do
+        mkdir -p "$stage_dir/node_modules/$rel"
+      done < <(cd "$AGENT_SRC/node_modules" && find . -mindepth 1 -type d -not -path './.bin' -not -path './.bin/*' -print0)
+      while IFS= read -r -d '' rel; do
+        local fmode=0644
+        if [ -x "$AGENT_SRC/node_modules/$rel" ]; then fmode=0755; fi
+        install -m "$fmode" -o root -g root "$AGENT_SRC/node_modules/$rel" "$stage_dir/node_modules/$rel"
+      done < <(cd "$AGENT_SRC/node_modules" && find . -mindepth 1 -type f -not -path './.bin/*' -print0)
+    else
+      root_npm="$(find_root_npm "$root_node" || true)"
+      if [ -z "$root_npm" ]; then
+        rm -rf "$stage_dir"
+        FENCE_SKIPPED_REASON="no root-owned npm found to install pinned @anthropic-ai/sandbox-runtime into $AGENT_OPT_DIR."
+        return 0
+      fi
+      install -m 0644 -o root -g root "$AGENT_SRC/package.json" "$stage_dir/package.json"
+      install -m 0644 -o root -g root "$AGENT_SRC/package-lock.json" "$stage_dir/package-lock.json"
+      if ! (cd "$stage_dir" && env PATH="$(dirname "$root_node"):/usr/bin:/bin" "$root_npm" ci --ignore-scripts --omit=dev --no-audit --no-fund --no-bin-links </dev/null); then
+        rm -rf "$stage_dir"
+        FENCE_SKIPPED_REASON="npm ci failed while installing pinned @anthropic-ai/sandbox-runtime into $AGENT_OPT_DIR."
+        return 0
+      fi
+    fi
+    if [ -n "$(find "$stage_dir/node_modules" -type l -print -quit 2>/dev/null)" ]; then
+      rm -rf "$stage_dir"
+      refuse "unexpected symlink found in staged $AGENT_OPT_DIR/node_modules."
+    fi
+    chown -R root:root "$stage_dir/node_modules"
+    chmod -R a+rX,go-w "$stage_dir/node_modules"
+    rm -rf "$AGENT_OPT_DIR/node_modules.old"
+    if [ -e "$AGENT_OPT_DIR/node_modules" ]; then
+      mv "$AGENT_OPT_DIR/node_modules" "$AGENT_OPT_DIR/node_modules.old"
+    fi
+    mv "$stage_dir/node_modules" "$AGENT_OPT_DIR/node_modules"
+    rm -rf "$AGENT_OPT_DIR/node_modules.old" "$stage_dir"
+  fi
+}
+
+if [ -n "$FENCE_SKIPPED_REASON" ]; then
+  say "Skipping agent fence setup: $FENCE_SKIPPED_REASON"
+else
+  NOLOGIN=/usr/sbin/nologin
+  if [ ! -x "$NOLOGIN" ] && [ -x /sbin/nologin ]; then NOLOGIN=/sbin/nologin; fi
+  if agent_exists; then
+    say "Agent user $AGENT_USER exists."
+  else
+    run useradd --system --user-group --no-create-home --home-dir "$AGENT_HOME" --shell "$NOLOGIN" "$AGENT_USER"
+  fi
+  if [ "$DRY_RUN" -eq 0 ] && [ "$(id -u "$AGENT_USER")" -eq "$KIN_UID" ]; then
+    refuse "$AGENT_USER shares uid $KIN_UID with $KIN_USER."
+  fi
+
+  ensure_owned_dir 0755 root root "$AGENT_HOME"
+  ensure_owned_dir 0700 "$AGENT_USER" "$AGENT_USER" "$AGENT_HOME/work"
+  ensure_owned_dir 0700 "$AGENT_USER" "$AGENT_USER" "$AGENT_HOME/homes"
+  ensure_owned_dir 2750 "$KIN_USER" "$AGENT_USER" "$AGENT_HOME/in"
+  ensure_owned_dir 2750 "$KIN_USER" "$AGENT_USER" "$AGENT_HOME/tools"
+  if [ "$AGENT_DIRS_CHANGED" -eq 0 ]; then
+    say "Agent folders at $AGENT_HOME are current."
+  fi
+  if [ ! -d "$AGENT_CONFIG_DIR" ] || [ "$(uname -s)" != Linux ] || [ "$(stat -c '%U:%G:%a' "$AGENT_CONFIG_DIR")" != "root:root:755" ]; then
+    run install -d -m 0755 -o root -g root "$AGENT_CONFIG_DIR"
+  fi
+
+  install_opt_runner
+
+  # AppArmor user-namespace restriction handling: never relax /usr/bin/bwrap host-wide for all users.
+  # When restriction is on and no distro profile allows bwrap, scope a profile ONLY to a private
+  # 0750 root:$AGENT_USER copy at /opt/kin-agent/bwrap (unexecutable by kin or any other user),
+  # or skip the fence install cleanly if AppArmor cannot load it.
+  APPARMOR_RESTRICT=0
+  if [ -z "$FENCE_SKIPPED_REASON" ] && [ "$(uname -s)" = Linux ] &&
+    [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] &&
+    [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+    APPARMOR_RESTRICT=1
+  fi
+
+  if [ -z "$FENCE_SKIPPED_REASON" ] && [ "$APPARMOR_RESTRICT" -eq 1 ]; then
+    has_stock_bwrap=0
+    has_other_bwrap=0
+    [ -f /etc/apparmor.d/bwrap-userns-restrict ] && has_stock_bwrap=1
+    if [ -d /etc/apparmor.d ]; then
+      for pf in /etc/apparmor.d/*; do
+        [ -f "$pf" ] || continue
+        case "$(basename "$pf")" in
+          bwrap-userns-restrict | kin-agent-bwrap | *.dpkg-* | *.ucf-*) continue ;;
+        esac
+        if grep -q '/usr/bin/bwrap' "$pf" 2>/dev/null; then
+          has_other_bwrap=1
+          break
+        fi
+      done
+    fi
+    if [ "$has_stock_bwrap" -eq 1 ] && [ "$has_other_bwrap" -eq 0 ]; then
+      APPARMOR_DESC="Ubuntu's bubblewrap lock in force"
+    elif [ "$has_stock_bwrap" -eq 1 ] && [ "$has_other_bwrap" -eq 1 ]; then
+      say "Note: two AppArmor profiles claim /usr/bin/bwrap; whichever loads last is in force."
+      APPARMOR_DESC="two bubblewrap profiles present"
+    elif [ "$has_stock_bwrap" -eq 0 ] && [ "$has_other_bwrap" -eq 1 ]; then
+      APPARMOR_DESC="existing bubblewrap profile in force"
+    else
+      # Case 3: restriction on and no distro /usr/bin/bwrap profile. Scope ONLY to /opt/kin-agent/bwrap
+      # (0750 root:$AGENT_USER) so kin and other local users keep Ubuntu's restriction on /usr/bin/bwrap.
+      APPARMOR_PROFILE_PATH=/etc/apparmor.d/kin-agent-bwrap
+      APPARMOR_PROFILE_CONTENT="abi <abi/4.0>,
+include <tunables/global>
+
+profile kin-agent-bwrap $AGENT_OPT_DIR/bwrap flags=(unconfined) {
+  userns,
+
+  include if exists <local/kin-agent-bwrap>
+}"
+      if [ "$DRY_RUN" -eq 1 ]; then
+        run install -m 0750 -o root -g "$AGENT_USER" /usr/bin/bwrap "$AGENT_OPT_DIR/bwrap"
+        printf '+ write %s (scoped only to %s/bwrap, 0750 root:%s)\n' "$APPARMOR_PROFILE_PATH" "$AGENT_OPT_DIR" "$AGENT_USER"
+        run apparmor_parser -r "$APPARMOR_PROFILE_PATH"
+        FENCE_BWRAP_BIN="$AGENT_OPT_DIR/bwrap"
+        APPARMOR_DESC="profile scoped to $AGENT_OPT_DIR/bwrap"
+      elif ! command -v apparmor_parser >/dev/null 2>&1 || ! is_safe_root_binary /usr/bin/bwrap; then
+        FENCE_SKIPPED_REASON="AppArmor restricts unprivileged user namespaces and apparmor_parser is unavailable."
+      else
+        [ ! -L "$APPARMOR_PROFILE_PATH" ] || refuse "$APPARMOR_PROFILE_PATH is a symlink."
+        [ ! -L "$AGENT_OPT_DIR/bwrap" ] || refuse "$AGENT_OPT_DIR/bwrap is a symlink."
+        ensure_owned_dir 0755 root root "$AGENT_OPT_DIR"
+        if [ ! -f "$AGENT_OPT_DIR/bwrap" ] || ! cmp -s /usr/bin/bwrap "$AGENT_OPT_DIR/bwrap" ||
+          [ "$(stat -c '%U:%G:%a' "$AGENT_OPT_DIR/bwrap")" != "root:$AGENT_USER:750" ]; then
+          run install -m 0750 -o root -g "$AGENT_USER" /usr/bin/bwrap "$AGENT_OPT_DIR/bwrap"
+        fi
+        tmp_aa="$(mktemp)"
+        printf '%s\n' "$APPARMOR_PROFILE_CONTENT" >"$tmp_aa"
+        if [ ! -f "$APPARMOR_PROFILE_PATH" ] || ! cmp -s "$tmp_aa" "$APPARMOR_PROFILE_PATH" ||
+          [ "$(stat -c '%U:%G:%a' "$APPARMOR_PROFILE_PATH")" != "root:root:644" ]; then
+          printf '+ write %s (scoped only to %s/bwrap)\n' "$APPARMOR_PROFILE_PATH" "$AGENT_OPT_DIR"
+          install -m 0644 -o root -g root "$tmp_aa" "$APPARMOR_PROFILE_PATH"
+          aa_reload=1
+        fi
+        rm -f "$tmp_aa"
+        # A second run changes nothing: reload only a profile that was just written or is not loaded.
+        if [ "${aa_reload:-0}" -eq 0 ] &&
+          grep -q '^kin-agent-bwrap ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+          FENCE_BWRAP_BIN="$AGENT_OPT_DIR/bwrap"
+          APPARMOR_DESC="profile scoped to $AGENT_OPT_DIR/bwrap"
+        elif run apparmor_parser -r "$APPARMOR_PROFILE_PATH"; then
+          FENCE_BWRAP_BIN="$AGENT_OPT_DIR/bwrap"
+          APPARMOR_DESC="profile scoped to $AGENT_OPT_DIR/bwrap"
+        else
+          rm -f "$APPARMOR_PROFILE_PATH" "$AGENT_OPT_DIR/bwrap"
+          FENCE_SKIPPED_REASON="could not load AppArmor profile $APPARMOR_PROFILE_PATH for $AGENT_OPT_DIR/bwrap."
+        fi
+      fi
+    fi
+
+    # Verify the selected bwrap binary can actually start a user namespace as $AGENT_USER
+    # under the same NoNewPrivileges=yes + AppArmorProfile=-kin-agent-bwrap context used by
+    # kin-agent@.service; if AppArmor still blocks it, skip the fence cleanly.
+    if [ "$DRY_RUN" -eq 0 ] && [ -z "$FENCE_SKIPPED_REASON" ]; then
+      if ! run_bwrap_unit_probe "$FENCE_BWRAP_BIN" /bin/true >/dev/null 2>&1; then
+        FENCE_SKIPPED_REASON="AppArmor ($APPARMOR_DESC) blocked $FENCE_BWRAP_BIN from creating a user namespace as $AGENT_USER under NoNewPrivileges=yes."
+      fi
+    fi
+  elif [ "$DRY_RUN" -eq 0 ] && [ -z "$FENCE_SKIPPED_REASON" ] && [ -e "$AGENT_OPT_DIR/bwrap" ]; then
+    # Remove stale private bwrap copy if AppArmor restriction is off or a distro profile is now active.
+    run rm -f "$AGENT_OPT_DIR/bwrap"
+  fi
+
+  if [ -n "$FENCE_SKIPPED_REASON" ]; then
+    say "Skipping agent fence setup: $FENCE_SKIPPED_REASON"
+  else
+    install_fence_file "$SCRIPT_DIR/fence-version" "$AGENT_CONFIG_DIR/version" version
+    install_fence_file "$SCRIPT_DIR/kin-agent.slice" "$SYSTEM_UNIT_DIR/kin-agent.slice" slice-unit
+    install_fence_file "$SCRIPT_DIR/kin-agent.socket" "$SYSTEM_UNIT_DIR/kin-agent.socket" socket-unit
+    install_fence_file "$SCRIPT_DIR/kin-agent@.service" "$SYSTEM_UNIT_DIR/kin-agent@.service" service-unit
+
+    if [ "$DRY_RUN" -eq 1 ]; then
+      if [ "$FENCE_UNIT_CHANGED" -eq 1 ]; then
+        run systemctl daemon-reload
+      fi
+      if [ "$FENCE_UNIT_CHANGED" -eq 1 ] || [ "$SOCKET_CHANGED" -eq 1 ] ||
+        ! { [ "$(uname -s)" = Linux ] && systemctl is-active --quiet kin-agent.socket 2>/dev/null; }; then
+        run systemctl enable --now kin-agent.socket
+      fi
+    else
+      if [ "$FENCE_UNIT_CHANGED" -eq 1 ]; then
+        run systemctl daemon-reload
+      fi
+      if ! systemctl is-enabled --quiet kin-agent.socket 2>/dev/null || ! systemctl is-active --quiet kin-agent.socket 2>/dev/null; then
+        run systemctl enable --now kin-agent.socket
+      elif [ "$SOCKET_CHANGED" -eq 1 ]; then
+        say "kin-agent.socket unit changed; restarting it (any active fenced runs will stop)."
+        run systemctl restart kin-agent.socket
+      else
+        say "kin-agent.socket is current and active."
+      fi
+    fi
+  fi
+fi
+
+as_kin() {
+  if [ "$DRY_RUN" -eq 0 ] && command -v setsid >/dev/null 2>&1; then
+    setsid -w sudo -u "$KIN_USER" -H env \
+      XDG_RUNTIME_DIR="/run/user/$KIN_UID" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$KIN_UID/bus" \
+      PATH="$KIN_HOME/.local/bin:$KIN_HOME/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin" \
+      "$@" </dev/null
+  else
+    sudo -u "$KIN_USER" -H env \
+      XDG_RUNTIME_DIR="/run/user/$KIN_UID" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$KIN_UID/bus" \
+      PATH="$KIN_HOME/.local/bin:$KIN_HOME/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin" \
+      "$@" </dev/null
+  fi
+}
+# All creates, checks, and writes inside $KIN_HOME run as $KIN_USER so root never follows a symlink kin controls.
 ensure_dir() {
-  if [ -d "$2" ]; then return; fi
-  run install -d -m "$1" -o "$KIN_USER" -g "$KIN_USER" "$2"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    if run_as_user "$KIN_USER" test -d "$2" 2>/dev/null; then return; fi
+  elif [ -d "$2" ]; then
+    return
+  fi
+  run run_as_user "$KIN_USER" install -d -m "$1" "$2"
+}
+kin_file_matches() {
+  local src="$1" dst="$2"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    run_as_user "$KIN_USER" test -f "$dst" 2>/dev/null &&
+      run_as_user "$KIN_USER" cat "$dst" 2>/dev/null | cmp -s "$src" -
+  else
+    [ -f "$dst" ] && cmp -s "$src" "$dst"
+  fi
+}
+install_as_kin() {
+  local mode="$1" src="$2" dst="$3"
+  printf '+ install (as %s) -m %s %s %s\n' "$KIN_USER" "$mode" "$src" "$dst"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    if command -v setsid >/dev/null 2>&1; then
+      setsid -w runuser -u "$KIN_USER" -- sh -c 'tmp="$(mktemp "$2.XXXXXX")" && cat >"$tmp" && chmod "$1" "$tmp" && mv -f "$tmp" "$2"' sh "$mode" "$dst" <"$src"
+    else
+      runuser -u "$KIN_USER" -- sh -c 'tmp="$(mktemp "$2.XXXXXX")" && cat >"$tmp" && chmod "$1" "$tmp" && mv -f "$tmp" "$2"' sh "$mode" "$dst" <"$src"
+    fi
+  fi
 }
 
 # 2. Start kin's user manager at boot, with nobody logged in.
@@ -134,13 +816,15 @@ run systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.tar
 
 # 4. Units and their environment.
 NODE_VERSION=26
-if [ -f "$CHECKOUT/package.json" ]; then
-  engines="$(sed -n '/"engines"/,/}/s/.*"node": *"\([^"]*\)".*/\1/p' "$CHECKOUT/package.json" | head -n1)"
+checkout_pkg="$(read_as_kin "$CHECKOUT/package.json")"
+if [ -n "$checkout_pkg" ]; then
+  engines="$(printf '%s\n' "$checkout_pkg" | sed -n '/"engines"/,/}/s/.*"node": *"\([^"]*\)".*/\1/p' | head -n1)"
   NODE_VERSION="${engines:-$NODE_VERSION}"
 fi
 # update.sh rewrites this from the build it installs.
-if [ -f "$CURRENT/package.json" ]; then
-  engines="$(sed -n '/"engines"/,/}/s/.*"node": *"\([^"]*\)".*/\1/p' "$CURRENT/package.json" | head -n1)"
+current_pkg="$(read_as_kin "$CURRENT/package.json")"
+if [ -n "$current_pkg" ]; then
+  engines="$(printf '%s\n' "$current_pkg" | sed -n '/"engines"/,/}/s/.*"node": *"\([^"]*\)".*/\1/p' | head -n1)"
   NODE_VERSION="${engines:-$NODE_VERSION}"
 fi
 UNIT_DIR="$KIN_HOME/.config/systemd/user"
@@ -153,37 +837,40 @@ ensure_dir 0700 "$CONFIG_DIR"
 # `kin <command>` in a kin shell (README, "A kin shell").
 ensure_dir 0755 "$KIN_HOME/.local"
 ensure_dir 0755 "$KIN_HOME/.local/bin"
-if [ -f "$KIN_HOME/.local/bin/kin" ] && cmp -s "$SCRIPT_DIR/kin" "$KIN_HOME/.local/bin/kin"; then
+if kin_file_matches "$SCRIPT_DIR/kin" "$KIN_HOME/.local/bin/kin"; then
   say "kin command is current."
 else
-  run install -m 0755 -o "$KIN_USER" -g "$KIN_USER" "$SCRIPT_DIR/kin" "$KIN_HOME/.local/bin/kin"
+  install_as_kin 0755 "$SCRIPT_DIR/kin" "$KIN_HOME/.local/bin/kin"
 fi
 
 UNIT_CHANGED=0
 for unit in kin-server.service kin-backup.service kin-backup.timer kin-temp-clean.service kin-temp-clean.timer; do
-  if [ -f "$UNIT_DIR/$unit" ] && cmp -s "$SCRIPT_DIR/$unit" "$UNIT_DIR/$unit"; then
+  if kin_file_matches "$SCRIPT_DIR/$unit" "$UNIT_DIR/$unit"; then
     say "$unit is current."
   else
-    run install -m 0644 -o "$KIN_USER" -g "$KIN_USER" "$SCRIPT_DIR/$unit" "$UNIT_DIR/$unit"
+    install_as_kin 0644 "$SCRIPT_DIR/$unit" "$UNIT_DIR/$unit"
     if [ "$unit" = kin-server.service ]; then UNIT_CHANGED=1; fi
   fi
 done
 
 # Kin's temporary files go on the main disk, not a small /tmp: service.env's TMPDIR when it names
 # one (this file is read after it, so the same value keeps the host's choice), else ~/.cache/kin-tmp.
-KIN_TMP=""
-if [ -f "$KIN_HOME/.t3/service.env" ]; then
-  KIN_TMP="$(sed -n 's/^ *\(export \)\{0,1\}TMPDIR=["'\'']\{0,1\}\(\/[^"'\'']*\).*/\2/p' "$KIN_HOME/.t3/service.env" | tail -n1)"
-fi
+KIN_TMP="$(printf '%s\n' "$SERVICE_ENV_CONTENT" | sed -n 's/^ *\(export \)\{0,1\}TMPDIR=["'\'']\{0,1\}\(\/[^"'\'']*\).*/\2/p' | tail -n1)"
 KIN_TMP="${KIN_TMP:-$KIN_HOME/.cache/kin-tmp}"
-# As kin, so a path kin wrote into service.env never has root create anything.
-if [ ! -d "$KIN_TMP" ]; then run as_kin mkdir -p -m 0700 "$KIN_TMP"; fi
+# As kin, so a path kin wrote into service.env never has root resolve or create anything.
+if [ "$DRY_RUN" -eq 0 ]; then
+  if ! run_as_user "$KIN_USER" test -d "$KIN_TMP" 2>/dev/null; then
+    run as_kin mkdir -p -m 0700 "$KIN_TMP"
+  fi
+elif [ ! -d "$KIN_TMP" ]; then
+  run as_kin mkdir -p -m 0700 "$KIN_TMP"
+fi
 
 # Keep in step with update.sh, which writes the same file.
 ENV_FILE="$CONFIG_DIR/kin-server.env"
 # update.sh records the build's commit; setup has no build of its own, so it keeps that line.
-BUILD_COMMIT=""
-if [ -f "$ENV_FILE" ]; then BUILD_COMMIT="$(sed -n 's/^KIN_BUILD_COMMIT=//p' "$ENV_FILE" | tail -n1)"; fi
+EXISTING_ENV="$(read_as_kin "$ENV_FILE")"
+BUILD_COMMIT="$(printf '%s\n' "$EXISTING_ENV" | sed -n 's/^KIN_BUILD_COMMIT=//p' | tail -n1)"
 ENV_CONTENT="KIN_ENABLED=true
 PATH=$KIN_HOME/.local/bin:$KIN_HOME/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
 KIN_REPO=$CHECKOUT
@@ -191,15 +878,18 @@ KIN_CHECKOUT=$CURRENT
 KIN_NODE_VERSION=$NODE_VERSION
 TMPDIR=$KIN_TMP${BUILD_COMMIT:+
 KIN_BUILD_COMMIT=$BUILD_COMMIT}"
-if [ -f "$ENV_FILE" ] && [ "$(cat "$ENV_FILE")" = "$ENV_CONTENT" ]; then
+if [ -n "$EXISTING_ENV" ] && [ "$EXISTING_ENV" = "$ENV_CONTENT" ]; then
   say "$ENV_FILE is current."
 else
   printf '+ write %s:\n%s\n' "$ENV_FILE" "$ENV_CONTENT" | sed '2,$s/^/    /'
   if [ "$DRY_RUN" -eq 0 ]; then
-    tmp="$(mktemp)"
-    printf '%s\n' "$ENV_CONTENT" >"$tmp"
-    install -m 0600 -o "$KIN_USER" -g "$KIN_USER" "$tmp" "$ENV_FILE"
-    rm -f "$tmp"
+    if command -v setsid >/dev/null 2>&1; then
+      printf '%s\n' "$ENV_CONTENT" |
+        setsid -w runuser -u "$KIN_USER" -- sh -c 'tmp="$(mktemp "$1.XXXXXX")" && cat >"$tmp" && chmod 0600 "$tmp" && mv -f "$tmp" "$1"' sh "$ENV_FILE"
+    else
+      printf '%s\n' "$ENV_CONTENT" |
+        runuser -u "$KIN_USER" -- sh -c 'tmp="$(mktemp "$1.XXXXXX")" && cat >"$tmp" && chmod 0600 "$tmp" && mv -f "$tmp" "$1"' sh "$ENV_FILE"
+    fi
   fi
   UNIT_CHANGED=1
 fi
@@ -219,7 +909,15 @@ run as_kin systemctl --user daemon-reload
 run as_kin systemctl --user enable kin-server.service
 run as_kin systemctl --user enable --now kin-backup.timer
 run as_kin systemctl --user enable --now kin-temp-clean.timer
-if [ -f "$CURRENT/apps/server/dist/bin.mjs" ]; then
+has_current_build=0
+if [ "$DRY_RUN" -eq 0 ]; then
+  if run_as_user "$KIN_USER" test -f "$CURRENT/apps/server/dist/bin.mjs" 2>/dev/null; then
+    has_current_build=1
+  fi
+elif [ -f "$CURRENT/apps/server/dist/bin.mjs" ]; then
+  has_current_build=1
+fi
+if [ "$has_current_build" -eq 1 ]; then
   # `start` is a no-op for a running server; changed settings wait for a planned restart.
   run as_kin systemctl --user start kin-server.service
 else
@@ -256,8 +954,8 @@ check "vp" as_kin vp --version
 check "Claude Code CLI" as_kin claude --version
 check "Codex CLI" as_kin codex --version
 check "clone at $CHECKOUT on branch main" as_kin sh -c "[ \"\$(git -C '$CHECKOUT' branch --show-current)\" = main ]"
-check "clone has .env (T3 Connect build config)" test -f "$CHECKOUT/.env"
-check "a build is current ($CURRENT)" test -f "$CURRENT/apps/server/dist/bin.mjs"
+check "clone has .env (T3 Connect build config)" as_kin test -f "$CHECKOUT/.env"
+check "a build is current ($CURRENT)" as_kin test -f "$CURRENT/apps/server/dist/bin.mjs"
 check "kin command on kin's PATH" as_kin sh -c 'command -v kin'
 check "linger on" sh -c "loginctl show-user '$KIN_USER' -p Linger | grep -q 'Linger=yes'"
 check "sleep targets masked" sh -c "[ \"\$(systemctl is-enabled sleep.target suspend.target hibernate.target hybrid-sleep.target | sort -u)\" = masked ]"
@@ -265,9 +963,134 @@ check "kin-server enabled" as_kin systemctl --user is-enabled kin-server.service
 check "kin-server running" as_kin systemctl --user is-active kin-server.service
 check "backup timer enabled" as_kin systemctl --user is-enabled kin-backup.timer
 check "hourly temp clean enabled" as_kin systemctl --user is-enabled kin-temp-clean.timer
-check "temp folder on the main disk ($KIN_TMP)" test -d "$KIN_TMP"
-check "backup destination set (~/.config/kin/backup.env)" test -f "$CONFIG_DIR/backup.env"
+check "temp folder on the main disk ($KIN_TMP)" as_kin test -d "$KIN_TMP"
+check "backup destination set (~/.config/kin/backup.env)" as_kin test -f "$CONFIG_DIR/backup.env"
 check "T3 policy installed ($POLICY_FILE)" cmp -s "$SCRIPT_DIR/policy.json" "$POLICY_FILE"
+
+check_agent_user() {
+  local uid shell groups home
+  uid="$(id -u "$AGENT_USER" 2>/dev/null)" || return 1
+  [ "$uid" -ne 0 ] && [ "$uid" -ne "$KIN_UID" ] || return 1
+  shell="$(getent passwd "$AGENT_USER" | cut -d: -f7)"
+  case "$shell" in
+    /usr/sbin/nologin | /sbin/nologin | /bin/false) ;;
+    *) return 1 ;;
+  esac
+  home="$(getent passwd "$AGENT_USER" | cut -d: -f6)"
+  [ "$home" = "$AGENT_HOME" ] || return 1
+  groups="$(id -nG "$AGENT_USER")"
+  [ "$groups" = "$AGENT_USER" ] || return 1
+}
+
+check_agent_folders() {
+  local tmp_ver
+  tmp_ver="$(mktemp)"
+  render_fence_template "$SCRIPT_DIR/fence-version" >"$tmp_ver"
+  if [ "$(stat -c '%U:%G:%a' "$AGENT_HOME" 2>/dev/null)" = "root:root:755" ] &&
+    [ "$(stat -c '%U:%G:%a' "$AGENT_HOME/work" 2>/dev/null)" = "$AGENT_USER:$AGENT_USER:700" ] &&
+    [ "$(stat -c '%U:%G:%a' "$AGENT_HOME/homes" 2>/dev/null)" = "$AGENT_USER:$AGENT_USER:700" ] &&
+    [ "$(stat -c '%U:%G:%a' "$AGENT_HOME/in" 2>/dev/null)" = "$KIN_USER:$AGENT_USER:2750" ] &&
+    [ "$(stat -c '%U:%G:%a' "$AGENT_HOME/tools" 2>/dev/null)" = "$KIN_USER:$AGENT_USER:2750" ] &&
+    cmp -s "$tmp_ver" "$AGENT_CONFIG_DIR/version"; then
+    rm -f "$tmp_ver"
+    return 0
+  fi
+  rm -f "$tmp_ver"
+  return 1
+}
+
+check_agent_socket() {
+  systemctl is-active --quiet kin-agent.socket &&
+    [ -S /run/kin-agent/runner.sock ] &&
+    [ "$(stat -c '%U:%a' /run/kin-agent/runner.sock 2>/dev/null)" = "$KIN_USER:600" ]
+}
+
+check_sandbox_tools() {
+  command -v bwrap >/dev/null 2>&1 &&
+    command -v socat >/dev/null 2>&1 &&
+    command -v rg >/dev/null 2>&1 &&
+    [ -z "$(bwrap_problem)" ]
+}
+
+check_sandbox_can_start() {
+  [ -x "$FENCE_BWRAP_BIN" ] || return 1
+  run_bwrap_unit_probe "$FENCE_BWRAP_BIN" /bin/sh -c '! unshare -r true 2>/dev/null'
+}
+
+print_selftest_diagnostics() {
+  local rc="$1" out="$2" unit_log aa_log
+  printf '    self-test exit code: %s\n' "$rc"
+  if [ -n "$out" ]; then
+    printf '    self-test output:\n'
+    printf '%s\n' "$out" | sed 's/^/      /'
+  else
+    printf '    self-test output: (none)\n'
+  fi
+  if command -v journalctl >/dev/null 2>&1; then
+    unit_log="$(journalctl -u 'kin-agent@*' --since '-2 min' --no-pager 2>/dev/null | tail -n 40 || true)"
+    if [ -n "$unit_log" ]; then
+      printf '    kin-agent@* journal (last 40 lines):\n'
+      printf '%s\n' "$unit_log" | sed 's/^/      /'
+    fi
+    aa_log="$(journalctl -k --since '-2 min' --no-pager 2>/dev/null | grep -i -E 'apparmor|audit' | tail -n 20 || true)"
+  fi
+  if [ -z "${aa_log:-}" ] && command -v dmesg >/dev/null 2>&1; then
+    aa_log="$(dmesg 2>/dev/null | grep -i -E 'apparmor|audit' | tail -n 20 || true)"
+  fi
+  if [ -n "${aa_log:-}" ]; then
+    printf '    kernel apparmor/audit log (last 20 lines):\n'
+    printf '%s\n' "$aa_log" | sed 's/^/      /'
+  fi
+}
+
+BWRAP_LABEL="bubblewrap"
+if [ "$(uname -s)" = Linux ] && command -v bwrap >/dev/null 2>&1; then
+  bwrap_ver="$(bwrap_pkg_version)"
+  bwrap_ver="${bwrap_ver:-$(bwrap_upstream_version)}"
+  if [ -n "$bwrap_ver" ]; then
+    if [ -z "$(bwrap_problem)" ]; then
+      BWRAP_LABEL="bubblewrap $bwrap_ver, fixed version"
+    else
+      BWRAP_LABEL="bubblewrap $bwrap_ver"
+    fi
+  fi
+fi
+
+if [ -n "$FENCE_SKIPPED_REASON" ]; then
+  printf '  – agent fence: skipped (%s)\n' "$FENCE_SKIPPED_REASON"
+else
+  check "agent user $AGENT_USER exists, no login, no extra groups" check_agent_user
+  check "agent folders owned correctly ($AGENT_HOME)" check_agent_folders
+  check "agent runner socket listening (/run/kin-agent/runner.sock, $KIN_USER only)" check_agent_socket
+  check "sandbox tools installed ($BWRAP_LABEL; socat; ripgrep)" check_sandbox_tools
+  check "sandbox can start here (AppArmor: $APPARMOR_DESC; nested sandboxes refused)" check_sandbox_can_start
+
+  SELFTEST_LABEL="fence self-test: an agent run can't read ~$KIN_USER/.t3 or another job's folder, can't reach this computer's services, reaches Avalon's MCP port and the internet, can't start a sandbox of its own"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '  ? %s (would check: %s/client.ts --selftest)\n' "$SELFTEST_LABEL" "$AGENT_OPT_DIR"
+  elif [ ! -x "$AGENT_OPT_DIR/node" ] || [ ! -f "$AGENT_OPT_DIR/client.ts" ] || [ ! -f "$AGENT_OPT_DIR/runner.ts" ]; then
+    printf '  – fence self-test: runs once %s is installed\n' "$AGENT_OPT_DIR"
+  else
+    selftest_out=""
+    selftest_rc=0
+    if selftest_out="$(run_as_user "$KIN_USER" "$AGENT_OPT_DIR/node" "$AGENT_OPT_DIR/client.ts" --selftest --socket /run/kin-agent/runner.sock --mcp-port "$KIN_PORT" --canary "$KIN_HOME/.t3/.kin-fence-selftest" 2>&1)"; then
+      printf '  ✓ %s\n' "$SELFTEST_LABEL"
+    else
+      selftest_rc=$?
+      other_fails="$(printf '%s\n' "$selftest_out" | grep '^FAIL ' | grep -Ev '^FAIL (online|internet)\b' || true)"
+      has_online_fail="$(printf '%s\n' "$selftest_out" | grep -E '^FAIL (online|internet)\b' || true)"
+      has_pass="$(printf '%s\n' "$selftest_out" | grep '^PASS ' || true)"
+      if [ -z "$other_fails" ] && [ -n "$has_online_fail" ] && [ -n "$has_pass" ]; then
+        # Online reachability is non-fatal on an offline host once every local isolation check passes.
+        printf '  ✓ fence self-test: local walls passed (offline: couldn'\''t reach the internet through the fence; is this computer online?)\n'
+      else
+        printf '  ✗ %s (exit %s)\n' "$SELFTEST_LABEL" "$selftest_rc"
+        print_selftest_diagnostics "$selftest_rc" "$selftest_out"
+        FAILED=1
+      fi
+    fi
+  fi
+fi
 
 if [ "$UNIT_CHANGED" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && as_kin systemctl --user is-active --quiet kin-server.service; then
   say ""
