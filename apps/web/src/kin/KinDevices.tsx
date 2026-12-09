@@ -213,6 +213,7 @@ function KinDeviceRows(
   return removal.shown.map((device) => (
     <KinSettingsRow
       key={device.sessionId}
+      wrap
       title={kinDeviceLabel(device)}
       detail={
         device.current === true
