@@ -1,4 +1,4 @@
-import type { KinAgentId, KinOrgId, KinPersonId, ThreadId } from "@t3tools/contracts";
+import { type KinAgentId, type KinOrgId, type KinPersonId, ThreadId } from "@t3tools/contracts";
 import * as Brand from "effect/Brand";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -65,6 +65,18 @@ export type Work = {
   readonly agent?: Agent | undefined;
 };
 
+/** `Work` plus the root delegated child thread when `work === "task"`. */
+export type WorkWithTask = Work & {
+  readonly taskRoot?: ThreadId | undefined;
+};
+
+/** Outside-read scope for a delegated task tree, kept apart from its parent's delegating turn. */
+export const taskOutsideTurn = (turn: Turn, taskRoot: ThreadId): Turn => ({
+  orgId: turn.orgId,
+  agentId: turn.agentId,
+  wakeupId: `task:${taskRoot}`,
+});
+
 type Agent = {
   readonly orgId: KinOrgId;
   readonly agentId: KinAgentId;
@@ -108,7 +120,7 @@ const personLed = Effect.fnUntraced(function* (threadId: string) {
 
 const findWork = Effect.fnUntraced(function* (
   threadId: ThreadId,
-): Effect.fn.Return<Work, SqlError, SqlClient.SqlClient> {
+): Effect.fn.Return<WorkWithTask, SqlError, SqlClient.SqlClient> {
   if (workOfId(threadId) === "dream") return { work: "dream", turn: undefined };
   const sql = yield* SqlClient.SqlClient;
   const own = yield* agentThread(threadId);
@@ -146,7 +158,7 @@ const findWork = Effect.fnUntraced(function* (
               WHERE run_id = ${link.runId} AND thread_id = ${link.threadId}`,
             sql`w.thread_id = ${link.threadId}`,
           );
-    return { work: "task", turn, agent: root.agent };
+    return { work: "task", turn, taskRoot: ThreadId.make(current), agent: root.agent };
   }
 });
 
@@ -155,14 +167,19 @@ const findWork = Effect.fnUntraced(function* (
  * agent-thread row, its wake-ups), or one delegated from such a thread at any depth. Every adapter's
  * session plan and the tool gate ask this. A lookup that fails answers `ended`, the strictest.
  */
-export const companyWork = Effect.fn("KinAgentSession.companyWork")(
+export const companyWorkWithTask = Effect.fn("KinAgentSession.companyWorkWithTask")(
   findWork,
   Effect.catchCause((cause) =>
     Effect.logWarning("Kin couldn't tell whose work a thread is; treating it as ended", {
       cause,
-    }).pipe(Effect.as<Work>({ work: "ended", turn: undefined })),
+    }).pipe(Effect.as<WorkWithTask>({ work: "ended", turn: undefined })),
   ),
 );
+
+export const companyWork = Effect.fn("KinAgentSession.companyWork")(function* (threadId: ThreadId) {
+  const { taskRoot: _taskRoot, ...found } = yield* companyWorkWithTask(threadId);
+  return found satisfies Work;
+});
 
 /** The company turn a thread's built-in tools follow, if any. */
 const governingTurn = (threadId: ThreadId) =>
@@ -201,13 +218,15 @@ const followsOthersAnswer = Effect.fn("KinAgentSession.followsOthersAnswer")(fun
  */
 export const fullSessionRefusal = Effect.fn("KinAgentSession.fullSessionRefusal")(
   function* (threadId: ThreadId) {
-    const turn = yield* governingTurn(threadId);
+    const { turn, taskRoot } = yield* companyWorkWithTask(threadId);
     if (turn === undefined) return SESSION_REFUSAL.none;
     if ((yield* approvalOf(turn))._tag !== "none") return SESSION_REFUSAL.approved;
     if (yield* aborted(turn)) return SESSION_REFUSAL.aborted;
     if ((yield* effectiveAudience(turn)) !== "owner_only") return SESSION_REFUSAL.shared;
     if (yield* followsOthersAnswer(turn)) return ANSWER_REFUSAL;
     if (yield* outsideRead(turn)) return SESSION_REFUSAL.outside;
+    if (taskRoot !== undefined && (yield* outsideRead(taskOutsideTurn(turn, taskRoot))))
+      return SESSION_REFUSAL.outside;
     return undefined;
   },
   Effect.catchCause((cause) =>
@@ -224,10 +243,11 @@ export const fullSessionRefusal = Effect.fn("KinAgentSession.fullSessionRefusal"
  */
 export const webSearchRefusal = Effect.fn("KinAgentSession.webSearchRefusal")(
   function* (threadId: ThreadId, host?: string) {
-    const turn = yield* governingTurn(threadId);
+    const { turn, taskRoot } = yield* companyWorkWithTask(threadId);
     if (turn === undefined) return SESSION_REFUSAL.none;
     if (yield* aborted(turn)) return SESSION_REFUSAL.aborted;
-    yield* markOutside(turn, host === undefined ? "web search" : `web:${host.slice(0, 120)}`);
+    const target = taskRoot === undefined ? turn : taskOutsideTurn(turn, taskRoot);
+    yield* markOutside(target, host === undefined ? "web search" : `web:${host.slice(0, 120)}`);
     return undefined;
   },
   Effect.catchCause((cause) =>

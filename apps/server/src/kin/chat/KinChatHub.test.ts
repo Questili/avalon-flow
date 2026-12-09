@@ -172,3 +172,102 @@ it.effect("reads a screen's membership once for the events waiting, never for ot
     assert.strictEqual(statements, 2);
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "delivers no live Team-room events to a demoted co-owner with a lingering membership row, while owner still receives them",
+  () =>
+    Effect.gen(function* () {
+      const hub = yield* Hub.KinChatHub;
+      const repo = yield* Repository.KinChatRepository;
+      const sql = yield* SqlClient.SqlClient;
+      yield* seed;
+      const now = "1970-01-01T00:00:00.000Z";
+      const demotedId = KinPersonId.make("demoted");
+      const teamRoomId = KinChatId.make("team-room-live");
+      yield* sql`UPDATE kin_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = ${personId}`;
+      yield* repo.insertPerson({
+        orgId,
+        personId: demotedId,
+        handle: "demoted",
+        displayName: "Demoted",
+        githubLogin: null,
+        createdAt: now,
+      });
+      yield* repo.createChat({
+        orgId,
+        chatId: teamRoomId,
+        kind: "team_group",
+        title: "Team",
+        teamId: "team-room",
+        directKey: null,
+        createdAt: now,
+        lastMessageAt: null,
+        archivedAt: null,
+      });
+      yield* repo.addMember({
+        orgId,
+        chatId: teamRoomId,
+        memberId: KinMemberId.make("m-tr-owner"),
+        principal: { _tag: "person", personId },
+        role: "owner",
+        joinedAt: now,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      // Active row retained after demotion to regular member (`KinPeople.ts:1621`).
+      yield* repo.addMember({
+        orgId,
+        chatId: teamRoomId,
+        memberId: KinMemberId.make("m-tr-demoted"),
+        principal: { _tag: "person", personId: demotedId },
+        role: "member",
+        joinedAt: now,
+        leftAt: null,
+        mutedUntil: null,
+      });
+      // Demoted person is also an active member of ordinary `chatId` (should still receive events there).
+      yield* repo.addMember({
+        orgId,
+        chatId,
+        memberId: KinMemberId.make("m-ord-demoted"),
+        principal: { _tag: "person", personId: demotedId },
+        role: "member",
+        joinedAt: now,
+        leftAt: null,
+        mutedUntil: null,
+      });
+
+      const ownerStream = yield* hub.subscribeForViewer({ _tag: "person", orgId, personId });
+      const demotedStream = yield* hub.subscribeForViewer({
+        _tag: "person",
+        orgId,
+        personId: demotedId,
+      });
+
+      const roomEvent: Hub.KinChatHubEvent = {
+        type: "read.updated",
+        orgId,
+        chatId: teamRoomId,
+        memberId: KinMemberId.make("m-tr-owner"),
+        seq: 1,
+      };
+      const groupEvent: Hub.KinChatHubEvent = {
+        type: "read.updated",
+        orgId,
+        chatId,
+        memberId,
+        seq: 2,
+      };
+      yield* hub.publish(roomEvent);
+      yield* hub.publish(groupEvent);
+
+      assert.deepStrictEqual(yield* Stream.runCollect(ownerStream.pipe(Stream.take(2))), [
+        roomEvent,
+        groupEvent,
+      ]);
+      // Demoted co-owner skips `roomEvent` and receives only `groupEvent`.
+      assert.deepStrictEqual(yield* Stream.runCollect(demotedStream.pipe(Stream.take(1))), [
+        groupEvent,
+      ]);
+    }).pipe(Effect.provide(layer)),
+);

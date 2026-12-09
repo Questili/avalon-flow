@@ -65,9 +65,14 @@ import {
   codingAgentSource,
   firstOutsideChange,
   followsOutsideRead,
+  clearLabelledItemReads,
+  isDirectPersonHandEdit,
+  labelledReadByAgent,
   outsideRead,
   outsideStamp,
   stampEvent,
+  stampedTextSurvives,
+  turnAllTypedByPerson,
 } from "../lead/OutsideContent.ts";
 import { companyMoney, countryFirst, homeCurrency } from "./companyProfile.ts";
 import { indexRecord, indexRecords, keysOfSearch } from "./searchIndex.ts";
@@ -221,6 +226,8 @@ export type Writer = {
   readonly via: KinRecordChangeVia;
   /** An agent's own turn; on a person's write, the turn whose confirmed ask Kin carries out. */
   readonly wakeupId?: string;
+  /** The specific turn event this agent write answers, when called from a tool carrying sourceEventId. */
+  readonly sourceEventId?: string;
   readonly chatId?: KinChatId;
   /** The human who asked for this, from stored rows: becomes the assigner of work given away. */
   readonly askedBy?: KinPersonId | null;
@@ -513,20 +520,38 @@ export type QueryInput = {
 };
 
 const isChatError = Schema.is(KinChatError);
-const encodeFields = Schema.encodeEffect(
-  Schema.fromJsonString(
-    Schema.Array(
-      Schema.Struct({
-        field: Schema.String,
-        from: Schema.NullOr(Schema.String),
-        to: Schema.NullOr(Schema.String),
-        names: Schema.optional(
-          Schema.Struct({ from: Schema.NullOr(Schema.String), to: Schema.NullOr(Schema.String) }),
-        ),
-      }),
-    ),
+const fieldsSchema = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      field: Schema.String,
+      from: Schema.NullOr(Schema.String),
+      to: Schema.NullOr(Schema.String),
+      names: Schema.optional(
+        Schema.Struct({ from: Schema.NullOr(Schema.String), to: Schema.NullOr(Schema.String) }),
+      ),
+    }),
   ),
 );
+const encodeFields = Schema.encodeEffect(fieldsSchema);
+const decodeFields = Schema.decodeUnknownOption(fieldsSchema);
+const NON_CONTENT_FIELDS = new Set([
+  "state",
+  "due",
+  "date",
+  "owner",
+  "confirmed",
+  "shared",
+  "sensitive",
+  "alsoOn",
+  "waitingOn",
+  "party",
+  "project",
+  "side",
+  "repo",
+  "repeat",
+  "urgent",
+  "category",
+]);
 export type Tick = {
   readonly seq: number;
   readonly key?: string;
@@ -1170,13 +1195,118 @@ const make = Effect.gen(function* () {
       ${sql.insert(values)} RETURNING seq`;
     const seq = change?.seq ?? 0;
     // What the agent's turn had read from outside when it wrote this, for the entry's sheet.
-    if (writer.actor._tag === "agent" && writer.outside !== undefined)
-      yield* stampEvent(orgId, changeStampKey(row.recordId, seq), writer.outside).pipe(provideSql);
-    else if (writer.actor._tag === "agent" && writer.wakeupId !== undefined)
-      yield* outsideStamp({ orgId, wakeupId: writer.wakeupId }).pipe(
-        Effect.flatMap((source) => stampEvent(orgId, changeStampKey(row.recordId, seq), source)),
-        provideSql,
+    const turnOutside =
+      writer.actor._tag !== "agent"
+        ? undefined
+        : (writer.outside ??
+          (writer.wakeupId === undefined
+            ? undefined
+            : yield* outsideStamp({ orgId, wakeupId: writer.wakeupId }).pipe(provideSql)));
+    if (turnOutside !== undefined) {
+      yield* stampEvent(orgId, changeStampKey(row.recordId, seq), turnOutside).pipe(provideSql);
+    } else if (kind === "updated" && fields.length > 0) {
+      // A person's own direct hand edit (or a clean agent turn where EVERY event was typed by a
+      // person and the agent has never been shown this labelled record) clears an earlier
+      // outside-read label only once every stamped content field has been replaced.
+      const directPerson = isDirectPersonHandEdit(
+        writer.actor._tag,
+        values.coding_agent_key !== null,
       );
+      const cleanAgentEligible =
+        !directPerson &&
+        writer.actor._tag === "agent" &&
+        writer.wakeupId !== undefined &&
+        writer.sourceEventId !== undefined &&
+        (yield* turnAllTypedByPerson(
+          { orgId, wakeupId: writer.wakeupId },
+          writer.sourceEventId,
+        ).pipe(provideSql)) &&
+        !(yield* labelledReadByAgent(
+          { orgId, agentId: writer.actor.agentId },
+          "record",
+          row.recordId,
+        ).pipe(provideSql));
+      if (directPerson || cleanAgentEligible) {
+        const [rec] = yield* sql<{ clearedSeq: number | null; title: string; notes: string }>`
+          SELECT outside_cleared_seq AS "clearedSeq", title, notes FROM kin_records
+          WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+        const clearedSeq = rec?.clearedSeq ?? 0;
+        const rows = yield* sql<{
+          seq: number;
+          kind: string;
+          actorKind: string;
+          codingAgentKey: string | null;
+          fieldsJson: string;
+          stamped: number;
+        }>`SELECT c.seq, c.kind, c.actor_kind AS "actorKind",
+            c.coding_agent_key AS "codingAgentKey", c.fields_json AS "fieldsJson",
+            (o.outside_from IS NOT NULL AND c.actor_kind = 'agent') AS stamped
+          FROM kin_record_changes c
+          LEFT JOIN kin_event_outside o ON o.org_id = c.org_id
+            AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
+          WHERE c.org_id = ${orgId} AND c.record_id = ${row.recordId}
+            AND c.seq > ${clearedSeq}
+          ORDER BY c.seq ASC`;
+        if (rows.some((r) => r.stamped === 1)) {
+          const parsed = rows.map((r) => ({
+            ...r,
+            fields: Option.getOrElse(decodeFields(r.fieldsJson), () => []),
+          }));
+          const firstNotesUpdate = parsed.find(
+            (r) => r.kind === "updated" && r.fields.some((f) => f.field === "notes"),
+          );
+          const createdNotes =
+            firstNotesUpdate !== undefined
+              ? (firstNotesUpdate.fields.find((f) => f.field === "notes")?.from ?? "")
+              : (rec?.notes ?? "");
+          const dirty = new Map<string, Array<string>>();
+          const addDirty = (field: string, value: string | null) => {
+            const list = dirty.get(field) ?? [];
+            list.push(value ?? "");
+            dirty.set(field, list);
+          };
+          const fieldText = (field: string, value: string) =>
+            field === "steps" ? value.split(/,\s*/).join("\n") : value;
+          let dirtyBeforeCurrent = 0;
+          for (const one of parsed) {
+            if (one.seq === seq) dirtyBeforeCurrent = dirty.size;
+            if (one.stamped === 1) {
+              const content = one.fields.filter((f) => !NON_CONTENT_FIELDS.has(f.field));
+              if (one.kind === "created") {
+                const titleChange = one.fields.find((f) => f.field === "title");
+                addDirty("title", titleChange?.to ?? rec?.title ?? "");
+                if (createdNotes !== "") addDirty("notes", createdNotes);
+                for (const f of content) if (f.field !== "title") addDirty(f.field, f.to);
+              } else if (content.length > 0) {
+                for (const f of content) addDirty(f.field, f.to);
+              } else {
+                for (const f of one.fields) addDirty(f.field, f.to);
+              }
+            } else if (isDirectPersonHandEdit(one.actorKind, one.codingAgentKey !== null)) {
+              for (const f of one.fields) if (f.from !== f.to) dirty.delete(f.field);
+            } else if (one.seq === seq) {
+              for (const f of one.fields) {
+                if (f.from === f.to) continue;
+                const stampedTexts = dirty.get(f.field);
+                if (stampedTexts === undefined) continue;
+                if (
+                  !stampedTextSurvives(
+                    stampedTexts.map((t) => fieldText(f.field, t)),
+                    fieldText(f.field, f.to ?? ""),
+                  )
+                )
+                  dirty.delete(f.field);
+              }
+            }
+          }
+          if (dirtyBeforeCurrent > 0 && dirty.size === 0) {
+            yield* sql`UPDATE kin_records SET outside_cleared_seq = ${seq}
+              WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+            yield* clearLabelledItemReads(orgId, "record", row.recordId).pipe(provideSql);
+          }
+        }
+      }
+    }
     // Who sees it as this change leaves it, and what else of theirs it showed or hid (`personSees`).
     const [stored] = yield* sql<{ registerId: string; projectKey: string | null }>`SELECT
         r.register_id AS "registerId", p.key AS "projectKey"

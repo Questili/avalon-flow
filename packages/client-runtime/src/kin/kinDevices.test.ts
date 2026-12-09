@@ -5,9 +5,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   kinActiveDevices,
   kinDeviceJustLinked,
+  kinDeviceLine,
   kinDeviceLinkLeft,
-  kinDevicesLinkedFrom,
   kinRemoveDeviceCopy,
+  kinRemoveDeviceProblem,
 } from "./kinDevices.ts";
 
 const now = Date.parse("2026-11-18T10:00:00Z");
@@ -72,77 +73,56 @@ describe("kinDeviceJustLinked", () => {
   });
 });
 
-describe("kinRemoveDeviceCopy", () => {
-  it("names the devices under one that already lapsed, and not the lapsed one", () => {
-    const devices = [
-      device("phone"),
-      device("tablet", {
-        linkedFrom: AuthSessionId.make("phone"),
-        expiresAt: "2026-11-10T09:00:00.000Z",
+describe("kinDeviceLine", () => {
+  it("shows when the device signs out if unused, adding the year when it crosses into next year", () => {
+    const sameYear = kinDeviceLine(
+      device("phone", {
+        boundAt: "2026-11-01T09:00:00.000Z",
+        lastConnectedAt: "2026-11-18T09:30:00.000Z",
+        expiresAt: "2026-12-18T09:30:00.000Z",
       }),
-      device("laptop", { linkedFrom: AuthSessionId.make("tablet") }),
-    ];
-    expect(kinRemoveDeviceCopy(devices[0]!, true, devices, now).detail).toContain(
-      " laptop, linked from it, is signed out too.",
+      new Date(now),
     );
+    expect(sameYear).toContain("Last connected");
+    expect(sameYear).toMatch(/Signs out (18 Dec|Dec 18) if unused/);
+    expect(sameYear).not.toContain("2026");
+
+    const nextYear = kinDeviceLine(
+      device("laptop", {
+        boundAt: "2026-12-15T09:00:00.000Z",
+        expiresAt: "2027-01-14T09:00:00.000Z",
+      }),
+      new Date("2026-12-16T10:00:00Z"),
+    );
+    expect(nextYear).toMatch(/Signs out .*2027 if unused/);
+
+    const noExpiry = kinDeviceLine(device("gone", { expiresAt: null }), new Date(now));
+    expect(noExpiry).not.toContain("Signs out");
+  });
+});
+
+describe("kinRemoveDeviceCopy", () => {
+  it("never claims other devices linked from it are signed out too", () => {
+    const phone = device("phone");
+    const detail = kinRemoveDeviceCopy(phone, true).detail;
+    expect(detail).not.toContain("laptop");
+    expect(detail).toContain("Your other devices stay signed in.");
   });
 
   it.each([
-    ["no key", undefined, undefined, undefined, null],
-    ["none left", 0, 0, 0, null],
-    ["one key", 1, undefined, undefined, "This also ends the coding-agent key made on it."],
-    ["two keys", 2, 0, 0, "This also ends the coding-agent keys made on it."],
-    ["one below", 0, 1, 0, "This also ends the coding-agent key made on these devices."],
-    ["here and below", 1, 2, 0, "This also ends the coding-agent keys made on these devices."],
-    [
-      "only on one signed out below",
-      0,
-      0,
-      1,
-      "This also ends the coding-agent key made on it or on devices linked from it.",
-    ],
-    [
-      "here and on one signed out below",
-      1,
-      undefined,
-      1,
-      "This also ends the coding-agent keys made on it or on devices linked from it.",
-    ],
-  ] as const)(
-    "says the keys it ends only when it made some: %s",
-    (_name, keysMade, belowMade, lapsedMade, sentence) => {
-      const phone = device("phone", keysMade === undefined ? {} : { keysMade });
-      const laptop = device("laptop", {
-        linkedFrom: phone.sessionId,
-        ...(belowMade === undefined ? {} : { keysMade: belowMade }),
-      });
-      // Run out already: the dialog doesn't name it, but its keys end too.
-      const old = device("old", {
-        linkedFrom: phone.sessionId,
-        expiresAt: "2026-11-10T09:00:00.000Z",
-        ...(lapsedMade === undefined ? {} : { keysMade: lapsedMade }),
-      });
-      const detail = kinRemoveDeviceCopy(phone, true, [phone, laptop, old], now).detail;
-      expect(detail.match(/This also ends .*?\./)?.[0] ?? null).toBe(sentence);
-    },
-  );
+    ["no key", undefined, null],
+    ["none left", 0, null],
+    ["one key", 1, "This also ends the coding-agent key made on it."],
+    ["two keys", 2, "This also ends the coding-agent keys made on it."],
+  ] as const)("says only the keys made on this device: %s", (_name, keysMade, sentence) => {
+    const phone = device("phone", keysMade === undefined ? {} : { keysMade });
+    const detail = kinRemoveDeviceCopy(phone, true).detail;
+    expect(detail.match(/This also ends .*?\./)?.[0] ?? null).toBe(sentence);
+  });
 });
 
-describe("kinDevicesLinkedFrom", () => {
-  it("finds every device down the line, and none above or beside", () => {
-    const devices = [
-      device("phone"),
-      device("laptop", { linkedFrom: AuthSessionId.make("phone") }),
-      device("tablet", { linkedFrom: AuthSessionId.make("laptop") }),
-      device("watch", { linkedFrom: AuthSessionId.make("phone") }),
-    ];
-    expect(kinDevicesLinkedFrom(devices[1]!, devices).map((held) => held.label)).toEqual([
-      "tablet",
-    ]);
-    expect(kinDevicesLinkedFrom(devices[0]!, devices).map((held) => held.label)).toEqual([
-      "laptop",
-      "tablet",
-      "watch",
-    ]);
+describe("kinRemoveDeviceProblem", () => {
+  it("does not refer to a parent device rule when refused", () => {
+    expect(kinRemoveDeviceProblem(new Error("forbidden"))).not.toContain("device you joined with");
   });
 });

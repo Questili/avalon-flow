@@ -1,7 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
   KIN_MONEY_SECTION,
-  KIN_REPLY_BUBBLES_MAX,
   kinPageGist,
   kinPageShape,
   kinPageWithLines,
@@ -55,7 +54,7 @@ it.each([
   [
     "five paragraphs",
     "One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.",
-    ["One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive."],
+    ["One.", "Two.", "Three.", "Four.", "Five."],
   ],
   ["whitespace-only lines", "First.\n \t\nSecond.", ["First.", "Second."]],
   ["single newlines", "First.\nSecond.", ["First.\nSecond."]],
@@ -65,8 +64,8 @@ it.each([
   expect(kinReplyBubbles(body)).toEqual(bubbles);
 });
 
-it("splits at the bubble limit", () => {
-  const paragraphs = Array.from({ length: KIN_REPLY_BUBBLES_MAX }, (_, i) => `Paragraph ${i + 1}.`);
+it("splits twelve plain paragraphs into twelve bubbles", () => {
+  const paragraphs = Array.from({ length: 12 }, (_, i) => `Paragraph ${i + 1}.`);
   expect(kinReplyBubbles(paragraphs.join("\n\n"))).toEqual(paragraphs);
 });
 

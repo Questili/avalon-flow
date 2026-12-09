@@ -30,8 +30,9 @@ import { wakeupOfRuns } from "../../chat/wakeupRuns.ts";
 import { PAGE_NOT_GIVEN } from "../../sales/text.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX } from "../Audience.ts";
 import {
+  isWebOnlyStamp,
   normalizeWebAddress,
-  outsideReadOnlyWeb,
+  outsideStamp,
   rememberPages,
   rememberTextLinks,
   stripWebFragment,
@@ -266,7 +267,8 @@ const turnOfThread = Effect.fnUntraced(function* (threadId: ThreadId) {
     SELECT org_id AS "orgId", agent_id AS "agentId", wakeup_id AS "wakeupId" FROM kin_wakeups
     WHERE thread_id = ${threadId} AND status = 'running'
     ORDER BY started_at, wakeup_id LIMIT 1`;
-  if (ownRow !== undefined || running !== undefined) return running;
+  if (ownRow !== undefined || running !== undefined)
+    return running === undefined ? undefined : { turn: running, taskRoot: undefined };
   if (workOfId(threadId) !== "none") return undefined;
   const chain: Array<string> = [threadId];
   while (chain.length <= 64) {
@@ -294,9 +296,30 @@ const turnOfThread = Effect.fnUntraced(function* (threadId: ThreadId) {
         WHERE run_id = ${link.runId} AND thread_id = ${link.threadId}`,
       sql`w.thread_id = ${link.threadId}`,
     );
-    return turn;
+    return turn === undefined ? undefined : { turn, taskRoot: current };
   }
   return undefined;
+});
+
+const taskScopeOf = (found: {
+  readonly turn: { readonly orgId: KinOrgId; readonly wakeupId: string };
+  readonly taskRoot: string | undefined;
+}) =>
+  found.taskRoot === undefined
+    ? undefined
+    : { orgId: found.turn.orgId, wakeupId: `task:${found.taskRoot}` };
+
+const outsideWebOnly = Effect.fnUntraced(function* (found: {
+  readonly turn: { readonly orgId: KinOrgId; readonly wakeupId: string };
+  readonly taskRoot: string | undefined;
+}) {
+  const parentStamp = yield* outsideStamp(found.turn);
+  const taskScope = taskScopeOf(found);
+  const taskStamp = taskScope === undefined ? undefined : yield* outsideStamp(taskScope);
+  if (parentStamp === undefined && taskStamp === undefined) return false;
+  if (parentStamp !== undefined && !isWebOnlyStamp(parentStamp)) return false;
+  if (taskStamp !== undefined && !isWebOnlyStamp(taskStamp)) return false;
+  return true;
 });
 
 /**
@@ -423,8 +446,8 @@ export class KinSessions extends Context.Service<
               if (why !== SESSION_REFUSAL.outside || Option.isNone(diagnostics))
                 return Effect.succeed<string | undefined>(why);
               return Effect.gen(function* () {
-                const turn = yield* turnOfThread(thread);
-                if (turn === undefined || !(yield* outsideReadOnlyWeb(turn)))
+                const found = yield* turnOfThread(thread);
+                if (found === undefined || !(yield* outsideWebOnly(found)))
                   return SESSION_REFUSAL.outside;
                 return yield* sessions.webSearch(thread, undefined);
               }).pipe(
@@ -450,21 +473,26 @@ export class KinSessions extends Context.Service<
                     );
                 }
                 return Effect.gen(function* () {
-                  const turn = yield* turnOfThread(thread);
+                  const found = yield* turnOfThread(thread);
                   if (why === SESSION_REFUSAL.outside) {
-                    if (turn === undefined || !(yield* outsideReadOnlyWeb(turn)))
+                    if (found === undefined || !(yield* outsideWebOnly(found)))
                       return denyFetch(SESSION_REFUSAL.outside);
                   }
+                  const seenScope = found === undefined ? undefined : taskScopeOf(found);
                   let target = raw;
                   let matched = false;
-                  if (turn !== undefined) {
+                  if (found !== undefined) {
                     if (raw === undefined) {
                       if (why === SESSION_REFUSAL.outside) return denyFetch(PAGE_NOT_GIVEN);
-                      const decision = yield* webAddressForFetch(turn, "", { outside: false });
+                      const decision = yield* webAddressForFetch(found.turn, "", {
+                        outside: false,
+                        seenScope,
+                      });
                       if (decision._tag === "refused") return denyFetch(PAGE_NOT_GIVEN);
                     } else {
-                      const decision = yield* webAddressForFetch(turn, raw, {
+                      const decision = yield* webAddressForFetch(found.turn, raw, {
                         outside: why === SESSION_REFUSAL.outside,
+                        seenScope,
                       });
                       if (decision._tag === "refused") return denyFetch(PAGE_NOT_GIVEN);
                       target = decision.url;
@@ -482,11 +510,11 @@ export class KinSessions extends Context.Service<
                   const marked = yield* sessions.webSearch(thread, host);
                   if (marked !== undefined) return denyFetch(marked);
                   if (
-                    turn !== undefined &&
+                    found !== undefined &&
                     target !== undefined &&
                     normalizeWebAddress(target) !== undefined
                   )
-                    yield* rememberPages(turn, [target]);
+                    yield* rememberPages(seenScope ?? found.turn, [target]);
                   return { url: target, matched };
                 }).pipe(
                   Effect.provideService(SqlClient.SqlClient, diagnostics.value),
@@ -501,12 +529,13 @@ export class KinSessions extends Context.Service<
             Option.isNone(diagnostics)
               ? Effect.void
               : Effect.gen(function* () {
-                  const turn = yield* turnOfThread(thread);
-                  if (turn === undefined) return;
+                  const found = yield* turnOfThread(thread);
+                  if (found === undefined) return;
+                  const target = taskScopeOf(found) ?? found.turn;
                   if (links.urls !== undefined && links.urls.length > 0)
-                    yield* rememberPages(turn, links.urls);
+                    yield* rememberPages(target, links.urls);
                   if (links.texts !== undefined && links.texts.length > 0)
-                    yield* rememberTextLinks(turn, links.texts);
+                    yield* rememberTextLinks(target, links.texts);
                 }).pipe(
                   Effect.provideService(SqlClient.SqlClient, diagnostics.value),
                   Effect.catchCause((cause) =>

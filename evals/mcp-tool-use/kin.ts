@@ -15,7 +15,7 @@ import {
   providerMessageTextWithAttachmentPaths,
 } from "@t3tools/provider-core/server/attachmentPrompt";
 import { isCore, kinExposure, withCatalog } from "../../apps/server/src/kin/lead/toolCatalog.ts";
-import { leadToolSummaries } from "../../apps/server/src/kin/lead/leadToolIndex.ts";
+import { leadToolNames, leadToolSummaries } from "../../apps/server/src/kin/lead/leadToolIndex.ts";
 import {
   make as toolExposure,
   TOOL_CALL,
@@ -536,18 +536,16 @@ export const proxyTools = (t3: ReadonlyArray<ApiTool>): ReadonlyArray<ApiTool> =
   },
 ];
 
-export const indexedInstructions = (instructions: string, t3: ReadonlyArray<ApiTool>) =>
-  withCatalog(
+export const indexedInstructions = (instructions: string, t3: ReadonlyArray<ApiTool>) => {
+  const available = new Set(t3.map((tool) => tool.name.slice(T3_PREFIX.length)));
+  return withCatalog(
     instructions,
-    t3
-      .flatMap((tool) => {
-        const name = tool.name.slice(T3_PREFIX.length);
-        const line = leadToolSummaries[name];
-        return line === undefined || isCore(name) ? [] : [`${name}: ${line}`];
-      })
-      .toSorted()
+    leadToolNames
+      .filter((name) => available.has(name) && !isCore(name))
+      .map((name) => `${name}: ${leadToolSummaries[name]}`)
       .join("\n"),
   );
+};
 
 export const kinRunPlacement = (driver: string, override: KinPlacement | undefined): KinPlacement =>
   instructionPlacement(driver, override) === "system" ? "system" : "first_block";
