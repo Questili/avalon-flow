@@ -7729,6 +7729,7 @@
     ]
   ],
   "216536fd25102307": ["Faire ceci dans ", ["service"], " ?"],
+  "f9b2b1de6e5fba04": "Autorisé",
   "f00478933da55caf": "Attend votre validation",
   "5ad9f5add8506f4d": "« Off » : les agents ne peuvent pas l’utiliser. « Allowed » : les agents l’utilisent quand ils en ont besoin. Attend votre validation : rien ne se passe tant que vous n’appuyez pas sur « Confirm » sur une carte qui montre exactement ce qu’il fera.",
   "e414a44451c54eea": "Pas encore examiné.",
@@ -7738,6 +7739,10 @@
   "843b64bbd73c0b0d": "Modifié depuis que vous l’avez autorisé.",
   "677be0e3ca6860e2": "Modifié depuis que vous l’avez autorisé, et envoie de l’argent. Avec « Allowed », il s’exécute sans votre validation.",
   "e8fe244ac0b83be1": "Modifié depuis que vous l’avez autorisé, et envoie des e-mails. Avec « Allowed », il s’exécute sans votre validation.",
+  "009edb8f63cd2ae8": "Un événement sur votre calendrier principal sans autre invité peut s’exécuter sans votre validation. Une série récurrente peut encore vous demander ; tout événement avec un autre invité ou sur un autre calendrier vous demande d’abord.",
+  "7ccf96c0cc4cca88": "Supprimer un événement",
+  "6643608ded5cc876": "Refuser une invitation",
+  "c4ed44c663a8cb72": "Refuser un événement auquel quelqu’un d’autre vous a invité. Vous demande toujours.",
   "a4518f47f78ddd8f": ["Déconnexion le ", ["date"], " en cas d’inactivité"],
   "4fb7ff89f6c5f46c": "Trash",
   "31528bb428d7dbe9": "Search files by name",
