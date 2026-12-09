@@ -120,6 +120,7 @@ export const KIN_CONNECTIONS_COPY = {
   modeAsk: "Ask me",
   modeAskFirst: "Ask me first",
   modeWaitsForTap: msg("Waits for your tap"),
+  audienceLabel: msg("Who can use it"),
   audienceTeammates: msg("Teammates can use this"),
   audienceOwnerOnly: msg("Owner level only"),
   audienceChangesAccess: msg("Owner level only by default: changes access."),

@@ -267,7 +267,7 @@ export function KinConnectionPage(props: {
                 <div className="flex flex-wrap items-center gap-2">
                   {modeChoice}
                   <KinSettingsChoice
-                    label={`${copy.title}: who can use it`}
+                    label={`${copy.title}: ${m(COPY.audienceLabel)}`}
                     value={row.audience}
                     options={KIN_TOOL_AUDIENCES.map((audience) => ({
                       value: audience,

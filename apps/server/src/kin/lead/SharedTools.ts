@@ -128,8 +128,8 @@ const ownDirectTurn: Condition = Effect.fnUntraced(function* (turn) {
 });
 
 /** A person's own direct chat, or any internal turn that can reach a live connection. */
-const connectionToolAllowed: Condition = Effect.fnUntraced(function* (turn) {
-  if (yield* ownDirectTurn(turn)) return true;
+const connectionToolAllowed: Condition = Effect.fnUntraced(function* (turn, args) {
+  if (yield* ownDirectTurn(turn, args)) return true;
   return (yield* turnMailboxes(turn)).rows.length > 0;
 });
 

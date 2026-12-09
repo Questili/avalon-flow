@@ -2281,7 +2281,7 @@ const make = Effect.gen(function* () {
             : "its description changed in a riskier way";
       const body = `${label} on ${input.connectionLabel} was set back to Ask me because ${why}. You can review it in Settings › Connections.`;
       const messageId = KinMessageId.make(
-        `kin-tool-lapsed:${shortHash(JSON.stringify([input.orgId, input.connectionId, input.toolName, input.digest]), 24)}`,
+        `kin-tool-lapsed:${shortHash(`${input.orgId}\0${input.connectionId}\0${input.toolName}\0${input.digest}`, 24)}`,
       );
       yield* chatService.notice({
         orgId: input.orgId,
@@ -2316,14 +2316,17 @@ const make = Effect.gen(function* () {
         ),
     );
     if (pendingTools.length === 0) return;
-    const toMark = pendingTools.map((tool) => ({
-      tool: {
-        name: tool.name,
-        definition: stored(tool.definitionJson),
-        openWorld: tool.openWorld === 1,
-      },
-      digest: tool.pinDigest,
-    }));
+    const toMark = pendingTools.map((tool) => {
+      const parsed = stored(tool.definitionJson);
+      return {
+        tool: {
+          name: tool.name,
+          definition: Predicate.isReadonlyObject(parsed) ? parsed : {},
+          openWorld: tool.openWorld === 1,
+        },
+        digest: tool.pinDigest,
+      };
+    });
     const marksByName = yield* classifyConnectionTools({
       isBuiltinMail: false,
       tools: toMark,
@@ -2700,6 +2703,18 @@ const make = Effect.gen(function* () {
           displayName: string;
         }>`SELECT display_name AS "displayName"
           FROM kin_people WHERE org_id = ${input.orgId} AND person_id = ${callerPerson.personId}`;
+        const applyAudience = Effect.gen(function* () {
+          yield* sql`UPDATE kin_connection_tools
+            SET owner_marks_json = ${mergeOwnerAudienceMarks(toolRow.ownerMarksJson, {
+              audience: input.audience,
+              setAt: now,
+              digest: toolRow.pinDigest,
+              setBy: callerPerson.personId,
+            })}
+            WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
+              AND tool_name = ${input.tool}`;
+          yield* touched(input.orgId);
+        });
         yield* ops
           .run(
             "connections.setToolAudience",
@@ -2717,19 +2732,7 @@ const make = Effect.gen(function* () {
                 from: previous,
                 to: input.audience,
               },
-              execute: () =>
-                Effect.gen(function* () {
-                  yield* sql`UPDATE kin_connection_tools
-                    SET owner_marks_json = ${mergeOwnerAudienceMarks(toolRow.ownerMarksJson, {
-                      audience: input.audience,
-                      setAt: now,
-                      digest: toolRow.pinDigest,
-                      setBy: callerPerson.personId,
-                    })}
-                    WHERE org_id = ${input.orgId} AND connection_id = ${input.connectionId}
-                      AND tool_name = ${input.tool}`;
-                  yield* touched(input.orgId);
-                }),
+              execute: () => applyAudience,
             },
           )
           .pipe(

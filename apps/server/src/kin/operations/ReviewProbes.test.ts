@@ -1769,12 +1769,8 @@ describe("Review probes: spaces backbone step 1", () => {
             })),
           });
 
-          // Wording drift:
-          // - read_metrics (no -> no): stays Allowed
-          // - mail_helper (no -> unsure): stays Allowed (unsure is not a positive worsening)
-          // - role_helper (no -> unsure): stays Allowed
-          // - ambiguous_tool (unsure -> unsure): stays Allowed
-          // - clean_helper (no -> irreversibleDelete: yes): LAPSES to Ask me with a plain-words notice!
+          // Re-describe all five tools: no->no, no->unsure, and unsure->unsure stay Allowed;
+          // clean_helper (no -> irreversibleDelete: yes) lapses to Ask me with a plain-words notice.
           yield* fakeMcp.setTools([
             {
               name: "read_metrics",
