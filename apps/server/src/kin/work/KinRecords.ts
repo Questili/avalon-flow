@@ -4365,7 +4365,8 @@ const make = Effect.gen(function* () {
                   owed: exact(
                     priced
                       .filter((bucket) => owesIn(listDef, bucket.state))
-                      .map((bucket) => ({ minor: BigInt(bucket.owed), currency: bucket.currency })),
+                      .map((bucket) => ({ minor: BigInt(bucket.owed), currency: bucket.currency }))
+                      .filter((sum) => sum.minor !== 0n),
                   ),
                 }
               : {}),
@@ -4378,10 +4379,12 @@ const make = Effect.gen(function* () {
             ...(windowed
               ? {
                   received: exact(
-                    priced.map((bucket) => ({
-                      minor: BigInt(bucket.received),
-                      currency: bucket.currency,
-                    })),
+                    priced
+                      .map((bucket) => ({
+                        minor: BigInt(bucket.received),
+                        currency: bucket.currency,
+                      }))
+                      .filter((sum) => sum.minor !== 0n),
                   ),
                 }
               : {}),

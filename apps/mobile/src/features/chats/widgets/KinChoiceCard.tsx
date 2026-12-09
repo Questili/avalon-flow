@@ -1196,7 +1196,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
             }
           />
         ) : choice.detail === null ? null : (
-          <KinChoiceDetail text={choice.detail} />
+          <KinChoiceDetail text={choice.detail} fold={answered !== null || phase !== "open"} />
         )}
       </View>
       {choice.send !== null && shownEdit === null && choice.send.folds ? (
@@ -1420,11 +1420,14 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   );
 });
 
-/** A card's detail; a long one shows its opening until Show more, so the card stays short. */
-function KinChoiceDetail(props: { readonly text: string }) {
+/**
+ * A card's detail. A card still waiting for an answer shows all of it, so nothing a person must read
+ * before Confirm sits behind Show more; a settled long one shows its opening.
+ */
+function KinChoiceDetail(props: { readonly text: string; readonly fold: boolean }) {
   const gt = useGT();
   const [whole, setWhole] = useState(false);
-  const long = kinChoiceDetailLong(props.text);
+  const long = props.fold && kinChoiceDetailLong(props.text);
   return (
     <View className="gap-1">
       <Text

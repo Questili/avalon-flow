@@ -1116,7 +1116,7 @@ function KinChoiceCard(props: {
       ) : choice.draft !== null ? (
         <KinChoiceDraft draft={choice.draft} environmentId={environmentId} choice={choice} />
       ) : choice.detail === null ? null : (
-        <KinChoiceDetail text={choice.detail} />
+        <KinChoiceDetail text={choice.detail} fold={answered !== null || phase !== "open"} />
       )}
       {choice.image === null ? null : (
         <KinChoiceImage environmentId={environmentId} image={choice.image} />
@@ -1326,11 +1326,14 @@ function KinAskEndedQuestion(props: { readonly text: string }) {
   );
 }
 
-/** A card's detail; a long one shows its opening until Show more, so the card stays short. */
-function KinChoiceDetail(props: { readonly text: string }) {
+/**
+ * A card's detail. A card still waiting for an answer shows all of it, so nothing a person must read
+ * before Confirm sits behind Show more; a settled long one shows its opening.
+ */
+function KinChoiceDetail(props: { readonly text: string; readonly fold: boolean }) {
   const gt = useGT();
   const [whole, setWhole] = useState(false);
-  if (!kinChoiceDetailLong(props.text))
+  if (!props.fold || !kinChoiceDetailLong(props.text))
     return <p className="whitespace-pre-line text-xs text-muted-foreground">{props.text}</p>;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
