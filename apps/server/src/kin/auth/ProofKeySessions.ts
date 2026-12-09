@@ -1,6 +1,7 @@
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type * as Context from "effect/Context";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -12,7 +13,7 @@ import * as KinEnabled from "../KinEnabled.ts";
 import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { revokeLinkedDevices } from "./linkedDevices.ts";
-import { SessionHooks } from "./sessionHooks.ts";
+import { KIN_MEMBER_SUBJECT, SessionHooks } from "./sessionHooks.ts";
 
 type Column = Statement.Fragment | string | number;
 /**
@@ -205,6 +206,7 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
       );
       return SessionHooks.of({
         ...SessionHooks.defaultValue(),
+        renewsMemberSessions: true,
         recordRepair: hooks.recordRepair,
         checkExchange: hooks.checkExchange,
         revokesSessionOnly,
@@ -290,13 +292,41 @@ const enabled = (options: { readonly recordsPairings: boolean }) =>
               .pipe(Effect.uninterruptible);
           return {
             ...store,
+            extend: Effect.fn("ProofKeySessions.extend")(function* (sessionId, expiresAt, step) {
+              return yield* sql
+                .withTransaction(
+                  Effect.gen(function* () {
+                    const [session] = yield* sql<{ subject: string }>`
+                      SELECT subject FROM auth_sessions WHERE session_id = ${sessionId}`;
+                    if (session?.subject === KIN_MEMBER_SUBJECT) {
+                      const live = yield* sql`SELECT 1 FROM kin_session_bindings b
+                        JOIN kin_people p ON p.org_id = b.org_id AND p.person_id = b.person_id
+                        WHERE b.session_id = ${sessionId}
+                          AND b.revoked_at IS NULL
+                          AND p.removed_at IS NULL`;
+                      if (live.length === 0) return Option.none<DateTime.Utc>();
+                    }
+                    return yield* store.extend(sessionId, expiresAt, step);
+                  }),
+                )
+                .pipe(
+                  Effect.mapError((cause) =>
+                    cause._tag === "SessionCredentialVerificationError"
+                      ? cause
+                      : new SessionStore.SessionCredentialVerificationError({
+                          sessionId,
+                          cause: toPersistenceSqlError("ProofKeySessions.extend")(cause),
+                        }),
+                  ),
+                );
+            }),
             issue: Effect.fn("ProofKeySessions.issue")(function* (input) {
               return yield* sql
                 .withTransaction(
                   Effect.gen(function* () {
                     const issued = yield* store.issue(input);
-                    // A session replaced in place (a browser pairing again) is signed out, so the
-                    // devices linked from it go with it, as with any other sign-out.
+                    // Replacing a session signs out only that session's own binding, open links,
+                    // and coding-agent keys, never other devices linked from it.
                     if (input?.replaceSessionId !== undefined) {
                       const linked = yield* revokeLinkedDevices(sql, [input.replaceSessionId]);
                       yield* ended(linked.orgs);

@@ -1,7 +1,6 @@
 import {
   KIN_PUSH_KEPT_MS,
   KinChatId,
-  type KinMemberId,
   type KinMessageId,
   type KinOrgId,
   type KinPersonId,
@@ -19,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { shortHash } from "../shortHash.ts";
 import { withLinks } from "../chat/messageLinks.ts";
+import { readableMemberForPerson } from "../chat/memberAccess.ts";
 import { memberReads, readableBy } from "../chat/sharing.ts";
 import { factsStand } from "../pulse/factState.ts";
 import { aboutOf, noteAbout } from "./pushAbout.ts";
@@ -117,10 +117,10 @@ export const makeKinPushTopics = Effect.gen(function* () {
   });
 
   const memberOf = (orgId: KinOrgId, personId: KinPersonId, chatId: KinChatId) =>
-    sql<{ memberId: KinMemberId }>`SELECT member_id AS "memberId" FROM kin_chat_members
-      WHERE org_id = ${orgId} AND chat_id = ${chatId} AND principal_kind = 'person'
-        AND person_id = ${personId} AND left_at IS NULL
-      ORDER BY member_id LIMIT 1`.pipe(Effect.map(([row]) => row?.memberId));
+    readableMemberForPerson(orgId, personId, chatId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.map((member) => (Option.isSome(member) ? member.value.memberId : undefined)),
+    );
 
   /** Whether `personId` may still read `messageId` and has not read it on any device. */
   const unread = Effect.fn("KinPushTopics.unread")(function* (

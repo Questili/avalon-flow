@@ -276,6 +276,8 @@ export interface KinMemoryItemView {
   /** "Priya said this in Launch room", for something a teammate said. Null once `origin` says it. */
   readonly from: string | null;
   readonly origin: KinMemoryOriginView | null;
+  /** Rendered source when saved after reading outside text; null otherwise. */
+  readonly afterReading: string | null;
   readonly state: KinMemoryVisibility;
   /** A tap on it is on its way to the host. */
   readonly busy: boolean;
@@ -345,6 +347,7 @@ const matches = (
     item.from?.chatName ?? "",
     origin?.line ?? "",
     origin?.quote ?? "",
+    item.afterReading ?? "",
   ]
     .join("\n")
     .toLowerCase();
@@ -422,6 +425,7 @@ export function kinMemoryView(
               ? null
               : `${item.from.name} said this in ${item.from.chatName}`,
           origin,
+          afterReading: item.afterReading ?? null,
           state,
           busy: edits.pending.has(item.itemId),
           forget: {

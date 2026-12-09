@@ -77,7 +77,8 @@ export type ToolChange =
 /**
  * What a fresh listing means for the stored tools. New and changed tools stay open (unless
  * marked `sendsMoney` or `sendsMail` by the decision model) and are re-marked on change; owner
- * marks stick. The gateway refuses a listing that names a tool twice.
+ * marks stick across wording-only drift and an Allowed choice lapses only if a risk mark worsens.
+ * The gateway refuses a listing that names a tool twice.
  */
 export const reconcile = (
   stored: ReadonlyArray<StoredTool>,

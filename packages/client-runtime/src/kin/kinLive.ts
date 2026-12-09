@@ -316,9 +316,9 @@ export type KinPresenceStop = "none" | "offer" | "urgent";
 
 /**
  * Who may stop an agent's run in this chat: in a direct chat, the person who owns its lead
- * (unless it is retired), or whose message started the turn. In a group, the host's word
- * (`canStopAgents`: an owner, a co-owner, or the creator while neither is in it); before it is
- * read, or from an older host, an owner or co-owner or the turn's starter. The host decides.
+ * (unless it is retired), or whose message started the turn. In a group or task chat, the host's
+ * word (`canStopAgents`: any active member who can read the chat); before it is read, or from an
+ * older host, an owner or co-owner or the turn's starter. The host decides.
  */
 export function kinMayStopAgent(input: {
   readonly canInterrupt: boolean;

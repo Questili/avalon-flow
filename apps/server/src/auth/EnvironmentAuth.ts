@@ -937,6 +937,7 @@ export const make = Effect.gen(function* () {
         }
         return Effect.succeed(session);
       }),
+      Effect.flatMap((s) => kinHooks.renewMemberSession(s, request, credential)),
     );
   };
 

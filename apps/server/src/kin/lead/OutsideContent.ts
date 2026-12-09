@@ -1,4 +1,4 @@
-import { KEY_MESSAGE_SOURCE_PREFIX, typedBy } from "../chat/keySent.ts";
+import { KEY_MESSAGE_SOURCE_PREFIX, typedBy, typedSql } from "../chat/keySent.ts";
 import { capText, cutText } from "../text.ts";
 import type { KinAgentId, KinOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -260,6 +260,11 @@ export const OUTSIDE_TOOLS = {
     (typeof LEAD_T3_TOOLS)[number],
     "refused"
   >),
+  // Reading the state or result of a thread or task this lead started is not acting; reading a
+  // child marks the reading turn outside-read (`outsideWork`), so nothing is laundered.
+  task_status: "allowed",
+  t3_thread_read: "allowed",
+  t3_thread_wait: "allowed",
   // An outside page it opened marks the turn (`outsideWork`); reading that page stays open.
   preview_status: "allowed",
   preview_snapshot: "allowed",
@@ -658,9 +663,12 @@ export const firstOutsideChange = Effect.fn("KinOutsideContent.firstOutsideChang
     kind: string;
     source: string;
   }>`SELECT c.kind, o.outside_from AS source
-    FROM kin_record_changes c JOIN kin_event_outside o ON o.org_id = c.org_id
+    FROM kin_record_changes c
+    JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
+    JOIN kin_event_outside o ON o.org_id = c.org_id
       AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
     WHERE c.org_id = ${orgId} AND c.record_id = ${recordId} AND c.actor_kind = 'agent'
+      AND c.seq > COALESCE(r.outside_cleared_seq, 0)
     ORDER BY c.seq LIMIT 1`;
   return first;
 });
@@ -846,29 +854,35 @@ const decodeHrefEntities = (raw: string) =>
       })
     : raw;
 
-/**
- * Canonical web address for exact-token matching: lowercase scheme/host and default port via `URL`,
- * fragment stripped, and at most one trailing slash removed from a non-root path.
- */
-export const normalizeWebAddress = (raw: string): string | undefined => {
+const parseWebAddress = (
+  raw: string,
+): { readonly key: string; readonly canonical: string } | undefined => {
   if (!URL.canParse(raw)) return undefined;
   const url = new URL(raw);
   if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
   url.hash = "";
+  const canonical = url.href;
   if (url.pathname.length > 1 && url.pathname.endsWith("/"))
     url.pathname = url.pathname.slice(0, -1);
-  return url.href;
+  return { key: url.href, canonical };
 };
 
 /**
- * Extracts normalized http(s) URL tokens from text (and optionally HTML `href` values).
+ * Canonical web address key for exact-token matching: lowercase scheme/host and default port via
+ * `URL`, fragment stripped, and at most one trailing slash removed from a non-root path.
+ */
+export const normalizeWebAddress = (raw: string): string | undefined => parseWebAddress(raw)?.key;
+
+/**
+ * Extracts canonical http(s) URL tokens from text (and optionally HTML `href` values), deduped by
+ * `normalizeWebAddress` while preserving the source's trailing slash for fetching.
  * Naturally bounded by the already-bounded size of the text read; no link-count cap.
  */
 export const extractWebLinks = (
   text: string,
   options?: { readonly htmlHref?: boolean },
 ): ReadonlyArray<string> => {
-  const found = new Set<string>();
+  const found = new Map<string, string>();
   const source =
     options?.htmlHref === true && /href\s*=/i.test(text)
       ? text.replace(HTML_HREF, (whole, doubleQ?: string, singleQ?: string, bare?: string) => {
@@ -877,16 +891,71 @@ export const extractWebLinks = (
         })
       : text;
   for (const match of source.matchAll(URL_TOKEN)) {
-    const normalized = normalizeWebAddress(stripTrailing(match[1]!));
-    if (normalized !== undefined) found.add(normalized);
+    const parsed = parseWebAddress(stripTrailing(match[1]!));
+    if (parsed !== undefined && !found.has(parsed.key)) found.set(parsed.key, parsed.canonical);
   }
-  return [...found];
+  return [...found.values()];
 };
 
-/** Per wake-up, the normalized web addresses it read (`web_page`, mail, files): newest 200 turns. */
-const pagesSeen = new Map<string, Set<string>>();
+/** Per wake-up, `normalizeWebAddress` -> canonical recorded URL it read: newest 200 turns. */
+const pagesSeen = new Map<string, Map<string, string>>();
 const turnKey = (turn: Pick<Turn, "orgId" | "wakeupId">) => `${turn.orgId} ${turn.wakeupId}`;
-const pageKey = normalizeWebAddress;
+
+const PAGE_CONTINUES_PER_TURN = 200;
+type StoredPageContinue = {
+  readonly pages: ReadonlySet<string>;
+  readonly position: string;
+};
+/** Per wake-up, server-issued `web_page` continuation tokens bound to their exact page address. */
+const pageContinues = new Map<string, Map<string, StoredPageContinue>>();
+
+const mintPageContinueToken = () => {
+  const bytes = new Uint8Array(6);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+};
+
+/** Stores a server-issued continuation position for `addresses` in `turn` and returns its opaque token. */
+export const issuePageContinue = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  addresses: ReadonlyArray<string>,
+  position: string,
+) =>
+  Effect.sync(() => {
+    const key = turnKey(turn);
+    const tokens = pageContinues.get(key) ?? new Map<string, StoredPageContinue>();
+    pageContinues.delete(key);
+    pageContinues.set(key, tokens);
+    const pages = new Set<string>();
+    for (const address of addresses) {
+      const normalized = normalizeWebAddress(stripWebFragment(address.trim()));
+      if (normalized !== undefined) pages.add(normalized);
+    }
+    const token = mintPageContinueToken();
+    tokens.set(token, { pages, position });
+    for (const oldToken of tokens.keys()) {
+      if (tokens.size <= PAGE_CONTINUES_PER_TURN) break;
+      tokens.delete(oldToken);
+    }
+    for (const oldTurn of pageContinues.keys()) {
+      if (pageContinues.size <= PAGES_TURNS) break;
+      pageContinues.delete(oldTurn);
+    }
+    return token;
+  });
+
+/** Looks up a server-issued continuation token for `address` in `turn`; undefined if unknown or foreign. */
+export const resolvePageContinue = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  address: string,
+  token: string,
+) =>
+  Effect.sync(() => {
+    const normalized = normalizeWebAddress(stripWebFragment(address.trim()));
+    if (normalized === undefined) return undefined;
+    const entry = pageContinues.get(turnKey(turn))?.get(token.trim());
+    return entry !== undefined && entry.pages.has(normalized) ? entry.position : undefined;
+  });
 
 /** Pages the turn read, and the links they gave, which it may open after outside text. */
 export const rememberPages = (
@@ -895,12 +964,12 @@ export const rememberPages = (
 ) =>
   Effect.sync(() => {
     const key = turnKey(turn);
-    const seen = pagesSeen.get(key) ?? new Set<string>();
+    const seen = pagesSeen.get(key) ?? new Map<string, string>();
     pagesSeen.delete(key);
     pagesSeen.set(key, seen);
     for (const address of addresses) {
-      const page = pageKey(address);
-      if (page !== undefined) seen.add(page);
+      const parsed = parseWebAddress(address);
+      if (parsed !== undefined && !seen.has(parsed.key)) seen.set(parsed.key, parsed.canonical);
     }
     for (const old of pagesSeen.keys()) {
       if (pagesSeen.size <= PAGES_TURNS) break;
@@ -914,18 +983,18 @@ export const rememberTextLinks = (
   texts: ReadonlyArray<string | null | undefined>,
 ) =>
   Effect.suspend(() => {
-    const found = new Set<string>();
+    const found: Array<string> = [];
     for (const text of texts) {
       if (text === null || text === undefined || text === "") continue;
-      for (const link of extractWebLinks(text, { htmlHref: true })) found.add(link);
+      for (const link of extractWebLinks(text, { htmlHref: true })) found.push(link);
     }
-    return found.size === 0 ? Effect.void : rememberPages(turn, [...found]);
+    return found.length === 0 ? Effect.void : rememberPages(turn, found);
   });
 
-/** Whether the turn read this page, or something it read links to it. */
-const pageSeen = (turn: Pick<Turn, "orgId" | "wakeupId">, address: string) => {
-  const page = pageKey(address);
-  return page !== undefined && pagesSeen.get(turnKey(turn))?.has(page) === true;
+/** The recorded canonical URL if this turn read it or saw it linked, else undefined. */
+const seenPage = (turn: Pick<Turn, "orgId" | "wakeupId">, address: string): string | undefined => {
+  const page = normalizeWebAddress(address);
+  return page === undefined ? undefined : pagesSeen.get(turnKey(turn))?.get(page);
 };
 
 const QUOTE_LINE = /^[ \t]*>/;
@@ -935,6 +1004,8 @@ const FORWARDED_DIVIDER =
   /^[ \t]*-{2,}[ \t]*(?:original message|forwarded message|begin forwarded message)[ \t]*-*[ \t]*$/i;
 const FORWARDED_INTRO = /^[ \t]*(?:begin[ \t]+)?forwarded message:[ \t]*$/i;
 const FROM_HEADER = /^[ \t]*from:(?:[ \t]|$)/i;
+const MAIL_HEADER_STRONG = /^[ \t]*(?:sent|date|reply-to):(?:[ \t]|$)/i;
+const MAIL_HEADER_ANY = /^[ \t]*(?:from|sent|date|to|cc|subject|reply-to):(?:[ \t]|$)/i;
 const ON_WROTE_LINE = /^[ \t]*on\b.+\bwrote:[ \t]*$/i;
 const ON_START = /^[ \t]*on\b/i;
 const WROTE_END = /\bwrote:[ \t]*$/i;
@@ -944,15 +1015,19 @@ export const stripWebFragment = (address: string) => {
   return hash < 0 ? address : address.slice(0, hash);
 };
 
-// Pasted emails land in `kin_messages.body` as plain text, so skip `>` quotes and fenced blocks
-// and stop at forwarded/reply markers (anything below has no reliable end delimiter).
-const ownTypedText = (body: string) => {
+const unquote = (line: string) => line.replace(/^[ \t]*(?:>[ \t]*)+/, "");
+
+// Pasted emails land in `kin_messages.body` as plain text, so separate `>` quotes, fenced blocks,
+// and forwarded/reply blocks (anything below has no reliable end delimiter) from typed lines.
+const splitTypedText = (body: string) => {
   const lines = body.split(/\r?\n/);
-  const kept: Array<string> = [];
+  const typed: Array<string> = [];
+  const quoted: Array<string> = [];
   let fence: { readonly char: string; readonly length: number } | undefined;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
     if (fence !== undefined) {
+      quoted.push(line);
       const close = FENCE_LINE.exec(line)?.[1];
       if (
         close !== undefined &&
@@ -963,9 +1038,13 @@ const ownTypedText = (body: string) => {
         fence = undefined;
       continue;
     }
-    if (QUOTE_LINE.test(line)) continue;
+    if (QUOTE_LINE.test(line)) {
+      quoted.push(unquote(line));
+      continue;
+    }
     const open = FENCE_LINE.exec(line)?.[1];
     if (open !== undefined) {
+      quoted.push(line);
       fence = { char: open[0]!, length: open.length };
       continue;
     }
@@ -974,52 +1053,102 @@ const ownTypedText = (body: string) => {
       FORWARDED_INTRO.test(line) ||
       FROM_HEADER.test(line) ||
       ON_WROTE_LINE.test(line)
-    )
+    ) {
+      quoted.push(...lines.slice(i).map(unquote));
       break;
+    }
     const next = lines[i + 1];
     if (
-      ON_START.test(line) &&
       next !== undefined &&
-      next.trim() !== "" &&
-      !QUOTE_LINE.test(next) &&
-      WROTE_END.test(next)
-    )
+      ((ON_START.test(line) &&
+        next.trim() !== "" &&
+        !QUOTE_LINE.test(next) &&
+        WROTE_END.test(next)) ||
+        (MAIL_HEADER_ANY.test(line) &&
+          MAIL_HEADER_ANY.test(next) &&
+          (MAIL_HEADER_STRONG.test(line) || MAIL_HEADER_STRONG.test(next))))
+    ) {
+      quoted.push(...lines.slice(i).map(unquote));
       break;
-    kept.push(line);
+    }
+    typed.push(line);
   }
-  return kept.join("\n");
+  return {
+    typedText: typed.join("\n"),
+    quotedText: quoted.join("\n"),
+    hasQuoted: quoted.length > 0,
+  };
 };
 
-const typedAddresses = (body: string): ReadonlySet<string> =>
-  new Set(extractWebLinks(ownTypedText(body)));
-
-/** Whether a person's own unquoted message that woke this turn carries the address as a token. */
-const personGave = Effect.fnUntraced(function* (turn: Turn, address: string) {
-  const wanted = normalizeWebAddress(address);
-  if (wanted === undefined) return false;
+/** Chat messages that woke this turn, split into the person's own text and any pasted/quoted part. */
+const wakingMessages = Effect.fnUntraced(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
+  const rows = yield* sql<{ body: string; typed: number }>`SELECT m.body,
+      CASE WHEN ${typedBy(sql, "m", sql.literal("json_extract(e.json, '$.provenance.personId')"), sql.literal("json_extract(e.json, '$.chatId')"))}
+        THEN 1 ELSE 0 END AS typed
+    FROM kin_events e
     JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
       AND m.chat_id = json_extract(e.json, '$.chatId')
     WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
-      AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message'
-      AND ${typedBy(sql, "m", sql.literal("json_extract(e.json, '$.provenance.personId')"), sql.literal("json_extract(e.json, '$.chatId')"))}`;
-  return rows.some((row) => typedAddresses(row.body).has(wanted));
+      AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message'`;
+  return rows.map((row) => ({ ...splitTypedText(row.body), typed: row.typed === 1 }));
 });
 
+const typedMatch = (
+  messages: ReadonlyArray<{ readonly typed: boolean; readonly typedText: string }>,
+  address: string,
+): string | undefined => {
+  const wanted = normalizeWebAddress(address);
+  if (wanted === undefined) return undefined;
+  for (const message of messages) {
+    if (!message.typed) continue;
+    for (const link of extractWebLinks(message.typedText)) {
+      if (normalizeWebAddress(link) === wanted) return link;
+    }
+  }
+  return undefined;
+};
+
+type WebAddressDecision =
+  | { readonly _tag: "open"; readonly url: string; readonly matched: boolean }
+  | { readonly _tag: "refused" };
+
 /**
- * Shared address rule for fetching a web page after outside text (`web_page`, Claude `WebFetch`,
- * ACP `fetch`): the normalized address (ignoring `#fragment`) must be either a link this turn was
- * shown (`pageSeen`) or one a person typed in this chat (`personGave`).
+ * Shared address rule for fetching a web page (`web_page`, Claude `WebFetch`, ACP `fetch`).
+ * Once outside text is in the turn (read by a tool or pasted/quoted in a waking chat message),
+ * only a link shown verbatim (including inside a paste) or typed outside quotes opens, always at
+ * its recorded canonical spelling rather than the agent's.
  */
-export const webAddressAllowed = Effect.fn("KinOutsideContent.webAddressAllowed")(function* (
+export const webAddressForFetch = Effect.fn("KinOutsideContent.webAddressForFetch")(function* (
   turn: Turn,
   address: string,
-) {
+  options?: {
+    readonly outside?: boolean;
+    readonly seenScope?: Pick<Turn, "orgId" | "wakeupId"> | undefined;
+  },
+): Effect.fn.Return<WebAddressDecision, SqlError, SqlClient.SqlClient> {
   const clean = stripWebFragment(address.trim());
-  if (normalizeWebAddress(clean) === undefined) return false;
-  if (pageSeen(turn, clean)) return true;
-  return yield* personGave(turn, clean);
+  const seen =
+    (options?.seenScope === undefined ? undefined : seenPage(options.seenScope, clean)) ??
+    seenPage(turn, clean);
+  if (seen !== undefined) return { _tag: "open", url: seen, matched: true };
+  const outside = options?.outside ?? (yield* outsideRead(turn));
+  const messages = yield* wakingMessages(turn);
+  const hasQuoted = messages.some((message) => message.hasQuoted);
+  const quotedTexts = messages
+    .filter((message) => message.typed && message.hasQuoted)
+    .map((message) => message.quotedText);
+  if (quotedTexts.length > 0) yield* rememberTextLinks(turn, quotedTexts);
+  if (outside || hasQuoted) {
+    const matched =
+      typedMatch(messages, clean) ??
+      (options?.seenScope === undefined ? undefined : seenPage(options.seenScope, clean)) ??
+      seenPage(turn, clean);
+    return matched === undefined
+      ? { _tag: "refused" }
+      : { _tag: "open", url: matched, matched: true };
+  }
+  return { _tag: "open", url: clean, matched: false };
 });
 
 /**
@@ -1089,3 +1218,202 @@ export const outsideToolAllowed = Effect.fn("KinOutsideContent.allowed")(
     ),
   ),
 );
+
+const LEADING_HEADING = /^#{1,6}[ \t]+/;
+const MIN_UNIT_WORD_CHARS = 5;
+const DIGIT_RUN = /\d{3,}/;
+
+const normalizeOutsideText = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+
+const stripHeadingMarker = (line: string) => line.trim().replace(LEADING_HEADING, "");
+
+const isMeaningfulUnit = (normalized: string) =>
+  normalized.length > 0 &&
+  ((normalized.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= MIN_UNIT_WORD_CHARS ||
+    DIGIT_RUN.test(normalized));
+
+const outsideTextUnits = (text: string): ReadonlyArray<string> => {
+  const units = new Set<string>();
+  for (const line of text.split(/\r?\n/)) {
+    const normalized = normalizeOutsideText(stripHeadingMarker(line));
+    if (isMeaningfulUnit(normalized)) units.add(normalized);
+  }
+  for (const paragraph of text.split(/\r?\n\s*\r?\n+/)) {
+    const cleaned = paragraph.split(/\r?\n/).map(stripHeadingMarker).join(" ");
+    const normalized = normalizeOutsideText(cleaned);
+    if (isMeaningfulUnit(normalized)) units.add(normalized);
+  }
+  return [...units];
+};
+
+const isWordChar = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
+
+const containsNormalizedUnit = (haystack: string, needle: string): boolean => {
+  let from = 0;
+  while (from <= haystack.length - needle.length) {
+    const idx = haystack.indexOf(needle, from);
+    if (idx === -1) return false;
+    const leftOk = !isWordChar(needle[0]) || !isWordChar(haystack[idx - 1]);
+    const rightOk =
+      !isWordChar(needle[needle.length - 1]) || !isWordChar(haystack[idx + needle.length]);
+    if (leftOk && rightOk) return true;
+    from = idx + 1;
+  }
+  return false;
+};
+
+/**
+ * Whether any substantive line or paragraph of previously stamped text survives in the new value(s)
+ * after stripping leading `#` markers, collapsing whitespace, and lowercasing (units need >= 5 word
+ * chars or a 3+ digit run). Shared across memory, records, project notes, and docs on agent writes.
+ */
+export const stampedTextSurvives = (
+  stamped: string | ReadonlyArray<string>,
+  next: string | ReadonlyArray<string>,
+): boolean => {
+  const stampedList = typeof stamped === "string" ? [stamped] : stamped;
+  const nextList = typeof next === "string" ? [next] : next;
+  const nextNormalized = nextList.map(normalizeOutsideText).filter((value) => value.length > 0);
+  if (nextNormalized.length === 0) return false;
+  for (const source of stampedList) {
+    for (const unit of outsideTextUnits(source)) {
+      if (nextNormalized.some((candidate) => containsNormalizedUnit(candidate, unit))) return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * The one definition of a person's own direct hand edit across memory, records, project notes, and
+ * docs: a person acting in the app without a coding-agent key.
+ */
+export const isDirectPersonHandEdit = (actorKind: string, throughKey: boolean): boolean =>
+  actorKind === "person" && !throughKey;
+
+export type LabelledItemKind = "memory" | "record" | "project_note" | "doc";
+
+// A labelled read-back is recorded per agent and item beside outside reads without marking the
+// turn outside-read (0c-label only) and without touching `kin_lead_tool_calls`. It stays across
+// wakeups (provider sessions carry context) until the item's label is cleared or the item is gone.
+const labelledReadPrefix = (kind: LabelledItemKind, id: string) =>
+  `read-labelled:${kind}:${encodeURIComponent(id)}:`;
+const labelledReadKey = (agentId: KinAgentId, kind: LabelledItemKind, id: string) =>
+  `${labelledReadPrefix(kind, id)}${encodeURIComponent(agentId)}`;
+
+export const markLabelledRead = Effect.fn("KinOutsideContent.markLabelledRead")(function* (
+  turn: Pick<Turn, "orgId" | "agentId">,
+  kind: LabelledItemKind,
+  id: string,
+) {
+  yield* stampEvent(turn.orgId, labelledReadKey(turn.agentId, kind, id), kind);
+});
+
+export const labelledReadByAgent = Effect.fn("KinOutsideContent.labelledReadByAgent")(function* (
+  turn: Pick<Turn, "orgId" | "agentId">,
+  kind: LabelledItemKind,
+  id: string,
+) {
+  return (yield* storedStamp(turn.orgId, labelledReadKey(turn.agentId, kind, id))) !== undefined;
+});
+
+/**
+ * Renders an item's outside-source label for an agent AND records that the agent saw this
+ * labelled item so its edits cannot later clear the label by rewording it in this or any turn.
+ */
+export const renderLabelledForAgent = Effect.fn("KinOutsideContent.renderLabelledForAgent")(
+  function* (input: {
+    readonly turn: Pick<Turn, "orgId" | "agentId">;
+    readonly kind: LabelledItemKind;
+    readonly id: string;
+    readonly stamp: string;
+    readonly detailed: boolean;
+    readonly reader?: string | undefined;
+  }) {
+    yield* markLabelledRead(input.turn, input.kind, input.id);
+    return renderSource(input.stamp, input.detailed, input.reader);
+  },
+);
+
+/**
+ * Records read-backs for any outside-labelled records or docs whose titles/snippets were shown to
+ * an agent in a prompt section (Work, Pulse, Playbooks, What we sell, events) or tool result.
+ * Never writes `kin_wakeup_outside_reads`, so the turn stays unmarked (0c-label only).
+ */
+export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelledRecordsShown")(
+  function* (
+    turn: Pick<Turn, "orgId" | "agentId">,
+    shown: {
+      readonly recordIds?: ReadonlyArray<string>;
+      readonly keys?: ReadonlyArray<string>;
+    },
+  ) {
+    const recordIds = [...new Set(shown.recordIds ?? [])];
+    const keys = [...new Set(shown.keys ?? [])];
+    if (recordIds.length === 0 && keys.length === 0) return;
+    const sql = yield* SqlClient.SqlClient;
+    const named = [
+      ...(recordIds.length === 0 ? [] : [sql`r.record_id IN ${sql.in(recordIds)}`]),
+      ...(keys.length === 0 ? [] : [sql`r.key IN ${sql.in(keys)}`]),
+    ];
+    const matched = yield* sql<{ recordId: string; registerId: string }>`
+      SELECT r.record_id AS "recordId", r.register_id AS "registerId"
+      FROM kin_records r
+      WHERE r.org_id = ${turn.orgId} AND ${sql.or(named)}
+        AND (
+          (r.register_id = 'docs' AND EXISTS (
+            SELECT 1 FROM kin_doc_versions v
+            WHERE v.org_id = r.org_id AND v.record_id = r.record_id
+              AND v.outside_source IS NOT NULL
+              AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
+                WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
+          ))
+          OR EXISTS (
+            SELECT 1 FROM kin_record_changes c
+            JOIN kin_event_outside o ON o.org_id = c.org_id
+              AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
+            WHERE c.org_id = r.org_id AND c.record_id = r.record_id
+              AND c.actor_kind = 'agent' AND c.seq > COALESCE(r.outside_cleared_seq, 0)
+          )
+        )`;
+    for (const row of matched)
+      yield* markLabelledRead(turn, row.registerId === "docs" ? "doc" : "record", row.recordId);
+  },
+);
+
+/** Drops all per-agent `read-labelled:*` markers for an item once its label is cleared or it is deleted. */
+export const clearLabelledItemReads = Effect.fn("KinOutsideContent.clearLabelledItemReads")(
+  function* (orgId: KinOrgId, kind: LabelledItemKind, id: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const prefix = labelledReadPrefix(kind, id);
+    yield* sql`DELETE FROM kin_event_outside
+      WHERE org_id = ${orgId} AND substr(event_id, 1, ${prefix.length}) = ${prefix}`;
+  },
+);
+
+/**
+ * Whether EVERY event claimed by this agent wakeup is a person's own typed chat message (never a
+ * relay, hand-off, coding-agent key send, routine, or mixed turn). Used across memory, records,
+ * project notes, and docs before allowing an agent write to clear an outside-source label.
+ */
+export const turnAllTypedByPerson = Effect.fn("KinOutsideContent.turnAllTypedByPerson")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  sourceEventId?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const ownTyped = `${typedSql("m")} AND m.kind = 'text' AND m.status = 'posted' AND m.relay_json IS NULL`;
+  const events = yield* sql<{ eventId: string; typed: number }>`SELECT
+      e.event_id AS "eventId",
+      (e.tag = 'chat.message' AND json_extract(e.json, '$.origin') IS NULL AND EXISTS (
+        SELECT 1 FROM kin_messages m WHERE m.org_id = e.org_id
+          AND m.chat_id = json_extract(e.json, '$.chatId')
+          AND m.message_id = json_extract(e.json, '$.messageId')
+          AND ${sql.literal(ownTyped)}
+      )) AS typed
+    FROM kin_events e
+    WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId}`;
+  return (
+    events.length > 0 &&
+    events.every((event) => event.typed === 1) &&
+    (sourceEventId === undefined || events.some((event) => event.eventId === sourceEventId))
+  );
+});
