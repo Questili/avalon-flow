@@ -10,6 +10,7 @@ import {
   type KinMessage,
   type KinOutsideMediaItem,
 } from "@t3tools/contracts";
+import type { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -36,7 +37,7 @@ const media = vi.hoisted(() => ({
 
 vi.mock(import("./kinClient"), async (importOriginal) => {
   const actual = await importOriginal();
-  const { Atom, AsyncResult } = await import("effect/reactivity");
+  const { Atom: Atoms, AsyncResult } = await import("effect/reactivity");
   const { Cause } = await import("effect");
   const { KinChatError } = await import("@t3tools/contracts");
   const atoms = new Map<string, Atom.Atom<unknown>>();
@@ -48,7 +49,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
         const key = JSON.stringify(target.input);
         const found = atoms.get(key);
         if (found) return found;
-        const atom = Atom.make(() => {
+        const atom = Atoms.make(() => {
           media.asked.push(target.input);
           const { input } = target;
           const signed = media.signed.get(
@@ -111,27 +112,8 @@ async function picture(color: string, width = 480, height = 270) {
   return URL.createObjectURL(blob);
 }
 
-/** A short recorded clip, standing in for a video our server sent. */
-async function videoClip() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 320;
-  canvas.height = 180;
-  const context = canvas.getContext("2d")!;
-  const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: "video/webm" });
-  const chunks: Array<Blob> = [];
-  recorder.ondataavailable = (event) => chunks.push(event.data);
-  const stopped = new Promise((resolve) => (recorder.onstop = resolve));
-  recorder.start();
-  for (let frame = 0; frame < 20; frame += 1) {
-    context.fillStyle = frame % 2 ? "#2f5d50" : "#356b5c";
-    context.fillRect(0, 0, 320, 180);
-    // oxlint-disable-next-line t3code/no-real-time-wait-in-tests, t3code/no-frame-waits-in-browser-tests -- a recorder only makes a playable clip from frames drawn over real time
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  }
-  recorder.stop();
-  await stopped;
-  return URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
-}
+/** A video our server sent: a sound-only file plays in a video element without recording frames. */
+const videoClip = () => audioNote();
 
 /** A second of quiet audio, standing in for an audio file our server sent. */
 function audioNote() {
@@ -234,14 +216,14 @@ async function snap(name: string) {
 describe("outside media in a chat message loads from our own server", () => {
   it("a picture loads inline at once, from our server's address and never the outside one", async () => {
     using _ownServer = ownServer();
-    const own = await picture("#3b6e8f");
+    const ownUrl = await picture("#3b6e8f");
     await using _screen = await drawn(
       agentReply("Here is the site photo.\n\n![Site photo](https://cdn.example/site.png?v=3)", [
-        item("https://cdn.example/site.png?v=3", own, "auto"),
+        item("https://cdn.example/site.png?v=3", ownUrl, "auto"),
       ]),
     );
     await vi.waitFor(() =>
-      expect(document.querySelector('img[alt="Site photo"]')?.getAttribute("src")).toBe(own),
+      expect(document.querySelector('img[alt="Site photo"]')?.getAttribute("src")).toBe(ownUrl),
     );
     expect(page.getByRole("button", { name: /Load/ }).elements()).toHaveLength(0);
     expect(outsideRequests().filter((address) => !own(address))).toEqual([]);
@@ -250,10 +232,10 @@ describe("outside media in a chat message loads from our own server", () => {
 
   it("one an agent wrote after reading outside content waits, says why, and loads from our server on a tap", async () => {
     using _ownServer = ownServer();
-    const own = await picture("#8f3b5c");
+    const ownUrl = await picture("#8f3b5c");
     await using _screen = await drawn(
       agentReply("Chart from the mail:\n\n![chart](https://cdn.example/read.png?d=invoice-4471)", [
-        item("https://cdn.example/read.png?d=invoice-4471", own, "tap"),
+        item("https://cdn.example/read.png?d=invoice-4471", ownUrl, "tap"),
       ]),
     );
     await expect
@@ -270,7 +252,7 @@ describe("outside media in a chat message loads from our own server", () => {
     await snap("tap-card");
     await userEvent.click(page.getByRole("button", { name: "Load picture" }));
     await vi.waitFor(() =>
-      expect(document.querySelector('img[alt="chart"]')?.getAttribute("src")).toBe(own),
+      expect(document.querySelector('img[alt="chart"]')?.getAttribute("src")).toBe(ownUrl),
     );
     expect(outsideRequests().filter((address) => !own(address))).toEqual([]);
   });
@@ -413,7 +395,7 @@ describe("outside media on other screens is signed by our server as it shows", (
         text="https://cdn.example/demo.mp4"
         cwd="/tmp/project"
         environmentId={ENVIRONMENT_ID}
-        threadRef={undefined}
+        threadRef={null}
       />,
     );
     await vi.waitFor(() =>

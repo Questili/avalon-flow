@@ -66,8 +66,9 @@ describe("outside media loads only through our own server on every web screen", 
     const tool = sources.find(
       ({ path }) => path === "components/chat/TimelineToolActivityIcon.tsx",
     )!;
-    expect(tool.text).toMatch(/const src = useKinOutsideIcon\(/);
-    expect(tool.text).not.toMatch(/src=\{props\.src\}/);
+    // The image icon reads only the swapped props, never the raw address it was given.
+    expect(tool.text).toContain("const props = useKinToolIconProps(outer);");
+    expect(tool.text.match(/\bouter\./g)).toBeNull();
   });
 
   it("outside is decided by the shared address reader, not a pattern of its own", () => {

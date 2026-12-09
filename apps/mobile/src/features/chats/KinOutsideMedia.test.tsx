@@ -82,8 +82,22 @@ vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <p>{children}</p>,
 }));
 
+vi.mock("./state/kinClient", async () =>
+  (await import("./kinOwnServer.testkit")).kinClientModule(),
+);
+vi.mock("../../state/session", async () =>
+  (await import("./kinOwnServer.testkit")).sessionModule(),
+);
+vi.mock("../../state/workspace", async () =>
+  (await import("./kinOwnServer.testkit")).workspaceModule(),
+);
+vi.mock("../../state/use-atom-query-runner", async () =>
+  (await import("./kinOwnServer.testkit")).queryRunnerModule(),
+);
+
 const { PullRequestImageAttachment, PullRequestMedia } =
   await import("../pull-requests/PullRequestMedia");
+const { OWN } = await import("./kinOwnServer.testkit");
 
 async function draw(element: ReactNode) {
   loads.length = 0;
@@ -98,25 +112,10 @@ const VIDEO = "https:/attacker.example/clip.mp4?d=2";
 
 describe("a pull request's lifted pictures and videos from outside", () => {
   it.each([
-    ["a video", () => <PullRequestMedia url={VIDEO} kind="video" />, "Video", VIDEO],
-    [
-      "a compact video",
-      () => <PullRequestMedia url={VIDEO} kind="video" compact />,
-      "Video",
-      VIDEO,
-    ],
-    [
-      "a link of unknown kind",
-      () => <PullRequestMedia url={IMAGE} kind="unknown" />,
-      "Image",
-      IMAGE,
-    ],
-    [
-      "a picture",
-      () => <PullRequestMedia url={IMAGE} kind="image" caption="shot" />,
-      "Image: shot",
-      IMAGE,
-    ],
+    ["a video", () => <PullRequestMedia url={VIDEO} kind="video" />],
+    ["a compact video", () => <PullRequestMedia url={VIDEO} kind="video" compact />],
+    ["a link of unknown kind", () => <PullRequestMedia url={IMAGE} kind="unknown" />],
+    ["a picture", () => <PullRequestMedia url={IMAGE} kind="image" caption="shot" />],
     [
       "an attachment tile",
       () => (
@@ -127,22 +126,14 @@ describe("a pull request's lifted pictures and videos from outside", () => {
           gallery={[]}
         />
       ),
-      "Image: shot",
-      IMAGE,
     ],
-  ])(
-    "%s waits as a card showing its address, and loads only on a tap",
-    async (_name, element, label, url) => {
-      using screen = await draw(element());
-      expect(loads).toEqual([]);
-      const card = screen.container.querySelector<HTMLButtonElement>(
-        `button[aria-label="${label}"]`,
-      );
-      expect(card?.textContent).toContain(new URL(url).href);
-      await act(async () => card!.click());
-      expect(loads.length).toBeGreaterThan(0);
-    },
-  );
+  ])("%s loads at once from our server, never from outside", async (_name, element) => {
+    using screen = await draw(element());
+    await act(async () => {});
+    expect(loads).toHaveLength(1);
+    expect(loads[0]).toMatch(new RegExp(`^${OWN}/api/kin/outside-media/`));
+    expect(screen.container.querySelector("button")).toBeNull();
+  });
 
   it("a pull request's own media from its forge still goes through the host, with no card", async () => {
     const { PullRequestMediaContext } = await import("../pull-requests/PullRequestMedia");

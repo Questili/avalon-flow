@@ -35,6 +35,7 @@ import type { ExpandedImagePreview } from "../components/chat/ExpandedImagePrevi
 import { InlineAudioPreview } from "../components/files/InlineAudioPreview";
 import { resolveProtocolRelativeMediaUrl } from "../components/media/mediaContent";
 import type { MediaActionSource } from "../components/media/MediaActions";
+import { TimelineRowCtx } from "../components/chat/timelineRowContext";
 import { Button } from "../components/ui/button";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -301,20 +302,16 @@ export function useKinOutsideFavicon(host: string | null): string | null {
 }
 
 /**
- * A tool's outside logo from our server, or `null` while it is signed or when it can't be: the
- * app's own icons pass through as they are.
+ * A tool's icon props with an outside logo swapped for our server's address, or "" while it is
+ * signed or when it can't be; the app's own icons pass through as they are.
  */
-export function useKinOutsideIcon(
-  src: string,
-  own: boolean,
-  environmentId: EnvironmentId | null,
-): string | null {
+export function useKinToolIconProps<P extends { readonly src: string; readonly own?: true }>(
+  props: P,
+): P {
   const primary = usePrimaryEnvironmentId();
-  const outside = !own && kinLoadsFromOutside(src, kinPage());
-  const source = useOwnServerUrl(
-    environmentId ?? primary,
-    outside ? kinOutsideIconPlan(src) : null,
-  );
-  if (!outside) return src;
-  return source._tag === "ready" ? source.url : null;
+  const environmentId = use(TimelineRowCtx).activeThreadEnvironmentId ?? primary;
+  const outside = props.own !== true && kinLoadsFromOutside(props.src, kinPage());
+  const source = useOwnServerUrl(environmentId, outside ? kinOutsideIconPlan(props.src) : null);
+  if (!outside) return props;
+  return { ...props, src: source._tag === "ready" ? source.url : "" };
 }

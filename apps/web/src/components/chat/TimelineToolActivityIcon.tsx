@@ -24,7 +24,7 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { useAssetUrlState } from "../../assets/assetUrls";
-import { useKinOutsideIcon } from "../../kin/KinOutsideMedia";
+import { useKinToolIconProps } from "../../kin/KinOutsideMedia";
 import { cn } from "~/lib/utils";
 import { TimelineRowCtx } from "./timelineRowContext";
 
@@ -169,7 +169,7 @@ function NativeAppToolActivityIcon(props: {
 
 const loadedToolActivityIconSrcs = new Map<string, string>();
 
-function ToolActivityImageIcon(props: {
+function ToolActivityImageIcon(outer: {
   cacheKey: string;
   src: string;
   own?: true;
@@ -177,22 +177,18 @@ function ToolActivityImageIcon(props: {
   className: string;
   muted: boolean;
 }) {
+  const props = useKinToolIconProps(outer);
   const [displayedSrc, setDisplayedSrc] = useState<string | null>(
     () => loadedToolActivityIconSrcs.get(props.cacheKey) ?? null,
   );
-  const src = useKinOutsideIcon(
-    props.src,
-    props.own === true,
-    use(TimelineRowCtx).activeThreadEnvironmentId,
-  );
-  const isLoading = displayedSrc !== src;
+  const isLoading = displayedSrc !== props.src;
   const handleLoadError = (failedSrc: string) => {
     if (loadedToolActivityIconSrcs.get(props.cacheKey) === failedSrc) {
       loadedToolActivityIconSrcs.delete(props.cacheKey);
     }
     setDisplayedSrc((currentSrc) => (currentSrc === failedSrc ? null : currentSrc));
   };
-  if (src === null)
+  if (props.src === "")
     return (
       <WorkEntryIcon
         name={props.fallbackName}
@@ -228,17 +224,17 @@ function ToolActivityImageIcon(props: {
       ) : null}
       {isLoading ? (
         <img
-          src={src}
+          src={props.src}
           alt=""
           aria-hidden
           decoding="async"
           referrerPolicy="no-referrer"
           className="hidden"
           onLoad={() => {
-            loadedToolActivityIconSrcs.set(props.cacheKey, src);
-            setDisplayedSrc(src);
+            loadedToolActivityIconSrcs.set(props.cacheKey, props.src);
+            setDisplayedSrc(props.src);
           }}
-          onError={() => handleLoadError(src)}
+          onError={() => handleLoadError(props.src)}
         />
       ) : null}
     </>
