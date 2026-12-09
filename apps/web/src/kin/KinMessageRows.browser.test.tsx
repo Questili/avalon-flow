@@ -21,6 +21,7 @@ import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinMarkdown } from "./KinMarkdown";
 import { KinMessageRow } from "./KinMessageRows";
+import { outsideRequests } from "./outsideRequests.testkit";
 
 const state = vi.hoisted(() => ({
   /** What `kin.asks.get` gives this reader, by ask id; any other id is a line. */
@@ -182,22 +183,6 @@ describe("Kin's morning page in a chat", () => {
 });
 
 // Ambermill, invented: the lead names a task and a client in words the renderer may not link.
-/** Every address on the page the browser would fetch by itself that is not the app's own. */
-function outsideRequests(): ReadonlyArray<string> {
-  const fetched = [...document.querySelectorAll("*")].flatMap((element) => [
-    ...["src", "poster", "data", "background", "href", "xlink:href"].flatMap((name) =>
-      element.tagName === "A" && name === "href" ? [] : (element.getAttribute(name) ?? []),
-    ),
-    ...(element.getAttribute("srcset") ?? "").split(",").map((one) => one.trim().split(/\s+/)[0]!),
-    ...[...(element.getAttribute("style") ?? "").matchAll(/url\(\s*['"]?([^'")]+)/g)].map(
-      (match) => match[1]!,
-    ),
-  ]);
-  return fetched.filter(
-    (address) => address !== "" && new URL(address, location.href).origin !== location.origin,
-  );
-}
-
 describe("an agent's reply opens what it names from its words, never from buttons under it", () => {
   const reply = (seq: number, body: string): KinMessage => ({
     ...makeKinFixtureMessages(1)[0]!,
