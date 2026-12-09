@@ -284,9 +284,13 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
 
   const detectStatus = Effect.fn("AgentFence.status")(
     function* (): Effect.fn.Return<AgentFenceStatus> {
-      const toggle = hostEnv.KIN_AGENT_FENCE?.trim().toLowerCase();
-      if (toggle === "off" || toggle === "false" || toggle === "0") {
-        const reason = "disabled by KIN_AGENT_FENCE=off";
+      // Off unless the owner set it on: with it off, nothing about today's runs changes.
+      const toggle = hostEnv.KIN_AGENT_FENCE?.trim().toLowerCase() ?? "";
+      if (toggle !== "on") {
+        const reason =
+          toggle === ""
+            ? "not switched on (set KIN_AGENT_FENCE=on in ~/.t3/service.env)"
+            : `switched off by KIN_AGENT_FENCE=${toggle} (set it to on to use the fence)`;
         return { backend: "none", label: agentFenceLabel("none", reason), reason };
       }
 
@@ -405,6 +409,11 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       ),
     );
 
+    // The fence picks the folder: a run works in its thread's own folder, or a folder below it.
+    const workDir = path.join(agentRoot, "work", safeThread);
+    const asked = path.resolve(workDir, input.cwd);
+    const cwd = asked === workDir || asked.startsWith(`${workDir}/`) ? asked : workDir;
+
     const token = NodeCrypto.randomUUID();
     const requestPath = path.join(runtimeDir, `req-${safeRun}-${token}.json`);
     const oomPath = path.join(runtimeDir, `oom-${safeRun}-${token}`);
@@ -419,7 +428,7 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
       thread: safeThread,
       run: safeRun,
       argv: [command, ...input.args],
-      cwd: input.cwd,
+      cwd,
       env: selectFencedEnv(input.env, input.fence.provider),
       internet: input.fence.internet ?? DEFAULT_INTERNET,
       provider: input.fence.provider,
@@ -465,13 +474,14 @@ export const make = Effect.fn("AgentFence.make")(function* (options: AgentFenceO
           socketPath,
           "--oom-file",
           oomPath,
+          "--",
         ],
       } satisfies AgentScopeCommand;
     }
 
     return {
       command: nodePath,
-      args: [runnerScript, "--local", "--request-file", requestPath, "--oom-file", oomPath],
+      args: [runnerScript, "--local", "--request-file", requestPath, "--oom-file", oomPath, "--"],
     } satisfies AgentScopeCommand;
   });
 

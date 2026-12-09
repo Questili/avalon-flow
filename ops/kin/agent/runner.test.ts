@@ -56,6 +56,7 @@ function runLocal(
   agentRoot: string,
   request: RunRequest,
   extraRunnerEnv: Record<string, string> = {},
+  trailingArgs: ReadonlyArray<string> = [],
 ): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
   const testTmp = makeIsolatedTmpDir("krt-");
   const reqFile = NodePath.join(
@@ -70,7 +71,7 @@ function runLocal(
   }>((resolve, reject) => {
     const child = NodeChildProcess.spawn(
       process.execPath,
-      [RUNNER_TS, "--local", "--request-file", reqFile],
+      [RUNNER_TS, "--local", "--request-file", reqFile, "--", ...trailingArgs],
       {
         env: cleanEnvForRunner({
           TMPDIR: testTmp,
@@ -271,7 +272,18 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
         (resolve, reject) => {
           const child = NodeChildProcess.spawn(
             process.execPath,
-            [CLIENT_TS, "--request-file", reqPath, "--socket", sockPath, "--oom-file", oomPath],
+            [
+              CLIENT_TS,
+              "--request-file",
+              reqPath,
+              "--socket",
+              sockPath,
+              "--oom-file",
+              oomPath,
+              "--",
+              "--output-format",
+              "stream-json",
+            ],
             { stdio: ["pipe", "pipe", "pipe"] },
           );
           let stdout = "";
@@ -288,6 +300,12 @@ describe("ops/kin/agent runner unit guards and protocol", () => {
       expect(result.stdout).toBe("hello-wire\n");
       expect(receivedStdin).toBe("from-client");
       expect((receivedRequest as Record<string, unknown>).thread).toBe("t-wire");
+      // What a launcher appends after the wrapper's `--` reaches the agent's argv, in order.
+      expect((receivedRequest as Record<string, unknown>).argv).toEqual([
+        "/usr/bin/true",
+        "--output-format",
+        "stream-json",
+      ]);
       // Request file must be unlinked immediately (M6).
       expect(NodeFS.existsSync(reqPath)).toBe(false);
       // OOM marker written when oomKilled: true (M7c).
@@ -506,6 +524,34 @@ describe.skipIf(!canRunLinuxBwrap)("ops/kin/agent real-process --local sandbox t
     } finally {
       NodeFS.rmSync(root, { recursive: true, force: true });
       NodeFS.rmSync(hostCanaryDir, { recursive: true, force: true });
+    }
+  });
+
+  it("appends what a launcher adds after `--` to the agent's argv in --local mode", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-local-args-"));
+    const ownDir = NodePath.join(root, "work", "args-thread");
+    NodeFS.mkdirSync(ownDir, { recursive: true, mode: 0o700 });
+    try {
+      const res = await runLocal(
+        root,
+        {
+          type: "request",
+          kind: "run",
+          thread: "args-thread",
+          run: "run-args-1",
+          argv: ["/bin/sh", "-c", 'for a in "$@"; do echo "ARG=$a"; done', "sh"],
+          cwd: ownDir,
+          env: {},
+          internet: { mode: "none", trusted: [] },
+          provider: "none",
+        },
+        {},
+        ["--input-format", "stream-json", "two words"],
+      );
+      expect(res.code, res.stderr).toBe(0);
+      expect(res.stdout).toBe("ARG=--input-format\nARG=stream-json\nARG=two words\n");
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
     }
   });
 

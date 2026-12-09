@@ -25,6 +25,7 @@ import {
   SAFE_ENV_KEY_PATTERN,
   SAFE_ID_PATTERN,
   encodeFrame,
+  splitTrailingArgs,
   type RunRequest,
   type RunnerFrame,
 } from "./protocol.ts";
@@ -1424,11 +1425,12 @@ async function runLocalMode(
 ): Promise<number> {
   let requestFile: string | undefined;
   let oomFile: string | undefined;
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--request-file") {
-      requestFile = args[++i];
-    } else if (args[i] === "--oom-file") {
-      oomFile = args[++i];
+  const { own, trailing } = splitTrailingArgs(args);
+  for (let i = 0; i < own.length; i++) {
+    if (own[i] === "--request-file") {
+      requestFile = own[++i];
+    } else if (own[i] === "--oom-file") {
+      oomFile = own[++i];
     }
   }
   if (!requestFile) {
@@ -1447,7 +1449,11 @@ async function runLocalMode(
     }
   }
 
-  const parsed: unknown = JSON.parse(rawText);
+  const raw: unknown = JSON.parse(rawText);
+  const parsed =
+    typeof raw === "object" && raw !== null && Array.isArray((raw as { argv?: unknown }).argv)
+      ? { ...raw, argv: [...(raw as { argv: ReadonlyArray<unknown> }).argv, ...trailing] }
+      : raw;
   const agentRoot = process.env.KIN_AGENT_ROOT || DEFAULT_AGENT_ROOT;
   const hostHome = process.env.KIN_HOST_HOME || NodeOS.homedir();
   const mcpPort = parseMcpPort(process.env.KIN_MCP_PORT);

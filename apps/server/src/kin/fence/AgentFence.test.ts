@@ -75,7 +75,10 @@ function makeLayer(options: {
     NodeServices.layer,
     configLayer,
     Layer.succeed(HostProcess.Platform, options.platform),
-    Layer.succeed(HostProcess.Environment, options.env ?? { PATH: "/usr/bin:/bin" }),
+    Layer.succeed(
+      HostProcess.Environment,
+      options.env ?? { PATH: "/usr/bin:/bin", KIN_AGENT_FENCE: "on" },
+    ),
     Layer.succeed(ProcessRunner.ProcessRunner, {
       run: () => {
         const out = options.runnerOutput ?? {
@@ -166,7 +169,7 @@ describe("AgentFence", () => {
               makeLayer({
                 fixture,
                 platform: "linux",
-                env: { PATH: "/usr/bin:/bin", HOME: "/home/kin" },
+                env: { PATH: "/usr/bin:/bin", HOME: "/home/kin", KIN_AGENT_FENCE: "on" },
               }),
             ),
           );
@@ -209,6 +212,28 @@ describe("AgentFence", () => {
           expect(stat.mode & 0o777).toBe(0o600);
           const body = JSON.parse(NodeFS.readFileSync(reqPath, "utf8")) as Record<string, unknown>;
           expect(body.argv).toEqual(["/var/lib/kin-agent/tools/claude/versions/2.1.0", "--flag"]);
+          // Arguments the provider's launcher appends after this land in the agent's argv.
+          expect(wrapped.args.at(-1)).toBe("--");
+          // The fence picks the thread's own folder; a caller's folder elsewhere is not used.
+          const ownFolder = `/var/lib/kin-agent/work/${agentFenceFolderId("thread-1", "t")}`;
+          expect(body.cwd).toBe(ownFolder);
+          const readRequest = (args: ReadonlyArray<string>) =>
+            JSON.parse(
+              NodeFS.readFileSync(args[args.indexOf("--request-file") + 1]!, "utf8"),
+            ) as Record<string, unknown>;
+          const cwdOf = (cwd: string) =>
+            fence
+              .wrap({
+                command: "/usr/bin/true",
+                args: [],
+                cwd,
+                fence: { thread: "thread-1", run: "run-cwd", provider: "none" },
+              })
+              .pipe(Effect.map((launch) => readRequest(launch.args).cwd));
+          expect(yield* cwdOf("/home/kin/code/shop")).toBe(ownFolder);
+          expect(yield* cwdOf(`${ownFolder}/site`)).toBe(`${ownFolder}/site`);
+          expect(yield* cwdOf(`${ownFolder}/../t-someone-else`)).toBe(ownFolder);
+          expect(yield* cwdOf(`${ownFolder}-sibling`)).toBe(ownFolder);
           const reqEnv = body.env as Record<string, string>;
           expect(reqEnv.TZ).toBe("UTC");
           expect(reqEnv.ANTHROPIC_API_KEY).toBe("anthropic-provider-key");
@@ -367,6 +392,23 @@ describe("AgentFence", () => {
           const offStatus = yield* offFence.status;
           expect(offStatus.backend).toBe("none");
           expect(offStatus.reason).toContain("KIN_AGENT_FENCE=off");
+
+          // Installed but never switched on: off, and nothing is fenced.
+          const unsetFence = yield* AgentFence.pipe(
+            Effect.provide(makeLayer({ fixture, platform: "linux", env: { PATH: "/usr/bin" } })),
+          );
+          const unsetStatus = yield* unsetFence.status;
+          expect(unsetStatus.backend).toBe("none");
+          expect(unsetStatus.reason).toContain("set KIN_AGENT_FENCE=on");
+          const unsetErr = yield* Effect.flip(
+            unsetFence.wrap({
+              command: "/usr/bin/true",
+              args: [],
+              cwd: "/var/lib/kin-agent/work",
+              fence: { thread: "thread-4", run: "run-4", provider: "none" },
+            }),
+          );
+          expect(unsetErr).toBeInstanceOf(AgentFenceUnavailableError);
         } finally {
           fixture.cleanup();
         }
