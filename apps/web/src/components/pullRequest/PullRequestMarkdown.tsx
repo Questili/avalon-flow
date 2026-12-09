@@ -17,6 +17,7 @@ import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { cn } from "~/lib/utils";
 import { PULL_REQUESTS_PANEL_REF } from "~/rightPanelStore";
 
+import { useKinBlocksAddress } from "../../kin/KinBlockedImage";
 import ChatMarkdown from "../ChatMarkdown";
 import { markdownImageCopy } from "../chat/ChatMarkdownMedia";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
@@ -114,6 +115,7 @@ function PullRequestBodySegmentView({
   const context = useContext(PullRequestMarkdownContext);
   const listPanelRef = useContext(PullRequestMarkdownPanelContext);
   const repository = context?.repository ?? undefined;
+  const blocked = useKinBlocksAddress(segment.kind === "attachment" ? segment.url : "");
   if (segment.kind === "table") {
     return (
       <div className="space-y-3">
@@ -218,7 +220,13 @@ function PullRequestBodySegmentView({
       />
     );
   }
-  return (
+  return blocked ? (
+    <PullRequestAttachmentLink
+      attachmentUrl={segment.url}
+      sourceControlHostLabel={undefined}
+      label={segment.label}
+    />
+  ) : (
     <MediaVideoPlayer
       key={`${segment.id}:${segment.url}`}
       src={segment.url}
