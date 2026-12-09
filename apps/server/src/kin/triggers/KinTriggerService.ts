@@ -4,6 +4,7 @@ import {
   KinChatId,
   type KinDeferralCard,
   KinMemoryItemId,
+  type KinPersonId,
   KinOrgId,
   KinTriggerSchedule,
   KinTriggerSubject,
@@ -522,17 +523,22 @@ export const cancelDeferralRun = Effect.fn("KinTriggerService.cancelDeferralRun"
   },
 );
 
-/** Re-arms any stopped or cancelled deferral run and its `due` trigger. */
+/**
+ * Re-arms any stopped or cancelled deferral run and its `due` trigger. `restartedBy` is who
+ * started it again: when due it runs with their reach, not its setter's (`Deferrals.start`).
+ */
 export const rearmDeferralRun = Effect.fn("KinTriggerService.rearmDeferralRun")(function* (input: {
   readonly orgId: KinOrgId;
   readonly itemId: KinMemoryItemId;
   readonly now: number;
+  readonly restartedBy: KinPersonId;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const { orgId, itemId, now } = input;
+  const { orgId, itemId, now, restartedBy } = input;
   const rearmed = yield* sql<{ dueAt: number | null }>`UPDATE kin_deferral_runs SET state = 'armed',
       snapshot_json = CASE WHEN json_valid(snapshot_json)
-        THEN json_remove(snapshot_json, '$.stoppedBy', '$.stoppedAt', '$.removedAt')
+        THEN json_set(json_remove(snapshot_json, '$.stoppedBy', '$.stoppedAt', '$.removedAt'),
+          '$.restartedBy', ${restartedBy})
         ELSE snapshot_json END,
       updated_at = ${now}
     WHERE org_id = ${orgId} AND item_id = ${itemId} AND state = 'undone'

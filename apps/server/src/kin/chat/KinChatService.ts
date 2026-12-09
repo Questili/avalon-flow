@@ -133,7 +133,8 @@ import * as Asks from "../questions/KinAsks.ts";
 import * as ChoiceCard from "../widgets/choiceCard.ts";
 import { answerByReply, askedForCard, questionForCard } from "../questions/openQuestions.ts";
 import { asPersonWaits, type KinDeferralGithubReader } from "../triggers/deferralGithub.ts";
-import { rearmDeferralRun, undoDeferral } from "../triggers/KinTriggerService.ts";
+import { undoDeferral } from "../triggers/KinTriggerService.ts";
+import * as FollowUps from "../watches/followUps.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
@@ -162,7 +163,6 @@ import {
   KIN_OWNER_LEVEL,
   PICTURE_DOC_ORIGIN,
   pictureFileReader,
-  unreadableBy,
   viewerOfPeople,
 } from "../work/teamView.ts";
 import { hasTurnChanges } from "../lead/turnChanges.ts";
@@ -792,7 +792,12 @@ const askUnavailable = new KinChatError({
   message: "Avalon Flow is unavailable.",
 });
 const encodeAction = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const DEFERRAL_DECISIONS: ReadonlySet<string> = new Set(["start_now", "monday", "cancel"]);
+const DEFERRAL_DECISIONS: ReadonlySet<string> = new Set([
+  "start_now",
+  "monday",
+  "cancel",
+  "start_again",
+]);
 const decodeTapBody = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -1993,49 +1998,31 @@ const make = Effect.gen(function* () {
       const isOwner = yield* ownerLevel(identity.orgId, identity.personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
-      if (
-        !isOwner &&
-        (yield* unreadableBy(identity.orgId, identity.personId, card.title).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(toPersistenceSqlError("KinChatService.startAgainDeferral")),
-        )) !== undefined
-      )
-        return yield* notAllowed;
-      const nowMs = yield* Clock.currentTimeMillis;
-      const rearmed = yield* rearmDeferralRun({
-        orgId: identity.orgId,
-        itemId: card.itemId,
-        now: nowMs,
-      }).pipe(
+      // The list's own restart: the same sight, state and subject checks, and the restarter's reach.
+      const restarted = yield* FollowUps.restartFollowUp(
+        identity.orgId,
+        {
+          personId: identity.personId,
+          viewer: isOwner ? KIN_OWNER_LEVEL : viewerOfPeople([identity.personId]),
+        },
+        card.itemId,
+        committed === undefined ? undefined : Option.getOrUndefined(committed)?.head,
+      ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError(toPersistenceSqlError("KinChatService.startAgainDeferral")),
+        Effect.provideService(Repository.KinChatRepository, repo),
+        Effect.provideService(Hub.KinChatHub, hub),
+        Effect.provideService(KinRefreshObserver, refresh),
+        Effect.mapError((error) =>
+          isKinChatError(error)
+            ? error
+            : toPersistenceSqlError("KinChatService.startAgainDeferral")(error),
+        ),
       );
-      if (!rearmed)
+      if (!restarted)
         return yield* new KinChatError({
           reason: "invalid_state",
           message: "This follow-up can't be started again.",
         });
-      const at = yield* now;
-      const {
-        closed: _closed,
-        phase: _phase,
-        graceEndsAt: _grace,
-        note: _note,
-        lateSince: _late,
-        ...openCard
-      } = card;
-      const reopened = yield* repo.updateWidget({
-        ...widget,
-        audience: "chat",
-        state: { ...openCard, actions: ["undo"] },
-        expectedRevision: widget.revision,
-        closedAt: null,
-        updatedAt: at,
-      });
-      yield* sql.afterCommit(
-        hub.publish({ type: "widget.updated", orgId: identity.orgId, widget: reopened }),
-      );
-      yield* sql.afterCommit(refresh.touch(identity.orgId, "watches"));
       const restartBody = yield* encodeAction({
         widgetId: request.widgetId,
         revision: request.revision,

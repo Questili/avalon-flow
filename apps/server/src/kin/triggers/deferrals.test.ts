@@ -3086,3 +3086,76 @@ it.effect(
     }).pipe(Effect.provide(layerFor([deferral, asked])));
   },
 );
+
+it.effect.each(["start", "chase"] as const)(
+  "a teammate who starts an owner-cancelled %s follow-up again gives it their own reach",
+  (onDue) => {
+    const followUp = makeDeferral("def-1", { on_due: onDue });
+    return Effect.gen(function* () {
+      yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      yield* (yield* TriggerService.KinTriggerService).syncItem(followUp);
+      yield* joinChat("arjun", "member");
+      // The owner set it and cancels it; a teammate who sees it starts it again.
+      assert.equal(outcome(yield* tap("undo")), "ok");
+      assert.equal((yield* runOf("def-1"))?.state, "undone");
+      assert.equal(outcome(yield* tap("start_again", "arjun")), "ok");
+      const [restart] = yield* sql<{ by: string | null }>`SELECT
+          json_extract(snapshot_json, '$.restartedBy') AS by
+        FROM kin_deferral_runs WHERE org_id = ${orgId} AND item_id = 'def-1'`;
+      assert.equal(restart?.by, "arjun");
+      // The fixture's join skips moving the owner's cards out, so the teammate leaves before due.
+      yield* sql`UPDATE kin_chat_members SET left_at = '2026-11-08T00:00:00.000Z'
+        WHERE org_id = ${orgId} AND member_id = 'member-arjun'`;
+      yield* tick(dueAt);
+      // When due it runs at the teammate's level, never the owner's who set it: a start is not
+      // theirs to begin, so it asks an owner; a chase still chases.
+      assert.deepStrictEqual(yield* starts(), []);
+      assert.equal((yield* runOf("def-1"))?.state, onDue === "start" ? "asked" : "chased");
+      if (onDue === "start")
+        assert.isTrue((yield* cardOf("def-1")).actions?.some((action) => action === "start_now"));
+    }).pipe(Effect.provide(layerFor([followUp])));
+  },
+);
+
+it.effect("Start again on a follow-up card goes through the follow-up list's checks", () => {
+  const hiddenSubject = makeDeferral("def-1", { title: "Check the draft", links: ["C-2"] });
+  const closedSubject = makeDeferral("def-2", {
+    title: "Check the draft again",
+    links: ["C-1"],
+    due: "2026-11-13T10:00+05:30",
+  });
+  return Effect.gen(function* () {
+    yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const service = yield* TriggerService.KinTriggerService;
+    yield* service.syncItem(hiddenSubject);
+    yield* service.syncItem(closedSubject);
+    yield* joinChat("arjun", "member");
+    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+      VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 0)`;
+    for (const [id, key, state, sensitive] of [
+      ["invented-open", "C-1", "open", 0],
+      ["invented-hidden", "C-2", "open", 1],
+    ] as const)
+      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+          owner_kind, owner_id, side, sensitive, confirmed, created_by_kind, created_by_id,
+          origin_key, created_at, updated_at, fields_json)
+        VALUES (${orgId}, ${id}, 'clients', ${key}, ${`Invented ${key}`}, ${state}, 'person',
+          ${`owner-${orgId}`}, 'ours', ${sensitive}, 1, 'person', ${`owner-${orgId}`}, ${id}, 0, 0, '{}')`;
+    assert.equal(outcome(yield* tap("undo", `owner-${orgId}`, "def-1")), "ok");
+    assert.equal(outcome(yield* tap("undo", `owner-${orgId}`, "def-2")), "ok");
+
+    // Its subject is a record the teammate can't see: as the list, no such follow-up for them.
+    assert.equal(outcome(yield* tap("start_again", "arjun", "def-1")), "not_found");
+    assert.equal((yield* runOf("def-1"))?.state, "undone");
+
+    // Its subject closed since: nothing starts, and the tap says so.
+    yield* sql`UPDATE kin_records SET state = 'done' WHERE org_id = ${orgId} AND key = 'C-1'`;
+    const closed = yield* tap("start_again", `owner-${orgId}`, "def-2");
+    assert.equal(outcome(closed), "invalid_state");
+    if (closed._tag === "Failure" && closed.failure._tag === "KinChatError")
+      assert.equal(closed.failure.message, "This follow-up can't be started again.");
+    assert.equal((yield* runOf("def-2"))?.state, "undone");
+  }).pipe(Effect.provide(layerFor([hiddenSubject, closedSubject])));
+});

@@ -298,7 +298,14 @@ it.effect(
       assert.equal((yield* withRuns(orgId, [shared]))[0]?.status, "open");
       // Re-cancel and let another viewer (zoya) restart via rearmDeferralRun directly.
       assert.isTrue(yield* TriggerService.cancelDeferralRun({ orgId, itemId: shared.id, now }));
-      assert.isTrue(yield* TriggerService.rearmDeferralRun({ orgId, itemId: shared.id, now }));
+      assert.isTrue(
+        yield* TriggerService.rearmDeferralRun({
+          orgId,
+          itemId: shared.id,
+          now,
+          restartedBy: zoya.personId,
+        }),
+      );
 
       // 2. Group chat stop notice omits the title even when the asker (co-owner meera) can see a sensitive client,
       //    so plain member arjun's view of chat-group never sees "Secret Harbor Ltd"; direct chat keeps the title.

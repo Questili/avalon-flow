@@ -440,65 +440,83 @@ export const stop = Effect.fn("KinFollowUps.stop")(function* (
   );
 });
 
+/**
+ * Starts a stopped follow-up again: the one path for the list and the card's Start again. Whoever
+ * may see it may restart it, and it then runs with the restarter's reach (`restartedBy`). False
+ * when it is no longer open, its due moved, or its subject closed.
+ */
+export const restartFollowUp = Effect.fn("KinFollowUps.restart")(function* (
+  orgId: KinOrgId,
+  reader: WatchReader,
+  itemId: KinMemoryItemId,
+  head: MemoryItemHead | undefined,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const repo = yield* Repository.KinChatRepository;
+  const cards = yield* makeDeferralCards;
+  const { effective } = yield* activeReader(sql, orgId, reader);
+  const now = yield* Clock.currentTimeMillis;
+  const [run] = yield* runs(orgId, effective, itemId);
+  if (run === undefined) return yield* notFound();
+  if (head === undefined || head.kind !== "deferral" || head.every !== undefined)
+    return yield* notFound();
+  const access = yield* followUpAccess(sql, orgId, effective, head, run);
+  if (!access.visible) return yield* notFound();
+  if (
+    !deferralOpen(head) ||
+    run.state !== "undone" ||
+    !matchesDue(head, run) ||
+    (yield* subjectClosed(orgId, access.refs))
+  )
+    return false;
+  if (!(yield* rearmDeferralRun({ orgId, itemId, now, restartedBy: effective.personId })))
+    return false;
+  const widget = yield* repo.getWidget({
+    orgId,
+    widgetId: KinWidgetId.make(deferralWidgetId(orgId, itemId)),
+  });
+  if (
+    Option.isSome(widget) &&
+    widget.value.closedAt !== null &&
+    (access.card?.closed === "cancelled" || access.card?.closed === "undone")
+  ) {
+    const {
+      closed: _closed,
+      phase: _phase,
+      graceEndsAt: _grace,
+      note: _note,
+      lateSince: _late,
+      ...openCard
+    } = access.card;
+    const reopened = yield* repo.updateWidget({
+      ...widget.value,
+      audience: "chat",
+      state: { ...openCard, actions: ["undo"] },
+      expectedRevision: widget.value.revision,
+      closedAt: null,
+      updatedAt: iso(now),
+    });
+    yield* cards.publish({ type: "widget.updated", orgId, widget: reopened });
+  }
+  yield* touchWatches(orgId);
+  return true;
+});
+
 export const start = Effect.fn("KinFollowUps.start")(function* (
   orgId: KinOrgId,
   reader: WatchReader,
   itemId: KinMemoryItemId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const repo = yield* Repository.KinChatRepository;
   const items = yield* KinFollowUpItems;
-  const cards = yield* makeDeferralCards;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      const { effective } = yield* activeReader(sql, orgId, reader);
-      const now = yield* Clock.currentTimeMillis;
-      const [run] = yield* runs(orgId, effective, itemId);
-      if (run === undefined) return yield* notFound();
       const snapshot = items.get(orgId);
-      if (snapshot === undefined) return yield* notFound();
+      if (snapshot === undefined || snapshot.duplicateIds.has(itemId)) return yield* notFound();
       const head = snapshot.items.find(
         ({ head }) => head.id === itemId && head.orgId === orgId,
       )?.head;
-      if (
-        head === undefined ||
-        head.kind !== "deferral" ||
-        head.every !== undefined ||
-        snapshot.duplicateIds.has(itemId)
-      )
-        return yield* notFound();
-      const access = yield* followUpAccess(sql, orgId, effective, head, run);
-      if (!access.visible) return yield* notFound();
-      if (!deferralOpen(head) || run.state !== "undone" || !matchesDue(head, run)) return;
-      if (!(yield* rearmDeferralRun({ orgId, itemId, now }))) return;
-      const widget = yield* repo.getWidget({
-        orgId,
-        widgetId: KinWidgetId.make(deferralWidgetId(orgId, itemId)),
-      });
-      if (
-        Option.isSome(widget) &&
-        widget.value.closedAt !== null &&
-        (access.card?.closed === "cancelled" || access.card?.closed === "undone")
-      ) {
-        const {
-          closed: _closed,
-          phase: _phase,
-          graceEndsAt: _grace,
-          note: _note,
-          lateSince: _late,
-          ...openCard
-        } = access.card;
-        const reopened = yield* repo.updateWidget({
-          ...widget.value,
-          audience: "chat",
-          state: { ...openCard, actions: ["undo"] },
-          expectedRevision: widget.value.revision,
-          closedAt: null,
-          updatedAt: iso(now),
-        });
-        yield* cards.publish({ type: "widget.updated", orgId, widget: reopened });
-      }
-      yield* touchWatches(orgId);
+      yield* restartFollowUp(orgId, reader, itemId, head);
     }),
   );
 });
