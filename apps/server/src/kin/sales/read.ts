@@ -63,6 +63,7 @@ const runWebPage = Effect.fnUntraced(function* (lead: Lead, input: typeof WebPag
     decision.url,
     page.url,
     ...page.links,
+    ...(page.mediaLinks ?? []),
     ...extractWebLinks(page.text),
   ]);
   const continueToken =

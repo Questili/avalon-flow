@@ -3369,11 +3369,12 @@ describe("KinPushDevices", () => {
     },
   );
 
-  it.effect("keeps the ten most recently registered devices per person", () => {
+  it.effect("keeps every device a person registers, and notifies each of them", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
-      const { sql, devices } = yield* seed;
-      const fills = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+      const { notify, sql, devices } = yield* seed;
+      // Past the ten that once made the oldest stop getting notifications.
+      const fills = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "e", "f"];
       for (const fill of fills) {
         yield* TestClock.adjust("1 minute");
         yield* devices.register(caller("sess-owner-phone", owner), {
@@ -3384,14 +3385,23 @@ describe("KinPushDevices", () => {
         });
       }
       const owned = sql<{ token: string }>`SELECT token FROM kin_push_devices
-        WHERE person_id = ${owner} ORDER BY updated_at, token`;
-      // The phone and tablet from the seed were the oldest two of twelve.
+        WHERE person_id = ${owner} ORDER BY token`;
+      const all = [ownerPhone, ownerTablet, ...fills.map(token)].toSorted();
       assert.deepStrictEqual(
         (yield* owned).map((row) => row.token),
-        fills.map(token),
+        all,
       );
-      assert.strictEqual(fills.length, Devices.KIN_PUSH_DEVICES_PER_PERSON);
-      // Someone else's devices don't count against the owner's.
+      const messageId = yield* postMessage(
+        sql,
+        { personId: member, memberId: "m_priya" },
+        "posted",
+        {
+          mentions: ["m_owner"],
+        },
+      );
+      yield* notify({ _tag: "message", orgId, messageId });
+      assert.deepStrictEqual(apns.sent.map((push) => push.token).toSorted(), all);
+      // Someone else's devices are theirs alone.
       assert.deepStrictEqual(
         (yield* tokens(sql)).filter((row) => row.person_id === member).map((row) => row.token),
         [memberPhone],

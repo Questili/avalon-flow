@@ -2578,18 +2578,27 @@ it.effect(
         "not_allowed",
       );
       assert.isNull((yield* asks.read(agents.askId, [zoya])).widget.closedAt);
-      // Its line is short and the host's own.
+      // Its line is the host's own, as long as it needs; an empty one is refused.
       const another = yield* kinCard(asks, { clientId: "kin-long", about: ["P-30"] });
-      for (const text of ["", "x".repeat(201)])
-        assert.propertyVal(
-          yield* Effect.flip(asks.close({ orgId, askId: another.askId, text })),
-          "reason",
-          "invalid_state",
-        );
+      assert.propertyVal(
+        yield* Effect.flip(asks.close({ orgId, askId: another.askId, text: "" })),
+        "reason",
+        "invalid_state",
+      );
+      const why =
+        `Juniper rebooked by phone. ${"The invented depot moved the pickup again. ".repeat(8)}`.trim();
+      yield* asks.close({ orgId, askId: another.askId, text: why });
+      assert.deepStrictEqual(
+        decode((yield* asks.read(another.askId, [zoya])).widget.state).outcome,
+        {
+          title: "Closed",
+          text: why,
+        },
+      );
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a host-made ask may state its own expiry within thirty days; an agent's may not", () =>
+it.effect("a host-made ask may state its own expiry, however far ahead; an agent's may not", () =>
   Effect.gen(function* () {
     const { asks, open, sql } = yield* seed();
     const lasting = (expiresAt: number, clientId: string) =>
@@ -2617,19 +2626,18 @@ it.effect("a host-made ask may state its own expiry within thirty days; an agent
     assert.strictEqual(yield* asks.expire(orgId, started + 2 * DAY_MS), 1);
     assert.isNotNull((yield* asks.read(short.askId, [zoya])).widget.closedAt);
     assert.isNull((yield* asks.read(long.askId, [zoya])).widget.closedAt);
-    // Past the ceiling, or already over: refused, nothing asked.
-    for (const [at, clientId] of [
-      [started + 30 * DAY_MS + 1, "too-long"],
-      [started, "over"],
-    ] as const)
-      assert.propertyVal(yield* Effect.flip(lasting(at, clientId)), "reason", "invalid_state");
+    // Past the 30 days once refused, it holds as stated too.
+    const longer = yield* lasting(started + 90 * DAY_MS, "longer");
+    assert.strictEqual(yield* expiry(longer.askId), started + 90 * DAY_MS);
+    // Already over: refused, nothing asked.
+    assert.propertyVal(yield* Effect.flip(lasting(started, "over")), "reason", "invalid_state");
     // An agent's ask keeps its own life: a stated expiry is refused.
     assert.propertyVal(
       yield* Effect.flip(open({ clientId: "agent-life", expiresAt: started + DAY_MS } as never)),
       "reason",
       "invalid_state",
     );
-    assert.lengthOf(yield* sql`SELECT 1 FROM kin_asks`, 2);
+    assert.lengthOf(yield* sql`SELECT 1 FROM kin_asks`, 3);
   }).pipe(Effect.provide(layer)),
 );
 
