@@ -1,7 +1,6 @@
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { msg } from "gt-i18n";
 
 import { translatableError } from "./errors/translatable.ts";
 import { executeStartTriage, TRIAGE_CLI_COMMAND } from "./triage.ts";
@@ -74,7 +73,7 @@ describe("triage", () => {
 
     const translatedOutcome = await executeStartTriage({
       prepareTriage: async () =>
-        AsyncResult.failure(Cause.fail(translatableError(msg("Offline machine")))),
+        AsyncResult.failure(Cause.fail(translatableError("Offline machine"))),
       openScratch: async () => AsyncResult.success({ id: "scratch-1" }),
       isRouteChanged: () => false,
       resolveMessage: resolveMessage as never,
