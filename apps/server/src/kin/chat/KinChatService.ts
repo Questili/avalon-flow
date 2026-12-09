@@ -174,6 +174,7 @@ import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
 import {
   actorCanSeeChat,
   personCanReadChat,
+  repliesForViewer,
   taskChatRoleFor,
   visibleTaskChatsForPerson,
 } from "./memberAccess.ts";
@@ -189,7 +190,7 @@ import { arrivalNoteId } from "./arrivalNotes.ts";
 import { isDismissedSystemLine } from "./messageView.ts";
 import { keyMessageSourceKey, typedSql } from "./keySent.ts";
 import { stampEvent } from "../lead/OutsideContent.ts";
-import { canManageGroup, memberReads, repliesForViewer } from "./sharing.ts";
+import { canManageGroup, memberReads } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";

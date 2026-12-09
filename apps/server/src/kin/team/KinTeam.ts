@@ -299,18 +299,25 @@ const make = Effect.gen(function* () {
           })
         : Option.getOrUndefined(yield* repo.getChat({ orgId, chatId: found }));
     if (room === undefined) return yield* missing();
-    const members = (yield* repo.listMembers(room)).filter((member) => member.leftAt === null);
-    const join = (principal: KinPrincipal, role: "owner" | "member", mutedUntil: string | null) =>
-      repo.addMember({
+    const allMembers = yield* repo.listMembers(room);
+    const members = allMembers.filter((member) => member.leftAt === null);
+    const join = (principal: KinPrincipal, role: "owner" | "member", mutedUntil: string | null) => {
+      const prior = allMembers.find((member) =>
+        principal._tag === "person"
+          ? member.principal._tag === "person" && member.principal.personId === principal.personId
+          : member.principal._tag === "agent" && member.principal.agentId === principal.agentId,
+      );
+      return repo.addMember({
         orgId,
         chatId: room.chatId,
-        memberId: KinMemberId.make(SecureRandom.uuidV4Unsafe()),
+        memberId: prior?.memberId ?? KinMemberId.make(SecureRandom.uuidV4Unsafe()),
         principal,
         role,
         joinedAt: now,
         leftAt: null,
-        mutedUntil,
+        mutedUntil: prior?.mutedUntil ?? mutedUntil,
       });
+    };
     const present = new Set(
       members.flatMap((m) => (m.principal._tag === "person" ? [m.principal.personId] : [])),
     );

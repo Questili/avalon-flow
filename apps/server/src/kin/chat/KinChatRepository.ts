@@ -70,7 +70,14 @@ import { viewVersionVisible } from "../work/teamView.ts";
 import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
 import { dismissedSystemLineSql, messageForViewer } from "./messageView.ts";
 import { typedSql } from "./keySent.ts";
-import { chatShared, readableBy, readableFrom, recordJoin, visibleToPeople } from "./sharing.ts";
+import {
+  chatShared,
+  readableBy,
+  readableFrom,
+  recordJoin,
+  taskViewerFloor,
+  visibleToPeople,
+} from "./sharing.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -3037,7 +3044,17 @@ const make = Effect.gen(function* () {
                         readability:
                           input.viewerPerson.memberId !== undefined
                             ? readableBy(sql, input.orgId, input.viewerPerson.memberId)
-                            : readableFrom(sql, input.orgId, sql`0`, sql`1`),
+                            : readableFrom(
+                                sql,
+                                input.orgId,
+                                taskViewerFloor(
+                                  sql,
+                                  input.orgId,
+                                  input.chatId,
+                                  input.viewerPerson.personId,
+                                ),
+                                sql`1`,
+                              ),
                       }
                     : {
                         principal: undefined,

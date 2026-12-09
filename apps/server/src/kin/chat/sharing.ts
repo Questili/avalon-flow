@@ -3,7 +3,6 @@ import {
   kinIsPeopleChat,
   type KinChat,
   type KinMessage,
-  type KinOrgId,
   type KinPersonId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -119,6 +118,8 @@ export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
   if (input.preserveHistory === true) {
     yield* sql`UPDATE kin_chat_members AS m SET joined_seq = (
       SELECT CASE
+        WHEN c.task_record_id IS NOT NULL
+        THEN MAX(COALESCE(m.joined_seq, 0), COALESCE(c.shared_from_seq, 1))
         WHEN ${otherActiveNonOwner} AND c.shared_from_seq IS NOT NULL
         THEN MAX(COALESCE(m.joined_seq, 0), c.shared_from_seq)
         ELSE c.last_seq + 1 END
@@ -127,7 +128,7 @@ export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
       AND ${sql.literal(nonOwnerMemberSql("m"))}
       AND ${sql.literal(notOwnerSql("m.org_id", "m.chat_id", "m.person_id"))}
       AND EXISTS (SELECT 1 FROM kin_chats c WHERE c.org_id = m.org_id AND c.chat_id = m.chat_id
-        AND c.kind <> 'direct' AND c.task_record_id IS NULL
+        AND c.kind <> 'direct'
         AND (c.team_id IS NULL OR c.team_id NOT LIKE 'people:%'))`;
   } else {
     yield* sql`UPDATE kin_chat_members AS m SET joined_seq = CASE
@@ -159,6 +160,38 @@ export const recordJoin = Effect.fn("KinChatSharing.recordJoin")(function* (
   });
 });
 
+/** SQL predicate for whether `chatAlias` (`kin_chats`) is shared right now. */
+export const chatSharedSql = (chatAlias: string) =>
+  `(${chatAlias}.task_record_id IS NOT NULL OR EXISTS (SELECT 1 FROM kin_chat_members sm
+    WHERE sm.org_id = ${chatAlias}.org_id AND sm.chat_id = ${chatAlias}.chat_id
+      AND ${nonOwnerMemberSql("sm")}))`;
+
+/**
+ * Floor for a task chat viewer (who may not have a member row yet): 0 for owner-level people,
+ * else the greater of any member row's `joined_seq` and the task chat's `shared_from_seq`.
+ */
+export const taskViewerFloor = (
+  sql: SqlClient.SqlClient,
+  orgId: string | Statement.Fragment,
+  chatId: string | Statement.Fragment,
+  personId: string | Statement.Fragment,
+) =>
+  sql`MAX(
+    COALESCE((
+      SELECT MAX(vm.joined_seq) FROM kin_chat_members vm
+      WHERE vm.org_id = ${orgId} AND vm.chat_id = ${chatId}
+        AND vm.principal_kind = 'person' AND vm.person_id = ${personId}
+    ), 0),
+    CASE WHEN EXISTS (
+      SELECT 1 FROM kin_people vp
+      WHERE vp.org_id = ${orgId} AND vp.person_id = ${personId}
+        AND ${sql.literal(ownerLevelSql("vp.org_id", "vp.person_id"))}
+    ) THEN 0 ELSE COALESCE((
+      SELECT tc.shared_from_seq FROM kin_chats tc
+      WHERE tc.org_id = ${orgId} AND tc.chat_id = ${chatId} AND tc.task_record_id IS NOT NULL
+    ), 0) END
+  )`;
+
 /**
  * Whether a chat is shared right now: task chats stay always shared; otherwise anyone below owner
  * level (`KinAccess`), other than the owner member of the chat's leads, is currently active
@@ -170,9 +203,7 @@ export const chatShared = Effect.fn("KinChatSharing.chatShared")(function* (
 ) {
   const rows = yield* sql`SELECT 1 FROM kin_chats c
     WHERE c.org_id = ${input.orgId} AND c.chat_id = ${input.chatId}
-      AND c.task_record_id IS NULL
-      AND NOT EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = c.org_id
-        AND m.chat_id = c.chat_id AND ${sql.literal(nonOwnerMemberSql("m"))})
+      AND NOT ${sql.literal(chatSharedSql("c"))}
     LIMIT 1`;
   return rows.length === 0;
 });
@@ -253,49 +284,6 @@ export const readableFrom = (
       AND anchor.message_id = card.message_id
     WHERE card.org_id = ${orgId} AND card.widget_id = kin_messages.widget_id
       AND anchor.seq < ${from})))`;
-
-/**
- * Drops `replyTo` references whose quoted target sits below the viewer's floor while keeping the
- * reply itself visible. Owner-only turns read the full chat, so their references stay intact.
- */
-export const repliesForViewer = Effect.fn("KinChatSharing.repliesForViewer")(function* (
-  orgId: KinOrgId,
-  viewer: { readonly personId: KinPersonId } | { readonly sharedTurn: boolean },
-  messages: ReadonlyArray<KinMessage>,
-) {
-  if ("sharedTurn" in viewer && !viewer.sharedTurn) return messages;
-  const targetIds = [
-    ...new Set(messages.flatMap((message) => (message.replyTo === null ? [] : [message.replyTo]))),
-  ];
-  if (targetIds.length === 0) return messages;
-  const sql = yield* SqlClient.SqlClient;
-  const readable =
-    "personId" in viewer
-      ? yield* sql<{ messageId: string }>`SELECT kin_messages.message_id AS "messageId"
-          FROM kin_messages
-          WHERE kin_messages.org_id = ${orgId}
-            AND kin_messages.message_id IN ${sql.in(targetIds)}
-            AND (${personReads(sql, viewer.personId)}
-              OR EXISTS (SELECT 1 FROM kin_chats c
-                WHERE c.org_id = kin_messages.org_id AND c.chat_id = kin_messages.chat_id
-                  AND c.task_record_id IS NOT NULL))`
-      : yield* sql<{ messageId: string }>`SELECT kin_messages.message_id AS "messageId"
-          FROM kin_messages
-          WHERE kin_messages.org_id = ${orgId}
-            AND kin_messages.message_id IN ${sql.in(targetIds)}
-            AND ${readableFrom(
-              sql,
-              sql`kin_messages.org_id`,
-              historyFloor(sql, sql`kin_messages.org_id`, sql`kin_messages.chat_id`),
-              sql`0`,
-            )}`;
-  const allowed = new Set(readable.map((row) => row.messageId));
-  return messages.map((message) =>
-    message.replyTo !== null && !allowed.has(message.replyTo)
-      ? { ...message, replyTo: null }
-      : message,
-  );
-});
 
 /** A row of `kin_messages` (unaliased) this person reads now: in its chat, from their join on. */
 export const personReads = (sql: SqlClient.SqlClient, personId: string | Statement.Fragment) =>

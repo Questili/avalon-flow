@@ -3,8 +3,10 @@ import {
   AuthSessionId,
   AuthStandardClientScopes,
   EnvironmentId,
+  KIN_REPLY_FAILURE_PREFIX,
   KinAgentId,
   KinChatId,
+  KinEventId,
   KinMemberId,
   KinMessageId,
   KinPersonId,
@@ -34,6 +36,7 @@ import {
 import { buildAddedAgentGroupDigest } from "../lead/groupDigest.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinStop from "../lead/KinStop.ts";
+import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as MemoryChanges from "../memory/MemoryChanges.ts";
 import * as Sensitivity from "../memory/sensitivity.ts";
@@ -45,6 +48,7 @@ import * as PushDevices from "../push/KinPushDevices.ts";
 import { layerTrusting } from "../push/KinPushPresence.testkit.ts";
 import * as PushSender from "../push/KinPushSender.ts";
 import * as Presence from "../reply/KinPresence.ts";
+import * as KinTeam from "../team/KinTeam.ts";
 import * as Records from "../work/KinRecords.ts";
 import * as Search from "../work/search.ts";
 import {
@@ -113,7 +117,14 @@ const makeHarness = () => {
       }),
     ),
   );
-  const layer = Layer.mergeAll(Groups.layer, Service.layer, People.layer, pushLayer).pipe(
+  const layer = Layer.mergeAll(
+    Groups.layer,
+    Service.layer,
+    People.layer,
+    LeadDelivery.serviceLayer.pipe(Layer.provideMerge(Service.layer)),
+    KinTeam.layer.pipe(Layer.provideMerge(Service.layer)),
+    pushLayer,
+  ).pipe(
     Layer.provideMerge(Records.layer),
     Layer.provideMerge(KinStop.layer),
     Layer.provideMerge(KinEventQueue.layer),
@@ -1807,6 +1818,415 @@ it.effect(
         samHist.messages.map((m) => m.body),
         [afterMeera.body],
       );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+const failedStretchRequestTest = (via: "rejoin" | "demotion") => {
+  const { layer } = makeHarness();
+  return Effect.gen(function* () {
+    const { sql, repo, chats, groups, people, owner, orgId, tech, priya, meera, activeMemberId } =
+      yield* seed;
+    const queue = yield* KinEventQueue.KinEventQueue;
+
+    const group = yield* groups.create([owner], {
+      orgId,
+      title: `Probe retry ${via}`,
+      agentIds: [tech.agentId],
+      personIds: via === "rejoin" ? [priya.personId] : [priya.personId, meera.personId],
+    });
+    yield* chats.send(owner, {
+      chatId: group.chatId,
+      body: "Shared opener",
+      clientMessageId: `f-1-${via}`,
+    });
+    yield* groups.removeMember([owner], {
+      chatId: group.chatId,
+      memberId: yield* activeMemberId(group.chatId, priya.personId),
+    });
+    assert.isFalse(yield* chatShared(sql, { orgId, chatId: group.chatId }));
+
+    const asked = yield* chats.send(owner, {
+      chatId: group.chatId,
+      body: "OWNER-ONLY-STRETCH what is our runway after the bridge loan",
+      clientMessageId: `f-2-${via}`,
+    });
+
+    // The owner-only turn that took the question failed (provider error), leaving the event failed
+    // and a failure notice with Try again in the chat.
+    const wakeupId = KinWakeupId.make(`wake-failed-stretch-${via}`);
+    const eventId = KinEventId.make(`ev-failed-stretch-${via}`);
+    const noticeId = KinMessageId.make(`${KIN_REPLY_FAILURE_PREFIX}${wakeupId}`);
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
+      VALUES (${wakeupId}, ${orgId}, ${tech.agentId}, ${threadOf(tech.agentId)}, 'test-model', ${NOW}, 'failed',
+        ${JSON.stringify([eventId])}, 'owner_only')`;
+    yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id, why_wakeup_id, attempts)
+      VALUES (${eventId}, ${orgId}, ${tech.agentId}, 'chat.message', 'P0', ${JSON.stringify({
+        _tag: "chat.message",
+        orgId,
+        agentId: tech.agentId,
+        eventId,
+        receivedAt: AT,
+        dedupeKey: null,
+        provenance: {
+          _tag: "human",
+          personId: owner.personId,
+          memberId: yield* activeMemberId(group.chatId, owner.personId),
+        },
+        chatId: group.chatId,
+        messageId: asked.messageId,
+      })}, ${NOW}, ${NOW}, 'failed', ${wakeupId}, ${wakeupId}, 3)`;
+    yield* repo.insertMessage({
+      orgId,
+      chatId: group.chatId,
+      audience: "chat",
+      messageId: noticeId,
+      author: { _tag: "system" },
+      kind: "system",
+      body: "Tech lead couldn't reply just now.",
+      intent: null,
+      mentions: [],
+      replyTo: null,
+      widgetId: null,
+      floorRunId: null,
+      status: "posted",
+      sentBy: null,
+      clientMessageId: null,
+      createdAt: AT as never,
+      editedAt: null,
+    });
+    yield* sql`UPDATE kin_messages SET source_wakeup_id = ${wakeupId}
+      WHERE org_id = ${orgId} AND message_id = ${noticeId}`;
+
+    // Switch: Priya re-joins (N1a) or Meera is demoted (N1b).
+    if (via === "rejoin") {
+      yield* groups.addMember([owner], {
+        chatId: group.chatId,
+        principal: { _tag: "person", personId: priya.personId },
+      });
+    } else {
+      yield* people.setAccess(ownerSession, {
+        orgId,
+        personId: meera.personId,
+        access: "member",
+      });
+    }
+    assert.isTrue(yield* chatShared(sql, { orgId, chatId: group.chatId }));
+
+    // (a) Switch expired the failed stretch event immediately.
+    const [afterSwitch] = yield* sql<{ state: string }>`SELECT state FROM kin_events
+      WHERE org_id = ${orgId} AND event_id = ${eventId}`;
+    assert.strictEqual(afterSwitch?.state, "expired");
+
+    // Tapping Try again on the notice returns the standard plain retry-unavailable error.
+    const retryErr = yield* chats
+      .retryReply(owner, { chatId: group.chatId, noticeId, wakeupId })
+      .pipe(Effect.flip);
+    assert.include(retryErr, {
+      reason: "invalid_state",
+      message: "This reply can no longer be retried.",
+    });
+
+    // (b) Defense-in-depth: even if a failed stretch row slipped past (a), both
+    //     retryFailedChatRequest and wake refuse it (and wake expires it).
+    yield* sql`UPDATE kin_events SET state = 'failed'
+      WHERE org_id = ${orgId} AND event_id = ${eventId}`;
+    assert.isFalse(
+      yield* queue.retryFailedChatRequest({
+        orgId,
+        chatId: group.chatId,
+        eventId,
+        wakeupId,
+      }),
+    );
+    const slippedRetryErr = yield* chats
+      .retryReply(owner, { chatId: group.chatId, noticeId, wakeupId })
+      .pipe(Effect.flip);
+    assert.include(slippedRetryErr, {
+      reason: "invalid_state",
+      message: "This reply can no longer be retried.",
+    });
+    assert.strictEqual(yield* queue.wake(orgId, [eventId]), 0);
+    const [afterWake] = yield* sql<{ state: string }>`SELECT state FROM kin_events
+      WHERE org_id = ${orgId} AND event_id = ${eventId}`;
+    assert.strictEqual(afterWake?.state, "expired");
+  }).pipe(Effect.provide(layer));
+};
+
+it.effect(
+  "H1 (probe N1a): failed stretch request is expired on re-join and refused by retryReply/retryFailedChatRequest/wake",
+  () => failedStretchRequestTest("rejoin"),
+);
+
+it.effect(
+  "H1 (probe N1b): failed stretch request is expired on demotion and refused by retryReply/retryFailedChatRequest/wake",
+  () => failedStretchRequestTest("demotion"),
+);
+
+it.effect(
+  "H2: cancelled card tap from owner-only stretch settles without reopening or posting option words into shared chat",
+  () => {
+    const { layer } = makeHarness();
+    return Effect.gen(function* () {
+      const { sql, repo, chats, groups, owner, orgId, tech, priya, startWakeup, activeMemberId } =
+        yield* seed;
+      const delivery = yield* LeadDelivery.KinLeadDelivery;
+
+      const group = yield* groups.create([owner], {
+        orgId,
+        title: "Bridge choice",
+        agentIds: [tech.agentId],
+        personIds: [priya.personId],
+      });
+      yield* chats.send(owner, {
+        chatId: group.chatId,
+        body: "Shared opener",
+        clientMessageId: "h2-open",
+      });
+      yield* groups.removeMember([owner], {
+        chatId: group.chatId,
+        memberId: yield* activeMemberId(group.chatId, priya.personId),
+      });
+      assert.isFalse(yield* chatShared(sql, { orgId, chatId: group.chatId }));
+
+      // Owner-only stretch: agent posts a plain choice card, owner taps an option with sensitive text.
+      const ownerTurn = yield* startWakeup({
+        agentId: tech.agentId,
+        wakeupId: "wake-h2-card",
+        chatId: group.chatId,
+        messageId: (yield* chats.send(owner, {
+          chatId: group.chatId,
+          body: "Should we take the bridge?",
+          clientMessageId: "h2-ask",
+        })).messageId,
+        authorPersonId: owner.personId,
+        authorMemberId: yield* activeMemberId(group.chatId, owner.personId),
+        audience: "owner_only",
+      });
+      const card = yield* chats.ask(
+        {
+          _tag: "agent",
+          orgId,
+          agentId: tech.agentId,
+          ownerPersonId: owner.personId,
+          threadId: threadOf(tech.agentId),
+          wakeupId: ownerTurn.wakeupId,
+        },
+        {
+          chatId: group.chatId,
+          question: "Bridge financing decision",
+          options: [
+            { label: "Yes, accept the 12k bridge", kind: "yes" as const },
+            { label: "No, decline", kind: "no" as const },
+          ],
+          clientMessageId: "h2-card",
+        },
+      );
+      const yesOptionId = (card.state as { options: ReadonlyArray<{ optionId: string }> })
+        .options[0]!.optionId;
+      yield* chats.act(owner, {
+        widgetId: card.widgetId,
+        revision: card.revision,
+        actionId: "choose",
+        value: yesOptionId,
+        clientActionId: "h2-tap",
+      });
+      const tapped = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId: card.widgetId }));
+      assert.isNotNull(tapped.closedAt);
+
+      const [tapMsg] = yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+        FROM kin_messages WHERE org_id = ${orgId} AND chat_id = ${group.chatId}
+          AND kind = 'widget_action' AND widget_id = ${card.widgetId}
+        ORDER BY seq DESC LIMIT 1`;
+      assert.isDefined(tapMsg);
+
+      // Enqueue the widget.action event and track the pending card_tap delivery as wakeFactCard does.
+      const tapEventId = KinEventId.make("ev-h2-card-tap");
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state)
+        VALUES (${tapEventId}, ${orgId}, ${tech.agentId}, 'widget.action', 'P0', ${JSON.stringify({
+          _tag: "widget.action",
+          orgId,
+          agentId: tech.agentId,
+          eventId: tapEventId,
+          receivedAt: AT,
+          dedupeKey: null,
+          provenance: {
+            _tag: "human",
+            personId: owner.personId,
+            memberId: yield* activeMemberId(group.chatId, owner.personId),
+          },
+          chatId: group.chatId,
+          messageId: tapMsg!.messageId,
+          widgetId: card.widgetId,
+          actionId: "choose",
+        })}, ${NOW}, ${NOW}, 'queued')`;
+      const tapDelivery: LeadDelivery.Delivery = {
+        kind: "card_tap",
+        orgId,
+        eventId: tapEventId,
+        agentId: tech.agentId,
+        chatId: group.chatId,
+        widget: {
+          widgetId: card.widgetId,
+          type: card.type,
+          state: {
+            personId: owner.personId,
+            optionId: yesOptionId,
+            revision: tapped.revision,
+            label: "Yes, accept the 12k bridge",
+            agentName: "Tech lead",
+          },
+        },
+        fallbackBody: "",
+        deadlineAt: NOW + 60_000,
+      };
+      yield* delivery.track(tapDelivery);
+
+      // Switch: Priya re-joins before the tap turn runs.
+      yield* groups.addMember([owner], {
+        chatId: group.chatId,
+        principal: { _tag: "person", personId: priya.personId },
+      });
+
+      // Event expired and pending card_tap delivery settled in the switch's transaction.
+      const [evRow] = yield* sql<{ state: string }>`SELECT state FROM kin_events
+        WHERE org_id = ${orgId} AND event_id = ${tapEventId}`;
+      assert.strictEqual(evRow?.state, "expired");
+      const [delRow] = yield* sql<{ status: string }>`SELECT status FROM kin_lead_deliveries
+        WHERE org_id = ${orgId} AND event_id = ${tapEventId}`;
+      assert.strictEqual(delRow?.status, "delivered");
+
+      // Owner received the private stopped-by-join notice in their private chat, never in the group.
+      const ownerDirect = yield* chats.history(owner, {
+        chatId: tech.directChatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      assert.isTrue(
+        ownerDirect.messages.some((m) => m.body.includes("Bridge choice")),
+        "owner should be privately told about the cancelled card tap",
+      );
+
+      // Delivery sweep must neither reopen the card nor post the option's words into the shared group.
+      yield* delivery.settle(orgId);
+      const afterSweepWidget = Option.getOrThrow(
+        yield* repo.getWidget({ orgId, widgetId: card.widgetId }),
+      );
+      assert.isNotNull(afterSweepWidget.closedAt);
+      const priyaHist = yield* chats.history(priya, {
+        chatId: group.chatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      assert.isEmpty(priyaHist.messages);
+
+      // Race guard: even a direct fallback() call racing the switch posts nothing and does not reopen.
+      yield* delivery.fallback({
+        ...tapDelivery,
+        eventId: KinEventId.make("ev-h2-card-tap-race"),
+      });
+      const afterRaceWidget = Option.getOrThrow(
+        yield* repo.getWidget({ orgId, widgetId: card.widgetId }),
+      );
+      assert.isNotNull(afterRaceWidget.closedAt);
+      const priyaAfterRace = yield* chats.history(priya, {
+        chatId: group.chatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      assert.isEmpty(priyaAfterRace.messages);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "S3: demoting a co-owner removes their Team room row so it stays owner-only, and promoting back or promoting a new co-owner restores/adds it fenced",
+  () => {
+    const { layer } = makeHarness();
+    return Effect.gen(function* () {
+      const { sql, chats, people, owner, orgId, tech, meera, sam, startWakeup, activeMemberId } =
+        yield* seed;
+      const team = yield* KinTeam.KinTeam;
+
+      const room = yield* team.ensureRoom(orgId);
+      assert.isFalse(yield* chatShared(sql, { orgId, chatId: room.chatId }));
+      assert.isTrue(yield* ownerOnlyChat({ orgId, agentId: tech.agentId }, room.chatId));
+
+      // Demote Meera -> her Team room row is marked left in the same transaction; room stays owner-only.
+      yield* people.setAccess(ownerSession, {
+        orgId,
+        personId: meera.personId,
+        access: "member",
+      });
+      const [demotedRow] = yield* sql<{ leftAt: string | null }>`SELECT left_at AS "leftAt"
+        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${room.chatId}
+          AND person_id = ${meera.personId}`;
+      assert.isNotNull(demotedRow?.leftAt);
+      assert.isFalse(yield* chatShared(sql, { orgId, chatId: room.chatId }));
+      assert.isTrue(yield* ownerOnlyChat({ orgId, agentId: tech.agentId }, room.chatId));
+
+      // An agent turn in the Team room while Meera is a member is still owner_only.
+      const awayLine = yield* chats.send(owner, {
+        chatId: room.chatId,
+        body: "Owner-only Team room note while Meera is member",
+        clientMessageId: "team-away-1",
+      });
+      const teamTurn = yield* startWakeup({
+        agentId: tech.agentId,
+        wakeupId: "wake-team-after-demote",
+        chatId: room.chatId,
+        messageId: awayLine.messageId,
+        authorPersonId: owner.personId,
+        authorMemberId: yield* activeMemberId(room.chatId, owner.personId),
+        audience: "owner_only",
+      });
+      assert.strictEqual(yield* turnAudience(teamTurn), "owner_only");
+
+      // Re-promote Meera -> her Team room row is restored, fenced past awayLine, and room stays owner-only.
+      yield* people.setAccess(ownerSession, {
+        orgId,
+        personId: meera.personId,
+        access: "co_owner",
+      });
+      const [restoredRow] = yield* sql<{ leftAt: string | null; joinedSeq: number }>`
+        SELECT left_at AS "leftAt", joined_seq AS "joinedSeq"
+        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${room.chatId}
+          AND person_id = ${meera.personId}`;
+      assert.isNull(restoredRow?.leftAt);
+      assert.strictEqual(restoredRow?.joinedSeq, awayLine.seq + 1);
+      assert.isFalse(yield* chatShared(sql, { orgId, chatId: room.chatId }));
+
+      const backLine = yield* chats.send(owner, {
+        chatId: room.chatId,
+        body: "Welcome back to Team room",
+        clientMessageId: "team-back-1",
+      });
+      const meeraHist = yield* chats.history(meera, {
+        chatId: room.chatId,
+        beforeSeq: 999,
+        limit: 50,
+      });
+      assert.deepStrictEqual(
+        meeraHist.messages.map((m) => m.body),
+        [backLine.body],
+      );
+
+      // Promote a brand-new co-owner (Sam) -> added to the existing Team room, fenced past earlier lines.
+      yield* people.setAccess(ownerSession, {
+        orgId,
+        personId: sam.personId,
+        access: "co_owner",
+      });
+      const [samRow] = yield* sql<{ leftAt: string | null; joinedSeq: number }>`
+        SELECT left_at AS "leftAt", joined_seq AS "joinedSeq"
+        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${room.chatId}
+          AND person_id = ${sam.personId}`;
+      assert.isNull(samRow?.leftAt);
+      assert.strictEqual(samRow?.joinedSeq, backLine.seq + 1);
+
+      // ensureRoom remains idempotent after demote/re-promote cycles (no member identity conflict).
+      yield* team.ensureRoom(orgId);
+      assert.isFalse(yield* chatShared(sql, { orgId, chatId: room.chatId }));
     }).pipe(Effect.provide(layer));
   },
 );

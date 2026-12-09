@@ -9,8 +9,9 @@ import {
   KIN_DEVICE_LINK_TTL_MINUTES,
   KIN_INVITE_DEFAULT_TTL_HOURS,
   KinChatError,
-  type KinChatId,
+  KinChatId,
   KinInviteId,
+  KinMemberId,
   KinMessageId,
   KIN_TEXT_LOCALE,
   KIN_TEAM_ROOM_TEAM_ID,
@@ -103,6 +104,7 @@ import { reholdAfter, validZone } from "../triggers/quietHold.ts";
 import { companyMoney, countryNeeded } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { closeHeldQuestions } from "../questions/openQuestions.ts";
+import { TEAM_ROOM_MUTED } from "../team/teamRoom.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
 import { staleAsksStranded } from "../connections/strandedAsks.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
@@ -1682,16 +1684,57 @@ export const make = Effect.gen(function* () {
           if (before === "co_owner" && input.access === "member")
             yield* closeStranded(input.orgId, was);
           if (input.access === "co_owner") {
-            // A demoted member can retain their Team row, but could not read the room at that level.
-            const rooms = yield* sql<{ chatId: string; memberId: string }>`
-              SELECT c.chat_id AS "chatId", m.member_id AS "memberId"
-              FROM kin_chats c JOIN kin_chat_members m USING (org_id, chat_id)
+            const joinedAt = DateTime.formatIso(
+              DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+            ) as never;
+            const rooms = yield* sql<{
+              chatId: string;
+              memberId: string | null;
+              leftAt: string | null;
+              mutedUntil: string | null;
+            }>`
+              SELECT c.chat_id AS "chatId", m.member_id AS "memberId",
+                m.left_at AS "leftAt", m.muted_until AS "mutedUntil"
+              FROM kin_chats c
+              LEFT JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+                AND m.principal_kind = 'person' AND m.person_id = ${input.personId}
               WHERE c.org_id = ${input.orgId} AND c.team_id = ${KIN_TEAM_ROOM_TEAM_ID}
-                AND c.archived_at IS NULL AND m.person_id = ${input.personId}
-                AND m.principal_kind = 'person' AND m.left_at IS NULL ORDER BY c.chat_id`.pipe(
+                AND c.archived_at IS NULL
+              ORDER BY c.chat_id, m.member_id`.pipe(
               Effect.mapError(toPersistenceSqlError("KinPeople.teamAccess")),
             );
-            for (const room of rooms) yield* gainedChat({ ...input, ...room }, false);
+            for (const room of rooms) {
+              if (room.memberId !== null && room.leftAt === null) {
+                yield* gainedChat(
+                  { ...input, chatId: room.chatId, memberId: room.memberId },
+                  false,
+                );
+                continue;
+              }
+              const added = yield* repo.addMember({
+                orgId: input.orgId,
+                chatId: KinChatId.make(room.chatId),
+                memberId: KinMemberId.make(room.memberId ?? NodeCrypto.randomUUID()),
+                principal: { _tag: "person", personId: input.personId },
+                role: "member",
+                joinedAt,
+                leftAt: null,
+                mutedUntil: (room.mutedUntil ?? TEAM_ROOM_MUTED) as never,
+              });
+              yield* settleSharedChat({
+                orgId: input.orgId,
+                chatId: room.chatId,
+                personId: input.personId,
+              });
+              yield* sql.afterCommit(
+                hub.publish({
+                  type: "member.updated",
+                  orgId: input.orgId,
+                  chatId: added.chatId,
+                  member: added,
+                }),
+              );
+            }
           }
           // A co-owner talks to every agent in their own chat with it, never in the owner's.
           if (input.access === "co_owner" && Option.isSome(chats)) {
@@ -1741,8 +1784,37 @@ export const make = Effect.gen(function* () {
               );
             }
           // A member writes only to the leads they were let message; after the aborts, so
-          // what those turns held is dropped too, not queued again.
+          // what those turns held is dropped too, not queued again. Also leave the Team room so
+          // agent turns there stay owner-only.
           if (before === "co_owner" && input.access === "member") {
+            const leftAt = DateTime.formatIso(
+              DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+            ) as never;
+            const teamRows = yield* sql<{ chatId: string; memberId: string }>`
+              SELECT c.chat_id AS "chatId", m.member_id AS "memberId"
+              FROM kin_chats c JOIN kin_chat_members m USING (org_id, chat_id)
+              WHERE c.org_id = ${input.orgId} AND c.team_id = ${KIN_TEAM_ROOM_TEAM_ID}
+                AND m.principal_kind = 'person' AND m.person_id = ${input.personId}
+                AND m.left_at IS NULL
+              ORDER BY c.chat_id, m.member_id`.pipe(
+              Effect.mapError(toPersistenceSqlError("KinPeople.teamLeave")),
+            );
+            for (const room of teamRows) {
+              const target = {
+                orgId: input.orgId,
+                chatId: KinChatId.make(room.chatId),
+                memberId: KinMemberId.make(room.memberId),
+              };
+              for (const item of yield* repo.leaveChat({ ...target, leftAt }))
+                yield* sql.afterCommit(
+                  hub.publish({ type: "waiting.updated", orgId: input.orgId, item }),
+                );
+              const gone = yield* repo.getMember(target);
+              if (Option.isSome(gone))
+                yield* sql.afterCommit(
+                  hub.publish({ type: "member.removed", orgId: input.orgId, member: gone.value }),
+                );
+            }
             yield* closeUngranted({ repo, hub, presence }, input.orgId, input.personId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
             );
