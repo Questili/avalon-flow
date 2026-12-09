@@ -212,7 +212,7 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
     }
     // What an owner-level person changed in an agent's draft is their own word on how it reads.
     const edits = yield* draftEdits(orgId, from, until);
-    for (const edit of edits.edits) {
+    for (const edit of edits) {
       const before = editSide(edit.before);
       const after = editSide(edit.after);
       entries.push({
@@ -262,7 +262,6 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
       from: from === 0 ? null : iso(from),
       until: iso(until),
       entries,
-      ...(edits.leftOut === 0 ? {} : { editsLeftOut: edits.leftOut }),
     };
   },
   Effect.mapError((cause) =>

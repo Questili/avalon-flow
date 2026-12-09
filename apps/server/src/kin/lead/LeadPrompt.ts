@@ -99,7 +99,7 @@ import {
   WEEKLY_RULE,
 } from "../pulse/weekly.ts";
 import { OFFERINGS_NONE, offeringsArchived, offeringsPromptIndex } from "../work/offerings.ts";
-import { playbookIndex } from "../work/playbooks.ts";
+import { playbookIndex, playbooksNotListed } from "../work/playbooks.ts";
 import { issuedNumber } from "../work/recordRows.ts";
 import { billTurn } from "../work/billTurn.ts";
 import {
@@ -2497,7 +2497,7 @@ export class KinLeadPrompt extends Context.Service<
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.catch(readFailed("Kin playbook index unavailable")),
             )
-          : [];
+          : { shown: [], more: 0 };
         // Watched numbers are owner level until shared: asked as numbers_read asks, else none.
         const numbers = ownerOnly
           ? yield* KinNumbers.forAgent({
@@ -2653,7 +2653,7 @@ export class KinLeadPrompt extends Context.Service<
         const promptKeys = [
           ...(work?.changed.map((entry) => entry.key) ?? []),
           ...(work?.helpingOn?.map((entry) => entry.key) ?? []),
-          ...(playbooks ?? []).flatMap((line) => {
+          ...(playbooks?.shown ?? []).flatMap((line) => {
             const key = line.split(" ")[0];
             return key ? [key] : [];
           }),
@@ -3317,7 +3317,7 @@ export class KinLeadPrompt extends Context.Service<
                   "Avalon Flow couldn't read the playbook list this turn, so don't say there are no playbooks.",
                 ),
               ]
-            : playbooks.length === 0
+            : playbooks.shown.length === 0
               ? []
               : [
                   ownerPart(promptSectionPlaces.playbooks, PROMPT_HEADINGS.playbooks),
@@ -3325,12 +3325,15 @@ export class KinLeadPrompt extends Context.Service<
                     "standing",
                     quote(
                       QUOTE_LABELS.playbooks,
-                      playbooks.map((line) => {
+                      playbooks.shown.map((line) => {
                         const key = line.split(" ", 1)[0] ?? "";
                         return `${key} ${titleShown(key, line.slice(key.length + 1))}`;
                       }),
                     ),
                   ),
+                  ...(playbooks.more > 0
+                    ? [ownerPart("standing", playbooksNotListed(playbooks.more))]
+                    : []),
                 ]),
           ...(thisCompany.length === 0
             ? []

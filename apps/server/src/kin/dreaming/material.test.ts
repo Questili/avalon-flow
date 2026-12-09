@@ -622,7 +622,7 @@ it.effect("a mail whose words the owner changed on its send card is an edit too"
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a night reads the newest 20 edits and says how many it left out", () =>
+it.effect("a night's material carries every edit, newest first", () =>
   Effect.gen(function* () {
     const sql = yield* draftsOrg;
     for (let n = 1; n <= 23; n++)
@@ -633,9 +633,9 @@ it.effect("a night reads the newest 20 edits and says how many it left out", () 
     const material = yield* nightOf(sql);
     assert.deepStrictEqual(
       material.entries.map((entry) => entry.ref),
-      Array.from({ length: 20 }, (_, i) => `kin:doc:r-D-${23 - i}:version:1..2`),
+      Array.from({ length: 23 }, (_, i) => `kin:doc:r-D-${23 - i}:version:1..2`),
     );
-    assert.strictEqual(material.editsLeftOut, 3);
+    assert.notProperty(material, "editsLeftOut");
   }).pipe(Effect.provide(layer)),
 );
 
