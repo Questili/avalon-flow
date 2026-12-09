@@ -214,7 +214,7 @@ const origins = Effect.fn("KinLevels.origins")(function* (input: {
       json_extract(json, '$.origin.chatId') AS "chatId",
       json_extract(json, '$.origin.personId') AS "personId" FROM kin_events
     WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND wakeup_id = ${input.wakeupId}
-      AND tag IN ('deferral.due', 'chat.message', 'record.changed')
+      AND tag IN ('deferral.due', 'chat.message', 'record.changed', 'pulse')
       AND json_extract(json, '$.origin.chatId') IS NOT NULL
     ORDER BY 1, 2, 3`.pipe(Effect.mapError(toPersistenceSqlError("KinLevels.origins")));
   return rows.map(({ personId, ...origin }): KinOrigin =>
@@ -374,7 +374,9 @@ const chatCap = Effect.fn("KinLevels.chatCap")(function* (input: {
   const [chat] = yield* query("KinLevels.chatCap")(sql<{
     level: string | null;
     ownerPlaced: number;
-  }>`SELECT c.level, ${ownerPlacedSql(sql, input.chatId)} AS "ownerPlaced" FROM kin_chat_members m
+    teammateChat: number;
+  }>`SELECT c.level, ${ownerPlacedSql(sql, input.chatId)} AS "ownerPlaced",
+      ${teammateChatSql(sql, input.chatId)} AS "teammateChat" FROM kin_chat_members m
     JOIN kin_leads l ON l.org_id = m.org_id AND l.agent_id = m.agent_id
     JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
     LEFT JOIN kin_chat_levels c ON c.org_id = m.org_id AND c.agent_id = m.agent_id
@@ -386,6 +388,7 @@ const chatCap = Effect.fn("KinLevels.chatCap")(function* (input: {
   return {
     cap: chat.level === null ? undefined : yield* decode("KinLevels.chatCap")(chat.level),
     ownerPlaced: chat.ownerPlaced === 1,
+    teammateChat: chat.teammateChat === 1,
   };
 });
 
@@ -416,8 +419,8 @@ export const lower = Effect.fn("KinLevels.lower")(function* (input: {
         return { from: lead.level, to: input.level };
       }
       const chatId = input.chatId;
-      const { cap, ownerPlaced } = yield* chatCap({ ...input, chatId });
-      const base = chatBase(lead.level, ownerPlaced);
+      const { cap, ownerPlaced, teammateChat } = yield* chatCap({ ...input, chatId });
+      const base = chatBase(lead.level, ownerPlaced, teammateChat);
       const current = cap === undefined || atLeast(cap, base) ? base : cap;
       if (atLeast(input.level, current))
         return yield* new KinLevelRefused({ reason: "invalid_level" });

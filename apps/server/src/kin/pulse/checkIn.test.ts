@@ -1677,6 +1677,74 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a teammate's own check-in keeps their own clock", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      // Monday 15:25 UTC is already Tuesday for Meera.
+      yield* sql`UPDATE kin_people SET time_zone = 'Pacific/Kiritimati' WHERE person_id = ${mate}`;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('chat-meera', ${orgId}, 'direct', ${`${mate}:${chief}`}, 0, ${stamp})`;
+      yield* record({
+        key: "W-1",
+        list: "work",
+        title: "Invented site copy",
+        dueAt: MONDAY - DAY,
+        ownerKind: "person",
+        ownerId: mate,
+      });
+      assert.include(
+        yield* queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: KinMemoryItemId.make("meera-check-in"),
+          title: "My check-in",
+          what: "Check in on my day.",
+          dueAt: SLOT,
+          looseAt: null,
+          zone: "UTC",
+          at: SLOT,
+          outside: nothingOutside,
+          forPerson: { personId: mate, chatId: KinChatId.make("chat-meera") },
+        }),
+        { _tag: "queued" },
+      );
+      const [event] = yield* sql<{ day: string }>`SELECT json_extract(json, '$.checkIn.day') AS day
+        FROM kin_events WHERE dedupe_key LIKE 'checkin:meera-check-in:%'`;
+      assert.strictEqual(event?.day, "2026-11-17");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a teammate's own check-in never moves the owner's window for mail already handled",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const done = mail("thread_391:a", "Zoya <zoya@tidewater.example>", "Launch date");
+        yield* wakeMatches(orgId, SLOT, [
+          { line: done, domain: "chief", arrivalId: "arr_35175a463fe31728ae445d624f622185" },
+        ]);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, model, started_at,
+          ended_at, status, event_ids)
+        VALUES ('mail-wake', ${orgId}, ${chief}, 'replay', ${SLOT}, ${SLOT + MINUTE},
+          'completed', '[]')`;
+        yield* sql`UPDATE kin_events SET state = 'done', wakeup_id = 'mail-wake'
+        WHERE org_id = ${orgId} AND dedupe_key = ${outsideKey(done)}`;
+        // Meera's own check-in ran after the mail was handled and before the owner's.
+        yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state)
+        VALUES ('meera-check', ${orgId}, ${chief}, 'pulse', 'P2', ${JSON.stringify({
+          _tag: "pulse",
+          checkIn: { scheduleId: "meera-own", title: "Mine", what: "Mine.", slot: "s" },
+          origin: { agentId: chief, chatId: "chat-meera", personId: mate },
+        })}, ${SLOT + 2 * MINUTE}, ${SLOT + 2 * MINUTE}, 'done')`;
+        assert.include(yield* checkIn(SLOT + 5 * MINUTE, { lines: [done], seen: [] }), {
+          _tag: "nothing_new",
+        });
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "one nudge per person per working day, held until their hours, with no multi-day unanswered backoff",
     () =>

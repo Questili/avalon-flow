@@ -1193,7 +1193,8 @@ export function KinProjectDialog(
           </Field>
         )}
       </div>
-      {editing === null && directory !== undefined && !detailsOnly ? (
+      {/* Who is on a new project is its maker's to say, a teammate's too. */}
+      {editing === null && directory !== undefined && props.detailsOnly !== true ? (
         <div className="flex flex-col gap-1.5">
           <Label>{KIN_PROJECTS.people}</Label>
           <div className="flex flex-wrap items-center gap-1.5">

@@ -2093,6 +2093,11 @@ const make = Effect.gen(function* () {
             return yield* invalid(
               "That id is a feed's. Leave itemId out and Avalon Flow picks one.",
             );
+          // The company's check-ins keep their own ids (`pulse/checkInSeeds.ts`).
+          if (input.itemId !== undefined && input.itemId.startsWith("checkin-"))
+            return yield* invalid(
+              "That id is reserved for the company's check-ins. Leave itemId out and Avalon Flow picks one.",
+            );
           const [chat] =
             yield* sql`SELECT 1 FROM kin_chats WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`;
           if (!chat) return yield* missing();

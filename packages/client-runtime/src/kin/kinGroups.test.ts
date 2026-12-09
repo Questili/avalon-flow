@@ -12,6 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   KIN_GROUP_PEOPLE_NOTE,
   kinApplyMention,
+  kinGroupClears,
   kinGroupManaged,
   kinGroupProblem,
   kinGroupTakesAdds,
@@ -230,6 +231,15 @@ describe("kinGroupManaged", () => {
 
   it("offers a teammate who runs a group what the host allows them", () => {
     expect(managed(company, "tess", false)).toBe(true);
+  });
+
+  it("offers Clear only where the host says, and on an older host to whoever runs it", () => {
+    const taken = { ...company, canClear: false } as KinChatMembersResult;
+    expect(managed(taken, "tess", false)).toBe(true);
+    expect(kinGroupClears(taken, { personId: "tess", ownerLevel: false })).toBe(false);
+    expect(kinGroupClears(company, { personId: "ana", ownerLevel: true })).toBe(true);
+    const refused = group({ kind: "team_group", teamId: null }, false);
+    expect(kinGroupClears(refused, { personId: "tess", ownerLevel: false })).toBe(false);
   });
 
   it("offers nothing to a co-owner outside the group, or anyone the host refuses", () => {

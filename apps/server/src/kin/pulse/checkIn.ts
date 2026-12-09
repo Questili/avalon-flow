@@ -38,7 +38,7 @@ import { leftOpen, reserveLeft } from "./leftForCheckIn.ts";
 import { markTold, toldBy, untold } from "./told.ts";
 import * as KinShell from "../shell/KinShell.ts";
 import { sectionOfList } from "../shell/sections.ts";
-import { agentQuietUntil } from "../triggers/quietHold.ts";
+import { agentQuietUntil, personQuietUntil, validZone } from "../triggers/quietHold.ts";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
 
 const sha = sha256Hex;
@@ -199,7 +199,13 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   const dedupeKey = `checkin:${input.scheduleId}:${slot}`;
   const eventId = KinEventId.make(`pulse-${sha(`${orgId}\0${dedupeKey}`).slice(0, 32)}`);
   const sql = yield* SqlClient.SqlClient;
-  const company = yield* ownerZone(orgId);
+  // A teammate's own check-in keeps their clock; the company's, the owner's.
+  const [own] =
+    input.forPerson === undefined
+      ? []
+      : yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
+          WHERE org_id = ${orgId} AND person_id = ${input.forPerson.personId}`;
+  const company = validZone(own?.zone) ?? (yield* ownerZone(orgId));
   // The minute is picked in the window as it stands that day, never from a late start: a run
   // that starts after its minute fires at once.
   const minute =
@@ -272,7 +278,9 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
     const [previous] = yield* sql<{ at: number | null }>`
       SELECT MAX(received_at) AS at FROM kin_events
       WHERE org_id = ${orgId} AND tag = 'pulse' AND received_at <= ${at}
-        AND event_id != ${eventId} AND json_extract(json, '$.checkIn') IS NOT NULL`;
+        AND event_id != ${eventId} AND json_extract(json, '$.checkIn') IS NOT NULL
+        -- The company's check-ins only: a teammate's own never moves the owner's mail window.
+        AND json_extract(json, '$.origin.personId') IS NULL`;
     for (let start = 0; start < mailKeys.length; start += 500) {
       const done = yield* sql<{ key: string }>`
         SELECT e.dedupe_key AS key FROM kin_events e JOIN kin_wakeups w
@@ -342,9 +350,11 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   }
   // Nobody asked for it: one that lands in the owner's quiet hours waits for them to end.
   const quietUntil =
-    input.manualId === undefined
-      ? yield* agentQuietUntil(orgId, input.agentId, minute ?? at)
-      : undefined;
+    input.manualId !== undefined
+      ? undefined
+      : input.forPerson === undefined
+        ? yield* agentQuietUntil(orgId, input.agentId, minute ?? at)
+        : yield* personQuietUntil(orgId, input.forPerson.personId, minute ?? at);
   const notBefore = quietUntil ?? minute;
   // The evening summary sums up its own day; held past it, it isn't sent.
   if (

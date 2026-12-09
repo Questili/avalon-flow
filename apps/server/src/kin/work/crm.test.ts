@@ -3237,7 +3237,7 @@ it.effect("a teammate gets none of the client calls, and a client change ticks s
 );
 
 it.effect(
-  "a teammate with Clients on starts a project they lead, on a client they see; who else and its money stay the owner level's",
+  "a teammate with Clients on starts a project they lead, with who is on it, on a client they see; its money stays the owner level's",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -3255,7 +3255,6 @@ it.effect(
       const start = { orgId, name: "Invented freight study", clientRequestId: "study" };
       for (const extra of [
         { owner: { _tag: "person" as const, personId: ownerId } },
-        { members: [{ _tag: "person" as const, personId: ownerId }] },
         { billing: null },
         { renewsOn: "2027-01-01" },
         { noticeDays: 30 },
@@ -3277,6 +3276,8 @@ it.effect(
         ...start,
         party: "C-1",
         notes: "Invented notes",
+        // Who is on it is theirs to say from the start, as it is after.
+        members: [{ _tag: "person", personId: ownerId }],
       });
       assert.deepInclude(made, {
         name: "Invented freight study",
@@ -3322,11 +3323,9 @@ it.effect(
           Effect.map((error) => error.reason),
         );
       const add = { orgId, name: "Invented Tallmoor Logistics", clientRequestId: "tallmoor" };
-      // A prospect is theirs to add; a client or vendor, terms, tax, a label or someone else's
+      // A prospect, client or vendor is theirs to add; terms, tax, a label or someone else's
       // name on it are not.
       for (const extra of [
-        {},
-        { prospect: true, kind: "vendor" as const },
         { prospect: true, terms: "Invented net 30" },
         { prospect: true, gstin: "27ABCDE1234F1Z5" },
         { prospect: true, placeOfSupply: "Invented Province" },
@@ -3340,6 +3339,16 @@ it.effect(
           yield* refused(Clients.createParty([mate], { ...add, ...extra })),
           "not_allowed",
         );
+      const client = yield* Clients.createParty([mate], {
+        orgId,
+        name: "Invented Harbour Supplies",
+        kind: "vendor",
+        clientRequestId: "harbour",
+      });
+      assert.deepInclude(client, {
+        kind: "vendor",
+        owner: { _tag: "person", personId: mateId },
+      });
       const tallmoor = yield* Clients.createParty([mate], {
         ...add,
         prospect: true,
@@ -3550,7 +3559,7 @@ it.effect(
           orgId,
           owner: { _tag: "person", personId: mateId },
         })).parties.map((row) => row.key),
-        [key],
+        [key, client.key],
       );
       assert.deepStrictEqual(
         (yield* Clients.parties([owner], { orgId, prospect: true })).parties.map((row) => row.key),
@@ -4743,18 +4752,14 @@ it.effect(
       );
       assert.strictEqual(yield* count("Invented Vera"), 0);
 
-      // A teammate adds only a prospect, and with Clients off, nothing; neither leaves a contact.
-      assert.strictEqual(
-        yield* refused(
-          Clients.createParty([mate], {
-            orgId,
-            name: "Invented Client Co",
-            contact: { name: "Invented Wes" },
-            clientRequestId: "client-co",
-          }),
-        ),
-        "not_allowed",
-      );
+      // A teammate adds a client with its first contact too; with Clients off, nothing, and no
+      // contact is left behind.
+      yield* Clients.createParty([mate], {
+        orgId,
+        name: "Invented Client Co",
+        contact: { name: "Invented Wes" },
+        clientRequestId: "client-co",
+      });
       assert.strictEqual(
         yield* refused(
           Clients.createParty([off], {
@@ -4773,7 +4778,7 @@ it.effect(
           yield* count("Invented Off Co"),
           yield* count("Invented Wes"),
         ],
-        [0, 0, 0],
+        [1, 0, 1],
       );
     }).pipe(Effect.provide(layer)),
 );

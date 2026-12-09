@@ -286,6 +286,14 @@ it.effect(
         });
         assert.isTrue(ownCheckIn.ok, ownCheckIn.text);
         assert.isFalse((yield* personal(sourceEventId, ownerChat, { checkIn: true })).ok);
+        // The company's check-in ids are nobody's to take, a teammate's agent's least of all.
+        const reserved = yield* personal(sourceEventId, direct, {
+          what: "My week",
+          checkIn: true,
+          itemId: "checkin-weekly",
+        });
+        assert.isFalse(reserved.ok);
+        assert.include(reserved.text, "reserved for the company's check-ins");
         const remind = (sourceEventId: string, what: string, chatId = direct) =>
           call("kin_defer", {
             sourceEventId,
@@ -342,13 +350,15 @@ it.effect(
             "record_create",
             { records: [{ title: "Promise someone else", owner: "me", promisedTo: "dev" }] },
           ],
-          ["record_comment", { key: "W-1", body: "@dev Check this" }],
           ["record_hand_back", { key: "W-1", note: "Please take this back" }],
         ] as const) {
           const denied = yield* call(name, args);
           assert.isFalse(denied.ok, name);
           assert.include(denied.text, PERSONAL_RUN_REFUSAL, name);
         }
+        // A comment is a write they could make in their chat: the edit rules decide, not the run.
+        const comment = yield* call("record_comment", { key: "W-1", body: "@dev Check this" });
+        assert.notInclude(comment.text, PERSONAL_RUN_REFUSAL);
         assert.deepEqual(
           yield* sql`SELECT key FROM kin_records WHERE org_id = ${orgId}
             AND register_id = 'work' ORDER BY key`,

@@ -221,11 +221,11 @@ describe("the phone's group details", () => {
     ]);
   });
 
-  it("offers none to a teammate, where the host refuses, or in a two-person chat", () => {
+  it("offers none where the host refuses or in a two-person chat; a teammate who runs it, all", () => {
     expect(offered(group(false), "tess", false)).toEqual([]);
     expect(offered(group(false), "cole", true)).toEqual([]);
     expect(offered(group(true, `${KIN_PEOPLE_CHAT_TEAM_PREFIX}x`), "ana", true)).toEqual([]);
-    expect(offered(group(true), "cole", false)).toEqual([]);
+    expect(offered(group(true), "cole", false)).not.toEqual([]);
   });
 
   it("offers no Remove on a task chat's holder, and says why where it would be", () => {

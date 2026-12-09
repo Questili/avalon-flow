@@ -19,6 +19,7 @@ import {
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
+import * as Reach from "../lead/Reach.ts";
 import { nudgeDeclined } from "./declines.ts";
 
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
@@ -132,6 +133,15 @@ export const nudge = Effect.fn("KinPulse.nudge")(function* (input: {
       return yield* refuse(
         "Everyone you are working for here must see that fact too, so nothing was sent.",
       );
+    // And may message them: a nudge is never a way round a pair the owner kept apart.
+    for (const asker of input.alsoSeenBy)
+      if (
+        asker !== personId &&
+        (yield* Reach.mayReach(orgId, Reach.person(asker), Reach.person(personId))) !== "allowed"
+      )
+        return yield* refuse(
+          `Someone you are working for here can't message ${person.name}, so nothing was sent.`,
+        );
   }
   const recordId = fact.subject.recordId;
   const declined = () =>

@@ -13,6 +13,7 @@ import { lastNativeTapAt } from "../triggers/nativeFire.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { inHoursAt } from "./nudge.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
+import { teammateScheduleSql } from "../scheduled/personal.ts";
 
 /** A check-in the host slept through is still worth having this long after its window opened. */
 const CATCH_UP_MS = staleness.missedCheckIn.windowMs;
@@ -149,7 +150,9 @@ export const missedCheckIns = Effect.fn("KinPulse.missedCheckIns")(function* (
       s.next_run_at AS "nextRunAt", s.last_run_at AS "lastRunAt",
       p.time_zone AS "timeZone", p.work_hours_json AS "workHours"
     FROM (${scheduleState(sql)}) s
-    JOIN kin_people p ON p.org_id = s.org_id AND p.person_id = s.owner_person_id
+    -- A teammate's own check-in goes by their hours, the company's by the agent owner's.
+    JOIN kin_people p ON p.org_id = s.org_id AND p.person_id = CASE
+      WHEN ${teammateScheduleSql(sql)} THEN s.said_by ELSE s.owner_person_id END
     WHERE s.org_id = ${orgId} AND s.live AND s.schedule_type = 'fixed_time'
     ORDER BY s.task_id`;
   const zone = KinSchedules.hostTimeZone();

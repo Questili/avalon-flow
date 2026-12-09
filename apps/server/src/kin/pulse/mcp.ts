@@ -399,6 +399,8 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
         body: input.text,
         intent: "question",
         clientMessageId,
+        // From a turn others read, to the colleague's own chat: `nudge` checked the route.
+        ...(viewer._tag === "people" ? { outside: true as const } : {}),
       }).pipe(
         Effect.map((posted) => (isHeld(posted) ? posted : undefined)),
         Effect.mapError(failure),

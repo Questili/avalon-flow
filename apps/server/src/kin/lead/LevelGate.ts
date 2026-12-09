@@ -67,6 +67,11 @@ type PostToInput = PostInput & {
   readonly heldWords?: "relay_delivery" | "recipient_not_signed_in" | undefined;
   /** Another person's words the agent passes on (`kin_relay`), drawn as sent by them. */
   readonly relay?: KinMessageRelay | undefined;
+  /**
+   * A shared turn may write there too: the person's own chat, its route checked by the caller,
+   * and only words that person may read (`unreadableBy`).
+   */
+  readonly outside?: true | undefined;
 };
 /**
  * A message for a person that waits, stored, for their quiet hours to end or their working
@@ -419,6 +424,8 @@ const make = Effect.gen(function* () {
       readonly text: string;
       /** A shared turn may write there too: the person's own chat, its route checked already. */
       readonly outside?: true;
+      /** And there, too, only words that person may read. */
+      readonly readable?: true;
     },
     open?: Effect.Effect<void, KinChatError>,
   ): Effect.Effect<A, KinChatError> =>
@@ -481,7 +488,8 @@ const make = Effect.gen(function* () {
                 return where === "private"
                   ? yield* new PrivateDestination(turn)
                   : yield* notAllowed;
-              if (where === "private") {
+              // Into someone's own chat, from a turn others read: only words that person may read.
+              if (where === "private" || (where === "elsewhere" && to?.readable === true)) {
                 if (to === undefined) return yield* new PrivateDestination(turn);
                 const why = yield* unreadableBy(agent.orgId, to.personId, to.text).pipe(
                   Effect.provideService(SqlClient.SqlClient, sql),
@@ -691,7 +699,11 @@ const make = Effect.gen(function* () {
           }
           return replaced === 0 ? sent : { ...sent, replaced };
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-        { personId, text: input.body },
+        {
+          personId,
+          text: input.body,
+          ...(input.outside === true ? { outside: true, readable: true } : {}),
+        },
       ),
     ),
     extend: Effect.fn("KinLevelGate.extend")((agent, input, bind) =>

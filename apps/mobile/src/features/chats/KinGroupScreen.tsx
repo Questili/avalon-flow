@@ -20,6 +20,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinProfiles";
 import { kinFeedViewer } from "@t3tools/client-runtime/kin/kinChatFeed";
 import {
+  kinGroupClears,
   kinGroupCountLabel,
   kinGroupManaged,
   kinGroupMemberViews,
@@ -198,10 +199,9 @@ function KinGroupDetails(props: {
   // Only an agent still at work can be chosen to answer.
   const answerers = leads.filter((lead) => !lead.retired);
   const silent = leads.find((lead) => lead.answers && lead.retired) ?? null;
-  const manages = kinGroupManaged(group, {
-    personId,
-    ownerLevel: useKinIsOwnerLevel(environmentId),
-  });
+  const ownerLevel = useKinIsOwnerLevel(environmentId);
+  const manages = kinGroupManaged(group, { personId, ownerLevel });
+  const clears = kinGroupClears(group, { personId, ownerLevel });
   // The host decides again on every call; this only hides what it would refuse.
   const canChange = useAtomValue(kinClient.groupRename.permissionAtom(environmentId)) && manages;
   // Where the answerer is chosen, its row needn't say the same words again.
@@ -218,7 +218,8 @@ function KinGroupDetails(props: {
   const setLead = useAtomCommand(kinClient.groupSetLead, { reportFailure: false });
   const removeMember = useAtomCommand(kinClient.groupRemoveMember, { reportFailure: false });
   const deleteGroup = useAtomCommand(kinClient.groupDelete, { reportFailure: false });
-  const canClear = useAtomValue(kinClient.clear.permissionAtom(environmentId)) && canChange;
+  const canClear =
+    useAtomValue(kinClient.clear.permissionAtom(environmentId)) && canChange && clears;
   const clear = useAtomCommand(kinClient.clear, { reportFailure: false });
   const preview = useAtomCommand(kinClient.clearPreview, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);

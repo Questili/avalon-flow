@@ -3786,7 +3786,7 @@ const make = Effect.gen(function* () {
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
               ))
-            : yield* canManageGroup(chat, identity.personId).pipe(
+            : yield* canManageGroup(chat, identity.personId, "clear").pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.mapError(toPersistenceSqlError("KinChatService.clear")),
               );
@@ -3795,7 +3795,7 @@ const make = Effect.gen(function* () {
           reason: "not_allowed",
           message: kinIsPeopleChat(chat)
             ? "A chat between two people can't be cleared."
-            : "Only the owner or a co-owner can clear this group.",
+            : "Only the owner, a co-owner, or the teammate who made this group and still runs it can clear it.",
         });
       if (input.preview === true) return { keptFiles: yield* repo.docKeptFiles(chat) };
       const clearedAtMs = yield* Clock.currentTimeMillis;

@@ -42,6 +42,14 @@ const readOrKeep = [
   "space_catalogue",
   "space_read",
   "space_shape",
+  // Writes they may make in their own chat, through the same sight and edit rules (`teamGuard`).
+  "doc_create",
+  "doc_edit",
+  "doc_restore",
+  "record_comment",
+  "record_link",
+  "project_note",
+  "number_record",
 ] as const;
 
 const ownFields = new Set([
@@ -138,18 +146,11 @@ export const PERSONAL_RUN_TOOLS = new Map<
     "pulse_handle",
     "record_assign",
     "record_hand_back",
-    "record_comment",
-    "record_link",
-    "doc_create",
-    "doc_edit",
     "doc_rewrite",
     "files_save",
     "doc_move",
     "doc_link",
-    "doc_restore",
-    "number_record",
     "pulse_nudge",
-    "project_note",
     "kin_connection_call",
     "social_draft",
     "request_secret",

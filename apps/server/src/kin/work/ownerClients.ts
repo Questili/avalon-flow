@@ -684,10 +684,6 @@ const MEMBER_FIELDS = new KinChatError({
   message:
     "Only the owner or a co-owner sets a client's terms, tax details, address, billing contact, Keep private or who looks after it, closes it, or makes it a vendor.",
 });
-const PROSPECTS_ONLY = new KinChatError({
-  reason: "not_allowed",
-  message: "You can add a prospect; the owner or a co-owner adds clients and vendors.",
-});
 const notTheirs = (key: string) =>
   new KinChatError({
     reason: "not_allowed",
@@ -745,8 +741,9 @@ const projectOut = (row: RecordRow, viewer: KinViewer = KIN_OWNER_LEVEL) =>
   read(Effect.flatMap(Clock.currentTimeMillis, (now) => Crm.projectDetail(row, now, viewer)));
 
 /**
- * What a member adds in Clients, on their own screen or through their agent: a prospect they look
- * after, with its name, where it came from, tags and notes. Read inside the write's transaction.
+ * What a member adds in Clients, on their own screen or through their agent: a client, prospect or
+ * vendor they look after, with its name, where it came from, tags and notes; its terms and tax
+ * details stay the owner level's. Read inside the write's transaction.
  */
 export const memberAdds = Effect.fn("KinWork.crm.memberAdds")(function* (
   orgId: KinOrgId,
@@ -759,7 +756,6 @@ export const memberAdds = Effect.fn("KinWork.crm.memberAdds")(function* (
   },
 ) {
   if (!(yield* switchedOn(orgId, viewerOfPeople([personId])))) return yield* ownerOnly;
-  if (!input.prospect) return yield* PROSPECTS_ONLY;
   if (
     input.ownersFields ||
     (input.owner !== undefined && !samePrincipal(input.owner, { _tag: "person", personId }))
@@ -1155,7 +1151,7 @@ export const projectPeople = Effect.fn("KinWork.projectPeople")(function* (
 const PROJECT_OWNERS_FIELDS = new KinChatError({
   reason: "not_allowed",
   message:
-    "A project you start is yours to lead: its name, client, target day, repos and notes. Who else is on it, its billing, value and renewal, Keep private and making it a campaign are the owner's or a co-owner's to set.",
+    "A project you start is yours to lead: its name, client, target day, repos, notes and who is on it. Its billing, value and renewal, Keep private and making it a campaign are the owner's or a co-owner's to set.",
 });
 
 /**
@@ -1198,7 +1194,6 @@ export const createProject = Effect.fn("KinWork.createProject")(function* (
         (yield* CodingAgentCall) !== undefined ||
         (input.owner !== undefined &&
           !samePrincipal(input.owner, { _tag: "person", personId: person.personId })) ||
-        input.members !== undefined ||
         input.sensitive !== undefined ||
         input.campaign !== undefined ||
         input.audience !== undefined ||

@@ -246,7 +246,7 @@ describe("a group's controls", () => {
       .not.toBeInTheDocument();
   });
 
-  it("takes the controls away as soon as the viewer leaves the group or the owner level", async () => {
+  it("takes the controls away as soon as the viewer leaves the group or the host stops saying they run it", async () => {
     setup(true);
     await using screen = await render(sheet(group({ canManage: true }), "cole"), {
       router: "/kin",
@@ -258,8 +258,11 @@ describe("a group's controls", () => {
       .not.toBeInTheDocument();
     await screen.rerender(sheet(group({ canManage: true }), "cole"));
     await expect.element(page.getByRole("button", { name: "Rename group" })).toBeVisible();
+    // Below the owner level the host's word decides: a teammate it says runs the group, yes.
     state.ownerLevel = false;
     await screen.rerender(sheet(group({ canManage: true }), "cole"));
+    await expect.element(page.getByRole("button", { name: "Rename group" })).toBeVisible();
+    await screen.rerender(sheet(group({ canManage: false }), "cole"));
     await expect
       .element(page.getByRole("button", { name: "Rename group" }))
       .not.toBeInTheDocument();

@@ -105,9 +105,10 @@ const SteerInput = Schema.Struct({
 /**
  * An event's lane, the chat a wake-up answers (asking chat, else the owner chat). Other chats'
  * deferrals, GitHub triggers, approved drafts, follow-ups, Kin's head starts and bills get their own lanes:
- * nothing else mixes in.
+ * nothing else mixes in. A teammate's own check-in takes their chat's lane. Never NULL: an event no
+ * branch names is a lane of its own.
  */
-const LANE_OF = `CASE WHEN e.tag = 'bills.read' THEN 'bills:' || e.event_id
+const LANE_OF = `COALESCE(CASE WHEN e.tag = 'bills.read' THEN 'bills:' || e.event_id
   WHEN e.tag = 'github' AND json_extract(e.json, '$.trigger.key') IS NOT NULL
   THEN 'github:' || json_extract(e.json, '$.trigger.key')
   WHEN e.tag = 'deferral.due' AND json_extract(e.json, '$.subject.approved') IS NOT NULL
@@ -121,13 +122,16 @@ const LANE_OF = `CASE WHEN e.tag = 'bills.read' THEN 'bills:' || e.event_id
   THEN json_extract(e.json, '$.chatId')
   WHEN e.tag = 'pulse' AND json_extract(e.json, '$.rule') IS NOT NULL
   THEN 'mail-rule:' || e.event_id
+  WHEN e.tag = 'pulse' AND json_extract(e.json, '$.checkIn') IS NOT NULL
+    AND json_extract(e.json, '$.chatId') IS NOT NULL
+  THEN json_extract(e.json, '$.chatId')
   WHEN e.tag = 'pulse' AND json_extract(e.json, '$.chatId') IS NOT NULL
-  THEN 'draft:' || json_extract(e.json, '$.chatId') || ':' || json_extract(e.json, '$.factKeys[0]')
+  THEN 'draft:' || json_extract(e.json, '$.chatId') || ':' || COALESCE(json_extract(e.json, '$.factKeys[0]'), '')
   WHEN ${PREPARE_EVENT_SQL} THEN 'prepare:' || l.owner_chat_id
   WHEN e.tag = 'deferral.due' AND json_extract(e.json, '$.origin.chatId') IS NOT NULL
   THEN 'origin:' || json_extract(e.json, '$.origin.agentId') || ':' || json_extract(e.json, '$.origin.chatId')
     || ':' || COALESCE(json_extract(e.json, '$.origin.personId'), '')
-  ELSE l.owner_chat_id END`;
+  ELSE l.owner_chat_id END, 'event:' || e.event_id)`;
 
 /**
  * Event `e` is a scheduled brief, whose turn ends as Kin's page (`KinReplyBridge`): it
@@ -273,6 +277,10 @@ function toQueuePersistenceError(operation: string) {
       : toPersistenceSqlError(operation)(cause);
 }
 class NoClaimableEvents extends Schema.TaggedError<NoClaimableEvents>()("NoClaimableEvents", {}) {}
+/** Ready work whose head no claim takes: passed over for this claim, so what waits behind it runs. */
+class HeadUnclaimable extends Schema.TaggedError<HeadUnclaimable>()("HeadUnclaimable", {
+  eventId: Schema.NullOr(Schema.String),
+}) {}
 /** Another of the agent's turns holds this one back; a finish or new work ends the wait. */
 class TurnWaits extends Schema.TaggedError<TurnWaits>()("TurnWaits", {}) {}
 
@@ -933,6 +941,8 @@ const make = Effect.gen(function* () {
     input: Pick<ClaimInput, "orgId" | "agentId">,
     now: number,
     limited: boolean,
+    passed: ReadonlyArray<string> = [],
+    only: "events" | "head" = "events",
   ) => sql`
       WITH eligible AS (
         SELECT e.event_id, e.priority, e.received_at, e.lane,
@@ -943,6 +953,7 @@ const make = Effect.gen(function* () {
           MAX(e.queued_at, e.released_at) AS due
         FROM (${dueEvents(input, now, { limited, includeRelease: true })}) e
         WHERE e.due_at <= ${now}
+          ${passed.length === 0 ? sql`` : sql`AND e.event_id NOT IN ${sql.in(passed)}`}
       ), ranked AS (
         -- A person's priority applies against background work and to budget admission.
         -- Among people it breaks ties at the same arrival time.
@@ -953,7 +964,7 @@ const make = Effect.gen(function* () {
         ORDER BY turn_priority, received_at, priority, event_id LIMIT 1
       ), selected AS (
         SELECT e.* FROM ranked e JOIN first f
-          ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane = f.lane AND NOT e.solo END
+          ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane IS f.lane AND NOT e.solo END
       ), brief AS (
         -- The check-in page is a turn of its own. It waits for one turn on the messages
         -- waiting as it came due or its hold released; then it runs, and later ones wait.
@@ -961,22 +972,27 @@ const make = Effect.gen(function* () {
           AND NOT EXISTS (SELECT 1 FROM selected h
             WHERE h.asked = 1 AND h.received_at <= p.due)) AS alone
       )
-        SELECT event_id FROM selected o
+        ${
+          only === "head"
+            ? sql`SELECT event_id FROM first`
+            : sql`SELECT event_id FROM selected o
         WHERE CASE WHEN (SELECT alone FROM brief) THEN o.asked = 0 ELSE o.page IS NOT 1 END
         ORDER BY passive, turn_priority, received_at, priority, event_id
         LIMIT COALESCE((SELECT CASE WHEN ${limited} AND lane LIKE 'prepare:%' THEN ${PREPARES_PER_TURN} ELSE 50 END
-          FROM first), 0)
+          FROM first), 0)`
+        }
   `;
 
   const replyChat = (
     input: Pick<ClaimInput, "orgId" | "agentId">,
     now: number,
     limited: boolean,
+    passed: ReadonlyArray<string> = [],
   ) => sql`
     SELECT COALESCE((
       SELECT json_extract(e.json, '$.chatId') FROM kin_events e
       WHERE e.org_id = ${input.orgId} AND e.agent_id = ${input.agentId}
-        AND e.event_id IN (${claimableEvents(input, now, limited)})
+        AND e.event_id IN (${claimableEvents(input, now, limited, passed)})
         AND e.tag IN ${sql.in(CHAT_ANSWER_TAGS)} AND json_extract(e.json, '$.chatId') IS NOT NULL
       ORDER BY e.priority, e.received_at, e.event_id LIMIT 1
     ), l.owner_chat_id) FROM kin_leads l
@@ -1047,6 +1063,7 @@ const make = Effect.gen(function* () {
       return yield* Effect.interruptible(
         Effect.uninterruptibleMask((restore) =>
           Effect.gen(function* () {
+            const passed: Array<string> = [];
             while (true) {
               const changed = entry.changed;
               yield* sql.withTransaction(
@@ -1087,7 +1104,7 @@ const make = Effect.gen(function* () {
                         wakeupId: input.wakeupId,
                       });
                     const [scope] = yield* sql<{ chatId: string | null; active: number }>`
-                        SELECT (${replyChat(input, now, limited)}) AS "chatId", (
+                        SELECT (${replyChat(input, now, limited, passed)}) AS "chatId", (
                           SELECT COUNT(*) FROM kin_wakeups w WHERE w.org_id = ${input.orgId}
                             AND w.agent_id = ${input.agentId} AND w.status = 'running'
                         ) AS active`;
@@ -1095,7 +1112,7 @@ const make = Effect.gen(function* () {
                       return yield* new TurnWaits({});
                     if (scope.active > 0) {
                       const chat = sql`${scope.chatId}`;
-                      const events = claimableEvents(input, now, limited);
+                      const events = claimableEvents(input, now, limited, passed);
                       if ((yield* overlapBlockerSql(sql, input, { chat, events })).length > 0)
                         return yield* new TurnWaits({});
                       if (beside !== undefined) {
@@ -1125,9 +1142,13 @@ const make = Effect.gen(function* () {
                       event_id: string;
                     }>`
                 UPDATE kin_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0
-                WHERE org_id = ${input.orgId} AND event_id IN (${claimableEvents(input, now, limited)}
+                WHERE org_id = ${input.orgId} AND event_id IN (${claimableEvents(input, now, limited, passed)}
                 ) RETURNING json, priority, received_at, queued_at, event_id`;
-                    if (rows.length === 0) return yield* new NoClaimableEvents({});
+                    if (rows.length === 0) {
+                      const [head] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId"
+                        FROM (${claimableEvents(input, now, limited, passed, "head")})`;
+                      return yield* new HeadUnclaimable({ eventId: head?.eventId ?? null });
+                    }
                     const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
                     const ordered = rows.toSorted(
                       (a, b) =>
@@ -1163,6 +1184,22 @@ const make = Effect.gen(function* () {
                 .pipe(
                   Effect.catchTags({
                     NoClaimableEvents: () => Effect.undefined,
+                    // Never spin on it: pass that head over for this claim, or wait when none is named.
+                    HeadUnclaimable: ({ eventId }) =>
+                      eventId !== null && !passed.includes(eventId)
+                        ? Effect.logWarning("Kin queue passed over an event it can't claim", {
+                            orgId: input.orgId,
+                            agentId: input.agentId,
+                            eventId,
+                          }).pipe(
+                            Effect.andThen(Effect.sync(() => passed.push(eventId))),
+                            Effect.as(undefined),
+                          )
+                        : restore(
+                            Deferred.await(changed).pipe(
+                              Effect.timeoutOrElse({ duration: 5_000, orElse: () => Effect.void }),
+                            ),
+                          ).pipe(Effect.as(undefined)),
                     // A finish here ends the wait; another process's, the next look.
                     TurnWaits: () =>
                       restore(

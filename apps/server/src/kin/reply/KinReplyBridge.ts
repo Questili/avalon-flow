@@ -104,7 +104,7 @@ import {
   sendClientMessageId,
   sendRescuePrompt,
 } from "./turnVoice.ts";
-import { AUDIENCE_MOVED, aborted, ownerOnlyChat } from "../lead/Audience.ts";
+import { AUDIENCE_MOVED, aborted, effectiveAudience, ownerOnlyChat } from "../lead/Audience.ts";
 import { stoppedByJoinNotice, tellStopped } from "../lead/ChatSharing.ts";
 import {
   didVisibleWork,
@@ -122,7 +122,7 @@ import { directKey } from "../lead/LeadAccess.ts";
 import { leftKind, nextCheckIn } from "../pulse/leftForCheckIn.ts";
 import { holdLine, personQuiet } from "../triggers/quietHold.ts";
 import { shortHash } from "../shortHash.ts";
-import { accessSql } from "../people/KinAccess.ts";
+import { accessSql, ownerLevelSql } from "../people/KinAccess.ts";
 import { activityAt, waitAsking } from "../lead/runSilence.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
@@ -900,6 +900,9 @@ const make = Effect.gen(function* () {
       FROM kin_events e WHERE e.org_id = ${wake.orgId}
       AND e.wakeup_id = ${wake.wakeupId} AND e.tag = 'pulse'
       AND json_extract(e.json, '$.checkIn.scheduleId') IN ${sql.in(scheduleIds)}
+      -- The company's briefs only: never a check-in a teammate set up, whatever its id.
+      AND (json_extract(e.json, '$.origin.personId') IS NULL
+        OR ${sql.literal(ownerLevelSql("e.org_id", "json_extract(e.json, '$.origin.personId')"))})
       AND NOT EXISTS (SELECT 1 FROM kin_events m WHERE m.org_id = e.org_id
         AND m.wakeup_id = e.wakeup_id AND m.tag = 'chat.message')
       ORDER BY e.event_id LIMIT 1`.pipe(Effect.map((rows) => rows[0]));
@@ -969,6 +972,12 @@ const make = Effect.gen(function* () {
       if (!finished || wake.withheld !== null) return;
       const brief = yield* briefIn(wake, ["checkin-morning", "checkin-weekly"]);
       if (brief === undefined) return;
+      // Kin's page carries the company's money: only for a turn only the owner level reads.
+      if (
+        (yield* effectiveAudience(wake).pipe(Effect.provideService(SqlClient.SqlClient, sql))) !==
+        "owner_only"
+      )
+        return;
       let slot = yield* pageOf(wake);
       if (slot === undefined) {
         const waiting = yield* waitingOn(wake);

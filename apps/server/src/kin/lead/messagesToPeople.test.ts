@@ -70,6 +70,7 @@ import * as People from "../people/KinPeople.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
 import { listedOnSharedThread } from "./SharedTools.ts";
+import * as Reach from "./Reach.ts";
 
 const chief = KinAgentId.make("chief");
 const threadId = ThreadId.make("chief-thread");
@@ -1249,6 +1250,103 @@ it.effect("a teammate sets a reminder for themselves, in their own chat, and not
       assert.strictEqual(earlier.value.title, asked);
     }).pipe(Effect.provide(layer)),
   ),
+);
+
+it.effect(
+  "from a teammate's own chat, an agent nudges a colleague in the colleague's chat, never past a kept-apart pair",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(Date.UTC(2026, 10, 16, 10)),
+      Effect.gen(function* () {
+        const services = Option.getOrThrow((yield* Kin.KinServer).services);
+        const identity = Context.get(services, KinIdentity);
+        const chats = Context.get(services, KinChatService);
+        const sql = yield* SqlClient.SqlClient;
+        yield* pairSession(AuthSessionId.make("owner"));
+        const [resolved] = yield* identity.resolve({
+          sessionId: AuthSessionId.make("owner"),
+          subject: "browser",
+          method: "browser-session-cookie",
+          scopes: AuthStandardClientScopes,
+        });
+        const owner = resolved!;
+        const { orgId } = owner;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
+            access, time_zone)
+          VALUES ('zoya', ${orgId}, 'zoya', 'Zoya Sheikh', ${at}, 'member', 'UTC'),
+            ('dev', ${orgId}, 'dev', 'Dev Kulkarni', ${at}, 'member', 'UTC')`;
+        yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${owner.personId}, ${at})`;
+        yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
+        const ownerChat = (yield* chats.createDirect(owner, { orgId, agentId: chief })).chatId;
+        yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, thread_id, models_json,
+            worker_projects_json, owner_chat_id, domain)
+          VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat},
+            'chief-of-staff')`;
+        yield* sql`INSERT INTO kin_team_agents (org_id, agent_id, set_by, set_at)
+          VALUES (${orgId}, ${chief}, ${owner.personId}, 0)`;
+        const says = Effect.fn("test.says")(function* (
+          who: {
+            readonly _tag: "person";
+            readonly orgId: KinOrgId;
+            readonly personId: KinPersonId;
+          },
+          chatId: KinChatId,
+          body: string,
+        ) {
+          const message = yield* chats.send(who, { chatId, body, clientMessageId: body });
+          return `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message })}`;
+        });
+        const dev = { _tag: "person" as const, orgId, personId: KinPersonId.make("dev") };
+        const zoya = { _tag: "person" as const, orgId, personId: KinPersonId.make("zoya") };
+        const devsChat = (yield* chats.createDirect(dev, { orgId, agentId: chief })).chatId;
+        const zoyasChat = (yield* chats.createDirect(zoya, { orgId, agentId: chief })).chatId;
+        const setup = yield* says(owner, ownerChat, "Set up the brochure work.");
+        const created = yield* call("record_create", {
+          sourceEventId: setup,
+          records: [{ title: "Invented brochure copy", owner: "Zoya Sheikh", due: "2026-11-10" }],
+        });
+        assert.isTrue(created.ok, JSON.stringify(created.value));
+        // Dev is on it too, so the late task is a fact both of them see.
+        yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.alsoOn',
+            json('["person:dev"]'))
+          WHERE org_id = ${orgId} AND title = 'Invented brochure copy'`;
+        yield* says(dev, devsChat, "Nudge Zoya about the brochure copy, the printer is waiting.");
+        const facts = (yield* call("pulse_read", {})).value.facts as ReadonlyArray<{ key: string }>;
+        const late = facts.find((fact) => fact.key.startsWith("task_late"));
+        assert.isDefined(late, JSON.stringify(facts));
+        const nudge = call("pulse_nudge", {
+          person: "Zoya Sheikh",
+          factKey: late!.key,
+          text: "The brochure copy is past its date and the printer is waiting: is anything blocking it?",
+        });
+        // A pair the owner kept apart: no nudge from one to the other.
+        const apart = (restricted: boolean) =>
+          Reach.setLimit({
+            orgId,
+            by: owner.personId,
+            a: Reach.person(KinPersonId.make("dev")),
+            b: Reach.person(KinPersonId.make("zoya")),
+            restricted,
+          });
+        yield* apart(true);
+        const refused = yield* nudge.pipe(
+          Effect.map((result) => `${result.ok} ${JSON.stringify(result.value)}`),
+          Effect.catch((error) => Effect.succeed(String(error.message))),
+        );
+        assert.include(refused, "can't message Zoya Sheikh");
+        yield* apart(false);
+        const sent = yield* nudge;
+        assert.isTrue(sent.ok, JSON.stringify(sent.value));
+        const inHers = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+          WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND author_kind = 'agent'
+          UNION ALL SELECT body FROM kin_held_posts WHERE org_id = ${orgId} AND chat_id = ${zoyasChat}`;
+        assert.isTrue(
+          inHers.some((row) => row.body.includes("printer is waiting")),
+          JSON.stringify(inHers),
+        );
+      }).pipe(Effect.provide(layer)),
+    ),
 );
 
 it.effect("a held message follows its reader's changed clock", () =>

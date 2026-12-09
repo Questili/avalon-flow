@@ -1885,6 +1885,41 @@ it.effect.each<{
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a teammate's check-in under a company brief's id never carries the week's figures", () =>
+  Effect.gen(function* () {
+    const { fake, runId, complete, sql } = yield* setup({
+      lane: "teammate",
+      event: () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [mine] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId"
+            FROM kin_chats WHERE direct_key = ${`mate:${agentId}`}`.pipe(Effect.orDie);
+          const chatId = KinChatId.make(mine!.chatId);
+          return (base: WakeupEventBase): KinEvent => ({
+            ...base,
+            _tag: "pulse",
+            provenance: { _tag: "system" },
+            factKeys: [],
+            chatId,
+            origin: { agentId, chatId, personId: KinPersonId.make("mate") },
+            checkIn: {
+              scheduleId: KinMemoryItemId.make("checkin-weekly"),
+              title: "My week",
+              what: "Look.",
+              slot: "s",
+            },
+          });
+        }),
+    });
+    fake.items = [text("t0", 1, "Invented: two of your tasks are late.", runId)];
+    yield* complete;
+    const bodies = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+      WHERE author_kind = 'agent' ORDER BY seq`;
+    assert.isAbove(bodies.length, 0);
+    for (const { body } of bodies) assert.notInclude(body, WEEK_FIGURES_TITLE);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   {
     name: "the weekly brief",

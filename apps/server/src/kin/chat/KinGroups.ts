@@ -63,9 +63,9 @@ type Viewers = ReadonlyArray<PersonIdentity>;
 type GroupError = Repository.RepositoryError;
 
 /**
- * Groups: a chat of the owner with any mix of their leads and people. Only the organization's
- * owner makes one or changes who is in it, who leads it and what it is called; everyone in it
- * may read who is there. The RPC handlers, and any later caller, go through these methods.
+ * Groups: a chat of people with any mix of agents. Anyone makes one and runs it; who may change
+ * who is in it, who answers and what it is called is `canManageGroup`'s; everyone in it may read
+ * who is there. The RPC handlers, and any later caller, go through these methods.
  */
 export class KinGroups extends Context.Service<
   KinGroups,
@@ -214,7 +214,7 @@ const make = Effect.gen(function* () {
     return yield* notFound;
   });
 
-  /** A group the caller owns, as the organization's owner. Read from stored rows only. */
+  /** A group the caller runs (`canManageGroup`). Read from stored rows only. */
   const ownedGroup = Effect.fn("KinGroups.ownedGroup")(function* (
     caller: Viewers,
     chatId: KinChatId,
@@ -274,6 +274,33 @@ const make = Effect.gen(function* () {
             : "You can't message that person here, so you can't add them to a group.",
       });
     if (reach !== "allowed") return yield* notFound;
+  });
+  const party = (principal: KinPrincipal) =>
+    principal._tag === "agent" ? Reach.agent(principal.agentId) : Reach.person(principal.personId);
+  /**
+   * And no pair the owner kept apart ends up together by a teammate's hand, through whoever is
+   * already there: `principal` against each of `alongside`.
+   */
+  const mayJoin = Effect.fn("KinGroups.mayJoin")(function* (
+    person: PersonIdentity,
+    principal: KinPrincipal,
+    alongside: ReadonlyArray<KinPrincipal>,
+  ) {
+    yield* mayAdd(person, principal);
+    if (yield* isOwner(person)) return;
+    for (const other of alongside) {
+      const reach = yield* query("KinGroups.mayJoin")(
+        Reach.mayReach(person.orgId, party(other), party(principal)).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
+      );
+      if (reach === "restricted")
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message:
+            "Someone in this group can't message them here, so they can't be in it together.",
+        });
+    }
   });
 
   const join = Effect.fn("KinGroups.join")(function* (
@@ -392,7 +419,14 @@ const make = Effect.gen(function* () {
     else if (Option.isNone(yield* repo.getPerson({ orgId: chat.orgId, ...principal })))
       return yield* notFound;
     const adder = by?.find((entry) => entry.orgId === chat.orgId);
-    if (adder !== undefined) yield* mayAdd(adder, principal);
+    if (adder !== undefined)
+      yield* mayJoin(
+        adder,
+        principal,
+        (yield* repo.listMembers(chat))
+          .filter((row) => row.leftAt === null)
+          .map((row) => row.principal),
+      );
     // Someone added to a task's chat goes on the task, as Discuss does and the add form says.
     // An agent here is the owner's (`ownersLead`), and the owner sees every task.
     const putOn =
@@ -523,6 +557,13 @@ const make = Effect.gen(function* () {
           return yield* notFound;
         yield* mayAdd(person, { _tag: "person", personId });
       }
+      // Every pair that ends up in it together, not only each with its maker.
+      const joining: ReadonlyArray<KinPrincipal> = [
+        ...agentIds.map((agentId) => ({ _tag: "agent" as const, agentId })),
+        ...personIds.map((personId) => ({ _tag: "person" as const, personId })),
+      ];
+      for (const [index, principal] of joining.entries())
+        yield* mayJoin(person, principal, joining.slice(0, index));
       const createdAt = yield* now;
       const defaultAnswerer = input.leadAgentId !== null;
       const leadAgentId =
@@ -540,6 +581,12 @@ const make = Effect.gen(function* () {
         leadAgentId,
         ...(defaultAnswerer ? {} : { defaultAnswerer: false }),
       });
+      // A group made below the owner level is that teammate's to run (`canManageGroup`).
+      if (!(yield* isOwner(person)))
+        yield* query(
+          "KinGroups.create",
+        )(sql`UPDATE kin_chats SET made_by_teammate_id = ${person.personId}
+          WHERE org_id = ${chat.orgId} AND chat_id = ${chat.chatId}`);
       yield* join(chat, { _tag: "person", personId: person.personId }, "owner", createdAt);
       for (const agentId of agentIds)
         yield* join(chat, { _tag: "agent", agentId }, "member", createdAt);
@@ -747,6 +794,13 @@ const make = Effect.gen(function* () {
       const canManage = yield* query("KinGroups.manage")(
         canManageGroup(chat, person.personId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       );
+      const canClear =
+        canManage &&
+        (yield* query("KinGroups.manage")(
+          canManageGroup(chat, person.personId, "clear").pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+        ));
       const canStopAgents = yield* kinStopRule({
         orgId: chat.orgId,
         personId: person.personId,
@@ -765,6 +819,7 @@ const make = Effect.gen(function* () {
       return {
         chat,
         canManage,
+        canClear,
         canStopAgents: canStopAgents === "allowed" || canStopAgents === "own_turns",
         members: members
           .flatMap((member) => {
@@ -799,6 +854,20 @@ const make = Effect.gen(function* () {
       const member = yield* repo.getMember({ orgId: chat.orgId, memberId: input.memberId });
       if (Option.isNone(member) || member.value.chatId !== chat.chatId) return yield* notFound;
       if (member.value.leftAt !== null) return;
+      // An owner or co-owner leaves only by their own hand or another owner-level person's.
+      const { principal: out } = member.value;
+      const by = caller.find((entry) => entry.orgId === chat.orgId);
+      if (
+        out._tag === "person" &&
+        by !== undefined &&
+        out.personId !== by.personId &&
+        !(yield* isOwner(by)) &&
+        (yield* isOwner({ ...by, personId: out.personId }))
+      )
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message: "Only the owner or a co-owner can take an owner or co-owner out of a group.",
+        });
       if (chat.task !== undefined) {
         const { principal } = member.value;
         const held = yield* query("KinGroups.holdsTask")(sql`SELECT 1 FROM kin_chats c

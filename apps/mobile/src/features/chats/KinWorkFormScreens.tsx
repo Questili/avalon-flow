@@ -1306,7 +1306,8 @@ function ProjectForm(
           onPick={(target) => form.edit({ target })}
         />
       </ListSection>
-      {editing === null && !detailsOnly ? (
+      {/* Who is on a new project is its maker's to say, a teammate's too. */}
+      {editing === null ? (
         <KinFoldSection
           title={KIN_PROJECTS.people}
           summary={
@@ -1318,7 +1319,7 @@ function ProjectForm(
           onOpenChange={setPeopleOpen}
         />
       ) : null}
-      {editing === null && !detailsOnly && peopleOpen ? (
+      {editing === null && peopleOpen ? (
         <KinProjectPeoplePicker
           people={directory.people}
           names={directory.names}

@@ -1428,6 +1428,87 @@ describe("KinEventQueue", () => {
       }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
+  it.effect(
+    "a teammate's own check-in is claimed and runs; the owner's check-in behind it runs too",
+    () =>
+      Effect.gen(function* () {
+        yield* seed();
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z')`;
+        yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('chat-mate', 'a', 'direct', 'mate:lead-a', 0, '2026-11-07T00:00:00.000Z')`;
+        const checkIn = (id: string, scheduleId: string, mine: boolean) =>
+          Effect.gen(function* () {
+            return yield* decodeEvent({
+              _tag: "pulse",
+              eventId: id,
+              orgId: "a",
+              agentId: "lead-a",
+              receivedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
+              dedupeKey: id,
+              provenance: { _tag: "system" },
+              factKeys: [],
+              ...(mine
+                ? {
+                    chatId: "chat-mate",
+                    origin: { agentId: "lead-a", chatId: "chat-mate", personId: "mate" },
+                  }
+                : {}),
+              checkIn: { scheduleId, title: "Check-in", what: "Check in.", slot: "2026-11-16" },
+            });
+          });
+        yield* queue.enqueue(yield* checkIn("mate-check", "mate-own-check", true));
+        yield* TestClock.adjust("1 second");
+        yield* queue.enqueue(yield* checkIn("owner-check", "checkin-afternoon", false));
+        yield* TestClock.adjust("3 minutes");
+        const ids = (events: ReadonlyArray<{ readonly eventId: string }>) =>
+          events.map((entry) => entry.eventId);
+        assert.deepStrictEqual(ids(yield* Effect.scoped(queue.claim(input("mate-turn")))), [
+          "mate-check",
+        ]);
+        yield* finish("mate-turn");
+        yield* TestClock.adjust("20 seconds");
+        assert.deepStrictEqual(ids(yield* Effect.scoped(queue.claim(input("owner-turn")))), [
+          "owner-check",
+        ]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("an event no claim can take never holds up the one behind it", () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const queue = yield* KinEventQueue.KinEventQueue;
+      const sql = yield* SqlClient.SqlClient;
+      // Deliberately unclaimable: the claim's update silently passes this row by.
+      yield* sql`CREATE TRIGGER test_stuck BEFORE UPDATE OF state ON kin_events
+        WHEN OLD.event_id = 'stuck' BEGIN SELECT RAISE(IGNORE); END`;
+      yield* queue.enqueue(yield* event("stuck"));
+      yield* TestClock.adjust("1 second");
+      yield* queue.enqueue(
+        yield* decodeEvent({
+          _tag: "bills.read",
+          eventId: "behind",
+          orgId: "a",
+          agentId: "lead-a",
+          receivedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
+          dedupeKey: "behind",
+          provenance: { _tag: "system" },
+          chatId: "chat-lead-a",
+          batchId: "b-1",
+          bills: ["a".repeat(64)],
+        }),
+      );
+      yield* TestClock.adjust("3 minutes");
+      const claimed = yield* Effect.scoped(queue.claim(input("behind-turn")));
+      assert.deepStrictEqual(
+        claimed.map((entry) => entry.eventId),
+        ["behind"],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("bills to read run alone, and no message is steered into their turn", () =>
     Effect.gen(function* () {
       yield* seed();

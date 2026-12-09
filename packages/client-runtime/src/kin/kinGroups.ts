@@ -50,8 +50,8 @@ export const kinGroupTakesAdds = (chat: { readonly teamId: string | null }) =>
   chat.teamId !== KIN_TEAM_ROOM_TEAM_ID;
 
 /**
- * Whether the viewer is offered a group's rename, answerer, add, remove, clear and delete: an
- * owner-level member, where the host says so. The host decides again on every call.
+ * Whether the viewer is offered a group's rename, answerer, add, remove and delete: whoever the
+ * host says runs it. The host decides again on every call.
  */
 export function kinGroupManaged(
   group: Pick<KinChatMembersResult, "chat" | "members" | "canManage">,
@@ -65,10 +65,15 @@ export function kinGroupManaged(
       member.principal.personId === viewer.personId,
   );
   if (mine === undefined) return false;
-  // The host says who runs it: whoever made or took it over, or anyone owner level in it. An
-  // older host doesn't say; there only an owner-level maker could change it.
+  // The host says who runs it. An older host doesn't say; there only an owner-level maker could.
   return group.canManage ?? (viewer.ownerLevel && mine.role === "owner");
 }
+
+/** Whether the viewer is offered Clear: the host says; an older host, whoever runs the group. */
+export const kinGroupClears = (
+  group: Pick<KinChatMembersResult, "chat" | "members" | "canManage" | "canClear">,
+  viewer: { readonly personId: string | null; readonly ownerLevel: boolean },
+) => kinGroupManaged(group, viewer) && (group.canClear ?? true);
 
 /**
  * The agents a group's form offers: the viewer's own, with their area, then every other agent
