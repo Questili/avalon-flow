@@ -1,5 +1,5 @@
 import { KIN_SPACE_COPY, kinSpaceBlockTitle } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinSpaceValueKey, type KinSpaceRow } from "@t3tools/contracts";
+import { kinSpaceValueKey, type KinSpaceRow, type KinSpaceRowsResult } from "@t3tools/contracts";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -8,7 +8,6 @@ import { cn } from "../../lib/utils";
 import { groupName } from "./kit";
 import {
   applySpaceRowsDelta,
-  heldAfterPage,
   fieldOf,
   GroupLabel,
   openRow,
@@ -48,117 +47,52 @@ export function ListBoard(props: Drawn) {
   // The cards each lane holds, beside `lanes`, so a refresh can check a delta before drawing it.
   const laneRowsRef = useRef<Record<string, ReadonlyArray<KinSpaceRow>>>({});
   const laneCountsRef = useRef<Record<string, number>>({});
+  // What each lane's cards were read at; a page answer older than this, or read under another
+  // stamp, is never shown.
   const laneSeqRef = useRef<
     Record<string, { seq: number | undefined; stamp: string | undefined } | undefined>
   >({});
+  // Bumped when a lane's page answer can't be shown, so the lanes are read again.
+  const [resync, setResync] = useState(0);
+  // The latest refresh started: the latest one wins, and a page that crossed it isn't shown.
+  const runRef = useRef<{ key: string; run: number; busy: boolean } | null>(null);
+  const laterRef = useRef<{ lanes: Set<string>; resync: boolean }>({
+    lanes: new Set(),
+    resync: false,
+  });
   const paging = props.paging === true && typeof kit.send.rows === "function";
   const refreshKey = props.refreshKey ?? "";
   const nonEmptyLaneKeys = groups
     .filter((column) => (props.groupCount?.(column.value) ?? column.rows.length) > 0)
     .map((column) => laneKey(column.value))
     .join("\0");
+  const syncKey = `${refreshKey}#${nonEmptyLaneKeys}#${resync}`;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads each non-empty board column's own first page and refreshes loaded cards incrementally via sinceSeq when rows change
-  useEffect(() => {
-    if (!paging || nonEmptyLaneKeys === "") return;
-    let cancelled = false;
-    const keys = nonEmptyLaneKeys.split("\0");
-    const loadColumns = async (_stamp: string) => {
-      for (const key of keys) {
-        const groupValue = key === NULL_LANE_KEY ? null : key;
-        const targetCount = laneCountsRef.current[key] ?? BOARD_COLUMN_PAGE;
-        const since = laneSeqRef.current[key];
-        if (since?.seq !== undefined) {
-          const out = await kit.send.rows({
-            part: block.id,
-            ...(kit.param === undefined ? {} : { param: kit.param }),
-            groupValue,
-            window: targetCount,
-            sinceSeq: since.seq,
-            ...(since.stamp === undefined ? {} : { sinceStamp: since.stamp }),
-          });
-          if (cancelled || !out.ok) continue;
-          laneSeqRef.current[key] = { seq: out.value.seq, stamp: out.value.stamp };
-          const delta = out.value.delta;
-          const nextRows =
-            delta === undefined
-              ? undefined
-              : applySpaceRowsDelta(laneRowsRef.current[key] ?? [], delta, targetCount);
-          // A delta that leaves a different number of cards than the host holds is re-read whole.
-          if (
-            nextRows !== undefined &&
-            nextRows.length === Math.min(out.value.total, targetCount)
-          ) {
-            laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, nextRows.length);
-            laneRowsRef.current[key] = nextRows;
-            setLanes((prev) => ({
-              ...prev,
-              [key]: { rows: nextRows, nextCursor: out.value.nextCursor, loading: false },
-            }));
-            continue;
-          }
-          if (
-            delta === undefined &&
-            (out.value.rows.length >= targetCount || out.value.nextCursor === null)
-          ) {
-            laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, out.value.rows.length);
-            laneRowsRef.current[key] = out.value.rows;
-            setLanes((prev) => ({
-              ...prev,
-              [key]: { rows: out.value.rows, nextCursor: out.value.nextCursor, loading: false },
-            }));
-            continue;
-          }
-        }
-        const collected: Array<KinSpaceRow> = [];
-        const seen = new Set<string>();
-        let cursor: string | undefined;
-        let nextCursor: string | null = null;
-        let lastSeq: number | undefined;
-        let lastStamp: string | undefined;
-        let keepReading = true;
-        while (keepReading) {
-          const limit = Math.max(BOARD_COLUMN_PAGE, Math.min(targetCount - collected.length, 100));
-          const out = await kit.send.rows({
-            part: block.id,
-            ...(kit.param === undefined ? {} : { param: kit.param }),
-            groupValue,
-            limit,
-            ...(cursor === undefined ? {} : { cursor }),
-          });
-          if (cancelled || !out.ok) break;
-          nextCursor = out.value.nextCursor;
-          lastSeq = lastSeq === undefined ? out.value.seq : Math.min(lastSeq, out.value.seq);
-          lastStamp =
-            lastStamp === undefined || lastStamp === out.value.stamp ? out.value.stamp : "";
-          for (const row of out.value.rows) {
-            if (!seen.has(row.key)) {
-              seen.add(row.key);
-              collected.push(row);
-            }
-          }
-          cursor = nextCursor ?? undefined;
-          keepReading = nextCursor !== null && collected.length < targetCount;
-        }
-        if (cancelled) return;
-        laneSeqRef.current[key] = { seq: lastSeq, stamp: lastStamp };
-        laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, collected.length);
-        laneRowsRef.current[key] = collected;
-        setLanes((prev) => ({
-          ...prev,
-          [key]: { rows: collected, nextCursor, loading: false },
-        }));
-      }
-    };
-    void loadColumns(refreshKey);
-    return () => {
-      cancelled = true;
-    };
-  }, [paging, block.id, kit.param, kit.send, refreshKey, nonEmptyLaneKeys]);
+  const showLane = (
+    key: string,
+    rows: ReadonlyArray<KinSpaceRow>,
+    nextCursor: string | null,
+    read?: { seq: number | undefined; stamp: string | undefined },
+  ) => {
+    if (read !== undefined) laneSeqRef.current[key] = read;
+    laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, rows.length);
+    laneRowsRef.current[key] = rows;
+    setLanes((prev) => ({ ...prev, [key]: { rows, nextCursor, loading: false } }));
+  };
+  const settleLane = (key: string) =>
+    setLanes((prev) => {
+      const existing = prev[key];
+      return existing === undefined ? prev : { ...prev, [key]: { ...existing, loading: false } };
+    });
 
   const loadMoreLane = async (value: string | null, cursor: string) => {
     if (!paging) return;
     const key = laneKey(value);
+    const started = runRef.current;
+    if (started?.busy === true) {
+      laterRef.current.lanes.add(key);
+      return;
+    }
     setLanes((prev) => {
       const existing = prev[key];
       return existing === undefined ? prev : { ...prev, [key]: { ...existing, loading: true } };
@@ -171,27 +105,134 @@ export function ListBoard(props: Drawn) {
       cursor,
     });
     if (!out.ok) {
-      setLanes((prev) => {
-        const existing = prev[key];
-        return existing === undefined ? prev : { ...prev, [key]: { ...existing, loading: false } };
-      });
+      settleLane(key);
       return;
     }
     const held = laneSeqRef.current[key];
-    if (held !== undefined) laneSeqRef.current[key] = heldAfterPage(held, out.value);
-    setLanes((prev) => {
-      const existing = prev[key];
-      const base = existing?.rows ?? [];
-      const seen = new Set(base.map((row) => row.key));
-      const merged = [...base, ...out.value.rows.filter((row) => !seen.has(row.key))];
-      laneCountsRef.current[key] = Math.max(BOARD_COLUMN_PAGE, merged.length);
-      laneRowsRef.current[key] = merged;
-      return {
-        ...prev,
-        [key]: { rows: merged, nextCursor: out.value.nextCursor, loading: false },
-      };
-    });
+    const now = runRef.current;
+    if (
+      now?.run !== started?.run ||
+      held === undefined ||
+      (held.seq !== undefined && out.value.seq < held.seq) ||
+      out.value.stamp !== held.stamp
+    ) {
+      // Older than the cards held, read under other rules, or crossed by a refresh: read the
+      // lane again, this page included, rather than show it.
+      laneCountsRef.current[key] = Math.max(
+        laneCountsRef.current[key] ?? BOARD_COLUMN_PAGE,
+        (Number(cursor.slice(2)) || 0) + BOARD_COLUMN_PAGE,
+      );
+      settleLane(key);
+      if (now?.busy === true) laterRef.current.resync = true;
+      else setResync((n) => n + 1);
+      return;
+    }
+    const base = laneRowsRef.current[key] ?? [];
+    const seen = new Set(base.map((row) => row.key));
+    showLane(
+      key,
+      [...base, ...out.value.rows.filter((row) => !seen.has(row.key))],
+      out.value.nextCursor,
+    );
   };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads each non-empty board column's own first page and refreshes loaded cards incrementally via sinceSeq when rows change
+  useEffect(() => {
+    if (!paging || nonEmptyLaneKeys === "") return;
+    const prevRun = runRef.current;
+    if (prevRun?.key === syncKey) return;
+    const run = (prevRun?.run ?? 0) + 1;
+    runRef.current = { key: syncKey, run, busy: true };
+    const current = () => runRef.current?.run === run;
+    const keys = nonEmptyLaneKeys.split("\0");
+    const nextCursors = new Map<string, string | null>();
+    const refreshLane = async (key: string) => {
+      const groupValue = key === NULL_LANE_KEY ? null : key;
+      const targetCount = laneCountsRef.current[key] ?? BOARD_COLUMN_PAGE;
+      const since = laneSeqRef.current[key];
+      const collected: Array<KinSpaceRow> = [];
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      let nextCursor: string | null = null;
+      let lastSeq: number | undefined;
+      let lastStamp: string | undefined;
+      let keepReading = true;
+      const read = (out: KinSpaceRowsResult) => {
+        nextCursor = out.nextCursor;
+        lastSeq = lastSeq === undefined ? out.seq : Math.min(lastSeq, out.seq);
+        lastStamp = lastStamp === undefined || lastStamp === out.stamp ? out.stamp : "";
+        for (const row of out.rows) {
+          if (!seen.has(row.key)) {
+            seen.add(row.key);
+            collected.push(row);
+          }
+        }
+        cursor = nextCursor ?? undefined;
+        return nextCursor !== null && collected.length < targetCount;
+      };
+      if (since?.seq !== undefined) {
+        const out = await kit.send.rows({
+          part: block.id,
+          ...(kit.param === undefined ? {} : { param: kit.param }),
+          groupValue,
+          window: targetCount,
+          sinceSeq: since.seq,
+          ...(since.stamp === undefined ? {} : { sinceStamp: since.stamp }),
+        });
+        if (!current() || !out.ok) return;
+        const delta = out.value.delta;
+        if (delta !== undefined) {
+          const nextRows = applySpaceRowsDelta(laneRowsRef.current[key] ?? [], delta, targetCount);
+          // A delta that leaves a different number of cards than the host holds is re-read whole.
+          if (nextRows.length === Math.min(out.value.total, targetCount)) {
+            showLane(key, nextRows, out.value.nextCursor, {
+              seq: out.value.seq,
+              stamp: out.value.stamp,
+            });
+            nextCursors.set(key, out.value.nextCursor);
+            return;
+          }
+        } else {
+          // The host sends the held cards again a page at a time; the rest follow its cursor.
+          keepReading = read(out.value);
+        }
+      }
+      while (keepReading) {
+        const limit = Math.max(BOARD_COLUMN_PAGE, Math.min(targetCount - collected.length, 100));
+        const out = await kit.send.rows({
+          part: block.id,
+          ...(kit.param === undefined ? {} : { param: kit.param }),
+          groupValue,
+          limit,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+        if (!current() || !out.ok) return;
+        keepReading = read(out.value);
+      }
+      showLane(key, collected, nextCursor, { seq: lastSeq, stamp: lastStamp });
+      nextCursors.set(key, nextCursor);
+    };
+    const refreshLanes = async () => {
+      for (const key of keys) {
+        await refreshLane(key);
+        if (!current()) return;
+      }
+      runRef.current = { key: syncKey, run, busy: false };
+      const later = laterRef.current;
+      laterRef.current = { lanes: new Set(), resync: false };
+      if (later.resync) {
+        setResync((n) => n + 1);
+        return;
+      }
+      for (const key of later.lanes) {
+        const cursor = nextCursors.get(key);
+        if (cursor !== undefined && cursor !== null)
+          void loadMoreLane(key === NULL_LANE_KEY ? null : key, cursor);
+      }
+    };
+    void refreshLanes();
+  }, [paging, block.id, kit.param, kit.send, syncKey, nonEmptyLaneKeys, loadMoreLane, showLane]);
+
   const rest = restColumns(props);
   const person = rest.find((name) => fieldOf(props, name)?.kind === "person");
   const lines = rest.filter((name) => name !== person);

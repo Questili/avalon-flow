@@ -792,4 +792,299 @@ describe("ListBlock paging over 600+ clients", () => {
       ),
     ).toEqual([]);
   });
+
+  /**
+   * A host whose page answers can be held back: the next page read at `cursor` waits until
+   * released, carrying the rows as they were when it was asked.
+   */
+  const heldHost = (rowsAt: (seq: number) => ReadonlyArray<KinSpaceRow>) => {
+    const decodeInput = Schema.decodeUnknownExit(KinSpaceRowsInput);
+    const host = {
+      seq: 1,
+      holdAt: null as string | null,
+      release: null as (() => void) | null,
+      holdRefresh: false,
+      releaseRefresh: null as (() => void) | null,
+      refreshes: 0,
+      pages: [] as Array<string>,
+      send: {
+        rows: async (raw: unknown) => {
+          const decoded = decodeInput({ orgId: "org", space: "prospects", ...(raw as object) });
+          if (Exit.isFailure(decoded)) return { ok: false as const, error: "invalid" };
+          const input = decoded.value;
+          const group = input.groupValue;
+          const now = rowsAt(host.seq).filter(
+            (row) => group === undefined || row.values.stage === group,
+          );
+          const meta = {
+            total: now.length,
+            seq: host.seq,
+            stamp: "st",
+            asOf: "2026-12-09T00:00:00.000Z",
+          };
+          const page = (from: number, size: number) => {
+            const slice = now.slice(from, from + size);
+            const next = from + slice.length;
+            return { ...meta, rows: slice, nextCursor: next < now.length ? `o:${next}` : null };
+          };
+          let value;
+          if (input.sinceSeq === undefined || input.cursor !== undefined) {
+            const from = input.cursor === undefined ? 0 : Number(input.cursor.slice(2));
+            host.pages.push(input.cursor ?? "o:0");
+            value = page(from, Math.min(input.limit ?? 50, 100));
+          } else {
+            host.refreshes += 1;
+            const size = input.window ?? 50;
+            const index = now.findIndex((row) => row.rev === 2);
+            const updated =
+              input.sinceSeq >= host.seq || index < 0 || index >= size
+                ? []
+                : [{ index, row: now[index]! }];
+            value = {
+              ...meta,
+              rows: [],
+              delta: { updated, removed: [] },
+              nextCursor: size < now.length ? `o:${size}` : null,
+            };
+          }
+          const answer = { ok: true as const, value };
+          if (input.sinceSeq !== undefined && host.holdRefresh) {
+            host.holdRefresh = false;
+            return new Promise<typeof answer>((resolve) => {
+              host.releaseRefresh = () => resolve(answer);
+            });
+          }
+          if (input.cursor !== undefined && input.cursor === host.holdAt) {
+            host.holdAt = null;
+            return new Promise<typeof answer>((resolve) => {
+              host.release = () => resolve(answer);
+            });
+          }
+          return answer;
+        },
+      } as unknown as Kit["send"],
+    };
+    return host;
+  };
+  const liveKit = (
+    m: Kit["m"],
+    block: KinSpaceListBlock,
+    fields: ReadonlyArray<KinSpaceField>,
+    seq: number,
+    now: ReadonlyArray<KinSpaceRow>,
+    send: Kit["send"],
+    summary: NonNullable<KinSpaceView["summaries"]>[number],
+  ): Kit => {
+    const view: KinSpaceView = {
+      space: "prospects",
+      body: { name: "Prospects", version: 1, pages: [{ id: "home", blocks: [block] }] },
+      from: "starter",
+      rev: 0,
+      seq,
+      stamp: "st",
+      history: [],
+      can: { add: [] },
+      me: "me",
+      people: [],
+      lists: [
+        {
+          list: block.source.list,
+          fields,
+          rows: now.slice(0, 50),
+          more: now.length - 50,
+          total: now.length,
+          nextCursor: "o:50",
+        },
+      ],
+      summaries: [summary],
+    };
+    return {
+      view,
+      m,
+      now: 0,
+      param: undefined,
+      settling: false,
+      text: (field, value) =>
+        kinSpaceValueText(view, field, value, { day: (iso) => iso, locale: "en-US" }),
+      amount: (amount, currency) => kinSpaceAmount(amount, currency, "en-US"),
+      reshape: () => undefined,
+      edit: async () => true,
+      send,
+      openKey: null,
+      open: () => undefined,
+    };
+  };
+
+  it("never shows a page read before a change once a refresh has covered that change (list)", async () => {
+    const base = allClients.slice(0, 150);
+    const rowsAt = (seq: number) =>
+      seq === 1
+        ? base
+        : base.map((row, index) =>
+            index === 59 ? { ...row, rev: 2, values: { title: "Invented Client 60 (live)" } } : row,
+          );
+    const host = heldHost(rowsAt);
+    function HeldList() {
+      const m = useMessages();
+      const [seq, setSeq] = useState(1);
+      const now = rowsAt(seq);
+      const kit = liveKit(m, LIST_BLOCK, [NAME], seq, now, host.send, {
+        id: "prospects",
+        count: now.length,
+      });
+      return (
+        <div>
+          <button type="button" onClick={() => setSeq(host.seq)}>
+            Hear the change
+          </button>
+          <ListBlock block={LIST_BLOCK} kit={kit} />
+        </div>
+      );
+    }
+    // Page 2 is asked for at change 1 and held back; the change lands and the page hears it first.
+    host.holdAt = "o:50";
+    await using screen = await render(<HeldList />);
+    await expect.element(screen.getByText("Invented Client 1", { exact: true })).toBeVisible();
+    const section = screen.container.querySelector('[data-kin-block="prospects"]')!;
+    [...section.querySelectorAll("button")]
+      .find((button) => button.textContent?.trim() === "Show more")
+      ?.click();
+    await expect.poll(() => host.release !== null).toBe(true);
+    host.seq = 2;
+    await screen.getByRole("button", { name: "Hear the change" }).click();
+    await expect.poll(() => host.refreshes).toBe(1);
+    host.release!();
+    await expect
+      .element(screen.getByText("Invented Client 60 (live)", { exact: true }))
+      .toBeVisible();
+    expect(section.textContent).not.toMatch(/Invented Client 60(?! \(live\))/);
+    expect(section.querySelectorAll("[data-kin-row]").length).toBe(100);
+  });
+
+  it("a page asked for during a refresh waits for it, and the refresh is sent once", async () => {
+    const base = allClients.slice(0, 150);
+    const rowsAt = (seq: number) =>
+      seq === 1
+        ? base
+        : base.map((row, index) =>
+            index === 9 ? { ...row, rev: 2, values: { title: "Invented Client 10 (live)" } } : row,
+          );
+    const host = heldHost(rowsAt);
+    function SlowRefresh() {
+      const m = useMessages();
+      const [seq, setSeq] = useState(1);
+      const now = rowsAt(seq);
+      const kit = liveKit(m, LIST_BLOCK, [NAME], seq, now, host.send, {
+        id: "prospects",
+        count: now.length,
+      });
+      return (
+        <div>
+          <button type="button" onClick={() => setSeq(host.seq)}>
+            Hear the change
+          </button>
+          <ListBlock block={LIST_BLOCK} kit={kit} />
+        </div>
+      );
+    }
+    await using screen = await render(<SlowRefresh />);
+    await expect.element(screen.getByText("Invented Client 1", { exact: true })).toBeVisible();
+    host.seq = 2;
+    host.holdRefresh = true;
+    await screen.getByRole("button", { name: "Hear the change" }).click();
+    await expect.poll(() => host.releaseRefresh !== null).toBe(true);
+    const section = screen.container.querySelector('[data-kin-block="prospects"]')!;
+    [...section.querySelectorAll("button")]
+      .find((button) => button.textContent?.trim() === "Show more")
+      ?.click();
+    host.releaseRefresh!();
+    await expect.element(screen.getByText("Invented Client 100", { exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByText("Invented Client 10 (live)", { exact: true }))
+      .toBeVisible();
+    expect(host.refreshes).toBe(1);
+    expect(host.pages).toEqual(["o:50"]);
+  });
+
+  it("never shows a lane's page read before a change once a refresh has covered that change (board)", async () => {
+    const STAGE: KinSpaceField = {
+      name: "stage",
+      label: "Stage",
+      kind: "choice",
+      writes: true,
+      options: [
+        { id: "new", name: "New" },
+        { id: "proposal", name: "Proposal" },
+      ],
+    };
+    const BOARD: KinSpaceListBlock = {
+      type: "list",
+      id: "pipeline",
+      title: "Pipeline",
+      layout: "board",
+      groupBy: "stage",
+      source: { list: "deals" },
+      columns: ["title"],
+    };
+    const deals: ReadonlyArray<KinSpaceRow> = [
+      ...Array.from({ length: 120 }, (_, i) => ({
+        key: `DL-N${i + 1}`,
+        rev: 1,
+        values: { title: `Invented New Deal ${i + 1}`, stage: "new" },
+        can: { edit: true, remove: false },
+      })),
+      ...Array.from({ length: 5 }, (_, i) => ({
+        key: `DL-P${i + 1}`,
+        rev: 1,
+        values: { title: `Invented Proposal ${i + 1}`, stage: "proposal" },
+        can: { edit: true, remove: false },
+      })),
+    ];
+    const rowsAt = (seq: number) =>
+      seq === 1
+        ? deals
+        : deals.map((row, index) =>
+            index === 59
+              ? { ...row, rev: 2, values: { title: "Invented New Deal 60 (live)", stage: "new" } }
+              : row,
+          );
+    const host = heldHost(rowsAt);
+    function HeldBoard() {
+      const m = useMessages();
+      const [seq, setSeq] = useState(1);
+      const now = rowsAt(seq);
+      const kit = liveKit(m, BOARD, [NAME, STAGE], seq, now, host.send, {
+        id: "pipeline",
+        count: now.length,
+        groups: [
+          { value: "new", count: 120 },
+          { value: "proposal", count: 5 },
+        ],
+      });
+      return (
+        <div>
+          <button type="button" onClick={() => setSeq(host.seq)}>
+            Hear the change
+          </button>
+          <ListBlock block={BOARD} kit={kit} />
+        </div>
+      );
+    }
+    await using screen = await render(<HeldBoard />);
+    await expect.element(screen.getByText("Invented Proposal 5", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Invented New Deal 50", { exact: true })).toBeVisible();
+    host.holdAt = "o:50";
+    await screen.getByRole("button", { name: "Show more" }).click();
+    await expect.poll(() => host.release !== null).toBe(true);
+    host.seq = 2;
+    await screen.getByRole("button", { name: "Hear the change" }).click();
+    await expect.poll(() => host.refreshes).toBe(2);
+    host.release!();
+    await expect
+      .element(screen.getByText("Invented New Deal 60 (live)", { exact: true }))
+      .toBeVisible();
+    const board = screen.container.querySelector('[data-kin-block="pipeline"]')!;
+    expect(board.textContent).not.toMatch(/Invented New Deal 60(?! \(live\))/);
+    await expect.element(screen.getByText("Invented New Deal 100", { exact: true })).toBeVisible();
+  });
 });
