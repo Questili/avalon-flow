@@ -66,6 +66,7 @@ import { KinLevelGate } from "./LevelGate.ts";
 import { toolAdmitted } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { workFor } from "./workFor.ts";
+import { buildStartedSection } from "./startedSection.ts";
 import * as Memory from "../memory/Memory.ts";
 import { closeQuestion, recordTextQuestion } from "../questions/openQuestions.ts";
 import { askPerson } from "../questions/askPerson.ts";
@@ -2090,6 +2091,71 @@ it.effect(
     ),
 );
 
+// Each list in "what you started" keeps its newest few and says, in one line per group, how many
+// more there are and where to read them; nothing older is dropped without a word.
+it.effect("the started section counts what it doesn't list and says where to read it", () =>
+  run(({ ctx }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chiefChat } = ctx;
+      const at = "1970-01-01T11:00:00.000Z";
+      let seq = 1_000;
+      const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+        FROM kin_chat_members WHERE org_id = ${orgId} AND chat_id = ${chiefChat}
+          AND principal_kind = 'agent'`;
+      const message = (id: string, relay?: object) =>
+        sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
+            author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
+            mentions_json, status, created_at, relay_json)
+          VALUES (${id}, ${orgId}, ${chiefChat}, ${seq++}, 'agent', ${chief}, ${owner.personId},
+            'chief-thread', ${member!.memberId}, 'member', 'text', ${`Asked ${id}`}, '[]', 'posted', ${at},
+            ${relay === undefined ? null : JSON.stringify(relay)})`;
+      for (let i = 0; i < 11; i += 1) {
+        yield* message(`task-${i}`);
+        yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class,
+            type, revision, state_json, awaiting_json, updated_at)
+          VALUES (${`task:${i}`}, ${orgId}, ${chiefChat}, ${`task-${i}`}, 'native', 'task', 1,
+            ${JSON.stringify({ taskId: `t-${i}`, title: `Task ${i}`, status: i === 0 ? "done" : "working" })},
+            '[]', ${`1970-01-01T11:00:${String(10 + i).padStart(2, "0")}.000Z`})`;
+      }
+      for (let i = 0; i < 7; i += 1)
+        yield* sql`INSERT INTO kin_handoffs (org_id, message_id, from_agent_id, to_agent_id, event_id,
+            created_at, route_state)
+          VALUES (${orgId}, ${`handed-${i}`}, ${chief}, ${tech}, ${`handed-event-${i}`},
+            ${Date.UTC(1970, 0, 1, 11, 0, i)}, 'passed')`;
+      yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
+        VALUES (${orgId}, 'work', 'Work', 'W', 1, 0)`;
+      for (let i = 0; i < 10; i += 1)
+        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+            owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at,
+            fields_json, rev)
+          VALUES (${orgId}, ${`given-${i}`}, 'work', ${`W-${100 + i}`}, ${`Given ${i}`}, 'open',
+            'person', ${owner.personId}, 'agent', ${chief}, ${`given-${i}`}, 0, 0, '{}', ${i + 1})`;
+      for (let i = 0; i < 23; i += 1) {
+        yield* message(`relay-${i}`, { kind: "sent_by", agentId: chief, personId: "zoya" });
+        yield* sql`INSERT INTO kin_waiting (waiting_id, org_id, person_id, chat_id, message_id,
+            widget_id, reason, created_at)
+          VALUES (${`wait-${i}`}, ${orgId}, ${owner.personId}, ${chiefChat}, ${`relay-${i}`}, NULL,
+            'question', ${`1970-01-01T11:${String(10 + i).padStart(2, "0")}:00.000Z`})`;
+      }
+      const started = yield* buildStartedSection({
+        orgId,
+        agentId: chief,
+        now: Date.UTC(1970, 0, 1, 12),
+      });
+      assert.lengthOf(started!.tasks, 8);
+      assert.lengthOf(started!.handoffs, 5);
+      assert.lengthOf(started!.assignedToOthers, 8);
+      assert.lengthOf(started!.relays ?? [], 20);
+      assert.deepStrictEqual(started!.more, [
+        "3 more tasks not listed (2 not finished): task_status reads each by its task: t-2 (working), t-1 (working), t-0 (done).",
+        "2 more passed on to Tech lead in the last day, not listed: 2 unknown.",
+        '2 more open entries you gave Owner, not listed: records_query with owner "Owner" and open true lists them.',
+        `3 more passed on to Owner since 1970-01-01 (3 open), not listed: kin_chat_read with chatId "${chiefChat}" shows them.`,
+      ]);
+    }),
+  ),
+);
+
 /** The owner's card in his chat with the Chief of staff, and his tap on one of its options. */
 const ownerCard = Effect.fn("HandoffTest.ownerCard")(function* (ctx: Effect.Success<typeof setup>) {
   const cards = yield* ctx.sql<{
@@ -3164,7 +3230,7 @@ it.effect(
           () => import("./startedSection.ts"),
         );
         const now = Date.UTC(1970, 0, 1, 12, 5);
-        const openFacts = yield* relaysFor({
+        const { relays: openFacts } = yield* relaysFor({
           orgId,
           agentId: chief,
           now,
@@ -3184,7 +3250,7 @@ it.effect(
             Context.get(services, KinLevelGate).postTo,
           );
         }
-        const allTwelveForMate = yield* relaysFor({
+        const { relays: allTwelveForMate } = yield* relaysFor({
           orgId,
           agentId: chief,
           now: Date.UTC(1970, 0, 1, 12, 10),
@@ -3205,7 +3271,7 @@ it.effect(
           body: "Yes to all — extend staging and invite QA.",
           clientMessageId: "owner-answer-burst",
         });
-        const answeredBeforeResolve = yield* relaysFor({
+        const { relays: answeredBeforeResolve } = yield* relaysFor({
           orgId,
           agentId: chief,
           now: Date.UTC(1970, 0, 1, 12, 12),
@@ -3214,7 +3280,7 @@ it.effect(
         assert.lengthOf(answeredBeforeResolve, 12);
         assert.strictEqual(answeredBeforeResolve[0]!.state, "open");
         // The owner's own agent still reads the reply beside the ask.
-        const ownSide = yield* relaysFor({
+        const { relays: ownSide } = yield* relaysFor({
           orgId,
           agentId: chief,
           now: Date.UTC(1970, 0, 1, 12, 12),
@@ -3226,7 +3292,7 @@ it.effect(
         yield* sql`UPDATE kin_waiting SET resolved_at = ${reply.createdAt}, resolution = 'answered'
         WHERE org_id = ${orgId} AND chat_id = ${chiefChat} AND person_id = ${owner.personId}
           AND reason = 'question' AND widget_id IS NULL`;
-        const answeredFacts = yield* relaysFor({
+        const { relays: answeredFacts } = yield* relaysFor({
           orgId,
           agentId: chief,
           now: Date.UTC(1970, 0, 1, 12, 13),
