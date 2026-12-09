@@ -68,6 +68,17 @@ function runOverSocket(
     readonly onStderr?: (chunk: Buffer) => void;
   },
 ): Promise<{ readonly code: number; readonly oomKilled: boolean }> {
+  let requestFrame: Buffer;
+  try {
+    requestFrame = encodeFrame(request);
+  } catch (err) {
+    return Promise.reject(
+      new Error(
+        `The run's request is too large to send to the runner (${err instanceof Error ? err.message : String(err)})`,
+        { cause: err },
+      ),
+    );
+  }
   return new Promise((resolve, reject) => {
     const socket = NodeNet.createConnection({ path: socketPath });
     const reader = new FrameReader();
@@ -119,7 +130,7 @@ function runOverSocket(
     });
 
     socket.once("connect", () => {
-      socket.write(encodeFrame(request));
+      socket.write(requestFrame);
       if (options.forwardStdin) {
         process.stdin.on("data", onStdinData);
         process.stdin.once("end", onStdinEnd);
