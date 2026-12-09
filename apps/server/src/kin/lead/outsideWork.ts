@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { companyWorkWithTask, taskOutsideTurn } from "./AgentSession.ts";
+import { companyWorkWithTask, taskOutsideTurn, type WorkWithTask } from "./AgentSession.ts";
 import { markOutside, outsideStamp } from "./OutsideContent.ts";
 
 /** What a company turn reads when a T3 tool would act outside its own work. */
@@ -231,20 +231,17 @@ const carriesTaskText = (data: Record<string, unknown> | undefined) =>
     hasTextField(data.latestTerminalResultContextTransferId) ||
     hasTextField(data.pendingApproval));
 
-const childOutsideStamp = Effect.fnUntraced(function* (
-  turn: NonNullable<Awaited<Effect.Effect.Success<ReturnType<typeof companyWorkWithTask>>>["turn"]>,
-  childThreadId: ThreadId,
-) {
+type CompanyTurn = NonNullable<WorkWithTask["turn"]>;
+
+const childOutsideStamp = Effect.fnUntraced(function* (turn: CompanyTurn, childThreadId: ThreadId) {
   const childRoot = (yield* companyWorkWithTask(childThreadId)).taskRoot ?? childThreadId;
   return yield* outsideStamp(taskOutsideTurn(turn, childRoot));
 });
 
 const markFromMarkedChildren = Effect.fnUntraced(function* (
-  turn: NonNullable<Awaited<Effect.Effect.Success<ReturnType<typeof companyWorkWithTask>>>["turn"]>,
+  turn: CompanyTurn,
   parentThreadId: ThreadId,
-  callerTarget: NonNullable<
-    Awaited<Effect.Effect.Success<ReturnType<typeof companyWorkWithTask>>>["turn"]
-  >,
+  callerTarget: CompanyTurn,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const children = yield* sql<{ childThreadId: string }>`

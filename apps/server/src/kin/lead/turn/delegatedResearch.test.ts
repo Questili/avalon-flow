@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import {
   IsoDateTime,
   KinAgentId,
+  type KinOrgId,
   KinWakeupId,
   MessageId,
   NodeId,
@@ -1069,9 +1070,7 @@ it.effect(
       const waitChild = ThreadId.make("task:wait-mode-child");
       const waitTaskId = NodeId.make("node:wait-mode-child");
       let waitSql: SqlClient.SqlClient | undefined;
-      let waitTurn:
-        | { orgId: typeof env1.orgId; agentId: typeof env1.agentId; wakeupId: string }
-        | undefined;
+      let waitTurn: { orgId: KinOrgId; agentId: KinAgentId; wakeupId: string } | undefined;
       let waitLeadThread: ThreadId | undefined;
       let waitRunId: string | undefined;
 
