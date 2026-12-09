@@ -54,7 +54,12 @@ import * as AssetSigner from "./AssetSigner.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as AttachmentPolicy from "../kin/chat/attachmentServePolicy.ts";
-import { assertSignedRoot, assertWsLink, bindWs } from "../kin/containedFile.ts";
+import {
+  assertSignedRoot,
+  assertWsLink,
+  bindWs,
+  boundRootClaimFields,
+} from "../kin/containedFile.ts";
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -142,6 +147,7 @@ const AssetClaimsSchema = Schema.Union([
     baseRelativePath: Schema.String,
     /** The opened page, which the files it requests are tracked under; absent on older URLs. */
     entryFileName: Schema.optionalKey(Schema.String),
+    ...boundRootClaimFields,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -149,6 +155,7 @@ const AssetClaimsSchema = Schema.Union([
     kind: Schema.Literal("workspace-file-exact"),
     workspaceRoot: Schema.String,
     relativePath: Schema.String,
+    ...boundRootClaimFields,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -177,6 +184,7 @@ const AssetClaimsSchema = Schema.Union([
     kind: Schema.Literal("project-favicon"),
     workspaceRoot: Schema.String,
     relativePath: Schema.NullOr(Schema.String),
+    ...boundRootClaimFields,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -359,6 +367,10 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
     readonly previewBaseRelativePath?: string;
     /** The request is for the opened page itself, which may be a link to elsewhere in the root. */
     readonly previewEntry?: boolean;
+    readonly fromClaim?: boolean;
+    readonly rootDevice?: string | undefined;
+    readonly rootInode?: string | undefined;
+    readonly rootLink?: string | undefined;
   }) {
     const fileSystem = yield* FileSystem.FileSystem;
     const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
@@ -409,8 +421,11 @@ const resolveCanonicalWorkspaceFileForRequest = (input: {
   readonly relativePath: string;
   readonly previewBaseRelativePath?: string;
   readonly previewEntry?: boolean;
+  readonly rootDevice?: string | undefined;
+  readonly rootInode?: string | undefined;
+  readonly rootLink?: string | undefined;
 }) =>
-  resolveCanonicalWorkspaceFile(input).pipe(
+  resolveCanonicalWorkspaceFile({ ...input, fromClaim: true }).pipe(
     Effect.tapError((cause) =>
       Effect.logError("Failed to resolve canonical asset path.", {
         workspaceRoot: input.workspaceRoot,
@@ -1001,7 +1016,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     }
   }
 
-  yield* assertSignedRoot(input, claims);
+  claims = yield* assertSignedRoot(input, claims);
   if (claims.kind === "project-favicon" || claims.kind === "project-favicon-external") {
     const issuedAt = yield* Clock.currentTimeMillis;
     expiresAt =
@@ -1105,7 +1120,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   if (claims.kind === "project-favicon") {
     if (claims.relativePath === null) return null;
     const faviconPath = yield* resolveCanonicalWorkspaceFileForRequest({
-      workspaceRoot: claims.workspaceRoot,
+      ...claims,
       relativePath: claims.relativePath,
     });
     return faviconPath ? yield* projectFaviconAsset(faviconPath) : null;
@@ -1204,10 +1219,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   }
   if (claims.kind === "workspace-file-exact") {
     if (decodedPath !== path.basename(claims.relativePath)) return null;
-    const exactWorkspaceFile = yield* resolveCanonicalWorkspaceFileForRequest({
-      workspaceRoot: claims.workspaceRoot,
-      relativePath: claims.relativePath,
-    });
+    const exactWorkspaceFile = yield* resolveCanonicalWorkspaceFileForRequest(claims);
     // Checked again here: a link can be repointed after its URL was issued.
     return exactWorkspaceFile && isWorkspacePreviewEntryPath(exactWorkspaceFile)
       ? ({ kind: "file", path: exactWorkspaceFile } satisfies ResolvedAsset)
@@ -1228,7 +1240,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     );
   }
   const workspaceFile = yield* resolveCanonicalWorkspaceFileForRequest({
-    workspaceRoot: claims.workspaceRoot,
+    ...claims,
     relativePath: joinedRelativePath,
     previewBaseRelativePath: claims.baseRelativePath,
     previewEntry: decodedPath === claims.entryFileName,
