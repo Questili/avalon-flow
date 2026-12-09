@@ -69,16 +69,6 @@ type ProviderWebFetchDecision =
   | { readonly refusal?: undefined; readonly url: string | undefined; readonly matched: boolean };
 
 const denyFetch = (refusal: string): ProviderWebFetchDecision => ({ refusal });
-// What reaches the server: clients send the host lowercased and drop a default port, but not
-// every client rewrites the path, so the path and query count as written.
-const wireForm = (address: string) => {
-  const parsed = URL.parse(address);
-  const rest = address.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "");
-  return parsed === null
-    ? address
-    : `${parsed.protocol}//${parsed.host}${rest === "" ? "/" : rest}`;
-};
-
 /**
  * - `owner`: an owner-only turn; the provider's built-ins, each call decided by `refusal`.
  * - `confined`: a chat others read, or no Kin turn behind it: Kin's tools only.
@@ -528,12 +518,13 @@ export class KinSessions extends Context.Service<
                       matched = decision.matched;
                     }
                   }
+                  // ACP fetches the very string it asked for; the given address is already in the
+                  // form a browser sends (`URL.href`), so only that exact string may go out.
                   if (
                     options?.exactSpelling === true &&
                     matched &&
-                    raw !== undefined &&
                     target !== undefined &&
-                    wireForm(raw) !== wireForm(target)
+                    url !== target
                   )
                     return denyFetch(pageSpelling(target));
                   const host =

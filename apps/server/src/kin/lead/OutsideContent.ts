@@ -250,7 +250,7 @@ export const OUTSIDE_TOOLS = {
   space_read: "allowed",
   space_shape: "allowed",
   space_catalogue: "allowed",
-  // Proposes an owner Confirm card; any external URL in the feed is checked via `webAddressForFetch`.
+  // Proposes an owner Confirm card; the feed it confirms runs marked by this read.
   numbers_watch: "allowed",
   statement_read: "allowed",
   statement_rows: "allowed",
@@ -833,6 +833,9 @@ export const inheritOutside = Effect.fn("KinOutsideContent.inherit")(function* (
     if (stamp !== undefined) stamps.push(stamp);
   }
   const reads = stamps.flatMap((stamp) => stampReads(stamp));
+  // Mail a person pasted into a waking message is outside text the turn shows from its start.
+  if (yield* pastedMailIn(input.orgId, input.eventIds))
+    yield* markOutside(input, PASTED_MAIL_SOURCE, [{ k: "mail" }], "wakeup");
   // What a person's coding agent wrote is shown as such, whatever else came in beside it.
   const fromCodingAgent = stamps.some((stamp) => stampKey(stamp).startsWith(CODING_AGENT_SOURCE));
   if (input.shows !== undefined) {
@@ -1116,7 +1119,7 @@ const unwrapHeaderLine = (line: string) =>
     .trim()
     .replace(/^([^:：\r\n]{1,30}?)[ \t]+([:：])/, "$1$2")
     .replace(/^(\*{1,2}|_{1,2})([^:*_：\r\n]+)\1[ \t]*([:：])/, "$2$3")
-    .replace(/^(\*{1,2}|_{1,2})([^:*_：\r\n]+[:：])\1/, "$2");
+    .replace(/^(\*{1,2}|_{1,2})([^:*_：\r\n]+[:：])[ \t]*\1/, "$2");
 
 const FORWARDED_DIVIDER =
   /^[ \t]*-{2,}[ \t]*(?:original message|forwarded message|begin forwarded message|weitergeleitete nachricht|urspr(?:ü|u)ngliche nachricht|message transf(?:é|e)r(?:é|e)|message d['’]origine|mensaje reenviado|mensaje original|mensagem encaminhada|mensagem original|przekazana wiadomo(?:ś|s)(?:ć|c)|wiadomo(?:ś|s)(?:ć|c) oryginalna|vidarebefordrat meddelande|ursprungligt meddelande|пересланное сообщение|исходное сообщение|転送(?:された)?メッセージ|元のメッセージ|转发的邮件|轉寄的郵件|原始[邮郵]件|전달된 메(?:일|시지)|원본 메시지)[ \t]*-*[ \t]*$/i;
@@ -1138,6 +1141,9 @@ const HEADER_EXTRA = /^(?:cc|bcc|kopie|cco|dw|udw|копия|kopia|抄送|密送
 
 const ON_WROTE_LINE =
   /^[ \t]*(?:on\b.+\bwrote|am\b.+\bschrieb\b.*|le\b.+\ba\s+écrit\b.*|el\b.+\bescribió\b.*|em\b.+\bescreveu\b.*|den\b.+\bskrev\b.*)[:：][ \t]*$/i;
+// pl, ru, ja, zh and ko put the verb last; a date or address on the line tells it from prose.
+const WROTE_LINE_VERB_LAST =
+  /^[ \t]*(?=[^\r\n]*[\d@])[^\r\n]+(?:napisał\(a\)|napisała|napisał|пишет|написал(?:а)?|書きました|写道|寫道|작성)[ \t]*[:：][ \t]*$/iu;
 const ON_START = /^[ \t]*(?:on|am|le|el|em|den)\b/i;
 const WROTE_END = /(?:wrote|schrieb|a\s+écrit|escribió|escreveu|skrev)[^:：\r\n]*[:：][ \t]*$/i;
 
@@ -1171,7 +1177,7 @@ const isMailHeaderBlockAt = (lines: ReadonlyArray<string>, start: number): boole
   let sawBlank = false;
   for (let j = start + 1; j < lines.length; j += 1) {
     const line = lines[j]!;
-    if (line.trim() === "") {
+    if (unquote(line).trim() === "") {
       if (sawBlank) break;
       sawBlank = true;
       continue;
@@ -1189,7 +1195,7 @@ const isMailHeaderBlockAt = (lines: ReadonlyArray<string>, start: number): boole
 
 const isOnWroteAt = (lines: ReadonlyArray<string>, start: number): boolean => {
   const line = unquote(lines[start]!);
-  if (ON_WROTE_LINE.test(line)) return true;
+  if (ON_WROTE_LINE.test(line) || WROTE_LINE_VERB_LAST.test(line)) return true;
   const next = lines[start + 1] === undefined ? undefined : unquote(lines[start + 1]!);
   return next !== undefined && ON_START.test(line) && next.trim() !== "" && WROTE_END.test(next);
 };
@@ -1242,6 +1248,21 @@ const splitTypedText = (body: string) => {
   };
 };
 
+const PASTED_MAIL_SOURCE = "pasted-mail";
+/** Whether a chat message among `eventIds` holds pasted mail (`splitTypedText`). */
+const pastedMailIn = Effect.fnUntraced(function* (
+  orgId: KinOrgId,
+  eventIds: ReadonlyArray<string>,
+) {
+  if (eventIds.length === 0) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
+    JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+    WHERE e.org_id = ${orgId} AND e.event_id IN ${sql.in(eventIds)} AND e.tag = 'chat.message'`;
+  return rows.some((row) => splitTypedText(row.body).hasQuoted);
+});
+
 /** Chat messages that woke this turn, split into the person's own text and any pasted mail part. */
 const wakingMessages = Effect.fnUntraced(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
@@ -1279,7 +1300,7 @@ type WebAddressDecision =
 
 /**
  * Shared address rule for fetching a web page (`web_page`, Claude `WebFetch`, ACP `fetch`).
- * Once outside text is in the turn (read by a tool or pasted mail in a waking chat message),
+ * Once the turn is outside-read (a tool read it, or pasted mail woke it: `inheritOutside`),
  * an address opens if a person typed or pasted it (including a bare domain), this turn read or was
  * shown it verbatim, or it appears verbatim in company material this turn can read.
  */
@@ -1297,13 +1318,12 @@ export const webAddressForFetch = Effect.fn("KinOutsideContent.webAddressForFetc
     seenPage(turn, clean);
   if (seen !== undefined) return { _tag: "open", url: seen, matched: true };
   const outside = options?.outside ?? (yield* outsideRead(turn));
-  const messages = yield* wakingMessages(turn);
-  const hasQuoted = messages.some((message) => message.hasQuoted);
-  const quotedTexts = messages
-    .filter((message) => message.typed && message.hasQuoted)
-    .map((message) => message.quotedText);
-  if (quotedTexts.length > 0) yield* rememberTextLinks(turn, quotedTexts);
-  if (outside || hasQuoted) {
+  if (outside) {
+    const messages = yield* wakingMessages(turn);
+    const quotedTexts = messages
+      .filter((message) => message.typed && message.hasQuoted)
+      .map((message) => message.quotedText);
+    if (quotedTexts.length > 0) yield* rememberTextLinks(turn, quotedTexts);
     const parsed = parseWebAddress(clean);
     if (parsed === undefined) return { _tag: "refused" };
     const wantedUrl = new URL(parsed.key);
@@ -1459,8 +1479,17 @@ export const stampedTextSurvives = (
       if (nextNormalized.some((candidate) => containsNormalizedUnit(candidate, unit))) return true;
     }
   }
-  return false;
+  // A host the marked text named, kept in the new text, keeps the mark however it is reworded.
+  const nextText = nextList.join("\n").toLowerCase();
+  return stampedList.some((source) => hostsIn(source).some((host) => nextText.includes(host)));
 };
+
+/** The hosts text names, as links or bare domains. */
+const hostsIn = (text: string) =>
+  [...extractWebLinks(text), ...extractBareDomains(text)].flatMap((link) => {
+    const host = URL.parse(link)?.hostname.toLowerCase();
+    return host === undefined || host === "" ? [] : [host];
+  });
 
 /**
  * The one definition of a person's own direct hand edit across memory, records, project notes, and
@@ -1489,10 +1518,22 @@ export const renderLabelledForAgent = Effect.fn("KinOutsideContent.renderLabelle
   },
 );
 
+/** What a standing prompt section shows for a web address in a title written after an outside read. */
+export const ADDRESS_IN_TITLE = "[address: open the item to see it]";
+const TITLE_ADDRESS =
+  /[a-z][a-z0-9+.-]*:\/\/\S*|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}[\p{L}\p{N}-]*[\p{L}\p{N}](?::\d+)?(?:[/?#]\S*)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#]\S*)?/giu;
+/**
+ * A title for a standing prompt section: whole, but when written after an outside read, each web
+ * address or host-like word in it reads `ADDRESS_IN_TITLE`. The stored title is untouched.
+ */
+export const standingTitle = (title: string, afterOutside: boolean) =>
+  afterOutside ? title.replace(TITLE_ADDRESS, ADDRESS_IN_TITLE) : title;
+
 /**
  * Records read-backs for any outside-labelled records or docs whose titles/snippets were shown to
  * an agent in a prompt section (Work, Pulse, Playbooks, What we sell, events) or tool result.
- * Never writes `kin_wakeup_outside_reads`, so the turn stays unmarked (0c-label only).
+ * Never writes `kin_wakeup_outside_reads`, so the turn stays unmarked (0c-label only). Returns the
+ * ids and keys of those records, whose titles the section shows through `standingTitle`.
  */
 export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelledRecordsShown")(
   function* (
@@ -1504,14 +1545,14 @@ export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelle
   ) {
     const recordIds = [...new Set(shown.recordIds ?? [])];
     const keys = [...new Set(shown.keys ?? [])];
-    if (recordIds.length === 0 && keys.length === 0) return;
+    if (recordIds.length === 0 && keys.length === 0) return new Set<string>();
     const sql = yield* SqlClient.SqlClient;
     const named = [
       ...(recordIds.length === 0 ? [] : [sql`r.record_id IN ${sql.in(recordIds)}`]),
       ...(keys.length === 0 ? [] : [sql`r.key IN ${sql.in(keys)}`]),
     ];
-    const matched = yield* sql<{ recordId: string; registerId: string }>`
-      SELECT r.record_id AS "recordId", r.register_id AS "registerId"
+    const matched = yield* sql<{ recordId: string; key: string; registerId: string }>`
+      SELECT r.record_id AS "recordId", r.key, r.register_id AS "registerId"
       FROM kin_records r
       WHERE r.org_id = ${turn.orgId} AND ${sql.or(named)}
         AND (
@@ -1532,6 +1573,7 @@ export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelle
         )`;
     for (const row of matched)
       yield* markLabelledRead(turn, row.registerId === "docs" ? "doc" : "record", row.recordId);
+    return new Set(matched.flatMap((row) => [row.recordId, row.key]));
   },
 );
 

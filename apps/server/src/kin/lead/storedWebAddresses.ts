@@ -14,7 +14,11 @@ import { reaching } from "../memory/sensitivity.ts";
 import { listDef, sensitiveKeys } from "../work/registers.ts";
 import { KIN_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";
 import { CHAT_ANSWER_TAGS, effectiveAudience, peopleBehind, turnChat } from "./Audience.ts";
-import { storedWebFileFinder, storedWebMemoryReader } from "./outsideLabels.ts";
+import {
+  storedWebFileFinder,
+  storedWebMemoryReader,
+  writtenByEarlierCleanTurn,
+} from "./outsideLabels.ts";
 
 type Turn = {
   readonly orgId: KinOrgId;
@@ -75,10 +79,12 @@ export const findStoredWebAddress = Effect.fn("KinOutsideContent.findStoredWebAd
   const sharedBlocked =
     !ownerOnly && (behind === undefined || people.every((person) => behind.level.has(person)));
 
+  const earlierClean = (column: string) => writtenByEarlierCleanTurn(sql, turn, column);
+
   // 1. Earlier chat messages in chats this turn can read: ONLY a person's own typed words
   // (`typedSql`, excluding coding-agent keys, carried copies, and take-private copies) or an
-  // agent message posted by a clean turn with a non-null posting_wakeup_id. System cards/notices
-  // (e.g. `Scheduled: <title>.`, `Reminder: <title>.`) never count.
+  // agent message an earlier clean turn posted and nobody edited since (an edit names no turn).
+  // System cards/notices (e.g. `Scheduled: <title>.`, `Reminder: <title>.`) never count.
   const cleanChatMessage = sql`
     COALESCE(m.posting_wakeup_id, '') <> ${turn.wakeupId}
     AND COALESCE(m.source_wakeup_id, '') <> ${turn.wakeupId}
@@ -86,11 +92,8 @@ export const findStoredWebAddress = Effect.fn("KinOutsideContent.findStoredWebAd
       ${sql.literal(typedSql("m"))}
       OR (
         m.author_kind = 'agent'
-        AND m.posting_wakeup_id IS NOT NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM kin_wakeup_outside_reads o
-          WHERE o.org_id = m.org_id AND o.wakeup_id = m.posting_wakeup_id
-        )
+        AND m.edited_at IS NULL
+        AND ${earlierClean("m.posting_wakeup_id")}
       )
     )`;
   const chatMessages = ownerOnly
@@ -167,11 +170,8 @@ export const findStoredWebAddress = Effect.fn("KinOutsideContent.findStoredWebAd
           AND (
             c.coding_agent_key IS NOT NULL
             OR c.actor_kind = 'system'
-            OR (c.actor_kind = 'agent' AND o.event_id IS NOT NULL)
-            OR (c.actor_kind = 'agent' AND c.wakeup_id IS NOT NULL AND EXISTS (
-              SELECT 1 FROM kin_wakeup_outside_reads w
-              WHERE w.org_id = c.org_id AND w.wakeup_id = c.wakeup_id
-            ))
+            OR (c.actor_kind = 'agent'
+              AND (o.event_id IS NOT NULL OR NOT ${earlierClean("c.wakeup_id")}))
           )
       )
       AND NOT EXISTS (
@@ -200,16 +200,14 @@ export const findStoredWebAddress = Effect.fn("KinOutsideContent.findStoredWebAd
             ON o.org_id = c.org_id AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
           WHERE c.org_id = l.org_id AND c.record_id = l.record_id
             AND c.kind = 'linked'
-            AND instr(c.fields_json, l.target) > 0
+            AND (instr(c.fields_json, l.target) > 0
+              OR (COALESCE(l.label, '') <> '' AND instr(c.fields_json, l.label) > 0))
             AND (
               c.coding_agent_key IS NOT NULL
               OR c.actor_kind = 'system'
               OR c.wakeup_id = ${turn.wakeupId}
               OR o.event_id IS NOT NULL
-              OR (c.actor_kind = 'agent' AND c.wakeup_id IS NOT NULL AND EXISTS (
-                SELECT 1 FROM kin_wakeup_outside_reads w
-                WHERE w.org_id = c.org_id AND w.wakeup_id = c.wakeup_id
-              ))
+              OR (c.actor_kind = 'agent' AND NOT ${earlierClean("c.wakeup_id")})
             )
         )`;
     for (const row of recordLinks) {
@@ -266,18 +264,19 @@ export const findStoredWebAddress = Effect.fn("KinOutsideContent.findStoredWebAd
       }
     }
 
-    const comments = yield* sql<{ body: string; personTyped: number }>`
-      SELECT c.body,
-        CASE WHEN c.author_kind = 'person' THEN 1 ELSE 0 END AS "personTyped"
+    // A comment names no turn, so only a person's own count.
+    const comments = yield* sql<{ body: string }>`
+      SELECT c.body
       FROM kin_record_comments c
       JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
       WHERE c.org_id = ${turn.orgId} AND c.removed_at IS NULL
+        AND c.author_kind = 'person'
         AND c.outside_source IS NULL
         AND c.coding_agent_key IS NULL
         AND instr(lower(c.body), ${host}) > 0
         AND ${seenBy(sql, viewer)}`;
     for (const row of comments) {
-      const found = matchText(row.body, row.personTyped === 1);
+      const found = matchText(row.body, true);
       if (found !== undefined) return found;
     }
 
@@ -306,21 +305,10 @@ export const findStoredWebAddress = Effect.fn("KinOutsideContent.findStoredWebAd
         AND COALESCE(v.wakeup_id, '') <> ${turn.wakeupId}
         AND (
           (v.actor_kind = 'person' AND NOT ${sql.literal(keyRequestSql("v.origin_key"))})
-          OR (
-            v.actor_kind = 'agent'
-            AND v.wakeup_id IS NOT NULL
-            AND NOT EXISTS (
-              SELECT 1 FROM kin_wakeup_outside_reads o
-              WHERE o.org_id = v.org_id AND o.wakeup_id = v.wakeup_id
-            )
-          )
+          OR (v.actor_kind = 'agent' AND ${earlierClean("v.wakeup_id")})
         )
         AND instr(lower(v.body), ${host}) > 0
-        AND ${seenBy(sql, viewer)}
-        AND v.version = (
-          SELECT MAX(w.version) FROM kin_doc_versions w
-          WHERE w.org_id = v.org_id AND w.record_id = v.record_id
-        )`;
+        AND ${seenBy(sql, viewer)}`;
     for (const row of docVersions) {
       const found = matchText(row.body, row.personTyped === 1);
       if (found !== undefined) return found;

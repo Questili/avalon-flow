@@ -105,6 +105,24 @@ export const fileOutsideStamps = Effect.fn("KinOutsideContent.fileOutsideStamps"
   );
 });
 
+/**
+ * The one rule for an agent's stored words once a turn has read outside text: they open an
+ * address only when an earlier turn wrote them, that turn has finished, and it read no outside
+ * text. `column` names the writing turn; none, the asking turn, or a running turn never counts.
+ */
+export const writtenByEarlierCleanTurn = (
+  sql: SqlClient.SqlClient,
+  turn: { readonly orgId: KinOrgId; readonly wakeupId: string },
+  column: string,
+) => {
+  const writer = sql.literal(column);
+  return sql`(${writer} IS NOT NULL AND ${writer} <> ${turn.wakeupId}
+    AND EXISTS (SELECT 1 FROM kin_wakeups writer_turn WHERE writer_turn.org_id = ${turn.orgId}
+      AND writer_turn.wakeup_id = ${writer} AND writer_turn.status <> 'running')
+    AND NOT EXISTS (SELECT 1 FROM kin_wakeup_outside_reads writer_read
+      WHERE writer_read.org_id = ${turn.orgId} AND writer_read.wakeup_id = ${writer}))`;
+};
+
 export interface StoredWebFileFinder {
   readonly findWebAddress: (
     orgId: KinOrgId,

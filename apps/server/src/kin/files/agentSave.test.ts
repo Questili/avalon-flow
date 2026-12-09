@@ -513,11 +513,31 @@ test("findWebAddress authorizes only person uploads and clean agent saves, exclu
     yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
       VALUES (${orgId}, ${`file-outside:${stamped.id}`}, 'mail:test')`;
 
-    const find = (host: string, wantFull: string, expectBare = false) =>
-      files.findWebAddress(orgId, actor, host, (text, allowBare) => {
+    const findIn = (wakeupId: string, host: string, wantFull: string, expectBare = false) =>
+      files.findWebAddress(orgId, { ...actor, wakeupId }, host, (text, allowBare) => {
         if (expectBare) return allowBare && text.includes(host) ? wantFull : undefined;
         return text.includes(wantFull) ? wantFull : undefined;
       });
+    const agentFile = ["agent-file.example", "https://agent-file.example/doc"] as const;
+    // The saving turn never opens what it saved itself, nor does a later one while it runs.
+    yield* sql`INSERT INTO kin_agents (agent_id, org_id, display_name, role, owner_person_id,
+        created_at)
+      VALUES ('finance', ${orgId}, 'Finance', 'lead', ${rhea}, '2026-11-03T00:00:00Z')`;
+    yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+      VALUES ('address-owner-chat', ${orgId}, 'direct', ${`${rhea}:finance`}, 0,
+        '2026-11-03T00:00:00Z')`;
+    yield* sql`INSERT INTO kin_leads (org_id, agent_id, name, level, level_since, thread_id,
+        models_json, worker_projects_json, owner_chat_id)
+      VALUES (${orgId}, 'finance', 'Finance', 'L3', 0, 'finance-thread', '{}', '[]',
+        'address-owner-chat')`;
+    yield* sql`INSERT INTO kin_wakeups (org_id, agent_id, wakeup_id, model, started_at, status,
+        event_ids)
+      VALUES (${orgId}, 'finance', ${actor.wakeupId}, 'fixture', 1, 'running', '[]')`;
+    assert.isUndefined(yield* findIn(actor.wakeupId, ...agentFile));
+    assert.isUndefined(yield* findIn("later-turn", ...agentFile));
+    yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${actor.wakeupId}`;
+    const find = (host: string, wantFull: string, expectBare = false) =>
+      findIn("later-turn", host, wantFull, expectBare);
 
     assert.strictEqual(
       yield* find("person-file.example", "https://person-file.example/doc"),

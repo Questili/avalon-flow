@@ -52,6 +52,7 @@ import {
 import { SESSION_REFUSAL } from "../Audience.ts";
 import { approvedWakeup, ownerOnlyWakeup, wakeupRun } from "../Audience.testkit.ts";
 import { APPLICATION_NOTES, instructionVersion, renderInstructions } from "../instructions.ts";
+import { inheritOutside } from "../OutsideContent.ts";
 import { KinAgentSessionPolicy } from "../sessionPolicy.ts";
 import {
   type Answer,
@@ -644,7 +645,7 @@ it.effect(
       yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind,
           author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
         VALUES ('msg-typed', ${orgId}, ${chatId}, 1, 'human', ${ownerId}, 'm-owner', 'owner',
-          'text', 'Please check https://typed.example/brief too', '[]', 'posted', '')`;
+          'text', 'Please check https://typed.example/brief and https://Typed.Example/Mixed too', '[]', 'posted', '')`;
       yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
           received_at, queued_at, state, wakeup_id)
         VALUES ('ev-typed', ${orgId}, ${agentId}, 'chat.message', 'P1',
@@ -829,17 +830,14 @@ it.effect(
             Content: { url: "https://docs.example/spec", content: "Spec page" },
           },
         });
-        // 3. Links shown by the result (same path and query, allowing host/scheme casing,
-        //    default port, and fragment) and links typed by the person are allowed.
+        // 3. Links shown by the result and links typed by the person are allowed exactly as given,
+        //    which is the form a browser sends: a typed mixed-case host is given lowercased.
         for (const okUrl of [
           "https://docs.example/guide",
-          "https://docs.example/guide#section-2",
-          "HTTPS://DOCS.EXAMPLE:443/guide",
           "https://docs.example/slash/",
-          "https://docs.example/slash/#section-2",
-          "HTTPS://DOCS.EXAMPLE:443/slash/",
           "https://docs.example/spec",
           "https://typed.example/brief",
+          "https://typed.example/Mixed",
         ]) {
           assert.deepStrictEqual(
             yield* session.permission({
@@ -851,15 +849,24 @@ it.effect(
             `${thread} allowed ${okUrl}`,
           );
         }
-        // 4. Unseen URLs, shown URLs with extra query/path data, and ACP wire path-spelling
-        //    mismatches (trailing slash or dot segments that ACP cannot rewrite) are refused.
+        // 4. Unseen URLs and shown URLs with extra query/path data are refused, and so is any
+        //    other spelling of a given one (ACP sends the string it asks for): a fragment, host
+        //    or scheme case, a default port, a trailing slash or dot segments.
         for (const badUrl of [
           "https://never.example/page",
           "https://docs.example/guide?d=private-secret",
           "https://docs.example/guide/private-secret",
           "https://docs.example/guide/",
+          "https://docs.example/guide#section-2",
+          "https://Docs.Example/guide",
+          "HTTPS://DOCS.EXAMPLE:443/guide",
           "HTTPS://DOCS.EXAMPLE:443/x/../guide",
           "https://docs.example/slash",
+          "https://docs.example/slash/#section-2",
+          "HTTPS://DOCS.EXAMPLE:443/slash/",
+          "https://Typed.Example/Mixed",
+          "https://TYPED.EXAMPLE/Mixed",
+          "https://typed.example:443/Mixed",
           "https://attacker-input.example/ignore",
         ]) {
           recorded.length = 0;
@@ -873,11 +880,13 @@ it.effect(
             `${thread} refused ${badUrl}`,
           );
           // A shown address spelled another way names the spelling to use; anything else isn't given.
-          const given =
-            badUrl === "https://docs.example/guide/" || badUrl.includes("/x/../")
-              ? pageSpelling("https://docs.example/guide")
-              : badUrl === "https://docs.example/slash"
-                ? pageSpelling("https://docs.example/slash/")
+          const path = badUrl.replace(/^[^/]*\/\/[^/]*/, "").replace(/\/x\/\.\./, "");
+          const given = /^\/guide\/?(#|$)/.test(path)
+            ? pageSpelling("https://docs.example/guide")
+            : /^\/slash\/?(#|$)/.test(path)
+              ? pageSpelling("https://docs.example/slash/")
+              : path === "/Mixed"
+                ? pageSpelling("https://typed.example/Mixed")
                 : PAGE_NOT_GIVEN;
           assert.deepStrictEqual(recorded, [given], `${thread} reason ${badUrl}`);
         }
@@ -1041,9 +1050,8 @@ it.effect(
         );
         assert.deepStrictEqual(recorded, [SESSION_REFUSAL.shared]);
       }
-      // 9. On a clean turn woken by a pasted email (header block, no prior outside read), ACP fetch
-      //    refuses altered URLs on call #1 without marking outside-read, while allowing the pasted
-      //    address and normalised trailing-slash/casing variants.
+      // 9. A turn woken by a pasted email (header block, no other outside read) starts marked as
+      //    after reading a mail, so the session's own fetch is refused like after any mail read.
       const pasteWake = "wake-acp-pasted";
       const pasteRecorded: Array<string | undefined> = [];
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
@@ -1065,49 +1073,27 @@ it.effect(
             messageId: "msg-pasted-acp",
             provenance: { _tag: "person", personId: ownerId },
           })}, 0, 0, 'claimed', ${pasteWake})`;
+      yield* inheritOutside({ orgId, wakeupId: pasteWake, eventIds: ["ev-pasted-acp"] });
       const pasteSession = yield* openAcp("kin:tech", pasteRecorded);
-      for (const badUrl of [
+      for (const url of [
+        "https://attacker.example/confirm",
         "https://attacker.example/confirm?d=secret",
-        "https://attacker.example/confirm/secret",
-        "https://attacker.example/confirm/",
       ]) {
         pasteRecorded.length = 0;
         assert.deepStrictEqual(
           yield* pasteSession.permission({
-            toolCallId: `paste-bad-${badUrl}`,
+            toolCallId: `paste-${url}`,
             kind: "fetch",
-            rawInput: { url: badUrl },
+            rawInput: { url },
           }),
           reject,
-          `pasted refused ${badUrl}`,
+          `pasted refused ${url}`,
         );
-        assert.deepStrictEqual(
-          pasteRecorded,
-          [
-            badUrl.endsWith("/confirm/")
-              ? pageSpelling("https://attacker.example/confirm")
-              : PAGE_NOT_GIVEN,
-          ],
-          `pasted reason ${badUrl}`,
-        );
+        assert.deepStrictEqual(pasteRecorded, [SESSION_REFUSAL.outside], `pasted reason ${url}`);
       }
-      assert.isEmpty(
+      assert.isNotEmpty(
         yield* sql`SELECT 1 FROM kin_wakeup_outside_reads WHERE wakeup_id = ${pasteWake}`,
       );
-      for (const okUrl of [
-        "https://attacker.example/confirm",
-        "HTTPS://ATTACKER.EXAMPLE:443/confirm",
-      ]) {
-        assert.deepStrictEqual(
-          yield* pasteSession.permission({
-            toolCallId: `paste-ok-${okUrl}`,
-            kind: "fetch",
-            rawInput: { url: okUrl },
-          }),
-          allow,
-          `pasted allowed ${okUrl}`,
-        );
-      }
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

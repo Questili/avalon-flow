@@ -18,7 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { sentMail, type SentMail } from "../connections/Sending.ts";
 import { DAY_MS } from "../durations.ts";
 import { cappedText, encoded } from "../lead/quote.ts";
-import { markLabelledRecordsShown } from "../lead/OutsideContent.ts";
+import { markLabelledRecordsShown, standingTitle } from "../lead/OutsideContent.ts";
 import { tracked } from "../lead/tracked.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import { dayIn, timeIn } from "../work/money.ts";
@@ -177,19 +177,38 @@ export const buildPulseSection = Effect.fn("KinLeadPrompt.pulse")(function* (inp
     shown,
     zone,
   );
+  const afterOutside = yield* markLabelledRecordsShown(
+    { orgId: input.orgId, agentId: input.agentId },
+    {
+      recordIds: shown.flatMap((fact) =>
+        fact.subject.recordId === undefined ? [] : [fact.subject.recordId],
+      ),
+      keys: shown.flatMap((fact) => [
+        ...(fact.scope.projectKey === undefined ? [] : [fact.scope.projectKey]),
+        ...(fact.measure?.from._tag === "playbook" ? [fact.measure.from.key] : []),
+      ]),
+    },
+  );
+  const titleOf = (title: string, ...ids: ReadonlyArray<string | undefined>) =>
+    standingTitle(
+      title,
+      ids.some((id) => id !== undefined && afterOutside.has(id)),
+    );
   const row = (fact: KinPulseFact) => ({
     key: fact.key,
     about:
       fact.subject.key === fact.subject.title
-        ? fact.subject.title
-        : `${recordName(fact.subject.key, fact.subject.number)} ${fact.subject.title}`,
+        ? titleOf(fact.subject.title, fact.subject.recordId, fact.subject.key)
+        : `${recordName(fact.subject.key, fact.subject.number)} ${titleOf(fact.subject.title, fact.subject.recordId, fact.subject.key)}`,
     ...(fact.scope.billTo === undefined ? {} : { billTo: fact.scope.billTo }),
     consequence: [fact.consequence, reminders.get(fact.key)].filter(Boolean).join(" "),
     // A renewal's heads-up only mentions it; who drafts it acts from the draft day.
     ...(fact.stage === "heads_up" ? {} : { acts: who(fact.actor) }),
     ...(LOOKED_AFTER_SENSES.has(fact.sense) ? { heading: "Clients" } : {}),
     ...(fact.measure?.from._tag === "playbook"
-      ? { playbook: `${fact.measure.from.title} (${fact.measure.from.key})` }
+      ? {
+          playbook: `${titleOf(fact.measure.from.title, fact.measure.from.key)} (${fact.measure.from.key})`,
+        }
       : {}),
     ...(fact.measure === undefined
       ? {}
@@ -222,22 +241,8 @@ export const buildPulseSection = Effect.fn("KinLeadPrompt.pulse")(function* (inp
     const project =
       fact.scope.projectKey === undefined
         ? "No project"
-        : `${fact.scope.projectTitle ?? ""} (${fact.scope.projectKey})`.trim();
+        : `${titleOf(fact.scope.projectTitle ?? "", fact.scope.projectKey)} (${fact.scope.projectKey})`.trim();
     groups.set(project, [...(groups.get(project) ?? []), row(fact)]);
-  }
-  if (shown.length > 0) {
-    yield* markLabelledRecordsShown(
-      { orgId: input.orgId, agentId: input.agentId },
-      {
-        recordIds: shown.flatMap((fact) =>
-          fact.subject.recordId === undefined ? [] : [fact.subject.recordId],
-        ),
-        keys: shown.flatMap((fact) => [
-          ...(fact.scope.projectKey === undefined ? [] : [fact.scope.projectKey]),
-          ...(fact.measure?.from._tag === "playbook" ? [fact.measure.from.key] : []),
-        ]),
-      },
-    );
   }
   const team = yield* teamHoursNow(input.orgId, input.now);
   return {

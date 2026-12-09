@@ -802,6 +802,30 @@ it.effect(
 );
 
 it.effect(
+  "P1-2: answering a helper's pending question after an outside read stamps the helper, as a brief or message does; listing or reading it does not",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      ran.length = 0;
+      const call = yield* harness("lead");
+      const taskScope = taskOutsideTurn({ orgId, agentId: leadA, wakeupId: "wake-now" }, task1);
+      yield* markOutside({ orgId, wakeupId: "wake-now" }, "mail:test");
+      for (const action of ["list", "read"] as const) {
+        assert.include(
+          yield* call(threadA, "t3_pending_request", { action, threadId: task1 }),
+          "ran",
+        );
+        assert.isFalse(yield* outsideRead(taskScope), action);
+      }
+      assert.include(
+        yield* call(threadA, "t3_pending_request", { action: "respond", threadId: task1 }),
+        "ran",
+      );
+      assert.isTrue(yield* outsideRead(taskScope));
+    }).pipe(Effect.provide(authorityLayer)),
+);
+
+it.effect(
   "F7: after an outside read, read-only T3 tools, unwatch/link PR and attachment discard run, while a preview's size, theme and dialogs stay refused and html_render and html_preview say why",
   () =>
     Effect.gen(function* () {

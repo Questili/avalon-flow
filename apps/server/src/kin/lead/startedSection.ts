@@ -4,6 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { typedBy } from "../chat/keySent.ts";
 import { heldWork } from "./KinBudget.ts";
+import { markLabelledRecordsShown, standingTitle } from "./OutsideContent.ts";
 import { DAY_MS } from "../durations.ts";
 import { iso } from "../dayText.ts";
 
@@ -114,16 +115,19 @@ export const buildStartedSection = Effect.fn("KinLeadPrompt.started")(function* 
   // Its delegated tasks, as their cards show them: still open, or changed in the last day.
   const tasks = yield* sql<{
     task: string;
-    title: string;
+    title: string | null;
     status: string;
     updated: string;
     error: string | null;
     pullRequest: string | null;
+    afterOutside: number;
   }>`SELECT json_extract(w.state_json, '$.taskId') AS task,
       json_extract(w.state_json, '$.title') AS title,
       json_extract(w.state_json, '$.status') AS status, w.updated_at AS updated,
       json_extract(w.state_json, '$.lastError') AS error,
-      json_extract(w.state_json, '$.pullRequests[0].url') AS "pullRequest"
+      json_extract(w.state_json, '$.pullRequests[0].url') AS "pullRequest",
+      EXISTS (SELECT 1 FROM kin_wakeup_outside_reads o WHERE o.org_id = m.org_id
+        AND o.wakeup_id IN (m.source_wakeup_id, m.posting_wakeup_id)) AS "afterOutside"
     FROM kin_widgets w
     JOIN kin_messages m ON m.org_id = w.org_id AND m.message_id = w.message_id
     WHERE w.org_id = ${orgId} AND w.type = 'task' AND m.author_agent_id = ${agentId}
@@ -149,6 +153,10 @@ export const buildStartedSection = Effect.fn("KinLeadPrompt.started")(function* 
       AND NOT (r.owner_kind = 'agent' AND r.owner_id = ${agentId})
       AND r.state NOT IN ('done', 'dropped') AND r.sensitive = 0
     ORDER BY r.rev DESC, r.record_id LIMIT ${ASSIGNED_CAP}`;
+  const afterOutside = yield* markLabelledRecordsShown(
+    { orgId, agentId },
+    { keys: assigned.map((entry) => entry.key) },
+  );
   const relays = yield* relaysFor(input);
   const held = yield* heldWork(orgId);
   if (
@@ -161,8 +169,9 @@ export const buildStartedSection = Effect.fn("KinLeadPrompt.started")(function* 
     return undefined;
   return {
     asOf: iso(input.now),
-    tasks: tasks.map(({ error, pullRequest, ...task }) => ({
+    tasks: tasks.map(({ error, pullRequest, afterOutside: taskAfterOutside, ...task }) => ({
       ...task,
+      title: task.title === null ? null : standingTitle(task.title, taskAfterOutside === 1),
       ...(error === null ? {} : { error: cut(error) }),
       ...(pullRequest === null ? {} : { pullRequest }),
     })),
@@ -171,7 +180,10 @@ export const buildStartedSection = Effect.fn("KinLeadPrompt.started")(function* 
       at: iso(handoff.at),
       state: HANDOFF_STATE[handoff.state ?? ""] ?? "unknown",
     })),
-    assignedToOthers: assigned,
+    assignedToOthers: assigned.map((entry) => ({
+      ...entry,
+      title: standingTitle(entry.title, afterOutside.has(entry.key)),
+    })),
     ...(relays.length === 0 ? {} : { relays }),
     waitingOnDailyLimit: {
       until: held.until,

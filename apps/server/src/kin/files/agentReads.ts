@@ -159,9 +159,9 @@ export const read = leadTool(
       yield* markOutside(lead, "files-read", [{ k: "service", label: "an outside file" }]);
     }
     let afterReading: string | undefined;
-    if (stamp === undefined) {
-      yield* rememberTextLinks(lead, [result.text]);
-    } else {
+    // An outside file is text this turn read; company files are decided by `findStoredWebAddress`.
+    if (result.untrusted === true) yield* rememberTextLinks(lead, [result.text]);
+    if (stamp !== undefined) {
       const viewer = yield* labelViewer(lead);
       afterReading = yield* renderLabelledForAgent({
         turn: lead,

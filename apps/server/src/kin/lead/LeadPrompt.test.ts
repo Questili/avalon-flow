@@ -88,6 +88,7 @@ import {
   renderSource,
   snapshotSource,
   stampEvent,
+  stampKey,
   stampReads,
   storedStamp,
 } from "./OutsideContent.ts";
@@ -1884,6 +1885,30 @@ it.effect(
       expect(yield* prompt.build(fed)).toContain(
         `\n\nRecord "DAU" (G-1) from "PostHog" as of 2026-11-20. If this is the first run, record up to 28 days back. If the source can't be read, say so in one line and record nothing. When it is recorded, end with kin_skip: a fetch that worked needs no message, and Avalon Flow tells you separately if a number is outside its limit.`,
       );
+      expect(yield* outsideStamp({ orgId, wakeupId: "feed-wake" })).toBeUndefined();
+      // A feed proposed after an outside read runs marked by that read, every run.
+      yield* stampEvent(orgId, "kin-numbers:nw_feed", "conn-mail");
+      const markedRun = decodeEvent({
+        _tag: "deferral.due",
+        orgId,
+        agentId,
+        eventId: "run-feed-marked",
+        receivedAt: timestamp,
+        provenance: { _tag: "system" },
+        dedupeKey: null,
+        subject: { type: "scheduled_task", itemId: "feed-invented", runId: "run-feed-marked" },
+        lateByMs: 0,
+      });
+      yield* stored("feed-wake-marked", [markedRun]);
+      yield* prompt.build({
+        ...fed,
+        wakeupId: KinWakeupId.make("feed-wake-marked"),
+        events: [markedRun],
+      });
+      expect(stampKey((yield* outsideStamp({ orgId, wakeupId: "feed-wake-marked" })) ?? "")).toBe(
+        "conn-mail",
+      );
+      yield* sql`DELETE FROM kin_event_outside WHERE event_id = 'kin-numbers:nw_feed'`;
       // An archived number is left out: here nothing is left, so the run stays silent.
       yield* sql`UPDATE kin_records SET state = 'dropped' WHERE org_id = ${orgId} AND key = 'G-1'`;
       const archived = yield* prompt.build(fed);
@@ -3299,6 +3324,15 @@ it.effect.each([
     if (coOwner) expect(normal.message).toContain("> BEGIN QUOTE: co-owner message");
     if (turn === "money") expect(normal.full).toContain(PROMPT_HEADINGS.money);
     if (turn === "doc") expect(normal.message).toContain('"body":"# Lead');
+    if (turn === "doc" && read !== "doc version") {
+      // The same doc written after an outside read: quoted whole, it marks the turn.
+      expect(yield* outsideStamp({ orgId, wakeupId })).toBeUndefined();
+      yield* sql`UPDATE kin_doc_versions SET outside_source = 'conn-mail'
+        WHERE org_id = ${orgId} AND version = 1 AND record_id IN (SELECT record_id FROM kin_records
+          WHERE org_id = ${orgId} AND key = 'D-1' AND register_id = 'docs')`;
+      expect((yield* prompt.buildSession(given)).message).toContain('"body":"# Lead');
+      expect(stampKey((yield* outsideStamp({ orgId, wakeupId })) ?? "")).toBe("conn-mail");
+    }
     if (roomRun) expect(normal.message).toContain("Prepare the dispatch update");
     if (turn === "room-routine") {
       yield* sql`UPDATE kin_people SET access = 'member' WHERE person_id = ${meera}`;

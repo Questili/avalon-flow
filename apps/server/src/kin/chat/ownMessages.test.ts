@@ -657,18 +657,17 @@ it.effect("an agent changes only a plain message of its own that no one has read
         WHERE question_id = ${question!}`;
       assert.strictEqual(asked!.state, "withdrawn");
 
-      // After outside text, amending the agent's own unanswered message is allowed (inside-only),
-      // and `message_replace` records the outside-read wakeup on `posting_wakeup_id` so the edited
-      // body cannot count as clean stored text.
+      // After outside text, amending the agent's own unanswered message is allowed (inside-only);
+      // the edit is marked on the message, so the edited body never counts as clean stored text.
       yield* say("finance", "m-plain", "INV-14 is 12 days late.");
       yield* say("finance", "m-plain-withdraw", "Draft update before email check.");
       yield* markOutside({ orgId, wakeupId: turn }, "mail-connection");
       const replacedAfter = yield* replace("m-plain");
       assert.isTrue(replacedAfter.ok, replacedAfter.text);
-      const [editedRow] = yield* sql<{ postingWakeupId: string | null }>`
-        SELECT posting_wakeup_id AS "postingWakeupId" FROM kin_messages
+      const [editedRow] = yield* sql<{ editedAt: string | null }>`
+        SELECT edited_at AS "editedAt" FROM kin_messages
         WHERE org_id = ${orgId} AND message_id = 'm-plain'`;
-      assert.strictEqual(editedRow?.postingWakeupId, turn);
+      assert.isNotNull(editedRow?.editedAt ?? null);
       const withdrawnAfter = yield* withdraw("m-plain-withdraw");
       assert.isTrue(withdrawnAfter.ok, withdrawnAfter.text);
 

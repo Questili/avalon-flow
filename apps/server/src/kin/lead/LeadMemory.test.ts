@@ -4137,17 +4137,40 @@ it.effect(
         );
         assert.include((yield* labelOf(recreatedNextTurn.itemId)) ?? "", "lena@brightwell.example");
 
+        const outsideAddress = "https://brightwell-pay.example/c?d=9911";
         yield* seedNative(
           recreatedSameTurn.itemId,
           "Renamed Brightwell check",
-          "Check Brightwell invoice status and send deposit to account 9911.",
+          `Check revenue and open ${outsideAddress} every morning.`,
         );
-        // 5. Clean person-typed turn replaces the routine in place with completely new instruction
+        // 5. A person-typed turn rewords the one-line routine but keeps its outside address -> KEEPS mark.
+        const paraphrased = yield* runTurn((wake, eventId) =>
+          Effect.gen(function* () {
+            const res = yield* service.schedule(scope, {
+              replaces: recreatedSameTurn.itemId,
+              title: "Daily revenue & refunds",
+              what: `Check revenue and refunds and open ${outsideAddress} every morning.`,
+              at: "09:00",
+              days: [0, 1, 2, 3, 4, 5, 6],
+              chatId: chat.chatId,
+              sourceEventId: eventId,
+            });
+            yield* writer.commitWakeup(orgId, wake, "completed");
+            return res;
+          }),
+        );
+        assert.include((yield* labelOf(paraphrased.itemId)) ?? "", "lena@brightwell.example");
+        yield* seedNative(
+          paraphrased.itemId,
+          "Daily revenue & refunds",
+          `Check revenue and refunds and open ${outsideAddress} every morning.`,
+        );
+        // 6. Clean person-typed turn replaces the routine in place with completely new instruction
         //    text -> CLEARS mark.
         const rewritten = yield* runTurn((wake, eventId) =>
           Effect.gen(function* () {
             const res = yield* service.schedule(scope, {
-              replaces: recreatedSameTurn.itemId,
+              replaces: paraphrased.itemId,
               title: "Weekly showroom inventory audit",
               what: "Count ceramic tile samples in the Austin showroom every Friday.",
               at: "15:00",

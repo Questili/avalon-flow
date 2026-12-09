@@ -52,6 +52,7 @@ import {
   renderSource,
   setFileOutsideStamp,
 } from "../lead/OutsideContent.ts";
+import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
@@ -2132,7 +2133,15 @@ export function build(
       WHERE org_id = ${orgId} AND kind = 'file' AND trashed_at IS NULL AND sha256 IS NOT NULL
         AND untrusted = 0
         AND changed_by_key IS NULL
-        AND changed_by_kind IN ('person', 'agent')
+        AND (
+          changed_by_kind = 'person'
+          OR (changed_by_kind = 'agent' AND EXISTS (
+            SELECT 1 FROM kin_file_changes ch
+            WHERE ch.org_id = kin_files.org_id AND ch.file_id = kin_files.file_id
+              AND ch.after_sha = kin_files.sha256 AND ch.actor_kind = 'agent'
+              AND ${writtenByEarlierCleanTurn(sql, { orgId, wakeupId: actor.wakeupId }, "ch.wakeup_id")}
+          ))
+        )
         AND NOT EXISTS (
           SELECT 1 FROM kin_event_outside o
           WHERE o.org_id = kin_files.org_id AND o.event_id = 'file-outside:' || kin_files.file_id
