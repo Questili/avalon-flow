@@ -16,7 +16,7 @@ import { isNetworkPath } from "@t3tools/shared/path";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { HttpServerResponse } from "effect/http";
+import { HttpPlatform, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -766,6 +766,89 @@ const streamBoundHandle = (
   );
 };
 
+/** The opened file's own stat, as Effect's `FileSystem.stat` reports one. */
+const openedFileInfo = (info: NodeFS.BigIntStats): FileSystem.File.Info => ({
+  type: "File",
+  mtime: Option.some(info.mtime),
+  atime: Option.some(info.atime),
+  birthtime: Option.some(info.birthtime),
+  dev: info.dev,
+  ino: Option.some(info.ino),
+  mode: Number(info.mode),
+  nlink: Option.some(info.nlink),
+  uid: Option.some(Number(info.uid)),
+  gid: Option.some(Number(info.gid)),
+  rdev: Option.some(info.rdev),
+  size: ByteSize.bytes(info.size),
+  blksize: Option.some(ByteSize.bytes(info.blksize)),
+  blocks: Option.some(info.blocks),
+});
+
+/**
+ * Runs `respond` so every read of `filePath` comes from the opened file: Effect's `stat`, `stream`
+ * and `readFile`, and `HttpServerResponse.file`. A plain open of `filePath` is a defect.
+ */
+const withOpenedFile = Effect.fn("KinContainedFile.withOpenedFile")(function* <A, E, R>(
+  respond: Effect.Effect<A, E, R>,
+  filePath: string,
+  openFile: OpenMediaFile,
+  bytes?: Uint8Array,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const platform = yield* HttpPlatform.HttpPlatform;
+  const streamOpened = (options?: BoundStreamOptions) =>
+    bytes === undefined ? streamBoundHandle(openFile, options) : sliceBoundBytes(bytes, options);
+  const readOpened = Effect.promise(async () => {
+    const read = bytes ?? (await readExactFromOpenHandle(openFile, Number(openFile.info.size)));
+    if (read === null) throw new Error(`The opened file '${filePath}' changed while read.`);
+    return read;
+  });
+  const boundFs = FileSystem.FileSystem.of({
+    ...fs,
+    stat: Effect.fn("KinContainedFile.openedStat")(function* (path) {
+      return path === filePath ? openedFileInfo(openFile.info) : yield* fs.stat(path);
+    }),
+    stream: (path, options) =>
+      path === filePath ? streamOpened(options) : fs.stream(path, options),
+    readFile: Effect.fn("KinContainedFile.openedReadFile")(function* (path) {
+      return path === filePath ? yield* readOpened : yield* fs.readFile(path);
+    }),
+    readFileString: Effect.fn("KinContainedFile.openedReadFileString")(function* (path, encoding) {
+      return path === filePath
+        ? new TextDecoder(encoding).decode(yield* readOpened)
+        : yield* fs.readFileString(path, encoding);
+    }),
+    open: Effect.fn("KinContainedFile.openedOpen")(function* (path, options) {
+      if (path === filePath) {
+        return yield* Effect.die(new Error(`'${filePath}' is served from its opened file only.`));
+      }
+      return yield* fs.open(path, options);
+    }),
+  });
+  const boundPlatform = HttpPlatform.HttpPlatform.of({
+    ...platform,
+    fileResponse: Effect.fn("KinContainedFile.openedFileResponse")(function* (path, options) {
+      if (path !== filePath) return yield* platform.fileResponse(path, options);
+      const size = openFile.info.size;
+      const requested = toByteCount(options?.offset) ?? 0n;
+      const offset = requested < size ? requested : size;
+      const wanted = toByteCount(options?.bytesToRead);
+      const length = wanted === undefined || wanted > size - offset ? size - offset : wanted;
+      return HttpServerResponse.stream(streamOpened({ offset, bytesToRead: length }), {
+        status: options?.status ?? 200,
+        statusText: options?.statusText,
+        headers: options?.headers,
+        contentType: options?.contentType,
+        contentLength: Number(length),
+      });
+    }),
+  });
+  return yield* respond.pipe(
+    Effect.provideService(FileSystem.FileSystem, boundFs),
+    Effect.provideService(HttpPlatform.HttpPlatform, boundPlatform),
+  );
+});
+
 type BoundAssetFileInput = {
   readonly path: string;
   readonly download?: boolean;
@@ -809,7 +892,9 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
   ) {
     const callRespond = (next: BoundAssetFileInput) =>
       respond(next, rangeHeader, ifRangeHeader, method, isFrameNavigation, conditionalHeaders);
-    if (asset.file !== undefined) return yield* callRespond(asset);
+    if (asset.file !== undefined) {
+      return yield* withOpenedFile(callRespond(asset), asset.path, asset.file);
+    }
     const separatorIndex = suffix.indexOf("/");
     if (separatorIndex <= 0) return yield* callRespond(asset);
     const [encodedPayload] = suffix.slice(0, separatorIndex).split(".");
@@ -875,7 +960,6 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
     const openFile = opened.file;
-    const fs = yield* FileSystem.FileSystem;
 
     const hasRangeRequest = method === "GET" && Boolean(rangeHeader) && ifRangeHeader === undefined;
     const hasIfNoneMatch = conditionalHeaders?.ifNoneMatch !== undefined;
@@ -898,29 +982,11 @@ export const serveBoundAsset = <R, E>(suffix: string, respond: BoundAssetRespond
         if (bytes === null) {
           return HttpServerResponse.text("Not Found", { status: 404 });
         }
-        const boundFs = FileSystem.FileSystem.of({
-          ...fs,
-          stream: (filePath, options) =>
-            filePath === asset.path
-              ? sliceBoundBytes(bytes, options)
-              : fs.stream(filePath, options),
-        });
-        return yield* callRespond(asset).pipe(
-          Effect.provideService(FileSystem.FileSystem, boundFs),
-        );
+        return yield* withOpenedFile(callRespond(asset), asset.path, openFile, bytes);
       }
     }
 
-    const handleBoundFs = FileSystem.FileSystem.of({
-      ...fs,
-      stream: (filePath, options) =>
-        filePath === asset.path
-          ? streamBoundHandle(openFile, options)
-          : fs.stream(filePath, options),
-    });
-    return yield* callRespond({ ...asset, file: openFile }).pipe(
-      Effect.provideService(FileSystem.FileSystem, handleBoundFs),
-    );
+    return yield* withOpenedFile(callRespond({ ...asset, file: openFile }), asset.path, openFile);
   });
 
 const DIRECTORY_FLAGS = NodeFS.constants.O_RDONLY | (NodeFS.constants.O_DIRECTORY ?? 0);
