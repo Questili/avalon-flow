@@ -235,6 +235,8 @@ export type MailMessage = {
 };
 
 export const AGENDA_LIMIT = 300;
+/** Page ceiling for vendor series-instance reads; hitting it fails closed to Confirm rather than looping on infinite series. */
+export const SERIES_INSTANCE_MAX_PAGES = 20;
 
 export type MailAgendaWindow = { readonly from: string; readonly to: string };
 

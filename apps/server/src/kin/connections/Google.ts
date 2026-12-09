@@ -8,6 +8,7 @@ import {
   ACTIVITY_EVENTS,
   ACTIVITY_MAIL,
   AGENDA_LIMIT,
+  SERIES_INSTANCE_MAX_PAGES,
   addressesIn,
   isPlainAddress,
   type MailAgendaEvent,
@@ -579,8 +580,6 @@ const sendMessage = Effect.fn("KinGoogle.sendMessage")(function* (
     eventId: null,
   };
 });
-
-const SERIES_INSTANCE_MAX_PAGES = 20;
 
 const saveEvent = Effect.fn("KinGoogle.saveEvent")(function* (
   http: HttpClient.HttpClient,

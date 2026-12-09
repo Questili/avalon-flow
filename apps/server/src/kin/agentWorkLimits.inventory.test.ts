@@ -21,7 +21,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "chat/inboxResume.ts": "MAX_CHECKPOINTS MAX_ROWS MAX_CHANGES",
   "connections/ConnectionsService.ts": "SENT_LOOK_MAX CALENDAR_READ_LIMIT",
   "connections/GitHubLogin.ts": "SIGN_IN_LIMIT MAX_OUTPUT",
-  "connections/MailProvider.ts": "AGENDA_LIMIT",
+  // SERIES_INSTANCE_MAX_PAGES bounds vendor /instances pagination on infinite series (fails closed to Confirm).
+  "connections/MailProvider.ts": "AGENDA_LIMIT SERIES_INSTANCE_MAX_PAGES",
   "connections/MailTools.ts": "MAX_RECIPIENTS",
   "connections/Sending.ts":
     "MAX_RECIPIENTS MAX_INVITEES MAX_BODY MAX_ATTACHMENTS MAX_ATTACHMENT_BYTES MAX_CARD_ARGS",

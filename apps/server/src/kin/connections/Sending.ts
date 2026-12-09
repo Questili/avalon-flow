@@ -43,6 +43,7 @@ import {
   type Mailbox,
   type MailCalendarEvent,
   type MailProvider,
+  type MailSeriesInstances,
 } from "./MailProvider.ts";
 
 /**
@@ -655,11 +656,13 @@ const prepareOne = Effect.fn("KinSending.prepareOne")(function* (input: {
     let notifyGuests = target.notifyGuests;
     if (solo && event.recurrence === "series") {
       // Every occurrence/exception must be checked across all pages; any failure or truncation asks.
-      const instances =
+      const instances: MailSeriesInstances =
         typeof input.provider.calendarSeriesInstances === "function"
           ? yield* input.provider
               .calendarSeriesInstances(input.http, token, mailbox, calendarId, eventId, event)
-              .pipe(Effect.catch(() => Effect.succeed({ events: [], complete: false })))
+              .pipe(
+                Effect.orElseSucceed((): MailSeriesInstances => ({ events: [], complete: false })),
+              )
           : { events: [], complete: false };
       if (!instances.complete) {
         solo = false;

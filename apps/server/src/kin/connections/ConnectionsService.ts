@@ -4633,7 +4633,21 @@ const make = Effect.gen(function* () {
       }
       return yield* Effect.die("Unreachable: solo calendar path handles only event/eventDelete.");
     });
-    const runSoloCalendar = Effect.fnUntraced(function* () {
+    type CallOut =
+      | {
+          readonly _tag: "done";
+          readonly result: McpSchema.CallToolResult;
+          readonly text: ReturnType<typeof resultText>;
+        }
+      | {
+          readonly _tag: "held";
+          readonly askId: string;
+          readonly result: KinConnectionCallResult;
+        };
+    const runSoloCalendar = Effect.fnUntraced(function* (): Effect.fn.Return<
+      CallOut,
+      KinChatError | SqlError.SqlError
+    > {
       let current = preparedCalendar!;
       for (let attempt = 0; attempt < 3; attempt++) {
         const written = yield* writeSoloCalendarOnce(current.prepared).pipe(Effect.result);
@@ -4673,7 +4687,7 @@ const make = Effect.gen(function* () {
         target: row.connectionId,
         args: loggedArgs,
         allowPersonalMailbox: row.personId != null,
-        execute: () =>
+        execute: (): Effect.Effect<CallOut, KinChatError | SqlError.SqlError> =>
           preparedCalendar !== undefined
             ? runSoloCalendar()
             : (provider === undefined
@@ -4689,8 +4703,8 @@ const make = Effect.gen(function* () {
                     ),
                   )
               ).pipe(
-                Effect.map((result) => ({
-                  _tag: "done" as const,
+                Effect.map((result): CallOut => ({
+                  _tag: "done",
                   result,
                   text: resultText({ label: row.label, tool: definition, result }),
                 })),

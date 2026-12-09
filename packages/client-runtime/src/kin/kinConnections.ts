@@ -111,14 +111,13 @@ export const KIN_CONNECTIONS_COPY = {
   sendsFrom: "Sends from",
   defaultAddress: "default",
   toolsTitle: "Tools",
-  toolsDetail: msg(
+  toolsDetail:
     "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest or on another calendar still ask you. Ask me first: nothing happens until you tap Confirm on a card showing exactly what it will do.",
-  ),
-  modeOff: msg("Off"),
+  modeOff: "Off",
   modeAllowed: msg("Allowed"),
   modeRead: "Read",
   modeAsk: "Ask me",
-  modeAskFirst: msg("Ask me first"),
+  modeAskFirst: "Ask me first",
   modeWaitsForTap: msg("Waits for your tap"),
   toolsDetailHeld: msg(
     "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you tap Confirm on a card showing exactly what it will do.",
@@ -845,6 +844,10 @@ const MAIL_TOOL_GROUP: Readonly<Record<string, KinMailPermission>> = {
   calendar_delete_event: "calendar",
 };
 
+const MAIN_CALENDAR_RULE = msg(
+  "Events and repeating series on your main calendar that only you are on can run without a tap. Anything with another guest or on another calendar asks you first.",
+);
+
 /** Each mail and calendar tool in a person's words, keyed by its stable name. */
 const KIN_MAIL_TOOL_COPY: Readonly<
   Record<string, { readonly title: string; readonly line: string }>
@@ -857,16 +860,12 @@ const KIN_MAIL_TOOL_COPY: Readonly<
   mail_send: { title: "Send an email", line: "A new email from this account." },
   mail_reply: { title: "Reply to a conversation", line: "An answer in a conversation." },
   calendar_save_event: {
-    title: msg("Add or change an event"),
-    line: msg(
-      "Events on your main calendar that only you are on can run without a tap. Anything with another guest or on another calendar asks you first.",
-    ),
+    title: "Add or change an event",
+    line: MAIN_CALENDAR_RULE,
   },
   calendar_delete_event: {
     title: msg("Delete an event"),
-    line: msg(
-      "Events and repeating series on your main calendar that only you are on can run without a tap. Anything with another guest or on another calendar asks you first.",
-    ),
+    line: MAIN_CALENDAR_RULE,
   },
   calendar_decline_event: {
     title: msg("Decline an invitation"),
@@ -887,14 +886,12 @@ export const KIN_MAIL_COPY = {
   providerAccounts: (preset: "google" | "microsoft") =>
     preset === "google" ? "Google accounts" : "Microsoft accounts",
   open: "Open",
-  sectionDetail: msg(
+  sectionDetail:
     "For every company account. Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
-  ),
   /** Under a choice one account's tools don't share. */
   differsByTool: "Set differently for each tool below. Pick one to set them all.",
-  accountDetail: msg(
+  accountDetail:
     "Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
-  ),
   add: "Add company account",
   addTitle: (provider: string) => `Add a ${provider} account`,
   empty: "Add a Google or Microsoft account and your agents can read mail and your calendar.",
@@ -978,9 +975,6 @@ export const KIN_MAIL_PERMISSIONS: ReadonlyArray<{
     ],
   },
 ];
-
-/** A tool's mode in the same words as the rows above it. */
-export const kinMailModeLabel = (mode: KinConnectionToolMode) => kinToolModeOptionLabel(mode, true);
 
 /** One account's value for a permission: one mode, `mixed` across its tools, or null with none. */
 export type KinMailAccountValue = KinConnectionToolMode | "mixed";
@@ -1146,9 +1140,8 @@ export const KIN_CONNECTIONS_LIST = {
   stoppedSeveralDetail: "Agents can't use them until you sign in again. Open each one below.",
   ownMail: "Your own mail",
   companyMail: "Company mail",
-  companyMailDetail: msg(
+  companyMailDetail:
     "Every agent can use these. Sending mail, declining invitations, and events with another guest or on another calendar always wait for you.",
-  ),
   addCompanyMail: "Add company mail",
   /** Company mailboxes shown before "Show N more": about a screen's worth. */
   companyMailShown: 8,

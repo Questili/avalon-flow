@@ -11,6 +11,7 @@ import { billingHint, isBillFile } from "./MailSignals.ts";
 import {
   ACTIVITY_MAIL,
   AGENDA_LIMIT,
+  SERIES_INSTANCE_MAX_PAGES,
   isPlainAddress,
   type MailAgendaEvent,
   type MailArrival,
@@ -311,7 +312,6 @@ const recurrenceOf = (event: unknown) => {
       return null;
   }
 };
-const SERIES_INSTANCE_MAX_PAGES = 20;
 const SERIES_WINDOW_PAD_MS = 366 * DAY_MS;
 
 const seriesWindowOf = (
