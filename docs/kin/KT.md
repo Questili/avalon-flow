@@ -8,7 +8,7 @@ Read this first if you're joining Avalon Flow, whether you're a person or an age
 
 Read [VISION.md](VISION.md) first. It's short, and it overrides any summary that treats Avalon Flow as a single-owner assistant.
 
-In one line: Avalon Flow is a messaging app, built on [T3 Code](https://github.com/pingdotgg/t3code), from which the owner runs a company on his phone. AI leads (one per domain: engineering, growth, finance and so on) and people talk in DMs and groups. Leads decide, remember and follow up. The actual work runs in ordinary T3 threads ("workers"). The owner level (the owner and his co-owners) approves privileged actions, by signing on a phone; who may do what is in [RULES.md](RULES.md).
+In one line: Avalon Flow is a messaging app, built on [T3 Code](https://github.com/pingdotgg/t3code), from which the owner runs a company on his phone. AI leads (one per domain: engineering, growth, finance and so on) and people talk in DMs and groups. Leads decide, remember and follow up. The actual work runs in ordinary T3 threads ("workers"). The owner level (the owner and his co-owners) controls privileged actions directly through each operation's own gate, without phone-signed approvals; who may do what is in [RULES.md](RULES.md).
 
 [DESIGN.md](DESIGN.md) is the full design, [PLAN.md](PLAN.md) the roadmap, and [specs/](specs/) describe each area as built.
 
