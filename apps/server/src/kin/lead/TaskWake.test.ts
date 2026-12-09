@@ -15,6 +15,8 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -196,4 +198,122 @@ it.effect("resumes delivering task notices after the domain event stream fails",
     if (event._tag !== "task.finished") assert.fail(`Unexpected event: ${event._tag}`);
     assert.deepStrictEqual([event.messageId, event.chatId], [notice, "org:owner-chat"]);
   }).pipe(Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
+const seedLead = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "w0" });
+  yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at)
+      VALUES (${leadThread}, ${orgId}, ${agentId}, '2026-11-08T00:00:00.000Z')`;
+});
+const updated = (id: string) => ({
+  id: EventId.make(`event-${id}`),
+  threadId: leadThread,
+  occurredAt: DateTime.makeUnsafe(0),
+  type: "message.updated" as const,
+  payload: message(id, `run-${id}`),
+});
+
+it.effect("a notice that couldn't be queued is queued on its retry", () =>
+  Effect.gen(function* () {
+    yield* seedLead;
+    const refused = yield* Deferred.make<void>();
+    const delivered = yield* Deferred.make<KinEvent>();
+    let subscriptions = 0;
+    let attempts = 0;
+    yield* Layer.build(
+      TaskWake.layer.pipe(
+        Layer.provideMerge(
+          Layer.mock(KinEventQueue)({
+            enqueue: (event) =>
+              attempts++ === 0
+                ? Deferred.succeed(refused, undefined).pipe(
+                    Effect.andThen(Effect.die("invented queue failure")),
+                  )
+                : Deferred.succeed(delivered, event).pipe(Effect.as({ event, duplicate: false })),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadRecords: () => Effect.succeed({ messages: [], runs: [] } as never),
+            streamDomainEvents: Stream.suspend(() => {
+              subscriptions++;
+              return Stream.make(updated(notice)).pipe(Stream.concat(Stream.never));
+            }),
+          }),
+        ),
+      ),
+    );
+    yield* Deferred.await(refused);
+    yield* TestClock.adjust(1_000);
+    const event = yield* Deferred.await(delivered);
+    if (event._tag !== "task.finished") assert.fail(`Unexpected event: ${event._tag}`);
+    assert.strictEqual(event.messageId, notice);
+    // The feed itself never failed, so it was never followed again.
+    assert.strictEqual(subscriptions, 1);
+  }).pipe(Effect.provide(KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
+);
+
+it.effect(
+  "one notice that always fails holds back neither the rest of the scan nor live ones",
+  () => {
+    const warnings: Array<string> = [];
+    return Effect.gen(function* () {
+      yield* seedLead;
+      const queued = yield* Queue.unbounded<string>();
+      let badTries = 0;
+      let subscriptions = 0;
+      const waiting = ["notice-a", "notice-b", "notice-c"];
+      yield* Layer.build(
+        TaskWake.layer.pipe(
+          Layer.provideMerge(
+            Layer.mock(KinEventQueue)({
+              enqueue: (event) =>
+                event._tag === "task.finished" && event.messageId === "notice-a"
+                  ? Effect.sync(() => badTries++).pipe(
+                      Effect.andThen(Effect.die("invented broken notice")),
+                    )
+                  : Queue.offer(queued, event._tag === "task.finished" ? event.messageId : "").pipe(
+                      Effect.as({ event, duplicate: false }),
+                    ),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              // Three notices wait from before a restart; the broken one is first.
+              getThreadRecords: () =>
+                Effect.succeed({
+                  messages: waiting.map((id) => message(id, `run-${id}`)),
+                  runs: waiting.map((id, index) => run(`run-${id}`, index + 2, id, "running")),
+                } as never),
+              streamDomainEvents: Stream.suspend(() => {
+                subscriptions++;
+                return Stream.make(updated("notice-live")).pipe(Stream.concat(Stream.never));
+              }),
+            }),
+          ),
+        ),
+      );
+      yield* TestClock.adjust("10 seconds");
+      const got = [
+        yield* Queue.take(queued),
+        yield* Queue.take(queued),
+        yield* Queue.take(queued),
+      ].toSorted();
+      assert.deepStrictEqual(got, ["notice-b", "notice-c", "notice-live"]);
+      assert.strictEqual(badTries, 3);
+      assert.strictEqual(subscriptions, 1);
+      assert.lengthOf(
+        warnings.filter((line) => line.includes("couldn't queue a finished-task notice")),
+        1,
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          KinPersistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())),
+          Logger.layer([Logger.make((entry) => void warnings.push(String(entry.message)))]),
+        ),
+      ),
+    );
+  },
 );
