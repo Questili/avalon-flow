@@ -849,29 +849,35 @@ const decodeHrefEntities = (raw: string) =>
       })
     : raw;
 
-/**
- * Canonical web address for exact-token matching: lowercase scheme/host and default port via `URL`,
- * fragment stripped, and at most one trailing slash removed from a non-root path.
- */
-export const normalizeWebAddress = (raw: string): string | undefined => {
+const parseWebAddress = (
+  raw: string,
+): { readonly key: string; readonly canonical: string } | undefined => {
   if (!URL.canParse(raw)) return undefined;
   const url = new URL(raw);
   if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
   url.hash = "";
+  const canonical = url.href;
   if (url.pathname.length > 1 && url.pathname.endsWith("/"))
     url.pathname = url.pathname.slice(0, -1);
-  return url.href;
+  return { key: url.href, canonical };
 };
 
 /**
- * Extracts normalized http(s) URL tokens from text (and optionally HTML `href` values).
+ * Canonical web address key for exact-token matching: lowercase scheme/host and default port via
+ * `URL`, fragment stripped, and at most one trailing slash removed from a non-root path.
+ */
+export const normalizeWebAddress = (raw: string): string | undefined => parseWebAddress(raw)?.key;
+
+/**
+ * Extracts canonical http(s) URL tokens from text (and optionally HTML `href` values), deduped by
+ * `normalizeWebAddress` while preserving the source's trailing slash for fetching.
  * Naturally bounded by the already-bounded size of the text read; no link-count cap.
  */
 export const extractWebLinks = (
   text: string,
   options?: { readonly htmlHref?: boolean },
 ): ReadonlyArray<string> => {
-  const found = new Set<string>();
+  const found = new Map<string, string>();
   const source =
     options?.htmlHref === true && /href\s*=/i.test(text)
       ? text.replace(HTML_HREF, (whole, doubleQ?: string, singleQ?: string, bare?: string) => {
@@ -880,16 +886,15 @@ export const extractWebLinks = (
         })
       : text;
   for (const match of source.matchAll(URL_TOKEN)) {
-    const normalized = normalizeWebAddress(stripTrailing(match[1]!));
-    if (normalized !== undefined) found.add(normalized);
+    const parsed = parseWebAddress(stripTrailing(match[1]!));
+    if (parsed !== undefined && !found.has(parsed.key)) found.set(parsed.key, parsed.canonical);
   }
-  return [...found];
+  return [...found.values()];
 };
 
-/** Per wake-up, the normalized web addresses it read (`web_page`, mail, files): newest 200 turns. */
-const pagesSeen = new Map<string, Set<string>>();
+/** Per wake-up, `normalizeWebAddress` -> canonical recorded URL it read: newest 200 turns. */
+const pagesSeen = new Map<string, Map<string, string>>();
 const turnKey = (turn: Pick<Turn, "orgId" | "wakeupId">) => `${turn.orgId} ${turn.wakeupId}`;
-const pageKey = normalizeWebAddress;
 
 /** Pages the turn read, and the links they gave, which it may open after outside text. */
 export const rememberPages = (
@@ -898,12 +903,12 @@ export const rememberPages = (
 ) =>
   Effect.sync(() => {
     const key = turnKey(turn);
-    const seen = pagesSeen.get(key) ?? new Set<string>();
+    const seen = pagesSeen.get(key) ?? new Map<string, string>();
     pagesSeen.delete(key);
     pagesSeen.set(key, seen);
     for (const address of addresses) {
-      const page = pageKey(address);
-      if (page !== undefined) seen.add(page);
+      const parsed = parseWebAddress(address);
+      if (parsed !== undefined && !seen.has(parsed.key)) seen.set(parsed.key, parsed.canonical);
     }
     for (const old of pagesSeen.keys()) {
       if (pagesSeen.size <= PAGES_TURNS) break;
@@ -917,18 +922,18 @@ export const rememberTextLinks = (
   texts: ReadonlyArray<string | null | undefined>,
 ) =>
   Effect.suspend(() => {
-    const found = new Set<string>();
+    const found: Array<string> = [];
     for (const text of texts) {
       if (text === null || text === undefined || text === "") continue;
-      for (const link of extractWebLinks(text, { htmlHref: true })) found.add(link);
+      for (const link of extractWebLinks(text, { htmlHref: true })) found.push(link);
     }
-    return found.size === 0 ? Effect.void : rememberPages(turn, [...found]);
+    return found.length === 0 ? Effect.void : rememberPages(turn, found);
   });
 
-/** Whether the turn read this page, or something it read links to it. */
-const pageSeen = (turn: Pick<Turn, "orgId" | "wakeupId">, address: string) => {
-  const page = pageKey(address);
-  return page !== undefined && pagesSeen.get(turnKey(turn))?.has(page) === true;
+/** The recorded canonical URL if this turn read it or saw it linked, else undefined. */
+const seenPage = (turn: Pick<Turn, "orgId" | "wakeupId">, address: string): string | undefined => {
+  const page = normalizeWebAddress(address);
+  return page === undefined ? undefined : pagesSeen.get(turnKey(turn))?.get(page);
 };
 
 const QUOTE_LINE = /^[ \t]*>/;
@@ -938,6 +943,8 @@ const FORWARDED_DIVIDER =
   /^[ \t]*-{2,}[ \t]*(?:original message|forwarded message|begin forwarded message)[ \t]*-*[ \t]*$/i;
 const FORWARDED_INTRO = /^[ \t]*(?:begin[ \t]+)?forwarded message:[ \t]*$/i;
 const FROM_HEADER = /^[ \t]*from:(?:[ \t]|$)/i;
+const MAIL_HEADER_STRONG = /^[ \t]*(?:sent|date|reply-to):(?:[ \t]|$)/i;
+const MAIL_HEADER_ANY = /^[ \t]*(?:from|sent|date|to|cc|subject|reply-to):(?:[ \t]|$)/i;
 const ON_WROTE_LINE = /^[ \t]*on\b.+\bwrote:[ \t]*$/i;
 const ON_START = /^[ \t]*on\b/i;
 const WROTE_END = /\bwrote:[ \t]*$/i;
@@ -947,15 +954,19 @@ export const stripWebFragment = (address: string) => {
   return hash < 0 ? address : address.slice(0, hash);
 };
 
-// Pasted emails land in `kin_messages.body` as plain text, so skip `>` quotes and fenced blocks
-// and stop at forwarded/reply markers (anything below has no reliable end delimiter).
-const ownTypedText = (body: string) => {
+const unquote = (line: string) => line.replace(/^[ \t]*(?:>[ \t]*)+/, "");
+
+// Pasted emails land in `kin_messages.body` as plain text, so separate `>` quotes, fenced blocks,
+// and forwarded/reply blocks (anything below has no reliable end delimiter) from typed lines.
+const splitTypedText = (body: string) => {
   const lines = body.split(/\r?\n/);
-  const kept: Array<string> = [];
+  const typed: Array<string> = [];
+  const quoted: Array<string> = [];
   let fence: { readonly char: string; readonly length: number } | undefined;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
     if (fence !== undefined) {
+      quoted.push(line);
       const close = FENCE_LINE.exec(line)?.[1];
       if (
         close !== undefined &&
@@ -966,9 +977,13 @@ const ownTypedText = (body: string) => {
         fence = undefined;
       continue;
     }
-    if (QUOTE_LINE.test(line)) continue;
+    if (QUOTE_LINE.test(line)) {
+      quoted.push(unquote(line));
+      continue;
+    }
     const open = FENCE_LINE.exec(line)?.[1];
     if (open !== undefined) {
+      quoted.push(line);
       fence = { char: open[0]!, length: open.length };
       continue;
     }
@@ -977,52 +992,94 @@ const ownTypedText = (body: string) => {
       FORWARDED_INTRO.test(line) ||
       FROM_HEADER.test(line) ||
       ON_WROTE_LINE.test(line)
-    )
+    ) {
+      quoted.push(...lines.slice(i).map(unquote));
       break;
+    }
     const next = lines[i + 1];
     if (
-      ON_START.test(line) &&
       next !== undefined &&
-      next.trim() !== "" &&
-      !QUOTE_LINE.test(next) &&
-      WROTE_END.test(next)
-    )
+      ((ON_START.test(line) &&
+        next.trim() !== "" &&
+        !QUOTE_LINE.test(next) &&
+        WROTE_END.test(next)) ||
+        (MAIL_HEADER_ANY.test(line) &&
+          MAIL_HEADER_ANY.test(next) &&
+          (MAIL_HEADER_STRONG.test(line) || MAIL_HEADER_STRONG.test(next))))
+    ) {
+      quoted.push(...lines.slice(i).map(unquote));
       break;
-    kept.push(line);
+    }
+    typed.push(line);
   }
-  return kept.join("\n");
+  return {
+    typedText: typed.join("\n"),
+    quotedText: quoted.join("\n"),
+    hasQuoted: quoted.length > 0,
+  };
 };
 
-const typedAddresses = (body: string): ReadonlySet<string> =>
-  new Set(extractWebLinks(ownTypedText(body)));
-
-/** Whether a person's own unquoted message that woke this turn carries the address as a token. */
-const personGave = Effect.fnUntraced(function* (turn: Turn, address: string) {
-  const wanted = normalizeWebAddress(address);
-  if (wanted === undefined) return false;
+/** Chat messages that woke this turn, split into the person's own text and any pasted/quoted part. */
+const wakingMessages = Effect.fnUntraced(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
+  const rows = yield* sql<{ body: string; typed: number }>`SELECT m.body,
+      CASE WHEN ${typedBy(sql, "m", sql.literal("json_extract(e.json, '$.provenance.personId')"), sql.literal("json_extract(e.json, '$.chatId')"))}
+        THEN 1 ELSE 0 END AS typed
+    FROM kin_events e
     JOIN kin_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
       AND m.chat_id = json_extract(e.json, '$.chatId')
     WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
-      AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message'
-      AND ${typedBy(sql, "m", sql.literal("json_extract(e.json, '$.provenance.personId')"), sql.literal("json_extract(e.json, '$.chatId')"))}`;
-  return rows.some((row) => typedAddresses(row.body).has(wanted));
+      AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message'`;
+  return rows.map((row) => ({ ...splitTypedText(row.body), typed: row.typed === 1 }));
 });
 
+const typedMatch = (
+  messages: ReadonlyArray<{ readonly typed: boolean; readonly typedText: string }>,
+  address: string,
+): string | undefined => {
+  const wanted = normalizeWebAddress(address);
+  if (wanted === undefined) return undefined;
+  for (const message of messages) {
+    if (!message.typed) continue;
+    for (const link of extractWebLinks(message.typedText)) {
+      if (normalizeWebAddress(link) === wanted) return link;
+    }
+  }
+  return undefined;
+};
+
+type WebAddressDecision =
+  | { readonly _tag: "open"; readonly url: string; readonly matched: boolean }
+  | { readonly _tag: "refused" };
+
 /**
- * Shared address rule for fetching a web page after outside text (`web_page`, Claude `WebFetch`,
- * ACP `fetch`): the normalized address (ignoring `#fragment`) must be either a link this turn was
- * shown (`pageSeen`) or one a person typed in this chat (`personGave`).
+ * Shared address rule for fetching a web page (`web_page`, Claude `WebFetch`, ACP `fetch`).
+ * Once outside text is in the turn (read by a tool or pasted/quoted in a waking chat message),
+ * only a link shown verbatim (including inside a paste) or typed outside quotes opens, always at
+ * its recorded canonical spelling rather than the agent's.
  */
-export const webAddressAllowed = Effect.fn("KinOutsideContent.webAddressAllowed")(function* (
+export const webAddressForFetch = Effect.fn("KinOutsideContent.webAddressForFetch")(function* (
   turn: Turn,
   address: string,
-) {
+  options?: { readonly outside?: boolean },
+): Effect.fn.Return<WebAddressDecision, SqlError, SqlClient.SqlClient> {
   const clean = stripWebFragment(address.trim());
-  if (normalizeWebAddress(clean) === undefined) return false;
-  if (pageSeen(turn, clean)) return true;
-  return yield* personGave(turn, clean);
+  const seen = seenPage(turn, clean);
+  if (seen !== undefined) return { _tag: "open", url: seen, matched: true };
+  const outside = options?.outside ?? (yield* outsideRead(turn));
+  const messages = yield* wakingMessages(turn);
+  const hasQuoted = messages.some((message) => message.hasQuoted);
+  const quotedTexts = messages
+    .filter((message) => message.typed && message.hasQuoted)
+    .map((message) => message.quotedText);
+  if (quotedTexts.length > 0) yield* rememberTextLinks(turn, quotedTexts);
+  if (outside || hasQuoted) {
+    const matched = typedMatch(messages, clean) ?? seenPage(turn, clean);
+    return matched === undefined
+      ? { _tag: "refused" }
+      : { _tag: "open", url: matched, matched: true };
+  }
+  return { _tag: "open", url: clean, matched: false };
 });
 
 /**
