@@ -951,7 +951,7 @@ const stopThreadTree = Effect.fn("KinStop.stopThreadTree")(function* (
   return active !== undefined;
 });
 
-const isMissingThread = (error: { readonly _tag: string; readonly cause?: unknown }) =>
+export const isMissingThread = (error: { readonly _tag: string; readonly cause?: unknown }) =>
   error._tag === "OrchestratorProjectionError" &&
   typeof error.cause === "object" &&
   error.cause !== null &&
