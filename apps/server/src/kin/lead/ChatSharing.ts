@@ -409,6 +409,8 @@ export const settleCards = Effect.fn("KinChatSharing.settleCards")(function* (in
     JOIN kin_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
     WHERE w.org_id = ${input.orgId} AND w.chat_id = ${input.chatId} AND w.closed_at IS NULL
       AND m.seq < ${chat.from} AND w.type NOT IN ('approval', 'task')
+      AND NOT EXISTS (SELECT 1 FROM kin_connection_asks ca
+        WHERE ca.org_id = w.org_id AND ca.widget_id = w.widget_id AND ca.state = 'sending')
     ORDER BY m.seq, w.widget_id`;
   if (rows.length === 0) return;
   const lead = yield* liveLead(sql, input.orgId, {
