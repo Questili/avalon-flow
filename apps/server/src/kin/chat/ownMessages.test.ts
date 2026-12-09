@@ -999,3 +999,48 @@ it.effect(
       }).pipe(Effect.provide(layer)),
     ),
 );
+
+it.effect(
+  "a replaced message keeps its after-reading label through a clean rewrite, naming at most eight sources",
+  () =>
+    Effect.andThen(
+      TestClock.setTime(IST_MON_0930),
+      Effect.gen(function* () {
+        const { chats, repo, owner, orgId, chatOf, say, wake } = yield* ambermill;
+        const asked = yield* chats.send(owner, {
+          chatId: chatOf("finance"),
+          body: "Put the terms right when you know them.",
+          clientMessageId: "ask-terms",
+        });
+        const read = () =>
+          repo
+            .getMessage({ orgId, messageId: KinMessageId.make("m-terms") })
+            .pipe(Effect.map((one) => Option.getOrThrow(one).afterReading));
+        for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+          const turn = yield* wake("finance");
+          if (n === 1) yield* say("finance", "m-terms", "Lumen Grove's terms are 30 days.");
+          yield* markOutside({ orgId, wakeupId: turn }, "mail-connection", [
+            { k: "mail", id: "mail-connection", from: "Invented Sender", subject: `Terms ${n}` },
+          ]);
+          const replaced = yield* callAs("finance", "message_replace", {
+            messageId: "m-terms",
+            body: `Lumen Grove's terms are now ${30 + n} days.`,
+          });
+          assert.isTrue(replaced.ok, replaced.text);
+        }
+        const label = (yield* read()) ?? "";
+        assert.lengthOf(label.split("; "), 8, label);
+        assert.include(label, "Terms 1");
+
+        // Her own typed words wake a turn that read nothing; it rewrites every line, and the
+        // label stays: those words were in front of it when it wrote.
+        yield* wake("finance", asked);
+        const clean = yield* callAs("finance", "message_replace", {
+          messageId: "m-terms",
+          body: "Ask Meera for the current payment schedule.",
+        });
+        assert.isTrue(clean.ok, clean.text);
+        assert.strictEqual(yield* read(), label);
+      }).pipe(Effect.provide(layer)),
+    ),
+);

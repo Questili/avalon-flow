@@ -11,12 +11,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { oneLine } from "../text.ts";
-import {
-  outsideStamp,
-  renderSource,
-  stampedTextSurvives,
-  turnAllTypedByPerson,
-} from "../lead/OutsideContent.ts";
+import { joinRenderedSources, outsideStamp, renderSource } from "../lead/OutsideContent.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import * as Questions from "../questions/openQuestions.ts";
@@ -412,40 +407,29 @@ const AFTER_READING = "message-after-reading:";
 
 /**
  * Words put in place by a turn that read outside text say so to the chat's people, as a relay
- * does (`afterReading`), named as much as everyone there may see. A later clean turn keeps the
- * label unless a person's own words replaced every line it covered (`replacementStamp`'s rule).
+ * does (`afterReading`), named as much as everyone there may see. A later turn that read nothing
+ * keeps the label: the words it replaces were always in front of it (its unread and recent
+ * messages), so it can't show its own words don't follow them. Withdrawing the message ends it.
  */
 const replacedAfterReading = Effect.fnUntraced(function* (
   turn: Turn,
   chatId: KinChatId,
   messageId: KinMessageId,
-  before: string,
-  after: string,
 ) {
+  const read = yield* outsideStamp(turn);
+  if (read === undefined) return;
   const sql = yield* SqlClient.SqlClient;
   const key = `${AFTER_READING}${messageId}`;
   const [prior] = yield* sql<{ label: string }>`SELECT outside_from AS label
     FROM kin_event_outside WHERE org_id = ${turn.orgId} AND event_id = ${key}`;
-  const read = yield* outsideStamp(turn);
-  if (read === undefined) {
-    if (
-      prior !== undefined &&
-      (yield* turnAllTypedByPerson(turn)) &&
-      !stampedTextSurvives(before, after)
-    )
-      yield* sql`DELETE FROM kin_event_outside WHERE org_id = ${turn.orgId} AND event_id = ${key}`;
-    return;
-  }
   const [others] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
     FROM kin_chat_members p WHERE p.org_id = ${turn.orgId} AND p.chat_id = ${chatId}
       AND p.principal_kind = 'person' AND p.left_at IS NULL
       AND NOT ${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}`;
-  const label = [
-    ...new Set([
-      ...(prior?.label.split("; ") ?? []),
-      ...renderSource(read, (others?.count ?? 0) === 0).split("; "),
-    ]),
-  ].join("; ");
+  const label = joinRenderedSources([
+    ...(prior === undefined ? [] : [prior.label]),
+    renderSource(read, (others?.count ?? 0) === 0),
+  ]);
   yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
     VALUES (${turn.orgId}, ${key}, ${label})
     ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = excluded.outside_from`;
@@ -489,7 +473,7 @@ export const replaceOwn = Effect.fn("KinOwnMessages.replace")(function* (
     : sql`INSERT INTO kin_message_names (org_id, message_id, names_json)
         VALUES (${input.orgId}, ${leadId}, ${encodeNames(named.names)})
         ON CONFLICT (org_id, message_id) DO UPDATE SET names_json = excluded.names_json`;
-  yield* replacedAfterReading(input, row.chatId, leadId, row.body, named.body);
+  yield* replacedAfterReading(input, row.chatId, leadId);
   yield* told(input.orgId, leadId, []);
   yield* recordMessageOutsideMedia({
     orgId: input.orgId,

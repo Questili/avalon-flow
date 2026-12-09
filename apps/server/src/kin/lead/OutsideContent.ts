@@ -539,6 +539,10 @@ export const renderSource = (stamp: string, detailed: boolean, reader?: string) 
   return text;
 };
 
+/** Rendered labels' sources, each once and at most `READS_MAX`, the earliest kept as a stamp's. */
+export const joinRenderedSources = (labels: ReadonlyArray<string>) =>
+  [...new Set(labels.flatMap((label) => label.split("; ")))].slice(0, READS_MAX).join("; ");
+
 /** Why an ask from a turn that read outside text is refused, by every path that asks. */
 export const OUTSIDE_ASK = "An ask can't carry information from outside the company.";
 
