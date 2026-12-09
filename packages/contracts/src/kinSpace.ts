@@ -295,14 +295,15 @@ const decodeContainerTree = Effect.fnUntraced(function* (
     return new SchemaIssue.Composite(ast, [new SchemaIssue.Pointer(path, issue)], input, options);
   };
   levels.push({ shell: yield* decodeShell(input, options).pipe(Effect.mapError(at)), out: [] });
-  while (true) {
+  let whole: KinSpaceContainer | undefined;
+  while (levels.length > 0) {
     const top = levels[levels.length - 1]!;
     if (top.out.length === top.shell.blocks.length) {
       levels.pop();
       const built: KinSpaceContainer = { ...top.shell, blocks: top.out };
       const parent = levels[levels.length - 1];
-      if (parent === undefined) return built;
-      parent.out.push(built);
+      if (parent === undefined) whole = built;
+      else parent.out.push(built);
       continue;
     }
     const raw = top.shell.blocks[top.out.length];
@@ -310,6 +311,7 @@ const decodeContainerTree = Effect.fnUntraced(function* (
       levels.push({ shell: yield* decodeShell(raw, options).pipe(Effect.mapError(at)), out: [] });
     else top.out.push(yield* decodeLeaf(raw, options).pipe(Effect.mapError(at)));
   }
+  return whole!;
 });
 
 /** Gives the declared container its recursive shape in JSON Schema, so agents see its parts. */

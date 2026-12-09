@@ -164,9 +164,6 @@ const parsedOf = (json: string | null): Parsed => ({
 const revKey = (orgId: string, space: string, personId: string, rev: number) =>
   `${orgId}\u0000${space}\u0000${personId}\u0000${rev}`;
 
-/** Test/diagnostic helper: how many parsed revisions are kept for a SqlClient. */
-export const cachedBodyCount = (sql: SqlClient.SqlClient) => bodyCaches.get(sql)?.byRev.size ?? 0;
-
 const bodyCacheOf = (sql: SqlClient.SqlClient) => {
   let cache = bodyCaches.get(sql);
   if (cache === undefined) {
