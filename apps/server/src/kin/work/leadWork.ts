@@ -57,6 +57,7 @@ import {
   entryAfterReading,
   expenseFileRefusal,
   markLabelledRead,
+  renderLabelledForAgent,
   renderSource,
 } from "../lead/OutsideContent.ts";
 import { privateTo } from "../connections/privateTurn.ts";
@@ -2520,9 +2521,18 @@ const runQuery = Effect.fnUntraced(function* (lead: Lead, input: typeof QueryInp
       ORDER BY c.record_id, c.seq`;
     for (const one of stamped) {
       if (!afterByRecord.has(one.recordId))
-        afterByRecord.set(one.recordId, renderSource(one.source, team === undefined, reader));
+        afterByRecord.set(
+          one.recordId,
+          yield* renderLabelledForAgent({
+            turn: lead,
+            kind: "record",
+            id: one.recordId,
+            stamp: one.source,
+            detailed: team === undefined,
+            reader,
+          }),
+        );
     }
-    for (const recordId of afterByRecord.keys()) yield* markLabelledRead(lead, "record", recordId);
   }
   const withAfterReading = <A extends typeof Row.Type>(row: RecordRow, shown: A): A => {
     const afterReading = afterByRecord.get(row.recordId);

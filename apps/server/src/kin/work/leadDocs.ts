@@ -47,7 +47,7 @@ import {
   markOutside,
   outsideStamp,
   rememberTextLinks,
-  renderSource,
+  renderLabelledForAgent,
   turnAllTypedByPerson,
 } from "../lead/OutsideContent.ts";
 import { privateTo } from "../connections/privateTurn.ts";
@@ -1168,10 +1168,16 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
       if (one.outsideSource !== null)
         docOutside.set(
           one.recordId,
-          renderSource(one.outsideSource, sourceViewer.detailed, sourceViewer.reader),
+          yield* renderLabelledForAgent({
+            turn: lead,
+            kind: "doc",
+            id: one.recordId,
+            stamp: one.outsideSource,
+            detailed: sourceViewer.detailed,
+            reader: sourceViewer.reader,
+          }),
         );
     }
-    for (const recordId of docOutside.keys()) yield* markLabelledRead(lead, "doc", recordId);
   }
   return {
     ...(widened ? { widened: WIDENED } : {}),

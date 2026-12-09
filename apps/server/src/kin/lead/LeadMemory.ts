@@ -97,12 +97,11 @@ import {
   OUTSIDE_SCHEDULE_REFUSAL,
   followsOutsideRead,
   labelledReadInTurn,
-  markLabelledRead,
   outsideRead,
   outsideStamp,
   outsideToolAllowed,
   recordSetup,
-  renderSource,
+  renderLabelledForAgent,
   setUpHere,
   snapshotSource,
   stampedTextSurvives,
@@ -1685,15 +1684,26 @@ const make = Effect.gen(function* () {
           ctx.orgId,
           shown.map((item) => item.head.id),
         );
-        for (const itemId of outside.keys())
-          yield* markLabelledRead(ctx, "memory", itemId).pipe(provideSql);
+        const renderedOutside = new Map<string, string>();
+        for (const [itemId, stamp] of outside)
+          renderedOutside.set(
+            itemId,
+            yield* renderLabelledForAgent({
+              turn: ctx,
+              kind: "memory",
+              id: itemId,
+              stamp,
+              detailed: false,
+              reader,
+            }).pipe(provideSql),
+          );
         return shown.map((item) => {
           const { body: _body, ...head } = shareable(item);
-          const stamp = outside.get(item.head.id);
+          const afterReading = renderedOutside.get(item.head.id);
           return {
             ...head,
             duplicate: (counts.get(item.head.id) ?? 0) > 1,
-            ...(stamp === undefined ? {} : { afterReading: renderSource(stamp, false, reader) }),
+            ...(afterReading === undefined ? {} : { afterReading }),
           };
         });
       }
@@ -1723,8 +1733,19 @@ const make = Effect.gen(function* () {
         ctx.orgId,
         shown.map((item) => item.id),
       );
-      for (const itemId of outside.keys())
-        yield* markLabelledRead(ctx, "memory", itemId).pipe(provideSql);
+      const renderedOutside = new Map<string, string>();
+      for (const [itemId, stamp] of outside)
+        renderedOutside.set(
+          itemId,
+          yield* renderLabelledForAgent({
+            turn: ctx,
+            kind: "memory",
+            id: itemId,
+            stamp,
+            detailed: true,
+            reader,
+          }).pipe(provideSql),
+        );
       const made = shown.flatMap((item) =>
         item.kind === "deferral" && item.source_event !== undefined ? [item.source_event] : [],
       );
@@ -1739,7 +1760,7 @@ const make = Effect.gen(function* () {
             ),
       );
       return shown.map((item) => {
-        const stamp = outside.get(item.id);
+        const afterReading = renderedOutside.get(item.id);
         return {
           id: item.id,
           kind: item.kind,
@@ -1758,7 +1779,7 @@ const make = Effect.gen(function* () {
           ...(item.source_event !== undefined && makers.has(item.source_event)
             ? { agent: makers.get(item.source_event)! }
             : {}),
-          ...(stamp === undefined ? {} : { afterReading: renderSource(stamp, true, reader) }),
+          ...(afterReading === undefined ? {} : { afterReading }),
         };
       });
     }, Effect.mapError(failure)),
@@ -1781,9 +1802,17 @@ const make = Effect.gen(function* () {
         )) ?? undefined;
       const outside = yield* outsideLabelsOf(ctx.orgId, [item.head.id]);
       const stamp = outside.get(item.head.id);
-      if (stamp !== undefined)
-        yield* markLabelledRead(ctx, "memory", item.head.id).pipe(provideSql);
-      const afterReading = stamp === undefined ? undefined : renderSource(stamp, !shared, reader);
+      const afterReading =
+        stamp === undefined
+          ? undefined
+          : yield* renderLabelledForAgent({
+              turn: ctx,
+              kind: "memory",
+              id: item.head.id,
+              stamp,
+              detailed: !shared,
+              reader,
+            }).pipe(provideSql);
       // Review dates and invalidation are not in the projection, so a shared turn never gets them.
       if (shared)
         return {

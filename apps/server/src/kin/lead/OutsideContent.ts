@@ -1150,26 +1150,28 @@ export const outsideToolAllowed = Effect.fn("KinOutsideContent.allowed")(
   ),
 );
 
-const MARKDOWN_HEADING = /^#{1,6}(?:\s|$)/;
+const LEADING_HEADING = /^#{1,6}[ \t]+/;
 const MIN_UNIT_WORD_CHARS = 5;
+const DIGIT_RUN = /\d{3,}/;
 
 const normalizeOutsideText = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
 
+const stripHeadingMarker = (line: string) => line.trim().replace(LEADING_HEADING, "");
+
 const isMeaningfulUnit = (normalized: string) =>
-  normalized.length > 0 && (normalized.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= MIN_UNIT_WORD_CHARS;
+  normalized.length > 0 &&
+  ((normalized.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= MIN_UNIT_WORD_CHARS ||
+    DIGIT_RUN.test(normalized));
 
 const outsideTextUnits = (text: string): ReadonlyArray<string> => {
   const units = new Set<string>();
-  const nonHeadingLines = text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => !MARKDOWN_HEADING.test(line));
-  for (const line of nonHeadingLines) {
-    const normalized = normalizeOutsideText(line);
+  for (const line of text.split(/\r?\n/)) {
+    const normalized = normalizeOutsideText(stripHeadingMarker(line));
     if (isMeaningfulUnit(normalized)) units.add(normalized);
   }
-  for (const paragraph of nonHeadingLines.join("\n").split(/\n\s*\n+/)) {
-    const normalized = normalizeOutsideText(paragraph);
+  for (const paragraph of text.split(/\r?\n\s*\r?\n+/)) {
+    const cleaned = paragraph.split(/\r?\n/).map(stripHeadingMarker).join(" ");
+    const normalized = normalizeOutsideText(cleaned);
     if (isMeaningfulUnit(normalized)) units.add(normalized);
   }
   return [...units];
@@ -1192,10 +1194,9 @@ const containsNormalizedUnit = (haystack: string, needle: string): boolean => {
 };
 
 /**
- * Whether any non-empty substantive line or paragraph of previously stamped text still survives in
- * the new value(s) after trimming, collapsing whitespace, and lowercasing. Skips markdown heading
- * lines and trivially short lines so headings and short tokens do not pin a label across a full
- * rewrite. Shared by memory, records, project notes, and docs on the agent write path.
+ * Whether any substantive line or paragraph of previously stamped text survives in the new value(s)
+ * after stripping leading `#` markers, collapsing whitespace, and lowercasing (units need >= 5 word
+ * chars or a 3+ digit run). Shared across memory, records, project notes, and docs on agent writes.
  */
 export const stampedTextSurvives = (
   stamped: string | ReadonlyArray<string>,
@@ -1241,6 +1242,80 @@ export const labelledReadInTurn = Effect.fn("KinOutsideContent.labelledReadInTur
   id: string,
 ) {
   return (yield* storedStamp(turn.orgId, labelledReadKey(turn.wakeupId, kind, id))) !== undefined;
+});
+
+/**
+ * Renders an item's outside-source label for an agent turn AND records that the turn saw this
+ * labelled item so it cannot later clear the label by rewording it in the same turn.
+ */
+export const renderLabelledForAgent = Effect.fn("KinOutsideContent.renderLabelledForAgent")(
+  function* (input: {
+    readonly turn: Pick<Turn, "orgId" | "wakeupId">;
+    readonly kind: LabelledItemKind;
+    readonly id: string;
+    readonly stamp: string;
+    readonly detailed: boolean;
+    readonly reader?: string | undefined;
+  }) {
+    yield* markLabelledRead(input.turn, input.kind, input.id);
+    return renderSource(input.stamp, input.detailed, input.reader);
+  },
+);
+
+/**
+ * Records read-backs for any outside-labelled records or docs whose titles/snippets were shown to
+ * an agent in a prompt section (Work, Pulse, Playbooks, What we sell, events) or tool result.
+ * Never writes `kin_wakeup_outside_reads`, so the turn stays unmarked (0c-label only).
+ */
+export const markLabelledRecordsShown = Effect.fn("KinOutsideContent.markLabelledRecordsShown")(
+  function* (
+    turn: Pick<Turn, "orgId" | "wakeupId">,
+    shown: {
+      readonly recordIds?: ReadonlyArray<string>;
+      readonly keys?: ReadonlyArray<string>;
+    },
+  ) {
+    const recordIds = [...new Set(shown.recordIds ?? [])];
+    const keys = [...new Set(shown.keys ?? [])];
+    if (recordIds.length === 0 && keys.length === 0) return;
+    const sql = yield* SqlClient.SqlClient;
+    const named = [
+      ...(recordIds.length === 0 ? [] : [sql`r.record_id IN ${sql.in(recordIds)}`]),
+      ...(keys.length === 0 ? [] : [sql`r.key IN ${sql.in(keys)}`]),
+    ];
+    const matched = yield* sql<{ recordId: string; registerId: string }>`
+      SELECT r.record_id AS "recordId", r.register_id AS "registerId"
+      FROM kin_records r
+      WHERE r.org_id = ${turn.orgId} AND ${sql.or(named)}
+        AND (
+          (r.register_id = 'docs' AND EXISTS (
+            SELECT 1 FROM kin_doc_versions v
+            WHERE v.org_id = r.org_id AND v.record_id = r.record_id
+              AND v.outside_source IS NOT NULL
+              AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
+                WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
+          ))
+          OR EXISTS (
+            SELECT 1 FROM kin_record_changes c
+            JOIN kin_event_outside o ON o.org_id = c.org_id
+              AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
+            WHERE c.org_id = r.org_id AND c.record_id = r.record_id
+              AND c.actor_kind = 'agent' AND c.seq > COALESCE(r.outside_cleared_seq, 0)
+          )
+        )`;
+    for (const row of matched)
+      yield* markLabelledRead(turn, row.registerId === "docs" ? "doc" : "record", row.recordId);
+  },
+);
+
+/** Drops per-wakeup `read-labelled:*` markers once the wakeup settles and can no longer write. */
+export const clearLabelledReads = Effect.fn("KinOutsideContent.clearLabelledReads")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const prefix = `read-labelled:${turn.wakeupId}:`;
+  yield* sql`DELETE FROM kin_event_outside
+    WHERE org_id = ${turn.orgId} AND substr(event_id, 1, ${prefix.length}) = ${prefix}`;
 });
 
 /**

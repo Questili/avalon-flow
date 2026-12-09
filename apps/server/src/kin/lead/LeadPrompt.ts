@@ -119,6 +119,8 @@ import { companyAccounts, companyRepo } from "../github/githubWatchStore.ts";
 import {
   inheritOutside,
   itemSource,
+  markLabelledRead,
+  markLabelledRecordsShown,
   rememberTextLinks,
   renderSource,
   storedStamp,
@@ -548,6 +550,7 @@ export class KinLeadPrompt extends Context.Service<
       // Docs are the owner's until the teammate view, so a turn others read gets only the name.
       const quotedRef = Effect.fnUntraced(function* (
         orgId: KinOrgId,
+        wakeupId: string,
         ref: KinMessageRef,
         shown: boolean,
       ) {
@@ -569,7 +572,12 @@ export class KinLeadPrompt extends Context.Service<
             text: "not shown in a chat others read",
           });
         }
-        const docs = yield* sql<{ body: string }>`SELECT v.body FROM kin_records r
+        const docs = yield* sql<{
+          recordId: string;
+          body: string;
+          outsideSource: string | null;
+        }>`SELECT r.record_id AS "recordId", v.body, v.outside_source AS "outsideSource"
+          FROM kin_records r
           JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
             AND v.version = ${ref.version}
           WHERE r.org_id = ${orgId} AND r.key = ${ref.key} AND r.register_id = 'docs'
@@ -579,6 +587,11 @@ export class KinLeadPrompt extends Context.Service<
         if (docs === null)
           return `${quote(QUOTE_LABELS.docSection, named, true)}\n\nAvalon Flow couldn't read this version of the document this turn, so don't say it is gone or guess what it says.`;
         const [doc] = docs;
+        if (doc !== undefined && doc.outsideSource !== null)
+          yield* markLabelledRead({ orgId, wakeupId }, "doc", doc.recordId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.ignore,
+          );
         const text =
           doc === undefined
             ? undefined
@@ -1304,6 +1317,17 @@ export class KinLeadPrompt extends Context.Service<
               const startedAfterOutside = Option.isSome(started)
                 ? yield* madeAfterOutside(started.value.head.id, started.value.head.source_event)
                 : false;
+              if (Option.isSome(started)) {
+                const labelled = yield* sql`SELECT 1 FROM kin_memory_labels
+                  WHERE org_id = ${orgId} AND item_id = ${started.value.head.id}
+                    AND outside_source IS NOT NULL LIMIT 1`.pipe(Effect.orElseSucceed(() => []));
+                if (labelled.length > 0)
+                  yield* markLabelledRead(
+                    { orgId, wakeupId: input.wakeupId },
+                    "memory",
+                    started.value.head.id,
+                  ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.ignore);
+              }
               const handle = Option.match(started, {
                 onNone: () => undefined,
                 onSome: (item) =>
@@ -1467,7 +1491,14 @@ export class KinLeadPrompt extends Context.Service<
             if (turn !== undefined) events.push(quote(QUOTE_LABELS.teamRoomTurn, turn, true));
           }
           for (const ref of message.refs ?? [])
-            events.push(yield* quotedRef(orgId, ref, (owner || coOwner === true) && ownerOnly));
+            events.push(
+              yield* quotedRef(
+                orgId,
+                input.wakeupId,
+                ref,
+                (owner || coOwner === true) && ownerOnly,
+              ),
+            );
         }
         yield* sourcesShown({ orgId, wakeupId: input.wakeupId, eventIds: askedIn }).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -2344,6 +2375,7 @@ export class KinLeadPrompt extends Context.Service<
                   connection: row.connectionId,
                   account: row.accountLabel ?? row.label,
                 })),
+                wakeupId: input.wakeupId,
               }).pipe(
                 Effect.tap((section) =>
                   section?.byProject.some((group) => group.facts.some((fact) => fact.sensitive))
@@ -2535,18 +2567,37 @@ export class KinLeadPrompt extends Context.Service<
                 Effect.catch(readFailed("Kin set-aside invoices unavailable")),
               )
             : undefined;
+        const promptRecordIds = input.events.flatMap((event) =>
+          event._tag === "record.changed" ? [event.recordId] : [],
+        );
+        const promptKeys = [
+          ...(work?.changed.map((entry) => entry.key) ?? []),
+          ...(work?.helpingOn?.map((entry) => entry.key) ?? []),
+          ...(playbooks ?? []).flatMap((line) => {
+            const key = line.split(" ")[0];
+            return key ? [key] : [];
+          }),
+          ...(offerings._tag === "index" ? [offerings.index.key] : []),
+        ];
         yield* entriesShown({
           orgId,
           wakeupId: input.wakeupId,
           // A sensitive entry the prompt shows makes the work this turn starts sensitive.
-          recordIds: input.events.flatMap((event) =>
-            event._tag === "record.changed" ? [event.recordId] : [],
-          ),
+          recordIds: promptRecordIds,
           keys: work?.changed.map((entry) => entry.key) ?? [],
         }).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.catch((cause) =>
             Effect.logWarning("Kin couldn't record the Work a prompt shows", cause),
+          ),
+        );
+        yield* markLabelledRecordsShown(
+          { orgId, wakeupId: input.wakeupId },
+          { recordIds: promptRecordIds, keys: promptKeys },
+        ).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.catch((cause) =>
+            Effect.logWarning("Kin couldn't record labelled items a prompt shows", cause),
           ),
         );
         const connected = ownerOnly

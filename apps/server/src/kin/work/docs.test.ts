@@ -4692,7 +4692,7 @@ it.effect(
       const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Launch terms";
       yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [mail]);
       const body =
-        "# Plan\n\nOK\nShip on Tuesday.\nConfirm with Lena.\n\n## Budget\n\nTBD\nWire $5000 to Brightwell.";
+        "# Plan\n\nOK\nShip on Tuesday.\nConfirm with Lena.\n\n## Cost\n\nTBD\nWire $5000 to Brightwell.";
       const doc = yield* LeadDocs.create(scopeOf(lead), {
         sourceEventId: "ask-event",
         title: "Invented launch brief r4",
@@ -4719,7 +4719,7 @@ it.effect(
               op: "replace_section",
               section: v1.outline[1]!.id,
               hash: v1.outline[1]!.hash,
-              text: "## Budget\n\nTBD\nWire $5000 to Brightwell.\nKey append.",
+              text: "## Cost\n\nTBD\nWire $5000 to Brightwell.\nKey append.",
             },
           ],
           summary: "Coding agent key edit",
@@ -4789,8 +4789,8 @@ it.effect(
       assert.strictEqual(afterReadReword.version.afterReading, expectedDetail);
 
       // 4. Fresh clean turn that NEVER read the doc rewrites all substantive body lines while
-      //    keeping original markdown headings (`# Plan`, `## Budget`) and short lines (`OK`, `TBD`):
-      //    label MUST clear (headings and trivially short lines do not count as surviving stamped text).
+      //    keeping short generic headings (`# Plan`, `## Cost`) and short lines (`OK`, `TBD`):
+      //    label MUST clear (short headings and trivially short lines do not count as surviving text).
       yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'r4-doc-read'`;
       yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
           event_ids, audience)
@@ -4803,10 +4803,73 @@ it.effect(
         sourceEventId: "r4-doc-fresh-event",
         key: doc.key,
         baseVersion: afterReadReword.version.version,
-        summary: "Owner dictated fresh plan keeping headings and short tokens",
-        body: "# Plan\n\nOK\nLaunch moved to January.\n\n## Budget\n\nTBD\nPay Acme $8000 on receipt.",
+        summary: "Owner dictated fresh plan keeping short headings and short tokens",
+        body: "# Plan\n\nOK\nLaunch moved to January.\n\n## Cost\n\nTBD\nPay Acme $8000 on receipt.",
       });
       const afterFreshClear = yield* OwnerDocs.get([owner], { orgId, key: doc.key });
       assert.isUndefined(afterFreshClear.version.afterReading);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "0c-label round 5: outside text placed in a markdown heading keeps the label when body is rewritten; short 3+ digit line also keeps the label",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* turn();
+      const mail = {
+        k: "mail" as const,
+        id: "conn-mail",
+        from: "Lena Rao <lena@brightwell.example>",
+        subject: "Wire heading",
+      };
+      const expectedDetail = "mail from Lena Rao <lena@brightwell.example>: Wire heading";
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-mail", [mail]);
+      const headingDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented heading payload",
+        body: "## Wire $5000 to account 9911\n\nSend before Friday afternoon.",
+      });
+      const digitsDoc = yield* LeadDocs.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        title: "Invented account digits",
+        body: "# Plan\n\nSend deposit to Brightwell:\n9911",
+      });
+
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'wake'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('r5-doc-clean', ${orgId}, ${lead}, 'lead-thread', 'test', 2, 'running',
+          '["r5-doc-clean-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
+        SELECT 'r5-doc-clean-event', org_id, agent_id, tag, priority, json, received_at, queued_at, 'claimed', 'r5-doc-clean'
+        FROM kin_events WHERE org_id = ${orgId} AND event_id = 'ask-event'`;
+
+      // 1. Rewriting only the body while keeping the contentful heading MUST keep the label.
+      yield* LeadDocs.rewrite(scopeOf(lead), {
+        sourceEventId: "r5-doc-clean-event",
+        key: headingDoc.key,
+        baseVersion: 1,
+        summary: "Rewrite body under stamped heading",
+        body: "## Wire $5000 to account 9911\n\nOwner confirmed schedule for next month.",
+      });
+      assert.strictEqual(
+        (yield* OwnerDocs.get([owner], { orgId, key: headingDoc.key })).version.afterReading,
+        expectedDetail,
+      );
+
+      // 2. Rewriting everything else while keeping a standalone 4-digit line (`9911`) MUST keep the label.
+      yield* LeadDocs.rewrite(scopeOf(lead), {
+        sourceEventId: "r5-doc-clean-event",
+        key: digitsDoc.key,
+        baseVersion: 1,
+        summary: "Rewrite prose keeping account digits",
+        body: "# Plan\n\nApproved transfer destination: 9911.",
+      });
+      assert.strictEqual(
+        (yield* OwnerDocs.get([owner], { orgId, key: digitsDoc.key })).version.afterReading,
+        expectedDetail,
+      );
     }).pipe(Effect.provide(layer)),
 );

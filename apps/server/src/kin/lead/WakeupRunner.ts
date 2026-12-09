@@ -212,7 +212,7 @@ import {
   type PromptFingerprint,
 } from "./sessionCarry.ts";
 import { closeQuietRunCards, postQuietRunCard } from "./quietRunCard.ts";
-import { inheritSession, markFileRead, outsideRead } from "./OutsideContent.ts";
+import { clearLabelledReads, inheritSession, markFileRead, outsideRead } from "./OutsideContent.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 
 const isSteerRun = (wakeupId: KinWakeupId, run: { readonly userMessageId: string }) =>
@@ -1846,6 +1846,7 @@ const make = Effect.gen(function* () {
           );
           yield* recordMemory(row, saved);
         }
+        yield* clearLabelledReads(row).pipe(provideSql, Effect.ignore);
         yield* capture(row, status === "completed" && !abandoned, snapshot).pipe(
           Effect.ensuring(endDisposable(row)),
         );

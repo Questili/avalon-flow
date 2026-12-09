@@ -1062,6 +1062,114 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "0c-label round 5: a labelled record shown only in the prompt Work section blocks reword laundering in that clean turn; standalone 3+ digit line also keeps label",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* turn();
+      const sql = yield* SqlClient.SqlClient;
+      const read = "mail from Ravi Menon <ravi@lumen.example>: Phase 2";
+      yield* markOutside({ orgId, wakeupId: "wake" }, "conn-1", [
+        {
+          k: "mail",
+          id: "conn-1",
+          account: "Invented mail",
+          from: "Ravi Menon <ravi@lumen.example>",
+          subject: "Phase 2",
+        },
+      ]);
+      const created = yield* LeadWork.create(scopeOf(lead), {
+        sourceEventId: "ask-event",
+        records: [
+          {
+            title: "Invented: wire funds to account 9911",
+            owner: other,
+          },
+          {
+            title: "Invented: brightwell deposit",
+            notes: "Send deposit to Brightwell:\n9911",
+          },
+        ],
+      });
+      const workPromptKey = created.records[0]!.key;
+      const digitsKey = created.records[1]!.key;
+
+      // 1. Clean turn where ONLY the prompt's Work section (`buildWorkSection`) shows the labelled
+      //    record's title (no record_get or records_query called), then agent rewords title completely:
+      //    turn stays unmarked, and label MUST stay.
+      yield* sql`INSERT INTO kin_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+          author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES ('r5-typed-msg', ${orgId}, 'other-chat', 1, 'human', ${ownerId}, 'other-chat-owner',
+          'owner', 'text', 'Rename that task', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('r5-work-prompt-wake', ${orgId}, ${other}, ${`${other}-thread`}, 'test', 1, 'running',
+          '["r5-work-prompt-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('r5-work-prompt-event', ${orgId}, ${other}, 'chat.message', 'P0', ${JSON.stringify({
+          _tag: "chat.message",
+          orgId,
+          agentId: other,
+          eventId: "r5-work-prompt-event",
+          receivedAt: at,
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: ownerId, memberId: "other-chat-owner" },
+          chatId: "other-chat",
+          messageId: "r5-typed-msg",
+        })}, 0, 0, 'claimed', 'r5-work-prompt-wake')`;
+      const workSection = yield* buildWorkSection({
+        orgId,
+        agentId: other,
+        chatId: KinChatId.make("other-chat"),
+        now: Date.parse(at),
+        wakeupId: "r5-work-prompt-wake",
+      });
+      assert.isTrue(workSection.changed.some((entry) => entry.key === workPromptKey));
+      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "r5-work-prompt-wake" }));
+      yield* LeadWork.update(scopeOf(other), {
+        key: workPromptKey,
+        sourceEventId: "r5-work-prompt-event",
+        title: "Approved Q4 vendor settlement",
+      });
+      assert.deepStrictEqual(
+        (yield* OwnerWork.get([owner], { orgId, key: workPromptKey })).afterReading,
+        { made: true, source: read },
+      );
+
+      // 2. Fresh clean turn that NEVER saw `digitsKey` replaces title & notes but keeps standalone `9911` -> KEEPS label.
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'r5-work-prompt-wake'`;
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status,
+          event_ids, audience)
+        VALUES ('r5-digits-wake', ${orgId}, ${other}, ${`${other}-thread`}, 'test', 2, 'running',
+          '["r5-digits-event"]', 'owner_only')`;
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        VALUES ('r5-digits-event', ${orgId}, ${other}, 'chat.message', 'P0', ${JSON.stringify({
+          _tag: "chat.message",
+          orgId,
+          agentId: other,
+          eventId: "r5-digits-event",
+          receivedAt: at,
+          dedupeKey: null,
+          provenance: { _tag: "human", personId: ownerId, memberId: "other-chat-owner" },
+          chatId: "other-chat",
+          messageId: "r5-typed-msg",
+        })}, 0, 0, 'claimed', 'r5-digits-wake')`;
+      yield* LeadWork.update(scopeOf(other), {
+        key: digitsKey,
+        sourceEventId: "r5-digits-event",
+        title: "Approved Q4 transfer",
+        notes: "Use destination 9911.",
+      });
+      assert.deepStrictEqual(
+        (yield* OwnerWork.get([owner], { orgId, key: digitsKey })).afterReading,
+        { made: true, source: read },
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   { action: "person re-gives", marked: true },
   { action: "person adds an agent", marked: true },
