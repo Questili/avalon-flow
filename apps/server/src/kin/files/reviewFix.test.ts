@@ -279,4 +279,57 @@ describe("Files replacing Docs: the review's harms", () => {
         assert.strictEqual(left2!.n, 0);
       }),
   );
+  flowTest(
+    "S1 kept: in a client's or project's folder, open to all, a labelled doc or file is hidden from whoever can't see the label",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        // A client doc the owner labelled; a project doc its lead labelled herself.
+        yield* doc({ id: "c-label", key: "D-50", by: rhea, party: "c1" });
+        yield* doc({ id: "p-label", key: "D-51", by: people.lead, party: "c1", project: "p1" });
+        yield* doc({ id: "p-plain", key: "D-52", by: rhea, party: "c1", project: "p1" });
+        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${rhea}
+          WHERE org_id = ${orgId} AND record_id = 'c-label'`;
+        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${people.lead}
+          WHERE org_id = ${orgId} AND record_id = 'p-label'`;
+        for (const id of ["c-label", "p-label", "p-plain"]) yield* files.syncDoc(orgId, id);
+        // A plain project file kept to the owners in Files.
+        yield* files.label(orgId, tap(rhea), (yield* fileOf("p-plain")).fileId, "owners");
+        const reach = (personId: KinPersonId, recordId: string) =>
+          Effect.gen(function* () {
+            const item = yield* fileOf(recordId);
+            const listed = yield* files
+              .list(orgId, tap(personId), { folderId: item.parentId })
+              .pipe(
+                Effect.map((read) => read.items.some((one) => one.id === item.fileId)),
+                Effect.orElseSucceed(() => false),
+              );
+            return [
+              listed,
+              yield* outcome(files.get(orgId, tap(personId), { id: item.fileId })),
+              (yield* files.bytesFor(orgId, tap(personId), item.fileId)) !== undefined,
+            ];
+          });
+        const none = [false, false, false];
+        const all = [true, true, true];
+        // Meera sees Harbourline and is on Harbour refit: its folders are open to her.
+        assert.isTrue(
+          yield* outcome(
+            files.get(orgId, tap(people.member), {
+              id: yield* files.folderFor(orgId, "client:c1"),
+            }),
+          ),
+        );
+        assert.deepStrictEqual(yield* reach(people.member, "c-label"), none, "the owner's label");
+        assert.deepStrictEqual(yield* reach(people.member, "p-label"), none, "the lead's label");
+        assert.deepStrictEqual(yield* reach(people.member, "p-plain"), none, "kept to the owners");
+        assert.isFalse(yield* opens(people.member, "D-50"));
+        assert.isFalse(yield* opens(people.member, "D-51"));
+        // Who placed the label still sees it; the owner sees all.
+        assert.deepStrictEqual(yield* reach(people.lead, "p-label"), all);
+        for (const id of ["c-label", "p-label", "p-plain"])
+          assert.deepStrictEqual(yield* reach(rhea, id), all, id);
+      }),
+  );
 });
