@@ -552,6 +552,7 @@
     "docs/internals/05_remote.md",
     "docs/internals/06_t3-connect.md",
     "docs/operations/00_development.md",
+    "docs/operations/04_observability.md",
     "docs/user/usage.md",
     "evals/README.md",
     "evals/mcp-tool-use/README.md",
