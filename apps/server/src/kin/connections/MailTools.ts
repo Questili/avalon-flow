@@ -62,7 +62,7 @@ const errorBody = (response: HttpClientResponse.HttpClientResponse) =>
  * A vendor's answer, by status, in Kin's own words. A refusal also carries the vendor's own
  * reason as `said`, which reaches an agent only quoted as outside text.
  */
-export const vendorAnswer = Effect.fn("KinMail.answer")(function* (
+const vendorAnswer = Effect.fn("KinMail.answer")(function* (
   vendor: Pick<MailVendor, "name" | "refused">,
   response: HttpClientResponse.HttpClientResponse,
   limit?: { readonly bytes: number; readonly message: string },
@@ -119,7 +119,7 @@ export const vendorAnswer = Effect.fn("KinMail.answer")(function* (
     Effect.mapError(() => failure("protocol", `${name} sent an answer Avalon Flow couldn't read.`)),
   )) as unknown;
 });
-export const unreached = (vendor: Pick<MailVendor, "name">, cause?: unknown) =>
+const unreached = (vendor: Pick<MailVendor, "name">, cause?: unknown) =>
   new KinGatewayError({
     reason: "unreachable",
     message: `Avalon Flow couldn't reach ${vendor.name}.`,

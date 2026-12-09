@@ -109,7 +109,7 @@ export const neverLeft = (error: unknown, depth = 0): boolean => {
  * a connection or a mail service), and once a try ran out of time only two are made, so one call
  * ends within about a minute.
  */
-export const READ_TRIES = 3;
+const READ_TRIES = 3;
 /** The wait before the second and the third try; tests that don't drive a clock set none. */
 export const ReadWaits = Context.Reference<readonly [number, number]>(
   "t3/kin/connections/outsideFailure/ReadWaits",
@@ -119,7 +119,7 @@ export const ReadWaits = Context.Reference<readonly [number, number]>(
 const SHORT_WAIT_S = 5;
 
 /** A `Retry-After` in milliseconds when short, `"long"` when longer or a date, else undefined. */
-export const shortWait = (retryAfter: string | undefined) => {
+const shortWait = (retryAfter: string | undefined) => {
   const value = retryAfter?.trim();
   if (value === undefined || value === "") return undefined;
   if (!/^\d+$/.test(value)) return "long" as const;
@@ -166,14 +166,19 @@ export const withTries = Effect.fn("KinOutsideFailure.withTries")(function* <A, 
 ): Effect.fn.Return<A, E, R> {
   const waits = yield* ReadWaits;
   let timedOut = false;
-  for (let tried = 1; ; tried++) {
-    const out = yield* Effect.result(effect);
-    if (out._tag === "Success") return out.success;
+  let tried = 1;
+  let out = yield* Effect.result(effect);
+  while (out._tag === "Failure" && tried < READ_TRIES) {
     const next = again(out.failure);
     if (next === undefined) return yield* Effect.fail(out.failure);
     timedOut ||= next.timedOut === true;
-    if (tried >= READ_TRIES || (timedOut && tried >= 2))
-      return yield* Effect.fail(exhausted(out.failure, tried));
+    if (timedOut && tried >= 2) break;
     yield* Effect.sleep(next.waitMs ?? waits[tried - 1]!);
+    tried++;
+    out = yield* Effect.result(effect);
   }
+  if (out._tag === "Success") return out.success;
+  return yield* Effect.fail(
+    again(out.failure) === undefined ? out.failure : exhausted(out.failure, tried),
+  );
 });
